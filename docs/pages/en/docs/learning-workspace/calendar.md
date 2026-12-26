@@ -1,41 +1,44 @@
 ---
-title: Calendar
-description: Plan account-wide events alongside workspace tasks, due reviews, scheduled instructions and learning activity.
+title: Calendar & Task Board
+description: Coordinate account-wide calendar schedules with per-workspace kanban task cards, deadlines, scheduled automations, and due reviews.
 quadrant: how-to
 ---
 
-Open **Home → Calendar** (`/calendar`) to see dates and study time together. **Calendars and events belong to the account**, even though their entry is under Home. Workspace layers add the selected workspace's tasks, due reviews, scheduled instructions and activity footprints. Switching workspaces changes those layers while keeping your personal events.
+**Home → Calendar** (`/calendar`) and **Home → Task Board** (`/kanban`) split time planning cleanly between **when you study** and **what to do next**:
 
-![Calendar](/screenshots/dev/calendar.png)
+- **Calendar is account-scoped**: Your personal and class calendars stay visible across every workspace, while overlay layers dynamically show the active workspace's task deadlines, due reviews, scheduled chat instructions, and study footprints.
+- **Task Board is workspace-scoped**: Each subject workspace keeps its own kanban board (`To do`, `In progress`, `Completed`) for concrete next actions like “Attempt five integration problems” or “Summarize chapter 4.”
 
-## Add a study event
+![Calendar view with workspace layers](/screenshots/dev/calendar.png)
 
-1. Open a date or time in the calendar and create an event.
-2. Enter a title, start and end, and choose whether it is an all-day event.
-3. Choose its calendar and optional location, notes, repeat rule and reminder times.
-4. Save it, then reopen it to inspect or adjust details. For a repeating event, choose whether a change affects this occurrence, following occurrences or the series where supported.
+## 1. Manage study events & workspace layers in Calendar
 
-Use separate calendars and colors to distinguish classes, personal commitments and study blocks. Month, time-grid and agenda views help you work at different scales. A reminder setting records the desired reminder time; delivery depends on the available notification/runtime setup.
+1. Click any date or time slot in **Calendar** to create an event (title, start/end or all-day, calendar color, location, notes, repeat rules, and reminders).
+2. Switch among month, time-grid, and agenda views to plan at different scales.
+3. Toggle the four **workspace overlay layers** to inspect or declutter what is due in the active workspace:
 
-## Read the workspace layers
-
-| Layer | Meaning |
+| Layer | What it shows |
 | --- | --- |
-| Tasks | Due dates from the workspace's Task Board, with linked time blocks where present |
-| Reviews | Mastery and Practice reviews due on a date |
-| Automations | Scheduled chat instructions and their expected run times |
-| Footprints | Past conversations, practice reviews and mastery evidence |
+| **Tasks** | Due dates and linked study time blocks from the active workspace's Task Board |
+| **Reviews** | Mastery Path waypoints and Question Bank practice items due on that date |
+| **Automations** | Scheduled `cron` chat instructions and their expected run times |
+| **Footprints** | Completed conversations, practice sessions, and recorded mastery evidence |
 
-Toggle layers to reduce visual clutter. A scheduled instruction is different from an event: it asks the assistant to run later in its conversation. A due review still needs you to open the relevant learning activity and complete it.
+## 2. Track concrete actions on the Task Board
 
-## Turn an event into a task
+![Workspace Task Board](/screenshots/dev/task-board.png)
 
-Open an event and choose **Add to Task Board** to create a To do card in the current workspace. The card takes the event's title and notes (plus its location), and its due date is the event's start day, so you can also add an event you missed. The event then shows the card it belongs to. **Unlink** removes the link but keeps the card; moving or rescheduling the event keeps the link.
+1. Open **Home → Task Board** (`/kanban`), enter an action title, and add the card.
+2. Open a card to add notes or a due date (overdue unfinished cards are highlighted automatically).
+3. Drag cards—or use card action buttons—across **Pending**, **In progress**, and **Completed**.
+4. Filter by **Today** or **This week**, and archive finished cards after an exam or milestone (archived cards can be restored anytime).
 
-For a repeating event, only the occurrence you opened gets a card; the other occurrences stay unlinked until you add them, and edits to all events in the series keep each occurrence's card. If the whole series was reserved as time for one task, the event shows that task instead, and **Unlink** detaches the whole series from it.
+## 3. Link calendar blocks and task cards
 
-## Plan one week
+A **deadline** (when work is due) is distinct from a **reserved study block** (when you sit down to do it):
 
-Keep your classes in an account calendar. In the `Probability` workspace, add a task due Friday and reserve a study event on Wednesday. Review the due-learning layer before choosing that slot. When you switch to another workspace, Wednesday's event remains visible while the task and study layers change to that project's context.
+- Open any calendar event and choose **Add to Task Board** to create a linked card in the active workspace (inheriting the event's title, notes, location, and start day as due date).
+- For repeating events, adding a single occurrence links only that occurrence unless the entire series was reserved for one task.
+- Choosing **Unlink** removes the calendar association without deleting the task card; rescheduling an event preserves its link.
 
-See [Task Board](/docs/learning-workspace/task-board/), [Practice](/docs/learning-workspace/questions/) and [Workspaces](/docs/learning-workspace/workspaces/).
+See also [Questions & Practice](/docs/learning-workspace/questions/) and [Workspaces](/docs/learning-workspace/workspaces/).

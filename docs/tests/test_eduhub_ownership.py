@@ -227,3 +227,50 @@ def test_unsupported_support_files_are_rejected(catalog):
     result = verify(catalog, "Alice", 11)
     assert result.returncode == 1
     assert "tool.exe" in result.stderr
+
+
+def add_lesson(repo, category="stem"):
+    folder = repo / "eduhub/interactives/Alice/wave-lab"
+    shutil.copytree(VALIDATOR.parents[1] / "eduhub/interactives/HKUDS/wave-lab", folder)
+    card = json.loads((folder / "eduhub.json").read_bytes())
+    card.update(owner="Alice", owner_id=11, category=category)
+    write(repo, str(folder / "eduhub.json"), card)
+    return folder
+
+
+@pytest.mark.parametrize("category", ["stem", "arts-design", "humanities-social", "other"])
+def test_lesson_categories(catalog, category):
+    add_lesson(catalog, category)
+    result = verify(catalog, "Alice", 11)
+    assert result.returncode == 0, result.stderr
+
+
+def test_lesson_subject_is_a_tag(catalog):
+    add_lesson(catalog, "math")
+    assert "put subjects in tags" in verify(catalog, "Alice", 11).stderr
+
+
+def test_lesson_html_cannot_be_replaced_by_another_user(catalog):
+    folder = add_lesson(catalog)
+    assert verify(catalog, "Alice", 11).returncode == 0
+    (folder / "index.html").write_text("<!doctype html><html>Changed</html>")
+    assert "owner or collaborator" in verify(catalog, "Bianca", 22).stderr
+
+
+@pytest.mark.parametrize("change", ["remote", "preview", "extra", "link"])
+def test_lesson_packaging(catalog, change):
+    folder = add_lesson(catalog)
+    if change == "remote":
+        (folder / "index.html").write_text(
+            '<!doctype html><html><script src="https://example.org/lib.js"></script></html>'
+        )
+    elif change == "preview":
+        (folder / "preview.webp").write_bytes(b"not an image")
+    elif change == "extra":
+        (folder / "extra.js").write_text("example")
+    else:
+        (folder / "index.html").unlink()
+        (folder / "index.html").symlink_to("eduhub.json")
+    result = verify(catalog, "Alice", 11)
+    assert result.returncode == 1
+    assert "eduhub/interactives/Alice/wave-lab" in result.stderr

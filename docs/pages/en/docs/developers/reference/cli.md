@@ -318,7 +318,7 @@ Hub references use `<hub>:<slug>[@version]` or the owner-qualified `<hub>:<owner
 
 `install` flags: `--name` installs under a different local name, `--force` replaces an existing skill, `--allow-unverified` proceeds past a suspicious verdict.
 
-EduHub is a read-only catalog: new skills and updates arrive as pull requests that add an Agent Skills folder under `eduhub/skills/<github-username>/<skill-name>/` (see [EduHub](/docs/customize/eduhub/)).
+EduHub is a read-only catalog: new skills and updates arrive as pull requests that add an Agent Skills folder under `eduhub/skills/<github-username>/<skill-name>/` (see [Skills & EduHub](/docs/customize/skills/#eduhub)).
 
 Additional registries — or overriding a built-in, e.g. pointing `eduhub` at a self-hosted mirror — are declared in `settings/skill_hubs.json`: `type: "clawhub"` points at any compatible HTTP API, `type: "command"` wraps a fetch CLI that drops the package into `{dest}`, and `"default"` chooses the hub used for bare slugs. In a multi-user deployment this host CLI operates the admin workspace: an installed skill stays invisible to other users until a grant assigns it. By contrast, an authenticated user's Web **Install** action writes to that caller's private skill library; admin-assigned skills remain grant-scoped and read-only.
 

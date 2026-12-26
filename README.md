@@ -210,7 +210,7 @@ docker run --rm --name deeptutor \
 
 Open [http://127.0.0.1:3782](http://127.0.0.1:3782). For Codex sign-in inside a local container, use the [temporary OAuth bridge](docs-for-dev/CONTAINERIZATION.md#temporary-local-codex-oauth-bridge).
 
-[Docker guide](https://deeptutor.info/docs/get-started/docker/)
+[Docker guide](https://deeptutor.info/docs/self-hosting/docker/)
 
 </details>
 
@@ -358,28 +358,19 @@ Check the [roadmap](https://github.com/HKUDS/DeepTutor/issues/498), then hand on
 **Contribute code** — fix a bug, build a feature, or add an integration ([read the skill](.github/skills/code-contributor/SKILL.md))
 
 ```text
-I want to contribute code to the DeepTutor open-source project. First read this
-contribution guide in full:
+I want to contribute code to the DeepTutor open-source project. First read this contribution guide in full:
 https://raw.githubusercontent.com/HKUDS/DeepTutor/dev/.github/skills/code-contributor/SKILL.md
 
-Then, following the guide, discuss the change with me: what problem it solves, whether a
-related issue or PR exists, how big it should be, and how we will verify it. Start
-coding only after we agree, and check the PR against every rule in the guide before
-submitting it. Ask me before pushing a branch or opening a pull request.
+Then, following the guide, discuss the change with me: what problem it solves, whether a related issue or PR exists, how big it should be, and how we will verify it. Start coding only after we agree, and check the PR against every rule in the guide before submitting it. Ask me before pushing a branch or opening a pull request.
 ```
 
-**Contribute docs, Cookbook, or EduHub skills** — improve a page, write a guide, or publish your study method ([read the skill](.github/skills/content-contributor/SKILL.md))
+**Contribute docs, Cookbook, EduHub & Projects** — improve the docs, write a Cookbook guide, share an EduHub skill, or recommend a [project](projects/README.md) ([read the skill](.github/skills/content-contributor/SKILL.md))
 
 ```text
-I want to contribute docs, a Cookbook guide or an EduHub skill to DeepTutor. First read
-this contribution guide in full:
+I want to contribute content to DeepTutor. Please read this guide first:
 https://raw.githubusercontent.com/HKUDS/DeepTutor/dev/.github/skills/content-contributor/SKILL.md
 
-Then, following the guide, discuss the contribution with me: which area it belongs to,
-who it is for, and whether similar content exists, and show me an outline to confirm.
-After I confirm, write the files in the language I use (one language is enough), run the
-checks, and check the PR against every rule in the guide before submitting it. Ask me
-before pushing a branch or opening a pull request.
+Use my idea or materials to decide where the contribution fits. If I haven’t described it yet, ask what I’d like to share. Check for duplicates and show me a draft. Once I confirm, write the files, run the checks and prepare a PR. Ask me before pushing a branch or opening a pull request.
 ```
 
 ### 📮 Contact

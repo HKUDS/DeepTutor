@@ -4,7 +4,7 @@ description: 在对话里生成一套练习，收进题库，再复习一次。
 quadrant: how-to
 ---
 
-生成一套题并答完其中一题，按[练一个主题](/zh-cn/docs/learn/practice-a-topic/)走一遍。
+想看带 GIF 动图的生成测验与复盘案例，可参考使用手册中的[备考与复习](/zh-cn/manual/university/exam-prep/)。
 
 先生成一套题，收进这个工作区的题库，再从题库里做一次。导入自己的题目、复习日程和错题列表在这一页后面。
 

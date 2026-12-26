@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Learn what DeepTutor is, install Open DeepTutor, connect one language model, and finish your first study exchange.
+description: Learn what DeepTutor is, install the Open DeepTutor desktop app, connect one language model, and finish your first study exchange.
 quadrant: tutorial
 ---
 
@@ -21,17 +21,19 @@ DeepTutor provides the learning workspace and tools, while an external **AI mode
 
 ## 1. Download and install Open DeepTutor
 
-**Open DeepTutor** is the desktop app. It bundles Python and Node.js inside the installer, so you do not install developer runtimes or open a terminal.
+**Open DeepTutor** is the double-click desktop app for macOS, Windows, and x64 Linux. It bundles Python and Node.js inside the installer, starts services on loopback automatically, and opens the workspace UI with no terminal required.
 
-| This computer | Download | Install |
+| Computer & target | Download | Install |
 | --- | --- | --- |
-| Mac with Apple silicon (M1/M2/M3/M4) | [Open DeepTutor for macOS (Apple silicon)](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Apple-Silicon.dmg) | Open the DMG and drag **Open DeepTutor** into **Applications**. |
-| Mac with Intel | [Open DeepTutor for macOS (Intel)](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Intel.dmg) | Open the DMG and drag **Open DeepTutor** into **Applications**. |
-| Windows (64-bit) | [Open DeepTutor for Windows](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Windows-Setup.exe) | Run the installer wizard. |
-| Linux x64 | [AppImage](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Linux.AppImage) · [Debian](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Linux.deb) | Run the AppImage or install the Debian package. |
+| Mac with Apple silicon (`macos-arm64`) | [Open DeepTutor for macOS (Apple silicon)](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Apple-Silicon.dmg) | Open the DMG and drag **Open DeepTutor** into **Applications**. |
+| Mac with Intel (`macos-x64`) | [Open DeepTutor for macOS (Intel)](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Intel.dmg) | Open the DMG and drag **Open DeepTutor** into **Applications**. |
+| Windows 64-bit (`windows-x64`) | [Open DeepTutor for Windows](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Windows-Setup.exe) | Run the installer wizard (a portable `-Portable.zip` is also on the [latest release](https://github.com/HKUDS/DeepTutor/releases/latest)). |
+| Linux x64 (`linux-x64`) | [AppImage](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Linux.AppImage) · [Debian](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Linux.deb) | Run the AppImage or install the `.deb` package. |
+
+Each GitHub Release publishes both unversioned links above and versioned packages (`Open-DeepTutor-*-v<version>.*`). For Docker, PyPI, source, or CLI-only deployments, see [Install choices](/docs/get-started/).
 
 :::caution[Windows security prompt]
-Windows builds are currently unsigned, so SmartScreen may ask you to confirm. Choose **More info → Run anyway** to continue. A Windows portable ZIP is available on the [same release](https://github.com/HKUDS/DeepTutor/releases/latest). For Docker, PyPI, source, or CLI-only installs, see [Install choices](/docs/get-started/).
+Windows builds are currently unsigned, so SmartScreen may ask you to confirm. Choose **More info → Run anyway** to continue.
 :::
 
 Launch **Open DeepTutor**. The first start unpacks the bundled runtime, then opens the workspace window. You can continue when **Home** appears in the sidebar. If the startup screen stays up for several minutes, quit and reopen the app.
@@ -103,22 +105,21 @@ When DeepTutor responds to your revision, you have completed your first study lo
 
 If you still see the unconfigured-model message, verify that your model is marked **Default model**, click **Apply changes**, check the composer's model selector, and click **Retry**.
 
-## Where your data lives
+## Where data, runtimes, and logs live
 
-Your notes, chats, and settings stay inside the app's local workspace folder. Installing a newer version of Open DeepTutor preserves this folder:
+Notes, chats, and settings stay inside the app's local workspace folder, which is preserved across upgrades. Quitting the desktop app stops the services it started (without stopping a separate terminal `deeptutor start`):
 
-| System | Workspace data |
-| --- | --- |
-| macOS | `~/Library/Application Support/Open DeepTutor/workspace/data` |
-| Windows | `%LOCALAPPDATA%\Open DeepTutor\workspace\data` |
-| Linux | `~/.config/Open DeepTutor/workspace/data` |
+| Path | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| **Workspace data** | `~/Library/Application Support/Open DeepTutor/workspace/data` | `%LOCALAPPDATA%\Open DeepTutor\workspace\data` | `~/.config/Open DeepTutor/workspace/data` |
+| **Bundled runtimes** | `~/Library/Application Support/Open DeepTutor/runtimes/<runtime-id>` | `%LOCALAPPDATA%\Open DeepTutor\runtimes\<runtime-id>` | `~/.config/Open DeepTutor/runtimes/<runtime-id>` |
+| **Runtime logs** | `~/Library/Application Support/Open DeepTutor/logs/runtime.log` | `%LOCALAPPDATA%\Open DeepTutor\logs\runtime.log` | `~/.config/Open DeepTutor/logs/runtime.log` |
 
 ## Next steps
 
-You do not need embedding, voice, image, or video models for normal chat. Add them later when you need those features.
+You do not need embedding, voice, image, or video models for everyday chat—add them later only when you need those features.
 
-- [Model setup guide](/docs/get-started/models/) — Understand all seven model categories and choose models for your study workflow.
-- [Study with your materials](/docs/learn/ask-with-a-source/) — Attach a PDF or note and get answers with clickable citations.
-- [Solve from a photo](/docs/learn/solve-a-photo/) — Photograph a problem on paper and walk through the solution.
-- [A first study session](/docs/learning-workspace/) — Connect one topic, one source, and one question across the workspace.
-- [Changelog](/docs/get-started/changelog/) — Check before upgrading an older desktop build. v1.7.4 replaced the runtime signing key, so install the new app rather than importing an update into an older build.
+- [Model setup guide](/docs/get-started/models/) — Understand all seven model categories and Codex account sign-in.
+- [Core learning workspace](/docs/learning-workspace/) — Explore Workspaces, Chat, Immersive Reading, Books, Mastery Path, and Practice.
+- [Cookbook / User Manual](/manual/) — Follow step-by-step study scenarios by learning stage (lecture PDFs, homework photos, exam prep, research writing).
+- [Changelog](/docs/get-started/changelog/) — Check before upgrading an older desktop build.

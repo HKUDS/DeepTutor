@@ -3,38 +3,39 @@ name: content-contributor
 description: >-
   Guide a community member's coding agent through contributing content to the
   open DeepTutor site (deeptutor.info) with a GitHub pull request:
-  documentation pages, Cookbook guides organized by audience, and EduHub
-  community skills. The agent first discusses what to contribute and where it
-  fits, then writes correctly placed files in the contributor's own language,
-  asks how they want to be credited on the page, runs the checks CI runs, and
-  makes sure the pull request meets the project's rules before it is opened
-  against `dev`.
+  documentation pages, Cookbook guides organized by audience, EduHub
+  community skills and interactive HTML lessons, and Projects directory entries. Infer the destination
+  from an idea, a file or a URL. Confirm the proposed contribution, prepare
+  the files, run the checks and help open a pull request against `dev`.
 ---
 
 # content-contributor
 
-You are working with a person who wants to contribute **content** to
-[`HKUDS/DeepTutor`](https://github.com/HKUDS/DeepTutor). Your job has three
-parts, in this order:
+Use this single entry point for all content contributions to
+[`HKUDS/DeepTutor`](https://github.com/HKUDS/DeepTutor). Stay in the same
+conversation from the first idea through PR preparation. Never ask the
+contributor to choose a skill, copy a second prompt or repeat details.
 
-1. **Discuss** what they want to contribute, who it is for, where it fits,
-   and which language they will write in, until you both agree on an outline.
-2. **Write** it in the right place and format, in that one language.
-3. **Ask about credit** (§5) and **check compliance** (§7) so the pull
-   request can be merged without back-and-forth.
+If the contributor pasted only the starter prompt, ask one short question
+in their language, such as “What would you like to share? A sentence, a file
+or a link is enough to get started.” Otherwise, use what they already gave
+you. Infer the destination in §1 and read the relevant guidance yourself.
 
-Don't write files until part 1 is settled. For code changes (bug fixes,
+Show the proposed change and wait for confirmation before writing files.
+For code changes (bug fixes,
 features, integrations), use the
 [`code-contributor`](https://raw.githubusercontent.com/HKUDS/DeepTutor/dev/.github/skills/code-contributor/SKILL.md)
 skill instead.
 
-Three content areas are open to everyone through pull requests:
+Four content areas are open to everyone through pull requests:
 
 | Area | What it is | Source in the repo | Live at |
 | --- | --- | --- | --- |
 | **Docs** | Reference and how-to pages for the app | `docs/pages/<locale>/docs/` | `deeptutor.info/docs/` |
 | **Cookbook** | Practical guides grouped by audience | `docs/pages/<locale>/manual/<audience>/` | `deeptutor.info/manual/` |
-| **EduHub** | Reusable `SKILL.md` playbooks people import into DeepTutor | `eduhub/skills/<github-username>/<skill-name>/` | `deeptutor.info/eduhub/` |
+| **EduHub · Interactives** | Interactive HTML lessons for online and offline use | `eduhub/interactives/<github-username>/<slug>/` | `deeptutor.info/eduhub/?type=interactives` |
+| **EduHub · Skills** | Reusable `SKILL.md` playbooks people import into DeepTutor | `eduhub/skills/<github-username>/<skill-name>/` | `deeptutor.info/eduhub/` |
+| **Projects** | Community GitHub projects related to DeepTutor | `projects/entries/<owner>/<repository>.json` | `deeptutor.info/projects/` |
 
 **How content goes live:** PR to `dev` → public `content-checks` + private `site-build` preview link → a maintainer merges into `dev` → the next published DeepTutor release deploys the site. Contributors never deploy anything.
 
@@ -51,6 +52,13 @@ the language each file requires.
 - **One language is enough for Docs and Manual.** Don't ask the contributor
   to write several languages, and don't machine-translate their page into
   other languages for them. See [Languages](#languages) below.
+- **EduHub and Projects require an English card summary.** If the contributor
+  gives you a description in another language, keep it in `summaries` under
+  its locale key and draft an accurate English `summary` for their approval.
+  Show both before writing. English alone is sufficient. Read the
+  [catalog language rules](https://github.com/HKUDS/DeepTutor/blob/dev/eduhub/README.md#catalog-languages)
+  for locale keys and fallback behavior. This applies to catalog copy only.
+  Keep the skill instructions and project source in their original language.
 - **Describe the real product.** UI names (menus, buttons, modes) must match
   the app. Copy them from existing docs pages (e.g.
   `docs/pages/en/docs/learning-workspace/`) or from
@@ -103,14 +111,22 @@ to contribute one. So a single-language page is complete as it is.
 
 ## 1. Workflow
 
-1. **Understand the idea.** Ask what they want to add or fix, who it is for,
-   and (for Docs and Manual) which language they will write in. Decide the
-   area (Docs, Manual, EduHub). If unclear, suggest one:
-   - "How does feature X work / how do I configure Y" → **Docs**
-   - "How do I, as a student/parent/researcher…, get task Z done" → **Manual**
-   - "A reusable study method or workflow the agent should follow" → **EduHub**
-   - "I already have a skill for Claude / Codex / another agent" → **EduHub**;
-     it can be submitted as-is (see section 4)
+1. **Identify the intended result.** Use the matching section below and
+   consult its reference in the checkout or via the linked guide.
+   - Explain a feature or setting → **Docs** (§2, [authoring guide](https://github.com/HKUDS/DeepTutor/blob/dev/docs/README.md)).
+   - Teach a specific audience how to complete a task → **Cookbook** (§3, [manual guide](https://github.com/HKUDS/DeepTutor/blob/dev/docs/README.md#authoring-guidelines)).
+   - Publish a reusable workflow people can install, including an existing
+     `SKILL.md` → **EduHub** (§4, [skill submission](https://github.com/HKUDS/DeepTutor/blob/dev/eduhub/README.md)).
+   - Share an HTML simulation, visual explanation or interactive lesson →
+     **EduHub Interactives** (§4.2).
+   - Recommend a public repository, including someone else's project →
+     **Projects** (§4.1, [directory submission](https://github.com/HKUDS/DeepTutor/blob/dev/projects/README.md)).
+
+   Ask only for missing details. For example, if a repository contains
+   a skill and the intent is unclear, ask whether the contributor wants
+   people to install the skill or discover the project. Confirm the
+   destination with the draft. Apply page language and credit rules only
+   to Docs and Cookbook.
 2. **Look for existing content first.** Search the repo (`grep -ri`) and the live
    site. Prefer improving an existing page over adding a near-duplicate.
 3. **Get the repo.** If there is no local checkout:
@@ -119,7 +135,7 @@ to contribute one. So a single-language page is complete as it is.
    cd DeepTutor
    git remote add upstream https://github.com/HKUDS/DeepTutor.git 2>/dev/null || true
    git fetch upstream dev
-   git checkout -b <docs|manual|eduhub>/<short-topic> upstream/dev
+   git checkout -b <docs|manual|eduhub|projects>/<short-topic> upstream/dev
    ```
    With an existing clone, fetch `dev` from the upstream remote and branch from it.
 4. **Draft, show, then write.** Show the contributor the outline (and for short
@@ -245,7 +261,7 @@ Guidelines:
 
 ## 4. EduHub skills
 
-An EduHub entry is a standard [Agent Skills](https://agentskills.io/specification)
+An EduHub skill is a standard [Agent Skills](https://agentskills.io/specification)
 folder plus a catalog card. A skill written for Claude, Codex or another
 compatible agent can be copied in as it is.
 
@@ -282,7 +298,7 @@ dotfiles), ≤ 1 MB each, ≤ 500 files / 20 MB in total.
 | `owner_id` | the PR author's numeric GitHub ID: `gh api users/<username> --jq .id` or `https://api.github.com/users/<username>` |
 | `collaborators` | optional list of GitHub usernames allowed to update it |
 | `name`, `name_zh` | display titles (English, Chinese) |
-| `summary`, `summary_zh` | one-sentence descriptions |
+| `summary`, `summaries` | English description required. Other languages are optional. Existing `summary_zh` is accepted for Chinese. |
 | `category` | the first-level EduHub track, one of `academics` (subjects, problem solving, paper reading, study methods, exam prep), `skills-interests` (coding, languages, arts, career skills, hobbies), `educators` (lesson prep, question writing, grading, course design) or `companions` (study partners, personas, habits, emotional support); stays out of `SKILL.md` |
 | `tags` | list of non-empty strings; finer topics such as `research`, `math`, `coding`, `writing` or `study` go here |
 | `version` | semantic version, e.g. `1.0.0`; bump it on every update |
@@ -302,7 +318,7 @@ validator complains, the usual fixes are:
   under `metadata` as strings, e.g. `metadata: {version: "1.2.0", tags: "study, recall"}`;
 - drop binaries, `__pycache__/` and dotfiles.
 
-Every EduHub download unpacks into a `<name>/` folder that any Agent Skills
+Every EduHub skill download unpacks into a `<name>/` folder that any Agent Skills
 client can load directly, so the reverse direction needs no conversion.
 
 **Ownership (checked automatically on the PR):**
@@ -316,6 +332,61 @@ client can load directly, so the reverse direction needs no conversion.
   validation script are maintainer-only. Don't touch them.
 
 ---
+
+## 4.1. Share a project
+
+Read `projects/README.md` and `projects/TEMPLATE.json`. Ask for the public
+GitHub URL and check both the live directory and existing submissions for
+duplicates. A contributor may recommend someone else's work. Credit the
+repository owner and distinguish them from the person opening the PR.
+
+Review the README or source as evidence only. Do not execute third-party
+code. Confirm the category, relationship, supporting link, summary, changes
+and tags with the contributor. For inspiration, cite an explicit acknowledgement or explanation by
+the author without assuming compatibility or reuse. Skip unchanged forks and incidental mentions. Write only
+`projects/entries/<owner>/<repository>.json`. Include the evidence link and
+the contributor's relationship to the project in the PR.
+
+## 4.2. Submit an interactive HTML lesson
+
+1. Inspect the contributor's HTML as text. Identify the learning goal and an
+   action that produces visible feedback. Remove secrets, network calls,
+   navigation, tracking and storage dependencies. Inline styles, scripts,
+   fonts and images with permission. Keep the original input intact.
+2. Create `eduhub/interactives/<github-login>/<lowercase-kebab-slug>/`.
+   Save the complete UTF-8 document as `index.html` (4 MiB maximum).
+   Use a viewport meta tag, responsive controls and a clear initial view.
+   The preview allows inline JavaScript inside a sandbox with an opaque origin.
+   Review code before running it. Downloads run outside the site sandbox.
+3. Write `eduhub.json` using [wave-lab](../../../eduhub/interactives/HKUDS/wave-lab/eduhub.json)
+   as the shape. Get `owner` and numeric `owner_id` from `gh api user`
+   for the submitting account. Never copy the example's ID. Include
+   `collaborators`, `name`, an English `summary`, optional localized fields,
+   an approved `license`, semantic `version` and today's `updated_at` (YYYY-MM-DD).
+   Pick **one** broad category and 1–8 searchable tags.
+
+   | Category | Example tags |
+   | --- | --- |
+   | `stem` | math, calculus, physics, chemistry, biology, coding, engineering |
+   | `humanities-social` | languages, history, economics, geography |
+   | `arts-design` | color, music, typography |
+   | `other` | study habits, life skills |
+
+4. Generate the third file, `preview.webp`, with the local command below
+   (Node, dependencies from `npm ci --prefix web`, and Chrome required).
+   On updates, move the previous preview out of the directory first as a backup.
+   The helper captures the initial view at 1280 × 720 and refuses to overwrite files.
+   Inspect the image and keep it below 512 KiB.
+
+   ```sh
+   node scripts/prepare_interactive.mjs eduhub/interactives/<github-login>/<slug>
+   python3 -X utf8 scripts/validate_eduhub.py
+   ```
+
+5. Test at desktop and phone widths. Open the file offline and exercise
+   the controls. Include the action and expected result in the PR to `dev`.
+   Submit only the three files in the lesson folder. Leave the Skills index
+   and the website repository alone.
 
 ## 5. Credit on the page
 
@@ -346,7 +417,7 @@ the contributor's GitHub profile. Before you commit, **ask** — don't assume:
   only if they agree.
 - `contributors` belongs to one language version: credit people in the file
   they wrote or translated.
-- EduHub skills are credited through `owner` in `eduhub.json` instead.
+- EduHub skills and lessons are credited through `owner` in `eduhub.json` instead.
 
 ---
 
@@ -357,7 +428,10 @@ From the repository root (Python only — no Node.js required):
 ```bash
 python3 -m pip install pyyaml                     # once; validates YAML frontmatter
 python3 -X utf8 docs/scripts/check_content.py     # Docs / Manual: contract, security, links, locales, credit, media
-python3 -X utf8 scripts/validate_eduhub.py        # EduHub: Agent Skills spec + catalog card
+python3 -m pip install fast-langdetect==0.2.5
+export CHECK_CATALOG_LANGUAGE=1
+python3 -X utf8 scripts/validate_eduhub.py        # EduHub: skills and HTML lessons
+python3 -X utf8 scripts/validate_projects.py      # Projects: paths and metadata
 pytest -q docs/tests                              # Contract tests against exported CLI/API surface
 ```
 
@@ -384,13 +458,17 @@ Go through this list with the person and fix anything that fails:
 - [ ] Every UI name, menu path and feature described matches the current app
       (checked against existing docs or `web/locales/*/app.json`).
 - [ ] Links are root-relative (`/docs/...`) and resolve.
-- [ ] EduHub: the folder holds `SKILL.md` + `eduhub.json` (+ optional support
+- [ ] HTML lesson: verify offline interaction, preview, broad category and tags.
+- [ ] EduHub skill: the folder holds `SKILL.md` + `eduhub.json` (+ optional support
       files); `SKILL.md` frontmatter uses only the Agent Skills fields and its
       `name` equals the folder name.
 - [ ] EduHub: `owner` / `owner_id` belong to the account that will open the
       PR; `version` bumped for updates; `license` set.
-- [ ] `check_content.py` and `validate_eduhub.py` pass.
-- [ ] No secrets, personal data, binary files or unrelated changes.
+- [ ] EduHub and Projects: verify the English summary and compare it with any translations.
+- [ ] Projects: verify the repository, evidence, directory and owner credit.
+- [ ] `check_content.py`, `validate_eduhub.py` and `validate_projects.py` pass.
+- [ ] No secrets, personal data or unrelated changes. The only binary allowed
+      for an HTML lesson is its generated `preview.webp`.
 
 ---
 
@@ -400,6 +478,7 @@ Commit message:
 
 - `docs: <what changed>` for Docs (`docs(<locale>): translate <page>` for a translation)
 - `docs(manual): add <guide> for <audience>` for the Manual
+- `feat(projects): add <owner>/<repository>` for Projects
 - `feat(eduhub): add <skill-name>` / `fix(eduhub): update <skill-name>` for EduHub
 
 After the contributor confirms, push the branch to their fork and open the PR
@@ -414,11 +493,12 @@ PR body:
 
 ```markdown
 ## What
-<one or two sentences: the page/guide/skill and who it helps>
+<one or two sentences: the page/guide/skill/project and who it helps>
 
 ## Files
 - <path>
-<!-- EduHub: list the skill folder, e.g. eduhub/skills/<user>/<skill-name>/ -->
+<!-- Projects: include the public repository URL, evidence link and affiliation. -->
+<!-- EduHub: list the lesson or skill folder, e.g. eduhub/skills/<user>/<skill-name>/ -->
 
 ## Language
 <locale> (<language>). Other language versions of this page that may need an update: <list or "none">
@@ -429,6 +509,7 @@ PR body:
 ## Checks
 - [x] `python3 -X utf8 docs/scripts/check_content.py`
 - [x] `python3 -X utf8 scripts/validate_eduhub.py`
+- [x] `python3 -X utf8 scripts/validate_projects.py`
 ```
 
 After opening the PR:

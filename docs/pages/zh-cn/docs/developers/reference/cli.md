@@ -309,7 +309,7 @@ Hub 引用格式为 `<hub>:<slug>[@version]`，也支持带 owner 的 `<hub>:<ow
 
 `install` 的 flag：`--name` 换个本地名字安装，`--force` 覆盖同名技能，`--allow-unverified` 无视可疑裁定继续装。
 
-EduHub 是只读目录：新技能和更新都通过 Pull Request 提交，在 `eduhub/skills/<github-username>/<skill-name>/` 下添加一个 Agent Skills 文件夹（见 [EduHub](/zh-cn/docs/customize/eduhub/)）。
+EduHub 是只读目录：新技能和更新都通过 Pull Request 提交，在 `eduhub/skills/<github-username>/<skill-name>/` 下添加一个 Agent Skills 文件夹（见[技能与 EduHub](/zh-cn/docs/customize/skills/#eduhub)）。
 
 额外的注册表 —— 或覆盖某个内置项，例如把 `eduhub` 指向自建镜像 —— 在 `settings/skill_hubs.json` 里声明：`type: "clawhub"` 指向任意兼容的 HTTP API，`type: "command"` 包一个把包下载到 `{dest}` 的命令行工具，`"default"` 决定裸 slug 使用哪个 hub。在多用户部署里，这套主机 CLI 操作管理员工作区：装好的技能在 grant 分配之前对其他用户不可见。相比之下，已登录用户在 Web 端点 **Install** 会写入调用者自己的私有 skill 库；admin 分配的 skill 仍按 grant 限定且只读。
 

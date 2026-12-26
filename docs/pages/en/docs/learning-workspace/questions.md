@@ -4,7 +4,7 @@ description: Generate one practice set in Chat, save it to the question bank, an
 quadrant: how-to
 ---
 
-Generate one set and answer one item in [Practice a topic](/docs/learn/practice-a-topic/).
+For an illustrated quiz-and-recall walkthrough, see [Preparing for an exam](/manual/university/exam-prep/) in the Cookbook.
 
 Generate one set, save it into this workspace's question bank, and answer it from there. Importing your own questions, the recall schedule, and the mistake list are further down this page.
 

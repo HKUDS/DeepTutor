@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Color harmonies · 色彩搭配</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0;background:#faf5ea;color:#332825;font:clamp(14px,1.9vw,22px) system-ui}
+main {display:grid;grid-template-columns:1fr 1.3fr;gap:7vw;align-items:center;padding:7vw;max-width:1350px;margin:auto}
+h1 {font:500 clamp(32px,4.9vw,68px) Georgia,serif;margin:0 0 .45em;letter-spacing:-.04em}
+#wheel {border-radius:50%;aspect-ratio:1;background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red);position:relative}
+#wheel:before {content:'';position:absolute;inset:26%;border-radius:50%;background:#faf5ea}
+b {position:absolute;inset:45%;border:4px solid white;border-radius:50%;box-shadow:0 1px 6px #0005}
+section {display:flex;flex-direction:column;gap:.8em}
+input {accent-color:#332825;width:100%;cursor:pointer}
+select {font:inherit;color:inherit;background:transparent;border:1px solid #b9aea3;padding:.5em;border-radius:8px;width:100%}
+#palette {display:flex;overflow:hidden;border-radius:12px}
+span {flex:1;text-align:center;padding:clamp(3em,10vw,160px) 0 .6em;color:white;text-shadow:0 1px 5px #0009}
+@media(max-width:600px){main{grid-template-columns:1fr}#wheel{width:52%;margin:auto}}
+</style>
+<main>
+<div id="wheel" aria-hidden="true"></div>
+<section>
+<h1>Color harmonies</h1>
+<select id="mode" aria-label="Harmony · 搭配方式">
+<option value="0,120,240">Triadic · 三角色</option>
+<option value="0,180">Complementary · 互补色</option>
+<option value="-30,0,30">Analogous · 邻近色</option>
+</select>
+<div id="palette"></div>
+<label for="hue">Hue · 色相</label>
+<input id="hue" type="range" min="0" max="359" value="15">
+</section>
+</main>
+<script>
+const get = id => document.getElementById(id);
+function mix() {
+  get('wheel').replaceChildren();
+  get('palette').replaceChildren();
+  for (const delta of get('mode').value.split(',')) {
+    const angle = (Number(get('hue').value) + Number(delta) + 360) % 360;
+    const marker = document.createElement('b');
+    marker.style.transform = 'rotate(' + angle + 'deg) translateY(-380%)';
+    get('wheel').append(marker);
+    const chip = document.createElement('span');
+    chip.style.background = 'hsl(' + angle + ' 78% 54%)';
+    chip.textContent = angle + '°';
+    get('palette').append(chip);
+  }
+}
+get('hue').oninput = get('mode').onchange = mix;
+mix();
+</script>
+</html>

@@ -1,10 +1,23 @@
 ---
-title: Docker 运维
-description: 已发布容器的卷、端口、反向代理、本地模型和升级。
+title: Docker 部署与运维
+description: 单容器运行 DeepTutor 官方镜像，配置宿主机工作区卷、后台运行、反向代理、本地模型连接与版本升级。
 quadrant: how-to
 ---
 
-第一次运行的命令在 [Docker 教程](/zh-cn/docs/get-started/docker/)。本页是之后的部署操作。
+使用 GitHub Container Registry 官方镜像即可单容器运行完整 Web 应用（`ghcr.io/hkuds/deeptutor:latest` 为当前稳定版，`ghcr.io/hkuds/deeptutor:<version>` 为精确版本标签）。
+
+## 快速启动
+
+```bash
+docker run --rm --name deeptutor \
+  -p 127.0.0.1:3782:3782 \
+  -v deeptutor-data:/app/data \
+  ghcr.io/hkuds/deeptutor:latest
+```
+
+> **仅需映射 `3782` 端口。** 浏览器只与前端 origin 通信；容器内的 Next.js 中间件（`web/proxy.ts`）会在容器内部将 `/api/*` 与 `/ws/*` 转发给 FastAPI 后端，无需把 `8001` 暴露到宿主机（仅在需要用 `curl` 或脚本直连后端 API 时才可选映射 `-p 127.0.0.1:8001:8001`）。
+
+打开 <http://127.0.0.1:3782>。首次启动会自动创建 `/app/data/user/settings/*.json`，进入网页设置页配置模型提供方即可。配置、API key、日志、默认内容工作区、记忆、知识库与伙伴工作区（`data/partners/<id>/`）均持久化在 `deeptutor-data` 卷中。可选依赖请通过环境变量 `DEEPTUTOR_EXTRAS`（系统包用 `DEEPTUTOR_APT_PACKAGES`）声明在容器部署上，容器每次启动会自动补齐。
 
 ## 选择宿主机上的内容工作区
 

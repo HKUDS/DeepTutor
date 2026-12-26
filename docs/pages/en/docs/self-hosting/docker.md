@@ -1,10 +1,23 @@
 ---
-title: Docker operations
-description: Volumes, ports, reverse proxies, local models, and upgrades for the published container.
+title: Docker deployment & operations
+description: Run the published single-container DeepTutor image, mount host workspaces, configure reverse proxies, connect local models, and upgrade.
 quadrant: how-to
 ---
 
-The first-run command stays on the [Docker tutorial](/docs/get-started/docker/). This page is the rest of the deployment.
+Run the full Web app and backend in a single container from GitHub Container Registry (`ghcr.io/hkuds/deeptutor:latest` for the current stable release, or `ghcr.io/hkuds/deeptutor:<version>` for an exact tag).
+
+## Quickstart run
+
+```bash
+docker run --rm --name deeptutor \
+  -p 127.0.0.1:3782:3782 \
+  -v deeptutor-data:/app/data \
+  ghcr.io/hkuds/deeptutor:latest
+```
+
+> **Only `3782` needs to be published.** The browser talks exclusively to the frontend origin; the Next.js middleware (`web/proxy.ts`) forwards every `/api/*` and `/ws/*` request to the FastAPI backend **inside the container**, so you do not need to expose `8001` for the UI to work (publish `-p 127.0.0.1:8001:8001` only if you want direct `curl` or script access to the API).
+
+Open <http://127.0.0.1:3782>. On first boot the container initializes `/app/data/user/settings/*.json`; configure model providers in Web Settings. Settings, API keys, logs, the default content workspace, memory, knowledge bases, and Partner workspaces (`data/partners/<id>/`) all persist in `deeptutor-data`. Declare optional extras via `DEEPTUTOR_EXTRAS` (and `DEEPTUTOR_APT_PACKAGES`) on the container rather than installing packages inside a shell.
 
 ## Select a host content workspace
 

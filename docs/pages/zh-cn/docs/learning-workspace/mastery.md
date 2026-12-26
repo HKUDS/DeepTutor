@@ -4,7 +4,7 @@ description: 跟一个主题学，直到路径记下你已经表现出这项能�
 quadrant: how-to
 ---
 
-给一个路标记下结果，按[沿着路径学完](/zh-cn/docs/learn/follow-a-path/)走一遍。
+想看带 GIF 动图的实操案例，可参考使用手册中的[学透一个单元](/zh-cn/manual/high-school/unit-study/)。
 
 精通之路把一个目标变成一条走得完的路线，并记下你是否已经表现出这项能力。先跟一个主题。模式、证据类型和复习日程在这一页后面。
 

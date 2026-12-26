@@ -4,7 +4,7 @@ description: Follow one topic until the path records that you have shown the ski
 quadrant: how-to
 ---
 
-Record one waypoint in [Follow a path](/docs/learn/follow-a-path/).
+For an illustrated step-by-step recipe, see [Mastering a unit](/manual/high-school/unit-study/) in the Cookbook.
 
 A Mastery Path turns one goal into a route and records whether you have shown the skill. Start with one topic. Modes, evidence types, and the review schedule are further down this page.
 

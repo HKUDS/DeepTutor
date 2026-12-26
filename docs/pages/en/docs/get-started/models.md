@@ -1,12 +1,12 @@
 ---
 title: Model setup guide
-description: A beginner-friendly guide to DeepTutor's providers, API keys, and seven model categories—showing what you need on day one and what can wait.
+description: A beginner-friendly guide to DeepTutor's providers, API keys, Codex sign-in, and seven model categories—showing what you need on day one.
 quadrant: explanation
 ---
 
 When you open **Settings → Models & services**, you see seven sections: Providers, Language models, Task models, Embedding models, Search, Voice, and Multimodal. You do not need to configure all of them to start using DeepTutor.
 
-This guide explains what those terms mean, which single model you need on day one, how to choose among the three access paths, and how to avoid the most common beginner mistakes. If you already know the concepts and want default base URLs or local endpoints, go to [Provider reference](/docs/get-started/providers/).
+This guide explains what those terms mean, which single model you need on day one, how account sign-in (such as OpenAI Codex) works, and how to avoid the most common beginner mistakes. If you already know the concepts and want default base URLs or local endpoints, go to [Provider reference](/docs/get-started/providers/).
 
 ![Settings → Models & services navigation rail showing all seven service sections](/screenshots/dev/models-settings-overview.png)
 
@@ -44,7 +44,7 @@ In **Settings → Runtime status**, DeepTutor grades each capability as a blocke
 Reading an uploaded problem photo, screenshot, or PDF figure relies on your **Language model's image-input (Vision) capability**, not on the **Multimodal** image-generation service. Choose a vision-capable language model if you plan to use Vision Solver or study illustrated papers.
 :::
 
-## 3. Three ways to get a model
+## 3. Three ways to get a model (including OpenAI Codex sign-in)
 
 | Path | Best for | Cost & setup | Examples |
 | --- | --- | --- | --- |
@@ -55,6 +55,16 @@ Reading an uploaded problem photo, screenshot, or PDF figure relies on your **La
 :::caution[A chat web subscription is not the same as API credit]
 Paid web chat plans (such as ChatGPT Plus or standard consumer web memberships) do not automatically include API console credits. For API-key providers, create your key in the vendor's **API developer console** and verify available balance. If you want to reuse a ChatGPT plan directly, choose **OpenAI Codex** (account sign-in) instead of **OpenAI** (API key).
 :::
+
+### Signing in with OpenAI Codex
+
+OpenAI Codex sign-in uses your own ChatGPT subscription without an `OPENAI_API_KEY`:
+
+1. Open **Settings → Models & services** and add **OpenAI Codex**.
+2. Complete the browser sign-in opened by DeepTutor. The provider redirects back to `GET /api/auth/openai-codex/callback` with `code` and `state` (or `error` if declined).
+3. Once the callback page confirms authentication was received, return to DeepTutor. Models load from your account's live catalog (becoming the active model automatically only if no LLM was configured yet).
+
+Tokens live exclusively in `data/system/user-secrets/<owner>/private/openai-codex/`—DeepTutor never reads or modifies `~/.codex`, and tokens are isolated to each signed-in account rather than shared via user grants. On local Docker or Podman deployments, use the temporary loopback callback bridge documented in the repository's [containerization guide](https://github.com/HKUDS/DeepTutor/blob/dev/docs-for-dev/CONTAINERIZATION.md#temporary-local-codex-oauth-bridge).
 
 ## 4. Reading model capability toggles
 
@@ -90,7 +100,7 @@ If you already built a Knowledge Base and later switch to a different **Embeddin
 | `No active LLM model is configured` | No model is set as default, or you clicked **Save draft** instead of **Apply changes** | Open **Language models**, confirm the **Default model** badge, and click **Apply changes**. |
 | **Test provider** succeeds, but **Test model** fails | The provider is reachable, but your account lacks access to that model, has no credit, or the Model ID has a typo | Pick a model your account can call, verify the exact **Model ID** in provider docs, and check your API balance. |
 | Requests time out or fail to connect | The provider's marketing homepage or placeholder `https://api.example.com/v1` was entered as the URL | Leave **Provider URL** blank for official defaults, or paste the exact API endpoint from your provider's integration guide. |
-| Docker cannot reach local Ollama | Inside Docker, `localhost` points to the container itself, not your host computer | Replace `localhost` with `host.docker.internal`; see the [Docker guide](/docs/get-started/docker/). |
+| Docker cannot reach local Ollama | Inside Docker, `localhost` points to the container itself, not your host computer | Replace `localhost` with `host.docker.internal`; see the [Docker guide](/docs/self-hosting/docker/). |
 | Changing the default model did not change an old chat | Existing conversations retain their previous session model | Switch the model using the selector beside the chat composer, or start a new chat. |
 
 ## 7. Tip: update settings from chat later

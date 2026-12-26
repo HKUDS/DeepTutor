@@ -9,6 +9,7 @@ on:
       - "eduhub/**"
       - "docs/public/eduhub/**"
       - "scripts/validate_eduhub.py"
+      - "scripts/catalog_summaries.py"
       - "deeptutor/services/skill/spec.py"
       - ".github/workflows/eduhub-ownership.yml"
 

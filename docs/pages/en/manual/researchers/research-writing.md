@@ -1,23 +1,28 @@
 ---
 title: Writing a research report
-description: Trace a claim back to its evidence, then write a paragraph that keeps the source in reach.
+description: Run a cited Research report over your papers or web preprints, verify claims against original sources, and draft in the Notebook.
 quadrant: how-to
 sidebar:
   order: 1
 ---
 
-## Find evidence for a claim
+Use this workflow when you want papers and primary sources to stay attached to every claim while you move from literature review to your own draft.
 
-1. Open **Chat → Research** in the project workspace. Attach a knowledge base if the report should draw on your own papers.
-2. Narrow the request to one comparison. Try “How do these studies measure long-term recall? Compare the delay before testing and the outcome each study measured. Cite each source.”
-3. Open the citation for one claim in the report. Check the original methods and results before saving the passage to **Favorites**.
+## Run a cited research question
 
-[Run a cited research question](/docs/learn/research-a-question/)
+![Choose Research and type a cited question](/gifs/learn-research-a-question.gif)
 
-## Write from the original sources
+1. Open **Home → Chat** in your project workspace, open **Mode**, and choose **Research** (**Research settings** opens beside the composer).
+2. Attach a knowledge base when sources should come from your own paper library; leave it off to use the web and arXiv preprint search allowed in this workspace.
+3. Ask one focused, bounded question, such as: “What changed in retrieval-augmented generation after 2023? Cite the papers you use, and stop at six.”
+4. Wait for the structured report in the thread, then open the cited source on any key claim to inspect its original methods and results before relying on it. Save verified passages to **Favorites**.
 
-1. Open **Home → Learning notebook** and create a page for your research question. Use **Insert favorite** to bring in the passage you checked.
-2. Below it, write your claim, the evidence and what the study leaves unresolved. Select your paragraph and ask Dito which sentence needs more support.
-3. Review any suggested edits against the source. Export the page as Word or Markdown when you are ready to share a draft.
+![A finished Research report with a citation](/screenshots/dev/learn-research-report.png)
 
-[Use sources in the Learning notebook](/docs/learning-workspace/notebook/)
+## Draft from verified sources in the Notebook
+
+1. Open **Home → Learning notebook** and create a page for your research question. Use **Insert favorite** to bring in the verified passages.
+2. Below each passage, write your own claim, supporting evidence, and open limitations. Select your paragraph and ask Dito which sentence needs stronger support.
+3. Check suggested edits against the original source, then export the finished draft as Word or Markdown.
+
+[See Chat & Deep Research reference](/docs/learning-workspace/chat/) · [See Learning notebook guide](/docs/learning-workspace/notebook/)

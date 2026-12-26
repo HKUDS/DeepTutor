@@ -27,7 +27,7 @@ A reply can be inserted below the line for review or saved as a subpage. Propose
 
 ## Bring sources into your own writing
 
-Use **Insert favorite** to search, preview and insert original records from [Favorites](/docs/learning-workspace/favorites/). You can also ask Dito to synthesize several favorites with citations. Source insertion and knowledge-base actions help ground notes in material you can revisit.
+Use **Insert favorite** to search, preview and insert original records from [Favorites](/docs/learning-workspace/resources/#favorites). You can also ask Dito to synthesize several favorites with citations. Source insertion and knowledge-base actions help ground notes in material you can revisit.
 
 For example, create `Conditional probability`, insert a saved explanation, then write your own counterexample. Ask Dito to check the argument and propose a clearer paragraph; review the suggestion before applying it. Keep a `Practice` subpage for the questions the topic raises.
 

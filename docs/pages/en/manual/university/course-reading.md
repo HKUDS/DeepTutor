@@ -1,23 +1,29 @@
 ---
 title: Reading for class
-description: Work through a difficult passage in your lecture notes and keep an explanation you can return to.
+description: Attach a lecture PDF to ask source-cited questions in Chat, then annotate and export difficult passages in Immersive Reading.
 quadrant: how-to
 sidebar:
   order: 1
 ---
 
-## Work through a passage
+Start here when you already have lecture slides, notes, or a reading PDF and want every answer grounded in passages you can open and check yourself.
 
-1. Open **Learning → Immersive Reading**, create a collection for the class, and add the lecture PDF.
-2. Select the sentence where you lost the argument. Ask “Which assumption lets the author take this step? Show me where they introduce it.”
-3. Open the cited page. Read the lines around the reference, then try restating the step while the tutor's answer is hidden.
+## Ask a question that cites your lecture file
 
-[Open the Immersive Reading guide](/docs/learning-workspace/reading/)
+![Attach a primer and ask for a citation](/gifs/learn-ask-with-source.gif)
 
-## Keep a note for next class
+1. Select the course's workspace and open **Home → Chat**.
+2. Open **Resources** (`+`) and attach the lecture PDF or a saved passage.
+3. Ask a focused question that requires a citation, such as: “Explain why low sampling rates can make two different signals look identical; cite this primer.”
+4. Read the reply first, then click the citation badge to open the exact passage and verify how the author stated it.
 
-1. Highlight the sentence that unlocked the argument. Add a note explaining it in your own words.
-2. Open the marks list and use the note to find your way back to the passage. Add a question about anything still unclear.
-3. Export the marks as Markdown to take your questions to class. For highlights that travel with the original PDF, choose the annotated PDF export.
+![A reply that cites the attached primer](/screenshots/dev/learn-ask-with-source.png)
 
-[Read about highlights and exports](/docs/learning-workspace/reading/#taking-your-marks-with-you)
+## Read closely and keep notes for next class
+
+1. When you want the full document open beside the conversation, open **Learning → Immersive Reading**, create a collection for the course, and add the PDF.
+2. Select any sentence where you lost the argument and ask: “Which assumption lets the author take this step? Show me where they introduce it.”
+3. Highlight the sentence that unlocked the argument and add a margin note in your own words (plus any follow-up question for class).
+4. Export your marks as Markdown to bring questions to class, or export an annotated PDF so highlights travel with the original file.
+
+[See Chat controls & attachments](/docs/learning-workspace/chat/) · [Open the Immersive Reading guide](/docs/learning-workspace/reading/)

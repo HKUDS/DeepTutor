@@ -1,12 +1,12 @@
 ---
 title: 模型配置指南
-description: 面向新手的 DeepTutor 模型概念与配置说明：看懂提供方、API Key 与七类模型，明确第一天该配哪一个。
+description: 面向新手的 DeepTutor 模型概念与配置说明：看懂提供方、API Key、Codex 登录与七类模型，明确第一天该配哪一个。
 quadrant: explanation
 ---
 
 打开 **设置 → 模型与服务（Settings → Models & services）** 时，你会看到提供方、语言模型、后台任务模型、嵌入模型、搜索、语音与多模态七个入口。你不需要把它们全部配完才能使用 DeepTutor。
 
-这篇指南帮你弄清三件事：**这些词分别是什么意思**、**第一天真正需要配哪一个**，以及**新手最常踩哪些坑**。如果你已经熟悉概念、想直接查各平台的默认地址和本地模型参数，请看[提供方与参数参考](/zh-cn/docs/get-started/providers/)。
+这篇指南帮你弄清四件事：**这些词分别是什么意思**、**第一天真正需要配哪一个**、**OpenAI Codex 等账号登录怎么用**，以及**新手最常踩哪些坑**。如果你已经熟悉概念、想直接查各平台的默认地址和本地模型参数，请看[提供方与参数参考](/zh-cn/docs/get-started/providers/)。
 
 ![设置 → 模型与服务左侧导航栏，展示七个模型与服务入口](/screenshots/dev/models-settings-overview.png)
 
@@ -44,7 +44,7 @@ quadrant: explanation
 “看图”依靠的是**语言模型自身的图像输入（Vision）能力**，不是 **多模态** 页面里的文生图服务。如果你需要拍照解题或看懂论文里的图表，在 **语言模型** 中选择支持图像输入的型号即可。
 :::
 
-## 3. 三种获取模型的方式，怎么选？
+## 3. 三种获取模型的方式（含 OpenAI Codex 登录）
 
 | 方式 | 适合谁 | 费用与门槛 | 典型代表 |
 | --- | --- | --- | --- |
@@ -55,6 +55,16 @@ quadrant: explanation
 :::caution[网页聊天会员 ≠ API 额度]
 你在 OpenAI、DeepSeek、Claude 等官网购买的网页版会员（例如 ChatGPT Plus），通常**不包含** API 开放平台的调用额度。使用 API Key 方式时，需要到厂商的 **API 开放平台 / 开发者控制台** 创建密钥并检查余额。如果你想直接复用 ChatGPT 订阅权限，请在提供方中选择 **OpenAI Codex**（账号登录），而不是 **OpenAI**（API Key）。
 :::
+
+### OpenAI Codex 订阅登录说明
+
+OpenAI Codex 登录直接复用你的 ChatGPT 订阅，无需填写 `OPENAI_API_KEY`：
+
+1. 打开 **设置 → 模型与服务**，添加 **OpenAI Codex** 并完成自动打开的浏览器登录。
+2. 提供方会将浏览器重定向至 `GET /api/auth/openai-codex/callback`（附带 `code` 与 `state`，拒绝登录则带 `error`）。
+3. 看到回调页提示已收到认证后回到 DeepTutor，模型列表会从账号实时目录加载（仅在尚未配置任何 LLM 时自动设为当前模型）。
+
+令牌仅保存在 `data/system/user-secrets/<owner>/private/openai-codex/`，不会读取或改动本机 `~/.codex` CLI 登录，且严格绑定当前登录用户、不可通过授权共享给其他账号。本地 Docker 或 Podman 部署由于使用独立回环网络，登录回调期间需开启临时桥接，详见仓库[容器化指南](https://github.com/HKUDS/DeepTutor/blob/dev/docs-for-dev/CONTAINERIZATION.md#temporary-local-codex-oauth-bridge)。
 
 ## 4. 看懂模型卡片上的四项能力开关
 
@@ -90,7 +100,7 @@ DeepTutor 的设置页采用 **草稿—应用（draft-and-apply）** 模式：�
 | 提示 `No active LLM model is configured` | 没有设为默认模型，或者只点了 **Save draft** 没点 **Apply changes** | 回到 **语言模型**，确认模型标有 **Default model**，再点击底部 **Apply changes**。 |
 | **Test provider** 通过，但 **Test model** 失败 | 平台连通了，但账号没有该具体型号的权限、余额不足，或 Model ID 拼写有误 | 换一个账号有权限的型号，核对平台文档中的准确 **Model ID**，并检查 API 余额。 |
 | 填写 URL 后一直超时或连接失败 | 把厂商官网首页当成了 API 地址，或照抄了示例占位符 `https://api.example.com/v1` | 官方平台留空走默认地址；中转或自建服务请核对平台接入文档给出的完整 API 地址，并检查网络。 |
-| Docker 部署后连不上本机 Ollama | 在容器里，`localhost` 指的是容器自己，不是宿主机 | 把地址中的 `localhost` 换成 `host.docker.internal`，详见[Docker 文档](/zh-cn/docs/get-started/docker/)。 |
+| Docker 部署后连不上本机 Ollama | 在容器里，`localhost` 指的是容器自己，不是宿主机 | 把地址中的 `localhost` 换成 `host.docker.internal`，详见[Docker 部署与运维](/zh-cn/docs/self-hosting/docker/)。 |
 | 改完默认模型，旧对话里还是老模型 | 已有对话会保留之前的会话级模型选择 | 在该对话输入框旁的模型选择器里手动切换，或新建一段对话。 |
 
 ## 7. 进阶提示：接通首个模型后，可以直接在对话里改设置

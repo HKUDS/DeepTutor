@@ -4,7 +4,7 @@ description: The control plane for DeepTutor — appearance, network, workspace,
 quadrant: how-to
 ---
 
-Settings is the operational control plane for DeepTutor. Most sections use a **draft-and-apply** model: you edit a draft, test it, then **Apply** — so a bad provider change never takes down a working setup. Values persist to `data/user/settings/*.json` (and a couple of YAML files) in your account. The file names and the setup-agent keys are listed in [Configuration files](/docs/self-hosting/configuration/).
+Settings is the operational control plane for DeepTutor. Most sections use a **draft-and-apply** model: you edit a draft, test it, then **Apply** — so a bad provider change never takes down a working setup. Values persist to `data/user/settings/*.json` (and a couple of YAML files) in your account. The file names and the setup-agent keys are listed in [Runtime home & configuration](/docs/self-hosting/).
 
 ## Where it is
 
@@ -119,5 +119,5 @@ Automatic **Update and restart** is offered only for a regular PyPI install insi
 
 - [Providers](/docs/get-started/providers/) — model and search setup recipes
 - [DeepTutor Ecosystem](/docs/customize/) — Skills, MCP Services, and CLI Apps managed from Personalization
-- [Docker](/docs/get-started/docker/) — port and reverse-proxy notes
+- [Docker](/docs/self-hosting/docker/) — port and reverse-proxy notes
 - [Memory](/docs/learning-workspace/memory/) · [Knowledge Center](/docs/learning-workspace/knowledge/) · [My Agents](/docs/customize/agents/)

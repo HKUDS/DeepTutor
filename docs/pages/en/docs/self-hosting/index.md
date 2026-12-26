@@ -1,23 +1,49 @@
 ---
-title: Runtime home
-description: Where a self-hosted DeepTutor keeps settings, workspaces, and account data.
-quadrant: explanation
+title: Runtime home & configuration
+description: Where self-hosted DeepTutor stores settings, workspaces, and account data—and which JSON files and setup keys control a deployment.
+quadrant: reference
 ---
 
-Every install path lands in the same runtime home. Settings live in `data/user/settings/` under the directory you launch from, or under `DEEPTUTOR_HOME` / `deeptutor start --home` when you set one. Knowledge bases, memory, Partner runtime state, multi-user accounts, and audit logs live in that same `data/` tree. Persist the tree, and persist any content-workspace directories you configured separately.
+Every installation path lands in the same **runtime home** layout. Settings live in `data/user/settings/` under the directory you launch from, or under `DEEPTUTOR_HOME` / `deeptutor start --home` when you set one explicitly. Knowledge bases, memory, Partner runtime state, multi-user accounts, and audit logs live under that same `data/` tree—persist it along with any separately configured content-workspace folders.
 
-The runtime home is the deployment storage root. It is separate from the workspaces you select inside the app. Home, Learning, and Resources follow the active workspace. Partners and Personalization stay with the account.
+The runtime home is the deployment storage root, separate from the subject workspaces you switch inside the app: **Home**, **Learning**, and **Resources** follow the active workspace, while **Partners** and **Personalization** stay with the account.
 
-Process environment variables override only a few startup values, such as the ports passed to `deeptutor start`. Podman host-port mappings live in `.env.example`, not in the application settings files.
+## Choose a deployment path
 
-## Install paths
-
-| Path | When it fits | Page |
+| Path | Best for | Guide |
 | --- | --- | --- |
-| PyPI | Published packages, modular 1.7+ full app | [PyPI](/docs/self-hosting/pypi/) |
-| Source | Current dev checkout | [From source](/docs/self-hosting/source/) |
-| Docker | One published container | [Docker tutorial](/docs/get-started/docker/) and [operations](/docs/self-hosting/docker/) |
-| CLI only | No web frontend | [CLI only](/docs/self-hosting/cli-only/) |
-| Desktop | Double-click app on macOS or Windows | [Desktop editions](/docs/self-hosting/desktop/) |
+| **Docker** | Single published container with persistent volumes and reverse proxy | [Docker deployment & operations](/docs/self-hosting/docker/) |
+| **PyPI** | Published modular 1.7+ Python packages (`deeptutor[full]`) | [Install from PyPI](/docs/self-hosting/pypi/) |
+| **From Source** | Current `dev` checkout, local development, and hot reload | [Install from Source](/docs/self-hosting/source/) |
+| **CLI Only** | Headless servers and agent harnesses without the Web UI | [CLI-Only install](/docs/self-hosting/cli-only/) |
+| **Multi-User** | Team or classroom hosting with accounts, roles, and policies | [Multi-user deployment](/docs/self-hosting/multi-user/) |
+| **Desktop** | Single-user macOS, Windows, or Linux app with bundled runtimes | [Desktop quickstart](/docs/get-started/desktop/) |
 
-Desktop and Docker quickstarts stay under [Get started](/docs/get-started/). This section is the deployment map.
+## Settings JSON files
+
+DeepTutor reads runtime configuration from `data/user/settings/*.json` (project-root `.env` files are intentionally ignored; process environment variables override only startup flags such as ports, and `.env.example` is strictly for Podman host-port mappings). You can edit these values visually in [Settings](/docs/self-hosting/settings/).
+
+| File | What it holds |
+| --- | --- |
+| `interface.json` | Personal interface choices, including language and theme. |
+| `system.json` | Ports and the server-side API base. `next_public_api_base` is the address the frontend server uses to reach the backend; `cors_origins` lists allowed origins when auth is on. |
+| `document_parsing.json` | The document parsing engine. |
+| `model_catalog.json` | Provider profiles and the selected models. |
+| `auth.json` | Multi-user authentication (`enabled`, `token_expire_hours`, `cookie_secure`—see [Multi-user](/docs/self-hosting/multi-user/)). |
+
+## Keys the `setup` capability may write
+
+These rows from `deeptutor/services/config/settings_spec.py` list the exact knobs the conversational `setup` capability is permitted to update (secrets are never written here; credentials always use the dedicated Settings form):
+
+| Key | Area | Scope | Effect |
+| --- | --- | --- | --- |
+| `interface.language` | interface | personal | instant |
+| `interface.response_language` | interface | personal | instant |
+| `interface.theme` | interface | personal | instant |
+| `document_parsing.engine` | parsing | global | instant; already parsed documents keep their text until re-upload |
+| `catalog.llm` | models | global | instant, after a connectivity probe |
+| `catalog.embedding` | models | global | reindex, after a connectivity probe |
+| `catalog.search` | models | global | instant |
+| `web_fetch.backend` | models | global | instant |
+
+Personal rows live in the caller's own `interface.json`; global rows live in shared deployment settings and require administrator privileges.

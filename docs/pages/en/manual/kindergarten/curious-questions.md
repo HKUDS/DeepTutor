@@ -15,7 +15,7 @@ This guide is for parents: you drive the app while your child watches and tries 
 3. When the player appears, watch it once yourself and check that the content and wording suit your child. Then watch it together, and let your child try it with a flashlight afterwards.
 4. If you want sound and the lesson is silent, configure speech synthesis in **Settings → Models & services** and generate it again.
 
-[See how Video Lesson works](/docs/multimodal-studio/video-lesson/)
+[See how Video Lesson works](/docs/multimodal-studio/#video-lesson)
 
 ## Set up a persona for children
 
