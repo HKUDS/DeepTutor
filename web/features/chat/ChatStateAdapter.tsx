@@ -112,7 +112,9 @@ import { forwardReaderAction } from "@/lib/reading-reader-action";
 import {
   normalizeReadingMaterialId,
   normalizeReadingMaterialRevision,
+  normalizeReadingRegion,
   readingTurnFields,
+  type ReadingRegion,
 } from "@/lib/reading-turn-state";
 import {
   decideIdleTurnRecovery,
@@ -383,6 +385,8 @@ export interface MessageRequestSnapshot {
   readingMaterialRevision?: number;
   /** The passage the question was asked about, and the unit it came from. */
   readingSelection?: ReadingSelectionSnapshot;
+  /** The page area the question was asked about (#2741). */
+  readingRegion?: ReadingRegion;
   /** Complete wire context captured at first send for deterministic retry. */
   readingTurnFields?: ReturnType<typeof readingTurnFields>;
   watchingTurnFields?: { timed_media_id?: string; timed_media_viewport?: { time_seconds: number } };
@@ -2098,6 +2102,7 @@ function hydrateRequestSnapshot(
       ? String(stored.timedMediaId ?? stored.timed_media_id).trim()
       : "";
   const readingSelection = asReadingSelection(stored.readingSelection);
+  const readingRegion = normalizeReadingRegion(stored.readingRegion);
 
   if (config && Object.keys(config).length) snapshot.config = config;
   if (notebookReferences.length)
@@ -2141,6 +2146,7 @@ function hydrateRequestSnapshot(
   }
   if (timedMediaId) snapshot.timedMediaId = timedMediaId;
   if (readingSelection) snapshot.readingSelection = readingSelection;
+  if (readingRegion) snapshot.readingRegion = readingRegion;
   if (stored.capabilityOnce === true) snapshot.capabilityOnce = true;
   return snapshot;
 }
@@ -3363,42 +3369,38 @@ export function ChatStateAdapterProvider({
         questionNotebookReferences;
       const liveReadingFields = exactReplay ? {} : readingTurnFields(effectiveWorkspaceMode);
       const replaySelection = replaySnapshot?.readingSelection;
-      const effectiveReadingTurnFields = exactReplay
-        ? (replaySnapshot?.readingTurnFields ?? (replaySnapshot?.readingMaterialId
-          ? {
-              reading_material_id: replaySnapshot.readingMaterialId,
-              ...(replaySnapshot.readingMaterialRevision
-                ? { reading_material_revision: replaySnapshot.readingMaterialRevision }
-                : {}),
-              ...(replaySelection
-                ? { reading_viewport: { selection: replaySelection.quote,
-                    locator: replaySelection.locator } }
-                : {}),
-            }
-          : {}))
-        : replaySnapshot?.readingMaterialId
+      // A regenerate crops the same marked area, not whatever is marked now.
+      const replayRegion = replaySnapshot?.readingRegion;
+      // A regenerate answers the same passage, not whatever the reader
+      // happens to have selected now.
+      const replayReadingFields: ReturnType<typeof readingTurnFields> | undefined =
+        replaySnapshot?.readingMaterialId
         ? {
             reading_material_id: replaySnapshot.readingMaterialId,
             ...(replaySnapshot.readingMaterialRevision
-              ? {
-                  reading_material_revision:
-                    replaySnapshot.readingMaterialRevision,
-                }
+              ? { reading_material_revision: replaySnapshot.readingMaterialRevision }
               : {}),
-            // A regenerate answers the same passage, not whatever the reader
-            // happens to have selected now.
-            ...(replaySelection
+            ...(replaySelection || replayRegion
               ? {
                   reading_viewport: {
-                    selection: replaySelection.quote,
-                    ...(replaySelection.locator
-                      ? { locator: replaySelection.locator }
+                    ...(replaySelection
+                      ? {
+                          selection: replaySelection.quote,
+                          // An exact replay keeps a zero locator as recorded.
+                          ...(exactReplay || replaySelection.locator
+                            ? { locator: replaySelection.locator }
+                            : {}),
+                        }
                       : {}),
+                    ...(replayRegion ? { region: replayRegion } : {}),
                   },
                 }
               : {}),
           }
-        : liveReadingFields;
+        : undefined;
+      const effectiveReadingTurnFields = exactReplay
+        ? (replaySnapshot?.readingTurnFields ?? replayReadingFields ?? {})
+        : (replayReadingFields ?? liveReadingFields);
       const liveViewport = liveReadingFields.reading_viewport;
       const effectiveReadingSelection: ReadingSelectionSnapshot | undefined =
         replaySelection ??
@@ -3407,6 +3409,11 @@ export function ChatStateAdapterProvider({
               quote: liveViewport.selection,
               locator: liveViewport.locator ?? 0,
             }
+          : undefined);
+      const effectiveReadingRegion: ReadingRegion | undefined =
+        replayRegion ??
+        (liveReadingFields.reading_material_id && liveViewport?.region
+          ? liveViewport.region
           : undefined);
       const effectiveReadingMaterialId =
         effectiveReadingTurnFields.reading_material_id;
@@ -3480,6 +3487,9 @@ export function ChatStateAdapterProvider({
           : {}),
         ...(effectiveReadingSelection
           ? { readingSelection: effectiveReadingSelection }
+          : {}),
+        ...(effectiveReadingRegion
+          ? { readingRegion: effectiveReadingRegion }
           : {}),
         ...(Object.keys(effectiveReadingTurnFields).length
           ? { readingTurnFields: effectiveReadingTurnFields }
