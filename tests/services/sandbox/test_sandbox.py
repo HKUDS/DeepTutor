@@ -251,6 +251,32 @@ def test_restricted_subprocess_code_finds_home_and_temp_on_windows(tmp_path) -> 
     assert temp == tempfile.gettempdir()
 
 
+def test_restricted_subprocess_passes_systemdrive_next_to_systemroot(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # SYSTEMROOT without SYSTEMDRIVE makes a Python installed from the
+    # Microsoft Store drop a "%SystemDrive%" folder into the workdir.
+    monkeypatch.setenv("SYSTEMDRIVE", "C:")
+    monkeypatch.setenv("SYSTEMROOT", str(tmp_path / "systemroot"))
+
+    env = RestrictedSubprocessBackend(inherit_virtualenv=False)._build_env({})
+
+    assert env["SYSTEMDRIVE"] == "C:"
+    assert env["SYSTEMROOT"] == str(tmp_path / "systemroot")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Microsoft Store Python cache path")
+def test_restricted_subprocess_code_leaves_no_systemdrive_folder_on_windows(tmp_path) -> None:
+    result = asyncio.run(
+        RestrictedSubprocessBackend().exec(
+            ExecRequest.of_argv([sys.executable, "-c", "pass"], workdir=str(tmp_path))
+        )
+    )
+
+    assert result.exit_code == 0, result.stderr
+    assert not (tmp_path / "%SystemDrive%").exists()
+
+
 def test_backends_inherit_the_conda_environment_that_launched_deeptutor(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

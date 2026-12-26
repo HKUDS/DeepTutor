@@ -290,8 +290,10 @@ class RestrictedSubprocessBackend(SandboxBackend):
 
     # USERPROFILE/TEMP/TMP are the Windows HOME/TMPDIR: without them Path.home()
     # raises, "~" stays unexpanded, and temp files land in C:\Windows\Temp.
+    # SYSTEMROOT without SYSTEMDRIVE makes a Python installed from the
+    # Microsoft Store drop a "%SystemDrive%" folder into the workdir.
     _SAFE_ENV_KEYS = (
-        *("PATH", "PATHEXT", "HOME", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT"),
+        *("PATH", "PATHEXT", "HOME", "LANG", "LC_ALL", "TMPDIR", "SYSTEMDRIVE", "SYSTEMROOT"),
         *("USERPROFILE", "TEMP", "TMP"),
     )
 
