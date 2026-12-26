@@ -43,7 +43,7 @@ describe("mode suggestion bar", () => {
     const bar = screen.getByRole("status");
     expect(bar.className).toContain("min-h-[28px]");
     expect(bar.className).toContain("border-dashed");
-    fireEvent.click(screen.getByRole("button", { name: "Use Quiz Generation once" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use Quiz once" }));
     expect(onAccept).toHaveBeenCalledTimes(1);
   });
 

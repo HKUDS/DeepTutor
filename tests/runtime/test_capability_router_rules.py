@@ -20,10 +20,17 @@ def _decide(content: str):
     [
         ("Please generate 3 quiz questions", "deep_question"),
         ("给我出几道测验题", "deep_question"),
+        ("创建测验测试我对该知识的了解情况", "deep_question"),
+        ("请出题", "deep_question"),
+        ("生成 3 道选择题", "deep_question"),
+        ("通过主动提问帮我查缺补漏", "ask_questions"),
         ("Please give a complete step-by-step solution for x^2 = 4", "deep_solve"),
         ("请给出这道题的完整解题步骤", "deep_solve"),
+        ("请详细解答这道题", "deep_solve"),
         ("Please draw a diagram of the water cycle", "visualize"),
         ("请把这个过程做成动画", "visualize"),
+        ("可视化该概念", "visualize"),
+        ("画个图解释一下", "visualize"),
     ],
 )
 def test_explicit_specialized_requests_hit_matching_rules(content: str, capability: str) -> None:
@@ -117,3 +124,59 @@ def test_locked_chat_and_rule_miss_are_distinguishable() -> None:
     assert missed.strategy == "fallback"
     assert missed.outcome == "abstain"
     assert locked.reason != missed.reason
+
+
+@pytest.mark.parametrize(
+    ("content", "suggested_capability"),
+    [
+        ("写一份深度研究报告", "deep_research"),
+        ("Write a deep research report on attention mechanisms", "deep_research"),
+        ("做成视频讲解吧", "video_lesson"),
+        ("做成动画讲解视频", "video_lesson"),
+        ("Turn this into a video lesson", "video_lesson"),
+        ("用 Manim 做一个数学动画", "math_animator"),
+        ("生成数学动画", "math_animator"),
+        ("Create a math animation with Manim", "math_animator"),
+        ("把知识库做成双人播客概览", "audio_overview"),
+        ("生成这个主题的音频概览", "audio_overview"),
+        ("Create an audio overview from my knowledge base", "audio_overview"),
+    ],
+)
+def test_confirm_gated_capabilities_require_confirmation(
+    content: str, suggested_capability: str
+) -> None:
+    decision = _decide(content)
+    assert decision.strategy == "rule"
+    assert decision.outcome == "confirm"
+    assert decision.capability == "chat"
+    assert decision.suggested_capability == suggested_capability
+    assert decision.requires_confirm is True
+    assert decision.auto_routed is False
+    assert decision.matched_rule_ids
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "什么是视频讲解",
+        "什么是数学动画",
+        "什么是音频概览",
+        "What is Manim?",
+        "What is a video lesson?",
+        "What is an audio overview?",
+    ],
+)
+def test_confirm_gated_definition_questions_stay_in_chat(content: str) -> None:
+    decision = _decide(content)
+    assert decision.outcome == "abstain"
+    assert decision.capability == "chat"
+    assert decision.auto_routed is False
+
+
+def test_conflicting_math_animation_and_diagram_request_abstains() -> None:
+    decision = _decide("帮我生成数学动画并画个流程图")
+    assert decision.strategy == "rule"
+    assert decision.outcome == "abstain"
+    assert decision.capability == "chat"
+    assert decision.auto_routed is False
+    assert len(decision.matched_rule_ids) >= 2

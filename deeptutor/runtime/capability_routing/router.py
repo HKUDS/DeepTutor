@@ -12,7 +12,12 @@ from deeptutor.runtime.capability_routing.config_loader import (
 )
 from deeptutor.runtime.capability_routing.eligibility import CandidateSet, build_candidate_set
 from deeptutor.runtime.capability_routing.guard import evaluate_guard
-from deeptutor.runtime.capability_routing.policy import RULE_CONFIDENCE, RULE_MARGIN, policy_outcome
+from deeptutor.runtime.capability_routing.policy import (
+    CONFIRM_REQUIRED_CAPABILITIES,
+    RULE_CONFIDENCE,
+    RULE_MARGIN,
+    policy_outcome,
+)
 from deeptutor.runtime.capability_routing.rules import RuleMatchResult, match_rules
 from deeptutor.runtime.capability_routing.semantic import score_candidates
 from deeptutor.runtime.capability_routing.signals import RoutingSignals, collect_routing_signals
@@ -239,7 +244,7 @@ class CapabilityRouter:
                 confidence=verdict.confidence,
                 margin=verdict.margin,
                 suggested_capability=verdict.capability,
-                requires_confirm=verdict.capability == "deep_research",
+                requires_confirm=verdict.capability in CONFIRM_REQUIRED_CAPABILITIES,
                 scored=scored,
             )
         policy = policy_outcome(

@@ -486,19 +486,105 @@ class TurnRequestPreparer:
         routing_enabled = auto_preference.effective_auto_route
         capability_route = None
         if routing_enabled:
+            # Follow-up suggestion acceptance (FR-059): if the immediately
+            # preceding assistant message proposed a mode via outcome="suggest"
+            # and the learner replied with a short affirmative/acceptance phrase,
+            # run the suggested mode once against the prior question instead of
+            # falling back to the workspace default.
+            if interactive and not payload.get("capability_once") and session.get("id"):
+                get_messages = getattr(self.store, "get_messages", None)
+                if callable(get_messages):
+                    try:
+                        recent_messages = await get_messages(session["id"])
+                    except Exception:
+                        recent_messages = []
+                    if recent_messages:
+                        from deeptutor.runtime.capability_routing.policy import (
+                            CONFIRM_REQUIRED_CAPABILITIES,
+                            is_suggestion_acceptance_reply,
+                        )
+                        from deeptutor.runtime.capability_routing.router import RouteDecision
+
+                        last_assistant_idx = -1
+                        for idx in range(len(recent_messages) - 1, -1, -1):
+                            if str(recent_messages[idx].get("role") or "") == "assistant":
+                                last_assistant_idx = idx
+                                break
+                        if last_assistant_idx >= 0:
+                            last_assistant = recent_messages[last_assistant_idx]
+                            meta = last_assistant.get("metadata") or {}
+                            prev_route = (
+                                meta.get("capability_route")
+                                or meta.get("capabilityRoute")
+                                or None
+                            )
+                            suggested_cap = (
+                                str(prev_route.get("suggested_capability") or "").strip()
+                                if isinstance(prev_route, dict)
+                                and prev_route.get("outcome") == "suggest"
+                                else ""
+                            )
+                            if suggested_cap and is_suggestion_acceptance_reply(
+                                payload.get("content"), suggested_cap
+                            ):
+                                original_content = ""
+                                for idx in range(last_assistant_idx - 1, -1, -1):
+                                    if str(recent_messages[idx].get("role") or "") == "user":
+                                        original_content = str(
+                                            recent_messages[idx].get("content") or ""
+                                        ).strip()
+                                        break
+                                if original_content:
+                                    needs_confirm = (
+                                        suggested_cap in CONFIRM_REQUIRED_CAPABILITIES
+                                    )
+                                    payload = {
+                                        **payload,
+                                        "content": original_content,
+                                        "capability_once": not needs_confirm,
+                                    }
+                                    if needs_confirm:
+                                        capability_route = RouteDecision(
+                                            requested_capability=requested_capability,
+                                            capability=requested_capability,
+                                            default_capability=requested_capability,
+                                            workspace_mode=workspace_mode,
+                                            strategy="suggestion_accept",
+                                            outcome="confirm",
+                                            confidence=1.0,
+                                            margin=1.0,
+                                            reason="Accepted the previous suggestion; confirmation required before starting.",
+                                            suggested_capability=suggested_cap,
+                                            requires_confirm=True,
+                                            auto_routed=False,
+                                        )
+                                    else:
+                                        capability_route = RouteDecision(
+                                            requested_capability=requested_capability,
+                                            capability=suggested_cap,
+                                            default_capability=requested_capability,
+                                            workspace_mode=workspace_mode,
+                                            strategy="suggestion_accept",
+                                            outcome="route",
+                                            confidence=1.0,
+                                            margin=1.0,
+                                            reason="Accepted the previous mode suggestion.",
+                                            auto_routed=True,
+                                        )
             # Every Auto turn records a decision, including abstain, so history
             # can distinguish a rule miss, a guard block, and a locked Chat turn.
-            capability_route = decide_from_payload(
-                {
-                    **payload,
-                    "capability": requested_capability,
-                    "workspace_mode": workspace_mode,
-                    "entry_kind": entry_kind,
-                    "partner_session": partner_turn,
-                },
-                session_preferences=preferences,
-                global_auto_route=global_auto_route,
-            )
+            if capability_route is None:
+                capability_route = decide_from_payload(
+                    {
+                        **payload,
+                        "capability": requested_capability,
+                        "workspace_mode": workspace_mode,
+                        "entry_kind": entry_kind,
+                        "partner_session": partner_turn,
+                    },
+                    session_preferences=preferences,
+                    global_auto_route=global_auto_route,
+                )
         capability = (
             capability_route.capability
             if capability_route is not None and capability_route.outcome == "route"

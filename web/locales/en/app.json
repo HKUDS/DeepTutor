@@ -7074,5 +7074,15 @@
   "Locked to Chat-only. You can switch back to Auto from the mode menu.": "Locked to Chat-only. You can switch back to Auto from the mode menu.",
   "Supports background": "Supports background",
   "Hide finished": "Hide finished",
-  "Show finished ({{count}})": "Show finished ({{count}})"
+  "Show finished ({{count}})": "Show finished ({{count}})",
+  "The user explicitly asked for guided clarifying questions.": "The user explicitly asked for guided clarifying questions.",
+  "Accepted the previous mode suggestion.": "Accepted the previous mode suggestion.",
+  "Accepted the previous suggestion; confirmation required before starting Research.": "Accepted the previous suggestion; confirmation required before starting Research.",
+  "Accepted the previous suggestion; confirmation required before starting.": "Accepted the previous suggestion; confirmation required before starting.",
+  "The user explicitly asked to create a video lesson.": "The user explicitly asked to create a video lesson.",
+  "The user explicitly asked to generate a math animation with Manim.": "The user explicitly asked to generate a math animation with Manim.",
+  "The user explicitly asked to create an audio overview.": "The user explicitly asked to create an audio overview.",
+  "{{mode}} needs confirmation": "{{mode}} needs confirmation",
+  "{{mode}} has not started": "{{mode}} has not started",
+  "{{mode}} has not started. Choose whether to run it in the background, in this conversation, or stay in Chat.": "{{mode}} has not started. Choose whether to run it in the background, in this conversation, or stay in Chat."
 }

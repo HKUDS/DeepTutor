@@ -134,4 +134,27 @@ describe("research confirmation card", () => {
       screen.getByRole("button", { name: "Run in this conversation" }),
     ).toBeEnabled();
   });
+
+  it("renders dynamic mode labels for non-research confirm-gated capabilities", () => {
+    render(
+      <ResearchConfirmCard
+        confirmation={{
+          turn_id: "turn-2",
+          status: "waiting_input",
+          choices: ["background", "foreground", "chat"],
+          capability: "video_lesson",
+        }}
+        onChoose={() => undefined}
+      />,
+    );
+    expect(
+      screen.getByRole("group", { name: "Video Lesson needs confirmation" }),
+    ).toBeVisible();
+    expect(screen.getByText("Video Lesson has not started")).toBeVisible();
+    expect(
+      screen.getByText(
+        "Video Lesson has not started. Choose whether to run it in the background, in this conversation, or stay in Chat.",
+      ),
+    ).toBeVisible();
+  });
 });

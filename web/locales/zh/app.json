@@ -7074,5 +7074,15 @@
   "Locked to Chat-only. You can switch back to Auto from the mode menu.": "已固定为仅对话，可随时在模式菜单切回自动。",
   "Supports background": "支持后台",
   "Hide finished": "隐藏已结束",
-  "Show finished ({{count}})": "显示已结束（{{count}}）"
+  "Show finished ({{count}})": "显示已结束（{{count}}）",
+  "The user explicitly asked for guided clarifying questions.": "你明确要求通过主动提问来查缺补漏。",
+  "Accepted the previous mode suggestion.": "已按你上一轮的确认切换到建议模式。",
+  "Accepted the previous suggestion; confirmation required before starting Research.": "已接受上一轮建议，开始研究前需确认运行方式。",
+  "Accepted the previous suggestion; confirmation required before starting.": "已接受上一轮建议，开始前需确认运行方式。",
+  "The user explicitly asked to create a video lesson.": "你明确要求制作视频讲解。",
+  "The user explicitly asked to generate a math animation with Manim.": "你明确要求用 Manim 生成数学动画。",
+  "The user explicitly asked to create an audio overview.": "你明确要求生成音频概览。",
+  "{{mode}} needs confirmation": "{{mode}}需要确认",
+  "{{mode}} has not started": "{{mode}}尚未开始",
+  "{{mode}} has not started. Choose whether to run it in the background, in this conversation, or stay in Chat.": "{{mode}}尚未开始。请选择在后台运行、在当前对话中运行，或继续聊天。"
 }

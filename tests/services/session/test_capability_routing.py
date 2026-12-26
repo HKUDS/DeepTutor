@@ -745,3 +745,171 @@ async def test_cli_suggestion_only_outcome_is_ignored(
     assert route["suggested_capability"] is None
     if captured.get("active_capability"):
         assert captured["active_capability"] != "deep_question"
+
+
+@pytest.mark.asyncio
+async def test_followup_reply_accepts_previous_quiz_suggestion(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict = {"global_enabled": True}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+
+    store = SQLiteSessionStore(tmp_path / "followup-suggest.db")
+    runtime = TurnRuntimeManager(store)
+    session = await store.create_session(title="Study session")
+    await store.add_message(
+        session["id"],
+        "user",
+        "创建测验测试我对该知识的了解情况",
+        capability="mastery_path",
+    )
+    await store.add_message(
+        session["id"],
+        "assistant",
+        "当前仍在掌握路径回复。",
+        capability="mastery_path",
+        metadata={
+            "capability_route": {
+                "requested_capability": "mastery_path",
+                "capability": "mastery_path",
+                "default_capability": "mastery_path",
+                "workspace_mode": "mastery_path",
+                "strategy": "rule",
+                "outcome": "suggest",
+                "suggested_capability": "deep_question",
+                "requires_confirm": False,
+                "auto_routed": False,
+            }
+        },
+    )
+
+    _session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "请出题",
+            "session_id": session["id"],
+            "capability": "mastery_path",
+            "workspace_mode": "mastery_path",
+            "auto_route": True,
+            "tools": [],
+            "knowledge_bases": [],
+            "attachments": [],
+            "language": "zh",
+            "config": {},
+        }
+    )
+    execution_payload = runtime._executions[turn["id"]].payload
+    async for _event in runtime.subscribe_turn(turn["id"], after_seq=0):
+        pass
+
+    assert execution_payload["capability"] == "deep_question"
+    assert execution_payload["content"] == "创建测验测试我对该知识的了解情况"
+    assert execution_payload["capability_once"] is True
+    assert execution_payload["capability_route"]["strategy"] == "suggestion_accept"
+    assert execution_payload["capability_route"]["outcome"] == "route"
+
+
+@pytest.mark.asyncio
+async def test_followup_reply_accepting_research_suggestion_still_confirms(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict = {"global_enabled": True}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+
+    store = SQLiteSessionStore(tmp_path / "followup-research.db")
+    runtime = TurnRuntimeManager(store)
+    session = await store.create_session(title="Study session")
+    await store.add_message(
+        session["id"],
+        "user",
+        "写一份关于 Transformer 的深度研究报告",
+        capability="chat",
+    )
+    await store.add_message(
+        session["id"],
+        "assistant",
+        "本轮仍保持聊天。",
+        capability="chat",
+        metadata={
+            "capability_route": {
+                "requested_capability": "chat",
+                "capability": "chat",
+                "default_capability": "chat",
+                "workspace_mode": "",
+                "strategy": "rule",
+                "outcome": "suggest",
+                "suggested_capability": "deep_research",
+                "requires_confirm": True,
+                "auto_routed": False,
+            }
+        },
+    )
+
+    _session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "好的",
+            "session_id": session["id"],
+            "capability": "chat",
+            "auto_route": True,
+            "tools": [],
+            "knowledge_bases": [],
+            "attachments": [],
+            "language": "zh",
+            "config": {},
+        }
+    )
+    route = runtime._executions[turn["id"]].payload["capability_route"]
+    assert route["strategy"] == "suggestion_accept"
+    assert route["outcome"] == "confirm"
+    assert route["requires_confirm"] is True
+    assert route["suggested_capability"] == "deep_research"
+    await runtime.cancel_turn(turn["id"])
+
+
+@pytest.mark.asyncio
+async def test_auto_routed_turn_emits_live_route_event_before_content_and_done(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict = {"global_enabled": True}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "live-route.db"))
+    _session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "请出几道测验题",
+            "session_id": None,
+            "capability": "chat",
+            "auto_route": True,
+            "tools": [],
+            "knowledge_bases": [],
+            "attachments": [],
+            "language": "zh",
+            "config": {},
+        }
+    )
+    events = []
+    async for event in runtime.subscribe_turn(turn["id"], after_seq=0):
+        events.append(event if isinstance(event, dict) else event.to_dict())
+
+    route_idx = next(
+        idx
+        for idx, event in enumerate(events)
+        if event["type"] == "progress"
+        and event.get("source") == "capability_routing"
+        and ((event.get("metadata") or {}).get("capability_route") or {}).get("outcome")
+        == "route"
+    )
+    done_idx = next(idx for idx, event in enumerate(events) if event["type"] == "done")
+    assert route_idx < done_idx
+    live_route = (events[route_idx].get("metadata") or {}).get("capability_route") or {}
+    assert live_route.get("capability") == "deep_question"
+    assert live_route.get("auto_routed") is True
+    assert events[route_idx].get("content") == ""
+    content_indices = [idx for idx, event in enumerate(events) if event["type"] == "content"]
+    if content_indices:
+        assert route_idx < content_indices[0]

@@ -178,6 +178,22 @@ async def test_interactive_research_parks_before_deep_research_runs(
     events = []
     async for event in runtime.subscribe_turn(turn["id"], after_seq=0):
         events.append(event if isinstance(event, dict) else event.to_dict())
+    route_idx = next(
+        idx
+        for idx, event in enumerate(events)
+        if event["type"] == "progress"
+        and event.get("source") == "capability_routing"
+        and ((event.get("metadata") or {}).get("capability_route") or {}).get("outcome")
+        == "route"
+    )
+    content_idx = next(idx for idx, event in enumerate(events) if event["type"] == "content")
+    done_idx = next(idx for idx, event in enumerate(events) if event["type"] == "done")
+    assert route_idx < content_idx < done_idx
+    live_route = (events[route_idx].get("metadata") or {}).get("capability_route") or {}
+    assert live_route.get("capability") == "deep_research"
+    assert live_route.get("auto_routed") is True
+    assert live_route.get("execution_hint") == "foreground"
+    assert events[route_idx].get("content") == ""
     assert any(event["type"] == "done" for event in events)
     assert captured["started"] is True
     assert captured["active_capability"] == "deep_research"

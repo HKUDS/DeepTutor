@@ -1287,10 +1287,15 @@ function reduce(state: ProviderState, action: Action): ProviderState {
       // alone, so it reuses the display string as-is. Re-deriving it here was
       // running the Chinese emphasis repair over the whole reply for events
       // that could not have changed a character of it.
-      const capability = last?.capability || session.activeCapability || "";
       const read = readUserInputIds(action.event);
       const capabilityRoute =
         readCapabilityRouteFromEvents(events) ?? last?.capabilityRoute;
+      const routedCapability =
+        capabilityRoute?.outcome === "route" && capabilityRoute.capability
+          ? capabilityRoute.capability
+          : "";
+      const capability =
+        routedCapability || last?.capability || session.activeCapability || "";
       msgs[msgs.length - 1] = {
         ...(last || { role: "assistant", content: "" }),
         content,

@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 BACKGROUND_SESSION_KIND = "background_task"
-BACKGROUND_CAPABILITIES = frozenset({"deep_research", "visualize", "deep_question"})
+BACKGROUND_CAPABILITIES = frozenset(
+    {"deep_research", "visualize", "deep_question", "video_lesson", "math_animator", "audio_overview"}
+)
 MAX_RUNNING_CHILDREN = 3
 RECENT_PARENT_TURNS = 8
 RUNNING_STATUSES = frozenset({"queued", "running", "waiting_input"})

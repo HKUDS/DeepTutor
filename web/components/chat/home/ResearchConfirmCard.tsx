@@ -10,6 +10,7 @@ export type ResearchConfirmation = {
   turn_id: string;
   status: string;
   choices: ResearchConfirmationChoice[];
+  capability?: string;
 };
 
 const CHOICES: ResearchConfirmationChoice[] = ["background", "foreground", "chat"];
@@ -39,10 +40,18 @@ export function readResearchConfirmation(
         record.status === "waiting_input" &&
         choices.length === 3
       ) {
+        const routeRecord = asRecord(event.metadata?.capability_route);
+        const cap =
+          typeof record.capability === "string"
+            ? record.capability
+            : typeof routeRecord?.suggested_capability === "string"
+              ? routeRecord.suggested_capability
+              : undefined;
         pending = {
           turn_id: record.turn_id,
           status: "waiting_input",
           choices,
+          capability: cap,
         };
       }
       continue;
@@ -66,6 +75,8 @@ const CHOICE_CLASS: Record<ResearchConfirmationChoice, string> = {
   chat: "inline-flex h-[30px] items-center rounded-full px-2 text-[12px] font-medium text-[var(--muted-foreground)] hover:bg-[color-mix(in_srgb,var(--foreground)_5%,transparent)] hover:text-[var(--foreground)]",
 };
 
+import { getModeBadgeLabel } from "@/features/chat/messages/mode-badge";
+
 export default function ResearchConfirmCard({
   confirmation,
   backgroundDisabled = false,
@@ -78,6 +89,9 @@ export default function ResearchConfirmCard({
   onChoose: (choice: ResearchConfirmationChoice) => void;
 }) {
   const { t } = useTranslation();
+  const targetCap = confirmation.capability || "deep_research";
+  const isResearch = targetCap === "deep_research";
+  const modeLabel = t(getModeBadgeLabel(targetCap));
   const limitHint =
     backgroundDisabled && backgroundLimit
       ? t("Background task limit reached ({{limit}}/{{limit}})", {
@@ -87,7 +101,11 @@ export default function ResearchConfirmCard({
   return (
     <div
       role="group"
-      aria-label={t("Deep Research needs confirmation")}
+      aria-label={
+        isResearch
+          ? t("Deep Research needs confirmation")
+          : t("{{mode}} needs confirmation", { mode: modeLabel })
+      }
       className="mx-auto mt-3 w-full max-w-[960px] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] text-[13px] text-[var(--foreground)]"
     >
       <div className="px-4 py-3.5">
@@ -95,12 +113,19 @@ export default function ResearchConfirmCard({
           <span className="inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--primary)_28%,var(--border))] bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))] px-2 py-0.5 text-[11.5px] font-medium text-[var(--primary)]">
             {t("Waiting for confirmation")}
           </span>
-          {t("Deep Research has not started")}
+          {isResearch
+            ? t("Deep Research has not started")
+            : t("{{mode}} has not started", { mode: modeLabel })}
         </p>
         <p className="mt-1.5 text-[12.5px] text-[var(--muted-foreground)]">
-          {t(
-            "Research has not started. Choose whether to run it in the background, in this conversation, or stay in Chat.",
-          )}
+          {isResearch
+            ? t(
+                "Research has not started. Choose whether to run it in the background, in this conversation, or stay in Chat.",
+              )
+            : t(
+                "{{mode}} has not started. Choose whether to run it in the background, in this conversation, or stay in Chat.",
+                { mode: modeLabel },
+              )}
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[color-mix(in_srgb,var(--border)_65%,transparent)] bg-[color-mix(in_srgb,var(--secondary)_60%,var(--card))] px-4 py-2.5">
