@@ -1,0 +1,213 @@
+import { render } from '@testing-library/react'
+import katex from 'katex'
+import { afterEach, expect, it, vi } from 'vitest'
+import RichCodeBlock from '@/components/common/RichCodeBlock'
+import {
+  CHAT_MATH_CLIPBOARD_TYPE,
+  encodeChatMathSelection,
+  readChatMathClipboard,
+} from '@/lib/chat-math-clipboard'
+import { textFromDomSelection } from '@/lib/selection-text'
+
+const inline = (tex: string) => katex.renderToString(tex)
+const multiline = '\\begin{aligned}a+b &= c \\\\\nc+d &= e\\end{aligned}'
+const display = katex.renderToString(multiline, { displayMode: true })
+const prismSettings = vi.hoisted(() => ({ lineNumbers: false, wrap: false }))
+vi.mock('@/context/AppShellContext', () => ({
+  useAppShell: () => ({
+    codeBlockTheme: 'oneDark',
+    codeBlockShowLineNumbers: prismSettings.lineNumbers,
+    codeBlockWrapLongLines: prismSettings.wrap,
+  }),
+}))
+
+function renderMath(html: string) {
+  const root = document.createElement('div')
+  root.className = 'md-renderer'
+  root.dataset.clipboardFixture = ''
+  root.innerHTML = html
+  document.body.append(root)
+  return root
+}
+
+function encode(range: Range) {
+  const selection = document.getSelection()!
+  selection.removeAllRanges()
+  selection.addRange(range)
+  const rich = encodeChatMathSelection(range)
+  const plain = rich?.plain ?? textFromDomSelection(selection)
+  const custom = rich?.custom ?? null
+  return { plain, custom, blocks: decode(plain, custom) }
+}
+
+function decode(plain: string, custom: string | null, extraTypes: string[] = []) {
+  const transfer = {
+    files: [],
+    types: [...(plain ? ['text/plain'] : []), CHAT_MATH_CLIPBOARD_TYPE, ...extraTypes],
+    getData: (type: string) => type === 'text/plain' ? plain : custom ?? '',
+  } as unknown as DataTransfer
+  return readChatMathClipboard(transfer)
+}
+
+afterEach(() => {
+  document.getSelection()?.removeAllRanges()
+  document.querySelectorAll('[data-clipboard-fixture]').forEach(root => root.remove())
+})
+
+it('distinguishes literal dollar text and code from KaTeX and keeps adjoining blocks separate', () => {
+  const root = renderMath(`<p>Before <code>$literal$</code> $raw$ and ${inline('q^2')}</p>${display}<p>After</p>`)
+  const range = document.createRange()
+  range.selectNodeContents(root)
+  const { plain, blocks } = encode(range)
+  expect(plain).toBe('Before $literal$ $raw$ and $q^2$\n\n$$' + multiline + '$$\n\nAfter')
+  expect(blocks).toEqual([
+    { kind: 'paragraph', parts: [
+      { kind: 'text', value: 'Before ' },
+      { kind: 'code', value: '$literal$' },
+      { kind: 'text', value: ' $raw$ and ' },
+      { kind: 'inlineMath', value: 'q^2' },
+    ] },
+    { kind: 'displayMath', value: multiline },
+    { kind: 'paragraph', parts: [{ kind: 'text', value: 'After' }] },
+  ])
+})
+
+it('expands just the two touched edge formulas and keeps the intervening text', () => {
+  const root = renderMath(`${inline('a^2')} between ${inline('b^3')} after ${inline('c^4')}`)
+  const glyphs = root.querySelectorAll('.katex-html .mord.mathnormal')
+  const range = document.createRange()
+  range.setStart(glyphs[0].firstChild!, 0)
+  range.setEnd(glyphs[1].firstChild!, 1)
+  const { plain, blocks } = encode(range)
+  expect(plain).toBe('$a^2$ between $b^3$')
+  expect(blocks).toEqual([{ kind: 'paragraph', parts: [
+    { kind: 'inlineMath', value: 'a^2' },
+    { kind: 'text', value: ' between ' },
+    { kind: 'inlineMath', value: 'b^3' },
+  ] }])
+  range.setStart(glyphs[1].firstChild!, 0)
+  expect(encode(range).plain).toBe('$b^3$')
+  expect(encode(range).blocks).toEqual([
+    { kind: 'paragraph', parts: [{ kind: 'inlineMath', value: 'b^3' }] },
+  ])
+})
+
+it('keeps a selected multiline display formula whole', () => {
+  const root = renderMath(display)
+  const range = document.createRange()
+  range.selectNode(root.querySelector('.katex-display')!)
+  const encoded = encode(range)
+  expect(encoded.blocks).toEqual([{ kind: 'displayMath', value: multiline }])
+  expect(decode(encoded.plain.replace(/\n/g, '\r\n'), encoded.custom)).toEqual(encoded.blocks)
+  expect(decode(encoded.plain.replace('\n', ' '), encoded.custom)).toBeNull()
+})
+
+it('keeps plain and cross-message selections on the ordinary clipboard path', () => {
+  const first = renderMath(`<p>Plain text</p>${inline('q')}`)
+  const second = renderMath(`<p>Another message ${inline('r')}</p>`)
+  const range = document.createRange()
+  range.selectNodeContents(first.querySelector('p')!)
+  expect(encode(range)).toEqual({ plain: 'Plain text', custom: null, blocks: null })
+  range.setEndAfter(second.lastChild!)
+  expect(encode(range).custom).toBeNull()
+})
+
+it('retains selected code blocks as code and omits custom data for a truncated selection', () => {
+  const root = renderMath(`<pre><code>$code$\nsecond line</code></pre>${inline('q')}`)
+  const range = document.createRange()
+  range.selectNodeContents(root)
+  expect(encode(range).blocks?.[0]).toEqual({ kind: 'codeBlock', value: '$code$\nsecond line' })
+  root.append(document.createTextNode('x'.repeat(12_000)))
+  range.selectNodeContents(root)
+  expect(encode(range).custom).toBeNull()
+})
+
+it('rejects unsupported, oversize and unrelated data before building editor blocks', () => {
+  const root = renderMath(inline('q'))
+  const range = document.createRange()
+  range.selectNodeContents(root)
+  const { plain, custom } = encode(range)
+  expect(custom).not.toBeNull()
+  expect(decode(plain, custom, ['text/html'])).toBeNull()
+  expect(decode(plain, custom, ['Files'])).toBeNull()
+  expect(decode('$r$', custom)).toBeNull()
+  expect(decode(plain, custom!.replace('"value":"q"', '"value":"different"'))).toBeNull()
+  expect(decode(plain, custom!.replace('"version":2', '"version":1'))).toBeNull()
+  expect(decode(plain, '{')).toBeNull()
+  expect(decode(plain, custom!.padEnd(64_001))).toBeNull()
+  const tooMany = '$q$'.repeat(65)
+  expect(decode(tooMany, JSON.stringify({
+    version: 2,
+    blocks: [{ kind: 'paragraph', parts: Array.from({ length: 65 }, () => ({ kind: 'inlineMath', value: 'q' })) }],
+  }))).toBeNull()
+  const oversizedFormula = 'q'.repeat(2_049)
+  const oversizedPlain = '$' + oversizedFormula + '$'
+  expect(decode(oversizedPlain, JSON.stringify({
+    version: 2,
+    blocks: [{ kind: 'paragraph', parts: [{ kind: 'inlineMath', value: oversizedFormula }] }],
+  }))).toBeNull()
+})
+
+it.each([
+  ['Keep the gap ', 'Keepthegap '],
+  ['Keep the gap ', 'Keep the g ap '],
+  ['print("a b")', 'print("ab")'],
+  ['print("ab")', 'print("a b")'],
+  ['if True:\n    print("a  b")', 'if True:\n  print("a  b")'],
+])('does not accept %j as %j', (visible, changed) => {
+  const codeBlock = visible.includes('\n')
+  const separator = codeBlock ? '\n\n' : ''
+  const blocks = codeBlock
+    ? [{ kind: 'codeBlock', value: changed }, { kind: 'paragraph', parts: [{ kind: 'inlineMath', value: 'q' }] }]
+    : [{ kind: 'paragraph', parts: [
+      { kind: visible.startsWith('print') ? 'code' : 'text', value: changed },
+      { kind: 'inlineMath', value: 'q' },
+    ] }]
+  expect(decode(visible + separator + '$q$', JSON.stringify({ version: 2, blocks }))).toBeNull()
+})
+
+it.each([[false, false], [true, false], [true, true]])(
+  'copies complete and partial real Prism code (line numbers=%s, wrap=%s)',
+  (lineNumbers, wrap) => {
+    prismSettings.lineNumbers = lineNumbers
+    prismSettings.wrap = wrap
+    const raw = 'if True:\n    print("a  b")\n\tprint("x y")'
+    const { container } = render(<div className="md-renderer">
+      <RichCodeBlock raw={raw} lang="python" />
+      <span dangerouslySetInnerHTML={{ __html: inline('q') }} />
+    </div>)
+    const root = container.firstElementChild!
+    const pre = root.querySelector('pre')!
+    const code = pre.querySelector('[data-chat-prism-code]')!
+    expect(pre.querySelectorAll('.react-syntax-highlighter-line-number')).toHaveLength(lineNumbers ? 3 : 0)
+    const range = document.createRange()
+    range.selectNodeContents(root)
+    const full = encode(range)
+    expect(full.plain).toBe(raw + '\n\n$q$')
+    expect(full.blocks?.[0]).toEqual({ kind: 'codeBlock', value: raw })
+    expect(decode(full.plain.replace(/\n/g, '\r\n'), full.custom)).toEqual(full.blocks)
+
+    const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT)
+    let text = walker.nextNode()
+    while (text && !text.textContent?.includes('a  b')) text = walker.nextNode()
+    range.setStart(text!, text!.textContent!.indexOf('a  b') + 1)
+    const partial = encode(range)
+    expect(partial.plain).toBe('  b")\n\tprint("x y")\n\n$q$')
+    expect(partial.blocks?.[0]).toEqual({ kind: 'codeBlock', value: '  b")\n\tprint("x y")' })
+    const gutter = pre.querySelector('.react-syntax-highlighter-line-number')
+    if (gutter) {
+      range.setStart(gutter.firstChild!, 0)
+      expect(encode(range).custom).toBeNull()
+    }
+  }
+)
+
+it('leaves selections with unhandled structural content on the ordinary path', () => {
+  const root = renderMath(`<pre><code>line<br>other</code></pre>${inline('q')}`)
+  const range = document.createRange()
+  range.selectNodeContents(root)
+  expect(encode(range).custom).toBeNull()
+  const table = renderMath(`<table><tr><td>Before ${inline('q')}</td></tr></table>`)
+  range.selectNodeContents(table.querySelector('td')!)
+  expect(encode(range).custom).toBeNull()
+})
