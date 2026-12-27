@@ -979,6 +979,9 @@ class TurnRequestPreparer:
                 "persist_user_message": False,
                 "regenerate": True,
                 "regenerated_from_message_id": user_message_id,
+                # The submitted parent was for inserting the question. A retry
+                # reuses that row, so the answer must follow the question itself.
+                "parent_message_id": user_message_id,
                 "superseded_turn_id": prior_turn_id,
             }
             if replace_assistant_message_id is None:
@@ -1341,6 +1344,10 @@ class TurnRequestPreparer:
             "regenerate": True,
             "regenerated_from_message_id": last_user["id"],
         }
+        # Even without an answer to replace, read only the saved question's
+        # branch. Older stores without parent links still use linear history.
+        if "parent_message_id" in last_user:
+            payload["parent_message_id"] = last_user["id"]
         if previous_turn_id:
             payload["superseded_turn_id"] = previous_turn_id
         if llm_selection:
