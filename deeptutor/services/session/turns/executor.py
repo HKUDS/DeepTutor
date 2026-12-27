@@ -1032,19 +1032,15 @@ class TurnExecutor:
             # break the turn.
             # Assistant continues the same branch as the user message it
             # answers. If we just persisted a new user row we chain off
-            # that; if we did not (regenerate path) and the caller pinned a
-            # parent, we use it; otherwise we let the store auto-append
-            # (legacy behavior).
+            # that; if we reused a saved one (regenerate, or a retry that kept
+            # its request) we chain off that one; otherwise a parent pinned by
+            # the caller, or the store auto-appends (legacy behavior).
             if new_user_message_id is not None:
                 parent["parent_message_id"] = new_user_message_id
+            elif is_regenerate and payload.get("regenerated_from_message_id") is not None:
+                parent["parent_message_id"] = payload["regenerated_from_message_id"]
             elif branch_parent_explicit:
                 parent["parent_message_id"] = branch_parent_id
-            elif is_regenerate and payload.get("regenerated_from_message_id") is not None:
-                # Regenerate reuses the saved user row. PocketBase ids are
-                # strings, so they cannot travel through the SQLite-only
-                # parent_message_id request field, but the assistant still
-                # needs an explicit link to hide an older failed attempt.
-                parent["parent_message_id"] = payload["regenerated_from_message_id"]
 
             if new_user_message_id is not None and not side_chat_context:
                 trace_text = raw_user_content.strip()

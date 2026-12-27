@@ -2190,6 +2190,27 @@ async def test_an_edited_first_message_still_brings_its_own_document(
 
 
 @pytest.mark.asyncio
+async def test_a_retried_first_message_gets_its_answer_under_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    store = SQLiteSessionStore(tmp_path / "chat_history.db")
+    session = await store.create_session()
+    question = await store.add_message(session["id"], "user", "My exam is on MONDAY")
+
+    await _context_of_an_edit(
+        monkeypatch,
+        store,
+        session["id"],
+        regenerate=True,
+        persist_user_message=False,
+        regenerated_from_message_id=question,
+    )
+
+    [_question, answer] = await store.get_messages(session["id"])
+    assert answer["parent_message_id"] == question
+
+
+@pytest.mark.asyncio
 async def test_a_stopped_answer_is_saved_under_its_question(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
