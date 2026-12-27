@@ -140,6 +140,8 @@ def _thread_delivery_meta(msg: InboundMessage) -> dict[str, Any]:
     ``thread_root_event_id`` / ``thread_reply_to_event_id`` inbound and
     ``MatrixChannel.send`` rebuilds the ``m.thread`` relation from them, so
     dropping them here placed threaded answers in the main timeline (#3628).
+    ``reply_to_event_id`` marks a Matrix answer that is a plain reply because
+    its source message cannot start a thread.
     Channels that don't use these keys simply ignore them.
     """
     in_meta = msg.metadata or {}
@@ -149,6 +151,7 @@ def _thread_delivery_meta(msg: InboundMessage) -> dict[str, Any]:
         "message_id",
         "thread_root_event_id",
         "thread_reply_to_event_id",
+        "reply_to_event_id",
         "_feishu_model_picker_message_id",
         "_feishu_model_picker_id",
     ):
