@@ -598,8 +598,9 @@ async def test_retry_keeps_an_unanswered_edit_on_its_branch(
     done = next(event["metadata"] for event in events if event["type"] == "done")
     assert done["status"] == "completed"
     assert done["user_message_id"] == question["id"]
-    answer = await reopened.get_last_message(sid)
-    assert answer["parent_message_id"] == question["id"]
+    rows = await reopened.get_messages(sid)
+    replies = [row["id"] for row in rows if row["parent_message_id"] == question["id"]]
+    assert replies == [done["assistant_message_id"]]
     context = calls["context"]
     assert context.user_message == "Algebra"
     assert context.metadata["conversation_summary"] == ""

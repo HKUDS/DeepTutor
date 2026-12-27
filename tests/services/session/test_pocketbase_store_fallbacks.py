@@ -890,6 +890,25 @@ async def test_pb_context_follows_only_the_selected_branch(fake_pb) -> None:
         assert [row["id"] for row in rows] == [root, answer, edit, leaf]
 
 
+async def test_pb_context_distinguishes_a_saved_root_edit_from_legacy_rows(fake_pb) -> None:
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        sid = "s_root_edit"
+        await store.create_session(session_id=sid, title=sid)
+        first = await store.add_message(sid, "user", "first")
+        second = await store.add_message(sid, "assistant", "second")
+        assert "parent_message_id" not in await store.get_last_message(sid)
+        edit = await store.add_message(sid, "user", "edit", parent_message_id=None)
+
+        saved = await store.get_last_message(sid, role="user")
+        assert saved["id"] == edit
+        assert saved["parent_message_id"] is None
+        assert "_parent_message_id" not in saved["metadata"]
+        assert [row["id"] for row in await store.get_messages_for_context(sid, edit)] == [edit]
+        legacy = await store.get_messages_for_context(sid, second)
+        assert [row["id"] for row in legacy] == [first, second]
+
+
 async def test_pb_context_keeps_legacy_prefix_without_parent_links(fake_pb) -> None:
     store = PocketBaseSessionStore()
     with as_user("alice"):

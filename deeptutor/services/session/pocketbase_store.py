@@ -57,6 +57,13 @@ _MESSAGE_ORDER = "msg_created_at,created,id"
 _LATEST_MESSAGE_ORDER = "-msg_created_at,-created,-id"
 
 
+class _UnsetParent:
+    """An omitted parent keeps linear history. An explicit None starts a new root."""
+
+
+_UNSET_PARENT = _UnsetParent()
+
+
 def _captured_store_context(method):
     """Provider-created stores cannot be redirected by a later ambient scope."""
 
@@ -977,13 +984,15 @@ class PocketBaseSessionStore:
         events: list[dict[str, Any]] | None = None,
         attachments: list[dict[str, Any]] | None = None,
         metadata: dict[str, Any] | None = None,
-        parent_message_id: int | str | None = None,
+        parent_message_id: int | str | None | _UnsetParent = _UNSET_PARENT,
         replace_assistant_message_id: int | str | None = None,
     ) -> int | str:
         sid = _validate_id(session_id, "session_id")
         stored_metadata = dict(metadata or {})
-        if parent_message_id is not None:
-            stored_metadata[_PARENT_MESSAGE_METADATA_KEY] = str(parent_message_id)
+        if parent_message_id is not _UNSET_PARENT:
+            stored_metadata[_PARENT_MESSAGE_METADATA_KEY] = (
+                str(parent_message_id) if parent_message_id is not None else None
+            )
 
         def _add():
             session_record = _find_session_record(_pb(), sid, _current_user_id())
@@ -1670,10 +1679,13 @@ class PocketBaseSessionStore:
                     current = remaining.pop(str(parent), None) if parent is not None else None
                 messages = chain[::-1]
             else:
-                # Older sessions recorded no parent pointers at all.
+                # A new root edit may be the first marked row in a legacy
+                # session. Older rows still need their chronological prefix.
                 for index, message in enumerate(messages):
                     if str(message["id"]) == leaf:
-                        messages = messages[: index + 1]
+                        messages = (
+                            [message] if "parent_message_id" in message else messages[: index + 1]
+                        )
                         break
                 else:
                     return []
@@ -1692,7 +1704,7 @@ class PocketBaseSessionStore:
     def _message_record_to_dict(self, record: Any) -> dict[str, Any]:
         raw_metadata = _json_loads(getattr(record, "metadata_json", None), {})
         metadata = dict(raw_metadata) if isinstance(raw_metadata, dict) else {}
-        parent_message_id = metadata.pop(_PARENT_MESSAGE_METADATA_KEY, None)
+        parent_message_id = metadata.pop(_PARENT_MESSAGE_METADATA_KEY, _UNSET_PARENT)
         message = {
             "id": getattr(record, "id", ""),
             "session_id": getattr(record, "session_id", ""),
@@ -1704,7 +1716,7 @@ class PocketBaseSessionStore:
             "metadata": metadata,
             "created_at": _to_float(getattr(record, "msg_created_at", None)),
         }
-        if parent_message_id is not None:
+        if parent_message_id is not _UNSET_PARENT:
             message["parent_message_id"] = parent_message_id
         return message
 
