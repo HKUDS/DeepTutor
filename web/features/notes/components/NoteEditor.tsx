@@ -86,6 +86,7 @@ import { subscribeToThemeChanges } from '@/lib/theme'
 import { parseNoteMarkdown } from '../model/markdown'
 import { insertNoteClips, type NoteClipInput } from '../model/clip-editing'
 import { listNotes, type NoteBlock, type NotePage, type NoteSuggestion } from '@/lib/notes-api'
+import { readChatMathClipboard } from '@/lib/chat-math-clipboard'
 import { apiFetch, apiUrl } from '@/lib/api'
 import { inputRules, InputRule } from '@tiptap/pm/inputrules'
 import { closeHistory } from '@tiptap/pm/history'
@@ -789,6 +790,32 @@ export default function NoteEditor({
       schema,
       tables: { headers: true },
       extensions: [noteInputRules],
+      pasteHandler: ({ event, editor, defaultPasteHandler }) => {
+        const selection = readChatMathClipboard(event.clipboardData)
+        if (!selection) return defaultPasteHandler()
+        const insideCode = editor.transact(
+          tr => tr.selection.$from.parent.type.spec.code && tr.selection.$to.parent.type.spec.code
+        )
+        if (insideCode) return defaultPasteHandler()
+        const blocks = selection.map((block): NonNullable<Parameters<typeof editor.blocksToFullHTML>[0]>[number] => {
+          switch (block.kind) {
+            case 'displayMath':
+              return { type: 'math', props: { formula: block.value } }
+            case 'codeBlock':
+              return { type: 'codeBlock', content: block.value }
+            case 'paragraph':
+              return {
+                type: 'paragraph',
+                content: block.parts.map(part => part.kind === 'inlineMath'
+                  ? { type: 'inlineMath', props: { formula: part.value } }
+                  : { type: 'text', text: part.value, styles: part.kind === 'code' ? { code: true } : {} }),
+              }
+          }
+        })
+        // Keep the literal whitespace in our serialized slice when ProseMirror parses it.
+        editor.pasteHTML(`<div style="white-space: pre-wrap">${editor.blocksToFullHTML(blocks)}</div>`, true)
+        return true
+      },
       dictionary: (() => {
         const base = i18n.language.startsWith('zh') ? zh : en
         return {

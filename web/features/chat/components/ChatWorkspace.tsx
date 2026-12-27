@@ -178,6 +178,10 @@ import {
   selectedReadingsToPayload,
   type SelectedReadingReference,
 } from "@/lib/reading-references";
+import {
+  CHAT_MATH_CLIPBOARD_TYPE,
+  encodeChatMathSelection,
+} from "@/lib/chat-math-clipboard";
 import { normalizeSelectedText, textFromDomSelection } from "@/lib/selection-text";
 import {
   isQuoteAttachment,
@@ -2176,6 +2180,13 @@ export default function ChatWorkspace() {
         !selection.rangeCount ||
         !container.contains(selection.getRangeAt(0).commonAncestorContainer)
       ) {
+        return;
+      }
+      const math = encodeChatMathSelection(selection.getRangeAt(0));
+      if (math) {
+        event.clipboardData.setData("text/plain", math.plain);
+        event.clipboardData.setData(CHAT_MATH_CLIPBOARD_TYPE, math.custom);
+        event.preventDefault();
         return;
       }
       const remapped = textFromDomSelection(selection);

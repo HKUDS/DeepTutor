@@ -60,6 +60,7 @@ export default function RichCodeBlock({
     >
       {!isPlain ? (
         <div
+          data-chat-copy-decoration
           className="border-b border-[var(--border)] px-3 py-2 text-[11px] font-medium uppercase tracking-wider"
           style={{ color: textColor, opacity: 0.8 }}
         >
@@ -84,6 +85,7 @@ export default function RichCodeBlock({
         }}
         codeTagProps={{
           className: "md-code-block__code",
+          ...{ "data-chat-prism-code": "" },
           style: {
             fontFamily: MONOSPACE,
             ...(codeBlockWrapLongLines ? { wordWrap: "break-word" } : {}),
