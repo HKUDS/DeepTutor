@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from types import SimpleNamespace
 
 import pytest
@@ -2078,7 +2079,7 @@ async def _context_of_an_edit(
     monkeypatch: pytest.MonkeyPatch,
     store: SQLiteSessionStore,
     session_id: str,
-    workspace_mode: str = "",
+    **payload,
 ):
     """What the model gets when a message without a parent is edited."""
     runtime = TurnRuntimeManager(store)
@@ -2107,9 +2108,9 @@ async def _context_of_an_edit(
             "content": "My exam is on MONDAY",
             "session_id": session_id,
             "parent_message_id": None,
-            "workspace_mode": workspace_mode,
             "capability": "chat",
             "language": "en",
+            **payload,
         }
     )
     async for _event in runtime.subscribe_turn(turn["id"], after_seq=0):
@@ -2119,17 +2120,25 @@ async def _context_of_an_edit(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("workspace_mode", ["", "mastery_path"])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"workspace_mode": "mastery_path"},
+        {"capability": "deep_question"},
+    ],
+)
 async def test_editing_the_first_message_starts_without_the_old_conversation(
-    monkeypatch: pytest.MonkeyPatch, tmp_path, workspace_mode: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path, payload: dict
 ) -> None:
     store = SQLiteSessionStore(tmp_path / "chat_history.db")
     session = await store.create_session()
     image = {"type": "image", "filename": "plan.png", "url": "/files/plan.png", "id": "plan"}
     await store.add_message(session["id"], "user", "My exam is on FRIDAY", attachments=[image])
-    await store.add_message(session["id"], "assistant", "Friday it is")
+    answer = await store.add_message(session["id"], "assistant", "Friday it is")
+    await store.update_summary(session["id"], "The exam is on FRIDAY", answer)
 
-    context = await _context_of_an_edit(monkeypatch, store, session["id"], workspace_mode)
+    context = await _context_of_an_edit(monkeypatch, store, session["id"], **payload)
 
     assert context.conversation_history == []
     assert context.attachments == []
@@ -2152,3 +2161,74 @@ async def test_an_edit_in_a_chat_that_recorded_no_parents_keeps_its_history(
         "I study biology",
         "Noted",
     ]
+
+
+@pytest.mark.asyncio
+async def test_an_edited_first_message_still_brings_its_own_document(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    store = SQLiteSessionStore(tmp_path / "chat_history.db")
+    session = await store.create_session()
+    await store.add_message(session["id"], "user", "Quiz me on this")
+    await store.add_message(session["id"], "assistant", "On what?")
+    monkeypatch.setattr(
+        "deeptutor.services.storage.get_attachment_store",
+        lambda: SimpleNamespace(put=_noop_async),
+    )
+    document = {
+        "type": "file",
+        "filename": "notes.txt",
+        "mime_type": "text/plain",
+        "base64": base64.b64encode(b"Mitosis has four phases").decode(),
+    }
+
+    context = await _context_of_an_edit(
+        monkeypatch, store, session["id"], capability="deep_question", attachments=[document]
+    )
+
+    assert "Mitosis has four phases" in context.user_message
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_answer_is_saved_under_its_question(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    store = SQLiteSessionStore(tmp_path / "chat_history.db")
+    saved = []
+    add_message = store.add_message
+
+    async def record(**kwargs):
+        saved.append(kwargs)
+        return await add_message(**kwargs)
+
+    monkeypatch.setattr(store, "add_message", record)
+    session = await store.create_session()
+    started = asyncio.Event()
+
+    class StoppedOrchestrator:
+        async def handle(self, _context):
+            yield StreamEvent(type=StreamEventType.CONTENT, source="chat", content="Mito")
+            started.set()
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(
+        "deeptutor.services.llm.config.get_llm_config",
+        lambda: LLMConfig(model="test-model", api_key="key", max_tokens=2000),
+    )
+    monkeypatch.setattr("deeptutor.runtime.orchestrator.ChatOrchestrator", StoppedOrchestrator)
+    monkeypatch.setattr(
+        "deeptutor.services.memory.get_memory_store",
+        lambda: SimpleNamespace(read_l3_concat=lambda: "", emit=_noop_async),
+    )
+    monkeypatch.setattr("deeptutor.services.skill.get_skill_service", _fake_skill_service)
+    monkeypatch.setattr("deeptutor.services.persona.get_persona_service", _fake_persona_service)
+    runtime = TurnRuntimeManager(store)
+    _session, turn = await runtime.start_turn(
+        {"type": "start_turn", "content": "Hi", "session_id": session["id"], "capability": "chat"}
+    )
+    await asyncio.wait_for(started.wait(), 5)
+    await runtime.cancel_turn(turn["id"])
+
+    question, answer = await store.get_messages(session["id"])
+    assert saved[-1]["role"] == "assistant"
+    assert saved[-1]["parent_message_id"] == question["id"]

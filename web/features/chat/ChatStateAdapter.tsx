@@ -3593,10 +3593,10 @@ export function ChatStateAdapterProvider({
           ? options.parentMessageId
           : tipId;
       const wireParentId: number | string | null | undefined =
-        options?.parentMessageId !== undefined
-          ? options.parentMessageId
-          : tipId !== null && isPersistedMessageId(tipId)
-            ? tipId
+        localParentId !== null && isPersistedMessageId(localParentId)
+          ? localParentId
+          : options?.parentMessageId === null
+            ? null
             : undefined;
       const trackNewSubmission =
         options?.displayUserMessage !== false &&
@@ -4456,9 +4456,7 @@ export function ChatStateAdapterProvider({
           replacesSubmissionId: sameEdit ? (pending.requestSnapshot as MessageRequestSnapshot).replacesSubmissionId : pending?.submissionId ?? local.failedSubmissionId,
           replacementRootSubmissionId: rootId,
           replacedMessageId: messageId,
-          parentMessageId: isPersistedMessageId(local.parentMessageId)
-            ? local.parentMessageId
-            : null,
+          parentMessageId: local.parentMessageId ?? null,
         });
       }
       let original: MessageItem | undefined;
@@ -4530,7 +4528,7 @@ export function ChatStateAdapterProvider({
         replacesSubmissionId: message.failedSubmissionId,
         replacementRootSubmissionId: rootId,
         replacedMessageId: messageId,
-        parentMessageId: isPersistedMessageId(message.parentMessageId) ? message.parentMessageId : null,
+        parentMessageId: message.parentMessageId ?? null,
       });
     }
     // Move this exact local row to the active tail while retaining its causal
@@ -4539,7 +4537,7 @@ export function ChatStateAdapterProvider({
     return sendMessage(message.content, undefined, undefined, undefined, undefined, {
       targetKey: key,
       requestSnapshotOverride: message.requestSnapshot, retrySubmissionId: message.failedSubmissionId,
-      parentMessageId: isPersistedMessageId(message.parentMessageId) ? message.parentMessageId : null,
+      parentMessageId: message.parentMessageId ?? null,
     });
   }, [sendMessage, editMessage]);
 

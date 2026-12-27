@@ -206,6 +206,14 @@ function Harness() {
         const draft = state.messages.find((message) => message.failedSubmission);
         if (typeof draft?.id === "number") void retryFailedSubmission(draft.id);
       }}>Retry first unsent</button>
+      <button onClick={() => {
+        const draft = [...state.messages].reverse().find((message) => message.failedSubmission);
+        if (typeof draft?.id === "number") void editMessage(draft.id, "Edited offline");
+      }}>Edit last unsent</button>
+      <button onClick={() => {
+        const draft = [...state.messages].reverse().find((message) => message.failedSubmission);
+        if (typeof draft?.id === "number") void retryFailedSubmission(draft.id);
+      }}>Retry last unsent</button>
       <button onClick={cancelStreamingTurn}>Stop</button>
       <button onClick={() => {
         const draft = [...state.messages].reverse().find((message) => message.failedSubmission);
@@ -549,6 +557,24 @@ it("replays the same edit reservation after a lost recovery receipt and reload",
   expect(fixture.replacementCalls[1].request).toEqual(originalRequest);
   expect(fixture.sent).toEqual([{ type: "subscribe_turn", turn_id: "edited-turn", after_seq: 0 }]);
 });
+
+// A null parent means "edit of the first message": the model gets no history.
+it.each(["Edit last unsent", "Retry last unsent"])(
+  "does not claim the conversation's start for a draft behind another unsent one: %s",
+  async (action) => {
+    fixture.session = completedServerSession();
+    fixture.connected = true;
+    for (const content of ["First draft", "Second draft"]) {
+      storeFailedSubmission("s1", { submissionId: content, content, requestSnapshot: { content, capability: "chat" } });
+    }
+    render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+    await act(async () => fireEvent.click(screen.getByText("Load")));
+    await act(async () => fireEvent.click(screen.getByText(action)));
+    expect(fixture.replacementCalls).toHaveLength(1);
+    expect(fixture.replacementCalls[0].original).toBe("Second draft");
+    expect(fixture.replacementCalls[0].request).not.toHaveProperty("parent_message_id");
+  },
+);
 
 it("resolves an uncertain predecessor before chaining an edit and retries the latest leaf", async () => {
   fixture.session = completedServerSession();

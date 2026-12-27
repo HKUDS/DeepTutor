@@ -780,7 +780,7 @@ class ContextBuilder:
             ),
             None,
         )
-        if from_root or (summary_up_to_msg_id and summary_position is None):
+        if summary_up_to_msg_id and summary_position is None:
             stored_summary = ""
         unsummarized = (
             messages[summary_position + 1 :] if summary_position is not None else messages

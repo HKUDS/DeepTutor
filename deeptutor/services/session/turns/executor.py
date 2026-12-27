@@ -196,6 +196,8 @@ class TurnExecutor:
         seen_artifact_urls: set[str] = set()
         stream_done_sent = False
         assistant_write: asyncio.Task[int | str] | None = None
+        # Where the answer attaches, also when the turn is stopped halfway.
+        parent: dict[str, Any] = {}
         llm_scope_token: Token[LLMConfig | None] | None = None
         reset_active_llm_selection: Callable[[Token[LLMConfig | None] | None], None] | None = None
         # One queue per turn for ``ask_user`` style pause-resume.
@@ -557,14 +559,16 @@ class TurnExecutor:
             ]
 
             is_chat_capability = (capability_name or "") in {"", "chat"}
-            prior_user_messages = [] if from_root else None
-            if is_chat_capability and not from_root:
+            prior_user_messages = None
+            if is_chat_capability:
                 from deeptutor.services.session.source_inventory import load_source_user_messages
 
                 # Snapshot before persisting this turn's user row. The source
                 # manifest, its turn ordinals and prior images share one branch.
-                prior_user_messages = await load_source_user_messages(
-                    self.store, session_id, branch_parent_id
+                prior_user_messages = (
+                    []
+                    if from_root
+                    else await load_source_user_messages(self.store, session_id, branch_parent_id)
                 )
 
             # Images attached in earlier turns of this conversation stay
@@ -583,7 +587,7 @@ class TurnExecutor:
                     self.store,
                     session_id=session_id,
                     leaf_message_id=branch_parent_id,
-                    prior_user_messages=prior_user_messages,
+                    prior_user_messages=[] if from_root else prior_user_messages,
                     exclude_urls={
                         str(r.get("url") or "") for r in attachment_records if r.get("url")
                     },
@@ -1026,6 +1030,22 @@ class TurnExecutor:
             # searches. Side chats stay isolated from global memory, regenerate
             # turns do not persist a user row, and trace capture must never
             # break the turn.
+            # Assistant continues the same branch as the user message it
+            # answers. If we just persisted a new user row we chain off
+            # that; if we did not (regenerate path) and the caller pinned a
+            # parent, we use it; otherwise we let the store auto-append
+            # (legacy behavior).
+            if new_user_message_id is not None:
+                parent["parent_message_id"] = new_user_message_id
+            elif branch_parent_explicit:
+                parent["parent_message_id"] = branch_parent_id
+            elif is_regenerate and payload.get("regenerated_from_message_id") is not None:
+                # Regenerate reuses the saved user row. PocketBase ids are
+                # strings, so they cannot travel through the SQLite-only
+                # parent_message_id request field, but the assistant still
+                # needs an explicit link to hide an older failed attempt.
+                parent["parent_message_id"] = payload["regenerated_from_message_id"]
+
             if new_user_message_id is not None and not side_chat_context:
                 trace_text = raw_user_content.strip()
                 if trace_text:
@@ -1284,23 +1304,6 @@ class TurnExecutor:
                 str(payload.get("language", "en") or "en"),
             )
 
-            # Assistant continues the same branch as the user message it
-            # answers. If we just persisted a new user row we chain off
-            # that; if we did not (regenerate path) and the caller pinned a
-            # parent, we use it; otherwise we let the store auto-append
-            # (legacy behavior).
-            parent: dict[str, Any] = {}
-            if new_user_message_id is not None:
-                parent["parent_message_id"] = new_user_message_id
-            elif branch_parent_explicit:
-                parent["parent_message_id"] = branch_parent_id
-            elif is_regenerate and payload.get("regenerated_from_message_id") is not None:
-                # Regenerate reuses the saved user row. PocketBase ids are
-                # strings, so they cannot travel through the SQLite-only
-                # parent_message_id request field, but the assistant still
-                # needs an explicit link to hide an older failed attempt.
-                parent["parent_message_id"] = payload["regenerated_from_message_id"]
-
             replacement = execution.replace_assistant_message_id
             turn_status, turn_error = _resolve_turn_outcome(assistant_events, pending_done_event)
             if replacement is not None:
@@ -1498,6 +1501,7 @@ class TurnExecutor:
                         self.store.add_message(
                             session_id=session_id,
                             role="assistant",
+                            **parent,
                             content=partial_content,
                             capability=capability_name,
                             events=[],
