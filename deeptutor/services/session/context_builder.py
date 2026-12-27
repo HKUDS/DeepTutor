@@ -730,6 +730,15 @@ class ContextBuilder:
             raise ValueError("Context summary system prompt is not configured")
         return system_prompt.format(summary_language=language_label(language)).strip()
 
+    async def _branch_rows(
+        self, session_id: str, leaf_message_id: int | str | None, from_root: bool
+    ) -> list[dict[str, Any]]:
+        if from_root:
+            return []
+        return await self.store.get_messages_for_context(
+            session_id, leaf_message_id=leaf_message_id
+        )
+
     async def build(
         self,
         *,
@@ -738,16 +747,18 @@ class ContextBuilder:
         language: str = "en",
         on_event: Callable[[StreamEvent], Awaitable[None]] | None = None,
         leaf_message_id: int | str | None = None,
+        from_root: bool = False,
         current_message_id: int | str | None = None,
     ) -> ContextBuildResult:
         session = await self.store.get_session(session_id)
         # When ``leaf_message_id`` is given (edit-branch turn), only the
         # ancestor path of that message is included in context — sibling
-        # branches at any depth are excluded. ``current_message_id`` names a
+        # branches at any depth are excluded. ``from_root`` is the edit of the
+        # first message, which has no ancestors. ``current_message_id`` names a
         # stored user row that this turn is answering (regenerate), which the
         # answer loop sends as the new user message, not as history.
         messages = without_current_message(
-            await self.store.get_messages_for_context(session_id, leaf_message_id=leaf_message_id),
+            await self._branch_rows(session_id, leaf_message_id, from_root),
             current_message_id,
         )
         if session is None:
@@ -769,7 +780,7 @@ class ContextBuilder:
             ),
             None,
         )
-        if summary_up_to_msg_id and summary_position is None:
+        if from_root or (summary_up_to_msg_id and summary_position is None):
             stored_summary = ""
         unsummarized = (
             messages[summary_position + 1 :] if summary_position is not None else messages

@@ -297,7 +297,7 @@ class MasteryContextBuilder(ContextBuilder):
             events.extend(extra_events)
         return summary, remaining, events
 
-    async def build(self, *, session_id, leaf_message_id=None, **kwargs):
+    async def build(self, *, session_id, leaf_message_id=None, from_root=False, **kwargs):
         # Retained memory and generation are different budgets: reasoning
         # providers count hidden tokens in max_tokens too (#1926).
         configured_limit = getattr(kwargs.get("llm_config"), "max_tokens", None)
@@ -313,7 +313,7 @@ class MasteryContextBuilder(ContextBuilder):
         # The store enforces the active user/session and the selected ancestor
         # chain. No filesystem path, arbitrary session selector, or global search.
         rows = without_current_message(
-            await self.store.get_messages_for_context(session_id, leaf_message_id=leaf_message_id),
+            await self._branch_rows(session_id, leaf_message_id, from_root),
             kwargs.get("current_message_id"),
         )
         self._fold_overhead = (
@@ -324,7 +324,7 @@ class MasteryContextBuilder(ContextBuilder):
         }
         self._archive_ids = set(sources)
         result = await super().build(
-            session_id=session_id, leaf_message_id=leaf_message_id, **kwargs
+            session_id=session_id, leaf_message_id=leaf_message_id, from_root=from_root, **kwargs
         )
         replayed = result.model_history or []
         result.model_history = project_mastery_replay(replayed, keep_snapshots=True)

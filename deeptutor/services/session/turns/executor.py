@@ -57,6 +57,7 @@ from .._turn_runtime_shared import (
 )
 from ..answer_attachments import answer_block, is_answer, read_answers, with_answers
 from ..quote_attachments import is_quote, quote_block, read_quotes, with_quotes
+from ..source_inventory import records_parents
 from .inbox import TurnInbox
 
 if TYPE_CHECKING:
@@ -329,6 +330,13 @@ class TurnExecutor:
                 )
             else:
                 branch_parent_id = None
+            # An edit of the first message has nothing before it. A leaf of
+            # ``None`` can't say so: it reads the whole session.
+            from_root = (
+                branch_parent_explicit
+                and branch_parent_id is None
+                and await records_parents(self.store, session_id)
+            )
             notebook_references = payload.get("notebook_references", []) or []
             history_references = payload.get("history_references", []) or []
             partner_group_references = _partner_group_references(
@@ -549,8 +557,8 @@ class TurnExecutor:
             ]
 
             is_chat_capability = (capability_name or "") in {"", "chat"}
-            prior_user_messages = None
-            if is_chat_capability:
+            prior_user_messages = [] if from_root else None
+            if is_chat_capability and not from_root:
                 from deeptutor.services.session.source_inventory import load_source_user_messages
 
                 # Snapshot before persisting this turn's user row. The source
@@ -641,6 +649,7 @@ class TurnExecutor:
                 language=payload.get("language", "en"),
                 on_event=_emit_context_event,
                 leaf_message_id=branch_parent_id,
+                from_root=from_root,
                 current_message_id=(
                     payload.get("regenerated_from_message_id") if is_regenerate else None
                 ),

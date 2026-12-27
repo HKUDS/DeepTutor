@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from deeptutor.core.stream import StreamEvent, StreamEventType
+from deeptutor.services.llm.config import LLMConfig
 from deeptutor.services.session.sqlite_store import SQLiteSessionStore
 from deeptutor.services.session.turn_runtime import TurnRuntimeManager
 
@@ -2071,3 +2072,83 @@ def test_reading_sections_context_keeps_attached_units_within_budget(monkeypatch
         + "; ".join(f"Lecture — Page {page}" for page in range(2, 25))
         + "]"
     )
+
+
+async def _context_of_an_edit(
+    monkeypatch: pytest.MonkeyPatch,
+    store: SQLiteSessionStore,
+    session_id: str,
+    workspace_mode: str = "",
+):
+    """What the model gets when a message without a parent is edited."""
+    runtime = TurnRuntimeManager(store)
+    contexts = []
+
+    class FakeOrchestrator:
+        async def handle(self, context):
+            contexts.append(context)
+            yield StreamEvent(type=StreamEventType.DONE, source="chat")
+
+    monkeypatch.setattr(
+        "deeptutor.services.llm.config.get_llm_config",
+        lambda: LLMConfig(model="test-model", api_key="key", max_tokens=2000),
+    )
+    monkeypatch.setattr("deeptutor.runtime.orchestrator.ChatOrchestrator", FakeOrchestrator)
+    monkeypatch.setattr(
+        "deeptutor.services.memory.get_memory_store",
+        lambda: SimpleNamespace(read_l3_concat=lambda: "", emit=_noop_async),
+    )
+    monkeypatch.setattr("deeptutor.services.skill.get_skill_service", _fake_skill_service)
+    monkeypatch.setattr("deeptutor.services.persona.get_persona_service", _fake_persona_service)
+
+    _session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "My exam is on MONDAY",
+            "session_id": session_id,
+            "parent_message_id": None,
+            "workspace_mode": workspace_mode,
+            "capability": "chat",
+            "language": "en",
+        }
+    )
+    async for _event in runtime.subscribe_turn(turn["id"], after_seq=0):
+        pass
+    [context] = contexts
+    return context
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("workspace_mode", ["", "mastery_path"])
+async def test_editing_the_first_message_starts_without_the_old_conversation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, workspace_mode: str
+) -> None:
+    store = SQLiteSessionStore(tmp_path / "chat_history.db")
+    session = await store.create_session()
+    image = {"type": "image", "filename": "plan.png", "url": "/files/plan.png", "id": "plan"}
+    await store.add_message(session["id"], "user", "My exam is on FRIDAY", attachments=[image])
+    await store.add_message(session["id"], "assistant", "Friday it is")
+
+    context = await _context_of_an_edit(monkeypatch, store, session["id"], workspace_mode)
+
+    assert context.conversation_history == []
+    assert context.attachments == []
+    assert "FRIDAY" not in str(context)
+
+
+@pytest.mark.asyncio
+async def test_an_edit_in_a_chat_that_recorded_no_parents_keeps_its_history(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    # Older PocketBase sessions: every message looks like the first one.
+    store = SQLiteSessionStore(tmp_path / "chat_history.db")
+    session = await store.create_session()
+    for role, content in [("user", "I study biology"), ("assistant", "Noted")]:
+        await store.add_message(session["id"], role, content, parent_message_id=None)
+
+    context = await _context_of_an_edit(monkeypatch, store, session["id"])
+
+    assert [item["content"] for item in context.conversation_history] == [
+        "I study biology",
+        "Noted",
+    ]
