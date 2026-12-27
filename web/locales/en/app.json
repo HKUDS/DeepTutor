@@ -7529,8 +7529,6 @@
   "Background task {{current}}/{{limit}}": "Background task {{current}}/{{limit}}",
   "Background task cancelled": "Background task cancelled",
   "Waiting for input": "Waiting for input",
-  "Audio Overview": "Audio Overview",
-  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "Create a grounded two-voice audio overview and transcript from a knowledge base.",
   "Generate math animations or storyboard images with Manim.": "Generate math animations or storyboard images with Manim.",
   "The user explicitly asked to generate a quiz question set.": "The user explicitly asked to generate a quiz question set.",
   "The user explicitly asked for a complete step-by-step solution.": "The user explicitly asked for a complete step-by-step solution.",

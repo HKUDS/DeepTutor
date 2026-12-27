@@ -229,6 +229,7 @@ def test_noninteractive_semantic_suggest_abstains(
     )
     signals = collect_routing_signals(
         {"content": PARAPHRASE, "capability": "chat", "auto_route": True},
+        entry_kind="cli",
         semantic_enabled=True,
         interactive=False,
     )
