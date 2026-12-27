@@ -164,6 +164,25 @@ export default function WorkspaceSidebar() {
     [refreshSessions],
   );
 
+  useEffect(() => {
+    const onTasksChanged = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          parentSessionId?: string;
+          overview?: ParallelTaskOverview;
+        }>
+      ).detail;
+      if (!detail?.parentSessionId || !detail.overview) return;
+      setHydratedTasksBySession((prev) => ({
+        ...prev,
+        [detail.parentSessionId!]: detail.overview!,
+      }));
+    };
+    window.addEventListener("deeptutor:background-tasks-changed", onTasksChanged);
+    return () =>
+      window.removeEventListener("deeptutor:background-tasks-changed", onTasksChanged);
+  }, []);
+
   // What the runtime knows about turns in flight, folded onto the server's
   // list so a row's avatar spins for the turn it is actually running.
   //

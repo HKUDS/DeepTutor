@@ -184,3 +184,51 @@ def test_conflicting_math_animation_and_diagram_request_abstains() -> None:
     assert decision.capability == "chat"
     assert decision.auto_routed is False
     assert len(decision.matched_rule_ids) >= 2
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "不要出题，直接给我讲概念",
+        "不用生成视频，给我文字大纲就行",
+        "How do I write a quiz question manually?",
+        "How to create a quiz in Python?",
+    ],
+)
+def test_negated_and_meta_requests_abstain(content: str) -> None:
+    decision = _decide(content)
+    assert decision.outcome == "abstain"
+    assert decision.capability == "chat"
+    assert decision.auto_routed is False
+
+
+def test_manim_animation_prefers_math_animator_over_visualize() -> None:
+    decision = _decide("Create a Manim animation of matrix transformation")
+    assert decision.strategy == "rule"
+    assert decision.outcome == "confirm"
+    assert decision.suggested_capability == "math_animator"
+    assert decision.requires_confirm is True
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ("Quiz me on linear algebra with 3 questions", "deep_question"),
+        ("给我 3 道关于矩阵的练习题并带解析", "deep_question"),
+        ("用苏格拉底式提问引导我理解递归", "ask_questions"),
+        ("一步步求解方程 x^2 - 5x + 6 = 0", "deep_solve"),
+        ("Hazme un cuestionario sobre álgebra lineal", "deep_question"),
+    ],
+)
+def test_expanded_multilingual_rules_route_directly(content: str, expected: str) -> None:
+    decision = _decide(content)
+    assert decision.strategy == "rule"
+    assert decision.outcome == "route"
+    assert decision.capability == expected
+
+
+def test_expanded_zh_deep_research_requires_confirmation() -> None:
+    decision = _decide("深入研究一下注意力机制的演进并写一份报告")
+    assert decision.strategy == "rule"
+    assert decision.outcome == "confirm"
+    assert decision.suggested_capability == "deep_research"

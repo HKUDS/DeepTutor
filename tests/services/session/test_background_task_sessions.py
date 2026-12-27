@@ -214,6 +214,17 @@ async def test_background_child_inherits_recent_parent_turns(
     )
 
 
+def test_extract_requested_question_count_handles_en_and_zh() -> None:
+    from deeptutor.services.session.background_tasks import extract_requested_question_count
+
+    assert extract_requested_question_count("Write a 5-question quiz on attention") == 5
+    assert extract_requested_question_count("Quiz me with 3 questions") == 3
+    assert extract_requested_question_count("帮我出 3 道关于特征值的测验题") == 3
+    assert extract_requested_question_count("给我五道练习题") == 5
+    assert extract_requested_question_count("出几道题") is None
+    assert extract_requested_question_count("Give me 99 questions") is None
+
+
 @pytest.mark.asyncio
 async def test_fourth_background_child_is_refused(
     tmp_path, monkeypatch: pytest.MonkeyPatch

@@ -143,7 +143,7 @@ export default function ParallelTaskDrawer({
     <aside
       ref={drawerRef}
       aria-label={t("Parallel tasks")}
-      className={`mx-auto mb-2 w-full max-w-[960px] overflow-hidden rounded-xl border bg-[var(--card)] text-[13px] text-[var(--foreground)] transition-shadow duration-300 ${
+      className={`mx-auto mb-2 flex max-h-[min(46vh,380px)] w-full max-w-[960px] flex-col overflow-hidden rounded-xl border bg-[var(--card)] text-[13px] text-[var(--foreground)] transition-shadow duration-300 ${
         highlighted
           ? "border-[var(--primary)] shadow-[0_0_0_2px_color-mix(in_srgb,var(--primary)_22%,transparent)]"
           : "border-[var(--border)]"
@@ -153,7 +153,7 @@ export default function ParallelTaskDrawer({
         type="button"
         aria-expanded={!collapsed}
         onClick={toggleCollapsed}
-        className={`flex w-full items-center justify-between gap-2 bg-[color-mix(in_srgb,var(--secondary)_60%,var(--card))] px-4 py-2 text-left transition-colors hover:bg-[color-mix(in_srgb,var(--secondary)_85%,var(--card))] ${
+        className={`flex w-full shrink-0 items-center justify-between gap-2 bg-[color-mix(in_srgb,var(--secondary)_60%,var(--card))] px-4 py-2 text-left transition-colors hover:bg-[color-mix(in_srgb,var(--secondary)_85%,var(--card))] ${
           collapsed
             ? ""
             : "border-b border-[color-mix(in_srgb,var(--border)_65%,transparent)]"
@@ -182,7 +182,7 @@ export default function ParallelTaskDrawer({
       {collapsed ? null : (
         <>
           {canToggleFinished ? (
-            <div className="flex items-center justify-end border-b border-[color-mix(in_srgb,var(--border)_45%,transparent)] px-4 py-1">
+            <div className="flex shrink-0 items-center justify-end border-b border-[color-mix(in_srgb,var(--border)_45%,transparent)] px-4 py-1">
               <button
                 type="button"
                 onClick={() => {
@@ -206,7 +206,7 @@ export default function ParallelTaskDrawer({
               {t("All finished tasks are hidden.")}
             </div>
           ) : null}
-          <ul className="divide-y divide-[color-mix(in_srgb,var(--border)_65%,transparent)]">
+          <ul className="min-h-0 flex-1 divide-y divide-[color-mix(in_srgb,var(--border)_65%,transparent)] overflow-y-auto overscroll-contain">
             {visibleTasks.map((task) => {
               const isPending = pendingTaskIds.has(task.session_id);
             const running = RUNNING.has(task.status);

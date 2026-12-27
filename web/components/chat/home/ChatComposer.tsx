@@ -1877,7 +1877,7 @@ export default memo(function ChatComposer({
                         ref={capMenuRef}
                         role="menu"
                         aria-label={t("Mode")}
-                        className="dt-popup-up absolute bottom-full left-0 z-50 mb-1.5 max-h-[min(420px,calc(100vh-140px))] w-[280px] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)] p-1.5 shadow-lg"
+                        className="dt-popup-up absolute bottom-full left-0 z-50 mb-1.5 max-h-[min(350px,calc(100vh-220px))] w-[280px] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)] p-1.5 shadow-lg"
                       >
                         <button
                           type="button"

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass
 import math
+import re
+import threading
 from typing import Protocol
 
 from deeptutor.runtime.capability_routing.config_loader import (
@@ -16,6 +16,28 @@ from deeptutor.runtime.capability_routing.eligibility import CandidateSet
 from deeptutor.runtime.capability_routing.signals import RoutingSignals
 
 SEMANTIC_TIMEOUT_SECONDS = 0.5
+_CASUAL_SKIP = re.compile(
+    r"^(?:"
+    r"你好|您好|嗨|哈喽|早上好|下午好|晚上好|谢谢|感谢|多谢|明白了|懂了|好的|可以|没问题|嗯|再见|拜拜"
+    r"|hi|hello|hey|thanks|thank you|got it|ok|okay|sure|bye|goodbye|good morning|good afternoon|good evening"
+    r")(?:[\s!！。.,，?？~～].{0,16})?$",
+    re.IGNORECASE,
+)
+_PURE_DEFINITION_SKIP = re.compile(
+    r"^(?:什么是|請問什么是|请问什么是|what is (?:a |an |the )?)[a-z0-9\u4e00-\u9fff\s_-]{1,24}[?？]?$",
+    re.IGNORECASE,
+)
+
+
+def _should_skip_semantic(content: str) -> bool:
+    text = str(content or "").strip()
+    if not text:
+        return True
+    if _CASUAL_SKIP.match(text):
+        return True
+    if _PURE_DEFINITION_SKIP.match(text):
+        return True
+    return False
 
 
 class Embedder(Protocol):
@@ -132,6 +154,8 @@ def score_candidates(
 ) -> SemanticScoreResult:
     if not signals.semantic_enabled:
         return SemanticScoreResult("skipped", (), "Paraphrase recognition is off.")
+    if _should_skip_semantic(signals.content):
+        return SemanticScoreResult("skipped", (), "Casual or definitional prompt stayed in Chat.")
     config = configuration or get_routing_configuration()
     scored_capabilities = tuple(
         dict.fromkeys(
@@ -157,17 +181,30 @@ def score_candidates(
         index = _index_for(config, get_embedder())
         return index.score(signals.content, scored_capabilities)
 
-    try:
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            scores = pool.submit(_run).result(timeout=SEMANTIC_TIMEOUT_SECONDS)
-    except FutureTimeout:
+    result_box: list[tuple[tuple[str, float], ...]] = []
+    error_box: list[Exception] = []
+    done = threading.Event()
+
+    def _target() -> None:
+        try:
+            result_box.append(_run())
+        except Exception as exc:  # pragma: no cover - surfaced below
+            error_box.append(exc)
+        finally:
+            done.set()
+
+    # Daemon thread ensures slow embedding retries neither block routing nor
+    # stall process shutdown once the routing budget expires.
+    threading.Thread(target=_target, daemon=True).start()
+    if not done.wait(timeout=SEMANTIC_TIMEOUT_SECONDS):
         return SemanticScoreResult("degraded", (), "Paraphrase recognition timed out.")
-    except Exception as exc:
+    if error_box:
         return SemanticScoreResult(
             "degraded",
             (),
-            f"Paraphrase recognition failed: {exc}",
+            f"Paraphrase recognition failed: {error_box[0]}",
         )
+    scores = result_box[0]
     return SemanticScoreResult(
         "scored",
         scores,

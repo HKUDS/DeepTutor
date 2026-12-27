@@ -32,7 +32,7 @@ rules:
   - id: ask_questions.clarify.zh
     capability: ask_questions
     language: zh
-    regex: '(?:主动提问|反问我|先问我几个问题|通过.{0,6}提问.{0,12}查缺补漏|用提问.{0,12}帮我|问我几个问题.{0,8}帮我)'
+    regex: '(?:主动提问|反问我|先问我几个问题|苏格拉底式?提问|通过.{0,6}提问.{0,12}查缺补漏|用提问.{0,12}帮我|问我几个问题.{0,8}帮我)'
     exclude_patterns: ['什么是主动提问']
     reason: The user explicitly asked for guided clarifying questions.
     risk: medium
@@ -69,14 +69,14 @@ rules:
   - id: quiz.generate_set.en
     capability: deep_question
     language: en
-    regex: '\b(?:generate|create|make|write|give me|produce)\b[^.!?\n]{0,80}\bquiz questions?\b'
-    exclude_patterns: ['quiz me']
+    regex: '\b(?:generate|create|make|write|give me|produce)\b[^.!?\n]{0,80}\bquiz questions?\b|\bquiz me\b[^.!?\n]{0,60}\b(?:questions?|\d+)\b'
+    exclude_patterns: ['what is a quiz']
     reason: The user explicitly asked to generate a quiz question set.
     risk: medium
   - id: quiz.generate_set.zh
     capability: deep_question
     language: zh
-    regex: '(?:(?:请|帮我|给我)?出(?:一套|几道|一些|\s*\d+\s*道)?题|(?:给我|帮我|请)?(?:出|生成|创建)[^.!?\n]{0,20}(?:测验|考试|测试|选择题|填空题|判断题|简答题|练习题|套题|题目))'
+    regex: '(?:(?:请|帮我|给我)?出(?:一套|几道|一些|\s*\d+\s*道)?题|(?:给我|帮我|请)?(?:来|出|生成|创建)?\s*(?:\d+|[一二两三四五六七八九十]+)\s*道[^.!?\n]{0,20}(?:测验|测试|选择题|填空题|判断题|简答题|练习题|套题|题目|题)|(?:给我|帮我|请)?(?:出|生成|创建)[^.!?\n]{0,20}(?:测验|考试|测试|选择题|填空题|判断题|简答题|练习题|套题|题目))'
     exclude_patterns: ['考考我', '什么是测验', '什么是练习题', '练习一下']
     reason: The user explicitly asked to generate a quiz question set.
     risk: medium
@@ -104,7 +104,7 @@ rules:
   - id: quiz.generate_set.multi
     capability: deep_question
     language: multi
-    regex: '(?:\b(?:erstell(?:e)?|generier(?:e)?|mach(?:e)?|gib mir)\b[^.!?\n]{0,40}\b(?:quizfragen?|quiz|testfragen?)\b|\b(?:génèr(?:e|ez)|crée(?:r|z)?|fais[- ]moi|donne[- ]moi)\b[^.!?\n]{0,40}\b(?:quiz|questions? de quiz|qcm)\b|\b(?:genera|crea|fammi)\b[^.!?\n]{0,40}\b(?:quiz|domande di quiz)\b|\b(?:gere|crie|faça|me dê)\b[^.!?\n]{0,40}\b(?:quiz|questões de quiz|perguntas de quiz)\b|\b(?:wygeneruj|utwórz|stwórz|daj mi)\b[^.!?\n]{0,40}\b(?:quiz|pytań quizowych|test)\b|\b(?:készíts|generálj|írj)\b[^.!?\n]{0,40}\b(?:kvízt?|kvízkérdést?|tesztet?)\b|\b(?:quiz|sınav sorusu|test sorusu|soru)\b[^.!?\n]{0,20}\b(?:oluştur|hazırla|üret)\b|\b(?:oluştur|hazırla|üret)\b[^.!?\n]{0,40}\b(?:quiz|sınav sorusu|test sorusu|soru)\b|\b(?:tạo|soạn|ra)\b[^.!?\n]{0,30}\b(?:bài kiểm tra|câu hỏi trắc nghiệm|quiz)\b|\b(?:создай|сгенерируй|составь|придумай)\b[^.!?\n]{0,40}\b(?:квиз|тестовы[ех] вопрос|тест из \d+)\b|\b(?:створи|згенеруй|склади)\b[^.!?\n]{0,40}\b(?:квіз|тестові питання|вікторину)\b)'
+    regex: '(?:\b(?:erstell(?:e)?|generier(?:e)?|mach(?:e)?|gib mir)\b[^.!?\n]{0,40}\b(?:quizfragen?|quiz|testfragen?)\b|\b(?:génèr(?:e|ez)|crée(?:r|z)?|fais[- ]moi|donne[- ]moi)\b[^.!?\n]{0,40}\b(?:quiz|questions? de quiz|qcm)\b|\b(?:hazme|crea|genera|prepara)\b[^.!?\n]{0,40}\b(?:cuestionario|quiz|test|preguntas?)\b|\b(?:genera|crea|fammi)\b[^.!?\n]{0,40}\b(?:quiz|domande di quiz)\b|\b(?:gere|crie|faça|me dê)\b[^.!?\n]{0,40}\b(?:quiz|questões de quiz|perguntas de quiz)\b|\b(?:wygeneruj|utwórz|stwórz|daj mi)\b[^.!?\n]{0,40}\b(?:quiz|pytań quizowych|test)\b|\b(?:készíts|generálj|írj)\b[^.!?\n]{0,40}\b(?:kvízt?|kvízkérdést?|tesztet?)\b|\b(?:quiz|sınav sorusu|test sorusu|soru)\b[^.!?\n]{0,20}\b(?:oluştur|hazırla|üret)\b|\b(?:oluştur|hazırla|üret)\b[^.!?\n]{0,40}\b(?:quiz|sınav sorusu|test sorusu|soru)\b|\b(?:tạo|soạn|ra)\b[^.!?\n]{0,30}\b(?:bài kiểm tra|câu hỏi trắc nghiệm|quiz)\b|\b(?:создай|сгенерируй|составь|придумай)\b[^.!?\n]{0,40}\b(?:квиз|тестовы[ех] вопрос|тест из \d+)\b|\b(?:створи|згенеруй|склади)\b[^.!?\n]{0,40}\b(?:квіз|тестові питання|вікторину)\b)'
     exclude_patterns: ['was ist ein quiz', "qu'est-ce qu'un quiz", 'che cos’è un quiz', "cos'è un quiz", 'o que é um quiz', 'что такое квиз', 'що таке квіз']
     reason: The user explicitly asked to generate a quiz question set.
     risk: medium
@@ -120,7 +120,7 @@ rules:
   - id: solve.complete_steps.zh
     capability: deep_solve
     language: zh
-    regex: '(?:完整解题步骤|按步骤求解|给出完整解题|分步求解|完整的解题步骤|帮我解题|给我解题|解题并|详细解答|分步解答|一步步解|完整解答|帮我解这道题|求解过程)'
+    regex: '(?:完整解题步骤|按步骤求解|给出完整解题|分步求解|完整的解题步骤|帮我解题|给我解题|解题并|详细解答|分步解答|一步步(?:解|求解|解答|算|推导)|完整解答|帮我解这道题|求解过程)'
     exclude_patterns: ['这是什么意思', '帮我看看这题']
     reason: The user explicitly asked for a complete step-by-step solution.
     risk: medium
@@ -208,7 +208,7 @@ rules:
   - id: research.report.zh
     capability: deep_research
     language: zh
-    regex: '(?:写一份|撰写|做一份|生成一份).{0,16}(?:深度调研报告|调研报告|深度研究报告|研究报告)|深度调研报告|深度研究报告|做(?:一份|个)深度研究|深入研究.{0,12}(?:报告|主题)'
+    regex: '(?:写一份|撰写|做一份|生成一份).{0,16}(?:深度调研报告|调研报告|深度研究报告|研究报告)|深度调研报告|深度研究报告|做(?:一份|个)深度研究|深入研究.{0,24}(?:报告|主题)'
     exclude_patterns: ['查一篇论文', '搜索论文', '查一下论文', '查一下']
     reason: The user explicitly asked for a deep research report.
     risk: high

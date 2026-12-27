@@ -76,6 +76,12 @@ export function FocusSidebarShell({
   onRenameSession,
   onDeleteSession,
   onOrganizeSession,
+  backgroundTasksBySession,
+  onCancelBackgroundTask,
+  onRetryBackgroundTask,
+  onReferenceBackgroundTask,
+  onOpenBackgroundTasks,
+  onExpandParentSubtasks,
 }: SidebarShellProps) {
   const { t } = useTranslation()
   const router = useRouter()
@@ -247,6 +253,12 @@ export function FocusSidebarShell({
                 onRename={onRenameSession}
                 onDelete={onDeleteSession}
                 onOrganize={onOrganizeSession}
+                backgroundTasksBySession={backgroundTasksBySession}
+                onCancelBackgroundTask={onCancelBackgroundTask}
+                onRetryBackgroundTask={onRetryBackgroundTask}
+                onReferenceBackgroundTask={onReferenceBackgroundTask}
+                onOpenBackgroundTasks={onOpenBackgroundTasks}
+                onExpandParentSubtasks={onExpandParentSubtasks}
               />
             )}
           </section>

@@ -8,6 +8,8 @@ import { UsageFooter } from "./UsageFooter";
 import { cumulativeMessageUsage, messageUsage } from "./usage-summary";
 import {
   Component,
+  Suspense,
+  lazy,
   memo,
   useCallback,
   useEffect,
@@ -99,6 +101,7 @@ import MessageThreadMarker from "./MessageThreadMarker";
 import { buildVisiblePath, type BranchSelections, type MessageId, type SiblingInfo } from "@/lib/message-branches";
 import { hasMessageId, isPersistedMessageId } from "@/lib/optimistic-id";
 import { getModeBadgeLabel } from "./mode-badge";
+import type { CapabilityRouteDecision } from "@/features/chat/routing/capability-route";
 import { RoughActionButton } from "./RoughActionButton";
 export { RoughActionButton } from "./RoughActionButton";
 import { turnAnchorKey } from "@/lib/chat-outline";
@@ -113,13 +116,11 @@ import {
   leadingTraceEvents,
   type MessageSegment,
 } from "@/components/chat/home/AskUserOptions";
-import ResearchConfirmCard, {
-  readResearchConfirmation,
-} from "@/components/chat/home/ResearchConfirmCard";
-import BackgroundTaskCard, {
+import {
   mergeBackgroundTask,
   readBackgroundTasks,
-} from "@/components/chat/home/BackgroundTaskCard";
+  readResearchConfirmation,
+} from "@/components/chat/home/background-task-labels";
 import type { ParallelTaskOverview } from "@/lib/session-api";
 import {
   collectMasteryAnswerRejections,
@@ -261,6 +262,12 @@ const VideoLessonViewer = dynamic(
   () => import("@/components/video-lesson/VideoLessonViewer"),
   { ssr: false },
 );
+const BackgroundTaskCard = lazy(
+  () => import("@/components/chat/home/BackgroundTaskCard"),
+);
+const ResearchConfirmCard = lazy(
+  () => import("@/components/chat/home/ResearchConfirmCard"),
+);
 
 
 interface ChatMessageItem {
@@ -268,6 +275,7 @@ interface ChatMessageItem {
   role: "user" | "assistant" | "system";
   content: string;
   capability?: string;
+  capabilityRoute?: CapabilityRouteDecision;
   events?: StreamEvent[];
   trace?: MessageTraceMetadata;
   metadata?: Record<string, unknown>;
@@ -1350,17 +1358,19 @@ export const AssistantMessage = memo(function AssistantMessage({
         <AskUserOptions data={askUserPayload} onSubmit={submitReply} />
       ) : null}
       {researchConfirmation ? (
-        <ResearchConfirmCard
-          confirmation={researchConfirmation}
-          backgroundDisabled={
-            (backgroundOverview?.active_count ?? 0) >=
-            (backgroundOverview?.limit ?? 3)
-          }
-          backgroundLimit={backgroundOverview?.limit ?? 3}
-          onChoose={(choice) => {
-            void onSubmitUserReply?.({ text: choice });
-          }}
-        />
+        <Suspense fallback={null}>
+          <ResearchConfirmCard
+            confirmation={researchConfirmation}
+            backgroundDisabled={
+              (backgroundOverview?.active_count ?? 0) >=
+              (backgroundOverview?.limit ?? 3)
+            }
+            backgroundLimit={backgroundOverview?.limit ?? 3}
+            onChoose={(choice) => {
+              void onSubmitUserReply?.({ text: choice });
+            }}
+          />
+        </Suspense>
       ) : null}
       {(() => {
         const tasks = readBackgroundTasks([
@@ -1376,29 +1386,30 @@ export const AssistantMessage = memo(function AssistantMessage({
             ["queued", "running", "waiting_input"].includes(task.status),
           ).length;
         return tasks.map((task) => (
-          <BackgroundTaskCard
-            key={task.session_id}
-            task={task}
-            runningCount={Math.max(runningCount, 1)}
-            limit={backgroundOverview?.limit ?? 3}
-            onViewProgress={() => {
-              window.location.assign(`/chat/${task.session_id}`);
-            }}
-            onOpenArtifact={() => {
-              window.location.assign(`/chat/${task.session_id}`);
-            }}
-            onCancel={() => onCancelBackgroundTask?.(task.session_id)}
-            onRetry={() => onRetryBackgroundTask?.(task.session_id)}
-            onAskFollowUp={() => {
-              if (task.summary) {
-                window.dispatchEvent(
-                  new CustomEvent("deeptutor:reference-background", {
-                    detail: task.summary,
-                  }),
-                );
-              }
-            }}
-          />
+          <Suspense key={task.session_id} fallback={null}>
+            <BackgroundTaskCard
+              task={task}
+              runningCount={Math.max(runningCount, 1)}
+              limit={backgroundOverview?.limit ?? 3}
+              onViewProgress={() => {
+                window.location.assign(`/chat/${task.session_id}`);
+              }}
+              onOpenArtifact={() => {
+                window.location.assign(`/chat/${task.session_id}`);
+              }}
+              onCancel={() => onCancelBackgroundTask?.(task.session_id)}
+              onRetry={() => onRetryBackgroundTask?.(task.session_id)}
+              onAskFollowUp={() => {
+                if (task.summary) {
+                  window.dispatchEvent(
+                    new CustomEvent("deeptutor:reference-background", {
+                      detail: task.summary,
+                    }),
+                  );
+                }
+              }}
+            />
+          </Suspense>
         ));
       })()}
       {/* Credential hand-off sits below whichever body branch rendered: it
@@ -1826,7 +1837,17 @@ export const UserMessage = memo(function UserMessage({
         ) : showModeBadge ? (
           <div className="flex justify-end pr-1">
             <span className="text-[10px] tracking-wide text-[var(--muted-foreground)]">
-              {t(getModeBadgeLabel(msg.capability))}
+              {t(
+                getModeBadgeLabel(
+                  (() => {
+                    const route =
+                      msg.capabilityRoute ?? msg.requestSnapshot?.capabilityRoute;
+                    return route?.auto_routed && route.outcome === "route"
+                      ? route.capability
+                      : msg.capability;
+                  })(),
+                ),
+              )}
             </span>
           </div>
         ) : null}

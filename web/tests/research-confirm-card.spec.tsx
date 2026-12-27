@@ -86,7 +86,7 @@ describe("research confirmation card", () => {
     expect(onChoose).toHaveBeenCalledWith("chat");
   });
 
-  it("disables the parked transcript background choice when the parent is at the cap", () => {
+  it("disables the parked transcript background choice when the parent is at the cap", async () => {
     const overview: ParallelTaskOverview = {
       parent_session_id: "parent-1",
       active_count: 3,
@@ -130,7 +130,7 @@ describe("research confirmation card", () => {
       />,
     );
     expect(
-      screen.getByRole("button", { name: "Run in background (recommended)" }),
+      await screen.findByRole("button", { name: "Run in background (recommended)" }),
     ).toBeDisabled();
     expect(
       screen.getByText("Background task limit reached (3/3)", {

@@ -734,13 +734,19 @@ export default function OrganizedSessionList({
                     {t("Subtasks")}
                   </span>
                   <span className="text-[10px] font-medium tabular-nums opacity-85">
-                    {activeTaskCount > 0
-                      ? t("{{total}} items · running {{active}}/{{limit}}", {
-                          total: subtasks.length,
-                          active: activeTaskCount,
-                          limit: taskLimit,
-                        })
-                      : t("{{total}} items", { total: subtasks.length })}
+                    {(() => {
+                      const rawLabel =
+                        activeTaskCount > 0
+                          ? t("{{total}} items · running {{active}}/{{limit}}", {
+                              total: subtasks.length,
+                              active: activeTaskCount,
+                              limit: taskLimit,
+                            })
+                          : t("{{total}} items", { total: subtasks.length });
+                      return subtasks.length === 1
+                        ? rawLabel.replace(/\b1 items\b/, "1 item")
+                        : rawLabel;
+                    })()}
                   </span>
                 </button>
                 {subtasksOpen ? (

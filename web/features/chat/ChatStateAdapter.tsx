@@ -86,7 +86,7 @@ import {
   shouldShowRoutingNotice,
   type CapabilityRouteDecision,
 } from "@/features/chat/routing/capability-route";
-import { readResearchConfirmation } from "@/components/chat/home/ResearchConfirmCard";
+import { readResearchConfirmation } from "@/components/chat/home/background-task-labels";
 import {
   TraceCache,
   compactTracePreview,
@@ -2621,6 +2621,18 @@ export function ChatStateAdapterProvider({
     [],
   );
 
+  const refreshBackgroundTasks = useCallback((parentSessionId: string) =>
+    getBackgroundTasks(parentSessionId)
+      .then((overview) => {
+        setBackgroundTasksBySession((current) => ({ ...current, [parentSessionId]: overview }));
+        window.dispatchEvent(
+          new CustomEvent("deeptutor:background-tasks-changed", {
+            detail: { parentSessionId, overview },
+          }),
+        );
+      })
+      .catch(() => undefined), []);
+
   const handleRunnerEvent = useCallback(
     (origin: RunnerRecord, event: StreamEvent) => {
       // Events from a replaced runner must not be attributed to the newer
@@ -2872,6 +2884,7 @@ export function ChatStateAdapterProvider({
           background_task_result?: { session_id?: string };
         } | null;
         const childTurnId = doneMeta?.background_task?.turn_id;
+        const parentSessionId = stateRef.current.sessions[effectiveKey]?.sessionId;
         if (childTurnId) {
           const runner = ensureRunner(effectiveKey, false);
           runner.backgroundTurnIds = runner.backgroundTurnIds ?? new Set();
@@ -2881,15 +2894,13 @@ export function ChatStateAdapterProvider({
             turn_id: childTurnId,
             after_seq: 0,
           });
+          if (parentSessionId) refreshBackgroundTasks(parentSessionId);
         }
-        if (doneMeta?.background_task_result) {
-          const finishedSession = stateRef.current.sessions[effectiveKey];
-          const sessionId = finishedSession?.sessionId;
-          if (sessionId) {
-            loadSessionRef.current?.(sessionId, { revalidate: true }).catch(() => {
-              /* non-fatal — local state remains usable */
-            });
-          }
+        if (doneMeta?.background_task_result && parentSessionId) {
+          loadSessionRef.current?.(parentSessionId, { revalidate: true }).catch(() => {
+            /* non-fatal — local state remains usable */
+          });
+          refreshBackgroundTasks(parentSessionId);
         }
         const userMessageId = doneMeta?.user_message_id ?? null;
         const assistantMessageId = doneMeta?.assistant_message_id ?? null;
@@ -3016,7 +3027,7 @@ export function ChatStateAdapterProvider({
         }
       }
     },
-    [makeDraftKey, moveRunner, scheduleSettle],
+    [makeDraftKey, moveRunner, refreshBackgroundTasks, scheduleSettle],
   );
 
   const ensureRunner = useCallback(
@@ -5077,8 +5088,7 @@ export function ChatStateAdapterProvider({
       if (!sessionId) return;
       try {
         await cancelBackgroundTaskRequest(sessionId, childSessionId);
-        const overview = await getBackgroundTasks(sessionId);
-        setBackgroundTasksBySession((current) => ({ ...current, [sessionId]: overview }));
+        await refreshBackgroundTasks(sessionId);
       } catch (err) {
         notify(
           err instanceof Error && err.message
@@ -5088,7 +5098,7 @@ export function ChatStateAdapterProvider({
         );
       }
     },
-    [],
+    [refreshBackgroundTasks],
   );
 
   const retryBackgroundTask = useCallback(
@@ -5099,8 +5109,7 @@ export function ChatStateAdapterProvider({
       if (!sessionId) return;
       try {
         const retried = await retryBackgroundTaskRequest(sessionId, childSessionId);
-        const overview = await getBackgroundTasks(sessionId);
-        setBackgroundTasksBySession((current) => ({ ...current, [sessionId]: overview }));
+        await refreshBackgroundTasks(sessionId);
         const turnId = retried.turn_id;
         if (turnId) {
           const runner = ensureRunner(sessionId, false);

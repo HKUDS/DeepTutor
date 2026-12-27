@@ -2,65 +2,18 @@
 
 import { useTranslation } from "react-i18next";
 
-import type { StreamEvent } from "@/features/chat/model/protocol";
 import { Tooltip } from "@/shared/ui/Tooltip";
+import {
+  readResearchConfirmation,
+  type ResearchConfirmation,
+  type ResearchConfirmationChoice,
+} from "@/components/chat/home/background-task-labels";
 
-export type ResearchConfirmationChoice = "background" | "foreground" | "chat";
-
-export type ResearchConfirmation = {
-  turn_id: string;
-  status: string;
-  choices: ResearchConfirmationChoice[];
-  capability?: string;
+export {
+  readResearchConfirmation,
+  type ResearchConfirmation,
+  type ResearchConfirmationChoice,
 };
-
-const CHOICES: ResearchConfirmationChoice[] = ["background", "foreground", "chat"];
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-export function readResearchConfirmation(
-  events: Array<Pick<StreamEvent, "type" | "metadata">> | undefined,
-): ResearchConfirmation | null {
-  if (!events?.length) return null;
-  let pending: ResearchConfirmation | null = null;
-  for (const event of events) {
-    if (event.type === "wait_for_input") {
-      const record = asRecord(event.metadata?.research_confirmation);
-      if (!record) continue;
-      const choices = Array.isArray(record.choices)
-        ? record.choices.filter((choice): choice is ResearchConfirmationChoice =>
-            CHOICES.includes(choice as ResearchConfirmationChoice),
-          )
-        : [];
-      if (
-        typeof record.turn_id === "string" &&
-        record.status === "waiting_input" &&
-        choices.length >= 2
-      ) {
-        const routeRecord = asRecord(event.metadata?.capability_route);
-        const cap =
-          typeof record.capability === "string"
-            ? record.capability
-            : typeof routeRecord?.suggested_capability === "string"
-              ? routeRecord.suggested_capability
-              : undefined;
-        pending = {
-          turn_id: record.turn_id,
-          status: "waiting_input",
-          choices,
-          capability: cap,
-        };
-      }
-      continue;
-    }
-    if (pending) pending = null;
-  }
-  return pending;
-}
 
 const CHOICE_LABELS: Record<ResearchConfirmationChoice, string> = {
   background: "Run in background (recommended)",

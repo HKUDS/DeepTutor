@@ -700,6 +700,16 @@ class TurnRequestPreparer:
                 and capability_route.auto_routed
             ):
                 routed_config = {"mode": "report", "depth": "standard"}
+            elif capability == "deep_question" and "num_questions" not in routed_config:
+                from deeptutor.services.session.background_tasks import (
+                    extract_requested_question_count,
+                )
+
+                requested_count = extract_requested_question_count(
+                    str(payload.get("content") or "")
+                )
+                if requested_count is not None:
+                    routed_config = {**routed_config, "num_questions": requested_count}
             validated_public_config = validate_capability_config(capability, routed_config)
         except ValueError as exc:
             raise RuntimeError(str(exc)) from exc

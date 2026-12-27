@@ -1,15 +1,19 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Suspense, lazy, useMemo, useState } from "react";
 
-import ModeSuggestionBar, {
-  shouldShowModeSuggestion,
-} from "@/components/chat/home/ModeSuggestionBar";
-import ResearchConfirmCard from "@/components/chat/home/ResearchConfirmCard";
 import {
   readCapabilityRouteFromEvents,
+  shouldShowModeSuggestion,
   type CapabilityRouteDecision,
 } from "@/features/chat/routing/capability-route";
+
+const ModeSuggestionBar = lazy(
+  () => import("@/components/chat/home/ModeSuggestionBar"),
+);
+const ResearchConfirmCard = lazy(
+  () => import("@/components/chat/home/ResearchConfirmCard"),
+);
 
 type SuggestionMessage = {
   role?: string;
@@ -57,40 +61,44 @@ export default function ModeSuggestionHost({
       {shouldShowModeSuggestion(latestRoute) &&
       latestRoute &&
       dismissedSuggestion !== suggestionKey ? (
-        <ModeSuggestionBar
-          route={latestRoute}
-          onAccept={() => {
-            if (latestRoute.suggested_capability === "deep_research") {
-              setPendingResearchSuggestion(true);
-              return;
-            }
-            onAccept();
-          }}
-          onDismiss={() => {
-            setPendingResearchSuggestion(false);
-            setDismissedSuggestion(suggestionKey);
-          }}
-        />
+        <Suspense fallback={null}>
+          <ModeSuggestionBar
+            route={latestRoute}
+            onAccept={() => {
+              if (latestRoute.suggested_capability === "deep_research") {
+                setPendingResearchSuggestion(true);
+                return;
+              }
+              onAccept();
+            }}
+            onDismiss={() => {
+              setPendingResearchSuggestion(false);
+              setDismissedSuggestion(suggestionKey);
+            }}
+          />
+        </Suspense>
       ) : null}
       {pendingResearchSuggestion ? (
-        <ResearchConfirmCard
-          confirmation={{
-            turn_id: sessionId || "suggestion",
-            status: "waiting_input",
-            choices: ["background", "foreground", "chat"],
-          }}
-          onChoose={(choice) => {
-            setPendingResearchSuggestion(false);
-            if (choice === "chat") return;
-            const lastUser = [...messages]
-              .reverse()
-              .find((message) => message.role === "user");
-            if (!lastUser?.content) return;
-            onAcceptResearch(lastUser.content, lastUser.attachments, {
-              backgroundTask: choice === "background",
-            });
-          }}
-        />
+        <Suspense fallback={null}>
+          <ResearchConfirmCard
+            confirmation={{
+              turn_id: sessionId || "suggestion",
+              status: "waiting_input",
+              choices: ["background", "foreground", "chat"],
+            }}
+            onChoose={(choice) => {
+              setPendingResearchSuggestion(false);
+              if (choice === "chat") return;
+              const lastUser = [...messages]
+                .reverse()
+                .find((message) => message.role === "user");
+              if (!lastUser?.content) return;
+              onAcceptResearch(lastUser.content, lastUser.attachments, {
+                backgroundTask: choice === "background",
+              });
+            }}
+          />
+        </Suspense>
       ) : null}
     </>
   );

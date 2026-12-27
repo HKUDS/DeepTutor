@@ -3,9 +3,47 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Any
 
 BACKGROUND_SESSION_KIND = "background_task"
+_ZH_DIGIT_MAP = {
+    "一": 1,
+    "二": 2,
+    "两": 2,
+    "兩": 2,
+    "三": 3,
+    "四": 4,
+    "五": 5,
+    "六": 6,
+    "七": 7,
+    "八": 8,
+    "九": 9,
+    "十": 10,
+}
+_QUIZ_COUNT_PATTERNS = (
+    re.compile(r"\b(\d{1,2})\s*(?:-\s*)?(?:quiz\s+)?questions?\b", re.IGNORECASE),
+    re.compile(r"(\d{1,2})\s*(?:道|题|題|問|问|문제)"),
+    re.compile(r"([一二两兩三四五六七八九十])\s*(?:道|题|題|問|问)"),
+)
+
+
+def extract_requested_question_count(content: str) -> int | None:
+    """Parse an explicit requested quiz count (clamped 1..20) from a user prompt."""
+    text = str(content or "").strip()
+    if not text:
+        return None
+    for pattern in _QUIZ_COUNT_PATTERNS:
+        match = pattern.search(text)
+        if not match:
+            continue
+        raw = match.group(1)
+        count = int(raw) if raw.isdigit() else _ZH_DIGIT_MAP.get(raw)
+        if count is not None and 1 <= count <= 20:
+            return count
+    return None
+
+
 BACKGROUND_CAPABILITIES = frozenset(
     {
         "deep_research",
@@ -406,6 +444,15 @@ async def start_background_child_turn(
             config = dict(child_payload["config"])
             config.setdefault("mode", "report")
             config.setdefault("depth", "standard")
+            child_payload["config"] = config
+        elif capability == "deep_question":
+            config = dict(child_payload["config"])
+            if "num_questions" not in config:
+                requested_count = extract_requested_question_count(
+                    str(payload.get("content") or "")
+                )
+                if requested_count is not None:
+                    config["num_questions"] = requested_count
             child_payload["config"] = config
         _session, turn = await runtime.start_turn(child_payload)
         await update_child_fields(
