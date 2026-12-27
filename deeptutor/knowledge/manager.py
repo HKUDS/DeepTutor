@@ -1881,6 +1881,8 @@ class KnowledgeBaseManager:
             raise ValueError(f"Knowledge base not found: {name}")
 
         with raw_staging_lock(self.base_dir / name / "raw"):
+            if expected_type is _UNSET and expected_connection_id is _UNSET:
+                return self._delete_knowledge_base(name)
             return self._delete_knowledge_base(
                 name,
                 expected_type=expected_type,
