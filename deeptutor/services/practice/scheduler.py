@@ -1,7 +1,11 @@
 """Deterministic, daily spaced repetition with adaptive recall intervals.
 
-This is an SM-2-style cold-start policy, not a fitted FSRS model. Review events
-are retained so a future scheduler can replay them without losing evidence.
+This is an SM-2-style cold-start policy, not a fitted FSRS model. Successful
+recalls grow the interval from the days since the last answer. An early
+review leaves the interval unchanged; a late Good or Easy review counts the
+elapsed days. A review within one day of its due time counts as on time,
+because due dates are shown as local calendar days. Review events are
+retained so a future scheduler can replay them without losing evidence.
 """
 
 from __future__ import annotations
@@ -11,6 +15,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 DAY = 86400
+ON_TIME_DAYS = 1
 Rating = Literal["again", "hard", "good", "easy"]
 
 
@@ -32,17 +37,25 @@ def schedule(state: dict, rating: Rating, now: float) -> dict:
     ease = float(state.get("ease", 2.5))
     streak = int(state.get("streak", 0))
     lapses = int(state.get("lapses", 0))
+    last = state.get("last_review_at")
+    elapsed = interval if last is None else max(0.0, (now - float(last)) / DAY)
+    on_time = elapsed >= interval - ON_TIME_DAYS
     if rating == "again":
         interval, streak, lapses = 10 / 1440, 0, lapses + 1
         ease = max(1.3, ease - 0.2)
     elif rating == "hard":
-        interval = max(1.0, interval * 1.2)
+        if on_time:
+            interval = max(1.0, interval * 1.2)
         ease = max(1.3, ease - 0.15)
         streak = 0
     elif rating in {"good", "easy"}:
-        interval = 3.0 if interval <= 1 or not state.get("review_count") else interval * ease
+        factor = 1.3 if rating == "easy" else 1.0
+        if interval <= 1 or not state.get("review_count"):
+            interval = 3.0 * factor
+        elif on_time:
+            waited = interval if elapsed <= interval + ON_TIME_DAYS else elapsed
+            interval = max(interval, waited * ease * factor)
         if rating == "easy":
-            interval *= 1.3
             ease = min(3.0, ease + 0.15)
         streak += 1
     else:

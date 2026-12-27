@@ -385,6 +385,48 @@ def test_daily_scheduler_and_dst():
     )
 
 
+def test_same_day_and_early_reviews_do_not_change_the_interval():
+    now = 0.0
+    state = schedule({}, "good", now)
+    for minute in (5, 10, 15, 20):
+        state = schedule(state, "good", now + minute * 60)
+        assert state["interval_days"] == 3.0
+    assert schedule(schedule({}, "easy", now), "easy", now + 300)["interval_days"] == 3.9
+    assert schedule(state, "hard", now + 25 * 60)["interval_days"] == 3.0
+    early = {"interval_days": 10.0, "ease": 2.5, "review_count": 2, "last_review_at": now}
+    assert schedule(early, "good", now + 8 * DAY)["interval_days"] == 10.0
+
+
+def test_late_reviews_count_the_days_since_the_last_answer():
+    first = schedule({}, "good", 0.0)
+    late = schedule(first, "good", 60 * DAY)
+    assert late["interval_days"] == 150.0
+    assert late["due_at"] == 210 * DAY
+    easy = schedule(schedule({}, "easy", 0.0), "easy", 60 * DAY)
+    assert easy["interval_days"] == pytest.approx(206.7)
+
+
+def test_reviews_on_the_due_date_keep_the_daily_schedule():
+    state = schedule({}, "good", 0.0)
+    intervals = [state["interval_days"]]
+    for _ in range(4):
+        state = schedule(state, "good", state["due_at"])
+        intervals.append(state["interval_days"])
+    assert intervals == [3.0, 7.5, 18.75, 46.875, 117.188]
+
+
+def test_a_review_within_a_day_of_the_due_time_counts_as_on_time():
+    now = 15 * 3600
+    first = schedule({}, "good", now)
+    due = first["due_at"]
+    assert schedule(first, "good", due - 6 * 3600)["interval_days"] == 7.5
+    assert schedule(first, "good", due + 8 * 3600)["interval_days"] == 7.5
+    assert schedule(first, "good", due - DAY)["interval_days"] == 7.5
+    assert schedule(first, "good", due + DAY)["interval_days"] == 7.5
+    assert schedule(first, "good", due - 2 * DAY)["interval_days"] == 3.0
+    assert schedule(first, "good", due + 2 * DAY)["interval_days"] == 12.5
+
+
 def test_csv_quoting_follows_the_standard_past_the_sniffed_sample():
     filler = "".join(f"Plain question number {n},A\n" for n in range(300))
     late_escape = "question,answer\n" + filler + '"He said ""hi"", then left. Who?",B\n'
