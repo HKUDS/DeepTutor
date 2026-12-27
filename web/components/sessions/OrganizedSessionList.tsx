@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import {
   ChevronDown,
   ChevronRight,
+  MessageCircle,
   MessagesSquare,
   MoreHorizontal,
   Unlink,
@@ -18,6 +19,9 @@ import {
   sessionKindOf,
   SessionAvatar,
 } from "@/components/sidebar/SessionAvatar";
+import { LearningShelfIcon, ResourcesShelfIcon } from "@/components/sidebar/ShelfIcons";
+import { useUiLayout } from "@/hooks/useUiLayout";
+import { sessionPlace } from "@/lib/navigation";
 import { useTaskBoard } from "@/lib/task-board-store";
 import { sessionTaskColor, sessionTaskLinks, setTaskStatusLink } from "@/lib/task-board-api";
 import { notify } from "@/lib/notifications";
@@ -59,6 +63,13 @@ import {
   readCollapsedGroups,
   writeCollapsedGroups,
 } from "@/lib/sidebar-layout";
+
+/** The same icons and names the focus sidebar gives these places. */
+const PLACES = {
+  chat: { icon: MessageCircle, label: "navigation.chat" },
+  learning: { icon: LearningShelfIcon, label: "navigation.learning" },
+  resources: { icon: ResourcesShelfIcon, label: "navigation.resources" },
+} as const;
 
 interface OrganizedSessionListProps {
   sessions: SessionSummary[];
@@ -140,6 +151,8 @@ export default function OrganizedSessionList({
   const unread = useUnreadSessions();
   const { t, i18n } = useTranslation();
   const { board: taskBoard } = useTaskBoard();
+  // Only this layout lists every place's conversations together.
+  const showPlaces = useUiLayout() === "focus" && Boolean(timeline);
   // Backend writes the English sentinel "New conversation" until the LLM
   // title lands; mirror SessionList by showing a localized, breathing label.
   const placeholderLabel = t("New chat");
@@ -312,6 +325,7 @@ export default function OrganizedSessionList({
     const taskLinks = sessionTaskLinks(
       taskBoard, session.session_id, sessionWorkspaceId(session),
     );
+    const place = showPlaces ? PLACES[sessionPlace(session)] : null;
     const mark = deriveSessionMark(session, liveSessionIds, unread);
     // The sidebar's records are mostly settled: there a mark appears only when
     // it has something to say, beside the time, so titles keep one left edge.
@@ -368,6 +382,15 @@ export default function OrganizedSessionList({
             <span className="w-3" />
           ) : null}
           {timeline ? null : avatar}
+          {place ? (
+            <place.icon
+              size={15}
+              strokeWidth={1.6}
+              role="img"
+              aria-label={t(place.label)}
+              className="mr-0.5 shrink-0 text-[var(--muted-foreground)]"
+            />
+          ) : null}
           {child ? (
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--muted)]/70 px-1.5 py-0.5 text-[9px] font-medium text-[var(--muted-foreground)]">
               <MessagesSquare size={9} strokeWidth={1.8} />
@@ -392,7 +415,13 @@ export default function OrganizedSessionList({
           ) : (
             <Tooltip
               label={`${t("Conversation")}: ${isPlaceholderSessionTitle(session.title) ? placeholderLabel : session.title}`}
-              description={timeline ? formatRelativeTime(rowTime, i18n.language) : undefined}
+              description={
+                timeline
+                  ? [place && t(place.label), formatRelativeTime(rowTime, i18n.language)]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : undefined
+              }
               side="top"
               className="min-w-0 flex-1"
             >

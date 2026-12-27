@@ -4,6 +4,10 @@ import OrganizedSessionList from '@/components/sessions/OrganizedSessionList'
 import { buildSidebarEntries } from '@/lib/sidebar-entries'
 import type { SessionSummary } from '@/lib/session-api'
 import { formatMonth } from '@/lib/relative-time'
+import { sessionPlace } from '@/lib/navigation'
+
+const layout = vi.hoisted(() => ({ current: 'modern' }))
+vi.mock('@/hooks/useUiLayout', () => ({ useUiLayout: () => layout.current }))
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }))
 const rows: SessionSummary[] = Array.from({ length: 8 }, (_, index) => ({
@@ -70,4 +74,29 @@ it('marks only the records that have something to say', () => {
     screen.getByText(title).closest('[class*="group/session"]')!.querySelectorAll('svg circle').length
   const [idle, failed] = [marks('Lesson 0'), marks('Lesson 1')]
   expect(failed).toBeGreaterThan(idle)
+})
+
+it('shows where each conversation belongs in the focus layout only', () => {
+  const view = { sort: 'updatedAt' as const, query: '', searching: false, limit: 30, setSort: vi.fn(), setQuery: vi.fn(), setSearching: vi.fn(), more: vi.fn(), resetLimit: vi.fn() }
+  const sessions: SessionSummary[] = [
+    rows[0],
+    { ...rows[1], preferences: { workspace_mode: 'immersive_reading', reading_workspace_id: 'r' } },
+  ]
+  const list = <OrganizedSessionList sessions={sessions} timeline={view} activeSessionId={null}
+    onSelect={vi.fn()} onRename={vi.fn()} onDelete={vi.fn()} onOrganize={vi.fn()} />
+  layout.current = 'focus'
+  const { unmount } = render(list)
+  const row = (title: string) => within(screen.getByText(title).closest<HTMLElement>('[class*="group/session"]')!)
+  expect(row('Lesson 0').getByRole('img', { name: 'navigation.chat' })).toBeInTheDocument()
+  expect(row('Lesson 1').getByRole('img', { name: 'navigation.learning' })).toBeInTheDocument()
+  unmount()
+  layout.current = 'modern'
+  render(list)
+  expect(screen.queryByRole('img', { name: 'navigation.chat' })).toBeNull()
+})
+
+it('files a conversation by what it is attached to', () => {
+  expect(sessionPlace(rows[0])).toBe('chat')
+  expect(sessionPlace({ ...rows[0], preferences: { note_document_id: 'n' } })).toBe('resources')
+  expect(sessionPlace({ ...rows[0], preferences: { book_id: 'b' } })).toBe('learning')
 })
