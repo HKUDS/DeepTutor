@@ -7,7 +7,14 @@ from typing import Any
 
 BACKGROUND_SESSION_KIND = "background_task"
 BACKGROUND_CAPABILITIES = frozenset(
-    {"deep_research", "visualize", "deep_question", "video_lesson", "math_animator", "audio_overview"}
+    {
+        "deep_research",
+        "visualize",
+        "deep_question",
+        "video_lesson",
+        "math_animator",
+        "audio_overview",
+    }
 )
 MAX_RUNNING_CHILDREN = 3
 RECENT_PARENT_TURNS = 8
@@ -130,9 +137,7 @@ async def create_background_child(
     payload: dict[str, Any],
 ) -> dict[str, Any]:
     language = str(
-        payload.get("language")
-        or (parent.get("preferences") or {}).get("language")
-        or "en"
+        payload.get("language") or (parent.get("preferences") or {}).get("language") or "en"
     )
     from deeptutor.services.i18n import t
 
@@ -210,7 +215,11 @@ async def mark_child_status(store: Any, session_id: str, status: str) -> None:
 
 
 async def update_child_fields(store: Any, session_id: str, **fields: Any) -> None:
-    payload = {key: value for key, value in fields.items() if value is not None or key in {"stage", "error", "artifact_ref"}}
+    payload = {
+        key: value
+        for key, value in fields.items()
+        if value is not None or key in {"stage", "error", "artifact_ref"}
+    }
     if payload:
         await store.update_session_preferences(session_id, payload, touch=False)
 

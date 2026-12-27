@@ -37,14 +37,18 @@ def workspace_policy_for(
     mode = str(workspace_mode or "").strip()
     if not config.usable:
         if mode == "mastery_path":
-            return WorkspaceRoutingPolicy("mastery_path", "mastery_path", False, ("mastery_path",), ())
+            return WorkspaceRoutingPolicy(
+                "mastery_path", "mastery_path", False, ("mastery_path",), ()
+            )
         if mode == "immersive_reading":
             return WorkspaceRoutingPolicy(
                 "immersive_reading", "immersive_reading", False, ("immersive_reading", "chat"), ()
             )
         return _HOME_POLICY
     if not mode:
-        return config.workspaces.get("home_chat") or next(iter(config.workspaces.values()), _HOME_POLICY)
+        return config.workspaces.get("home_chat") or next(
+            iter(config.workspaces.values()), _HOME_POLICY
+        )
     for policy in config.workspaces.values():
         if policy.workspace_mode == mode:
             return policy
@@ -86,23 +90,19 @@ def _capability_available(name: str, signals: RoutingSignals) -> bool:
 def _capability_granted(name: str, signals: RoutingSignals) -> bool:
     if signals.granted_capabilities is not None:
         return name in signals.granted_capabilities
-    try:
-        from deeptutor.multi_user.learning_access import current_learning_policy
-
-        policy = current_learning_policy()
-    except Exception:
-        return True
-    if not policy:
-        return True
-    allowed = set(policy.get("allowed_capabilities") or [])
-    return name in allowed
+    return True
 
 
 def _eligible(name: str, signals: RoutingSignals, *, require_routable: bool) -> bool:
-    if require_routable and not _capability_routable(name) and name not in {
-        "mastery_path",
-        "immersive_reading",
-    }:
+    if (
+        require_routable
+        and not _capability_routable(name)
+        and name
+        not in {
+            "mastery_path",
+            "immersive_reading",
+        }
+    ):
         return False
     return _capability_available(name, signals) and _capability_granted(name, signals)
 

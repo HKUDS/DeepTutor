@@ -11,9 +11,7 @@ from deeptutor.services.config.runtime_settings import RuntimeSettingsService
 
 def _client(tmp_path, monkeypatch) -> TestClient:
     service = RuntimeSettingsService(settings_dir=tmp_path / "user" / "settings")
-    monkeypatch.setattr(
-        settings_router, "get_runtime_settings_service", lambda: service
-    )
+    monkeypatch.setattr(settings_router, "get_runtime_settings_service", lambda: service)
     monkeypatch.setattr(
         "deeptutor.services.config.runtime_settings.get_runtime_settings_service",
         lambda: service,
@@ -76,6 +74,6 @@ def test_get_and_put_chat_auto_per_mode_preferences(tmp_path, monkeypatch) -> No
 
     reloaded = client.get("/api/settings/chat-auto")
     assert reloaded.status_code == 200
-    assert reloaded.json()["settings"]["capability_routing_modes"] == saved[
-        "capability_routing_modes"
-    ]
+    assert (
+        reloaded.json()["settings"]["capability_routing_modes"] == saved["capability_routing_modes"]
+    )

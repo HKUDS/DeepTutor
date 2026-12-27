@@ -11,6 +11,8 @@ import {
 } from "@/components/chat/home/background-task-labels";
 import { getModeBadgeLabel } from "@/features/chat/messages/mode-badge";
 import type { ParallelTaskOverview } from "@/lib/session-api";
+import { browserStorage } from "@/shared/storage";
+import { Tooltip } from "@/shared/ui/Tooltip";
 
 const RUNNING = new Set(["queued", "running", "waiting_input"]);
 
@@ -19,25 +21,18 @@ function collapseStorageKey(parentSessionId: string): string {
 }
 
 function readStoredCollapsed(parentSessionId: string): boolean | null {
-  try {
-    const raw = window.localStorage.getItem(collapseStorageKey(parentSessionId));
-    if (raw === "1") return true;
-    if (raw === "0") return false;
-  } catch {
-    /* ignore storage errors */
-  }
+  const raw = browserStorage.readRaw("local", collapseStorageKey(parentSessionId));
+  if (raw === "1") return true;
+  if (raw === "0") return false;
   return null;
 }
 
 function writeStoredCollapsed(parentSessionId: string, collapsed: boolean): void {
-  try {
-    window.localStorage.setItem(
-      collapseStorageKey(parentSessionId),
-      collapsed ? "1" : "0",
-    );
-  } catch {
-    /* ignore storage errors */
-  }
+  browserStorage.writeRaw(
+    "local",
+    collapseStorageKey(parentSessionId),
+    collapsed ? "1" : "0",
+  );
 }
 
 function hideFinishedKey(parentSessionId: string): string {
@@ -45,19 +40,15 @@ function hideFinishedKey(parentSessionId: string): string {
 }
 
 function readHideFinished(parentSessionId: string): boolean {
-  try {
-    return window.localStorage.getItem(hideFinishedKey(parentSessionId)) === "1";
-  } catch {
-    return false;
-  }
+  return browserStorage.readRaw("local", hideFinishedKey(parentSessionId)) === "1";
 }
 
 function writeHideFinished(parentSessionId: string, hidden: boolean): void {
-  try {
-    window.localStorage.setItem(hideFinishedKey(parentSessionId), hidden ? "1" : "0");
-  } catch {
-    /* ignore storage errors */
-  }
+  browserStorage.writeRaw(
+    "local",
+    hideFinishedKey(parentSessionId),
+    hidden ? "1" : "0",
+  );
 }
 
 export default function ParallelTaskDrawer({
@@ -78,31 +69,33 @@ export default function ParallelTaskDrawer({
   onReference: (summary: string) => void;
 }) {
   const { t } = useTranslation();
-  const autoCollapsed =
-    defaultCollapsed ??
-    (overview.active_count === 0 || overview.tasks.length === 1);
-  const [collapsed, setCollapsed] = useState<boolean>(autoCollapsed);
-  const [hideFinished, setHideFinished] = useState<boolean>(false);
+  const [collapsedOverrides, setCollapsedOverrides] = useState<
+    Record<string, boolean>
+  >({});
+  const [hideFinishedOverrides, setHideFinishedOverrides] = useState<
+    Record<string, boolean>
+  >({});
   const [highlighted, setHighlighted] = useState<boolean>(false);
   const [pendingTaskIds, setPendingTaskIds] = useState<Set<string>>(new Set());
   const drawerRef = useRef<HTMLElement>(null);
 
-  useEffect(() => {
-    const stored = readStoredCollapsed(overview.parent_session_id);
-    if (stored !== null) {
-      setCollapsed(stored);
-    } else if (defaultCollapsed === undefined) {
-      setCollapsed(overview.active_count === 0);
-    }
-    setHideFinished(readHideFinished(overview.parent_session_id));
-  }, [overview.parent_session_id, defaultCollapsed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const collapsed =
+    collapsedOverrides[overview.parent_session_id] ??
+    readStoredCollapsed(overview.parent_session_id) ??
+    (defaultCollapsed ?? overview.active_count === 0);
+  const hideFinished =
+    hideFinishedOverrides[overview.parent_session_id] ??
+    readHideFinished(overview.parent_session_id);
 
   useEffect(() => {
     const onExpand = (event: Event) => {
       const detail = (event as CustomEvent<{ parentSessionId?: string }>).detail;
       if (!detail?.parentSessionId || detail.parentSessionId === overview.parent_session_id) {
-        setCollapsed(false);
         writeStoredCollapsed(overview.parent_session_id, false);
+        setCollapsedOverrides((prev) => ({
+          ...prev,
+          [overview.parent_session_id]: false,
+        }));
         setHighlighted(true);
         window.setTimeout(() => setHighlighted(false), 1200);
         window.requestAnimationFrame(() => {
@@ -115,11 +108,12 @@ export default function ParallelTaskDrawer({
   }, [overview.parent_session_id]);
 
   const toggleCollapsed = () => {
-    setCollapsed((prev) => {
-      const next = !prev;
-      writeStoredCollapsed(overview.parent_session_id, next);
-      return next;
-    });
+    const next = !collapsed;
+    writeStoredCollapsed(overview.parent_session_id, next);
+    setCollapsedOverrides((prev) => ({
+      ...prev,
+      [overview.parent_session_id]: next,
+    }));
   };
 
   if (!overview.tasks.length) return null;
@@ -192,11 +186,12 @@ export default function ParallelTaskDrawer({
               <button
                 type="button"
                 onClick={() => {
-                  setHideFinished((prev) => {
-                    const next = !prev;
-                    writeHideFinished(overview.parent_session_id, next);
-                    return next;
-                  });
+                  const next = !hideFinished;
+                  writeHideFinished(overview.parent_session_id, next);
+                  setHideFinishedOverrides((prev) => ({
+                    ...prev,
+                    [overview.parent_session_id]: next,
+                  }));
                 }}
                 className="text-[11px] font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
               >
@@ -294,21 +289,30 @@ export default function ParallelTaskDrawer({
                     </button>
                   ) : null}
                   {failed || cancelled ? (
-                    <button
-                      type="button"
-                      title={
-                        limitReached
-                          ? t("Background task limit reached ({{limit}}/{{limit}})", {
-                              limit: overview.limit,
-                            })
-                          : undefined
-                      }
-                      className="inline-flex h-[30px] items-center rounded-full border border-[var(--border)] bg-[var(--card)] px-3 text-[12px] font-medium hover:bg-[var(--secondary)] disabled:cursor-not-allowed disabled:opacity-45"
-                      onClick={() => runTaskAction(task.session_id, onRetry)}
-                      disabled={limitReached || isPending}
-                    >
-                      {t("Retry")}
-                    </button>
+                    (() => {
+                      const retryBtn = (
+                        <button
+                          type="button"
+                          className="inline-flex h-[30px] items-center rounded-full border border-[var(--border)] bg-[var(--card)] px-3 text-[12px] font-medium hover:bg-[var(--secondary)] disabled:cursor-not-allowed disabled:opacity-45"
+                          onClick={() => runTaskAction(task.session_id, onRetry)}
+                          disabled={limitReached || isPending}
+                        >
+                          {t("Retry")}
+                        </button>
+                      );
+                      return limitReached ? (
+                        <Tooltip
+                          label={t(
+                            "Background task limit reached ({{limit}}/{{limit}})",
+                            { limit: overview.limit },
+                          )}
+                        >
+                          {retryBtn}
+                        </Tooltip>
+                      ) : (
+                        retryBtn
+                      );
+                    })()
                   ) : null}
                   {!running && !failed && !cancelled ? (
                     <>

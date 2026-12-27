@@ -1299,11 +1299,15 @@ export const AssistantMessage = memo(function AssistantMessage({
           {!isStreaming &&
           !researchConfirmation &&
           body.trim().length > 0 &&
-          !bodyBlocks.some(
+          !messageBlocks.some(
             (b) =>
-              b.kind === "answer" &&
-              b.segment.kind === "text" &&
-              b.segment.text.trim().length > 0,
+              (b.kind === "answer" &&
+                b.segment.kind === "text" &&
+                b.segment.text.trim().length > 0) ||
+              (b.kind === "process" &&
+                b.segments.some(
+                  (s) => s.kind === "text" && s.text.trim().length > 0,
+                )),
           ) ? (
             <AssistantResponse
               content={body}

@@ -7,6 +7,8 @@ from typing import Any
 from deeptutor.services.request_access import current_user_is_admin
 from deeptutor.services.workspace.models import WorkspaceError
 
+from .context import get_current_user
+
 
 def _safe_message(message: str) -> str:
     # Filesystem and recovery failures may include absolute Unix or Windows

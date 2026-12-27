@@ -146,9 +146,7 @@ def collect_routing_signals(
         # CLI/SDK --yes maps here (data-model.md ResearchConfirmation.allow_noninteractive).
         # Interactive web callers may never bypass confirmation via this flag.
         allow_auto_route_confirm=(
-            False
-            if resolved_entry == "web"
-            else bool(payload.get("allow_auto_route_confirm"))
+            False if resolved_entry == "web" else bool(payload.get("allow_auto_route_confirm"))
         ),
         semantic_enabled=semantic_enabled,
         special_context=special,

@@ -183,8 +183,7 @@ async def test_interactive_research_parks_before_deep_research_runs(
         for idx, event in enumerate(events)
         if event["type"] == "progress"
         and event.get("source") == "capability_routing"
-        and ((event.get("metadata") or {}).get("capability_route") or {}).get("outcome")
-        == "route"
+        and ((event.get("metadata") or {}).get("capability_route") or {}).get("outcome") == "route"
     )
     content_idx = next(idx for idx, event in enumerate(events) if event["type"] == "content")
     done_idx = next(idx for idx, event in enumerate(events) if event["type"] == "done")

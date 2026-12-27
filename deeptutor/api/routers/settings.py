@@ -1523,6 +1523,7 @@ async def get_chat_attachment_settings():
 
 
 def _chat_auto_payload() -> dict[str, object]:
+    from deeptutor.multi_user.learning_access import current_learning_policy
     from deeptutor.runtime.capability_routing.mode_preferences import (
         build_routing_modes_metadata,
         normalize_mode_preferences,
@@ -1530,6 +1531,8 @@ def _chat_auto_payload() -> dict[str, object]:
     from deeptutor.services.config.runtime_settings import load_system_settings
 
     settings = load_system_settings()
+    policy = current_learning_policy()
+    granted_capabilities = tuple(policy.get("allowed_capabilities") or ()) if policy else None
     return {
         "settings": {
             "capability_routing_enabled": bool(settings.get("capability_routing_enabled", True)),
@@ -1540,7 +1543,7 @@ def _chat_auto_payload() -> dict[str, object]:
                 settings.get("capability_routing_modes")
             ),
         },
-        "modes": build_routing_modes_metadata(),
+        "modes": build_routing_modes_metadata(granted_capabilities=granted_capabilities),
     }
 
 
@@ -1563,15 +1566,10 @@ async def update_chat_auto_settings(payload: ChatAutoSettingsUpdate):
         "capability_routing_enabled": payload.capability_routing_enabled,
     }
     if payload.capability_routing_semantic_enabled is not None:
-        updates["capability_routing_semantic_enabled"] = (
-            payload.capability_routing_semantic_enabled
-        )
+        updates["capability_routing_semantic_enabled"] = payload.capability_routing_semantic_enabled
     if payload.capability_routing_modes is not None:
         updates["capability_routing_modes"] = normalize_mode_preferences(
-            {
-                cap: pref.model_dump()
-                for cap, pref in payload.capability_routing_modes.items()
-            }
+            {cap: pref.model_dump() for cap, pref in payload.capability_routing_modes.items()}
         )
     service.save_system(updates)
     return _chat_auto_payload()

@@ -51,16 +51,16 @@ def match_rules(
 ) -> RuleMatchResult:
     config = configuration or get_routing_configuration()
     if not config.usable:
-        return RuleMatchResult("miss", None, (), config.load_error or "Routing configuration is unusable.")
+        return RuleMatchResult(
+            "miss", None, (), config.load_error or "Routing configuration is unusable."
+        )
     message = _normalize(content)
     if not message:
         return RuleMatchResult("miss", None, (), "No explicit specialized request was found.")
 
     eligible = set(candidates.allowed) | set(candidates.suggest_once)
     hits: list[RoutingRule] = [
-        rule
-        for rule in config.rules
-        if rule.capability in eligible and _rule_hits(rule, message)
+        rule for rule in config.rules if rule.capability in eligible and _rule_hits(rule, message)
     ]
     if not hits:
         return RuleMatchResult("miss", None, (), "No explicit specialized request was found.")

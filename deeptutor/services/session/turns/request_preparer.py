@@ -511,6 +511,11 @@ class TurnRequestPreparer:
         )
         from deeptutor.multi_user.learning_access import current_learning_policy
 
+        learning_policy = current_learning_policy()
+        granted_capabilities = (
+            tuple(learning_policy.get("allowed_capabilities") or ()) if learning_policy else None
+        )
+
         # A reserved submission already has a session ID on its first turn.
         # Never opt an old conversation, a side chat or a Partner into new defaults.
         normal_chat = (
@@ -525,7 +530,7 @@ class TurnRequestPreparer:
             and not payload.get("regenerate")
             and not payload.get("preserve_session_preferences")
             and not is_partner_user_id(get_current_user().id)
-            and current_learning_policy() is None
+            and learning_policy is None
         )
         if normal_chat:
             from deeptutor.services.settings.chat_consult import read_defaults, resolve_consult
@@ -566,17 +571,20 @@ class TurnRequestPreparer:
             # run the suggested mode once against the prior question instead of
             # falling back to the workspace default.
             if interactive and not payload.get("capability_once") and session.get("id"):
+                from deeptutor.runtime.capability_routing.policy import (
+                    is_candidate_suggestion_acceptance_reply,
+                    is_suggestion_acceptance_reply,
+                )
+
                 get_messages = getattr(self.store, "get_messages", None)
-                if callable(get_messages):
+                if callable(get_messages) and is_candidate_suggestion_acceptance_reply(
+                    payload.get("content")
+                ):
                     try:
                         recent_messages = await get_messages(session["id"])
                     except Exception:
                         recent_messages = []
                     if recent_messages:
-                        from deeptutor.runtime.capability_routing.policy import (
-                            CONFIRM_REQUIRED_CAPABILITIES,
-                            is_suggestion_acceptance_reply,
-                        )
                         from deeptutor.runtime.capability_routing.router import RouteDecision
 
                         last_assistant_idx = -1
@@ -588,9 +596,7 @@ class TurnRequestPreparer:
                             last_assistant = recent_messages[last_assistant_idx]
                             meta = last_assistant.get("metadata") or {}
                             prev_route = (
-                                meta.get("capability_route")
-                                or meta.get("capabilityRoute")
-                                or None
+                                meta.get("capability_route") or meta.get("capabilityRoute") or None
                             )
                             suggested_cap = (
                                 str(prev_route.get("suggested_capability") or "").strip()
@@ -663,6 +669,7 @@ class TurnRequestPreparer:
                     },
                     session_preferences=preferences,
                     global_auto_route=global_auto_route,
+                    granted_capabilities=granted_capabilities,
                 )
         capability = (
             capability_route.capability
@@ -685,9 +692,7 @@ class TurnRequestPreparer:
             # must not be smuggled into the generator; the user request itself
             # carries the desired topic/count.
             routed_config: dict[str, Any] = (
-                {}
-                if capability_route is not None and capability_route.auto_routed
-                else raw_config
+                {} if capability_route is not None and capability_route.auto_routed else raw_config
             )
             if (
                 capability == "deep_research"

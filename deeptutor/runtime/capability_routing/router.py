@@ -282,6 +282,7 @@ def decide_from_payload(
     session_preferences: dict[str, Any] | None = None,
     global_auto_route: Any = False,
     configuration: RoutingConfiguration | None = None,
+    granted_capabilities: tuple[str, ...] | None = None,
 ) -> RouteDecision:
     semantic_enabled = False
     mode_preferences = load_runtime_mode_preferences()
@@ -289,9 +290,7 @@ def decide_from_payload(
         from deeptutor.services.config.runtime_settings import load_system_settings
 
         system_settings = load_system_settings()
-        semantic_enabled = bool(
-            system_settings.get("capability_routing_semantic_enabled")
-        )
+        semantic_enabled = bool(system_settings.get("capability_routing_semantic_enabled"))
     except Exception:
         semantic_enabled = False
     signals = collect_routing_signals(
@@ -300,6 +299,7 @@ def decide_from_payload(
         global_auto_route=global_auto_route,
         semantic_enabled=semantic_enabled,
         mode_preferences=mode_preferences,
+        granted_capabilities=granted_capabilities,
     )
     router = CapabilityRouter(configuration)
     return router.decide(signals)

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Tooltip } from "@/shared/ui/Tooltip";
 
 import { getModeBadgeLabel } from "@/features/chat/messages/mode-badge";
 import {
@@ -220,21 +221,29 @@ export default function BackgroundTaskCard({
               </button>
             </>
           ) : failed || cancelled ? (
-            <button
-              type="button"
-              disabled={limitReached || pendingAction}
-              title={
-                limitReached
-                  ? t("Background task limit reached ({{limit}}/{{limit}})", {
-                      limit,
-                    })
-                  : undefined
-              }
-              className="inline-flex h-[30px] items-center rounded-full border border-[var(--border)] bg-[var(--card)] px-3 text-[12px] font-medium text-[var(--foreground)] hover:bg-[var(--secondary)] disabled:cursor-not-allowed disabled:opacity-45"
-              onClick={() => runAction(onRetry)}
-            >
-              {t("Retry")}
-            </button>
+            (() => {
+              const retryBtn = (
+                <button
+                  type="button"
+                  disabled={limitReached || pendingAction}
+                  className="inline-flex h-[30px] items-center rounded-full border border-[var(--border)] bg-[var(--card)] px-3 text-[12px] font-medium text-[var(--foreground)] hover:bg-[var(--secondary)] disabled:cursor-not-allowed disabled:opacity-45"
+                  onClick={() => runAction(onRetry)}
+                >
+                  {t("Retry")}
+                </button>
+              );
+              return limitReached ? (
+                <Tooltip
+                  label={t("Background task limit reached ({{limit}}/{{limit}})", {
+                    limit,
+                  })}
+                >
+                  {retryBtn}
+                </Tooltip>
+              ) : (
+                retryBtn
+              );
+            })()
           ) : (
             <>
               <button

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from typer.testing import CliRunner
 
 from deeptutor.app import TurnRequest
@@ -96,8 +98,9 @@ def test_run_without_auto_route_keeps_auto_omitted(monkeypatch) -> None:
 def test_run_help_documents_auto_route_flags() -> None:
     result = runner.invoke(app, ["run", "--help"])
     assert result.exit_code == 0, result.output
-    assert "--auto-route" in result.output
-    assert "--yes" in result.output
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
+    assert "--auto-route" in plain
+    assert "--yes" in plain
 
 
 def test_run_rich_output_prints_executed_capability_when_auto_switches(monkeypatch) -> None:

@@ -16,9 +16,11 @@ from deeptutor.runtime.capability_routing.signals import collect_routing_signals
 def test_startup_snapshot_ignores_later_file_edits(tmp_path: Path) -> None:
     config_path = tmp_path / "routing_config.yaml"
     config_path.write_text(
-        Path(__file__).resolve().parents[2].joinpath(
-            "deeptutor/runtime/capability_routing/routing_config.yaml"
-        ).read_text(encoding="utf-8"),
+        Path(__file__)
+        .resolve()
+        .parents[2]
+        .joinpath("deeptutor/runtime/capability_routing/routing_config.yaml")
+        .read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     first = load_routing_configuration(config_path)

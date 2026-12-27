@@ -901,8 +901,7 @@ async def test_auto_routed_turn_emits_live_route_event_before_content_and_done(
         for idx, event in enumerate(events)
         if event["type"] == "progress"
         and event.get("source") == "capability_routing"
-        and ((event.get("metadata") or {}).get("capability_route") or {}).get("outcome")
-        == "route"
+        and ((event.get("metadata") or {}).get("capability_route") or {}).get("outcome") == "route"
     )
     done_idx = next(idx for idx, event in enumerate(events) if event["type"] == "done")
     assert route_idx < done_idx

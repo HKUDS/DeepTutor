@@ -61,9 +61,7 @@ def test_disabling_mode_keeps_turn_in_chat_without_blocking_manual_selection() -
     assert auto_decision.capability == "chat"
     assert auto_decision.auto_routed is False
 
-    manual_decision = _decide(
-        "请出几道测验题", mode_preferences=prefs, capability="deep_question"
-    )
+    manual_decision = _decide("请出几道测验题", mode_preferences=prefs, capability="deep_question")
     assert manual_decision.strategy == "guard"
     assert manual_decision.outcome == "abstain"
     assert manual_decision.requested_capability == "deep_question"
@@ -71,9 +69,7 @@ def test_disabling_mode_keeps_turn_in_chat_without_blocking_manual_selection() -
 
 
 def test_enabling_confirm_on_direct_mode_parks_for_confirmation() -> None:
-    prefs = normalize_mode_preferences(
-        {"deep_solve": {"enabled": True, "require_confirm": True}}
-    )
+    prefs = normalize_mode_preferences({"deep_solve": {"enabled": True, "require_confirm": True}})
     decision = _decide("请给出这道题的完整解题步骤", mode_preferences=prefs)
     assert decision.outcome == "confirm"
     assert decision.capability == "chat"

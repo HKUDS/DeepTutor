@@ -155,8 +155,7 @@ async def run_turn_and_render(
     )
     executed = executed_out[-1] if executed_out else str(turn.get("capability") or request.capability)
     console.print(
-        f"[dim]session={session['id']} turn={turn['id']} "
-        f"capability={executed}{summary}[/]",
+        f"[dim]session={session['id']} turn={turn['id']} capability={executed}{summary}[/]",
         highlight=False,
     )
     return session, {**turn, "status": status or "failed"}

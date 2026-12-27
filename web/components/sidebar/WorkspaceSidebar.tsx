@@ -2,6 +2,7 @@
 
 import { activeWorkspaceId, navigateTask } from "@/lib/workspace-scope";
 import { sessionWorkspaceId } from "@/lib/session-api";
+import { browserStorage } from "@/shared/storage";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
@@ -347,14 +348,11 @@ export default function WorkspaceSidebar() {
 
   const handleOpenBackgroundTasks = useCallback(
     async (parentSessionId: string) => {
-      try {
-        window.localStorage.setItem(
-          `deeptutor.parallelDrawer.collapsed.${parentSessionId}`,
-          "0",
-        );
-      } catch {
-        /* ignore storage errors */
-      }
+      browserStorage.writeRaw(
+        "local",
+        `deeptutor.parallelDrawer.collapsed.${parentSessionId}`,
+        "0",
+      );
       await handleSelectSession(parentSessionId);
       window.dispatchEvent(
         new CustomEvent("deeptutor:expand-parallel-drawer", {

@@ -383,7 +383,14 @@ export async function getBackgroundTasks(
     apiUrl(`/api/sessions/${encodeURIComponent(sessionId)}/background-tasks`),
     { cache: "no-store", signal },
   );
-  return expectJson<ParallelTaskOverview>(response);
+  const payload = await expectJson<Partial<ParallelTaskOverview>>(response);
+  return {
+    parent_session_id: payload?.parent_session_id ?? sessionId,
+    active_count:
+      typeof payload?.active_count === "number" ? payload.active_count : 0,
+    limit: typeof payload?.limit === "number" ? payload.limit : 3,
+    tasks: Array.isArray(payload?.tasks) ? payload.tasks : [],
+  };
 }
 
 export async function cancelBackgroundTask(

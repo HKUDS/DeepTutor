@@ -690,9 +690,7 @@ def _network_cidr_list(value: Any) -> list[str]:
 
 
 def _normalize_capability_routing_modes(value: Any) -> dict[str, dict[str, bool]]:
-    from deeptutor.runtime.capability_routing.mode_preferences import (
-        normalize_mode_preferences,
-    )
+    from .capability_routing_prefs import normalize_mode_preferences
 
     return normalize_mode_preferences(value)
 

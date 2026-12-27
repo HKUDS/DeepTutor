@@ -234,7 +234,9 @@ class SessionOrganizationRequest(BaseModel):
 
     workspace_id: str | None = None
     parent_session_id: str | None = None
-    session_kind: Literal["chat", "selection_tutor", "immersive_reading", "background_task"] | None = None
+    session_kind: (
+        Literal["chat", "selection_tutor", "immersive_reading", "background_task"] | None
+    ) = None
     pinned: bool | None = None
     archived: bool | None = None
     # Which message a Little Tutor thread is filed under; null detaches it from
@@ -997,9 +999,7 @@ async def update_session_auto_route(session_id: str, payload: SessionAutoRouteRe
     store = get_session_store()
     if await store.get_session(session_id) is None:
         raise HTTPException(status_code=404, detail="Session not found")
-    updated = await store.update_session_preferences(
-        session_id, {"auto_route": payload.auto_route}
-    )
+    updated = await store.update_session_preferences(session_id, {"auto_route": payload.auto_route})
     session = await store.get_session(session_id)
     if not updated or session is None:
         raise HTTPException(status_code=404, detail="Session not found")

@@ -2,83 +2,33 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
 
-CONFIGURABLE_ROUTING_MODES: tuple[str, ...] = (
-    "deep_solve",
-    "ask_questions",
-    "deep_question",
-    "visualize",
-    "deep_research",
-    "video_lesson",
-    "math_animator",
-    "audio_overview",
+from deeptutor.services.config.capability_routing_prefs import (
+    CONFIGURABLE_ROUTING_MODES,
+    DEFAULT_CONFIRM_REQUIRED_CAPABILITIES,
+    DEFAULT_ROUTING_MODE_PREFERENCES,
+    default_mode_preferences,
+    normalize_mode_preferences,
 )
 
-DEFAULT_ROUTING_MODE_PREFERENCES: dict[str, dict[str, bool]] = {
-    "deep_solve": {"enabled": True, "require_confirm": False},
-    "ask_questions": {"enabled": True, "require_confirm": False},
-    "deep_question": {"enabled": True, "require_confirm": False},
-    "visualize": {"enabled": True, "require_confirm": False},
-    "deep_research": {"enabled": True, "require_confirm": True},
-    "video_lesson": {"enabled": True, "require_confirm": True},
-    "math_animator": {"enabled": True, "require_confirm": True},
-    "audio_overview": {"enabled": True, "require_confirm": True},
-}
-
-DEFAULT_CONFIRM_REQUIRED_CAPABILITIES: frozenset[str] = frozenset(
-    cap
-    for cap, pref in DEFAULT_ROUTING_MODE_PREFERENCES.items()
-    if pref["require_confirm"]
-)
+__all__ = [
+    "CONFIGURABLE_ROUTING_MODES",
+    "DEFAULT_CONFIRM_REQUIRED_CAPABILITIES",
+    "DEFAULT_ROUTING_MODE_PREFERENCES",
+    "build_routing_modes_metadata",
+    "default_mode_preferences",
+    "load_runtime_mode_preferences",
+    "mode_enabled",
+    "mode_requires_confirm",
+    "normalize_mode_preferences",
+]
 
 _PREREQUISITE_HINTS: dict[str, str] = {
     "math_animator": "Requires the optional Manim renderer module.",
     "audio_overview": "Attach a knowledge base or note at run time.",
 }
-
-
-def _coerce_bool(value: Any, default: bool) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        lowered = value.strip().lower()
-        if lowered in {"1", "true", "yes", "on"}:
-            return True
-        if lowered in {"0", "false", "no", "off"}:
-            return False
-    return default
-
-
-def default_mode_preferences() -> dict[str, dict[str, bool]]:
-    """Return a fresh copy of the default per-mode Auto routing matrix."""
-    return {
-        cap: dict(pref) for cap, pref in DEFAULT_ROUTING_MODE_PREFERENCES.items()
-    }
-
-
-def normalize_mode_preferences(raw: Any) -> dict[str, dict[str, bool]]:
-    """Merge learner overrides onto defaults, ignoring unknown/non-configurable keys.
-
-    Implements ``data-model.md`` ``PerModeRoutingPreference.{capability, enabled, require_confirm}``.
-    ``chat``, ``mastery_path``, ``immersive_reading``, and unknown keys are ignored.
-    """
-    normalized = default_mode_preferences()
-    if not isinstance(raw, Mapping):
-        return normalized
-    for cap in CONFIGURABLE_ROUTING_MODES:
-        entry = raw.get(cap)
-        if not isinstance(entry, Mapping):
-            continue
-        defaults = DEFAULT_ROUTING_MODE_PREFERENCES[cap]
-        normalized[cap] = {
-            "enabled": _coerce_bool(entry.get("enabled"), defaults["enabled"]),
-            "require_confirm": _coerce_bool(
-                entry.get("require_confirm"), defaults["require_confirm"]
-            ),
-        }
-    return normalized
 
 
 def mode_enabled(
@@ -121,14 +71,15 @@ def load_runtime_mode_preferences() -> dict[str, dict[str, bool]]:
     try:
         from deeptutor.services.config.runtime_settings import load_system_settings
 
-        return normalize_mode_preferences(
-            load_system_settings().get("capability_routing_modes")
-        )
+        return normalize_mode_preferences(load_system_settings().get("capability_routing_modes"))
     except Exception:
         return default_mode_preferences()
 
 
-def _capability_available_for_settings(capability: str) -> bool:
+def _capability_available_for_settings(
+    capability: str,
+    granted_capabilities: Collection[str] | None = None,
+) -> bool:
     available = True
     try:
         from deeptutor.modules.catalog import contribution_enabled
@@ -138,20 +89,15 @@ def _capability_available_for_settings(capability: str) -> bool:
         available = True
     if not available:
         return False
-    try:
-        from deeptutor.multi_user.learning_access import current_learning_policy
-
-        policy = current_learning_policy()
-        if policy:
-            allowed = set(policy.get("allowed_capabilities") or [])
-            if capability not in allowed:
-                return False
-    except Exception:
-        pass
+    if granted_capabilities is not None and capability not in granted_capabilities:
+        return False
     return True
 
 
-def build_routing_modes_metadata() -> list[dict[str, Any]]:
+def build_routing_modes_metadata(
+    *,
+    granted_capabilities: Collection[str] | None = None,
+) -> list[dict[str, Any]]:
     """Return authoritative per-mode metadata for Settings → Chat."""
     try:
         from deeptutor.services.session.background_tasks import BACKGROUND_CAPABILITIES
@@ -174,7 +120,7 @@ def build_routing_modes_metadata() -> list[dict[str, Any]]:
         items.append(
             {
                 "capability": cap,
-                "available": _capability_available_for_settings(cap),
+                "available": _capability_available_for_settings(cap, granted_capabilities),
                 "supports_background": cap in background_caps,
                 "default_enabled": defaults["enabled"],
                 "default_require_confirm": defaults["require_confirm"],

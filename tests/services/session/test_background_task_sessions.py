@@ -209,7 +209,9 @@ async def test_background_child_inherits_recent_parent_turns(
     child = await runtime.store.get_session(child_id)
     snapshot = child["preferences"]["inherited_snapshot"]
     assert snapshot["recent_turns"]
-    assert any("transformers" in str(item.get("content") or "") for item in snapshot["recent_turns"])
+    assert any(
+        "transformers" in str(item.get("content") or "") for item in snapshot["recent_turns"]
+    )
 
 
 @pytest.mark.asyncio
@@ -491,9 +493,7 @@ async def test_failed_child_can_retry_until_the_cap(
         from deeptutor.services.session.background_tasks import running_child_count
 
         if await running_child_count(runtime.store, session["id"]) < 3:
-            retried_after_release = await retry_background_child(
-                runtime, session["id"], child_id
-            )
+            retried_after_release = await retry_background_child(runtime, session["id"], child_id)
             break
         await asyncio.sleep(0.02)
     assert retried_after_release is not None
@@ -531,9 +531,7 @@ async def test_background_task_http_overview_cancel_and_ownership(
 
 
 @pytest.mark.asyncio
-async def test_result_card_is_a_system_event(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_result_card_is_a_system_event(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     captured: dict = {"global_enabled": False}
     _configure_runtime(monkeypatch, captured, tmp_path)
     runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "bg-system.db"))
@@ -632,9 +630,7 @@ async def test_research_background_choice_at_cap_keeps_parent_usable(
     done = next(event for event in events if event.get("type") == "done")
     assert done.get("metadata", {}).get("status") != "failed"
     contents = " ".join(
-        str(event.get("content") or "")
-        for event in events
-        if event.get("type") == "content"
+        str(event.get("content") or "") for event in events if event.get("type") == "content"
     )
     assert "3 background tasks" in contents
     assert captured["active_capability"] == "chat"

@@ -54,10 +54,6 @@ import type { SelectedRecord } from "@/lib/notebook-selection-types";
 import type { SelectedHistorySession } from "@/components/chat/HistorySessionPicker";
 import type { SelectedQuestionEntry } from "@/components/chat/QuestionBankPicker";
 import ChatComposer from "@/components/chat/home/ChatComposer";
-import RoutingNotice from "@/components/chat/home/RoutingNotice";
-import ModeSuggestionBar from "@/components/chat/home/ModeSuggestionBar";
-import ParallelTaskDrawer from "@/components/chat/home/ParallelTaskDrawer";
-import ResearchConfirmCard from "@/components/chat/home/ResearchConfirmCard";
 import {
   readCapabilityRouteFromEvents,
   shouldShowModeSuggestion,
@@ -325,6 +321,16 @@ const ChatMessageList = lazy(() =>
   import("@/features/chat/messages").then((module) => ({
     default: module.ChatMessageList,
   })),
+);
+const RoutingNotice = lazy(() => import("@/components/chat/home/RoutingNotice"));
+const ModeSuggestionBar = lazy(
+  () => import("@/components/chat/home/ModeSuggestionBar"),
+);
+const ParallelTaskDrawer = lazy(
+  () => import("@/components/chat/home/ParallelTaskDrawer"),
+);
+const ResearchConfirmCard = lazy(
+  () => import("@/components/chat/home/ResearchConfirmCard"),
 );
 
 /* ------------------------------------------------------------------ */
@@ -3591,35 +3597,39 @@ export default function ChatWorkspace() {
               ) : null}
               {state.backgroundTasks?.tasks.length ? (
                 <div className="mx-auto w-full max-w-[960px] px-6">
-                  <ParallelTaskDrawer
-                    overview={state.backgroundTasks}
-                    onInspect={(sessionId) => {
-                      window.location.assign(`/chat/${sessionId}`);
-                    }}
-                    onCancel={(sessionId) => {
-                      void cancelBackgroundTask(sessionId);
-                    }}
-                    onRetry={(sessionId) => {
-                      void retryBackgroundTask(sessionId);
-                    }}
-                    onOpenArtifact={(sessionId) => {
-                      window.location.assign(`/chat/${sessionId}`);
-                    }}
-                    onReference={(summary) => {
-                      referenceBackgroundResult(summary);
-                      handlePrefillComposer(summary);
-                    }}
-                  />
+                  <Suspense fallback={null}>
+                    <ParallelTaskDrawer
+                      overview={state.backgroundTasks}
+                      onInspect={(sessionId) => {
+                        window.location.assign(`/chat/${sessionId}`);
+                      }}
+                      onCancel={(sessionId) => {
+                        void cancelBackgroundTask(sessionId);
+                      }}
+                      onRetry={(sessionId) => {
+                        void retryBackgroundTask(sessionId);
+                      }}
+                      onOpenArtifact={(sessionId) => {
+                        window.location.assign(`/chat/${sessionId}`);
+                      }}
+                      onReference={(summary) => {
+                        referenceBackgroundResult(summary);
+                        handlePrefillComposer(summary);
+                      }}
+                    />
+                  </Suspense>
                 </div>
               ) : null}
               {shouldShowRoutingNotice(latestRoute) && latestRoute ? (
                 <div className="mx-auto w-full max-w-[960px] px-6">
-                  <RoutingNotice
-                    route={latestRoute}
-                    onReturnToChatOnly={() => {
-                      void returnToChatOnly();
-                    }}
-                  />
+                  <Suspense fallback={null}>
+                    <RoutingNotice
+                      route={latestRoute}
+                      onReturnToChatOnly={() => {
+                        void returnToChatOnly();
+                      }}
+                    />
+                  </Suspense>
                 </div>
               ) : null}
               {shouldShowModeSuggestion(latestRoute) &&
@@ -3627,65 +3637,69 @@ export default function ChatWorkspace() {
               dismissedSuggestion !==
                 `${latestRoute.suggested_capability}:${latestRoute.reason ?? ""}` ? (
                 <div className="mx-auto w-full max-w-[960px] px-6">
-                  <ModeSuggestionBar
-                    route={latestRoute}
-                    onAccept={() => {
-                      if (
-                        latestRoute.requires_confirm ||
-                        latestRoute.suggested_capability === "deep_research"
-                      ) {
-                        setPendingResearchSuggestion(true);
-                        return;
-                      }
-                      void acceptModeSuggestion();
-                    }}
-                    onDismiss={() => {
-                      setPendingResearchSuggestion(false);
-                      setDismissedSuggestion(
-                        `${latestRoute.suggested_capability}:${latestRoute.reason ?? ""}`,
-                      );
-                    }}
-                  />
+                  <Suspense fallback={null}>
+                    <ModeSuggestionBar
+                      route={latestRoute}
+                      onAccept={() => {
+                        if (
+                          latestRoute.requires_confirm ||
+                          latestRoute.suggested_capability === "deep_research"
+                        ) {
+                          setPendingResearchSuggestion(true);
+                          return;
+                        }
+                        void acceptModeSuggestion();
+                      }}
+                      onDismiss={() => {
+                        setPendingResearchSuggestion(false);
+                        setDismissedSuggestion(
+                          `${latestRoute.suggested_capability}:${latestRoute.reason ?? ""}`,
+                        );
+                      }}
+                    />
+                  </Suspense>
                 </div>
               ) : null}
               {pendingResearchSuggestion && latestRoute?.suggested_capability ? (
                 <div className="mx-auto w-full max-w-[960px] px-6">
-                  <ResearchConfirmCard
-                    confirmation={{
-                      turn_id: state.sessionId || "suggestion",
-                      status: "waiting_input",
-                      capability: latestRoute.suggested_capability,
-                      choices: supportsBackgroundCapability(
-                        latestRoute.suggested_capability,
-                      )
-                        ? ["background", "foreground", "chat"]
-                        : ["foreground", "chat"],
-                    }}
-                    backgroundDisabled={
-                      (state.backgroundTasks?.active_count ?? 0) >=
-                      (state.backgroundTasks?.limit ?? 3)
-                    }
-                    backgroundLimit={state.backgroundTasks?.limit ?? 3}
-                    onChoose={(choice) => {
-                      setPendingResearchSuggestion(false);
-                      if (choice === "chat") return;
-                      const lastUser = [...state.messages]
-                        .reverse()
-                        .find((message) => message.role === "user");
-                      if (!lastUser?.content) return;
-                      void sendMessage(
-                        lastUser.content,
-                        lastUser.attachments,
-                        undefined,
-                        undefined,
-                        undefined,
-                        {
-                          capability: latestRoute.suggested_capability,
-                          backgroundTask: choice === "background",
-                        },
-                      );
-                    }}
-                  />
+                  <Suspense fallback={null}>
+                    <ResearchConfirmCard
+                      confirmation={{
+                        turn_id: state.sessionId || "suggestion",
+                        status: "waiting_input",
+                        capability: latestRoute.suggested_capability,
+                        choices: supportsBackgroundCapability(
+                          latestRoute.suggested_capability,
+                        )
+                          ? ["background", "foreground", "chat"]
+                          : ["foreground", "chat"],
+                      }}
+                      backgroundDisabled={
+                        (state.backgroundTasks?.active_count ?? 0) >=
+                        (state.backgroundTasks?.limit ?? 3)
+                      }
+                      backgroundLimit={state.backgroundTasks?.limit ?? 3}
+                      onChoose={(choice) => {
+                        setPendingResearchSuggestion(false);
+                        if (choice === "chat") return;
+                        const lastUser = [...state.messages]
+                          .reverse()
+                          .find((message) => message.role === "user");
+                        if (!lastUser?.content) return;
+                        void sendMessage(
+                          lastUser.content,
+                          lastUser.attachments,
+                          undefined,
+                          undefined,
+                          undefined,
+                          {
+                            capability: latestRoute.suggested_capability,
+                            backgroundTask: choice === "background",
+                          },
+                        );
+                      }}
+                    />
+                  </Suspense>
                 </div>
               ) : null}
               <ChatComposer

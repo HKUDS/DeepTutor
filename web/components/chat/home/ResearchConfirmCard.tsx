@@ -3,6 +3,7 @@
 import { useTranslation } from "react-i18next";
 
 import type { StreamEvent } from "@/features/chat/model/protocol";
+import { Tooltip } from "@/shared/ui/Tooltip";
 
 export type ResearchConfirmationChoice = "background" | "foreground" | "chat";
 
@@ -132,17 +133,23 @@ export default function ResearchConfirmCard({
         <div className="flex flex-wrap items-center gap-2">
           {confirmation.choices.map((choice) => {
             const disabled = choice === "background" && backgroundDisabled;
-            return (
+            const button = (
               <button
                 key={choice}
                 type="button"
                 disabled={disabled}
-                title={disabled ? limitHint : undefined}
                 className={CHOICE_CLASS[choice]}
                 onClick={() => onChoose(choice)}
               >
                 {t(CHOICE_LABELS[choice])}
               </button>
+            );
+            return disabled && limitHint ? (
+              <Tooltip key={choice} label={limitHint}>
+                {button}
+              </Tooltip>
+            ) : (
+              button
             );
           })}
         </div>

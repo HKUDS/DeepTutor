@@ -1819,17 +1819,18 @@ export default memo(function ChatComposer({
                         ? t("Enter a prompt to run in background")
                         : undefined;
                     return (
-                      <button
-                        type="button"
-                        disabled={bgDisabled}
-                        title={bgHint}
-                        aria-label={t("Run in background")}
-                        onClick={() => onRunInBackground(draftTextRef.current)}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent disabled:hover:text-[var(--muted-foreground)]"
-                      >
-                        <Sparkles size={14} strokeWidth={1.8} />
-                        {t("Run in background")}
-                      </button>
+                      <Tooltip label={bgHint ?? ""} suppressed={!bgHint}>
+                        <button
+                          type="button"
+                          disabled={bgDisabled}
+                          aria-label={t("Run in background")}
+                          onClick={() => onRunInBackground(draftTextRef.current)}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent disabled:hover:text-[var(--muted-foreground)]"
+                        >
+                          <Sparkles size={14} strokeWidth={1.8} />
+                          {t("Run in background")}
+                        </button>
+                      </Tooltip>
                     );
                   })()
                 ) : null}

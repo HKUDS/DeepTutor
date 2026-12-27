@@ -72,11 +72,14 @@ describe("research confirmation card", () => {
       name: "Run in background (recommended)",
     });
     expect(background).toBeDisabled();
-    expect(background).toHaveAttribute(
-      "title",
+    expect(background).toHaveAccessibleDescription(
       "Background task limit reached (3/3)",
     );
-    expect(screen.getByText("Background task limit reached (3/3)")).toBeVisible();
+    expect(
+      screen.getByText("Background task limit reached (3/3)", {
+        selector: "span:not(.sr-only)",
+      }),
+    ).toBeVisible();
     fireEvent.click(background);
     expect(onChoose).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Stay in Chat" }));
@@ -129,7 +132,11 @@ describe("research confirmation card", () => {
     expect(
       screen.getByRole("button", { name: "Run in background (recommended)" }),
     ).toBeDisabled();
-    expect(screen.getByText("Background task limit reached (3/3)")).toBeVisible();
+    expect(
+      screen.getByText("Background task limit reached (3/3)", {
+        selector: "span:not(.sr-only)",
+      }),
+    ).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Run in this conversation" }),
     ).toBeEnabled();

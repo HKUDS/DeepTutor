@@ -126,7 +126,7 @@ for (const layout of ['classic', 'modern'] as const) {
     await expect(tray).toBeVisible()
     const surface = page.locator('.dt-composer-surface')
     await surface.locator('textarea').fill('A draft')
-    const names = layout === 'classic' ? ['Resources', 'Chat', 'Send'] : ['Resources', 'Send']
+    const names = layout === 'classic' ? ['Resources', 'Chat-only', 'Send'] : ['Resources', 'Send']
     for (const name of names) {
       const button = surface.getByRole('button', { name, exact: true })
       // A centre click can miss a tray covering only the lower part of a button.

@@ -724,10 +724,14 @@ class PocketBaseSessionStore:
         uid = _current_user_id()
 
         def _list():
-            records = _pb().collection("sessions").get_full_list(
-                query_params={
-                    "filter": _workspace_filter(f'user_id="{uid}" && deleted_at = null')
-                }
+            records = (
+                _pb()
+                .collection("sessions")
+                .get_full_list(
+                    query_params={
+                        "filter": _workspace_filter(f'user_id="{uid}" && deleted_at = null')
+                    }
+                )
             )
             children = []
             for record in records:

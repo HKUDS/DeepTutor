@@ -115,7 +115,11 @@ def test_empty_content_abstains_even_with_attachments() -> None:
 def test_locked_chat_and_rule_miss_are_distinguishable() -> None:
     locked = CapabilityRouter().decide(
         collect_routing_signals(
-            {"content": "Please generate 3 quiz questions", "capability": "chat", "auto_route": False}
+            {
+                "content": "Please generate 3 quiz questions",
+                "capability": "chat",
+                "auto_route": False,
+            }
         )
     )
     missed = _decide("Quiz me")

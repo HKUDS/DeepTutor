@@ -98,7 +98,18 @@ _CAPABILITY_SUGGESTION_ACCEPT_PHRASES: dict[str, frozenset[str]] = {
         }
     ),
     "visualize": frozenset(
-        {"画图", "画吧", "可视化", "画出来", "畫圖", "視覺化", "可視化して", "시각화해줘", "visualize", "draw it"}
+        {
+            "画图",
+            "画吧",
+            "可视化",
+            "画出来",
+            "畫圖",
+            "視覺化",
+            "可視化して",
+            "시각화해줘",
+            "visualize",
+            "draw it",
+        }
     ),
     "deep_solve": frozenset(
         {"解题", "解吧", "详细解答", "解題", "詳細解答", "解いて", "풀어줘", "solve it"}
@@ -109,16 +120,24 @@ _CAPABILITY_SUGGESTION_ACCEPT_PHRASES: dict[str, frozenset[str]] = {
     "ask_questions": frozenset(
         {"提问", "主动提问", "问我吧", "提問", "主動提問", "質問して", "질문해줘", "ask me"}
     ),
-    "video_lesson": frozenset(
-        {"视频讲解", "做成视频", "生成视频", "視頻講解", "video lesson"}
-    ),
-    "math_animator": frozenset(
-        {"数学动画", "生成动画", "數學動畫", "math animation"}
-    ),
-    "audio_overview": frozenset(
-        {"音频概览", "生成播客", "做成播客", "音頻概覽", "audio overview"}
-    ),
+    "video_lesson": frozenset({"视频讲解", "做成视频", "生成视频", "視頻講解", "video lesson"}),
+    "math_animator": frozenset({"数学动画", "生成动画", "數學動畫", "math animation"}),
+    "audio_overview": frozenset({"音频概览", "生成播客", "做成播客", "音頻概覽", "audio overview"}),
 }
+
+
+_ALL_SUGGESTION_ACCEPT_PHRASES = _COMMON_SUGGESTION_ACCEPT_PHRASES.union(
+    *_CAPABILITY_SUGGESTION_ACCEPT_PHRASES.values()
+)
+
+
+def is_candidate_suggestion_acceptance_reply(content: object) -> bool:
+    """Return True when a short reply could accept some pending mode suggestion."""
+    text = str(content or "").strip()
+    if not text or len(text) > 18:
+        return False
+    normalized = text.rstrip("。.!！~～?？").strip().lower()
+    return bool(normalized and normalized in _ALL_SUGGESTION_ACCEPT_PHRASES)
 
 
 def is_suggestion_acceptance_reply(content: object, suggested_capability: str) -> bool:

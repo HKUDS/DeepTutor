@@ -87,11 +87,7 @@ def evaluate_semantic_verdict(
             "Paraphrase confidence is below the suggestion threshold.",
         )
     unique = margin >= profile["margin_min"]
-    if (
-        semantic_result.calibrated
-        and unique
-        and top_score >= profile["threshold"]
-    ):
+    if semantic_result.calibrated and unique and top_score >= profile["threshold"]:
         return SemanticVerdict(
             "route",
             top_capability,

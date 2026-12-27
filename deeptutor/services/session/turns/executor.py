@@ -102,6 +102,7 @@ def _research_confirmation_choice(reply: dict[str, Any] | None) -> str | None:
                 return text
     return None
 
+
 if TYPE_CHECKING:
     from deeptutor.runtime.coordination import RuntimeCoordinator
     from deeptutor.services.llm.config import LLMConfig
@@ -615,9 +616,7 @@ class TurnExecutor:
                     BACKGROUND_CAPABILITIES,
                 )
 
-                confirm_target = str(
-                    route.get("suggested_capability") or "deep_research"
-                )
+                confirm_target = str(route.get("suggested_capability") or "deep_research")
                 confirm_choices = (
                     ["background", "foreground", "chat"]
                     if confirm_target in BACKGROUND_CAPABILITIES
@@ -630,9 +629,7 @@ class TurnExecutor:
                         "status": "waiting_input",
                         "choices": confirm_choices,
                         "capability": confirm_target,
-                        "allow_noninteractive": bool(
-                            payload.get("allow_auto_route_confirm")
-                        ),
+                        "allow_noninteractive": bool(payload.get("allow_auto_route_confirm")),
                     }
                 )
                 payload["research_confirmation"] = confirmation
@@ -657,18 +654,14 @@ class TurnExecutor:
                         validate_capability_config,
                     )
 
-                    target_capability = str(
-                        route.get("suggested_capability") or "deep_research"
-                    )
+                    target_capability = str(route.get("suggested_capability") or "deep_research")
                     capability_name = target_capability
                     payload["capability"] = target_capability
                     target_config: dict[str, Any] = {}
                     if target_capability == "deep_research":
                         target_config.setdefault("mode", "report")
                         target_config.setdefault("depth", "standard")
-                    payload["config"] = validate_capability_config(
-                        target_capability, target_config
-                    )
+                    payload["config"] = validate_capability_config(target_capability, target_config)
                     routed_capability = get_capability_registry().get(target_capability)
                     if routed_capability is not None:
                         allowed_by_manifest = set(routed_capability.manifest.tools_used)
@@ -694,9 +687,7 @@ class TurnExecutor:
                     if parent is None:
                         raise RuntimeError("Conversation not found in this workspace.")
                     snapshot = confirmation.get("chat_snapshot") or {}
-                    target_capability = str(
-                        route.get("suggested_capability") or "deep_research"
-                    )
+                    target_capability = str(route.get("suggested_capability") or "deep_research")
                     try:
                         launch = await start_background_child_turn(
                             self,
@@ -2062,9 +2053,7 @@ class TurnExecutor:
 
                     turn_row = await self.store.get_turn(turn_id)
                     turn_status = str((turn_row or {}).get("status") or "failed")
-                    child_status = (
-                        "cancelled" if turn_status == "cancelled" else "failed"
-                    )
+                    child_status = "cancelled" if turn_status == "cancelled" else "failed"
                     error = str((turn_row or {}).get("error") or "Background task failed")
                     artifact_ref = {
                         "session_id": session_id,
