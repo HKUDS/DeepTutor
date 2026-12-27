@@ -24,6 +24,12 @@ from deeptutor.tools import exec_tool as exec_tool_module
 from deeptutor.tools.exec_tool import ExecTool
 
 
+def _staged_main_from_command(command: str) -> Path:
+    """Map the Windows-style `python <path>` argument back onto the host filesystem."""
+    raw = command.removeprefix("python ").strip("'")
+    return Path(raw.replace("\\", os.sep))
+
+
 @pytest.mark.asyncio
 async def test_exec_tool_stages_deep_windows_call_dir_in_short_temp_and_cleans_up(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -43,8 +49,7 @@ async def test_exec_tool_stages_deep_windows_call_dir_in_short_temp_and_cleans_u
             # Verify staged files exist during execution and stay well below MAX_PATH (260).
             observed["workdir"] = request.workdir
             observed["command"] = request.command
-            # Extract staged main.py path from `python <path>`
-            staged_main = Path(request.command.removeprefix("python ").strip("'"))
+            staged_main = _staged_main_from_command(request.command)
             observed["staged_dir"] = staged_main.parent
             assert len(str(staged_main)) < 260
             assert len(str(staged_main.parent / "deeptutor_pptx_fonts.py")) < 260
@@ -117,7 +122,8 @@ async def test_exec_tool_keeps_in_workspace_staging_for_remote_sidecar_on_win32(
     )
 
     assert result.success is True
-    assert str(source_dir.resolve()) in captured["command"]
+    staged_main = _staged_main_from_command(captured["command"])
+    assert staged_main.parent.parent == source_dir.resolve()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Real Windows subprocess execution check")
@@ -173,17 +179,17 @@ async def test_exec_tool_runs_real_windows_python_subprocess_from_deep_workdir(
 def test_win_extended_path_helpers_round_trip_drive_and_unc(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(workspace_service_module.os, "name", "nt")
+    monkeypatch.setattr(workspace_service_module, "_IS_WINDOWS", True)
+    monkeypatch.setattr(workspace_service_module.os.path, "abspath", lambda p: str(p))
     short = Path(r"C:\Users\alice\notes.md")
     assert _fs_path(short) == short
 
     long_drive = "C:\\" + ("segment_" * 32) + "\\blob"
     prefixed = _fs_path(Path(long_drive))
     assert str(prefixed).startswith("\\\\?\\")
-    assert str(_strip_win_extended_prefix(prefixed)) == os.path.abspath(long_drive)
+    assert str(_strip_win_extended_prefix(prefixed)) == long_drive
 
     long_unc = "\\\\fileserver\\share\\" + ("folder_" * 35) + "\\blob"
-    monkeypatch.setattr(workspace_service_module.os.path, "abspath", lambda p: p)
     unc_prefixed = _fs_path(Path(long_unc))
     assert str(unc_prefixed).startswith("\\\\?\\UNC\\fileserver\\share\\")
     assert str(_strip_win_extended_prefix(unc_prefixed)) == long_unc

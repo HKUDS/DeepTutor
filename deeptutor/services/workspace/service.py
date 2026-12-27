@@ -35,10 +35,12 @@ _MAX_SEARCH_SCAN_ENTRIES = 10_000
 _SAFE_COMPONENT = re.compile(r"[^A-Za-z0-9._-]+")
 # Win32 CreateDirectoryW caps unprefixed directories at 247 chars ( files at 259 ).
 _WIN_EXTENDED_PATH_THRESHOLD = 245
+# Module-level flag so tests can simulate Windows without patching the global os.name.
+_IS_WINDOWS = os.name == "nt"
 
 
 def _strip_win_extended_prefix(path: Path) -> Path:
-    if os.name != "nt":
+    if not _IS_WINDOWS:
         return path
     raw = str(path)
     if raw.startswith("\\\\?\\UNC\\") or raw.startswith("\\\\?\\unc\\"):
@@ -55,7 +57,7 @@ def _fs_path(path: Path) -> Path:
     standard ``PathService`` roots, while deep presentation blob/manifest paths
     (>240 chars) work reliably on Windows without ``LongPathsEnabled``.
     """
-    if os.name != "nt":
+    if not _IS_WINDOWS:
         return path
     raw = str(path)
     if raw.startswith("\\\\?\\") or len(raw) < _WIN_EXTENDED_PATH_THRESHOLD:
