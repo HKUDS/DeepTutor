@@ -269,7 +269,7 @@ export default function KnowledgeHome({
           role="tablist"
           aria-label={t("Knowledge Center")}
           aria-orientation="horizontal"
-          className="mt-6 flex border-b border-[var(--border)]"
+          className="mt-6 grid grid-cols-2 border-b border-[var(--border)] sm:flex"
         >
           {sections.map((item, index) => {
             const active = activeSection === item.id;
@@ -306,15 +306,15 @@ export default function KnowledgeHome({
                 tabIndex={active ? 0 : -1}
                 onClick={() => onSectionChange(item.id)}
                 onKeyDown={handleKeyDown}
-                className={`relative min-w-0 px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)] sm:px-4 ${
+                className={`relative min-w-0 px-1.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)] sm:px-4 ${
                   active
                     ? "text-[var(--primary)]"
                     : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                 }`}
               >
-                <span className="flex items-center gap-2 text-[13px] font-medium">
-                  <Icon className="h-4 w-4 shrink-0" strokeWidth={1.7} />
-                  <span className="truncate">{item.label}</span>
+                <span className="flex items-center justify-center gap-1.5 text-[11px] font-medium sm:justify-start sm:gap-2 sm:text-[13px]">
+                  <Icon className="hidden h-4 w-4 shrink-0 sm:block" strokeWidth={1.7} />
+                  <span className="whitespace-nowrap">{item.label}</span>
                   <span className="hidden rounded-full bg-[var(--muted)] px-1.5 py-0.5 text-[12px] font-normal text-[var(--muted-foreground)] min-[420px]:inline">
                     {item.count}
                   </span>

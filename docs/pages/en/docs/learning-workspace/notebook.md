@@ -10,7 +10,7 @@ The **Learning notebook** is your writing and thinking space within a workspace.
 
 ## Create and organize pages
 
-1. Choose **New page** for a topic, lecture or paper, or use **Import Word** to bring in a `.docx`.
+1. Choose **New page** to start writing, or **Import document** to edit a Word file (`.docx`), Markdown file or text from a PDF. Run OCR on scans first.
 2. Name the page and write your first blocks. Use the page tree to create subpages and move between them.
 3. Pin pages you frequently revisit. Search on the notebook home reaches pages and subpages by title and preview text.
 4. Check the save status in the page header before leaving. If saving fails, resolve the error rather than treating the visible draft as safely stored.

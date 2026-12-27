@@ -30,8 +30,8 @@ from deeptutor.services.workspace.data_migration import (
     assert_no_pending_recovery,
 )
 from deeptutor.services.workspace.knowledge import (
+    _canonical_kb_id,
     _move_aliases_path,
-    canonical_kb_id,
     move_aliases,
     parse_kb_id,
     qualified_kb_id,
@@ -89,7 +89,8 @@ def preview_kb_move(source_id: str, target_workspace_id: str) -> dict:
     """Return a collision and assignment preview without changing either store."""
     from deeptutor.services.workspace import get_content_workspace_service
 
-    source_id = canonical_kb_id(str(source_id or ""))
+    aliases = move_aliases()
+    source_id = _canonical_kb_id(str(source_id or ""), aliases)
     parsed = parse_kb_id(source_id)
     if parsed is None or not parsed[1]:
         raise WorkspaceError("Choose a knowledge base from the library.")
@@ -129,7 +130,8 @@ def preview_kb_move(source_id: str, target_workspace_id: str) -> dict:
     if name in target_config["knowledge_bases"] or target_dir.exists() or target_dir.is_symlink():
         blockers.append(f"Destination already contains a knowledge base named '{name}'.")
     target_id = qualified_kb_id(name, target_workspace_id)
-    if target_id in move_aliases():
+    old_ids = {source_id, *(key for key in aliases if _canonical_kb_id(key, aliases) == source_id)}
+    if target_id in aliases and target_id not in old_ids:
         blockers.append("Destination ID is reserved by an earlier knowledge-base move.")
     if not source_workspace_id and _shared_grants(name):
         blockers.append(
@@ -145,8 +147,6 @@ def preview_kb_move(source_id: str, target_workspace_id: str) -> dict:
             file_count = byte_count = 0
     else:
         file_count = byte_count = 0
-    aliases = move_aliases()
-    old_ids = {source_id, *(key for key in aliases if canonical_kb_id(key) == source_id)}
     if not source_workspace_id:
         old_ids.add(_legacy_account_id(name))
     assignments = [
@@ -350,7 +350,11 @@ def move_kb(source_id: str, target_workspace_id: str) -> dict:
         target_config_existed = target_config_path.exists()
         old_ids = {
             plan["source_id"],
-            *(key for key in aliases_before if canonical_kb_id(key) == plan["source_id"]),
+            *(
+                key
+                for key in aliases_before
+                if _canonical_kb_id(key, aliases_before) == plan["source_id"]
+            ),
         }
         if not plan["source_workspace_id"]:
             old_ids.add(_legacy_account_id(name))
@@ -406,13 +410,10 @@ def move_kb(source_id: str, target_workspace_id: str) -> dict:
                     target_defaults["default_kb"] = name
             atomic_write_json(target_config_path, target_next)
             _rewrite_assignments(old_ids, plan["target_id"])
-            aliases_next = {
-                key: (plan["target_id"] if value in old_ids else value)
-                for key, value in aliases_before.items()
-            }
-            aliases_next[plan["source_id"]] = plan["target_id"]
-            if not plan["source_workspace_id"]:
-                aliases_next[_legacy_account_id(name)] = plan["target_id"]
+            target_id = plan["target_id"]
+            aliases_next = aliases_before.copy()
+            aliases_next.pop(target_id, None)
+            aliases_next.update({key: target_id for key in old_ids if key != target_id})
             atomic_write_json(aliases_path, aliases_next)
             atomic_write_json(source_config_path, source_next)
             if source_path.is_dir():

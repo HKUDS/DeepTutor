@@ -554,9 +554,7 @@ class _ProviderOpenAIAdapter:
                         thinking_blocks=response.thinking_blocks,
                         provider_specific_fields=response.provider_specific_fields,
                     ),
-                    finish_reason=(
-                        "tool_calls" if response.tool_calls else response.finish_reason or "stop"
-                    ),
+                    finish_reason=_adapted_finish_reason(response),
                 )
             ],
             usage=response.usage or None,
@@ -749,9 +747,7 @@ class _ProviderOpenAIStream:
                 provider_fields["thinking_blocks"] = response.thinking_blocks
             await self._queue.put(
                 _openai_stream_chunk(
-                    finish_reason=(
-                        "tool_calls" if response.tool_calls else response.finish_reason or "stop"
-                    ),
+                    finish_reason=_adapted_finish_reason(response),
                     usage=response.usage or None,
                     provider_specific_fields=provider_fields,
                 )
@@ -764,6 +760,22 @@ class _ProviderOpenAIStream:
 
 _AnthropicOpenAIAdapter = _ProviderOpenAIAdapter
 _AnthropicOpenAIStream = _ProviderOpenAIStream
+
+
+def _adapted_finish_reason(response: Any) -> str:
+    """Normalize successful tool responses while preserving explicit provider finish reasons.
+
+    Responses endpoints may report ``stop`` alongside completed tool calls,
+    which Chat Completions callers expect as ``tool_calls``. Explicit
+    non-normal reasons (such as ``length``, ``max_tokens``, ``max_output_tokens``,
+    ``content_filter``, ``context_length_exceeded``, or non-streaming ``error``)
+    are preserved verbatim so downstream truncation guards can refuse tool
+    batches cut off by the output limit.
+    """
+    reason = response.finish_reason or "stop"
+    if response.tool_calls and reason == "stop":
+        return "tool_calls"
+    return reason
 
 
 def _openai_tool_call(tool_call: Any, *, index: int) -> Any:

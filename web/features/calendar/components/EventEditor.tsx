@@ -8,6 +8,7 @@ import { addDays, dateKey, formatWeekday, fromDateKey } from '../model/dates'
 import { lastDay, withAllDay, type EventDraft } from '../model/draft'
 import {
   buildRule,
+  changeFrequency,
   defaultRule,
   detectPreset,
   parseRule,
@@ -181,7 +182,7 @@ export function EventEditor({
                     aria-label={t('Frequency')}
                     className="dt-cal-inline-select"
                     value={rule.freq}
-                    onChange={e => applyRule({ ...rule, freq: e.target.value as Frequency })}
+                    onChange={e => applyRule(changeFrequency(rule, e.target.value as Frequency))}
                   >
                     {(['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'] as const).map(f => (
                       <option key={f} value={f}>
@@ -265,12 +266,12 @@ export function EventEditor({
           </div>
         </div>
         <div className="dt-cal-field">
-          <span
-            aria-hidden
-            className="dt-cal-field-dot"
-            style={{ background: draft.color ?? calendarColor }}
-          />
           <div className="dt-cal-field-body dt-cal-field-row">
+            <span
+              aria-hidden
+              className="dt-cal-field-dot"
+              style={{ background: draft.color ?? calendarColor }}
+            />
             <select
               aria-label={t('Calendar')}
               className="dt-cal-inline-select"

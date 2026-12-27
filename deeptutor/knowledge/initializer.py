@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 from deeptutor.knowledge.naming import validate_knowledge_base_name
 from deeptutor.knowledge.progress_tracker import ProgressStage, ProgressTracker
-from deeptutor.knowledge.staging import stage_source
+from deeptutor.knowledge.staging import raw_staging_lock, stage_source
 from deeptutor.services.config import resolve_llm_runtime_config
 from deeptutor.services.file_io import atomic_write_json
 from deeptutor.services.rag.factory import normalize_provider_name
@@ -131,6 +131,10 @@ class KnowledgeBaseInitializer:
 
     def create_directory_structure(self) -> None:
         """Create KB directory structure."""
+        with raw_staging_lock(self.raw_dir):
+            self._create_directory_structure_locked()
+
+    def _create_directory_structure_locked(self) -> None:
         logger.info(f"Creating directory structure for knowledge base: {self.kb_name}")
         ensure_data_volume_writable(self.base_dir)
 
@@ -160,6 +164,10 @@ class KnowledgeBaseInitializer:
         is kept under a distinct name instead of overwriting the one before it
         (#2041) — the same rule the incremental add path already followed.
         """
+        with raw_staging_lock(self.raw_dir):
+            return self._copy_documents_locked(source_files)
+
+    def _copy_documents_locked(self, source_files: list[str]) -> list[str]:
         copied_files: list[str] = []
         staged: set[Path] = set()
         for source in source_files:
@@ -362,8 +370,8 @@ async def initialize_knowledge_base(
         rag_provider=rag_provider,
     )
     try:
-        initializer.create_directory_structure()
-        copied_files = initializer.copy_documents(source_files)
+        await asyncio.to_thread(initializer.create_directory_structure)
+        copied_files = await asyncio.to_thread(initializer.copy_documents, source_files)
         await initializer.process_documents()
         manager.update_kb_status(
             name=kb_name,

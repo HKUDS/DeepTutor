@@ -36,14 +36,21 @@ def _seed(tmp_path: Path) -> Path:
 def test_windows_reader_does_not_take_an_exclusive_lock(tmp_path, monkeypatch) -> None:
     config_file = _seed(tmp_path)
 
-    def held_by_another_reader(*_args):
-        raise PermissionError(13, "Permission denied")
+    # Only simulate contention for the nonblocking reader. The catalog
+    # writer takes a separate blocking lock on its sidecar.
+    native = sys.modules.get("msvcrt")
+
+    def held_by_another_reader(fd, mode, length):
+        if mode == 2:
+            raise PermissionError(13, "Permission denied")
+        if native is not None:
+            native.locking(fd, mode, length)
 
     monkeypatch.setattr(manager_module, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setitem(
         sys.modules,
         "msvcrt",
-        SimpleNamespace(LK_NBLCK=2, LK_UNLCK=0, locking=held_by_another_reader),
+        SimpleNamespace(LK_NBLCK=2, LK_LOCK=1, LK_UNLCK=0, locking=held_by_another_reader),
     )
 
     # Every read below overlaps another reader's byte-range lock.

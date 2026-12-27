@@ -78,6 +78,85 @@ def _make_pptx(slides_text: list[list[str]]) -> bytes:
     return buf.getvalue()
 
 
+_PPTX_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+_PPTX_P = "http://schemas.openxmlformats.org/presentationml/2006/main"
+_PPTX_M = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+_PPTX_A14 = "http://schemas.microsoft.com/office/drawing/2010/main"
+_PPTX_MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+_PPTX_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+# A native PowerPoint equation as Insert -> Equation writes it: OMML wrapped in
+# ``a14:m`` inside a DrawingML paragraph. ``x = (-b ± sqrt(b^2-4ac)) / 2a``.
+_PPTX_QUADRATIC_OMML = (
+    f'<a14:m xmlns:a14="{_PPTX_A14}" xmlns:m="{_PPTX_M}"><m:oMathPara><m:oMath>'
+    "<m:r><m:t>x=</m:t></m:r><m:f><m:num><m:r><m:t>−b±</m:t></m:r><m:rad>"
+    '<m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e><m:sSup><m:e><m:r><m:t>b</m:t>'
+    "</m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup><m:r><m:t>−4ac</m:t></m:r>"
+    "</m:e></m:rad></m:num><m:den><m:r><m:t>2a</m:t></m:r></m:den></m:f>"
+    "</m:oMath></m:oMathPara></a14:m>"
+)
+
+
+def _pptx_equation_shape_xml(shape_id: int, paragraph_xml: str) -> str:
+    """One equation text box exactly as PowerPoint saves it.
+
+    PowerPoint wraps any shape holding native math in ``mc:AlternateContent``:
+    the ``a14`` choice carries the OMML, the fallback a rendered picture of it.
+    """
+    return (
+        f'<mc:AlternateContent xmlns:mc="{_PPTX_MC}" xmlns:a="{_PPTX_A}" '
+        f'xmlns:p="{_PPTX_P}" xmlns:r="{_PPTX_R}">'
+        f'<mc:Choice xmlns:a14="{_PPTX_A14}" Requires="a14"><p:sp><p:nvSpPr>'
+        f'<p:cNvPr id="{shape_id}" name="Equation {shape_id}"/><p:cNvSpPr txBox="1"/><p:nvPr/>'
+        '</p:nvSpPr><p:spPr><a:xfrm><a:off x="914400" y="2743200"/><a:ext cx="5486400" '
+        'cy="914400"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>'
+        f"<p:txBody><a:bodyPr/><a:lstStyle/>{paragraph_xml}</p:txBody></p:sp></mc:Choice>"
+        f'<mc:Fallback><p:sp><p:nvSpPr><p:cNvPr id="{shape_id}" name="Equation {shape_id}"/>'
+        '<p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="914400" '
+        'y="2743200"/><a:ext cx="5486400" cy="914400"/></a:xfrm><a:prstGeom prst="rect">'
+        '<a:avLst/></a:prstGeom><a:blipFill><a:blip r:embed=""/><a:stretch><a:fillRect/>'
+        "</a:stretch></a:blipFill></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r>"
+        '<a:rPr lang="en-US"/><a:t> </a:t></a:r></a:p></p:txBody></p:sp></mc:Fallback>'
+        "</mc:AlternateContent>"
+    )
+
+
+def _pptx_with_native_equations() -> bytes:
+    """Title, an equation-only text box, a text box with an inline equation, a table."""
+    from lxml import etree
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    title = slide.shapes.add_textbox(Inches(1), Inches(0.5), Inches(6), Inches(0.5))
+    title.text_frame.text = "Quadratic formula"
+    spTree = slide.shapes._spTree
+    spTree.append(
+        etree.fromstring(
+            _pptx_equation_shape_xml(100, f'<a:p xmlns:a="{_PPTX_A}">{_PPTX_QUADRATIC_OMML}</a:p>')
+        )
+    )
+    inline = (
+        f'<a:p xmlns:a="{_PPTX_A}"><a:r><a:t>Energy: </a:t></a:r>'
+        f'<a14:m xmlns:a14="{_PPTX_A14}" xmlns:m="{_PPTX_M}"><m:oMath><m:r><m:t>E=m</m:t>'
+        "</m:r><m:sSup><m:e><m:r><m:t>c</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r>"
+        "</m:sup></m:sSup></m:oMath></a14:m><a:r><a:t> holds.</a:t></a:r></a:p>"
+    )
+    spTree.append(etree.fromstring(_pptx_equation_shape_xml(101, inline)))
+    table = slide.shapes.add_table(1, 2, Inches(1), Inches(4), Inches(6), Inches(1)).table
+    table.cell(0, 0).text = "Half"
+    cell_paragraph = table.cell(0, 1).text_frame.paragraphs[0]._p
+    cell_paragraph.append(
+        etree.fromstring(
+            f'<a14:m xmlns:a14="{_PPTX_A14}" xmlns:m="{_PPTX_M}"><m:oMath><m:f><m:num><m:r>'
+            "<m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f>"
+            "</m:oMath></a14:m>"
+        )
+    )
+    buf = io.BytesIO()
+    prs.save(buf)
+    return buf.getvalue()
+
+
 _CONTAINER_XML = (
     '<?xml version="1.0"?>'
     '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
@@ -243,6 +322,16 @@ class TestExtractDocx:
 
 
 class TestExtractXlsx:
+    def test_ooxml_fallback_distinguishes_booleans_from_numbers(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        data = _make_xlsx({"Survey": [[True, False, 1, 0, "1", "0"]]})
+        expected = extract_text_from_bytes("survey.xlsx", data)
+        assert expected == "--- Sheet: Survey ---\nTrue\tFalse\t1\t0\t1\t0"
+
+        monkeypatch.setattr(document_extractor_module, "load_workbook", None)
+        assert extract_text_from_bytes("survey.xlsx", data) == expected
+
     def test_chartsheet_between_worksheets(self) -> None:
         workbook = Workbook()
         scores = workbook.active
@@ -333,6 +422,18 @@ class TestExtractPptx:
         assert "--- Slide 1 ---" in text
         assert "Fallback slide" in text
         assert "第二行" in text
+
+    def test_native_equations_render_as_math(self) -> None:
+        """Regression for #3621: OMML in slides reaches the chat text as math."""
+        text = extract_text_from_bytes("equations.pptx", _pptx_with_native_equations())
+
+        assert text == (
+            "--- Slide 1 ---\n"
+            "Quadratic formula\n"
+            "x=(−b±sqrt(b^2−4ac))/2a\n"
+            "Energy: E=mc^2 holds.\n"
+            "Half\t1/2"
+        )
 
 
 class TestExtractEpub:
@@ -855,3 +956,57 @@ class TestExtractDocumentsFromRecords:
         assert updated[0]["extracted_chars"] <= 10 + len(
             "... (truncated, 40 chars total; turn quota hit)"
         )
+
+
+def _png(seed: int) -> bytes:
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.frombytes("RGB", (64, 64), Random(seed).randbytes(64 * 64 * 3)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _docx_with_images(count: int) -> bytes:
+    from docx.shared import Inches as DocxInches
+
+    doc = DocxDocument()
+    for index in range(count):
+        doc.add_paragraph(f"Figure {index + 1}")
+        doc.add_picture(io.BytesIO(_png(index)), width=DocxInches(0.5))
+    out = io.BytesIO()
+    doc.save(out)
+    return out.getvalue()
+
+
+def _pptx_with_images(count: int) -> bytes:
+    prs = Presentation()
+    for index in range(count):
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+        slide.shapes.add_picture(io.BytesIO(_png(index)), Inches(1), Inches(1))
+    out = io.BytesIO()
+    prs.save(out)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("filename", "builder"),
+    [("deck.docx", _docx_with_images), ("deck.pptx", _pptx_with_images)],
+)
+def test_embedded_images_over_turn_cap_get_english_notice_and_names(
+    monkeypatch: pytest.MonkeyPatch, filename: str, builder
+) -> None:
+    from deeptutor.utils.document_images import find_markers
+
+    monkeypatch.setattr(document_extractor_module, "MAX_EMBEDDED_IMAGES_PER_TURN", 2)
+    texts, records = extract_documents_from_records(
+        [{"id": "doc", "filename": filename, "base64": base64.b64encode(builder(3)).decode()}]
+    )
+
+    images = [record for record in records if record.get("embedded")]
+    assert [record["filename"] for record in images] == [
+        "deck-image-01.png",
+        "deck-image-02.png",
+    ]
+    assert "[1 more embedded images in this file not attached (count/size limit)]" in texts[0]
+    assert "[2 embedded images from this file are attached to this message;" in texts[0]
+    assert [index for index, _ in find_markers(texts[0])] == [1, 2, 3]

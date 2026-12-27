@@ -281,6 +281,41 @@ class TestRegenerateLastTurn:
         ]
 
     @pytest.mark.parametrize("replay_snapshot", [False, True])
+    def test_replays_inline_quotes_and_answers_after_upload_bytes_are_pruned(
+        self, store: SQLiteSessionStore, replay_snapshot: bool
+    ) -> None:
+        from deeptutor.core.turn_request import TurnRequest
+        from deeptutor.services.session.answer_attachments import read_answers
+        from deeptutor.services.session.quote_attachments import read_quotes
+
+        sid = asyncio.run(store.create_session())["id"]
+        quote = "F = ma\nΔv = aΔt"
+        card = '{"question_id":"q1","question":"Unit of force?","answer":"N"}'
+        asyncio.run(
+            store.add_message(
+                sid,
+                role="user",
+                content="Check this.",
+                attachments=[
+                    {"type": "quote", "base64": "", "extracted_text": quote},
+                    {"type": "answer", "base64": "", "extracted_text": card},
+                ],
+            )
+        )
+        runtime = TurnRuntimeManager(store=store)
+        recorder = _FakeStartTurnRecorder(store)
+        with patch.object(runtime, "start_turn", new=recorder):
+            asyncio.run(
+                runtime.regenerate_last_turn(sid, overrides={"replay_snapshot": replay_snapshot})
+            )
+
+        payload = recorder.calls[0]
+        TurnRequest.model_validate(payload)
+        assert read_quotes(payload["attachments"]) == [quote]
+        answers = read_answers(payload["attachments"])
+        assert [(a["question_id"], a["answer"]) for a in answers] == [("q1", "N")]
+
+    @pytest.mark.parametrize("replay_snapshot", [False, True])
     def test_saved_request_is_opt_in_and_explicit_clears_win(
         self, store: SQLiteSessionStore, replay_snapshot: bool
     ) -> None:

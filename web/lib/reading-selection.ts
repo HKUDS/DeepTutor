@@ -17,6 +17,8 @@
  *   part of the text that *is* on the page.
  */
 
+import { truncateAtCodePointBoundary } from "@/lib/text-codepoints";
+
 export interface Box {
   left: number;
   top: number;
@@ -121,7 +123,7 @@ export function unionRect(rects: NormalisedRect[]): NormalisedRect | null {
  */
 export function cleanQuote(raw: string, limit = 2000): string {
   const flat = (raw || "").replace(/\s+/g, " ").trim();
-  return flat.length <= limit ? flat : flat.slice(0, limit);
+  return truncateAtCodePointBoundary(flat, limit);
 }
 
 const MARGIN_NUMBER = /^\d{1,4}$/;

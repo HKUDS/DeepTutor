@@ -87,11 +87,12 @@ def test_bwrap_mounts_only_the_active_virtualenv_read_only(tmp_path) -> None:
     workspace = tmp_path / "workspace"
     venv = workspace / ".venv"
     (venv / "bin").mkdir(parents=True)
+    existing_path = ["/custom/bin", "/usr/bin"]
 
     argv = BwrapBackend(venv_path=venv)._build_argv(
         ExecRequest(
             command="python -c 'import pptx'",
-            env={"PATH": "/custom/bin:/usr/bin", "VIRTUAL_ENV": "/untrusted"},
+            env={"PATH": os.pathsep.join(existing_path), "VIRTUAL_ENV": "/untrusted"},
         )
     )
     resolved_venv = str(venv.resolve())
@@ -103,14 +104,16 @@ def test_bwrap_mounts_only_the_active_virtualenv_read_only(tmp_path) -> None:
     assert (resolved_venv, resolved_venv) in ro_binds
     assert (str(workspace.resolve()), str(workspace.resolve())) not in ro_binds
     assert env["VIRTUAL_ENV"] == resolved_venv
-    assert env["PATH"] == f"{resolved_venv}/bin:/custom/bin:/usr/bin"
+    assert env["PATH"].split(os.pathsep) == [str(venv.resolve() / "bin"), *existing_path]
 
 
 def test_bwrap_mounts_only_the_uv_python_runtime_roots(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     venv = tmp_path / "workspace" / ".venv"
-    (venv / "bin").mkdir(parents=True)
+    # The interpreter discovers the active venv from the host's layout,
+    # even when inspecting a Linux bwrap command on Windows.
+    (venv / ("Scripts" if sys.platform == "win32" else "bin")).mkdir(parents=True)
     runtime = tmp_path / "uv" / "cpython-3.12.13-linux-x86_64"
     runtime_alias = tmp_path / "uv" / "cpython-3.12-linux-x86_64"
     (runtime / "bin").mkdir(parents=True)

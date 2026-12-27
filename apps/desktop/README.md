@@ -80,9 +80,9 @@ and macOS protections intact and use an independently maintained renderer.
   theme in `data/user/settings/interface.json`, including live changes. On
   Windows, Preferences also changes these settings: it updates the Web page's
   localStorage and sends `/api/settings/ui`, falling back to the settings file
-  while the backend is unavailable. The Web interface supports 13 languages;
+  while the backend is unavailable. The Web interface supports 15 languages;
   shell copy in `src/i18n.mjs` currently covers English, Chinese, German, French,
-  Polish, Ukrainian, Vietnamese, Portuguese and Turkish. Japanese, Korean,
+  Polish, Ukrainian, Vietnamese, Portuguese, Turkish and Russian. Japanese, Korean,
   Italian and Hungarian remain valid Web preferences but shell copy falls back
   to English. Selecting one does not change the saved language to English.
 
@@ -232,6 +232,24 @@ Chinese characters, checks UI/API readiness and service shutdown on window
 close, then verifies uninstall preserves learning data and unrelated files.
 `OPEN_DEEPTUTOR_TEST_HOME` selects a disposable desktop home for UI checks.
 
+To reproduce the Create knowledge base check for #3320 and #3353 on Windows
+x64, run these commands in PowerShell from `apps/desktop` with Node 22 or
+newer. The test uses the official v1.7.6 portable ZIP, verifies its SHA-256
+and active runtime, and starts the packaged Electron shell in a fresh profile.
+
+```powershell
+$zip = Join-Path $env:TEMP 'Open-DeepTutor-Windows-v1.7.6-Portable.zip'
+Invoke-WebRequest 'https://github.com/HKUDS/DeepTutor/releases/download/v1.7.6/Open-DeepTutor-Windows-v1.7.6-Portable.zip' -OutFile $zip
+node platforms/windows-x64/smoke-kb-portable.mjs $zip
+```
+
+The test drives the embedded view through a temporary loopback debugger.
+It opens the dialog with no embedding profile, switches engines, then checks
+that an offline SiliconFlow profile for `BAAI/bge-m3` enables Create with
+LlamaIndex. It leaves the dialog open for two minutes while probing both
+health endpoints and checking for a core restart. It makes no model request,
+uploads no files and removes its temporary app and profile on exit.
+
 On Windows, `npm test` also launches real Electron windows for the content-zoom
 regression check (no bundled core or Python services required). It measures the
 rendered viewport and device pixel ratio after zoom commands, Ctrl+Shift+Plus,
@@ -251,8 +269,22 @@ or modify the installed app's data. It covers rapid minimize/quit, maximized
 and fullscreen state, display-change recovery, and invalid saved configuration.
 Non-Windows hosts skip these native cases.
 
-Display removal and work-area events in this suite are synthetic, not physical
-monitor disconnection. Physical multi-monitor dragging, mixed-DPI transitions,
-and unplug/replug still need hardware verification. For each, check ordinary,
-minimized, maximized and fullscreen windows, return to normal, and confirm the
-title bar is reachable and the normal bounds survive closing and reopening.
+On Windows, `npm test` also runs `test/editing-shortcuts-native.test.mjs` and
+`test/display-scaling-native.test.mjs` against `src/main.mjs`. The shortcut
+suite checks that the Windows title bar exposes four menus with no `Edit` menu,
+keeps menu button presses from taking focus away from the embedded page, and
+delivers `Ctrl+A`, `Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+Z`, `Ctrl+Y`,
+`Ctrl+Shift+Z`, `Ctrl+=`, and `Ctrl+0` through Win32 `SendInput` across
+`<input>`, `<textarea>`, and `contenteditable` editors. The scaling suite
+checks `100%`, `125%`, and `150%` scale factors in light and dark themes,
+`WebContentsView` bounds and content zoom composition, normal bounds stability
+across three cold restarts, and synthetic mixed-DPI display removal across
+normal, minimized, maximized, and fullscreen windows.
+
+Display removal and work-area events in these suites are synthetic, not physical
+monitor disconnection, and non-native scale factors use Chromium DPI flags when
+the host desktop runs at a single OS scale. Physical multi-monitor dragging,
+per-monitor OS DPI changes, and cable unplug/replug still need hardware
+verification. For each, check ordinary, minimized, maximized and fullscreen
+windows, return to normal, and confirm the title bar is reachable and the normal
+bounds survive closing and reopening.

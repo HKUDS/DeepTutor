@@ -4,7 +4,7 @@ description: DeepTutor 近期版本的更新摘要和发布说明。
 quadrant: reference
 ---
 
-[v1.7.6](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.6) 支持在聊天中查看知识库原图，通过 PR 提交 EduHub 技能。[v1.7.5](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.5) 新增 Linux 桌面版、模型设置向导和故障切换。
+[v1.7.7](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.7) 笔记本可导入 Markdown 和 PDF 文字，聊天可排队发送。[v1.7.6](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.6) 聊天可显示知识库原图。[v1.7.5](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.5) 新增 Linux 桌面版和模型故障切换。
 
 ## v1.7.4 — 2026-11-20
 

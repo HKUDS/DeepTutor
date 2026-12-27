@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from contextlib import suppress
 import time
 from typing import Any
 
@@ -105,36 +106,32 @@ class CodeBuddyAuthService:
                     if self._generation == generation:
                         self._apply_probe(("local", label))
                     return self.public_status()
-            flow = await _await_flow(_start_sdk_authenticate(), _PROBE_TIMEOUT, self._track_task)
+            loop = asyncio.get_running_loop()
+            startup_done: asyncio.Future[tuple[str, Any]] = loop.create_future()
+            owner_task = asyncio.create_task(self._run_login_owner(generation, startup_done))
+            self._track_task(owner_task)
             async with self._lock:
-                stale = self._generation != generation
-                if not stale:
-                    self._flow = flow
-                    task: asyncio.Task[Any]
-                    if getattr(flow, "auth_url", ""):
-                        self._authorize_url = str(flow.auth_url)
-                        task = asyncio.create_task(self._wait_for_login(flow, generation))
-                    else:
-                        task = asyncio.create_task(
-                            _await_flow(flow, _PROBE_TIMEOUT, self._track_task)
-                        )
-                    self._task = task
-                    self._track_task(task)
-            if stale:
-                await _cancel_flow(flow)
+                if self._generation == generation:
+                    self._task = owner_task
+            try:
+                kind, payload = await startup_done
+            except asyncio.CancelledError:
+                if not owner_task.done():
+                    owner_task.cancel()
+                raise
+            if kind in {"stale", "waiting"}:
                 return self.public_status()
-            if getattr(flow, "auth_url", ""):
-                return self.public_status()
-            result = await task
             async with self._lock:
                 if self._generation == generation:
                     self._flow = None
                     self._task = None
-                    self._mark_connected(result)
+                    self._mark_connected(payload)
                 return self.public_status()
         except asyncio.CancelledError:
             async with self._lock:
                 if self._generation == generation:
+                    if self._task is not None and not self._task.done():
+                        self._task.cancel()
                     if self._flow is not None:
                         self._schedule_flow_cancel(self._flow)
                     self._flow = None
@@ -145,8 +142,6 @@ class CodeBuddyAuthService:
         except Exception as exc:  # noqa: BLE001 - converted to stable public state
             async with self._lock:
                 if self._generation == generation:
-                    if isinstance(exc, TimeoutError) and self._flow is not None:
-                        self._schedule_flow_cancel(self._flow)
                     self._flow = None
                     self._task = None
                     self._mark_error(exc)
@@ -155,6 +150,147 @@ class CodeBuddyAuthService:
             async with self._lock:
                 if self._starting_generation == generation:
                     self._starting_generation = None
+
+    async def _run_login_owner(
+        self,
+        generation: int,
+        startup_done: asyncio.Future[tuple[str, Any]],
+    ) -> None:
+        """Own one SDK AuthFlow lifecycle inside a single task for AnyIO LIFO safety."""
+        loop = asyncio.get_running_loop()
+        current_task = asyncio.current_task()
+        flow: Any | None = None
+        start_timed_out = False
+
+        def _on_start_timeout() -> None:
+            nonlocal start_timed_out
+            start_timed_out = True
+            exc = TimeoutError(f"codebuddy auth startup timed out after {_PROBE_TIMEOUT:.0f}s")
+            if not startup_done.done():
+                startup_done.set_exception(exc)
+            if current_task is not None and not current_task.done():
+                current_task.cancel()
+
+        start_timer = loop.call_later(_PROBE_TIMEOUT, _on_start_timeout)
+        try:
+            flow = await _start_sdk_authenticate()
+        except BaseException as exc:
+            if not startup_done.done():
+                if start_timed_out:
+                    startup_done.set_exception(
+                        TimeoutError(
+                            f"codebuddy auth startup timed out after {_PROBE_TIMEOUT:.0f}s"
+                        )
+                    )
+                else:
+                    startup_done.set_exception(exc)
+            return
+        finally:
+            start_timer.cancel()
+
+        auth_url = str(getattr(flow, "auth_url", "") or "")
+        async with self._lock:
+            stale = self._generation != generation
+            if not stale:
+                self._flow = flow
+                if auth_url:
+                    self._authorize_url = auth_url
+        if stale:
+            if not startup_done.done():
+                startup_done.set_result(("stale", None))
+            with suppress(Exception):
+                await flow.cancel()
+            return
+
+        if auth_url:
+            if not startup_done.done():
+                startup_done.set_result(("waiting", None))
+            login_timed_out = False
+
+            def _on_login_timeout() -> None:
+                nonlocal login_timed_out
+                login_timed_out = True
+                self._schedule_flow_cancel(flow)
+                if current_task is not None and not current_task.done():
+                    current_task.cancel()
+
+            login_timer = loop.call_later(_LOGIN_TIMEOUT, _on_login_timeout)
+            try:
+                result = await flow
+            except asyncio.CancelledError:
+                if login_timed_out:
+                    timeout_exc = TimeoutError(
+                        f"codebuddy auth flow timed out after {_LOGIN_TIMEOUT:.0f}s"
+                    )
+                    async with self._lock:
+                        if self._generation == generation and self._flow is flow:
+                            self._flow = None
+                            self._task = None
+                            self._mark_error(timeout_exc)
+                return
+            except Exception as exc:  # noqa: BLE001 - converted to stable public state
+                if isinstance(exc, TimeoutError) and not login_timed_out:
+                    self._schedule_flow_cancel(flow)
+                async with self._lock:
+                    if self._generation == generation and self._flow is flow:
+                        self._flow = None
+                        self._task = None
+                        self._mark_error(exc)
+                return
+            finally:
+                login_timer.cancel()
+
+            async with self._lock:
+                if self._generation == generation and self._flow is flow:
+                    self._flow = None
+                    self._task = None
+                    if login_timed_out:
+                        self._mark_error(
+                            TimeoutError(
+                                f"codebuddy auth flow timed out after {_LOGIN_TIMEOUT:.0f}s"
+                            )
+                        )
+                    else:
+                        self._mark_connected(result)
+            return
+
+        probe_timed_out = False
+
+        def _on_probe_timeout() -> None:
+            nonlocal probe_timed_out
+            probe_timed_out = True
+            self._schedule_flow_cancel(flow)
+            exc = TimeoutError(f"codebuddy auth flow timed out after {_PROBE_TIMEOUT:.0f}s")
+            if not startup_done.done():
+                startup_done.set_exception(exc)
+            if current_task is not None and not current_task.done():
+                current_task.cancel()
+
+        probe_timer = loop.call_later(_PROBE_TIMEOUT, _on_probe_timeout)
+        try:
+            result = await flow
+        except BaseException as exc:
+            if not probe_timed_out and isinstance(exc, (asyncio.CancelledError, TimeoutError)):
+                self._schedule_flow_cancel(flow)
+            if not startup_done.done():
+                if probe_timed_out:
+                    startup_done.set_exception(
+                        TimeoutError(f"codebuddy auth flow timed out after {_PROBE_TIMEOUT:.0f}s")
+                    )
+                else:
+                    startup_done.set_exception(exc)
+            return
+        finally:
+            probe_timer.cancel()
+
+        if probe_timed_out:
+            if not startup_done.done():
+                startup_done.set_exception(
+                    TimeoutError(f"codebuddy auth flow timed out after {_PROBE_TIMEOUT:.0f}s")
+                )
+            return
+        if not startup_done.done():
+            startup_done.set_result(("connected", result))
 
     async def cancel_login(self) -> dict[str, Any]:
         async with self._lock:
@@ -232,19 +368,51 @@ class CodeBuddyAuthService:
         label = await self._probe_local_login()
         if label is not None:
             return "local", label
+        loop = asyncio.get_running_loop()
+        current_task = asyncio.current_task()
+        flow: Any | None = None
+        timed_out = False
+
+        def _on_probe_timeout() -> None:
+            nonlocal timed_out
+            timed_out = True
+            if flow is not None:
+                self._schedule_flow_cancel(flow)
+            if current_task is not None and not current_task.done():
+                current_task.cancel()
+
+        timer = loop.call_later(_PROBE_TIMEOUT, _on_probe_timeout)
         try:
             flow = await _start_sdk_authenticate()
             if getattr(flow, "auth_url", ""):
-                await _cancel_flow(flow)
+                await flow.cancel()
                 return "available", None
             try:
-                result = await _await_flow(flow, _PROBE_TIMEOUT, self._track_task)
-            except (asyncio.CancelledError, TimeoutError):
+                result = await flow
+            except asyncio.CancelledError:
+                if timed_out:
+                    return (
+                        "error",
+                        TimeoutError(f"codebuddy auth flow timed out after {_PROBE_TIMEOUT:.0f}s"),
+                    )
                 self._schedule_flow_cancel(flow)
                 raise
+            except TimeoutError:
+                if not timed_out:
+                    self._schedule_flow_cancel(flow)
+                raise
             return "connected", result
+        except asyncio.CancelledError:
+            if timed_out:
+                return (
+                    "error",
+                    TimeoutError(f"codebuddy auth flow timed out after {_PROBE_TIMEOUT:.0f}s"),
+                )
+            raise
         except Exception as exc:  # noqa: BLE001 - converted to stable public state
             return "error", exc
+        finally:
+            timer.cancel()
 
     def _apply_probe(self, probe: tuple[str, Any]) -> None:
         state, payload = probe
@@ -322,7 +490,7 @@ class CodeBuddyAuthService:
             code = "sdk_missing"
         elif "not found" in message or "no such file" in message:
             code = "cli_missing"
-        elif "timed out" in message or "timeout" in message:
+        elif isinstance(exc, TimeoutError) or "timed out" in message or "timeout" in message:
             code = "login_timeout"
         else:
             code = "auth_failed"
