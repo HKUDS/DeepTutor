@@ -221,6 +221,7 @@ export interface QuizResultItem {
   question_type?: string;
   options?: Record<string, string>;
   user_answer: string;
+  user_reasoning?: string;
   correct_answer: string;
   explanation?: string;
   difficulty?: string;

@@ -218,6 +218,7 @@ export interface NotebookEntry {
   explanation: string;
   difficulty: string;
   user_answer: string;
+  user_reasoning?: string;
   user_answer_images?: NotebookAnswerImage[];
   source: AssessmentSource;
   material_id: string;
@@ -467,6 +468,7 @@ export async function upsertNotebookEntry(data: {
   explanation?: string;
   difficulty?: string;
   user_answer?: string;
+  user_reasoning?: string;
   /**
    * Optional list of images attached to the learner's answer. Omit to
    * leave any stored images untouched; pass an empty array to clear them.

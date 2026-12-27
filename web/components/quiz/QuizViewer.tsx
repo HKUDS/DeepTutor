@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  type ChangeEvent,
   useCallback,
   useEffect,
   useMemo,
@@ -111,6 +110,8 @@ type AnswerImage = {
 type AnswerState = {
   selected: string | null;
   typed: string;
+  reasoning: string;
+  pendingUploads: number;
   submitted: boolean;
   images: AnswerImage[];
 };
@@ -118,6 +119,8 @@ type AnswerState = {
 const EMPTY_ANSWER: AnswerState = {
   selected: null,
   typed: "",
+  reasoning: "",
+  pendingUploads: 0,
   submitted: false,
   images: [],
 };
@@ -359,6 +362,7 @@ export default function QuizViewer({
                   ...EMPTY_ANSWER,
                   selected: entry.user_answer || null,
                   typed: entry.user_answer || "",
+                  reasoning: entry.user_reasoning ?? "",
                   images: persistedImages,
                   submitted: true,
                 },
@@ -505,6 +509,7 @@ export default function QuizViewer({
             question_type: question.question_type,
             options: question.options ?? {},
             user_answer: getUserAnswer(question, answer),
+            user_reasoning: answer.reasoning.trim(),
             correct_answer: question.correct_answer,
             explanation: question.explanation ?? "",
             difficulty: question.difficulty ?? "",
@@ -573,6 +578,7 @@ export default function QuizViewer({
           explanation: question.explanation ?? "",
           difficulty: question.difficulty ?? "",
           user_answer: getUserAnswer(question, answer),
+          user_reasoning: answer.reasoning.trim(),
           user_answer_images: imagePayload,
           ...getAssessment(question, answer, null),
         });
@@ -621,7 +627,7 @@ export default function QuizViewer({
   const handleReset = () => {
     // Reset typed/selected state but keep an attached image so the learner
     // doesn't have to re-upload it when retrying.
-    updateAnswer({ selected: null, typed: "", submitted: false });
+    updateAnswer({ selected: null, typed: "", reasoning: "", submitted: false });
     setJudgments((prev) => {
       const next = { ...prev };
       delete next[idx];
@@ -643,16 +649,22 @@ export default function QuizViewer({
     fileInputRef.current?.click();
   }, []);
 
-  const handleImageChange = useCallback(
-    async (event: ChangeEvent<HTMLInputElement>) => {
-      const files = Array.from(event.target.files ?? []);
-      // Reset the input so re-selecting the same file fires onChange again.
-      event.target.value = "";
-      if (files.length === 0) return;
+  const attachImages = useCallback(
+    async (files: File[]) => {
+      const images = files.filter((file) => file.type.startsWith("image/"));
+      if (!images.length || ans.submitted) return;
 
+      // Reads may overlap or finish after navigation. Merge into the
+      // originating question and wait for all batches before submission.
+      setAnswers((prev) => {
+        const current = prev[idx] ?? EMPTY_ANSWER;
+        return {
+          ...prev,
+          [idx]: { ...current, pendingUploads: current.pendingUploads + 1 },
+        };
+      });
       const newImages: AnswerImage[] = [];
-      for (const file of files) {
-        if (!file.type.startsWith("image/")) continue;
+      for (const file of images) {
         try {
           const { base64, mime, name } = await readFileAsBase64(file);
           newImages.push({
@@ -667,12 +679,20 @@ export default function QuizViewer({
           /* skip this file — user can retry */
         }
       }
-      if (newImages.length === 0) return;
-
-      const prev = answers[idx] ?? EMPTY_ANSWER;
-      updateAnswer({ images: [...prev.images, ...newImages] });
+      setAnswers((prev) => {
+        const current = prev[idx];
+        if (!current || current.submitted) return prev;
+        return {
+          ...prev,
+          [idx]: {
+            ...current,
+            pendingUploads: current.pendingUploads - 1,
+            images: [...current.images, ...newImages],
+          },
+        };
+      });
     },
-    [answers, idx, updateAnswer],
+    [ans.submitted, idx],
   );
 
   const handleRemoveImage = useCallback(
@@ -696,6 +716,12 @@ export default function QuizViewer({
     },
     [answers, idx, updateAnswer],
   );
+
+  // The judge and follow-up tutor can consider the explanation. Exact
+  // matching and notebook answer keys must only see the selected option.
+  const answerForReview = ans.reasoning.trim()
+    ? `${currentUserAnswer}\n\n${t("Reasoning")}: ${ans.reasoning.trim()}`
+    : currentUserAnswer;
 
   const handleAiJudge = useCallback(() => {
     if (!q) return;
@@ -729,7 +755,7 @@ export default function QuizViewer({
         options: q.options ?? null,
         correct_answer: q.correct_answer ?? "",
         explanation: q.explanation ?? "",
-        user_answer: userAnswer,
+        user_answer: answerForReview,
         user_answer_images: answer.images.map((image) => ({
           base64: image.base64,
           url: image.url,
@@ -808,7 +834,7 @@ export default function QuizViewer({
       },
     );
     judgeHandlesRef.current.set(idx, handle);
-  }, [answers, idx, language, q]);
+  }, [answerForReview, answers, idx, language, q]);
 
   const handleStopAiJudge = useCallback(() => {
     judgeHandlesRef.current.get(idx)?.cancel();
@@ -840,7 +866,7 @@ export default function QuizViewer({
     followupController.openFollowupTab({
       questionKey: key,
       question: q,
-      userAnswer: getUserAnswer(q, answer),
+      userAnswer: answerForReview,
       isCorrect: answer.submitted && (isAutoGradable(q) || judgment.verdict?.final)
         ? assessmentCorrectness(getAssessment(q, answer, judgment.verdict))
         : null,
@@ -860,6 +886,7 @@ export default function QuizViewer({
       tabLabel: `Q${idx + 1} · ${t("Follow-up")}`,
     });
   }, [
+    answerForReview,
     answers,
     entryIds,
     followupController,
@@ -1232,6 +1259,20 @@ export default function QuizViewer({
           </div>
         )}
 
+        {(isChoice || isConcept || isFillBlank) && (!ans.submitted || ans.reasoning) && (
+          <label className="mt-2 block text-xs text-[var(--muted-foreground)]">
+            {t("Reasoning")} {!ans.submitted && `(${t("optional")})`}
+            <textarea
+              value={ans.reasoning}
+              onChange={(event) => updateAnswer({ reasoning: event.target.value })}
+              disabled={ans.submitted}
+              rows={2}
+              maxLength={4000}
+              className="mt-1 block w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-[13px] text-[var(--foreground)] outline-none focus:border-[var(--primary)]/40 disabled:bg-[var(--muted)]"
+            />
+          </label>
+        )}
+
         {/* Image-as-answer attachment — offered for open-ended questions and
             fill-in-the-blank questions, where formulas may be cumbersome to
             type. Choice and concept questions keep their direct controls. */}
@@ -1242,7 +1283,10 @@ export default function QuizViewer({
               type="file"
               accept="image/*"
               multiple
-              onChange={(event) => void handleImageChange(event)}
+              onChange={(event) => {
+                void attachImages(Array.from(event.target.files ?? []));
+                event.target.value = "";
+              }}
               className="hidden"
             />
             {ans.images.length > 0 && (
@@ -1293,12 +1337,27 @@ export default function QuizViewer({
               <button
                 type="button"
                 onClick={handlePickImageClick}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  event.dataTransfer.dropEffect = "copy";
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  void attachImages(Array.from(event.dataTransfer.files));
+                }}
                 className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-[12px] text-[var(--muted-foreground)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)]"
               >
-                <ImagePlus size={13} />
+                {ans.pendingUploads > 0 ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <ImagePlus size={13} />
+                )}
                 {ans.images.length === 0
                   ? t("Attach an image as your answer")
                   : t("Add another image")}
+                <span className="hidden sm:inline">· {t("Drop files here")}</span>
               </button>
             )}
           </div>
@@ -1309,6 +1368,7 @@ export default function QuizViewer({
             <button
               onClick={handleSubmit}
               disabled={(() => {
+                if (ans.pendingUploads > 0) return true;
                 if (isChoice || isConcept) return !ans.selected;
                 // For free-text / fill-blank, accept either a typed answer or
                 // an image when this question type supports image answers.
