@@ -83,6 +83,7 @@ from deeptutor.services.llm import (
 )
 from deeptutor.services.llm import finish_was_truncated as _finish_was_truncated
 from deeptutor.services.llm.capabilities import threads_session_id
+from deeptutor.services.llm.failover import MAX_CANDIDATES
 from deeptutor.services.llm.image_replay import deduplicate_user_images
 from deeptutor.services.llm.multimodal import (
     has_image_parts,
@@ -985,7 +986,10 @@ class AgentLoop:
 
         chunk_meta = merge_trace_metadata(trace_meta, {"trace_kind": "llm_chunk"})
 
-        for attempt in range(len(_PROVIDER_RETRY_DELAYS) + 1):
+        # A switch stays in this round, even when the provider chain is longer
+        # than the transport retry schedule. Do not restart that schedule per model.
+        max_attempts = max(MAX_CANDIDATES, len(_PROVIDER_RETRY_DELAYS) + 1)
+        for attempt in range(max_attempts):
             # Providers (esp. Gemini OpenAI-compat) may attach ``usage`` to
             # more than one stream chunk. Keep the latest frame and record it
             # once, only after a successful attempt.
@@ -1282,7 +1286,24 @@ class AgentLoop:
                     )
                 raise
             except Exception as exc:
-                if not is_transient_transport_error(exc):
+                transport_error = is_transient_transport_error(exc)
+                can_retry = not output_emitted and attempt < len(_PROVIDER_RETRY_DELAYS)
+                switched = None
+                if not output_emitted:
+                    # A paused operation can be live remotely before any local
+                    # delta arrives. Do not submit a replacement.
+                    if getattr(exc, "partial_response", False):
+                        raise
+                    switched = await self._advance_fallback_chain(
+                        exc, stage=stage, trace_meta=trace_meta
+                    )
+                    if switched is not None and attempt + 1 < max_attempts:
+                        # Transport switches keep the original backoff while
+                        # delay slots remain. Other switches can proceed now.
+                        if not transport_error or not can_retry:
+                            continue
+
+                if not transport_error:
                     if text_parts or reasoning_parts:
                         messages.append(
                             _assistant_round_message(
@@ -1293,17 +1314,7 @@ class AgentLoop:
                                 )
                             )
                         )
-                    # A 401/429/5xx is not retried on the same provider, but with
-                    # a chain it can still run elsewhere. Still gated on "nothing
-                    # emitted": a partial answer is never replayed (#2693 P1).
-                    if not output_emitted:
-                        switched = await self._advance_fallback_chain(
-                            exc, stage=stage, trace_meta=trace_meta
-                        )
-                        if switched is not None:
-                            attempt += 1
-                            continue
-                    # Otherwise it must not reach the user as the SDK's bare
+                    # It must not reach the user as the SDK's bare
                     # "Error code: 502" (#2693 P0). The forced-finish salvage
                     # call opts out: #2825 makes it re-raise the provider's own
                     # exception so callers keep the structured detail.
@@ -1318,19 +1329,12 @@ class AgentLoop:
                         fallbacks=fallback_count(),
                     )
                     raise annotated from exc
-                can_retry = not output_emitted and attempt < len(_PROVIDER_RETRY_DELAYS)
                 if can_retry:
                     logger.warning(
                         "provider stream failed before output (attempt %d/%d); retrying: %s",
                         attempt + 1,
                         len(_PROVIDER_RETRY_DELAYS) + 1,
                         exc,
-                    )
-                    # With a configured chain, spend this retry on the next
-                    # candidate instead of the provider that just failed. Only
-                    # here: nothing was emitted, so a replay is safe (#2693 P1).
-                    switched = await self._advance_fallback_chain(
-                        exc, stage=stage, trace_meta=trace_meta
                     )
                     provider, model = provider_label(self.pipeline)
                     if switched is None:

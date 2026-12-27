@@ -34,6 +34,17 @@ def _client_config(candidate: failover.Candidate, *, template: LLMClientConfig) 
     )
 
 
+class _PooledClient:
+    """Resolve on use so building the chain cannot evict its own primary."""
+
+    def __init__(self, config: LLMClientConfig) -> None:
+        self._config = config
+
+    @property
+    def chat(self) -> Any:
+        return build_openai_client(self._config).chat
+
+
 class ChainClient:
     """OpenAI facade that can move to the next healthy candidate on demand."""
 
@@ -132,7 +143,7 @@ def build_chain_client(
         # A single usable candidate may well be the backup (primary cooling), so
         # the client must be built for that candidate, not for the template.
         return build_openai_client(_client_config(healthy[0], template=template))
-    clients = [build_openai_client(_client_config(item, template=template)) for item in healthy]
+    clients = [_PooledClient(_client_config(item, template=template)) for item in healthy]
     return ChainClient(healthy, clients, owner_id=resolved_owner)
 
 
