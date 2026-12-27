@@ -139,6 +139,8 @@ _SWITCHABLE_ERROR_TEXTS = [
     "Error: {'message': 'Rate limit reached for gpt-4o', 'type': 'requests'}",
     # A 503 surfaced through str(exc) by an SDK without a body.
     "Error calling LLM: Error code: 503 - upstream temporarily unavailable",
+    "Error: HTTP 524: origin did not respond",
+    "Error: HTTP 529: overloaded",
     # Connection failures and the provider's own stream-stall guard.
     "Error calling LLM: Connection error.",
     "Error calling LLM: Request timed out.",
@@ -165,9 +167,12 @@ async def test_complete_falls_back_when_the_primary_returns_an_error(
 
 
 @pytest.mark.asyncio
-async def test_stream_falls_back_when_the_primary_returns_an_error(monkeypatch) -> None:
+@pytest.mark.parametrize("error_text", _SWITCHABLE_ERROR_TEXTS)
+async def test_stream_falls_back_when_the_primary_returns_an_error(
+    monkeypatch, error_text: str
+) -> None:
     providers = {
-        "m1": _ErrorResponseProvider(error=_SWITCHABLE_ERROR_TEXTS[0]),
+        "m1": _ErrorResponseProvider(error=error_text),
         "m2": _ErrorResponseProvider(error=None),
     }
     primary, _backup = _install_chain(monkeypatch, providers)
