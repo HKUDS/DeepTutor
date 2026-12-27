@@ -8,6 +8,7 @@ import {
   processLatexContent,
   processMarkdownContent,
 } from "../lib/latex";
+import { normalizeMarkdownForDisplay } from "../lib/markdown-display";
 
 // ---------------------------------------------------------------------------
 // hasMarkdownMath — shared Simple/Rich renderer routing
@@ -216,6 +217,16 @@ test("display math: an unclosed $$ across a blank line cannot swallow the prose"
   assert.ok(result.includes("price is 5$ tomorrow"), result);
 });
 
+test("a strict inequality inside display math survives the display pipeline", () => {
+  // The rich renderer runs HTML-tag escaping before the math pass, so
+  // `P(t<T\le … T>t)` must not be wrapped in backticks and re-read as a code
+  // span holding a formula.
+  const raw = String.raw`$$h_{x+t}^{(j)}=\lim_{h\to 0}\frac{P(t<T\le t+h,\ J=j\mid T>t)}{h}$$`;
+  const result = processMarkdownContent(normalizeMarkdownForDisplay(raw));
+  assert.ok(result.includes(String.raw`P(t<T\le t+h,\ J=j\mid T>t)`), result);
+  assert.equal(result.match(/\$/g)?.length, 4, result);
+});
+
 // ---------------------------------------------------------------------------
 // processMarkdownContent — loose block math ($...\n...\n$) promotion
 // ---------------------------------------------------------------------------
@@ -312,4 +323,22 @@ test("seq fence: converts messages and notes", () => {
   assert.ok(result.startsWith("sequenceDiagram"));
   assert.ok(result.includes("Student->>DeepTutor: Ask for help"));
   assert.ok(result.includes("Collect memory<br/>and context"));
+});
+
+test("convertLatexDelimiters preserves blank lines inside fenced code", () => {
+  const input = "```\na\n\n\nb\n```";
+  assert.equal(convertLatexDelimiters(input), input);
+
+  const tilde = "~~~\na\n\n\nb\n~~~";
+  assert.equal(convertLatexDelimiters(tilde), tilde);
+});
+
+test("respects long, tilde and streaming code fences with embedded examples", () => {
+  for (const marker of ["````", "~~~"]) {
+    const lines = [marker + "md", "```js", "| a |", "|---|", "| 1 |", "<input>", "", "", "x[1]"];
+    for (const example of [lines, [...lines, marker]]) {
+      const source = example.join("\n");
+      assert.equal(convertLatexDelimiters(source), source);
+    }
+  }
 });

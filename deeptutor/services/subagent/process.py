@@ -16,15 +16,123 @@ block terminates the child so no orphaned agent process is left behind.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
 import contextlib
 import json
 import logging
 import os
+from pathlib import Path
 import shutil
+import signal
 from typing import Any
 
 logger = logging.getLogger(__name__)
+
+# Host-internal environment prefixes and exact names that must never leak to
+# third-party CLI subagent child processes unless explicitly supplied via `env`.
+_SENSITIVE_ENV_PREFIXES: tuple[str, ...] = (
+    "DEEPTUTOR_",
+    "POSTGRES",
+    "MYSQL_",
+    "REDIS_",
+    "POCKETBASE",
+    "JWT_SECRET",
+    "AUTH_SECRET",
+    "SESSION_SECRET",
+    "COOKIE_SECRET",
+    "AWS_SECRET",
+    "FEISHU_",
+    "LARK_",
+    "STRIPE_",
+    "SUPABASE_SERVICE_ROLE",
+)
+_SENSITIVE_ENV_EXACT: frozenset[str] = frozenset(
+    {
+        "DATABASE_URL",
+        "DB_PASSWORD",
+        "SECRET_KEY",
+    }
+)
+_ALLOWED_ROOTS_ENV = "DEEPTUTOR_SUBAGENT_ALLOWED_ROOTS"
+
+
+class SubagentBoundaryError(PermissionError):
+    """Raised when a subagent `cwd` escapes the authorized directory boundary."""
+
+
+def scrubbed_parent_env(
+    extra_env: Mapping[str, str] | None = None,
+    *,
+    passthrough_keys: Iterable[str] | None = None,
+    base_env: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """Build a sanitized child environment without leaking host application secrets.
+
+    Preserves OS, locale, proxy, TLS certificate, and external CLI runtime variables
+    from ``base_env`` (defaulting to ``os.environ``), strips host-internal secrets
+    such as ``DEEPTUTOR_*``, database credentials, and server tokens, and overlays
+    caller-supplied ``extra_env`` last so explicit overrides always win.
+    """
+    source = os.environ if base_env is None else base_env
+    passthrough = {str(key).upper() for key in (passthrough_keys or ())}
+    cleaned: dict[str, str] = {}
+    for key, value in source.items():
+        upper = key.upper()
+        if upper in passthrough:
+            cleaned[key] = value
+            continue
+        if upper in _SENSITIVE_ENV_EXACT or any(
+            upper.startswith(prefix) for prefix in _SENSITIVE_ENV_PREFIXES
+        ):
+            continue
+        cleaned[key] = value
+    if extra_env:
+        cleaned.update(extra_env)
+    return cleaned
+
+
+def _resolve_allowed_roots(
+    allowed_roots: Sequence[str | os.PathLike[str]] | None,
+) -> list[Path]:
+    raw_items: list[str | os.PathLike[str]] = []
+    if allowed_roots is not None:
+        raw_items.extend(allowed_roots)
+    else:
+        env_raw = os.environ.get(_ALLOWED_ROOTS_ENV, "").strip()
+        if env_raw:
+            raw_items.extend(chunk for chunk in env_raw.split(os.pathsep) if chunk.strip())
+    roots: list[Path] = []
+    for item in raw_items:
+        try:
+            roots.append(Path(item).expanduser().resolve())
+        except OSError:
+            continue
+    return roots
+
+
+def validate_subagent_cwd(
+    cwd: str | None,
+    *,
+    allowed_roots: Sequence[str | os.PathLike[str]] | None = None,
+) -> str | None:
+    """Validate ``cwd`` against optional authorized directory boundaries.
+
+    Resolves symlinks before containment checks so a symlink inside an allowed root
+    cannot escape to unauthorized host paths. When no boundary roots are configured,
+    returns ``cwd`` unchanged.
+    """
+    if not cwd:
+        return None
+    roots = _resolve_allowed_roots(allowed_roots)
+    if not roots:
+        return cwd
+    candidate = Path(cwd).expanduser().resolve()
+    for root in roots:
+        if candidate == root or root in candidate.parents:
+            return str(candidate)
+    raise SubagentBoundaryError(
+        f"Subagent working directory {str(candidate)!r} is outside the authorized roots."
+    )
 
 
 def resolve_cli_command(cmd: Sequence[str], *, path: str | None = None) -> list[str]:
@@ -64,6 +172,7 @@ async def stream_process_lines(
     *,
     cwd: str | None = None,
     env: Mapping[str, str] | None = None,
+    allowed_roots: Sequence[str | os.PathLike[str]] | None = None,
 ) -> AsyncIterator[ProcessLine]:
     """Yield ``(channel, line)`` for each stdout/stderr line until the process exits.
 
@@ -71,16 +180,19 @@ async def stream_process_lines(
     clean finish from an early break. stdout and stderr are interleaved in
     arrival order via a shared queue.
     """
-    full_env = {**os.environ, **(env or {})}
+    full_env = scrubbed_parent_env(env)
+    validated_cwd = validate_subagent_cwd(cwd, allowed_roots=allowed_roots)
     resolved_cmd = resolve_cli_command(cmd, path=full_env.get("PATH"))
-    process = await asyncio.create_subprocess_exec(
-        *resolved_cmd,
-        cwd=cwd or None,
-        env=full_env,
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
+    spawn_kwargs: dict[str, Any] = {
+        "cwd": validated_cwd or None,
+        "env": full_env,
+        "stdin": asyncio.subprocess.DEVNULL,
+        "stdout": asyncio.subprocess.PIPE,
+        "stderr": asyncio.subprocess.PIPE,
+    }
+    if os.name == "posix":
+        spawn_kwargs["start_new_session"] = True
+    process = await asyncio.create_subprocess_exec(*resolved_cmd, **spawn_kwargs)
 
     queue: asyncio.Queue[ProcessLine | None] = asyncio.Queue()
 
@@ -130,12 +242,26 @@ async def stream_process_lines(
         await _terminate(process)
 
 
+def _signal_process_tree(process: asyncio.subprocess.Process, sig: int) -> None:
+    """Signal the isolated POSIX process group when available, else the child itself."""
+    if os.name == "posix" and process.pid:
+        try:
+            os.killpg(process.pid, sig)
+            return
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+    with contextlib.suppress(ProcessLookupError, OSError):
+        if sig == getattr(signal, "SIGKILL", -1):
+            process.kill()
+        else:
+            process.terminate()
+
+
 async def _terminate(process: asyncio.subprocess.Process) -> None:
-    """Best-effort teardown: terminate, wait briefly, then kill."""
+    """Best-effort teardown: terminate process group, wait briefly, then force-kill."""
     if process.returncode is not None:
         return
-    with contextlib.suppress(ProcessLookupError):
-        process.terminate()
+    _signal_process_tree(process, getattr(signal, "SIGTERM", 15))
     try:
         await asyncio.wait_for(process.wait(), timeout=_TERMINATE_GRACE_SECONDS)
         return
@@ -143,8 +269,7 @@ async def _terminate(process: asyncio.subprocess.Process) -> None:
         pass
     except ProcessLookupError:  # pragma: no cover
         return
-    with contextlib.suppress(ProcessLookupError):
-        process.kill()
+    _signal_process_tree(process, getattr(signal, "SIGKILL", 9))
     with contextlib.suppress(Exception):
         await process.wait()
 
@@ -169,13 +294,17 @@ async def probe_version(cmd: Sequence[str], *, timeout: float = 8.0) -> tuple[bo
     the no-timeout consult semantics — a probe that hangs is a failed probe.
     """
     try:
-        resolved_cmd = resolve_cli_command(cmd)
-        process = await asyncio.create_subprocess_exec(
-            *resolved_cmd,
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-        )
+        full_env = scrubbed_parent_env()
+        resolved_cmd = resolve_cli_command(cmd, path=full_env.get("PATH"))
+        spawn_kwargs: dict[str, Any] = {
+            "env": full_env,
+            "stdin": asyncio.subprocess.DEVNULL,
+            "stdout": asyncio.subprocess.PIPE,
+            "stderr": asyncio.subprocess.STDOUT,
+        }
+        if os.name == "posix":
+            spawn_kwargs["start_new_session"] = True
+        process = await asyncio.create_subprocess_exec(*resolved_cmd, **spawn_kwargs)
     except FileNotFoundError:
         return False, "not installed"
     except Exception as exc:  # pragma: no cover - defensive
@@ -214,10 +343,13 @@ def compact_field(obj: Any) -> str:
 __all__ = [
     "MAX_FIELD_CHARS",
     "ProcessLine",
+    "SubagentBoundaryError",
     "compact_field",
     "not_found_detail",
     "probe_version",
-    "truncate_field",
     "resolve_cli_command",
+    "scrubbed_parent_env",
     "stream_process_lines",
+    "truncate_field",
+    "validate_subagent_cwd",
 ]

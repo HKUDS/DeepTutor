@@ -706,6 +706,53 @@ class TestOutboundThreadRouting:
         assert out.metadata["message_id"] == 999
 
     @pytest.mark.asyncio
+    async def test_final_reply_echoes_matrix_thread_ids(self, partners_root, fake_orchestrator):
+        """#3628: Matrix m.thread replies must stay in their thread."""
+        fake_orchestrator.script = finish("reply text")
+        runner = _runner(partners_root)
+        msg = InboundMessage(
+            channel="matrix",
+            sender_id="@alice:example.org",
+            chat_id="!room:example.org",
+            content="hi from a thread",
+            metadata={
+                "thread_root_event_id": "$root",
+                "thread_reply_to_event_id": "$msg",
+            },
+        )
+
+        await runner._handle_inbound(msg)
+        out = await runner.bus.outbound.get()
+        assert out.metadata["thread_root_event_id"] == "$root"
+        assert out.metadata["thread_reply_to_event_id"] == "$msg"
+
+    def test_matrix_thread_meta_builds_thread_relation(self):
+        """Inbound Matrix metadata survives the runtime helper and rebuilds
+        the outbound m.thread relation with the right root/reply IDs."""
+        pytest.importorskip("nio")
+        from deeptutor.partners.channels.matrix import MatrixChannel
+        from deeptutor.services.partners.runtime import _thread_delivery_meta
+
+        msg = InboundMessage(
+            channel="matrix",
+            sender_id="@alice:example.org",
+            chat_id="!room:example.org",
+            content="hi from a thread",
+            metadata={
+                "thread_root_event_id": "$root",
+                "thread_reply_to_event_id": "$msg",
+            },
+        )
+
+        relates_to = MatrixChannel._build_thread_relates_to(_thread_delivery_meta(msg))
+        assert relates_to == {
+            "rel_type": "m.thread",
+            "event_id": "$root",
+            "m.in_reply_to": {"event_id": "$msg"},
+            "is_falling_back": True,
+        }
+
+    @pytest.mark.asyncio
     async def test_progress_hint_echoes_inbound_thread_id(self, partners_root, fake_orchestrator):
         fake_orchestrator.script = narration_round("c1", "exploring…") + finish("done")
         runner = _runner(partners_root)

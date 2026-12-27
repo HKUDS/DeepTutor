@@ -1,7 +1,7 @@
 'use client'
 import { useTranslation } from 'react-i18next'
 import { OverviewRow, Status, matches } from './NavigationPrimitives'
-import { RecordGroups, RecordHeader, RecordTime, useRecordView } from './RecordList'
+import { RecordGroups, RecordHeader, RecordTime, useRecordView, type RecordView } from './RecordList'
 import { useLayoutEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
@@ -13,6 +13,7 @@ import { useLearningIndex } from '@/hooks/useLearningIndex'
 import { useSidebarDrawer } from '@/components/layout/AppShell'
 import { browserStorage } from '@/shared/storage'
 import { displaySessionTitle } from '@/lib/session-title'
+import { groupByFolder, type FolderRef } from '@/lib/mastery-folders'
 import type { SessionSummary } from '@/lib/session-api'
 
 const OPEN_KEY = 'deeptutor.navigation.learning.open'
@@ -92,7 +93,10 @@ export function LearningNavigation({
     .filter(row =>
       row.kind === 'session'
         ? matches(titleOf(row.session), view.query)
-        : matches(`${row.record.title} ${t(learningSurface(row.record.kind).title)}`, view.query) ||
+        : matches(
+            `${row.record.title} ${t(learningSurface(row.record.kind).title)} ${row.record.folder?.name ?? ''}`,
+            view.query
+          ) ||
           row.sessions.some(session => matches(titleOf(session), view.query)) ||
           (row.record.children ?? []).some(child => matches(child.title, view.query))
     )
@@ -103,6 +107,32 @@ export function LearningNavigation({
       browserStorage.writeRaw('local', OPEN_KEY, JSON.stringify(value))
       return value
     })
+  // Paths are grouped by folder only under the Mastery Path filter: in "All"
+  // a folder would be split across the day groups, so there each path just
+  // carries its folder's name.
+  const byFolder = kindFilter === 'mastery' && rows.some(row => row.kind === 'record' && row.record.folder)
+  const renderRow = (row: Row) =>
+    row.kind === 'session' ? (
+      <div key={row.key} className="dt-record-loose">{sessions?.render([row.session])}</div>
+    ) : (
+      <RecordNode
+        key={row.key}
+        record={row.record}
+        time={row.time}
+        sessions={row.sessions}
+        render={sessions?.render}
+        folder={kindFilter === 'all' ? row.record.folder?.name : undefined}
+        open={
+          (view.query.trim() !== '' &&
+            ((row.record.children ?? []).some(child => matches(child.title, view.query)) ||
+              row.sessions.some(session => matches(titleOf(session), view.query)))) ||
+          (open[row.key] ??
+            (row.sessions.some(session => session.session_id === sessions?.activeSessionId) ||
+              practicing(row.record)))
+        }
+        onToggle={next => toggle(row.key, next)}
+      />
+    )
   return (
     <div className="dt-learning-navigation">
       <OverviewRow href="/learning/new" label={t('navigation.createLearning')} icon={Plus} />
@@ -141,43 +171,86 @@ export function LearningNavigation({
         tabIndex={0}
       >
         <Status loading={loading} error={failed.length > 0} retry={retry} />
-        <RecordGroups
-          rows={rows}
-          view={view}
-          time={row => row.time}
-          renderRow={row =>
-            row.kind === 'session' ? (
-              <div key={row.key} className="dt-record-loose">{sessions?.render([row.session])}</div>
-            ) : (
-              <RecordNode
-                key={row.key}
-                record={row.record}
-                time={row.time}
-                sessions={row.sessions}
-                render={sessions?.render}
-                open={
-                  (view.query.trim() !== '' &&
-                    ((row.record.children ?? []).some(child => matches(child.title, view.query)) ||
-                      row.sessions.some(session => matches(titleOf(session), view.query)))) ||
-                  (open[row.key] ??
-                    (row.sessions.some(session => session.session_id === sessions?.activeSessionId) ||
-                      practicing(row.record)))
-                }
-                onToggle={next => toggle(row.key, next)}
-              />
-            )
-          }
-          empty={
-            !loading &&
-            !failed.length && (
-              <p className="dt-navigation-empty">
-                {t(view.query || kindFilter !== 'all' ? 'navigation.noResults' : 'navigation.noLearning')}
-              </p>
-            )
-          }
-        />
+        {byFolder ? (
+          <FolderRecordGroups
+            rows={rows}
+            view={view}
+            folderOf={row => (row.kind === 'record' ? (row.record.folder ?? null) : null)}
+            renderRow={renderRow}
+            open={open}
+            onToggle={toggle}
+          />
+        ) : (
+          <RecordGroups
+            rows={rows}
+            view={view}
+            time={row => row.time}
+            renderRow={renderRow}
+            empty={
+              !loading &&
+              !failed.length && (
+                <p className="dt-navigation-empty">
+                  {t(view.query || kindFilter !== 'all' ? 'navigation.noResults' : 'navigation.noLearning')}
+                </p>
+              )
+            }
+          />
+        )}
       </div>
     </div>
+  )
+}
+
+/**
+ * Rows under collapsible folder headings, Uncategorized last; each heading
+ * remembers being collapsed in the same store as the records' own disclosure.
+ */
+function FolderRecordGroups<T>({
+  rows,
+  view,
+  folderOf,
+  renderRow,
+  open,
+  onToggle,
+}: {
+  rows: readonly T[]
+  view: RecordView
+  folderOf: (row: T) => FolderRef | null
+  renderRow: (row: T) => ReactNode
+  open: Record<string, boolean>
+  onToggle: (key: string, open: boolean) => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <>
+      {groupByFolder(rows.slice(0, view.limit), folderOf).map(group => {
+        const key = `folder:${group.id}`
+        const expanded = open[key] ?? true
+        return (
+          <section className="dt-record-group" key={key}>
+            <h2>
+              <button
+                type="button"
+                className="dt-record-folder-toggle"
+                aria-expanded={expanded}
+                onClick={() => onToggle(key, !expanded)}
+              >
+                <ChevronRight size={12} strokeWidth={2} aria-hidden />
+                <span className="min-w-0 truncate">{group.id ? group.name : t('Uncategorized')}</span>
+                <span className="dt-navigation-count">{group.items.length}</span>
+              </button>
+            </h2>
+            {expanded && group.items.map(renderRow)}
+          </section>
+        )
+      })}
+      {rows.length > view.limit && (
+        <button type="button" className="dt-navigation-row w-full" onClick={view.more}>
+          <ChevronDown size={15} />
+          {t('Show more')}
+        </button>
+      )}
+    </>
   )
 }
 
@@ -187,6 +260,7 @@ function RecordNode({
   time,
   sessions,
   render,
+  folder,
   open,
   onToggle,
 }: {
@@ -194,6 +268,8 @@ function RecordNode({
   time: number
   sessions: SessionSummary[]
   render?: (rows: SessionSummary[]) => ReactNode
+  /** The path's folder, labelled beside its title. */
+  folder?: string
   open: boolean
   onToggle: (open: boolean) => void
 }) {
@@ -242,6 +318,11 @@ function RecordNode({
           className="dt-record-node-link"
         >
           <span className="min-w-0 flex-1 truncate">{record.title}</span>
+          {folder && (
+            <span className="dt-record-folder-tag" title={folder}>
+              {folder}
+            </span>
+          )}
           {questions.length > 0 && !expanded && (
             <span className="dt-record-chat-count" title={t('navigation.practiceQuestions', { count: questions.length })}>
               <ClipboardList size={11} strokeWidth={1.8} aria-hidden />

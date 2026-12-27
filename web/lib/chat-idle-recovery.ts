@@ -73,3 +73,21 @@ export function resolveLoadedRunStatus<T extends string>(
   if (now - lastActivityAt <= idleTimeoutMs) return status;
   return "idle";
 }
+
+/** Keep a loaded turn cursor only when the loader actually subscribes to it.
+ *
+ *  ``active_turns`` can lag behind the session row (a crashed worker, a
+ *  rolled-back turn). A cursor kept on an idle session is worse than no
+ *  cursor: the next send asks the transport to ``resume_from`` a dead turn,
+ *  replaying its old events into the new message. Parked (``waiting_input``)
+ *  turns are the one non-running case whose stream still exists.
+ */
+export function loadedActiveTurnId(
+  loadedStatus: string,
+  activeTurnId: string | null | undefined,
+): string | null {
+  if (loadedStatus !== "running" && loadedStatus !== "waiting_input") {
+    return null;
+  }
+  return activeTurnId || null;
+}

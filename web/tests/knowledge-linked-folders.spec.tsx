@@ -77,17 +77,20 @@ it("links a folder without automatically starting its first sync", async () => {
     />,
   );
 
-  await waitFor(() => expect(fixture.list).toHaveBeenCalled());
-  fireEvent.click(screen.getAllByRole("button", { name: "Link folder" })[0]);
+  const [linkFolderButton] = await screen.findAllByRole("button", {
+    name: "Link folder",
+  });
+  expect(fixture.list).toHaveBeenCalled();
+  fireEvent.click(linkFolderButton);
   const dialog = await screen.findByRole("dialog");
   fireEvent.change(within(dialog).getByLabelText("Folder path"), {
     target: { value: "/notes" },
   });
   fireEvent.click(within(dialog).getByRole("button", { name: "Link folder" }));
 
-  await waitFor(() => expect(onLinkFolder).toHaveBeenCalledWith("/notes"));
-  expect(onSyncFolder).not.toHaveBeenCalled();
   expect(await screen.findByText("/notes")).toBeInTheDocument();
+  expect(onLinkFolder).toHaveBeenCalledWith("/notes");
+  expect(onSyncFolder).not.toHaveBeenCalled();
   expect(screen.getByText(/Never synced/)).toBeInTheDocument();
 });
 
@@ -170,10 +173,10 @@ it("shows a retry action when the linked-folder list fails to load", async () =>
   );
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
-  await waitFor(() => expect(fixture.list).toHaveBeenCalledTimes(2));
   expect(
-    screen.getByText(/No linked folders yet/),
+    await screen.findByText(/No linked folders yet/),
   ).toBeInTheDocument();
+  expect(fixture.list).toHaveBeenCalledTimes(2);
 });
 
 it("validates the link modal and confirms unlinking", async () => {

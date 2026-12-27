@@ -72,7 +72,8 @@ Use **Settings → Models & services** for normal setup; it writes `data/user/se
 ```text
 Settings → Language models
 Provider: OpenAI
-Model: gpt-4o-mini
+Model: gpt-6-luna
+API format: OpenAI Responses
 API key: sk-xxx
 Base URL: https://api.openai.com/v1
 ```

@@ -93,6 +93,9 @@ class CallMeasurement:
         # Estimate only when the API does not report usage; never persist message text.
         self.estimated_prompt_tokens = estimate_prompt_tokens(messages) if self.enabled else 0
         self.usage: Any = None
+        # Last ``finish_reason`` a streamed choice reported. Once it is set the
+        # model has finished; only an optional usage trailer and EOF remain.
+        self.finish_reason: str | None = None
         self.finished = False
 
     def delta(self, value: Any) -> None:
@@ -108,6 +111,8 @@ class CallMeasurement:
         if usage := usage_breakdown(getattr(chunk, "usage", None)):
             self.usage = usage
         for choice in getattr(chunk, "choices", []) or []:
+            if reason := getattr(choice, "finish_reason", None):
+                self.finish_reason = str(reason)
             delta = getattr(choice, "delta", None)
             if delta is not None:
                 self.delta(getattr(delta, "content", None))
@@ -116,6 +121,17 @@ class CallMeasurement:
                 )
                 for tool in getattr(delta, "tool_calls", []) or []:
                     self.delta(getattr(getattr(tool, "function", None), "arguments", None))
+
+    def stopped_status(self) -> str:
+        """Status for a stream the caller stops reading before EOF.
+
+        Consumers may close right after the terminal choice and its usage
+        trailer instead of waiting for EOF. That call still succeeded; only a
+        stop before any ``finish_reason`` is a real interruption.
+        """
+        if self.finish_reason is None:
+            return "interrupted"
+        return "failed" if self.finish_reason == "error" else "completed"
 
     def finish(self, response: Any = None, *, status: str = "completed") -> None:
         if self.finished or not self.enabled:
@@ -126,13 +142,15 @@ class CallMeasurement:
         counts = usage_breakdown(self.usage)
         estimated = not bool(counts)
         if estimated:
-            response_text = getattr(response, "content", "") or ""
-            if not response_text:
-                for choice in getattr(response, "choices", []) or []:
-                    message = getattr(choice, "message", None)
-                    response_text += str(getattr(message, "content", "") or "")
-                    response_text += str(getattr(message, "reasoning_content", "") or "")
-            output = self.output_chars or len(response_text)
+            output = self.output_chars
+            if not output and status == "completed":
+                response_text = getattr(response, "content", "") or ""
+                if not response_text:
+                    for choice in getattr(response, "choices", []) or []:
+                        message = getattr(choice, "message", None)
+                        response_text += str(getattr(message, "content", "") or "")
+                        response_text += str(getattr(message, "reasoning_content", "") or "")
+                output = len(response_text)
             counts = {
                 "prompt_tokens": self.estimated_prompt_tokens,
                 "completion_tokens": int(output / 3.5),
@@ -234,13 +252,13 @@ class MeasuredStream:
             self.meter.finish()
             raise
         except BaseException:
-            self.meter.finish(status="interrupted")
+            self.meter.finish(status=self.meter.stopped_status())
             raise
         finally:
             measurement_active.reset(token)
 
     async def close(self) -> None:
-        self.meter.finish(status="interrupted")
+        self.meter.finish(status=self.meter.stopped_status())
         close = getattr(self.stream, "close", None) or getattr(self.stream, "aclose", None)
         if close:
             await close()

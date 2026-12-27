@@ -31,7 +31,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ChatMessageList } from "@/features/chat/messages";
+import ChatMessageListSkeleton from "@/features/chat/messages/ChatMessageListSkeleton";
 import LazySessionViewerPanel, {
   type SessionViewerPanelHandle,
 } from "@/components/chat/home/LazySessionViewerPanel";
@@ -66,6 +66,14 @@ import {
   useWorkspaceMenuSection,
   type WorkspaceMenuItem,
 } from "@/components/reading/workspace-menu-context";
+
+const ChatMessageList = dynamic(
+  () =>
+    import("@/features/chat/messages").then(
+      (module) => module.ChatMessageList,
+    ),
+  { ssr: false, loading: () => <ChatMessageListSkeleton /> },
+);
 
 const SaveToNotebookModal = dynamic(
   () => import("@/components/notebook/SaveToNotebookModal"),

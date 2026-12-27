@@ -30,11 +30,12 @@ interface ComposerInputProps {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   isVisualizeMode: boolean;
   isStreaming?: boolean;
+  disabled?: boolean;
   // When true, parent has attachments/references queued and will accept a
   // send even if the text body is empty. Without this, Enter would silently
   // do nothing for an attachment-only message.
   canSendEmpty: boolean;
-  onSend: (content: string) => boolean | void;
+  onSend: (content: string) => boolean | void | Promise<boolean | void>;
   onInputChange: (content: string) => void;
   onPaste: (e: React.ClipboardEvent) => void;
   selectedCounts: ChatSpaceSelectionCounts;
@@ -159,6 +160,7 @@ export const ComposerInput = memo(
   forwardRef<ComposerInputHandle, ComposerInputProps>(function ComposerInput(
     {
       textareaRef,
+      disabled = false,
       isVisualizeMode,
       isStreaming = false,
       canSendEmpty,
@@ -201,6 +203,16 @@ export const ComposerInput = memo(
     const [leadWidth, setLeadWidth] = useState(0);
     const [armed, setArmed] = useState(false);
     const [scrolled, setScrolled] = useState(false);
+    // On a phone there is no Tab key to accept the offered follow-up, so the
+    // hint keeps the suggestion but drops the desktop-only key instruction.
+    const [showTabHint, setShowTabHint] = useState(true);
+    useEffect(() => {
+      const query = window.matchMedia("(hover: hover) and (pointer: fine)");
+      const sync = () => setShowTabHint(query.matches);
+      sync();
+      query.addEventListener?.("change", sync);
+      return () => query.removeEventListener?.("change", sync);
+    }, []);
     const indent = lead.length && leadWidth ? leadWidth - LEAD_BLEED + LEAD_GAP : 0;
     const [showAtPopup, setShowAtPopup] = useState(false);
     const [showSlashPopup, setShowSlashPopup] = useState(false);
@@ -336,19 +348,19 @@ export const ComposerInput = memo(
       textareaRef.current?.focus();
     }, [onReplyLanguageChange, textareaRef]);
 
-    const doSend = useCallback(() => {
+    const doSend = useCallback(async () => {
+      if (disabled) return;
       const content = inputRef.current.trim();
       // Allow sending when text is empty but the parent has attachments or
       // references queued (canSendEmpty). This matches the send-button's
       // own enablement logic in ChatComposer (`canSend`).
       if (!content && !canSendEmpty) return;
-      if (onSend(content) === false) return;
-      setInputBoth("");
-      onInputChange("");
+      // The parent owns draft cleanup for both keyboard and button sends.
+      if (await onSend(content) === false || inputRef.current) return;
       setShowAtPopup(false);
       setShowSlashPopup(false);
       setShowLanguagePopup(false);
-    }, [canSendEmpty, onSend, setInputBoth, onInputChange]);
+    }, [canSendEmpty, disabled, onSend]);
 
     const clearTrailingMention = useCallback(() => {
       const next = stripTrailingAtMention(inputRef.current);
@@ -449,7 +461,7 @@ export const ComposerInput = memo(
         }
         if (shouldSubmitOnEnter(e, isComposingRef.current)) {
           e.preventDefault();
-          if (!isStreaming) doSend();
+          if (!isStreaming && !disabled) void doSend();
         } else if (e.key === "Escape") {
           setShowAtPopup(false);
           setShowSlashPopup(false);
@@ -458,6 +470,7 @@ export const ComposerInput = memo(
       },
       [
         doSend,
+        disabled,
         isStreaming,
         showSlashPopup,
         slashCommands,
@@ -747,6 +760,7 @@ export const ComposerInput = memo(
             // Hebrew lines start on the right without a setting.
             dir="auto"
             value={input}
+            readOnly={disabled}
             onChange={handleInputChange}
             onKeyDown={handleKeyDown}
             onCompositionStart={onCompositionStart}
@@ -778,7 +792,9 @@ export const ComposerInput = memo(
             // what's on screen.
             aria-label={
               placeholderCompletion
-                ? `${placeholderCompletion} — ${t("Tab to complete")}`
+                ? showTabHint
+                  ? `${placeholderCompletion} — ${t("Tab to complete")}`
+                  : placeholderCompletion
                 : undefined
             }
             className="w-full resize-none overflow-hidden bg-transparent text-[16px] leading-relaxed text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]"
@@ -796,9 +812,11 @@ export const ComposerInput = memo(
               <span className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
                 {placeholderCompletion}
               </span>
-              <span className="shrink-0 whitespace-nowrap">
-                → {t("Tab to complete")}
-              </span>
+              {showTabHint ? (
+                <span className="dt-tab-hint shrink-0 whitespace-nowrap">
+                  → {t("Tab to complete")}
+                </span>
+              ) : null}
             </div>
           ) : null}
           {lead.length > 0 && (

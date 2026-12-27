@@ -278,3 +278,73 @@ async def test_config_changed_during_lookup_and_noncooperative_close_are_fenced(
         pass
     assert not finished.is_set()
     await asyncio.wait_for(finished.wait(), 0.15)
+
+
+@pytest.mark.asyncio
+async def test_partial_delta_completed_by_output_item_done_recovers_without_duplicating_call():
+    added = NS(
+        id="fc_1", type="function_call", call_id="call_saved", name="save_note", arguments=""
+    )
+    done = NS(
+        id="fc_1",
+        type="function_call",
+        call_id="call_saved",
+        name="save_note",
+        arguments='{"text":"one"}',
+    )
+    events = initial() + [
+        dict(type="response.output_item.added", sequence_number=1, item=added),
+        dict(
+            type="response.function_call_arguments.delta",
+            sequence_number=2,
+            item_id="fc_1",
+            delta='{"text":"o',
+        ),
+        dict(type="response.output_item.done", sequence_number=3, item=done),
+    ]
+    parsed = await consume_sdk_stream(
+        recovery.guarded_responses(
+            stream(events),
+            progress=_SemanticProgress(),
+            retrieve=AsyncMock(return_value=result()),
+        )
+    )
+    assert [(call.id, call.arguments) for call in parsed[1]] == [
+        ("call_saved|fc_1", {"text": "one"})
+    ]
+
+
+@pytest.mark.asyncio
+async def test_partial_delta_recovery_still_pauses_when_retrieved_arguments_diverge_from_prefix():
+    added = NS(
+        id="fc_1", type="function_call", call_id="call_saved", name="save_note", arguments=""
+    )
+    done = NS(
+        id="fc_1",
+        type="function_call",
+        call_id="call_saved",
+        name="save_note",
+        arguments='{"text":"one"}',
+    )
+    events = initial() + [
+        dict(type="response.output_item.added", sequence_number=1, item=added),
+        dict(
+            type="response.function_call_arguments.delta",
+            sequence_number=2,
+            item_id="fc_1",
+            delta='{"text":"o',
+        ),
+        dict(type="response.output_item.done", sequence_number=3, item=done),
+    ]
+    diverged = result()
+    # Semantically identical JSON with a different raw prefix bypasses the
+    # parsed-call equality check and exercises the raw buffer prefix check.
+    diverged["output"][1]["arguments"] = '{"text": "one"}'
+    with pytest.raises(LLMOperationPaused, match="arguments changed"):
+        await consume_sdk_stream(
+            recovery.guarded_responses(
+                stream(events),
+                progress=_SemanticProgress(),
+                retrieve=AsyncMock(return_value=diverged),
+            )
+        )

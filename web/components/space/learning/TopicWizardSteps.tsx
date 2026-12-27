@@ -27,6 +27,7 @@ import {
 import type { SourceChildren, SourceCandidate, SourceLibrary } from '@/hooks/useTopicSourceLibrary'
 
 import type { Translate } from './format'
+import { SourceTypePicker } from './SourceTypePicker'
 import { useTranslation } from 'react-i18next'
 
 /**
@@ -69,10 +70,7 @@ export function GoalStep({
   const { t } = useTranslation()
   return (
     <div className="mx-auto max-w-xl">
-      <h3 className="text-lg font-semibold text-[var(--foreground)]">
-        {t('What do you want to master?')}
-      </h3>
-      <p className="mt-1 text-sm leading-6 text-[var(--muted-foreground)]">
+      <p className="text-sm leading-6 text-[var(--muted-foreground)]">
         {t(
           'Say what you want to be able to do. The tutor reads your materials and designs the outline with you in the first session — you can change it there.'
         )}
@@ -156,6 +154,7 @@ export function SourcesStep({
     { key: 'partners', label: 'Partners', icon: Users },
   ] as const
   const [tab, setTab] = useState<string>('knowledgeBases')
+  const visibleGroups = groups.filter(item => item.key !== 'partners' || library.partners.length)
   const tabId = useId()
   const [search, setSearch] = useState('')
   const searchQuestions = library.questionPage?.search
@@ -191,14 +190,24 @@ export function SourcesStep({
           className="h-9 min-w-40 flex-1 rounded-lg border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-primary/20"
         />
       </div>
+      <div className="md:hidden">
+        <SourceTypePicker
+          value={tab}
+          onChange={setTab}
+          options={visibleGroups.map(item => ({
+            key: item.key,
+            label: item.label,
+            Icon: item.icon,
+            count: library[item.key].length,
+          }))}
+        />
+      </div>
       <div
         role="tablist"
         aria-label={t('Knowledge sources')}
-        className="flex gap-1 overflow-x-auto border-b border-border"
+        className="hidden gap-1 overflow-x-auto border-b border-border md:flex"
       >
-        {groups
-          .filter(item => item.key !== 'partners' || library.partners.length)
-          .map(item => (
+        {visibleGroups.map(item => (
             <button
               type="button"
               role="tab"

@@ -31,6 +31,7 @@ from deeptutor.runtime.bootstrap.builtin_capabilities import (
 )
 from deeptutor.runtime.request_contracts import CAPABILITY_CONFIG_MODELS
 from deeptutor.runtime.stream_bus import StreamBus
+from deeptutor.services.session._turn_runtime_shared import _should_capture_assistant_content
 
 
 def test_audio_overview_is_registered_with_request_contract() -> None:
@@ -370,8 +371,7 @@ async def test_publish_names_the_two_voice_requirement_when_nothing_is_configure
         )
 
 
-@pytest.mark.asyncio
-async def test_capability_publishes_two_workspace_attachments() -> None:
+async def _run_capability_with_fake_pipeline() -> list[Any]:
     async def fake_retrieve(self, **kwargs: Any) -> Any:
         return normalize_rag_result(
             {
@@ -440,6 +440,12 @@ async def test_capability_publishes_two_workspace_attachments() -> None:
         await AudioOverviewCapability().run(context, bus)
         await bus.close()
         await consumer
+    return events
+
+
+@pytest.mark.asyncio
+async def test_capability_publishes_two_workspace_attachments() -> None:
+    events = await _run_capability_with_fake_pipeline()
 
     source_events = [event for event in events if event.type == StreamEventType.SOURCES]
     assert len(source_events) == 2
@@ -449,6 +455,19 @@ async def test_capability_publishes_two_workspace_attachments() -> None:
         "transcript",
     ]
     assert all(item["type"] == "workspace_item" for item in workspace_items)
+
+
+@pytest.mark.asyncio
+async def test_capability_streams_transcript_as_persisted_answer_content() -> None:
+    """Regression for #3622: the turn executor persists only captured CONTENT
+    events as the assistant message, so the transcript must be streamed as
+    answer content, not only carried in the RESULT payload."""
+    events = await _run_capability_with_fake_pipeline()
+
+    answer = "".join(event.content for event in events if _should_capture_assistant_content(event))
+    assert answer == "# Overview\n"
+    result = next(event for event in events if event.type == StreamEventType.RESULT)
+    assert result.metadata["response"] == answer
 
 
 def test_mp3_segments_are_remuxed_into_one_playable_file(tmp_path: Path) -> None:

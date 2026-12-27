@@ -80,10 +80,13 @@ class EmbeddingClient:
         if delay <= 0:
             return
         async with EmbeddingClient._hold_spacing_lock():
-            remaining = delay - (monotonic() - EmbeddingClient._last_request_monotonic)
-            if remaining > 0:
-                await asyncio.sleep(remaining)
-            EmbeddingClient._last_request_monotonic = monotonic()
+            # The event loop can wake us one clock tick early on Windows.
+            last = EmbeddingClient._last_request_monotonic
+            now = monotonic()
+            while now - last < delay:
+                await asyncio.sleep(delay - (now - last))
+                now = monotonic()
+            EmbeddingClient._last_request_monotonic = now
 
     def __init__(self, config: Optional[EmbeddingConfig] = None):
         self.config = config or get_embedding_config()

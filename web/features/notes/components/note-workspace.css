@@ -651,6 +651,32 @@ button.dt-note-tree-toggle:hover {
   .dt-note-workspace {
     --note-gutter: 30px;
   }
+  .dt-note-topbar {
+    gap: 2px;
+    padding: 0 8px;
+  }
+  .dt-note-status {
+    display: none;
+  }
+  .dt-note-ask {
+    width: 28px;
+    padding: 0;
+    justify-content: center;
+  }
+  .dt-note-ask-label {
+    display: none;
+  }
+  .dt-note-current {
+    flex: 1;
+    max-width: none;
+  }
+  .dt-note-current > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .dt-note-current .dt-crumb {
+    max-width: 100%;
+  }
 }
 
 /* ---- Conversations folded onto their lines ----------------------------- */

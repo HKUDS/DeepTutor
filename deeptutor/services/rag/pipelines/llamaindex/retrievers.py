@@ -16,6 +16,7 @@ from weakref import ReferenceType, WeakKeyDictionary, ref
 from llama_index.core.llms.mock import MockLLM
 from llama_index.core.retrievers import BaseRetriever, QueryFusionRetriever
 from llama_index.core.retrievers.fusion_retriever import FUSION_MODES
+from llama_index.core.schema import MetadataMode
 from llama_index.core.vector_stores.utils import node_to_metadata_dict
 
 from .config import (
@@ -251,8 +252,31 @@ def persist_bm25_retriever(index: Any, storage_dir: Path, *, top_k: int) -> bool
         shutil.rmtree(persist_dir, ignore_errors=True)
 
     try:
-        retriever = bm25_cls.from_defaults(
-            index=index, similarity_top_k=top_k, token_pattern=BM25_TOKEN_PATTERN
+        import bm25s
+        import Stemmer
+
+        nodes = index.docstore.docs.values()
+        stemmer = Stemmer.Stemmer("english")
+        # Match the LlamaIndex adapter's tokenization. Stream the input text and
+        # serialize each corpus row during save, after the scoring buffers are released.
+        engine = bm25s.BM25(
+            corpus=(node_to_metadata_dict(node) | {"node_id": node.node_id} for node in nodes)
+        )
+        engine.index(
+            bm25s.tokenize(
+                (node.get_content(metadata_mode=MetadataMode.EMBED) for node in nodes),
+                stopwords="en",
+                stemmer=stemmer,
+                token_pattern=BM25_TOKEN_PATTERN,
+                show_progress=False,
+            ),
+            show_progress=False,
+        )
+        retriever = bm25_cls(
+            existing_bm25=engine,
+            stemmer=stemmer,
+            similarity_top_k=top_k,
+            token_pattern=BM25_TOKEN_PATTERN,
         )
     except Exception as exc:
         logger.warning("Failed to build BM25 retriever for persistence: %s", exc)

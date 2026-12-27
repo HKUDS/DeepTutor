@@ -388,13 +388,15 @@ export function SidebarShell({
           </Link>
           {/* The rail is a desktop affordance; in the drawer the scrim and the
               top-bar toggle already own "make this go away". */}
-          <button
-            onClick={() => setCollapsed(true)}
-            className="rounded-md p-1 text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)] max-md:hidden"
-            aria-label={t("Collapse sidebar")}
-          >
-            <PanelLeftClose size={15} />
-          </button>
+          {!isMobile && (
+            <button
+              onClick={() => setCollapsed(true)}
+              className="rounded-md p-1 text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)] max-md:!hidden"
+              aria-label={t("Collapse sidebar")}
+            >
+              <PanelLeftClose size={15} />
+            </button>
+          )}
         </div>
       ) : (
         <div className="dt-sidebar-header">
@@ -412,16 +414,18 @@ export function SidebarShell({
           </Tooltip>
           {/* The rail is a desktop affordance; in the drawer the scrim and the
               top-bar toggle already own "make this go away". */}
-          <Tooltip label={t("Collapse sidebar")} side="bottom">
-            <button
-              type="button"
-              onClick={() => setCollapsed(true)}
-              className="dt-nav-icon max-md:hidden"
-              aria-label={t("Collapse sidebar")}
-            >
-              <ChevronsLeft size={17} strokeWidth={1.6} />
-            </button>
-          </Tooltip>
+          {!isMobile && (
+            <Tooltip label={t("Collapse sidebar")} side="bottom">
+              <button
+                type="button"
+                onClick={() => setCollapsed(true)}
+                className="dt-nav-icon max-md:!hidden"
+                aria-label={t("Collapse sidebar")}
+              >
+                <ChevronsLeft size={17} strokeWidth={1.6} />
+              </button>
+            </Tooltip>
+          )}
         </div>
       )}
 

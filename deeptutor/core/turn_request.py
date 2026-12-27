@@ -227,7 +227,8 @@ class TurnRequest(BaseModel):
     reading_viewport: ReadingViewport | None = None
     timed_media_id: str | None = None
     timed_media_viewport: TimedMediaViewport | None = None
-    parent_message_id: int | None = None
+    # SQLite rowid (int) or PocketBase opaque record id (str).
+    parent_message_id: int | str | None = None
 
     # Runtime options are explicit and never passed to a capability schema.
     persist_user_message: bool = True

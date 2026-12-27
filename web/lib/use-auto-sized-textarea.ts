@@ -25,12 +25,54 @@ const MEASUREMENT_STYLES = [
   "border-left-width", "border-style",
 ] as const;
 
+function copyMeasurementStyles(el: HTMLTextAreaElement, mirror: HTMLTextAreaElement) {
+  const computed = el.ownerDocument.defaultView!.getComputedStyle(el);
+  for (const property of MEASUREMENT_STYLES) {
+    const value = computed.getPropertyValue(property);
+    if (mirror.style.getPropertyValue(property) !== value) {
+      mirror.style.setProperty(property, value);
+    }
+  }
+}
+
+/** Inline font and padding only. The hook writes height itself, and that must not bust the cache. */
+function sizingDeclaration(el: HTMLElement): string {
+  const style = el.style;
+  return [
+    style.fontFamily, style.fontSize, style.fontWeight, style.fontStyle,
+    style.lineHeight, style.letterSpacing,
+    style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft,
+    style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth,
+    style.boxSizing,
+  ].join(" ");
+}
+
+function measurementIdentity(el: HTMLTextAreaElement): string {
+  const root = el.ownerDocument.documentElement;
+  const parts = [
+    root.getAttribute("data-theme") ?? "",
+    root.className,
+    root.getAttribute("style") ?? "",
+    sizingDeclaration(root),
+    el.className,
+    sizingDeclaration(el),
+  ];
+  let node = el.parentElement;
+  while (node && node !== root) {
+    parts.push(node.className, sizingDeclaration(node));
+    node = node.parentElement;
+  }
+  return parts.join("\n");
+}
+
 function measureContentHeight(
   el: HTMLTextAreaElement,
   mirrorRef: { current: HTMLTextAreaElement | null },
+  styledWidth: { current: number | null },
+  styledKey: { current: string | null },
+  width: number | null,
 ): number {
   const doc = el.ownerDocument;
-  const computed = doc.defaultView!.getComputedStyle(el);
   let mirror = mirrorRef.current;
   if (!mirror || mirror.ownerDocument !== doc || !mirror.isConnected) {
     mirror?.remove();
@@ -44,18 +86,30 @@ function measureContentHeight(
       transition: "none", pointerEvents: "none",
     });
     mirrorRef.current = mirror;
+    styledWidth.current = null;
+    styledKey.current = null;
   }
   mirror.rows = el.rows;
   mirror.wrap = el.wrap;
   mirror.value = el.value;
-  for (const property of MEASUREMENT_STYLES) {
-    const value = computed.getPropertyValue(property);
-    if (mirror.style.getPropertyValue(property) !== value) {
-      mirror.style.setProperty(property, value);
-    }
-  }
   // No placeholder: wrapped hint text must not grow an empty composer.
   // Copy computed styles because a body-level mirror has different ancestors.
+  // getComputedStyle on the live field flushes layout for the whole column,
+  // including a long transcript (#2743 / #3008). Once ResizeObserver has a
+  // width, reuse the copied styles until that width, the theme, or a font or
+  // padding class/inline style along the field changes. Height is omitted:
+  // this hook writes it.
+  const identity = measurementIdentity(el);
+  const warm = width != null && width > 0
+    && styledWidth.current === width
+    && styledKey.current === identity;
+  if (!warm) {
+    copyMeasurementStyles(el, mirror);
+    if (width != null && width > 0) {
+      styledWidth.current = width;
+      styledKey.current = identity;
+    }
+  }
   // Reuse one out-of-flow mirror: adding/removing a body child on each key
   // invalidates styles across long tutoring transcripts.
   if (!mirror.isConnected) doc.body.appendChild(mirror);
@@ -75,10 +129,15 @@ export function useAutoSizedTextarea(
   { min = 0, max = Number.POSITIVE_INFINITY }: AutoSizedTextareaOptions = {},
 ): void {
   const mirrorRef = useRef<HTMLTextAreaElement | null>(null);
+  const styledWidth = useRef<number | null>(null);
+  const styledKey = useRef<string | null>(null);
+  const widthRef = useRef<number | null>(null);
   const resize = useCallback(() => {
     const el = ref.current;
     if (!el) return;
-    const natural = measureContentHeight(el, mirrorRef);
+    const natural = measureContentHeight(
+      el, mirrorRef, styledWidth, styledKey, widthRef.current,
+    );
     const bounded = Math.min(Math.max(natural, min), max);
     el.style.height = `${bounded}px`;
     el.style.overflowY = natural > max ? "auto" : "hidden";
@@ -102,6 +161,7 @@ export function useAutoSizedTextarea(
       // track of hidden panels so reopening at the same width remeasures.
       if (width === previousWidth) return;
       previousWidth = width;
+      widthRef.current = width;
       if (width > 0) resize();
     });
     observer.observe(el);

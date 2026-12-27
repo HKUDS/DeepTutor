@@ -4,7 +4,7 @@ description: Highlights and release notes for recent DeepTutor versions.
 quadrant: reference
 ---
 
-[v1.7.6](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.6) adds verified knowledge-base figures in chat and PR submissions for EduHub skills. [v1.7.5](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.5) added Linux desktop packages, guided model setup, and provider failover.
+[v1.7.7](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.7) adds Markdown and PDF text imports to notebooks and restores chat queuing. [v1.7.6](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.6) added knowledge-base figures in chat. [v1.7.5](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.5) introduced Linux desktop packages and provider failover.
 
 ## v1.7.4 — 2026-11-20
 
