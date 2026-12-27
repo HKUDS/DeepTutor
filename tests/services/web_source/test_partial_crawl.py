@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from deeptutor.knowledge.manager import KnowledgeBaseManager
-from deeptutor.services.web_source import crawler, robots
+from deeptutor.services.web_source import crawler, html_extractor, robots
 from deeptutor.services.web_source.sync import sync_source
 
 SEED = "https://example.com/docs/"
@@ -204,3 +204,111 @@ async def test_complete_crawl_still_removes_pages_it_no_longer_reaches(kb, reaso
         kwargs["max_depth"] = 0
     assert (await sync(**kwargs)).pages_removed == 1
     assert stored() == {"docs"}
+
+
+def redirect(location, status=301):
+    return httpx.Response(status, headers={"location": location})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "hops,removed",
+    [
+        ((301,), 1),
+        ((308,), 1),
+        ((301, 308), 1),
+        ((302,), 0),
+        ((303,), 0),
+        ((307,), 0),
+        ((301, 302), 0),
+    ],
+)
+async def test_partial_crawl_drops_only_permanently_moved_addresses(kb, hops, removed):
+    site, sync, stored = kb
+    site.pages = {"/docs/": ["/docs/old"], "/docs/old": []}
+    await sync()
+
+    path = ["/docs/old", "/docs/mid"][: len(hops)] + ["/docs/new"]
+    site.pages = {"/docs/": ["/docs/old", "/docs/down"], "/docs/down": 503, "/docs/new": []}
+    for source, target, status in zip(path, path[1:], hops):
+        site.pages[source] = redirect(target, status)
+    assert (await sync()).pages_removed == removed
+    assert stored() == {"docs", "new"} | (set() if removed else {"old"})
+
+
+@pytest.mark.asyncio
+async def test_permanent_redirect_to_an_unreachable_target_keeps_the_page(kb):
+    site, sync, stored = kb
+    site.pages = {"/docs/": ["/docs/old"], "/docs/old": []}
+    await sync()
+
+    site.pages["/docs/old"] = redirect("/docs/new")
+    site.pages["/docs/new"] = 503
+    assert (await sync()).pages_removed == 0
+    assert stored() == {"docs", "old"}
+
+
+@pytest.mark.asyncio
+async def test_404_on_a_variant_does_not_beat_a_temporary_failure(kb):
+    site, sync, stored = kb
+    site.pages = {"/docs/": ["/docs/a"], "/docs/a": []}
+    await sync()
+
+    site.pages = {"/docs/": ["/docs/a", "/docs/a/"], "/docs/a": 503, "/docs/a/": 404}
+    assert (await sync()).pages_removed == 0
+    assert stored() == {"docs", "a"}
+
+
+@pytest.mark.asyncio
+async def test_404_outside_the_crawled_site_does_not_remove_a_page(kb):
+    site, sync, stored = kb
+    site.pages = {"/docs/": ["/docs/b"], "/docs/b": ["/docs/a"], "/docs/a": []}
+    await sync()
+
+    site.pages = {
+        "/docs/": ["/docs/b", "/docs/y"],
+        "/docs/b": 503,
+        "/docs/y": redirect("https://other.example/docs/a", 302),
+    }
+    assert (await sync()).pages_removed == 0
+    assert stored() == {"docs", "a", "b"}
+
+
+@pytest.mark.asyncio
+async def test_dns_failure_after_a_response_keeps_known_pages(kb, monkeypatch):
+    site, sync, stored = kb
+    site.pages = dict(CHAIN)
+    await sync()
+
+    answers: list[bool] = []
+    monkeypatch.setattr(
+        crawler, "_is_disallowed_host", lambda _: answers.pop() if answers else False
+    )
+
+    class DnsDropsOnResponse(dict):
+        def get(self, path, default=None):
+            if path == "/docs/a":
+                answers.append(True)
+            return super().get(path, default)
+
+    site.pages = DnsDropsOnResponse(CHAIN)
+    assert (await sync()).pages_removed == 0
+    assert stored() == {"docs", "a", "b"}
+
+
+@pytest.mark.asyncio
+async def test_page_that_fails_to_process_keeps_known_pages(kb, monkeypatch):
+    site, sync, stored = kb
+    site.pages = dict(CHAIN)
+    await sync()
+
+    extract_headings = html_extractor.extract_headings
+
+    def fail_on_a(body):
+        if "/docs/a" in body.splitlines()[0]:
+            raise RuntimeError("cannot process")
+        return extract_headings(body)
+
+    monkeypatch.setattr(html_extractor, "extract_headings", fail_on_a)
+    assert (await sync()).pages_removed == 0
+    assert stored() == {"docs", "a", "b"}

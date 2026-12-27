@@ -76,12 +76,21 @@ class CrawlResult:
     # True when some linked pages may not have been visited: a temporary
     # failure or the page limit. Absence then does not mean a page was deleted.
     partial: bool = False
-    # URLs the server answered with 404 or 410.
-    gone_urls: set[str] = field(default_factory=set)
+    # Addresses that gave no page: True when gone (404, 410 or moved for
+    # good), False when the failure may be temporary.
+    url_gone: dict[str, bool] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
         return len(self.pages) > 0
+
+    def mark_gone(self, *urls: str) -> None:
+        for url in urls:
+            self.url_gone.setdefault(url, True)
+
+    def mark_unreachable(self, *urls: str) -> None:
+        self.partial = True
+        self.url_gone.update(dict.fromkeys(urls, False))
 
 
 # ── link extraction ──────────────────────────────────────────────────
@@ -212,6 +221,8 @@ async def _fetch_page(
     report = report if report is not None else CrawlResult()
     current_url = url
     redirects = 0
+    # Addresses left behind so far, while every redirect has been permanent.
+    moved_from: list[str] | None = []
     attempt = 0
     while True:
         parsed = urlparse(current_url)
@@ -226,12 +237,12 @@ async def _fetch_page(
             # The crawl's own host already passed this check, so failing it
             # now means DNS stopped answering.
             if host == urlparse(url).hostname:
-                report.partial = True
+                report.mark_unreachable(url, current_url)
             logger.warning("Crawl: request to disallowed host %s blocked", host)
             return None
         if access is not None and not await access.permits_request(current_url):
             if not (await access.policy_for(current_url)).available:
-                report.partial = True
+                report.mark_unreachable(url, current_url)
             logger.warning("Crawl: robots.txt blocks %s", current_url)
             return None
         try:
@@ -247,9 +258,13 @@ async def _fetch_page(
                 if response.status_code in {301, 302, 303, 307, 308}:
                     location = response.headers.get("location", "").strip()
                     if not location or redirects >= MAX_REDIRECTS:
-                        report.partial = True
+                        report.mark_unreachable(url, current_url)
                         logger.warning("Crawl: invalid or excessive redirects for %s", url)
                         return None
+                    if response.status_code not in {301, 308}:
+                        moved_from = None
+                    elif moved_from is not None:
+                        moved_from.append(current_url)
                     current_url = urljoin(current_url, location)
                     redirects += 1
                     attempt = 0
@@ -258,6 +273,8 @@ async def _fetch_page(
                 final_url = str(response.url)
                 final_host = (urlparse(final_url).hostname or "").strip()
                 if not final_host or _is_disallowed_host(final_host):
+                    if final_host == urlparse(url).hostname:
+                        report.mark_unreachable(url, final_url)
                     logger.warning("Crawl: response from disallowed host %s blocked", final_host)
                     return None
 
@@ -275,13 +292,14 @@ async def _fetch_page(
 
                 if response.status_code >= 400:
                     if response.status_code in _GONE_STATUS:
-                        report.gone_urls.update((url, final_url))
+                        report.mark_gone(url, final_url)
                     elif response.status_code >= 500 or response.status_code in {408, 425, 429}:
-                        report.partial = True
+                        report.mark_unreachable(url, final_url)
                     logger.debug("Crawl: HTTP %d for %s", response.status_code, current_url)
                     return None
 
                 html = await _bounded_read(response, MAX_RESPONSE_BYTES)
+                report.mark_gone(*(moved_from or []))
                 return html, final_url
 
         except httpx.HTTPError as exc:
@@ -296,7 +314,7 @@ async def _fetch_page(
                 await asyncio.sleep(backoff)
                 attempt += 1
                 continue
-            report.partial = True
+            report.mark_unreachable(url, current_url)
             logger.debug("Crawl: network error for %s: %s (giving up)", current_url, exc)
             return None
 
@@ -500,6 +518,13 @@ async def crawl_docs_site(
         if any(url not in visited for url, _ in queue):
             result.partial = True
 
+    # A 404 or redirect on another site says nothing about a page of this one.
+    result.url_gone = {
+        url: gone
+        for url, gone in result.url_gone.items()
+        if not gone or _is_internal(url, base_host, base_path_prefix)
+    }
+
     # If no sidebar navigation was found, infer a simple hierarchy from
     # the URL paths of all crawled pages.
     if not result.navigation_links and result.pages:
@@ -676,7 +701,13 @@ async def crawl_and_diff(
                 # Re-stage it even though the remote content hash is stable.
                 updated.append(fname)
 
-    gone = {_source_filename(source, gone_url, base_path_prefix) for gone_url in result.gone_urls}
+    # Several addresses can share a file name; a temporary failure wins.
+    gone: set[str] = set()
+    unreachable: set[str] = set()
+    for failed_url, is_gone in result.url_gone.items():
+        names = gone if is_gone else unreachable
+        names.add(_source_filename(source, failed_url, base_path_prefix))
+    gone -= unreachable
     kept: dict[str, str] = {}
     for fname, chash in old_hashes.items():
         if fname in current:
