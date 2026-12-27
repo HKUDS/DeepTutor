@@ -101,7 +101,10 @@ import MessageThreadMarker from "./MessageThreadMarker";
 import { buildVisiblePath, type BranchSelections, type MessageId, type SiblingInfo } from "@/lib/message-branches";
 import { hasMessageId, isPersistedMessageId } from "@/lib/optimistic-id";
 import { getModeBadgeLabel } from "./mode-badge";
-import type { CapabilityRouteDecision } from "@/features/chat/routing/capability-route";
+import {
+  readCapabilityRouteFromEvents,
+  type CapabilityRouteDecision,
+} from "@/features/chat/routing/capability-route";
 import { RoughActionButton } from "./RoughActionButton";
 export { RoughActionButton } from "./RoughActionButton";
 import { turnAnchorKey } from "@/lib/chat-outline";
@@ -1588,6 +1591,7 @@ function DeleteTurnButton({ onDelete }: { onDelete: () => void }) {
 
 export const UserMessage = memo(function UserMessage({
   msg,
+  replyRoute,
   index,
   onPreviewAttachment,
   onCopy,
@@ -1603,6 +1607,7 @@ export const UserMessage = memo(function UserMessage({
   onOpenConsultation,
 }: {
   msg: ChatMessageItem;
+  replyRoute?: CapabilityRouteDecision | null;
   index: number;
   onPreviewAttachment?: (attachment: MessageAttachment) => void;
   onCopy?: CopyHandler;
@@ -1841,7 +1846,9 @@ export const UserMessage = memo(function UserMessage({
                 getModeBadgeLabel(
                   (() => {
                     const route =
-                      msg.capabilityRoute ?? msg.requestSnapshot?.capabilityRoute;
+                      msg.capabilityRoute ??
+                      msg.requestSnapshot?.capabilityRoute ??
+                      replyRoute;
                     return route?.auto_routed && route.outcome === "route"
                       ? route.capability
                       : msg.capability;
@@ -2425,6 +2432,12 @@ export const ChatMessageList = memo(function ChatMessageList({
             >
               <UserMessage
                 msg={msg}
+                replyRoute={
+                  reply?.role === "assistant"
+                    ? (reply.capabilityRoute ??
+                      readCapabilityRouteFromEvents(reply.events))
+                    : null
+                }
                 index={i}
                 onPreviewAttachment={onPreviewAttachment}
                 onCopy={onCopyAssistantMessage}
