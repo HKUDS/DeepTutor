@@ -73,6 +73,11 @@ class CrawlResult:
     navigation_links: list[dict] = field(default_factory=list)
     # How navigation was obtained: "original", "inferred", or "" (none).
     navigation_kind: str = ""
+    # True when some linked pages may not have been visited: a temporary
+    # failure or the page limit. Absence then does not mean a page was deleted.
+    partial: bool = False
+    # URLs the server answered with 404 or 410.
+    gone_urls: set[str] = field(default_factory=set)
 
     @property
     def ok(self) -> bool:
@@ -188,6 +193,7 @@ def _contained_path(root: Path, relative: str) -> Path | None:
 # Status codes worth retrying (transient server/infrastructure issues).
 _RETRY_STATUS = {429, 500, 502, 503, 504}
 _MAX_RETRIES = 2
+_GONE_STATUS = {404, 410}
 
 
 async def _fetch_page(
@@ -195,12 +201,15 @@ async def _fetch_page(
     *,
     client: httpx.AsyncClient,
     access: CrawlAccess | None = None,
+    report: CrawlResult | None = None,
 ) -> tuple[str, str] | None:
     """Fetch *url*, return ``(html, final_url)`` or ``None`` on failure.
 
     Retries up to ``_MAX_RETRIES`` times on transient status codes (429,
-    5xx) and network errors, with exponential backoff.
+    5xx) and network errors, with exponential backoff.  A failure records on
+    *report* whether the page is gone or may only be temporarily unreachable.
     """
+    report = report if report is not None else CrawlResult()
     current_url = url
     redirects = 0
     attempt = 0
@@ -214,9 +223,15 @@ async def _fetch_page(
         # redirects followed by a final-host check have already contacted a
         # private target by the time they can be rejected.
         if _is_disallowed_host(host):
+            # The crawl's own host already passed this check, so failing it
+            # now means DNS stopped answering.
+            if host == urlparse(url).hostname:
+                report.partial = True
             logger.warning("Crawl: request to disallowed host %s blocked", host)
             return None
         if access is not None and not await access.permits_request(current_url):
+            if not (await access.policy_for(current_url)).available:
+                report.partial = True
             logger.warning("Crawl: robots.txt blocks %s", current_url)
             return None
         try:
@@ -232,6 +247,7 @@ async def _fetch_page(
                 if response.status_code in {301, 302, 303, 307, 308}:
                     location = response.headers.get("location", "").strip()
                     if not location or redirects >= MAX_REDIRECTS:
+                        report.partial = True
                         logger.warning("Crawl: invalid or excessive redirects for %s", url)
                         return None
                     current_url = urljoin(current_url, location)
@@ -258,6 +274,10 @@ async def _fetch_page(
                     continue
 
                 if response.status_code >= 400:
+                    if response.status_code in _GONE_STATUS:
+                        report.gone_urls.update((url, final_url))
+                    elif response.status_code >= 500 or response.status_code in {408, 425, 429}:
+                        report.partial = True
                     logger.debug("Crawl: HTTP %d for %s", response.status_code, current_url)
                     return None
 
@@ -276,6 +296,7 @@ async def _fetch_page(
                 await asyncio.sleep(backoff)
                 attempt += 1
                 continue
+            report.partial = True
             logger.debug("Crawl: network error for %s: %s (giving up)", current_url, exc)
             return None
 
@@ -290,6 +311,7 @@ async def _process_page(
     base_path_prefix: str,
     max_depth: int,
     access: CrawlAccess,
+    report: CrawlResult,
 ) -> dict | None:
     """Fetch and process a single page for concurrent crawling.
 
@@ -297,7 +319,7 @@ async def _process_page(
     or ``None`` on fetch failure.
     """
     async with sem:
-        fetched = await _fetch_page(url, client=client, access=access)
+        fetched = await _fetch_page(url, client=client, access=access, report=report)
     if fetched is None:
         return None
     html, final_url = fetched
@@ -444,6 +466,7 @@ async def crawl_docs_site(
                     base_path_prefix=base_path_prefix,
                     max_depth=max_depth,
                     access=access,
+                    report=result,
                 )
                 for url, depth in batch
             ]
@@ -451,6 +474,9 @@ async def crawl_docs_site(
 
             for outcome in outcomes:
                 if isinstance(outcome, BaseException) or outcome is None:
+                    # A malformed link fails the same way every time.
+                    if isinstance(outcome, Exception) and not isinstance(outcome, httpx.InvalidURL):
+                        result.partial = True
                     continue
 
                 # Track redirect target in visited set.
@@ -470,6 +496,9 @@ async def crawl_docs_site(
                 for link in outcome["links"]:
                     if link not in visited:
                         queue.append((link, outcome["depth"] + 1))
+
+        if any(url not in visited for url, _ in queue):
+            result.partial = True
 
     # If no sidebar navigation was found, infer a simple hierarchy from
     # the URL paths of all crawled pages.
@@ -647,9 +676,22 @@ async def crawl_and_diff(
                 # Re-stage it even though the remote content hash is stable.
                 updated.append(fname)
 
-    for fname in old_hashes:
-        if fname not in current:
+    gone = {_source_filename(source, gone_url, base_path_prefix) for gone_url in result.gone_urls}
+    kept: dict[str, str] = {}
+    for fname, chash in old_hashes.items():
+        if fname in current:
+            continue
+        if result.partial and fname not in gone:
+            kept[fname] = chash
+        else:
             removed.append(fname)
+    if result.partial:
+        logger.warning(
+            "Partial crawl of %s (temporary failure or page limit): "
+            "kept %d previously synced pages that were not reached",
+            url,
+            len(kept),
+        )
 
     # 4. Write new/changed pages
     changed_paths: list[str] = []
@@ -678,7 +720,7 @@ async def crawl_and_diff(
     return CrawlDiff(
         ok=True,
         url=url,
-        page_hashes=current,
+        page_hashes={**current, **kept},
         page_files=page_files,
         page_urls=page_urls,
         pages_added=added,
