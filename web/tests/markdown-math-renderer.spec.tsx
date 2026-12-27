@@ -82,6 +82,42 @@ describe("math Markdown rendering", () => {
     expect(container.querySelector("strong")).toHaveTextContent("为什么？");
   });
 
+  it("closes a display immediately after an escaped dollar", async () => {
+    const content =
+      "$$c = 3 +\n5\\$$$\n\nNext **bold** with $Q$.\n\n$$\nz = 1\n$$";
+    const { container } = render(
+      <MarkdownRenderer content={content} variant="prose" />,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelectorAll(".katex-display")).toHaveLength(2);
+    });
+    expect(container.querySelector(".katex-error")).toBeNull();
+    expect(container.querySelectorAll(".katex")).toHaveLength(3);
+    expect(
+      container.querySelector(".katex-display .katex-html"),
+    ).toHaveTextContent("5$");
+    expect(container.querySelector("strong")).toHaveTextContent("bold");
+  });
+
+  it("keeps a punctuated display and the following paragraph in the same list item", async () => {
+    const content =
+      "1. First\n\n   $$\n   a+b\n   $$。\n\n   more text\n\n2. Second";
+    const { container } = render(
+      <MarkdownRenderer content={content} variant="prose" />,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector(".katex-display")).not.toBeNull();
+    });
+    expect(container.querySelectorAll("ol")).toHaveLength(1);
+    const items = container.querySelectorAll("ol > li");
+    expect(items).toHaveLength(2);
+    expect(items[0].querySelector(".katex-display mtext")).toHaveTextContent("。");
+    expect(items[0]).toHaveTextContent("more text");
+    expect(items[1]).toHaveTextContent("Second");
+  });
+
   it("keeps prices as prices in a message that also renders maths", async () => {
     const { container } = render(
       <MarkdownRenderer

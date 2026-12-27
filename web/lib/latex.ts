@@ -81,8 +81,11 @@ function findDisplayClose(lines: string[], start: number) {
   for (let j = start; j < lines.length; j++) {
     const trimmed = lines[j].trim();
     if (!trimmed) return;
-    const fence = trimmed.indexOf("$$");
-    if (fence === -1) continue;
+    const fences = countFences(trimmed);
+    if (fences === 0) continue;
+    if (fences !== 1) return;
+    // In `5\$$$`, the escaped dollar belongs to the formula.
+    const fence = trimmed.lastIndexOf("$$");
     const punctuation = trimmed.slice(fence + 2).trimStart();
     if (punctuation && !/^[.,;:!?，。；：！？、…]+$/.test(punctuation)) return;
     return { index: j, last: trimmed.slice(0, fence).trimEnd(), punctuation };
@@ -128,16 +131,20 @@ function normalizeEditorMdInlineMathInProse(content: string): string {
       const close = findDisplayClose(lines, i + 1);
       const first = trimmed.slice(2).trim();
       if (close && (first || close.last || close.punctuation)) {
-        result.push("$$");
-        if (first) result.push(first);
+        // Keep every new line inside the same Markdown list item.
+        const indent = line.slice(0, line.indexOf("$$"));
+        result.push(indent + "$$");
+        if (first) result.push(indent + first);
         for (let j = i + 1; j < close.index; j++) {
           result.push(lines[j]);
         }
-        if (close.last) result.push(close.last);
+        if (close.last) result.push(indent + close.last);
         // A display fence needs its own line. Keep the mark beside the
         // equation as text instead of giving it a paragraph of its own.
-        if (close.punctuation) result.push(`\\text{${close.punctuation}}`);
-        result.push("$$");
+        if (close.punctuation) {
+          result.push(`${indent}\\text{${close.punctuation}}`);
+        }
+        result.push(indent + "$$");
         i = close.index;
         continue;
       }
