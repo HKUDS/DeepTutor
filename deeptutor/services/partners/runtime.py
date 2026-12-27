@@ -447,6 +447,10 @@ class PartnerRunner:
             )
 
         if not final_text and errors:
+            # Keep the readable reply for the web chat and history, but tell
+            # a consultation that neither model produced an answer.
+            if msg.channel == "web" and delivery_meta is not None:
+                delivery_meta["_turn_error"] = errors[-1]
             final_text = f"Sorry, the turn failed: {errors[-1]}"
         return final_text, events, generated_attachments
 

@@ -1033,6 +1033,7 @@ async def test_partner_consults_reuse_initial_session(monkeypatch, tmp_path) -> 
 
     class _FakeLive:
         def __init__(self, reply: str, *, gate: bool) -> None:
+            self.turn_error = ""
             self.task = None
             self.subscribers: set[asyncio.Queue] = set()
             self._reply, self._gate = reply, gate

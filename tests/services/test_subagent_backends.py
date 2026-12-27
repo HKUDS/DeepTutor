@@ -1008,7 +1008,9 @@ class _FakePartnerManager:
         self.live = turn
         return turn
 
-    async def send_message(self, pid, content, *, session_key, media=None, on_event=None):
+    async def send_message(
+        self, pid, content, *, session_key, media=None, on_event=None, delivery_meta=None
+    ):
         self.sent.append(
             {"pid": pid, "content": content, "session_key": session_key, "media": media or []}
         )

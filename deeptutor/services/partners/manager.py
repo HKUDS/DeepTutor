@@ -322,6 +322,8 @@ class LiveTurn:
     subscribers: set[asyncio.Queue] = field(default_factory=set, repr=False)
     task: asyncio.Task | None = field(default=None, repr=False)
     turn_lock: BinaryIO | None = field(default=None, repr=False)
+    # Internal outcome for consultations. Web subscribers keep their usual frames.
+    turn_error: str = field(default="", repr=False)
 
     def emit(self, frame: dict[str, Any]) -> None:
         self.events.append(frame)
@@ -1192,6 +1194,8 @@ class PartnerManager:
         media: list[str] | None = None,
         on_event: Callable[[Any], Awaitable[None]] | None = None,
         session_key: str | None = None,
+        *,
+        delivery_meta: dict[str, Any] | None = None,
     ) -> str:
         """Send a web message to a running partner and return the reply.
 
@@ -1220,7 +1224,9 @@ class PartnerManager:
             session_key_override=resolved_key,
             actor=get_current_user_or_none(),
         )
-        return await instance.runner.process_message(msg, on_event=on_event)
+        return await instance.runner.process_message(
+            msg, on_event=on_event, delivery_meta=delivery_meta
+        )
 
     async def send_group_message(
         self,
@@ -1406,13 +1412,16 @@ class PartnerManager:
             turn.emit({"type": "stream_event", "event": event.to_dict()})
 
         try:
+            delivery_meta: dict[str, Any] = {}
             final = await self.send_message(
                 partner_id,
                 content,
                 session_key=session_key,
                 media=media,
                 on_event=on_event,
+                delivery_meta=delivery_meta,
             )
+            turn.turn_error = str(delivery_meta.get("_turn_error") or "")
             turn.finish([{"type": "content", "content": final}, {"type": "done"}])
         except asyncio.CancelledError:
             turn.finish([{"type": "stopped"}])
