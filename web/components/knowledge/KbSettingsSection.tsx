@@ -13,6 +13,7 @@ import {
 import {
   formatKnowledgeTimestamp,
   isMarginNoteKb,
+  kbEmbeddingLabel,
   providerUsesEmbeddingMetadata,
   type KnowledgeBase,
 } from "@/lib/knowledge-helpers";
@@ -80,11 +81,7 @@ export default function KbSettingsSection({
     : kb.statistics?.rag_provider || "llamaindex";
   const pageIndexProvider =
     isMarginNote || !providerUsesEmbeddingMetadata(provider);
-  const embeddingLabel = meta.embedding_model
-    ? typeof meta.embedding_dim === "number"
-      ? `${meta.embedding_model} · ${meta.embedding_dim}${t("d")}`
-      : meta.embedding_model
-    : t("Default embedding");
+  const embeddingLabel = kbEmbeddingLabel(kb, t);
   const created = formatKnowledgeTimestamp(meta.created_at);
   const updated = formatKnowledgeTimestamp(meta.last_updated);
   const lastIndexed = formatKnowledgeTimestamp(meta.last_indexed_at);

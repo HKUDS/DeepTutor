@@ -122,7 +122,7 @@ export function buildStartTurnInput(input: StartTurnInput): StartTurnCommand {
     followup_question_context: input.followupQuestionContext ?? null,
     selection_tutor_context: input.selectionTutorContext ?? null,
     subagent_consult_budget: input.subagentConsultBudget ?? null,
-    ...(input.consultPartnerId ? { consult_partner_id: input.consultPartnerId } : {}),
+    ...(input.consultPartnerId != null ? { consult_partner_id: input.consultPartnerId } : {}),
     ...(input.partnerDiscussionGroupId ? { partner_discussion_group_id: input.partnerDiscussionGroupId } : {}),
     ...(input.answerBy ? { answer_by: input.answerBy } : {}),
     auto_route: input.autoRoute ?? null,

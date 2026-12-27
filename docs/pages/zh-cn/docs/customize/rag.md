@@ -30,7 +30,7 @@ DeepTutor 把检索当成一条生态边界，而不是写死成某一种向量�
 多数集成响应普通 `rag` 工具；有三种刻意使用不同契约：
 
 - **PageIndex OSS** 是智能体式检索：本地阅读循环先检查文档结构，再只打开真正需要的页面；PageIndex Cloud 通过托管存储与 MCP 工具使用同类遍历方式。
-- **Obsidian** 没有检索索引；专属能力直接在实时 vault 中导航和写入。
+- **Obsidian** 没有检索索引；专属能力直接在实时 vault 中导航和写入。请在 Obsidian 中向已连接的库添加文件。DeepTutor 的「添加文档」页会禁用上传控件。
 - **MarginNote 4** 通过专用导航工具访问同步进来的学习图谱。
 
 表中其他集成——包括 LightRAG Server 与 Tencent IMA——连接为 KB 后都可以响应普通 RAG 查询。

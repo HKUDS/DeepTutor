@@ -80,7 +80,7 @@ const RASTER_IMAGE_EXTS = new Set([
   ".tiff",
   ".avif",
 ]);
-const VIDEO_EXTS = new Set([".mp4", ".webm", ".mov", ".m4v", ".ogv"]);
+export const VIDEO_EXTS: ReadonlySet<string> = new Set([".mp4", ".webm", ".mov", ".m4v", ".ogv"]);
 
 /** Heuristic: does *source* refer to an image we can render via <img>? */
 function isImage(source: FilePreviewSource, ext: string): boolean {

@@ -319,13 +319,16 @@ def test_eval_diff_json_output_is_machine_readable(tmp_path: Path) -> None:
     assert payload["metrics"]["recall@5"]["delta"] == pytest.approx(0.4)
 
 
-def test_eval_diff_exits_two_on_a_regression(tmp_path: Path) -> None:
+@pytest.mark.parametrize("fmt", ["rich", "json"])
+def test_eval_diff_exits_two_on_a_regression(tmp_path: Path, fmt: str) -> None:
     baseline = _write_report(tmp_path / "base.json", metrics=_metric_block(5, **{"recall@5": 0.8}))
     candidate = _write_report(tmp_path / "cand.json", metrics=_metric_block(5, **{"recall@5": 0.4}))
 
-    result = runner.invoke(app, ["kb", "eval-diff", str(baseline), str(candidate)])
+    result = runner.invoke(app, ["kb", "eval-diff", str(baseline), str(candidate), "--format", fmt])
 
     assert result.exit_code == 2, result.output
+    if fmt == "json":
+        assert json.loads(result.stdout)["metrics"]["recall@5"]["direction"] == "regressed"
 
 
 def test_eval_diff_rejects_a_missing_report(tmp_path: Path) -> None:
@@ -367,3 +370,17 @@ def test_eval_diff_rejects_reports_at_different_k(tmp_path: Path) -> None:
 
     assert result.exit_code == 1
     assert "different k" in result.output
+
+
+def test_eval_prints_case_ids_and_queries_literally(
+    eval_env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COLUMNS", "180")
+    row = {"id": "[b]q[/b]", "query": "Why [/INST]?", "gold": [GOLD]}
+    eval_env.set_path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+
+    result = runner.invoke(app, ["kb", "eval", "kb1", "--dataset", str(eval_env.set_path)])
+
+    assert result.exit_code == 0, result.output
+    assert "[b]q[/b]" in result.stdout
+    assert "[/INST]" in result.stdout

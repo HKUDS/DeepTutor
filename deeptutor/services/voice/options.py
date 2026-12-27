@@ -264,7 +264,7 @@ def voice_options(provider: str, service: str) -> dict:
             fallback = preset("", formats=["mp3", "wav", "pcm", "flac", "opus"])
     else:
         ids = {
-            "openai": ["gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1"],
+            "openai": ["gpt-transcribe"],
             "azure_openai": ["whisper-1", "gpt-4o-mini-transcribe"],
             "openrouter": ["openai/whisper-large-v3"],
             "groq": ["whisper-large-v3-turbo", "whisper-large-v3"],

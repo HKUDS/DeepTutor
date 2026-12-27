@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
-import PartnersPage from "@/app/(workspace)/partners/page";
+import PartnersPage from "@/app/(shell)/(workspace)/partners/page";
 import { initI18n } from "@/i18n/init";
 
 initI18n("en");

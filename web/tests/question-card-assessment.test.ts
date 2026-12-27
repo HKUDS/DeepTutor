@@ -21,6 +21,7 @@ test("question cards distinguish partial and ungraded results", () => {
   for (const is_correct of [true, false]) {
     assert.equal(questionResultBadge({ result: "partial", is_correct }).label, "Partially Correct");
     assert.equal(questionResultBadge({ result: "ungraded", is_correct }).label, "Not Graded");
+    assert.equal(questionResultBadge({ result: "voided", is_correct }).label, "Not Graded");
   }
   assert.match(card, /questionResultBadge\(entry\)/);
   assert.match(card, /isUserAnswer && result === "incorrect"/);

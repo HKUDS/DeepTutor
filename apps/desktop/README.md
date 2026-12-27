@@ -80,9 +80,9 @@ and macOS protections intact and use an independently maintained renderer.
   theme in `data/user/settings/interface.json`, including live changes. On
   Windows, Preferences also changes these settings: it updates the Web page's
   localStorage and sends `/api/settings/ui`, falling back to the settings file
-  while the backend is unavailable. The Web interface supports 13 languages;
+  while the backend is unavailable. The Web interface supports 15 languages;
   shell copy in `src/i18n.mjs` currently covers English, Chinese, German, French,
-  Polish, Ukrainian, Vietnamese, Portuguese and Turkish. Japanese, Korean,
+  Polish, Ukrainian, Vietnamese, Portuguese, Turkish and Russian. Japanese, Korean,
   Italian and Hungarian remain valid Web preferences but shell copy falls back
   to English. Selecting one does not change the saved language to English.
 
@@ -269,8 +269,22 @@ or modify the installed app's data. It covers rapid minimize/quit, maximized
 and fullscreen state, display-change recovery, and invalid saved configuration.
 Non-Windows hosts skip these native cases.
 
-Display removal and work-area events in this suite are synthetic, not physical
-monitor disconnection. Physical multi-monitor dragging, mixed-DPI transitions,
-and unplug/replug still need hardware verification. For each, check ordinary,
-minimized, maximized and fullscreen windows, return to normal, and confirm the
-title bar is reachable and the normal bounds survive closing and reopening.
+On Windows, `npm test` also runs `test/editing-shortcuts-native.test.mjs` and
+`test/display-scaling-native.test.mjs` against `src/main.mjs`. The shortcut
+suite checks that the Windows title bar exposes four menus with no `Edit` menu,
+keeps menu button presses from taking focus away from the embedded page, and
+delivers `Ctrl+A`, `Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+Z`, `Ctrl+Y`,
+`Ctrl+Shift+Z`, `Ctrl+=`, and `Ctrl+0` through Win32 `SendInput` across
+`<input>`, `<textarea>`, and `contenteditable` editors. The scaling suite
+checks `100%`, `125%`, and `150%` scale factors in light and dark themes,
+`WebContentsView` bounds and content zoom composition, normal bounds stability
+across three cold restarts, and synthetic mixed-DPI display removal across
+normal, minimized, maximized, and fullscreen windows.
+
+Display removal and work-area events in these suites are synthetic, not physical
+monitor disconnection, and non-native scale factors use Chromium DPI flags when
+the host desktop runs at a single OS scale. Physical multi-monitor dragging,
+per-monitor OS DPI changes, and cable unplug/replug still need hardware
+verification. For each, check ordinary, minimized, maximized and fullscreen
+windows, return to normal, and confirm the title bar is reachable and the normal
+bounds survive closing and reopening.

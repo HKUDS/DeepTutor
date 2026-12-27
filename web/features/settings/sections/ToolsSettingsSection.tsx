@@ -435,7 +435,7 @@ export default function ToolsSettingsPage() {
                                 onChange={() => {
                                   /* locked */
                                 }}
-                                label={t("Coming soon")}
+                                label={`${tool.name} · ${t("Coming soon")}`}
                               />
                             ) : !isAvailable ? (
                               <ToolToggle
@@ -444,16 +444,16 @@ export default function ToolsSettingsPage() {
                                 onChange={() => {
                                   /* runtime unavailable */
                                 }}
-                                label={
+                                label={`${tool.name} · ${
                                   availability?.badge ?? t("Not configured")
-                                }
+                                }`}
                               />
                             ) : tool.toggleable ? (
                               <ToolToggle
                                 checked={isEnabled}
                                 disabled={isPending}
                                 onChange={() => handleToggleEnabled(tool.name)}
-                                label={t(isEnabled ? "On" : "Off")}
+                                label={`${tool.name} · ${t(isEnabled ? "On" : "Off")}`}
                               />
                             ) : (
                               <Tooltip
@@ -564,7 +564,7 @@ function ToolToggle({
       onClick={onChange}
       className={`relative inline-flex h-[18px] w-[32px] shrink-0 items-center rounded-full border transition-colors ${
         checked
-          ? "border-[var(--primary)] bg-[var(--primary)]/70"
+          ? "border-[var(--primary)] bg-[var(--primary)]"
           : "border-[var(--border)] bg-[var(--muted)]/50"
       } ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
     >
