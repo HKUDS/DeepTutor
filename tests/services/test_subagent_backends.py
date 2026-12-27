@@ -839,6 +839,146 @@ def test_session_registry_roundtrip(monkeypatch, tmp_path) -> None:
     assert sess.get_session("chat1::agentZ") is None
 
 
+def test_connection_generation_guards_stale_writes_and_connection_id(monkeypatch, tmp_path) -> None:
+    import threading
+
+    from deeptutor.services.subagent import sessions as sess
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "subagent_sessions.json")
+
+    # Even with an empty registry, forget_connection advances the generation.
+    gen0 = sess.connection_generation("agentA")
+    sess.forget_connection("agentA")
+    gen1 = sess.connection_generation("agentA")
+    assert gen1 == gen0 + 1
+
+    # Stale write with pre-disconnect generation is rejected (including chat ids with '::').
+    nested_key = sess.session_key("chat::nested", "agentA")
+    assert (
+        sess.remember_session(
+            nested_key,
+            "sid-stale",
+            kind="claude_code",
+            connection="agentA",
+            expected_generation=gen0,
+            connection_id="conn-old",
+        )
+        is False
+    )
+    assert sess.get_session(nested_key) is None
+
+    # rpartition fallback also extracts canonical connection when 'connection' is omitted.
+    assert sess.remember_session(nested_key, "sid-stale2", expected_generation=gen0) is False
+    assert sess.get_session(nested_key) is None
+
+    # Current generation succeeds and stamps connection_id; mismatched connection_id is ignored.
+    assert (
+        sess.remember_session(
+            nested_key,
+            "sid-live",
+            kind="claude_code",
+            connection="agentA",
+            expected_generation=gen1,
+            connection_id="conn-new",
+        )
+        is True
+    )
+    assert sess.get_session(nested_key, expected_connection_id="conn-new") == "sid-live"
+    assert sess.get_session(nested_key, expected_connection_id="conn-other") is None
+    # Legacy ID-less connection ("") must NOT resume a stamped entry from another incarnation.
+    assert sess.get_session_for_connection(nested_key, "") is None
+    assert sess.get_session(nested_key) == "sid-live"
+
+    # Unicode NFC/NFD normalization matches the same connection lifecycle.
+    nfd = "Cafe\u0301"
+    nfc = "Caf\u00e9"
+    cafe_gen = sess.connection_generation(nfd)
+    assert cafe_gen == sess.connection_generation(nfc)
+    sess.forget_connection(nfc)
+    assert sess.connection_generation(nfd) == cafe_gen + 1
+
+    # Multi-user _path() isolation: forgetting user B does not affect user A.
+    user_a_path = tmp_path / "user-a" / "sessions.json"
+    user_b_path = tmp_path / "user-b" / "sessions.json"
+    monkeypatch.setattr(sess, "_path", lambda: user_a_path)
+    gen_a = sess.connection_generation("shared")
+    monkeypatch.setattr(sess, "_path", lambda: user_b_path)
+    sess.forget_connection("shared")
+    monkeypatch.setattr(sess, "_path", lambda: user_a_path)
+    assert sess.connection_generation("shared") == gen_a
+
+    # Deterministic thread-safety check: _registry_lock serializes remember_session vs forget_connection.
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "threaded.json")
+    t_key = sess.session_key("chat-t", "bot")
+    gen_t = sess.connection_generation("bot")
+    sess.remember_session(t_key, "sid-initial", connection="bot", expected_generation=gen_t)
+
+    contender_waiting = threading.Event()
+    raw_lock = threading.Lock()
+
+    class _SignalingThreadLock:
+        def __enter__(self):
+            if not raw_lock.acquire(blocking=False):
+                contender_waiting.set()
+                raw_lock.acquire()
+            return self
+
+        def __exit__(self, *exc):
+            raw_lock.release()
+            return False
+
+    monkeypatch.setattr(sess, "_registry_lock", _SignalingThreadLock())
+
+    load_entered = threading.Event()
+    allow_load_finish = threading.Event()
+    orig_load = sess._load
+
+    def gated_load():
+        if not load_entered.is_set():
+            load_entered.set()
+            assert allow_load_finish.wait(timeout=2.0)
+        return orig_load()
+
+    monkeypatch.setattr(sess, "_load", gated_load)
+    forget_done = threading.Event()
+
+    def run_forget():
+        sess.forget_connection("bot")
+        forget_done.set()
+
+    writer_result: list[bool] = []
+
+    def run_writer():
+        writer_result.append(
+            sess.remember_session(t_key, "sid-raced", connection="bot", expected_generation=gen_t)
+        )
+
+    tw = threading.Thread(target=run_writer)
+    tf = threading.Thread(target=run_forget)
+    tw.start()
+    assert load_entered.wait(timeout=2.0)
+    tf.start()
+    # Deterministically prove forget_connection reached _registry_lock and blocked on contention.
+    assert contender_waiting.wait(timeout=2.0)
+    assert not forget_done.is_set()
+    allow_load_finish.set()
+    tw.join(timeout=2.0)
+    tf.join(timeout=2.0)
+    assert writer_result == [True]
+    assert forget_done.is_set()
+    # Because forget_connection ran atomically after writer, the entry is gone, not resurrected.
+    assert sess.get_session(t_key) is None
+
+    # Generation still increments even if _save raises OSError during forget_connection.
+    monkeypatch.setattr(sess, "_load", orig_load)
+    sess.remember_session(t_key, "sid-before-err")
+    gen_before_err = sess.connection_generation("bot")
+    monkeypatch.setattr(sess, "_save", lambda _data: (_ for _ in ()).throw(OSError("disk full")))
+    with pytest.raises(OSError, match="disk full"):
+        sess.forget_connection("bot")
+    assert sess.connection_generation("bot") == gen_before_err + 1
+
+
 # ---- backend options (models.py, the /settings sync source) ------------------
 
 

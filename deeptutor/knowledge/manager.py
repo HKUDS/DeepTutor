@@ -21,6 +21,7 @@ from threading import RLock
 import time
 from typing import Any
 from urllib.parse import urlparse
+import uuid
 
 from deeptutor.knowledge.kb_types import (
     IMA_KB_TYPE,
@@ -324,6 +325,9 @@ def _reconcile_embedding_flags(knowledge_bases: dict, base_dir: Path | None = No
             changed = True
 
     return changed
+
+
+_UNSET = object()
 
 
 def _catalog_writer(method):
@@ -1026,6 +1030,7 @@ class KnowledgeBaseManager:
             "type": SUBAGENT_KB_TYPE,
             "agent_kind": agent_kind,
             "cwd": resolved_cwd,
+            "connection_id": uuid.uuid4().hex,
             "description": description or f"Connected subagent: {name}",
             "status": "ready",
             "created_at": now,
@@ -1033,6 +1038,12 @@ class KnowledgeBaseManager:
         }
         knowledge_bases[name] = entry
         self._save_config()
+        try:
+            from deeptutor.services.subagent.sessions import forget_connection
+
+            forget_connection(name)
+        except Exception as exc:  # pragma: no cover - best-effort cleanup
+            logger.warning("Failed to clear subagent sessions for %r on connect: %s", name, exc)
         return entry
 
     @_catalog_writer
@@ -1467,6 +1478,7 @@ class KnowledgeBaseManager:
                 "agent_kind": kb_config.get("agent_kind"),
                 "cwd": kb_config.get("cwd"),
                 "partner_id": kb_config.get("partner_id"),
+                "connection_id": kb_config.get("connection_id"),
             }
             metadata.update(self._embedding_fields(kb_config))
             # Remove None values
@@ -1836,7 +1848,14 @@ class KnowledgeBaseManager:
 
         return info
 
-    def delete_knowledge_base(self, name: str, confirm: bool = False) -> bool:
+    def delete_knowledge_base(
+        self,
+        name: str,
+        confirm: bool = False,
+        *,
+        expected_type: Any = _UNSET,
+        expected_connection_id: Any = _UNSET,
+    ) -> bool:
         """
         Delete a knowledge base
 
@@ -1862,10 +1881,20 @@ class KnowledgeBaseManager:
             raise ValueError(f"Knowledge base not found: {name}")
 
         with raw_staging_lock(self.base_dir / name / "raw"):
-            return self._delete_knowledge_base(name)
+            return self._delete_knowledge_base(
+                name,
+                expected_type=expected_type,
+                expected_connection_id=expected_connection_id,
+            )
 
     @_catalog_writer
-    def _delete_knowledge_base(self, name: str) -> bool:
+    def _delete_knowledge_base(
+        self,
+        name: str,
+        *,
+        expected_type: Any = _UNSET,
+        expected_connection_id: Any = _UNSET,
+    ) -> bool:
         # Look up against the raw config rather than ``list_knowledge_bases``:
         # the latter prunes orphan entries (dir missing) as a side effect, so
         # calling it here would race-delete the entry we are about to clean up
@@ -1885,6 +1914,13 @@ class KnowledgeBaseManager:
         # folder at all. Deleting one must only drop our pointer entry; never
         # touch what it references, and don't warn about the "missing" folder.
         entry = config_kbs.get(name, {})
+        if expected_type is not _UNSET and entry.get("type") != expected_type:
+            raise ValueError(f"Knowledge base not found: {name}")
+        if (
+            expected_connection_id is not _UNSET
+            and entry.get("connection_id") != expected_connection_id
+        ):
+            raise ValueError(f"Knowledge base not found: {name}")
         connected = is_connected_kb(entry)
         if connected:
             dir_exists = False
@@ -1976,6 +2012,13 @@ class KnowledgeBaseManager:
             self.config["default"] = sorted(remaining)[0] if remaining else None
 
         self._save_config()
+        if entry.get("type") == SUBAGENT_KB_TYPE:
+            try:
+                from deeptutor.services.subagent.sessions import forget_connection
+
+                forget_connection(name)
+            except Exception as exc:  # pragma: no cover - best-effort cleanup
+                logger.warning("Failed to clear subagent sessions for %r on delete: %s", name, exc)
         return True
 
     def _delete_marginnote4_store(self, name: str, entry: dict) -> None:
