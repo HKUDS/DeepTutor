@@ -6,7 +6,9 @@ from importlib.resources import files
 from pathlib import Path, PureWindowsPath
 import re
 import shlex
+import shutil
 import sys
+import tempfile
 from typing import Any
 import uuid
 
@@ -32,6 +34,10 @@ _DENY_PATTERNS: tuple[str, ...] = (
 
 _DEFAULT_TIMEOUT = 30
 _MAX_TIMEOUT = 300
+# Win32 MAX_PATH is 260 (259 usable chars for files, 247 for directories).
+# Only spill to %TEMP% when the longest helper file inside call_dir would hit it.
+_WIN_MAX_FILE_PATH = 255
+_WIN_MAX_DIR_PATH = 245
 
 
 class ExecTool(BaseTool):
@@ -258,51 +264,76 @@ class ExecTool(BaseTool):
             )
             call_dir = stable_dir / call_relative
             command_dir = call_relative.as_posix()
-        call_dir.mkdir(parents=True, exist_ok=True)
-        (call_dir / source_name).write_text(code, encoding="utf-8")
-        if language == "python":
-            # The runner sees the call directory, even when it cannot import DeepTutor.
-            helper = files("deeptutor.services").joinpath("pptx_fonts.py")
-            (call_dir / "deeptutor_pptx_fonts.py").write_bytes(helper.read_bytes())
 
-        has_stdin = str(kwargs.get("stdin") or "") != ""
-        if has_stdin:
-            (call_dir / "stdin.txt").write_text(str(kwargs["stdin"]), encoding="utf-8")
-        command = self._command_for_platform(
-            language,
-            has_stdin=has_stdin,
-            call_dir=command_dir,
+        sandbox_service = get_sandbox_service()
+        uses_remote_runner = bool(
+            getattr(getattr(sandbox_service, "settings", None), "runner_url", "")
         )
-        limits = self._limits(kwargs.get("timeout"))
-        request = ExecRequest(
-            command=command,
-            workdir=str(stable_dir),
-            mounts=mounts,
-            env=dict(kwargs.get("_sandbox_env") or {}),
-            limits=limits,
-        )
-        result = await get_sandbox_service().run(
-            request,
-            user_id=str(kwargs.get("_sandbox_user_id") or "anonymous"),
-        )
+        longest_staged_file = call_dir / "deeptutor_pptx_fonts.py"
+        temp_call_dir: Path | None = None
+        if (
+            sys.platform == "win32"
+            and not uses_remote_runner
+            and (
+                len(str(longest_staged_file)) >= _WIN_MAX_FILE_PATH
+                or len(str(call_dir)) >= _WIN_MAX_DIR_PATH
+            )
+            and len(tempfile.gettempdir()) + 24 < len(str(call_dir))
+        ):
+            temp_call_dir = Path(tempfile.mkdtemp(prefix="dt_exec_"))
+            call_dir = temp_call_dir
+            command_dir = str(temp_call_dir)
 
-        from deeptutor.services.workspace.execution import logical_workspace_path
+        try:
+            call_dir.mkdir(parents=True, exist_ok=True)
+            (call_dir / source_name).write_text(code, encoding="utf-8")
+            if language == "python":
+                # The runner sees the call directory, even when it cannot import DeepTutor.
+                helper = files("deeptutor.services").joinpath("pptx_fonts.py")
+                (call_dir / "deeptutor_pptx_fonts.py").write_bytes(helper.read_bytes())
 
-        return self._render_result(
-            result=result,
-            limits=limits,
-            artifact_dir=str(stable_dir),
-            artifact_snapshot=artifact_snapshot,
-            kwargs=kwargs,
-            metadata={
-                "language": language,
-                "code": code,
-                "command": command,
-                "run_dir": logical_workspace_path(
-                    stable_dir, str(kwargs.get("_workspace_root") or "")
-                ),
-            },
-        )
+            has_stdin = str(kwargs.get("stdin") or "") != ""
+            if has_stdin:
+                (call_dir / "stdin.txt").write_text(str(kwargs["stdin"]), encoding="utf-8")
+            command = self._command_for_platform(
+                language,
+                has_stdin=has_stdin,
+                call_dir=command_dir,
+            )
+            limits = self._limits(kwargs.get("timeout"))
+            request = ExecRequest(
+                command=command,
+                workdir=str(stable_dir),
+                mounts=mounts,
+                env=dict(kwargs.get("_sandbox_env") or {}),
+                limits=limits,
+            )
+            result = await sandbox_service.run(
+                request,
+                user_id=str(kwargs.get("_sandbox_user_id") or "anonymous"),
+            )
+
+            from deeptutor.services.workspace.execution import logical_workspace_path
+
+            return self._render_result(
+                result=result,
+                limits=limits,
+                artifact_dir=str(stable_dir),
+                artifact_snapshot=artifact_snapshot,
+                kwargs=kwargs,
+                extra_internal_root=str(temp_call_dir) if temp_call_dir is not None else "",
+                metadata={
+                    "language": language,
+                    "code": code,
+                    "command": command,
+                    "run_dir": logical_workspace_path(
+                        stable_dir, str(kwargs.get("_workspace_root") or "")
+                    ),
+                },
+            )
+        finally:
+            if temp_call_dir is not None:
+                shutil.rmtree(temp_call_dir, ignore_errors=True)
 
     @staticmethod
     def _render_result(
@@ -313,6 +344,7 @@ class ExecTool(BaseTool):
         kwargs: dict[str, Any],
         artifact_snapshot: dict[str, tuple[int, int, int]] | None = None,
         ignored_files: set[str] | None = None,
+        extra_internal_root: str = "",
         metadata: dict[str, Any] | None = None,
     ) -> ToolResult:
         from deeptutor.services.sandbox.artifacts import (
@@ -341,7 +373,8 @@ class ExecTool(BaseTool):
 
         def _logicalize(value: str) -> str:
             rendered = logicalize_workspace_text(value, workspace_root)
-            return logicalize_workspace_text(rendered, internal_root)
+            rendered = logicalize_workspace_text(rendered, internal_root)
+            return logicalize_workspace_text(rendered, extra_internal_root)
 
         content_parts = [_logicalize(result.render(limits.max_output_chars))]
         artifact_text = render_artifacts_for_tool(
