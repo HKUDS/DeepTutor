@@ -317,26 +317,24 @@ def test_xlsx_import_skips_active_chartsheet_and_rejects_chart_only(bank):
 
 
 @pytest.mark.parametrize(
-    ("kind", "answer", "expected"),
+    ("kind", "options", "answer", "expected"),
     [
-        ("single_choice", "A", "A"),
-        ("single_choice", "a", "A"),
-        ("multi_choice", "B", "B"),
-        # Text that is not itself a key still names its option.
-        ("single_choice", "AB", "C"),
+        ("single_choice", ["B", "A", "AB", "O"], "A", "A"),
+        ("single_choice", ["B", "A", "AB", "O"], "a", "A"),
+        ("multi_choice", ["B", "A", "AB", "O"], "B", "B"),
+        # Several keys without a separator are keys too.
+        ("multi_choice", ["AB", "BC", "AC", "BD"], "AB", "A,B"),
+        ("multi_choice", ["AB", "BC", "AC", "BD"], "BD", "B,D"),
+        # Text that does not name keys still finds its option.
+        ("single_choice", ["B", "A", "AB", "O"], "AB", "C"),
+        ("single_choice", ["b", "a", "c", "d"], "a", "B"),
+        ("multi_choice", ["Aa", "AB", "aa", "BB"], "BB", "D"),
+        ("multi_choice", [".", ",", ";", "?"], ",", "B"),
     ],
 )
-def test_answer_key_wins_over_an_option_whose_text_is_a_letter(kind, answer, expected):
+def test_answer_keys_win_over_matching_option_text(kind, options, answer, expected):
     row = normalize_question(
-        {
-            "question": "Which blood type?",
-            "question_type": kind,
-            "A": "B",
-            "B": "A",
-            "C": "AB",
-            "D": "O",
-            "answer": answer,
-        }
+        {"question": "Q?", "question_type": kind, "options": options, "answer": answer}
     )
     assert row["correct_answer"] == expected
 

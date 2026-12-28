@@ -174,8 +174,15 @@ def normalize_question(raw: dict) -> dict:
     if kind in {"single_choice", "multi_choice"}:
         if len(options) < 2:
             raise ValueError("Choice questions need at least two options")
-        # A key wins over matching text: an option's text can itself be a letter.
-        if answer.upper() not in options and answer in options.values():
+        # Keys win over matching text: an option's text can itself look like keys.
+        # Repeated letters ("BB") never name a set of keys, so they stay text.
+        letters = re.sub(r"[,;，；\s]+", "", answer).upper()
+        names_keys = answer in options or (
+            kind == "multi_choice"
+            and 0 < len(letters) == len(set(letters))
+            and all(letter in options for letter in letters)
+        )
+        if not names_keys and answer in options.values():
             answer = next(key for key, text in options.items() if text == answer)
         keys = [key.strip().upper() for key in re.split(r"[,;，；\s]+", answer) if key.strip()]
         if kind == "multi_choice" and len(keys) == 1 and keys[0] not in options:
