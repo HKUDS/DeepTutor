@@ -317,6 +317,9 @@ export interface ObjectiveReport {
   // readable while the current server includes both values.
   evidence?: LearningEvidence[];
   evidence_count?: number;
+  deferred_note?: string;
+  /** Identifies the current deferral; send it back unchanged to resume. */
+  deferred_at?: number | null;
   errors: ObjectiveErrorRecord[];
 }
 

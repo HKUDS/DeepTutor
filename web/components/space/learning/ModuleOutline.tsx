@@ -85,6 +85,7 @@ export function ModuleOutline({
   onSelect,
   onOverride,
   onDefer,
+  onResume,
 }: {
   topic: MasteryTopic;
   revision: number;
@@ -97,6 +98,7 @@ export function ModuleOutline({
     note: string,
   ) => Promise<void>;
   onDefer: (objectiveId: string, note: string) => Promise<void>;
+  onResume: (objectiveId: string, deferredAt: number) => Promise<void>;
 }) {
   const { t } = useTranslation();
   const nextId = topic.next.knowledge_point_id;
@@ -180,6 +182,7 @@ export function ModuleOutline({
                         onClose={() => onSelect(null)}
                         onOverride={onOverride}
                         onDefer={onDefer}
+                        onResume={onResume}
                         deferred={Boolean(point.deferred)}
                       />
                     )}
@@ -202,6 +205,7 @@ function ObjectiveDrawer({
   onClose,
   onOverride,
   onDefer,
+  onResume,
   deferred,
 }: {
   pathId: string;
@@ -215,10 +219,12 @@ function ObjectiveDrawer({
     note: string,
   ) => Promise<void>;
   onDefer: (objectiveId: string, note: string) => Promise<void>;
+  onResume: (objectiveId: string, deferredAt: number) => Promise<void>;
   deferred: boolean;
 }) {
   const { t } = useTranslation();
   const [report, setReport] = useState<ObjectiveReport | null>(null);
+  const [reportRevision, setReportRevision] = useState<number | null>(null);
   const [confirmAction, setConfirmAction] = useState<
     "mastery" | "defer" | null
   >(null);
@@ -230,7 +236,9 @@ function ObjectiveDrawer({
     const controller = new AbortController();
     fetchObjectiveReport(pathId, objectiveId, { signal: controller.signal })
       .then(result => {
-        if (!controller.signal.aborted) setReport(result);
+        if (controller.signal.aborted) return;
+        setReport(result);
+        setReportRevision(revision);
       })
       .catch(() => {
         if (!controller.signal.aborted)
@@ -239,13 +247,27 @@ function ObjectiveDrawer({
     return () => controller.abort();
   }, [objectiveId, pathId, revision, t]);
 
-  const applyAction = async (action: "mastery" | "defer" | "restore") => {
+  // An older report may describe a deferral or note that has since changed.
+  const current = reportRevision === revision ? report : null;
+  const deferredAt = deferred ? (current?.deferred_at ?? null) : null;
+  const savedNote =
+    current?.mastery_source === "learner"
+      ? current.override_note
+      : deferredAt !== null
+        ? current?.deferred_note
+        : "";
+
+  const applyAction = async (
+    action: "mastery" | "defer" | "restore" | "resume",
+  ) => {
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
       if (action === "defer") {
         await onDefer(objectiveId, note);
+      } else if (action === "resume") {
+        if (deferredAt !== null) await onResume(objectiveId, deferredAt);
       } else {
         await onOverride(objectiveId, action === "mastery", note);
       }
@@ -370,6 +392,21 @@ function ObjectiveDrawer({
                     <LockKeyhole className="h-3.5 w-3.5" />
                     {t("I already know this — advance")}
                   </button>
+                  {deferredAt !== null && (
+                    <button
+                      type="button"
+                      onClick={() => void applyAction("resume")}
+                      disabled={busy}
+                      className="inline-flex h-9 items-center gap-2 rounded-xl border border-[var(--border)] px-3 text-xs font-medium hover:bg-[var(--accent)] disabled:opacity-50"
+                    >
+                      {busy ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Undo2 className="h-3.5 w-3.5" />
+                      )}
+                      {t("Return to assessment")}
+                    </button>
+                  )}
                   {!deferred && (
                     <button
                       type="button"
@@ -388,6 +425,16 @@ function ObjectiveDrawer({
                     "Skipping does not count as mastery. You can return to this knowledge point later.",
                   )}
                 </p>
+              )}
+              {savedNote && !confirmAction && (
+                <div className="mt-2 text-xs">
+                  <div className="text-[var(--muted-foreground)]">
+                    {t("Optional note")}
+                  </div>
+                  <p className="mt-0.5 whitespace-pre-wrap break-words text-[var(--foreground)]">
+                    {savedNote}
+                  </p>
+                </div>
               )}
               {error && (
                 <p role="alert" className="mt-2 text-xs text-red-600">

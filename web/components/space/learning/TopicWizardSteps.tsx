@@ -165,14 +165,27 @@ export function SourcesStep({
     return () => window.clearTimeout(timer)
   }, [tab, search, searchQuestions])
   const group = groups.find(group => group.key === tab)!
-  const visible = tab === 'questionSets' && library.questionPage ? library.questionSets : library[group.key].filter(item =>
-    `${item.label} ${item.detail}`.toLowerCase().includes(search.toLowerCase())
+  const query = search.trim()
+  const page = tab === 'questionSets' ? library.questionPage : undefined
+  const tabFailed = library.failures.includes(FIELD_REQUEST_KIND[tab] ?? tab)
+  // The rows still answer an earlier search: a newer one is on its way, or failed.
+  const outdated = page !== undefined && page.query !== query
+  const unanswered = outdated && tabFailed
+  const visible = page ? library.questionSets : library[group.key].filter(item =>
+    `${item.label} ${item.detail}`.toLowerCase().includes(query.toLowerCase())
   )
   // Gate on the active tab's own request, not the whole library: a ready KB
   // renders while a large question bank is still loading. Falls back to the
   // aggregate for a library built without per-kind loading info.
-  const groupLoading = (tab === 'questionSets' && library.questionPage?.loading && !library.questionSets.length) || (library.loadingKinds?.includes(tab) ?? loading)
-  const tabFailed = library.failures.includes(FIELD_REQUEST_KIND[tab] ?? tab)
+  const groupLoading =
+    (page && (page.loading || (outdated && !tabFailed)) && (unanswered || !visible.length)) ||
+    (library.loadingKinds?.includes(tab) ?? loading)
+  // A tab always counts its whole library, so a search never changes it. The
+  // question bank only holds the pages loaded so far; its size comes from the server.
+  const totalOf = (key: (typeof groups)[number]['key']) =>
+    key === 'questionSets' && library.questionPage ? library.questionPage.total : library[key].length
+  const total = totalOf(group.key)
+  const showMatches = query !== '' && total !== undefined && !groupLoading && !outdated && !tabFailed
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -190,6 +203,10 @@ export function SourcesStep({
           onChange={event => setSearch(event.target.value)}
           className="h-9 min-w-40 flex-1 rounded-lg border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-primary/20"
         />
+        <span className="text-xs tabular-nums text-muted-foreground" aria-live="polite">
+          {showMatches &&
+            t('{{filtered}} of {{total}}', { filtered: page ? page.matches : visible.length, total })}
+        </span>
       </div>
       <div
         role="tablist"
@@ -232,7 +249,7 @@ export function SourcesStep({
               <item.icon size={14} />
               {t(item.label)}
               <span className="tabular-nums opacity-60">
-                {library[item.key].length}
+                {totalOf(item.key)}
               </span>
             </button>
           ))}
@@ -256,7 +273,7 @@ export function SourcesStep({
           <div className="flex justify-center py-14">
             <Loader2 className="animate-spin" size={20} />
           </div>
-        ) : (
+        ) : unanswered ? null : (
           <SourceSection
             icon={group.icon}
             title=""
@@ -269,8 +286,8 @@ export function SourcesStep({
             onToggleOpen={toggleOpen}
           />
         )}
-        {tab === 'questionSets' && library.questionPage && (library.questionPage.hasMore || library.questionPage.loading) && (
-          <button type="button" disabled={library.questionPage.loading} onClick={library.questionPage.more} className="mt-3 rounded-lg border px-3 py-2 text-sm">{t(library.questionPage.loading ? 'Loading...' : 'Load more')}</button>
+        {page && !unanswered && (page.hasMore || page.loading) && (
+          <button type="button" disabled={page.loading} onClick={page.more} className="mt-3 rounded-lg border px-3 py-2 text-sm">{t(page.loading ? 'Loading...' : 'Load more')}</button>
         )}
       </div>
     </div>

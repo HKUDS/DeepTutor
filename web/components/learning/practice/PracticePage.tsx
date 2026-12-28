@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { ArrowRight, CalendarCheck, Check, ClipboardList, FileUp, Loader2, Plus } from "lucide-react";
 import { QuestionBankSection } from "@/components/space/question-bank";
+import { bankReturnQuery, withoutBankList } from "@/components/space/question-bank/bank-list-query";
 import SpaceSectionHeader from "@/components/space/SpaceSectionHeader";
 import { practiceRoute, questionBankRoute } from "@/lib/learning-routes";
 import { getPracticeQueue, getPracticeSummary, type PracticeSummary } from "@/lib/practice-api";
@@ -95,7 +96,8 @@ function PracticeCollectionPage({ mode, initialImport }: { mode: "practice" | "l
     }
   }
   function switchTab(view: "bank" | "mistakes") {
-    const next = new URLSearchParams(search.toString());
+    // The two collections filter separately.
+    const next = withoutBankList(new URLSearchParams(search.toString()));
     next.set("view", view);
     router.replace(pageRoute(next), { scroll: false });
   }
@@ -119,7 +121,9 @@ function PracticeCollectionPage({ mode, initialImport }: { mode: "practice" | "l
             </button>
             {libraryOnly && (
               <Link
-                href={scopedUrl("/space/questions/new")}
+                href={scopedUrl(
+                  `/space/questions/new?${bankReturnQuery(new URLSearchParams(search.toString()))}`,
+                )}
                 className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
               >
                 <Plus size={16} />

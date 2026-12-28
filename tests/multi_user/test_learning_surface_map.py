@@ -61,6 +61,8 @@ from deeptutor.api.routers.auth import _learning_surface_for_path
         ("/api/dashboard/learning-library/materials-private", "GET", ""),
         ("/api/partners", "GET", ""),
         ("/api/memory/overview", "GET", ""),
+        # Feedback is posted in public under the reader's own GitHub name.
+        ("/api/feedback/issues", "POST", ""),
         ("", "GET", ""),
     ],
 )

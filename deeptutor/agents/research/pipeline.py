@@ -271,6 +271,10 @@ DEFAULT_REPHRASE_MAX_QUESTIONS_PER_ROUND = 3
 # every LLM budget; this module keeps only runtime behaviour (iteration
 # caps, tool policy), which is main.yaml's half of the split.
 DEFAULT_BLOCK_MAX_ITERATIONS = 5
+# One iteration is one labeled turn, and a block with tools must spend at least
+# one on TOOL before FINISH. Fewer than this leaves no room to read a result and
+# look again. The Research settings panel states this number to the user.
+MIN_TOOL_BLOCK_ITERATIONS = 4
 DEFAULT_REPORT_STEP_MAX_ATTEMPTS = 3
 DEFAULT_INITIAL_SUBTOPICS = 5
 DEFAULT_MAX_PARALLEL_TOPICS = 3
@@ -428,9 +432,13 @@ class ResearchPipeline:
             if isinstance(planning.get("rephrase"), dict)
             else True
         )
+        # "auto" modes carry their limit under a different key and leave
+        # ``initial_subtopics`` empty.
+        decompose = planning.get("decompose")
+        is_auto = isinstance(decompose, dict) and decompose.get("mode") == "auto"
         self.initial_subtopics = _read_int(
-            planning.get("decompose"),
-            key="initial_subtopics",
+            decompose,
+            key="auto_max_subtopics" if is_auto else "initial_subtopics",
             default=DEFAULT_INITIAL_SUBTOPICS,
         )
 
@@ -643,10 +651,12 @@ class ResearchPipeline:
             return preview_payload
 
         # ----- Phase 3 (research blocks) -----
+        # The queue limit bounds what research adds on its own. A confirmed
+        # outline may be longer: the request config bounds it separately.
         refined_topic = topic.strip()
         queue = DynamicTopicQueue(
             f"research_{context.session_id or 'adhoc'}",
-            max_length=self.queue_max_length,
+            max_length=max(self.queue_max_length, len(confirmed_outline)),
         )
         research_cache = (
             Path(context.runtime.workspace.output_dir) / "research"
@@ -971,7 +981,9 @@ class ResearchPipeline:
         native_block_tools = self._use_native_block_tools(block_tool_names)
         prompt_tool_names = block_tool_names if native_block_tools else []
         effective_max_iterations = (
-            max(self.block_max_iterations, 4) if prompt_tool_names else self.block_max_iterations
+            max(self.block_max_iterations, MIN_TOOL_BLOCK_ITERATIONS)
+            if prompt_tool_names
+            else self.block_max_iterations
         )
         tool_schemas = (
             self._build_block_tool_schemas(prompt_tool_names) if native_block_tools else None

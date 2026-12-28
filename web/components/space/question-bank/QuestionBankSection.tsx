@@ -193,6 +193,7 @@ export default function QuestionBankSection({
                 key={entry.id}
                 entry={entry}
                 mistakesOnly={mistakesOnly}
+                listQuery={bank.listQuery}
                 collapseAnswers={embedded}
                 categories={bank.categories}
                 selected={bank.selectedIds.has(entry.id)}

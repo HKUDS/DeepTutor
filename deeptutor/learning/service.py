@@ -382,6 +382,10 @@ class NoPendingInteractionError(MasteryInteractionError):
     """Raised when grading or resuming without an outstanding question."""
 
 
+class DeferralChangedError(MasteryInteractionError):
+    """Raised when a caller tries to clear a deferral that has been replaced."""
+
+
 class StaleInteractionError(MasteryInteractionError):
     """Raised when a caller submits an answer for a superseded question."""
 
@@ -3031,6 +3035,31 @@ class LearningService:
             return {"knowledge_point_id": target_id, "abandoned_question": abandoned}
 
         return self._store.mutate(book_id, defer)
+
+    def resume_objective(self, book_id: str, kp_id: str, *, deferred_at: float) -> LearningProgress:
+        """Clear the deferral created at *deferred_at*, and nothing else.
+
+        A deferral that is already gone is a no-op without a revision or event.
+        A newer one raises ``DeferralChangedError``: the caller never saw it.
+        """
+
+        def resume(tx):
+            from deeptutor.learning.policy import find_knowledge_point
+
+            if find_knowledge_point(tx.progress, kp_id)[0] is None:
+                raise MasteryInteractionError(f"Unknown objective {kp_id!r}")
+            deferral = tx.progress.deferred_objectives.get(kp_id)
+            if deferral is None:
+                return
+            if deferral.created_at != deferred_at:
+                raise DeferralChangedError(
+                    "This knowledge point was skipped again. Check its latest status and try again."
+                )
+            del tx.progress.deferred_objectives[kp_id]
+            tx.emit("objective.deferral_cleared", {"knowledge_point_id": kp_id})
+
+        progress, _ = self._store.mutate(book_id, resume)
+        return progress
 
     def record_qualitative(
         self,

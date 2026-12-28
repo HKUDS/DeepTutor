@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   BookSocketOperationError,
+  BookSocketOutcomeUnknownError,
   runBookSocketOperation,
   type BookSocketLike,
   type BookWsEvent,
@@ -149,4 +150,45 @@ test("book operation times out when the socket stays open without progress", asy
 
   await assert.rejects(operation, /timed out waiting for compile_page_result/);
   assert.equal(socket.closeCalls, 1);
+});
+
+const create = (socket: FakeBookSocket, idleTimeoutMs?: number) =>
+  runBookSocketOperation(() => socket, {
+    message: { type: "create", user_intent: "Probability" },
+    resultType: "create_result",
+    idleTimeoutMs,
+  });
+const isUnknown = (error: unknown) =>
+  error instanceof BookSocketOutcomeUnknownError;
+
+test("silence after the message was sent leaves the outcome unknown", async () => {
+  for (const lose of [
+    (socket: FakeBookSocket) => socket.disconnect(),
+    (socket: FakeBookSocket) => socket.fail(),
+    () => undefined, // Nothing happens until the idle timeout.
+  ]) {
+    const socket = new FakeBookSocket();
+    const operation = create(socket, 5);
+    socket.open();
+    lose(socket);
+    await assert.rejects(operation, isUnknown);
+    assert.equal(socket.sent.length, 1);
+  }
+});
+
+test("a message that was never sent, or was answered, is a plain failure", async () => {
+  const unopened = new FakeBookSocket();
+  const never = create(unopened);
+  unopened.fail();
+  await assert.rejects(never, (error: unknown) => !isUnknown(error));
+  assert.equal(unopened.sent.length, 0);
+
+  const stalled = create(new FakeBookSocket(), 5);
+  await assert.rejects(stalled, (error: unknown) => !isUnknown(error));
+
+  const answered = new FakeBookSocket();
+  const refused = create(answered);
+  answered.open();
+  answered.message({ type: "error", content: "Request timed out" });
+  await assert.rejects(refused, (error: unknown) => !isUnknown(error));
 });

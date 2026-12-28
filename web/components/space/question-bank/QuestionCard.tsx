@@ -72,6 +72,8 @@ const TREND_LABELS: Record<NotebookEntry["score_trend"], string> = {
 interface QuestionCardProps {
   entry: NotebookEntry;
   mistakesOnly?: boolean;
+  /** The list the card is in, so the editor can lead back to it. */
+  listQuery?: string;
   collapseAnswers?: boolean;
   categories: NotebookCategory[];
   selected: boolean;
@@ -143,6 +145,7 @@ function AnswerBlock({
 export default function QuestionCard({
   entry,
   mistakesOnly = false,
+  listQuery = "",
   collapseAnswers = false,
   categories,
   selected,
@@ -265,7 +268,7 @@ export default function QuestionCard({
           <Tooltip label={t("Edit question")}>
             <Link
               href={scopedUrl(
-                `/space/questions/${entry.id}/edit${mistakesOnly ? "?view=mistakes" : ""}`,
+                `/space/questions/${entry.id}/edit?${[mistakesOnly && "view=mistakes", listQuery].filter(Boolean).join("&")}`,
               )}
               prefetch={false}
               aria-label={t("Edit question")}
