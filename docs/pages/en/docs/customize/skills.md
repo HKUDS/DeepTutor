@@ -1,14 +1,14 @@
 ---
-title: Skills & EduHub
-description: Author open Agent Skills (SKILL.md), import community playbooks from EduHub through DeepTutor's safety gate, or publish your own via Pull Request.
+title: Skills, HTML Pages & EduHub
+description: Author open Agent Skills (SKILL.md) and offline Interactive HTML Pages via Chat Create mode, import from EduHub through DeepTutor's safety gate, or contribute in one click.
 quadrant: how-to
 ---
 
-Skills are **`SKILL.md` playbooks** the model reads on demand to learn a reusable workflow, rubric, or teaching procedure—without installing executable code. DeepTutor follows the open [Agent Skills](https://agentskills.io/specification) format shared with Claude Code, Codex, and other compatible agents, and integrates directly with the [EduHub](/eduhub/) community catalog.
+Skills are **`SKILL.md` playbooks** the model reads on demand to learn a reusable workflow, rubric, or teaching procedure—without installing executable code. DeepTutor follows the open [Agent Skills](https://agentskills.io/specification) format shared with Claude Code, Codex, and other compatible agents, pairs it with account-owned **Interactive HTML Pages** (`/space/html`), and integrates directly with the [EduHub](/eduhub/) community catalog.
 
 ## 1. Browse, author, and scope Skills
 
-Open **Personalization → Skills** to search built-in read-only skills (`docx`, `pdf`, `pptx`, `xlsx`, `skill-creator`) alongside your own editable skills.
+Open **Account Menu → Apps and extensions → Skills** (`/space/skills`) to search built-in read-only skills (`docx`, `pdf`, `pptx`, `xlsx`, `skill-creator`) alongside your own editable skills.
 
 ![Skill library](/screenshots/dev/skills.png)
 
@@ -28,11 +28,27 @@ metadata:                   # optional, string values only
 
 Same-name skills resolve in priority order: **workspace-local → account-owned → admin-assigned → built-in** (subject to the workspace's allowed list).
 
+### Create a skill or HTML page in chat
+
+In the chat composer tray next to **Mode**, select **Create**, then choose **Skill** or **HTML**, and describe what you want. Create mode is additive—your normal chat tools, knowledge bases, and attachments stay active while you iterate.
+
+DeepTutor responds with an inline **draft card** (`CreationDraftCard`) containing editable fields, a references inspector, and—for HTML drafts—a live sandboxed preview so you can interact with the lesson right inside the thread. Nothing is written to disk until you press **Approve and save**. To refine a draft, describe what should change and review the updated card.
+
+Saved skills appear in **Account Menu → Apps and extensions → Skills** (`/space/skills`), and saved interactive lessons appear in **Account Menu → Personalization → HTML pages** (`/space/html`), where you can open, download, share, or delete them.
+
+#### Offline sandboxed HTML validation
+
+Interactive HTML pages belong to your account and always render inside an isolated sandbox without network access or access to your DeepTutor data. Before a draft can be approved, DeepTutor's validator (`check_page()`) verifies that the document is completely self-contained:
+
+- Starts with `<!doctype html>`, includes an `<html>` root, and defines a non-empty `<title>` (shown as the page's display name).
+- Excludes tags that cannot run safely offline (`<base>`, `<iframe>`, `<object>`, `<embed>`, `<form>`, and `<meta http-equiv="refresh">`).
+- Inlines all scripts, styles, and assets—external `src`/`href`/`srcset` URLs and CSS `@import` or `url(...)` references to external files are rejected (only in-page `#` anchors and `data:` URIs are permitted).
+
 <a id="eduhub"></a>
 
-## 2. Import community Skills from EduHub & CLI
+## 2. Import community Skills & lessons from EduHub
 
-Open **Personalization → Skills → Import from EduHub** (or browse [EduHub](/eduhub/) online) to search community playbooks, inspect versions, and install into your chosen library. You can also install from the terminal across catalogs:
+Open **Account Menu → Apps and extensions → Skills → Import from EduHub** (or browse [EduHub](/eduhub/) online) to search community playbooks, inspect versions, and install into your chosen library. You can also install from the terminal across catalogs:
 
 ```bash
 deeptutor skill install <slug>            # EduHub (default catalog)
@@ -51,6 +67,17 @@ Before any imported package becomes active, DeepTutor:
 
 Always read imported instructions before enabling them in sensitive workflows.
 
-## 3. Publish a Skill to EduHub via Pull Request
+### Use EduHub in chat
 
-Every EduHub entry lives transparently in the main repository at `eduhub/skills/<your-github-username>/<skill-name>/` containing your standard `SKILL.md` folder plus an `eduhub.json` catalog card (`category` set to `academics`, `skills-interests`, `educators`, or `companions`, plus `tags` and `version`). Open a Pull Request against `dev`—automated ownership checks verify your GitHub identity. See the [EduHub submission guide](https://github.com/HKUDS/DeepTutor/tree/dev/eduhub#how-to-submit-a-skill) and [CLI command reference](/docs/developers/reference/cli/).
+Tell DeepTutor what you want to learn. It can search EduHub and show matching resources as cards below its answer. Open a lesson card and the interactive HTML runs right in the conversation. Skill cards have an **Install** button, and nothing is added to your library until you press it. Lessons run in an isolated sandbox without network access or access to your DeepTutor data. When a search finds a resource, DeepTutor sends its id to EduHub so the resource’s public search count goes up. Your question is not sent.
+
+## 3. Contribute a Skill or Interactive HTML Lesson to EduHub
+
+Open any skill you wrote (`/space/skills`) or any saved HTML page (`/space/html`) and click **Contribute to EduHub**. The in-app contribution modal lets you download the packaged file and copy a ready-to-run prompt for your AI coding agent so it can prepare the pull request with you. See also the [Contribute page](https://deeptutor.info/contribute/).
+
+Every EduHub entry lives transparently in the main repository:
+
+- **Skills** at `eduhub/skills/<your-github-username>/<skill-name>/` — your standard `SKILL.md` folder plus an `eduhub.json` catalog card (`category` set to `academics`, `skills-interests`, `educators`, or `companions`, plus `tags` and `version`).
+- **Interactive HTML Lessons** at `eduhub/interactives/<your-github-username>/<lesson-name>/` — your self-contained `index.html` plus its `eduhub.json` catalog card.
+
+Open a Pull Request against `dev`—automated checks verify your GitHub ownership and offline HTML safety. See the [EduHub submission guide](https://github.com/HKUDS/DeepTutor/tree/dev/eduhub#how-to-submit-a-skill) and [CLI command reference](/docs/developers/reference/cli/).

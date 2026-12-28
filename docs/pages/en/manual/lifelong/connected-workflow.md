@@ -10,7 +10,7 @@ Use this end-to-end routine when you juggle multiple subjects or projects and wa
 
 ## 1. Give each subject its own workspace
 
-Create or select a dedicated workspace (for example, “Signals and sampling”) so its lecture notes, chats, and exercises stay separate from another project like “Academic writing.” Switching workspaces switches **Home**, **Learning**, and **Resources** together, while your account-level **Partners** and **Personalization** library remain available everywhere.
+Create or select a dedicated workspace (for example, “Signals and sampling”) so its lecture notes, chats, and exercises stay separate from another project like “Academic writing.” Switching workspaces switches **Chat**, **Learning**, **Resources**, and the workspace **Task Board** together, while your account-scoped **Partners**, **Calendar**, and **Account Menu** libraries (**Personalization** and **Apps and extensions**) remain available everywhere.
 
 [See Workspaces & scope](/docs/learning-workspace/workspaces/)
 
@@ -31,4 +31,4 @@ Save useful explanations, passages, and research findings into **Favorites** ([R
 
 ## 5. Plan next steps and reuse your tutor setup
 
-Jot down your next concrete action on the Task Board and block study time on your [Calendar & Task Board](/docs/learning-workspace/calendar/). Reuse your favorite [Personas](/docs/customize/personas/), [Skills](/docs/customize/skills/), and [IM Partners](/docs/channels/) across every new workspace without configuring the app twice.
+Jot down your next concrete action on **Schedule → Task Board** and block study time on **Schedule → Calendar** ([Calendar & Task Board](/docs/learning-workspace/calendar/)). Reuse your favorite [Personas](/docs/customize/personas/), [Skills](/docs/customize/skills/), and [IM Partners](/docs/channels/) across every new workspace without configuring the app twice.

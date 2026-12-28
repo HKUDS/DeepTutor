@@ -48,7 +48,7 @@ quadrant: explanation
 
 只要你能打开 `http://localhost:3782/`：
 
-- [**探索 DeepTutor**](/zh-cn/docs/learning-workspace/) —— 从工作区出发，串起主页、学习、资料、伙伴与个性化
+- [**探索 DeepTutor**](/zh-cn/docs/learning-workspace/) —— 从工作区出发，串起五个固定侧栏入口（聊天、学习、资料、日程、伙伴）以及账号菜单里的个性化与应用扩展
 - [**DeepTutor CLI**](/zh-cn/docs/developers/guides/cli/) —— 在终端里驱动核心运行时与工作区操作
 - [**伙伴：渠道**](/zh-cn/docs/channels/) —— 把持久化的 AI 导师连到 WeChat、WeCom、QQ、Telegram、Slack、飞书等渠道
 - [**多用户部署**](/zh-cn/docs/self-hosting/multi-user/) —— 部署给一个团队

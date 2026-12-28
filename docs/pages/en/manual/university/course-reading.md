@@ -12,7 +12,7 @@ Start here when you already have lecture slides, notes, or a reading PDF and wan
 
 ![Attach a primer and ask for a citation](/gifs/learn-ask-with-source.gif)
 
-1. Select the course's workspace and open **Home → Chat**.
+1. Select the course's workspace and open **Chat**.
 2. Open **Resources** (`+`) and attach the lecture PDF or a saved passage.
 3. Ask a focused question that requires a citation, such as: “Explain why low sampling rates can make two different signals look identical; cite this primer.”
 4. Read the reply first, then click the citation badge to open the exact passage and verify how the author stated it.

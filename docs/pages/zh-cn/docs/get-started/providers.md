@@ -13,9 +13,9 @@ DeepTutor 的模型 catalog 覆盖 LLM、Task Models、Embedding、Search、语�
 
 日常配置请用 **设置 → 模型与服务**；它会写入 `data/user/settings/model_catalog.json` 并 apply 变更。`deeptutor init` 只覆盖首次启动的 LLM、embedding 与 search 设置。
 
-**提供方。** **设置 → 提供方** 将 vendor 凭据关联到支持的 profiles；未关联服务保留自己的凭据。GitHub Copilot 走设备登录，凭据按用户私有保存。
+**快速配置（`/settings/quick-setup`）。** 按 **供应商 → 连接 → 模型** 三步完成接入，首页按服务逐行展示状态（LLM、嵌入、搜索、TTS、STT、文生图、文生视频）及已保存的供应商连接。同一个 key 会自动复用于该供应商支持的全部服务，各服务页也可单独保存连接。**DeepTutor** 与 **ModelGo**、**SiliconFlow** 列在最前；OAuth 登录支持 **OpenAI Codex**（浏览器登录）、**GitHub Copilot**（设备登录）与 **CodeBuddy / WorkBuddy**，凭据按用户私有保存。
 
-**Task Models。** `task` service 通过 profile 处理标题、建议、阅读辅助及 Math Animator/Video Lesson 修复，支持按任务覆盖。
+**模型配置（`/settings/model-config`）。** 统一指定各项服务的默认模型，配置后台任务模型（默认**跟随对话模型**，或单独选型并展开覆写 10 项后台任务），并管理 **备用模型（Fallback models）**（最多 4 个按序排列的备用语言模型，主模型在输出前失败时自动切换）。**全局上下文窗口**（默认 `131,072` tokens）、温度、最大轮次以及 **运行上限（Harness limits）**（重试次数、流式空闲超时、每次搜索结果数、图像/视频超时）均在此统一设置，对所有供应商生效。
 
 ## LLM Providers
 
@@ -33,6 +33,7 @@ DeepTutor 的模型 catalog 覆盖 LLM、Task Models、Embedding、Search、语�
 | CodeBuddy / WorkBuddy   | `codebuddy`           | —（SDK 登录）                                            |
 | <img src="/provider-icons/qwen-color.svg" alt="" width="16" height="16" /> DashScope (Qwen) | `dashscope` | `https://dashscope.aliyuncs.com/compatible-mode/v1`      |
 | <img src="/provider-icons/deepseek-color.svg" alt="" width="16" height="16" /> DeepSeek | `deepseek` | `https://api.deepseek.com`                               |
+| DeepTutor               | `deeptutor`           | `https://api.deeptutor.studio/v1`                        |
 | Eden AI                 | `edenai`              | `https://api.edenai.run/v3`                              |
 | FutureInfra             | `futureinfra`         | `https://futureinfra.ai/v1/ai`                            |
 | <img src="/provider-icons/gemini-color.svg" alt="" width="16" height="16" /> Gemini | `gemini` | `https://generativelanguage.googleapis.com/v1beta/openai/`|
@@ -43,6 +44,7 @@ DeepTutor 的模型 catalog 覆盖 LLM、Task Models、Embedding、Search、语�
 | <img src="/provider-icons/lmstudio.svg" alt="" width="16" height="16" /> LM Studio | `lm_studio` | `http://localhost:1234/v1`                               |
 | <img src="/provider-icons/minimax-color.svg" alt="" width="16" height="16" /> MiniMax | `minimax` | `https://api.minimax.io/v1`                              |
 | <img src="/provider-icons/mistral-color.svg" alt="" width="16" height="16" /> Mistral | `mistral` | `https://api.mistral.ai/v1`                              |
+| ModelGo                 | `modelgo`             | `https://api.modelgo.ai/v1`                              |
 | <img src="/provider-icons/moonshot.svg" alt="" width="16" height="16" /> Moonshot (Kimi) | `moonshot` | `https://api.moonshot.cn/v1`                             |
 | Novita AI               | `novita`              | `https://api.novita.ai/openai`                           |
 | <img src="/provider-icons/ollama.svg" alt="" width="16" height="16" /> Ollama | `ollama` | `http://localhost:11434/v1`                              |
@@ -72,7 +74,7 @@ DeepTutor 的模型 catalog 覆盖 LLM、Task Models、Embedding、Search、语�
 ```text
 Settings → Language models
 Provider: OpenAI
-Model: gpt-4o-mini
+Model: gpt-6.2-sol
 API key: sk-xxx
 Base URL: https://api.openai.com/v1
 ```
@@ -100,6 +102,10 @@ LLM/Task 按提供方选 **API format**，**Auto** 自动路由；默认 URL 随
 | Opper                | `opper`      | `openai/text-embedding-3-large` | 3072    |
 | 任意 OpenAI 兼容     | `custom`      | —                         |      —      |
 | NVIDIA NIM | `nvidia_nim` | `nvidia/nemotron-3.5-embed-8b` | 4096 |
+| <img src="/provider-icons/volcengine-color.svg" alt="" width="16" height="16" /> Volcengine Ark | `volcengine` | `doubao-embedding-vision-251215` | 2048 |
+| <img src="/provider-icons/zhipu-color.svg" alt="" width="16" height="16" /> Zhipu AI | `zhipu` | `embedding-3` | 2048 |
+| <img src="/provider-icons/baiducloud-color.svg" alt="" width="16" height="16" /> Baidu Qianfan | `qianfan` | `qwen3-embedding-8b` | 4096 |
+| Tencent TokenHub | `tencent_tokenhub` | `kinfra-text-embedding-4b` | 2560 |
 | Custom OpenAI SDK    | `custom_openai_sdk` | —                    |      —      |
 
 ### 配置
@@ -121,28 +127,40 @@ Dimension: 3072
 
 ## 搜索 Providers
 
-| Provider    | Profile 必填字段 | 备注                             |
-| :---------- | :--------------- | :------------------------------- |
-| <img src="/provider-icons/brave.svg" alt="" width="16" height="16" /> Brave | API key | 有免费额度                       |
-| <img src="/provider-icons/tavily-color.svg" alt="" width="16" height="16" /> Tavily | API key |                                  |
-| Serper      | API key           |                                  |
-| Serply      | API key           | Google SERP；支持 News 与 Scholar 模式 |
-| SearchApi | API key | 网页、News 与 Scholar |
-| DeepSeek | API key | 独立 SERP 搜索 |
-| SpecStream | API key | 搜索与答案 |
-| <img src="/provider-icons/jina.svg" alt="" width="16" height="16" /> Jina | API key |                                  |
-| <img src="/provider-icons/searxng.svg" alt="" width="16" height="16" /> SearXNG | Base URL | 自部署，不需要 API key           |
-| <img src="/provider-icons/duckduckgo.svg" alt="" width="16" height="16" /> DuckDuckGo | 无 | 不需要 API key                   |
-| <img src="/provider-icons/perplexity-color.svg" alt="" width="16" height="16" /> Perplexity | API key | 直接返回答案                     |
-| <img src="/provider-icons/volcengine-color.svg" alt="" width="16" height="16" /> Doubao 豆包 | API key | 直接返回答案，不只是链接         |
-| Bocha 博查  | API key           | 国内托管                         |
-| <img src="/provider-icons/zhipu-color.svg" alt="" width="16" height="16" /> Zhipu 智谱 | API key | 国内托管                         |
-| Firecrawl   | API key           | 附带整页抽取                     |
-| <img src="/provider-icons/baiducloud-color.svg" alt="" width="16" height="16" /> 百度千帆 | API key | 国内托管                         |
-| 阿里云 IQS  | API key           | 国内托管                         |
-| You.com     | API key           | 直接返回答案                     |
-| Google Browser Scraper | Base URL | 通过本地浏览器抓取 Google      |
-| None        | 无                | 显式关闭网页搜索                 |
+| Provider | Provider ID | 必填 | 备注 |
+| :--- | :--- | :--- | :--- |
+| <img src="/provider-icons/brave.svg" alt="" width="16" height="16" /> Brave | `brave` | API key | 返回搜索结果 |
+| <img src="/provider-icons/tavily-color.svg" alt="" width="16" height="16" /> Tavily | `tavily` | API key | 直接返回答案 |
+| <img src="/provider-icons/exa-color.svg" alt="" width="16" height="16" /> Exa | `exa` | API key | 语义搜索，附相关段落 |
+| <img src="/provider-icons/jina.svg" alt="" width="16" height="16" /> Jina | `jina` | API key | 附带网页正文 |
+| <img src="/provider-icons/perplexity-color.svg" alt="" width="16" height="16" /> Perplexity | `perplexity` | API key | 通过 Agent API 直接返回答案 |
+| <img src="/provider-icons/perplexity-color.svg" alt="" width="16" height="16" /> Perplexity Search | `perplexity_search` | API key | 只返回搜索结果，使用同一个 key |
+| Linkup | `linkup` | API key | 返回搜索结果 |
+| Parallel | `parallel` | API key | 附较长的网页摘录 |
+| Valyu | `valyu` | API key | 附带网页正文 |
+| Kagi | `kagi` | API key | 返回搜索结果 |
+| You.com | `you` | API key | 搜索结果，附相关段落 |
+| Firecrawl | `firecrawl` | API key | 可附带整页抽取 |
+| Serper | `serper` | API key | Google 结果；网页与 Scholar |
+| Serply | `serply` | API key | Google 结果；网页、News 与 Scholar |
+| SerpApi | `serpapi` | API key | Google 结果 |
+| SearchApi | `searchapi` | API key | Google 结果；网页、News 与 Scholar |
+| SpecStream | `specstream` | API key | 直接返回答案 |
+| <img src="/provider-icons/deepseek-color.svg" alt="" width="16" height="16" /> DeepSeek | `deepseek` | API key | 国内托管；与对话模型共用 key |
+| <img src="/provider-icons/moonshot.svg" alt="" width="16" height="16" /> Moonshot (Kimi) | `moonshot` | API key | 国内托管；与对话模型共用 key |
+| <img src="/provider-icons/zhipu-color.svg" alt="" width="16" height="16" /> Zhipu 智谱 | `zhipu` | API key | 国内托管；与对话模型共用 key |
+| <img src="/provider-icons/baiducloud-color.svg" alt="" width="16" height="16" /> 百度千帆 | `qianfan` | API key | 国内托管 |
+| Bocha 博查 | `bocha` | API key | 国内托管 |
+| <img src="/provider-icons/volcengine-color.svg" alt="" width="16" height="16" /> Doubao 豆包 | `doubao` | API key | 国内托管；由豆包模型直接返回答案 |
+| <img src="/provider-icons/volcengine-color.svg" alt="" width="16" height="16" /> 豆包搜索 Custom 版 | `doubao_custom` | API key | 国内托管；使用单独的 key |
+| 腾讯云联网搜索 | `tencent_search` | API key | 国内托管 |
+| 阿里云 IQS | `aliyun_iqs` | API key | 国内托管 |
+| 七牛云全网搜索 | `qiniu_search` | API key | 国内托管 |
+| <img src="/provider-icons/searxng.svg" alt="" width="16" height="16" /> SearXNG | `searxng` | Base URL | 自部署，不需要 API key |
+| SERP Maven（原 Google Browser Scraper） | `google_browser_scraper` | Base URL | 自部署；用真实浏览器读取 Google |
+| <img src="/provider-icons/duckduckgo.svg" alt="" width="16" height="16" /> DuckDuckGo | `duckduckgo` | 无 | 不需要 API key。DuckDuckGo 拒绝访问时改用其他免费引擎 |
+| WebRouter | `webrouter` | 无 | 在多个搜索引擎之间自动切换 |
+| None | `none` | 无 | 关闭网页搜索 |
 
 ### 配置
 
@@ -152,23 +170,37 @@ Provider: Brave
 API key: your-api-key
 ```
 
-`web_search` 工具默认启用。没有配置 search profile 时，它使用无需凭据的 DuckDuckGo；只有想换 provider 时才需添加 profile，也可选择 `none` 显式关闭。DeepSeek V4 对话模型只有在未配置 search profile 或搜索提供方选了 DeepSeek 时，才使用模型自带的联网搜索；选了其他引擎则以该选择为准。旧的 `exa`、`baidu`、`openrouter` 值仍只是弃用的兼容选项。
+`web_search` 工具默认启用。没有配置 search profile 时，它使用无需凭据的 DuckDuckGo；需要其他引擎时添加 profile，或选择 `none` 显式关闭。搜索严格遵循所选引擎，并自动从已保存的对话连接解析厂商搜索端点；DeepSeek V4 对话模型只有在未配置 search profile 或搜索提供方选了 DeepSeek 时，才使用模型自带的原生联网搜索。旧的 `baidu`、`openrouter` 值仍只是弃用的兼容选项。
+
+每次搜索的结果数统一在 **设置 → 模型配置**（`/settings/model-config`）中设置。有些供应商只接受固定的数量，DeepTutor 会请求更大的一档，再去掉多出的结果。
 
 ## 语音与生成提供商
 
-除 LLM、嵌入和搜索外，语音与多模态生成页面还提供四项服务。它们的配置方式相同——一个提供商连接加一份模型 id 目录——各自解锁一个具体的功能面。
+整合后的 **语音**（`/settings/voice`，支持实时音色发现与试听测试）与 **多模态生成**（`/settings/multimodal`，支持实时预览测试）页面承载了除 LLM、嵌入和搜索外的四项服务。配置方式相同——复用已保存的供应商连接或添加独立连接，加一份模型 id 目录——各自解锁一个具体的功能面。
 
 | 服务 | 提供商 | 解锁什么 |
 | :--- | :----- | :------- |
-| **语音合成（TTS）** | `openai`、`azure_openai`、`gemini`、`groq`、`siliconflow`、`openrouter`、`vllm`、`dashscope`、`volcengine_speech`、`minimax`、`xiaomi_mimo`、`custom` | 助手回复和阅读材料的朗读。 |
-| **语音识别（STT）** | `openai`、`azure_openai`、`groq`、`siliconflow`、`openrouter`、`vllm`、`dashscope`、`volcengine_speech`、`custom` | 输入框上的麦克风。 |
-| **文生图** | `openai`、`azure_openai`、`volcengine`、`siliconflow`、`openrouter`、`dashscope`、`custom`、`custom_chat` | `imagegen` 聊天工具。 |
-| **文生视频** | `volcengine`、`dashscope`、`custom` | `videogen` 聊天工具。 |
+| **语音合成（TTS）** | `openai`、`azure_openai`、`gemini`、`mistral`、`xai`、`groq`、`openrouter`、`siliconflow`、`dashscope`、`volcengine_speech`、`minimax`、`xiaomi_mimo`、`deepseek`、`zhipu`、`stepfun`、`edge`、`vllm`、`custom` | 助手回复和阅读材料的朗读。 |
+| **语音识别（STT）** | `openai`、`azure_openai`、`mistral`、`xai`、`groq`、`openrouter`、`siliconflow`、`dashscope`、`volcengine_speech`、`vllm`、`custom` | 输入框上的麦克风。 |
+| **文生图** | `openai`、`azure_openai`、`gemini`、`xai`、`volcengine`（Seedream）、`dashscope`（Qwen-Image、Wan）、`minimax`、`zhipu`、`tencent_tokenhub`（混元）、`vidu`、`siliconflow`、`openrouter`、`atlascloud`、`custom`、`custom_chat` | `imagegen` 聊天工具。 |
+| **文生视频** | `volcengine`（Seedance）、`dashscope`（Wan、HappyHorse）、`gemini`、`xai`、`minimax`（Hailuo）、`zhipu`（CogVideoX）、`tencent_tokenhub`（混元）、`vidu`、`siliconflow`、`openrouter`、`atlascloud`、`custom` | `videogen` 聊天工具。 |
 
 图像与视频生成是**工具，不是模式**：配好模型之后，用自然语言要一张图，智能体就会调用工具，并把结果内联预览、附上可下载的文件。视频生成以异步任务运行，所以这一轮会报告进度，而不是干等着。
 
 :::caution
 `custom_chat` 是给那些通过 *chat* 端点而非专门的 `images/generations` 端点提供图像生成的提供商用的。如果 profile 类型选错，key 有效也可能无法出图。
+:::
+
+### 请求如何适配
+
+DeepTutor 用同一套说法描述比例、尺寸、时长和音色，再由适配层转换成各家供应商自己的字段。所选模型做不到的视频时长或分辨率，会在计费之前直接提示。超过单次朗读上限的文字会分段合成，再拼接成一段音频。
+
+对话模型的思考强度也按供应商公布的档位发送。所选模型没有的档位，会换成它支持的最接近一档；始终思考的模型无法关闭思考，选择关闭时使用最低一档。
+
+视频模型的**预览**会真实生成一段短片并计费，只有 Gemini 是仅查询模型信息。
+
+:::note
+OpenAI 将于 2027 年 1 月 6 日停用旧的朗读模型。新建的 OpenAI 语音配置使用 `gpt-realtime-2.1-mini`，它是对话模型，读出的内容偶尔会与原文略有出入。已有配置会保留原来的模型，需要你自行更换。
 :::
 
 ## 本地模型

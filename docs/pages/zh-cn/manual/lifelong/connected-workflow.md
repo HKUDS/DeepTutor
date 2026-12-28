@@ -10,7 +10,7 @@ sidebar:
 
 ## 1. 给每个项目一个独立工作区
 
-为“信号与采样”新建或选中专属工作区，把它的讲义和练习与“学术写作”彻底分开。切换工作区时，**主页、学习、资料**会同步切换到当前项目；而账号级的**伙伴**列表和**个性化**资源库始终保留，随时可跨工作区调用。
+为“信号与采样”新建或选中专属工作区，把它的讲义和练习与“学术写作”彻底分开。切换工作区时，**对话、学习、资料**与工作区**任务看板**会同步切换到当前项目；而账号级的**伙伴**、**日历**以及**账号菜单**下的**个性化**与**应用与扩展**资源库始终保留，随时可跨工作区调用。
 
 [查看工作区层级与切换](/zh-cn/docs/learning-workspace/workspaces/)
 
@@ -31,4 +31,4 @@ sidebar:
 
 ## 5. 记录下一步并跨项目复用助手
 
-在[日程与任务看板](/zh-cn/docs/learning-workspace/calendar/)里记下下一步行动并预留学习时段。挑顺手的[人格](/zh-cn/docs/customize/personas/)、[技能](/zh-cn/docs/customize/skills/)和 [IM 伙伴](/zh-cn/docs/channels/)都保存在账户上，开新科目无需重新配置。
+在**日程 → 任务看板**记下下一步行动，并在**日程 → 日历**（[日程与任务看板](/zh-cn/docs/learning-workspace/calendar/)）预留学习时段。挑顺手的[人格](/zh-cn/docs/customize/personas/)、[技能](/zh-cn/docs/customize/skills/)和 [IM 伙伴](/zh-cn/docs/channels/)都保存在账户上，开新科目无需重新配置。

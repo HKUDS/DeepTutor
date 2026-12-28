@@ -60,7 +60,7 @@ data/
 │   ├── guardians.json           # Guardian ↔ learner authorizations
 │   ├── grants/<uid>.json        # Per-user resource grants (admin-managed)
 │   ├── audit/usage.jsonl        # Audit trail
-│   └── user-secrets/<owner>/    # Per-owner credentials (Codex OAuth tokens)
+│   └── user-secrets/<owner>/    # Per-owner credentials (Codex OAuth tokens, GitHub connection for feedback)
 ├── cli-apps/                    # Installed CLI apps (read-only in the sandbox)
 ├── users/<uid>/
 │   ├── user/

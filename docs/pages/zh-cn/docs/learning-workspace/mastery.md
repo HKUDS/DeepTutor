@@ -20,7 +20,7 @@ quadrant: how-to
 
 ## 它在哪里
 
-从左侧栏的**学习 → 精通之路**进入，或访问 `/learning/mastery`。地图显示这个工作区的主题、下一个路标和总体进度。资料里是可以反复使用的材料。个性化属于账户。
+从左侧栏的**学习 → 精通之路**（**学习**顶部标签页之一，或访问 `/learning/mastery`）进入。地图显示这个工作区的主题、下一个路标和总体进度。**资料**存放当前工作区可复用的材料（知识中心、笔记本、收藏夹），**个性化**位于左下角账号菜单中。
 
 ![精通之路列表](/screenshots/dev/mastery.png)
 
@@ -52,6 +52,6 @@ quadrant: how-to
 
 ## 另见
 
-- [资料](/zh-cn/docs/learning-workspace/resources/)——可以反复使用的材料，以及个性化预设
+- [资料](/zh-cn/docs/learning-workspace/resources/)——工作区可复用的知识库、笔记与收藏
 - [沉浸式阅读](/zh-cn/docs/learning-workspace/reading/)——把正在阅读的一组资料转成一条新的精通之路
-- [主页](/zh-cn/docs/learning-workspace/chat/)——学习对话背后共用的智能体循环
+- [聊天](/zh-cn/docs/learning-workspace/chat/)——学习对话背后共用的智能体循环

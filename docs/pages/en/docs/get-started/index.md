@@ -48,7 +48,7 @@ Both are overridable via `data/user/settings/system.json` or during `deeptutor i
 
 Once you can reach `http://localhost:3782/`:
 
-- [**Explore DeepTutor**](/docs/learning-workspace/) — start with workspaces, then Home, Learning, Resources, Partners, and Personalization
+- [**Explore DeepTutor**](/docs/learning-workspace/) — start with workspaces, then the five fixed sidebar places (Chat, Learning, Resources, Schedule, Partners) plus Personalization and Apps & extensions in the Account Menu
 - [**DeepTutor CLI**](/docs/developers/guides/cli/) — drive core runtime and workspace operations from the terminal
 - [**Partners: channels**](/docs/channels/) — connect autonomous tutors to WeChat, WeCom, QQ, Telegram, Slack, Feishu, and more
 - [**Multi-User Deployment**](/docs/self-hosting/multi-user/) — host DeepTutor for a team

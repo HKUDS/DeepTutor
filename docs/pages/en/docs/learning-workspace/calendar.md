@@ -4,7 +4,7 @@ description: Coordinate account-wide calendar schedules with per-workspace kanba
 quadrant: how-to
 ---
 
-**Home → Calendar** (`/calendar`) and **Home → Task Board** (`/kanban`) split time planning cleanly between **when you study** and **what to do next**:
+Open **Schedule** (the fourth fixed place in the Focus sidebar), which groups **Calendar** (`/calendar`) and **Task Board** (`/kanban`) as two top tabs to split time planning cleanly between **when you study** and **what to do next**:
 
 - **Calendar is account-scoped**: Your personal and class calendars stay visible across every workspace, while overlay layers dynamically show the active workspace's task deadlines, due reviews, scheduled chat instructions, and study footprints.
 - **Task Board is workspace-scoped**: Each subject workspace keeps its own kanban board (`To do`, `In progress`, `Completed`) for concrete next actions like “Attempt five integration problems” or “Summarize chapter 4.”
@@ -28,7 +28,7 @@ quadrant: how-to
 
 ![Workspace Task Board](/screenshots/dev/task-board.png)
 
-1. Open **Home → Task Board** (`/kanban`), enter an action title, and add the card.
+1. Open **Schedule → Task Board** (`/kanban`), enter an action title, and add the card.
 2. Open a card to add notes or a due date (overdue unfinished cards are highlighted automatically).
 3. Drag cards—or use card action buttons—across **Pending**, **In progress**, and **Completed**.
 4. Filter by **Today** or **This week**, and archive finished cards after an exam or milestone (archived cards can be restored anytime).

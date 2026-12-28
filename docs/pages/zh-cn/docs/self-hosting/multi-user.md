@@ -59,7 +59,7 @@ data/
 │   ├── guardians.json           # Guardian ↔ learner 授权关系
 │   ├── grants/<uid>.json        # 每个用户的资源授权（admin 管理）
 │   ├── audit/usage.jsonl        # 审计追踪
-│   └── user-secrets/<owner>/    # 按归属账号存放的凭据（Codex OAuth 令牌）
+│   └── user-secrets/<owner>/    # 按归属账号存放的凭据（Codex OAuth 令牌、反馈用的 GitHub 关联信息）
 ├── cli-apps/                    # 已安装的 CLI 应用（沙箱内只读）
 ├── users/<uid>/
 │   ├── user/

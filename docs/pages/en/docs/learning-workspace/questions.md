@@ -13,14 +13,19 @@ Generate one set, save it into this workspace's question bank, and answer it fro
 1. In [Chat](/docs/learning-workspace/chat/), choose **Quiz**. Quiz writes a practice set from the conversation.
 2. Ask for one topic, attach a source, or select several knowledge bases. Quiz can search each selected base when it needs material. Ask for a question from each source if you want balanced coverage.
 3. When the questions look usable, save them into this workspace's question bank.
-4. Open **Resources → Question Bank**, select that set, and start practice.
+4. Open **Learning → Question Bank** (`/space/questions`), select that set, and start practice.
 5. Try to recall the answer before you look at it.
 
 You are done when you have answered one question from that set and seen the reference answer.
 
 ## Where practice lives
 
-Practice turns questions from your learning activities into reviews you can repeat. Open **Learning → Practice** (`/learning/practice`) for today's reviews. Open **Resources → Question Bank** to organize questions, inspect mistakes, or choose a set by hand. Both use the current workspace's question collection.
+Practice turns questions from your learning activities into reviews you can repeat. Both surfaces sit side by side as top tabs under **Learning**:
+
+- **Learning → Practice** (`/learning/practice`): today's spaced-recall reviews and mistakes queue.
+- **Learning → Question Bank** (`/space/questions`): organize questions, author or edit single questions, import exams, export decks, inspect mistakes, or choose a set by hand.
+
+Both use the current workspace's question collection.
 
 ![Practice sessions](/screenshots/dev/practice.png)
 
@@ -30,9 +35,9 @@ Questions from supported chat, book, and mastery activities can land in the bank
 
 ### Write or edit one question
 
-In **Resources → Question Bank**, choose **New question**. Select single choice, multiple choice, true/false, fill in the blank, or short answer. Enter the prompt and correct answer. For a choice question, enter at least two options and mark the correct ones. Add an explanation, difficulty, or tags if useful, then choose **Save**.
+In **Learning → Question Bank** (`/space/questions`), choose **New question** (`/space/questions/new`). Select single choice, multiple choice, true/false, fill in the blank, or short answer. Enter the prompt and correct answer. For a choice question, enter at least two options and mark the correct ones. Add an explanation, difficulty, or tags if useful, then choose **Save**.
 
-Choose **Edit question** on a question card to correct it or add a missing answer. Editing keeps the original source, recorded attempts, and review history. If another tab has changed the question, reload before you save.
+Choose **Edit question** on a question card (`/space/questions/<id>/edit`) to correct it or add a missing answer. Editing keeps the original source, recorded attempts, and review history. If another tab has changed the question, reload before you save.
 
 ### Import a table or exam
 
@@ -77,6 +82,13 @@ Open Practice and choose **Start today's review** when questions are due. Try to
 In Question Bank, you can read the question, the answer you recorded, the correct answer, and the explanation. Use categories, source, and the mistakes filter to narrow a set, then start practice from the questions you selected. Practice analytics shows the pattern of your reviews. A rating you record is that review. It is separate from an assessed skill.
 
 When nothing is due, the page says you are caught up. You can still choose questions in the bank and practice them by hand. If the collection looks wrong, check the current workspace before you import again.
+
+## Learning journal & progress tracking
+
+Alongside Practice analytics, two dedicated views help you track continuity across sessions:
+
+- **Learning → Learning journal** (`/space/journal`): records your workspace's current mission, session handoffs, and confirmed study milestones so you can pick up where you left off.
+- **Settings → Learning progress** (`/settings/progress`): summarizes your reading progress and recent learning actions across surfaces.
 
 ## Combine practice with the tutor
 

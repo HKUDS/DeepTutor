@@ -4,7 +4,7 @@ description: Create a persistent AI study companion with its own soul, library, 
 quadrant: how-to
 ---
 
-A **Partner** is a persistent, account-level study companion running on the same agent loop as [Chat](/docs/learning-workspace/chat/). It maintains its own identity (**Soul**), private library or bound workspace, and per-user relationship memory—while **Channels** deliver that loop into your everyday messaging apps.
+A **Partner** is a persistent, account-scoped study companion in **Partners** (`/partners`)—the fifth fixed place in the sidebar—running on the same agent loop as [Chat](/docs/learning-workspace/chat/). It maintains its own identity (**Soul**), private library or bound workspace, and per-user relationship memory. You can also bring multiple companions together in **Partner Groups** for multi-partner discussions, while **Channels** deliver that loop into your everyday messaging apps (including threaded replies on Slack and Mattermost).
 
 :::note[Unified Partner runtime]
 Partners replace the legacy standalone TutorBot (`deeptutor bot` + YAML channel files). Each companion now runs as a scoped turn inside the main runtime, configured directly through channel cards in the **Partners** UI or `deeptutor partner` CLI.
@@ -12,7 +12,7 @@ Partners replace the legacy standalone TutorBot (`deeptutor bot` + YAML channel 
 
 ## 1. Create a Partner and connect your first channel
 
-1. Open **Partners** in the sidebar and choose **New partner**.
+1. Open **Partners** (`/partners`) in the sidebar and choose **New partner** (or create a **Partner Group** once you have two or more partners to collaborate in one thread).
 2. Set **Identity** (name and default reply language) and **Soul** (role, stance, and tone).
 3. In **Mind**, choose a language model—leave extra tools off until you verify the first reply.
 4. In **Library**, copy a knowledge base or skill into the partner's private library, or bind an existing workspace, then finish the wizard.
@@ -44,11 +44,11 @@ You own the partners you create. Administrators can assign a partner to other us
 | [WhatsApp](/docs/channels/international/whatsapp/) | External bridge runtime | Personal or dedicated WhatsApp via local bridge |
 | [Matrix](/docs/channels/international/matrix/) | Homeserver `/sync` loop | Self-hosted or federated Matrix rooms (optional E2EE) |
 | [Zulip](/docs/channels/international/zulip/) | Event queue long-poll | Stream- and topic-organized communities |
-| [Mattermost](/docs/channels/international/mattermost/) | Native v4 WebSocket | Self-hosted Mattermost instances |
+| [Mattermost](/docs/channels/international/mattermost/) | Native v4 WebSocket | Self-hosted Mattermost instances and threaded replies |
 | [Email](/docs/channels/international/email/) | IMAP polling + SMTP reply | Asynchronous study inbox where delayed replies fit |
 
 ## See also
 
 - [Channel schema reference](/docs/channels/schema/) — shared delivery switches and every channel's exact config fields
-- [My Agents](/docs/customize/agents/) — consult a Partner directly from a regular Chat turn
+- [Subagents](/docs/customize/agents/) — consult a Partner directly from a regular Chat turn
 - [Memory](/docs/learning-workspace/memory/) — what a Partner can read and write

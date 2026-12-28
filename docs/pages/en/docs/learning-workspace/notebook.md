@@ -4,7 +4,7 @@ description: Write block-based pages and subpages, reuse favorites and sources, 
 quadrant: how-to
 ---
 
-The **Learning notebook** is your writing and thinking space within a workspace. Open **Home → Learning notebook** at `/co-writer`; this is the route historically called **Co-Writer**. The current editor uses pages and blocks, with Dito beside the page, rather than the former Markdown source/preview interface.
+The **Learning notebook** is your writing and thinking space within a workspace. Open **Resources → Notebook** (the **Notebook** top tab under **Resources**, at `/co-writer`—the route historically called **Co-Writer**). The current editor uses pages and blocks, with Dito beside the page, rather than the former Markdown source/preview interface.
 
 ![A Learning notebook page and Dito](/screenshots/dev/notebook-detail.png)
 
@@ -31,9 +31,25 @@ Use **Insert favorite** to search, preview and insert original records from [Fav
 
 For example, create `Conditional probability`, insert a saved explanation, then write your own counterexample. Ask Dito to check the argument and propose a clearer paragraph; review the suggestion before applying it. Keep a `Practice` subpage for the questions the topic raises.
 
-## Study inside the page
+## Study inside the page: 11 AI-fillable Learning Blocks
 
-The notebook can hold learning blocks such as quizzes, flashcards, diagrams and other supported generated content. Ask Dito for a learning activity at the relevant line, inspect the generated block, and use the block's menu when you want another version. Generation depends on the required capability and model being available. A saved block is part of the page; revisiting it is different from requesting a new version.
+The notebook supports **11 AI-fillable Learning Blocks** from the insert menu, a block's kind switcher, or Dito's "generate here" menu:
+
+| Block | What it creates inside your page |
+| --- | --- |
+| **Diagram** | Mermaid diagrams and structural flowcharts |
+| **Timeline** | Ordered chronological or derivation timelines |
+| **Concept map** | Relationship graphs connecting key concepts |
+| **Quiz me** | Interactive self-check practice questions |
+| **Flash Cards** | Active-recall front/back study cards |
+| **Generate image** | Inline generated illustration (uses your Multimodal image model) |
+| **Animation** | Embedded animated visual explanation |
+| **Geometry** | Interactive GeoGebra geometric construction |
+| **Podcast** | Grounded two-voice Audio Overview (`audio_overview`) from a Knowledge Base |
+| **Research** | Cited research synthesis embedded directly in the page |
+| **Linked task** | Action item linked to your workspace schedule and Task Board |
+
+Ask Dito for a learning activity at the relevant line, inspect the generated block, and use the block's menu when you want another version. Generation depends on the required capability and model being available. A saved block is part of the page; revisiting it is different from requesting a new version.
 
 ## Export and reuse
 

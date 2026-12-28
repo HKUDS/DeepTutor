@@ -20,7 +20,7 @@ You are done with this pass when that waypoint shows a recorded result: an asses
 
 ## Where it is
 
-Open **Learning → Mastery Path** in the left sidebar, or visit `/learning/mastery`. The map shows this workspace’s topics, the next waypoint, and the overall progress. Resources holds materials you can reuse. Personalization belongs to the account.
+Open **Learning → Mastery Path** (the **Mastery Path** top tab under **Learning**, or visit `/learning/mastery`). The map shows this workspace's topics, the next waypoint, and the overall progress. **Resources** holds workspace materials you can reuse (Knowledge Center, Notebook, Favorites), while **Personalization** belongs to your Account Menu.
 
 ![Mastery Path library](/screenshots/dev/mastery.png)
 
@@ -52,6 +52,6 @@ The path and its study conversations belong to the current workspace. Reopen the
 
 ## See also
 
-- [Resources](/docs/learning-workspace/resources/) — the library for reusable materials and personalization
+- [Resources](/docs/learning-workspace/resources/) — the library for reusable workspace materials
 - [Immersive Reading](/docs/learning-workspace/reading/) — turn an open collection into a new mastery path
-- [Home](/docs/learning-workspace/chat/) — the shared agent loop behind study conversations
+- [Chat](/docs/learning-workspace/chat/) — the shared agent loop behind study conversations

@@ -6,7 +6,7 @@ quadrant: reference
 
 Every installation path lands in the same **runtime home** layout. Settings live in `data/user/settings/` under the directory you launch from, or under `DEEPTUTOR_HOME` / `deeptutor start --home` when you set one explicitly. Knowledge bases, memory, Partner runtime state, multi-user accounts, and audit logs live under that same `data/` tree—persist it along with any separately configured content-workspace folders.
 
-The runtime home is the deployment storage root, separate from the subject workspaces you switch inside the app: **Home**, **Learning**, and **Resources** follow the active workspace, while **Partners** and **Personalization** stay with the account.
+The runtime home is the deployment storage root, separate from the subject workspaces you switch inside the app: **Chat**, **Learning**, **Resources**, and the workspace **Task Board** follow the active workspace, while **Partners**, **Calendar**, **Personalization**, and **Apps and extensions** stay with the account.
 
 ## Choose a deployment path
 

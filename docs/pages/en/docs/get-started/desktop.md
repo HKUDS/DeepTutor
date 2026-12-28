@@ -36,7 +36,7 @@ Each GitHub Release publishes both unversioned links above and versioned package
 Windows builds are currently unsigned, so SmartScreen may ask you to confirm. Choose **More info → Run anyway** to continue.
 :::
 
-Launch **Open DeepTutor**. The first start unpacks the bundled runtime, then opens the workspace window. You can continue when **Home** appears in the sidebar. If the startup screen stays up for several minutes, quit and reopen the app.
+Launch **Open DeepTutor**. The first start unpacks the bundled runtime, then opens the workspace window in the default **Focus layout** (**New layout**). You can continue when the workspace switcher at the top and the five fixed sidebar places (**Chat**, **Learning**, **Resources**, **Schedule**, and **Partners**) appear. If the startup screen stays up for several minutes, quit and reopen the app.
 
 ![First-launch DeepTutor workspace with the upper-left workspace menu open to Settings](/screenshots/dev/quickstart-workspace.png)
 
@@ -46,52 +46,47 @@ Before a model is configured, sending a message shows:
 
 > No active LLM model is configured. Please set it in Settings > Language models.
 
-Follow the built-in three-step checklist in Settings:
+**Quick setup** (`/settings/quick-setup`) in Settings walks you through a three-stage **Provider → Connect → Models** flow and saves reusable provider connections:
 
-1. Click the workspace name in the upper-left corner (for example, **General workspace**) and choose **Settings**.
-2. On **General**, find **Set up chat first** and complete the three steps in order.
+1. Click the **Settings** gear in the bottom-left footer (or click the workspace name in the upper-left corner and choose **Settings**).
+2. Open **Models & services → Quick setup** (or follow the **Set up chat first** shortcut on **General**).
 
-![Settings → General showing the Set up chat first three-step checklist](/screenshots/dev/quickstart-setup-checklist.png)
+![Settings → General showing Quick setup under Set up chat first](/screenshots/dev/quickstart-setup-checklist.png)
 
-### Step 1: Connect a provider
+### Step 1: Choose a provider
 
-A **provider** is the platform or local server that supplies your AI model. Click **1. Connect a provider** → **Add provider**, then choose the option that matches what you have:
+A **provider** is the platform or local server that supplies your AI model. Pick the option that matches what you have:
 
 - **Option A: Sign in with an existing account (no API key needed)**
-  If you have an eligible ChatGPT account with Codex access, a GitHub Copilot account, or a CodeBuddy account, select **OpenAI Codex**, **GitHub Copilot**, or **CodeBuddy/WorkBuddy** and complete browser sign-in. Return to DeepTutor when you see **Authentication received. You can return to DeepTutor.** and confirm the page shows a connected status with available models.
-- **Option B: Enter an API key (works with DeepSeek, OpenAI, Qwen, and more)**
-  1. Select the platform that issued your key (such as **OpenAI**, **DeepSeek**, **DashScope (Qwen)**, or **SiliconFlow**) and click **Continue**.
-  2. Leave **Provider URL** blank when using the official platform default; enter a custom API address only for gateways or private deployments.
-  3. Paste your **API key** (an access credential for programs, not your account password; never share it in screenshots or chats).
-  4. Keep **Language-model API protocol** on **Auto** if shown, and confirm **Language models** is listed under available service types.
-  5. Scroll to **Provider connection** and click **Test provider**. Once you see **Model list retrieved**, click **Language models →** at the bottom.
+  If you have an eligible ChatGPT account with Codex access, a GitHub Copilot account, or a CodeBuddy account, select **OpenAI Codex**, **GitHub Copilot**, or **CodeBuddy/WorkBuddy** and complete browser sign-in. Return to DeepTutor when you see **Authentication received. You can return to DeepTutor.**
+- **Option B: Enter an API key (works with DeepTutor, ModelGo, SiliconFlow, DeepSeek, OpenAI, Qwen, and more)**
+  1. Select the platform that issued your key—**DeepTutor** appears first alongside **ModelGo** and **SiliconFlow**, followed by providers such as **OpenAI**, **DeepSeek**, and **DashScope (Qwen)**. If yours is not listed, choose **Custom** and enter its URL.
+  2. Paste your **API key** (an access credential for programs, not your account password; never share it in screenshots or chats).
+  3. Click **Check and continue**. DeepTutor checks the key, saves a reusable provider connection, and looks up the models it can use. If the check fails for a reason you understand, **Save anyway** keeps the key.
 
 :::tip[No API key yet, or unsure which platform to pick?]
 Read [Model setup guide](/docs/get-started/models/) first—it explains the three ways to get a model and clears up common beginner pitfalls such as web subscriptions vs. API credits.
 :::
 
-![Settings → Providers → Add provider showing API key input and the Test provider button](/screenshots/dev/quickstart-add-provider.png)
+![Quick setup asking for an API key, with the Check and continue button](/screenshots/dev/quickstart-add-provider.png)
 
-### Step 2: Choose a model and test it
+### Step 2: Choose your models
 
-Open **Settings → Models & services → Language models** (or return to **General** and click **2. Choose a chat model**):
+Quick setup goes through the services your provider offers, starting with **Chat**. Only the chat model is required:
 
-1. Pick a specific model from your connected provider (or enter the exact **Model ID** from your provider's docs).
-2. Click **Test model** to verify that your account can actually call this model.
-3. If **Reasoning effort** appears, leave the default or select **low** for your first trial.
-4. Click **Set as default**.
+1. Pick a model from the list, or enter the exact **Model ID** from your provider's docs.
+2. Click **Save and continue**. The choice takes effect right away.
+3. Choose models for the knowledge base, voice, images, and video too, or click **Finish later** and come back whenever you need them.
 
-### Step 3: Apply changes
+### Step 3: Fine-tune later
 
-Click **Apply changes** on the bottom bar.
+Use **Settings → Model configuration** (`/settings/model-config`) to set defaults across all services, pick a background task model, add fallback models, or tune the global context window and limits. Every service (**Language models**, **Embedding models**, **Search**, **Voice**, and **Multimodal generation**) also has its own page under **Settings → Models & services**, where you can reuse a saved connection or add a separate one, click **Test model**, or adjust advanced options. Edits on those pages stay in a draft until you click **Apply changes** in the bottom bar.
 
-Confirm that the model shows **Default model** and the status changes to **Applied**. **Save draft** stores edits without activating them; **Apply changes** makes them live.
-
-![Settings → Language models showing the Default model badge, Test model button, and the bottom Apply changes bar](/screenshots/dev/quickstart-apply-model.png)
+![Settings → Language models showing the default model and its test button](/screenshots/dev/quickstart-apply-model.png)
 
 ## 3. Finish your first study exchange
 
-Return to **Home → Chat** and check that your model name appears beside the composer. Existing conversations can keep an earlier selection; use the model selector if you need to switch.
+Return to **Chat** (`/chat`) and check that your model name appears beside the composer. Existing conversations can keep an earlier selection; use the model selector if you need to switch.
 
 Send this prompt:
 

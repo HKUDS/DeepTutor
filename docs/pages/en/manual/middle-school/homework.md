@@ -12,7 +12,7 @@ Use this workflow when a problem is on a worksheet or textbook page and you want
 
 ![Choose Solve, open attach, and type the request](/gifs/learn-solve-a-photo.gif)
 
-1. Select this subject's workspace and open **Home → Chat**.
+1. Select this subject's workspace and open **Chat**.
 2. Open **Mode** and choose **Solve** so the reply writes the problem out as numbered steps you can verify.
 3. Open **Resources** (`+`) and attach one photo cropped to the single question you want solved, keeping every label, unit, and boundary condition visible.
 4. For a nudge first, include your working and ask: “Which is the first line that no longer follows? Give me one hint.” For a complete worked check, send: “Solve this. Show each step, then the final answer. Stop and ask if the figure is ambiguous.”
