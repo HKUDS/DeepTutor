@@ -903,3 +903,35 @@ it("does not automatically retry a failed discovery and retains manual retry", a
     expect(mocks.fetch).toHaveBeenCalledTimes(2);
   } finally { view.unmount(); vi.useRealTimers(); }
 });
+
+it("surfaces CodeBuddy login-required and cached/fallback catalog warnings", () => {
+  const signedOut = render(
+    <RegistryProbe
+      input={{ binding: "codebuddy", base_url: "" }}
+      discovery={{ status: "auth_error", models: [], warning: "login_required" }}
+      onResult={() => {}}
+    />,
+  );
+  expect(screen.getByRole("status").textContent).toContain("settings.providerServices.codebuddyLoginRequired");
+  signedOut.unmount();
+
+  const cached = render(
+    <RegistryProbe
+      input={{ binding: "codebuddy", base_url: "", service: "llm" }}
+      discovery={{ status: "connected", models: [{ id: "hy3" }], source: "cache", warning: "cached_catalog" }}
+      onResult={() => {}}
+    />,
+  );
+  expect(screen.getByRole("status").textContent).toContain("settings.providerServices.cachedCatalog");
+  cached.unmount();
+
+  const fallback = render(
+    <RegistryProbe
+      input={{ binding: "codebuddy", base_url: "", service: "llm" }}
+      discovery={{ status: "connected", models: [{ id: "default" }], source: "fallback", warning: "fallback_catalog" }}
+      onResult={() => {}}
+    />,
+  );
+  expect(screen.getByRole("status").textContent).toContain("settings.providerServices.fallbackCatalog");
+  fallback.unmount();
+});

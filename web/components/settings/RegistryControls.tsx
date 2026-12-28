@@ -237,7 +237,17 @@ function ProbeForm({
           role="status"
           className={`text-[13px] leading-relaxed ${result.status === "connected" ? "text-emerald-700 dark:text-emerald-400" : "text-[var(--muted-foreground)]"}`}
         >
-          {t(result.status === "connected" && input.service !== "search" ? "settings.providerServices.catalogListed" : PROBE_MESSAGES[result.status] || PROBE_MESSAGES.http_error)}
+          {t(
+            result.status === "auth_error" && result.warning === "login_required"
+              ? "settings.providerServices.codebuddyLoginRequired"
+              : result.status === "connected" && input.service !== "search"
+                ? result.warning === "cached_catalog"
+                  ? "settings.providerServices.cachedCatalog"
+                  : result.warning === "fallback_catalog"
+                    ? "settings.providerServices.fallbackCatalog"
+                    : "settings.providerServices.catalogListed"
+                : PROBE_MESSAGES[result.status] || PROBE_MESSAGES.http_error,
+          )}
           {result.warning === "partial_models" && <p className="mt-2">{t("settings.providerServices.partial")}</p>}
           {result.http_status != null && ` · HTTP ${result.http_status}`}
           {result.warning === "empty_results" && (

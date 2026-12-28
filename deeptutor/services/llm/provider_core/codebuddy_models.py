@@ -21,13 +21,16 @@ from deeptutor.services.llm.provider_core.codebuddy_model_probe import available
 
 async def fetch_codebuddy_models_with_source(
     api_key: str | None = None,
+    *,
+    probe_availability: bool = True,
 ) -> tuple[list[str], str]:
     """Return ``(models, source)`` where ``source`` is ``"cache"``, ``"cli"``, or ``"fallback"``."""
     cached = cached_model_catalog()
     if cached:
-        probed = await available_codebuddy_models(api_key, candidates=cached)
-        if probed is not None:
-            return probed, "cli"
+        if probe_availability:
+            probed = await available_codebuddy_models(api_key, candidates=cached)
+            if probed is not None:
+                return probed, "cli"
         return cached, "cache"
 
     if importlib.util.find_spec("codebuddy_agent_sdk") is not None:
