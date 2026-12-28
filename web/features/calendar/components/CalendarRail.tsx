@@ -4,6 +4,7 @@ import { useState, type CSSProperties, type FormEvent } from 'react'
 import Link from 'next/link'
 import {
   AlarmClock,
+  AlertCircle,
   Bell,
   BellOff,
   GripVertical,
@@ -11,10 +12,13 @@ import {
   CircleDashed,
   Download,
   Footprints,
+  Link2,
   MoreHorizontal,
   Plus,
+  RefreshCw,
   Repeat2,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -24,7 +28,10 @@ import type { TaskCard, TaskColors } from '@/lib/task-board-api'
 import { LAYER_COLORS, type LayerId, type LayerToggles } from '../model/items'
 import type { CalendarEntry } from '../transport/api'
 import { MiniMonth } from './MiniMonth'
+import { anchorOf, type Anchor } from './AnchoredPopover'
 import { writeTaskDrag } from './task-drag'
+
+export type ImportDialogMode = 'subscribe' | 'import'
 
 export const CALENDAR_COLORS = [
   '#2f6fde',
@@ -56,6 +63,9 @@ export function CalendarRail({
   onDeleteCalendar,
   onExportCalendar,
   onExportAll,
+  onOpenImport,
+  onSyncCalendar,
+  syncingIds,
   layers,
   onToggleLayer,
   notifications,
@@ -78,6 +88,12 @@ export function CalendarRail({
   onDeleteCalendar: (calendar: CalendarEntry) => void
   onExportCalendar: (calendar: CalendarEntry) => void
   onExportAll: () => void
+  onOpenImport?: (
+    options?: { mode?: ImportDialogMode; calendarId?: string | null },
+    anchor?: Anchor
+  ) => void
+  onSyncCalendar?: (calendar: CalendarEntry) => void
+  syncingIds?: ReadonlySet<string>
   layers: LayerToggles
   onToggleLayer: (layer: LayerId) => void
   notifications: NotificationPermission | 'unsupported'
@@ -149,13 +165,32 @@ export function CalendarRail({
             <CalendarRow
               key={calendar.id}
               calendar={calendar}
+              syncing={Boolean(syncingIds?.has(calendar.id))}
               onUpdate={changes => onUpdateCalendar(calendar, changes)}
               onDelete={() => onDeleteCalendar(calendar)}
               onExport={() => onExportCalendar(calendar)}
+              onImport={
+                onOpenImport
+                  ? anchor => onOpenImport({ mode: 'import', calendarId: calendar.id }, anchor)
+                  : undefined
+              }
+              onSync={onSyncCalendar ? () => onSyncCalendar(calendar) : undefined}
             />
           ))}
         </ul>
         <NewCalendar used={calendars.map(calendar => calendar.color)} onCreate={onCreateCalendar} />
+        {onOpenImport && (
+          <button
+            type="button"
+            className="dt-cal-calendar-row dt-cal-add"
+            onClick={event =>
+              onOpenImport({ mode: 'subscribe' }, anchorOf(event.currentTarget) ?? undefined)
+            }
+          >
+            <Link2 aria-hidden size={14} strokeWidth={1.8} />
+            <span>{t('Import or subscribe')}</span>
+          </button>
+        )}
       </section>
 
       <section className="dt-cal-rail-section">
@@ -269,14 +304,20 @@ function LayerRow({
 
 function CalendarRow({
   calendar,
+  syncing,
   onUpdate,
   onDelete,
   onExport,
+  onImport,
+  onSync,
 }: {
   calendar: CalendarEntry
+  syncing?: boolean
   onUpdate: (changes: Partial<Pick<CalendarEntry, 'name' | 'color' | 'visible'>>) => void
   onDelete: () => void
   onExport: () => void
+  onImport?: (anchor?: Anchor) => void
+  onSync?: () => void
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
@@ -323,6 +364,21 @@ function CalendarRow({
       >
         <Swatch color={calendar.color} checked={calendar.visible} />
         <span className="dt-cal-calendar-name">{label}</span>
+        {calendar.subscribed &&
+          (calendar.sync_error ? (
+            <Tooltip label={calendar.sync_error}>
+              <span className="dt-cal-sub-badge is-error" aria-label={t('Sync failed')}>
+                <AlertCircle size={12} strokeWidth={2} />
+              </span>
+            </Tooltip>
+          ) : (
+            <Link2
+              aria-hidden
+              size={12}
+              strokeWidth={1.8}
+              className={`dt-cal-layer-icon ${syncing ? 'dt-cal-spin' : ''}`}
+            />
+          ))}
       </button>
       <Tooltip label={t('Calendar options')} suppressed={open}>
         <button
@@ -357,6 +413,36 @@ function CalendarRow({
               </button>
             ))}
           </div>
+          {calendar.subscribed && onSync && (
+            <button
+              type="button"
+              role="menuitem"
+              className="dt-menu-item"
+              disabled={syncing}
+              onClick={() => {
+                setOpen(false)
+                onSync()
+              }}
+            >
+              <RefreshCw size={14} strokeWidth={1.8} className={syncing ? 'dt-cal-spin' : ''} />
+              {t('Sync now')}
+            </button>
+          )}
+          {!calendar.subscribed && onImport && (
+            <button
+              type="button"
+              role="menuitem"
+              className="dt-menu-item"
+              onClick={event => {
+                const anchor = anchorOf(event.currentTarget) ?? undefined
+                setOpen(false)
+                onImport(anchor)
+              }}
+            >
+              <Upload size={14} strokeWidth={1.8} />
+              {t('Import .ics')}
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"
@@ -392,7 +478,7 @@ function CalendarRow({
               }}
             >
               <Trash2 size={14} strokeWidth={1.8} />
-              {t('Delete calendar')}
+              {t(calendar.subscribed ? 'Unsubscribe' : 'Delete calendar')}
             </button>
           )}
         </div>

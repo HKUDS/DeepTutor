@@ -37,6 +37,11 @@ let revision = 0
 let failSave: boolean
 let cards: { id: string; title: string; status: string; workspace_id: string | null }[]
 let taskRequests: { method?: string; url: string; body?: unknown }[]
+let extraCalendars: (typeof calendar & {
+  subscribed?: boolean
+  last_synced_at?: string | null
+  sync_error?: string | null
+})[]
 const calendar = {
   id: 'default',
   name: '',
@@ -50,6 +55,7 @@ const calendar = {
 
 beforeEach(() => {
   events = []
+  extraCalendars = []
   failSave = false
   cards = []
   taskRequests = []
@@ -74,7 +80,72 @@ beforeEach(() => {
           revision: cards.length,
         })
       if (path === '/api/calendar/calendars')
-        return Response.json({ calendars: [calendar], revision })
+        return Response.json({ calendars: [calendar, ...extraCalendars], revision })
+      if (path === '/api/calendar/subscriptions' && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body))
+        const sub = {
+          id: 'gcal-sub',
+          name: body.name || 'Google Calendar',
+          color: body.color || '#0f8b6c',
+          is_default: false,
+          visible: true,
+          position: 1,
+          subscribed: true,
+          last_synced_at: new Date().toISOString(),
+          sync_error: null,
+          created_at: '',
+          updated_at: '',
+        }
+        extraCalendars.push(sub)
+        const now = new Date()
+        const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 10, 0, 0)
+        const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 11, 0, 0)
+        events.push({
+          id: 'sub-ev:1',
+          event_id: 'sub-ev',
+          series_id: null,
+          occurrence: start.toISOString(),
+          recurring: false,
+          calendar_id: sub.id,
+          title: 'Google Synced Standup',
+          notes: '',
+          location: '',
+          all_day: false,
+          start: start.toISOString(),
+          end: end.toISOString(),
+          tzid: 'UTC',
+          rrule: null,
+          reminders: [],
+          color: null,
+          task_id: null,
+          task_workspace_id: null,
+          source: 'import',
+          reminder_times: [],
+        })
+        return Response.json(
+          {
+            calendar: sub,
+            imported: 1,
+            updated: 0,
+            removed: 0,
+            skipped: 0,
+            not_modified: false,
+            revision: ++revision,
+          },
+          { status: 201 }
+        )
+      }
+      if (path.endsWith('/sync') && init?.method === 'POST') {
+        return Response.json({
+          calendar: extraCalendars[0],
+          imported: 0,
+          updated: 1,
+          removed: 0,
+          skipped: 0,
+          not_modified: false,
+          revision: ++revision,
+        })
+      }
       if (path === '/api/calendar/task-blocks') return Response.json({})
       if (path === '/api/calendar/layers')
         return Response.json({ workspace_id: '', reviews: [], automations: [], footprints: [] })
@@ -401,4 +472,43 @@ it('drops weekly BYDAY when the editor switches to monthly or yearly', () => {
   const yearly = changeFrequency(weekly, 'YEARLY')
   expect(yearly.byDay).toEqual([])
   expect(buildRule(yearly, false)).toBe('FREQ=YEARLY')
+})
+
+it('subscribes to an external iCalendar URL, renders read-only events, and syncs on demand', async () => {
+  mount()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'New event' })).toBeEnabled())
+  fireEvent.click(screen.getByRole('button', { name: 'Import or subscribe' }))
+
+  const dialog = within(screen.getByRole('dialog', { name: 'Import or subscribe' }))
+  fireEvent.change(dialog.getByRole('textbox', { name: 'iCalendar URL' }), {
+    target: { value: 'https://calendar.google.com/calendar/ical/demo/basic.ics' },
+  })
+  fireEvent.change(dialog.getByRole('textbox', { name: 'Calendar name' }), {
+    target: { value: 'Google Work' },
+  })
+  fireEvent.click(dialog.getByRole('button', { name: 'Subscribe' }))
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog', { name: 'Import or subscribe' })).not.toBeInTheDocument()
+  )
+
+  expect(await screen.findByText('Google Work')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('tab', { name: 'Agenda' }))
+  fireEvent.click(await screen.findByRole('button', { name: /Google Synced Standup/ }))
+
+  expect(screen.getByText('Subscribed calendar')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Edit event' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Delete event' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Duplicate' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+  const optionsButtons = screen.getAllByRole('button', { name: 'Calendar options' })
+  fireEvent.click(optionsButtons[1])
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Sync now' }))
+  await waitFor(() =>
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.some(([url]) => String(url).includes('/api/calendar/calendars/gcal-sub/sync'))
+    ).toBe(true)
+  )
 })

@@ -7106,5 +7106,22 @@
   "Identify elements": "Identificare gli elementi",
   "Explain relationships": "Spiegare le relazioni",
   "Read a table or graph": "Leggere una tabella o un grafico",
-  "Selected knowledge points": "Conoscenze selezionate"
+  "Selected knowledge points": "Conoscenze selezionate",
+  "Import or subscribe": "Importa o iscriviti",
+  "Subscribe via URL": "Iscriviti tramite URL",
+  "Import .ics": "Importa .ics",
+  "iCalendar URL": "URL iCalendar",
+  "Paste .ics or webcal:// URL": "Incolla un URL .ics o webcal://",
+  "Paste an iCalendar (.ics) URL from Google Calendar, Apple Calendar, or Outlook.": "Incolla un URL iCalendar (.ics) da Google Calendar, Calendario Apple o Outlook.",
+  "Calendar name (optional)": "Nome calendario (facoltativo)",
+  "iCalendar file": "File iCalendar",
+  "Choose .ics file": "Scegli file .ics",
+  "iCalendar file exceeds 5 MB.": "Il file iCalendar supera i 5 MB.",
+  "Subscribe": "Iscriviti",
+  "Sync failed": "Sincronizzazione non riuscita",
+  "Could not sync the calendar.": "Impossibile sincronizzare il calendario.",
+  "Unsubscribe": "Annulla iscrizione",
+  "Unsubscribe from calendar?": "Annullare l’iscrizione al calendario?",
+  "Subscribed calendar": "Calendario sottoscritto",
+  "Imported from .ics": "Importato da .ics"
 }

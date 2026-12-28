@@ -55,8 +55,12 @@ export function EventEditor({
   }
   const valid = Number.isFinite(draft.start.getTime()) && draft.end > draft.start
   const [addingReminder, setAddingReminder] = useState(false)
-  const calendarId = draft.calendarId ?? calendars.find(c => c.is_default)?.id ?? ''
-  const calendarColor = calendars.find(c => c.id === calendarId)?.color ?? CALENDAR_COLORS[0]
+  const editableCalendars = calendars.filter(c => !c.subscribed)
+  const calendarId =
+    (draft.calendarId && editableCalendars.some(c => c.id === draft.calendarId)
+      ? draft.calendarId
+      : editableCalendars.find(c => c.is_default)?.id ?? editableCalendars[0]?.id) ?? ''
+  const calendarColor = editableCalendars.find(c => c.id === calendarId)?.color ?? CALENDAR_COLORS[0]
   return (
     <form
       className="dt-cal-editor is-quick"
@@ -64,7 +68,7 @@ export function EventEditor({
         event.preventDefault()
         if (valid && !busy)
           onSave(
-            draft,
+            calendarId && draft.calendarId !== calendarId ? { ...draft, calendarId } : draft,
             recurring ? (draft.rrule !== initial.rrule && scope === 'this' ? 'all' : scope) : 'all'
           )
       }}
@@ -278,7 +282,7 @@ export function EventEditor({
               value={calendarId}
               onChange={e => change({ calendarId: e.target.value })}
             >
-              {calendars.map(c => (
+              {editableCalendars.map(c => (
                 <option key={c.id} value={c.id}>
                   {calendarName(c, t)}
                 </option>

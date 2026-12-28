@@ -7088,5 +7088,22 @@
   "Identify elements": "Elemek azonosítása",
   "Explain relationships": "Kapcsolatok magyarázata",
   "Read a table or graph": "Táblázat vagy grafikon értelmezése",
-  "Selected knowledge points": "Kiválasztott ismeretek"
+  "Selected knowledge points": "Kiválasztott ismeretek",
+  "Import or subscribe": "Importálás vagy feliratkozás",
+  "Subscribe via URL": "Feliratkozás URL-lel",
+  "Import .ics": ".ics importálása",
+  "iCalendar URL": "iCalendar URL",
+  "Paste .ics or webcal:// URL": "Illesszen be .ics vagy webcal:// URL-t",
+  "Paste an iCalendar (.ics) URL from Google Calendar, Apple Calendar, or Outlook.": "Illesszen be egy iCalendar (.ics) URL-t a Google Naptárból, az Apple Naptárból vagy az Outlookból.",
+  "Calendar name (optional)": "Naptár neve (opcionális)",
+  "iCalendar file": "iCalendar fájl",
+  "Choose .ics file": ".ics fájl kiválasztása",
+  "iCalendar file exceeds 5 MB.": "Az iCalendar fájl meghaladja az 5 MB-ot.",
+  "Subscribe": "Feliratkozás",
+  "Sync failed": "A szinkronizálás sikertelen",
+  "Could not sync the calendar.": "Nem sikerült szinkronizálni a naptárat.",
+  "Unsubscribe": "Leiratkozás",
+  "Unsubscribe from calendar?": "Leiratkozik a naptárról?",
+  "Subscribed calendar": "Feliratkozott naptár",
+  "Imported from .ics": ".ics fájlból importálva"
 }

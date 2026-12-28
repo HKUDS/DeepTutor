@@ -1026,6 +1026,7 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1047,6 +1048,7 @@
             "default": [],
             "items": {
               "contentMediaType": "application/octet-stream",
+              "format": "binary",
               "type": "string"
             },
             "title": "Files",
@@ -1116,6 +1118,7 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1130,6 +1133,7 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -1153,6 +1157,7 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1168,6 +1173,7 @@
           "file": {
             "contentMediaType": "application/octet-stream",
             "description": "Raw file bytes",
+            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -1195,6 +1201,7 @@
             "anyOf": [
               {
                 "contentMediaType": "application/octet-stream",
+                "format": "binary",
                 "type": "string"
               },
               {
@@ -1211,6 +1218,7 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1246,6 +1254,7 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -1271,6 +1280,7 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1290,6 +1300,7 @@
           "files": {
             "items": {
               "contentMediaType": "application/octet-stream",
+              "format": "binary",
               "type": "string"
             },
             "title": "Files",
@@ -1340,6 +1351,7 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1354,6 +1366,7 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1718,6 +1731,17 @@
             "title": "Is Default",
             "type": "boolean"
           },
+          "last_synced_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Synced At"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -1725,6 +1749,22 @@
           "position": {
             "title": "Position",
             "type": "integer"
+          },
+          "subscribed": {
+            "default": false,
+            "title": "Subscribed",
+            "type": "boolean"
+          },
+          "sync_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sync Error"
           },
           "updated_at": {
             "title": "Updated At",
@@ -3894,6 +3934,48 @@
           "name"
         ],
         "title": "CreateSkillRequest",
+        "type": "object"
+      },
+      "CreateSubscription": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "default": "#0f8b6c",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Color",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "tzid": {
+            "default": "UTC",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Tzid",
+            "type": "string"
+          },
+          "url": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "CreateSubscription",
         "type": "object"
       },
       "CreateSuggestionRequest": {
@@ -6081,6 +6163,93 @@
           "model_id"
         ],
         "title": "ImageDescriptionModelSelection",
+        "type": "object"
+      },
+      "ImportCalendarRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "calendar_id": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Id"
+          },
+          "calendar_name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Name"
+          },
+          "color": {
+            "default": "#2f6fde",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Color",
+            "type": "string"
+          },
+          "content": {
+            "maxLength": 6000000,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "tzid": {
+            "default": "UTC",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Tzid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "ImportCalendarRequest",
+        "type": "object"
+      },
+      "ImportCalendarResponse": {
+        "properties": {
+          "calendar": {
+            "$ref": "#/components/schemas/CalendarEntry"
+          },
+          "imported": {
+            "title": "Imported",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calendar",
+          "imported",
+          "updated",
+          "skipped",
+          "revision"
+        ],
+        "title": "ImportCalendarResponse",
         "type": "object"
       },
       "ImportFromBookRequest": {
@@ -12754,6 +12923,48 @@
           "raw_view_extensions"
         ],
         "title": "SupportedFormats",
+        "type": "object"
+      },
+      "SyncCalendarResponse": {
+        "properties": {
+          "calendar": {
+            "$ref": "#/components/schemas/CalendarEntry"
+          },
+          "imported": {
+            "title": "Imported",
+            "type": "integer"
+          },
+          "not_modified": {
+            "default": false,
+            "title": "Not Modified",
+            "type": "boolean"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calendar",
+          "imported",
+          "updated",
+          "removed",
+          "skipped",
+          "revision"
+        ],
+        "title": "SyncCalendarResponse",
         "type": "object"
       },
       "SyncFolderResponse": {
@@ -22496,6 +22707,81 @@
         ]
       }
     },
+    "/api/calendar/calendars/{id}/sync": {
+      "post": {
+        "description": "Refresh an existing subscribed calendar from its upstream ``.ics`` feed.",
+        "operationId": "sync_subscription_api_calendar_calendars__id__sync_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncCalendarResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync Subscription",
+        "tags": [
+          "calendar"
+        ]
+      }
+    },
     "/api/calendar/events": {
       "get": {
         "operationId": "events_api_calendar_events_get",
@@ -23103,6 +23389,82 @@
         ]
       }
     },
+    "/api/calendar/import": {
+      "post": {
+        "description": "Import an RFC 5545 ``.ics`` document into an editable calendar.",
+        "operationId": "import_ics_api_calendar_import_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportCalendarRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportCalendarResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Ics",
+        "tags": [
+          "calendar"
+        ]
+      }
+    },
     "/api/calendar/layers": {
       "get": {
         "operationId": "layers_api_calendar_layers_get",
@@ -23342,6 +23704,82 @@
           }
         },
         "summary": "Stream",
+        "tags": [
+          "calendar"
+        ]
+      }
+    },
+    "/api/calendar/subscriptions": {
+      "post": {
+        "description": "Subscribe to an external ``.ics`` or ``webcal://`` feed as a read-only calendar.",
+        "operationId": "create_subscription_api_calendar_subscriptions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSubscription"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncCalendarResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Subscription",
         "tags": [
           "calendar"
         ]

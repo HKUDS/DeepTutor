@@ -7088,5 +7088,22 @@
   "Identify elements": "図の要素を特定する",
   "Explain relationships": "関係を説明する",
   "Read a table or graph": "表やグラフを読み取る",
-  "Selected knowledge points": "選択した知識項目"
+  "Selected knowledge points": "選択した知識項目",
+  "Import or subscribe": "インポートまたは登録",
+  "Subscribe via URL": "URLで登録",
+  "Import .ics": ".ics をインポート",
+  "iCalendar URL": "iCalendar URL",
+  "Paste .ics or webcal:// URL": ".ics または webcal:// URL を貼り付け",
+  "Paste an iCalendar (.ics) URL from Google Calendar, Apple Calendar, or Outlook.": "Google カレンダー、Apple カレンダー、または Outlook の iCalendar (.ics) URL を貼り付けてください。",
+  "Calendar name (optional)": "カレンダー名（任意）",
+  "iCalendar file": "iCalendar ファイル",
+  "Choose .ics file": ".ics ファイルを選択",
+  "iCalendar file exceeds 5 MB.": "iCalendar ファイルが 5 MB を超えています。",
+  "Subscribe": "登録",
+  "Sync failed": "同期に失敗しました",
+  "Could not sync the calendar.": "カレンダーを同期できませんでした。",
+  "Unsubscribe": "登録解除",
+  "Unsubscribe from calendar?": "カレンダーの登録を解除しますか？",
+  "Subscribed calendar": "登録済みカレンダー",
+  "Imported from .ics": ".ics からインポート"
 }

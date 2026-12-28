@@ -19,6 +19,9 @@ from datetime import datetime, timedelta, timezone
 import re
 from zoneinfo import ZoneInfo
 
+from .ics_import import ParsedCalendar as ParsedCalendar
+from .ics_import import ParsedEvent as ParsedEvent
+from .ics_import import parse_calendar as parse_calendar
 from .models import CalendarEntry, CalendarEvent
 from .recurrence import Timing, parse_instant, to_wall, zone
 

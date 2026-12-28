@@ -10,6 +10,7 @@ from pathlib import Path
 import sqlite3
 from uuid import uuid4
 
+from .ics_import import ParsedCalendar, ParsedEvent
 from .models import (
     CalendarEntry,
     CalendarEvent,
@@ -73,6 +74,20 @@ class CalendarStore:
                 CREATE INDEX IF NOT EXISTS events_calendar ON events(calendar_id);
                 CREATE INDEX IF NOT EXISTS events_series ON events(series_id);
                 CREATE TABLE IF NOT EXISTS undo(token TEXT PRIMARY KEY, created_at TEXT NOT NULL, before_json TEXT NOT NULL, after_json TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS external_events(
+                    calendar_id TEXT NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+                    external_key TEXT NOT NULL,
+                    event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+                    PRIMARY KEY (calendar_id, external_key)
+                );
+                CREATE INDEX IF NOT EXISTS external_events_event ON external_events(event_id);
+                CREATE TABLE IF NOT EXISTS subscriptions(
+                    calendar_id TEXT PRIMARY KEY REFERENCES calendars(id) ON DELETE CASCADE,
+                    url TEXT NOT NULL,
+                    tzid TEXT NOT NULL DEFAULT 'UTC',
+                    etag TEXT,
+                    last_modified TEXT
+                );
             """)
             db.execute("BEGIN IMMEDIATE")
             if not db.execute("SELECT 1 FROM calendars LIMIT 1").fetchone():
@@ -194,9 +209,25 @@ class CalendarStore:
                 raise KeyError(id)
             if CalendarEntry.model_validate_json(row[0]).is_default:
                 raise ValueError("The default calendar cannot be deleted.")
+            db.execute("DELETE FROM external_events WHERE calendar_id=?", (id,))
+            db.execute("DELETE FROM subscriptions WHERE calendar_id=?", (id,))
             db.execute("DELETE FROM events WHERE calendar_id=?", (id,))
             db.execute("DELETE FROM calendars WHERE id=?", (id,))
             return {"revision": self._changed(db)}
+
+    @staticmethod
+    def _calendar_entry(db, calendar_id: str) -> CalendarEntry | None:
+        row = db.execute("SELECT payload FROM calendars WHERE id=?", (calendar_id,)).fetchone()
+        return None if row is None else CalendarEntry.model_validate_json(row[0])
+
+    @classmethod
+    def _require_writable_calendar(cls, db, calendar_id: str) -> CalendarEntry:
+        entry = cls._calendar_entry(db, calendar_id)
+        if entry is None:
+            raise ValueError("Calendar not found.")
+        if entry.subscribed:
+            raise ValueError("Subscribed calendars are read-only.")
+        return entry
 
     @staticmethod
     def _get(db, id):
@@ -212,12 +243,15 @@ class CalendarStore:
             (event.id, event.calendar_id, event.series_id, event.model_dump_json()),
         )
 
-    @staticmethod
-    def _validated(db, data):
+    @classmethod
+    def _validated(cls, db, data, *, allow_subscribed: bool = False):
         payload = EventInput.model_validate(data)
         payload.calendar_id = payload.calendar_id or "default"
-        if not db.execute("SELECT 1 FROM calendars WHERE id=?", (payload.calendar_id,)).fetchone():
+        entry = cls._calendar_entry(db, payload.calendar_id)
+        if entry is None:
             raise ValueError("Calendar not found.")
+        if entry.subscribed and not allow_subscribed:
+            raise ValueError("Subscribed calendars are read-only.")
         if payload.rrule:
             payload.rrule = normalize_rule(
                 payload.rrule,
@@ -261,6 +295,7 @@ class CalendarStore:
         with self.connect(write=True) as db:
             event = self._get(db, id)
             master = self._get(db, event.series_id) if event.series_id else event
+            self._require_writable_calendar(db, master.calendar_id)
             changes = request.changes.model_dump(exclude_unset=True)
             key = request.occurrence or event.recurrence_id
             scope = request.scope
@@ -446,6 +481,7 @@ class CalendarStore:
         """The stored row holding one instance's task link, or, for a series
         instance without an override yet, its unsaved override and the master."""
         event = self._get(db, id)
+        self._require_writable_calendar(db, event.calendar_id)
         if event.series_id or not event.rrule:
             return event, None
         rule = timing(event)
@@ -515,6 +551,7 @@ class CalendarStore:
         with self.connect(write=True) as db:
             event = self._get(db, id)
             master = self._get(db, event.series_id) if event.series_id else event
+            self._require_writable_calendar(db, master.calendar_id)
             key = occurrence or event.recurrence_id
             before = self._series(db, master.id)
             rule = timing(master)
@@ -692,6 +729,346 @@ class CalendarStore:
             return (0, timestamp) if timestamp >= moment.timestamp() else (1, -timestamp)
 
         return {"events": sorted(hits, key=order)[:limit]}
+
+    @staticmethod
+    def _external_key(uid: str, recurrence_id: str | None = None) -> str:
+        return f"{uid}\x00{recurrence_id or ''}"
+
+    def _upsert_external_event(
+        self,
+        db,
+        *,
+        calendar_id: str,
+        external_key: str,
+        parsed: ParsedEvent,
+        series_id: str | None,
+        recurrence_id: str | None,
+        existing_map: dict[str, str],
+        existing_events: dict[str, CalendarEvent],
+        stamp: str,
+    ) -> tuple[CalendarEvent, str]:
+        validated = self._validated(
+            db,
+            {
+                "calendar_id": calendar_id,
+                "title": parsed.title,
+                "notes": parsed.notes,
+                "location": parsed.location,
+                "all_day": parsed.all_day,
+                "start": parsed.start,
+                "end": parsed.end,
+                "tzid": parsed.tzid,
+                "rrule": None if series_id else parsed.rrule,
+                "reminders": parsed.reminders,
+            },
+            allow_subscribed=True,
+        )
+        exdates = [] if series_id else list(parsed.exdates)
+        old_id = existing_map.get(external_key)
+        old = existing_events.get(old_id) if old_id else None
+        if old is not None:
+            candidate = old.model_copy(
+                update={
+                    **validated,
+                    "color": old.color,
+                    "task_id": old.task_id,
+                    "task_workspace_id": old.task_workspace_id,
+                    "exdates": exdates,
+                    "series_id": series_id,
+                    "recurrence_id": recurrence_id,
+                    "source": "import",
+                }
+            )
+            if candidate.model_dump(exclude={"updated_at"}) == old.model_dump(
+                exclude={"updated_at"}
+            ):
+                return old, "unchanged"
+            updated = candidate.model_copy(update={"updated_at": stamp})
+            self._put(db, updated)
+            existing_events[updated.id] = updated
+            return updated, "updated"
+
+        created = CalendarEvent(
+            **validated,
+            id=uuid4().hex,
+            exdates=exdates,
+            series_id=series_id,
+            recurrence_id=recurrence_id,
+            source="import",
+            created_at=stamp,
+            updated_at=stamp,
+        )
+        self._put(db, created)
+        db.execute(
+            "INSERT OR REPLACE INTO external_events VALUES(?,?,?)",
+            (calendar_id, external_key, created.id),
+        )
+        existing_map[external_key] = created.id
+        existing_events[created.id] = created
+        return created, "imported"
+
+    def _apply_parsed_events(
+        self,
+        db,
+        calendar_id: str,
+        parsed: ParsedCalendar,
+        *,
+        prune_missing: bool,
+    ) -> tuple[int, int, int]:
+        stamp = now()
+        existing_events = {
+            row.id: row
+            for (payload,) in db.execute(
+                "SELECT payload FROM events WHERE calendar_id=?", (calendar_id,)
+            )
+            for row in (CalendarEvent.model_validate_json(payload),)
+        }
+        existing_map = {
+            ext_key: ev_id
+            for ext_key, ev_id in db.execute(
+                "SELECT external_key, event_id FROM external_events WHERE calendar_id=?",
+                (calendar_id,),
+            )
+            if ev_id in existing_events
+        }
+
+        imported = 0
+        updated = 0
+        seen_event_ids: set[str] = set()
+        master_ids: dict[str, str] = {}
+
+        for master in parsed.masters:
+            ext_key = self._external_key(master.uid, None)
+            event, outcome = self._upsert_external_event(
+                db,
+                calendar_id=calendar_id,
+                external_key=ext_key,
+                parsed=master,
+                series_id=None,
+                recurrence_id=None,
+                existing_map=existing_map,
+                existing_events=existing_events,
+                stamp=stamp,
+            )
+            if outcome == "imported":
+                imported += 1
+            elif outcome == "updated":
+                updated += 1
+            seen_event_ids.add(event.id)
+            master_ids[master.uid] = event.id
+
+        for uid, items in parsed.overrides.items():
+            master_id = master_ids.get(uid)
+            if not master_id:
+                continue
+            for item in items:
+                if not item.recurrence_id:
+                    continue
+                ext_key = self._external_key(uid, item.recurrence_id)
+                event, outcome = self._upsert_external_event(
+                    db,
+                    calendar_id=calendar_id,
+                    external_key=ext_key,
+                    parsed=item,
+                    series_id=master_id,
+                    recurrence_id=item.recurrence_id,
+                    existing_map=existing_map,
+                    existing_events=existing_events,
+                    stamp=stamp,
+                )
+                if outcome == "imported":
+                    imported += 1
+                elif outcome == "updated":
+                    updated += 1
+                seen_event_ids.add(event.id)
+
+        removed = 0
+        if prune_missing:
+            stale_ids = [ev_id for ev_id in existing_events if ev_id not in seen_event_ids]
+            for ev_id in stale_ids:
+                db.execute(
+                    "DELETE FROM external_events WHERE calendar_id=? AND event_id=?",
+                    (calendar_id, ev_id),
+                )
+                db.execute("DELETE FROM events WHERE id=?", (ev_id,))
+                removed += 1
+
+        return imported, updated, removed
+
+    def import_ics(
+        self,
+        parsed: ParsedCalendar,
+        *,
+        calendar_id: str | None = None,
+        calendar_name: str | None = None,
+        color: str = "#2f6fde",
+    ) -> dict:
+        """Import parsed ``.ics`` events into an editable calendar."""
+        with self.connect(write=True) as db:
+            if calendar_id is not None:
+                entry = self._calendar_entry(db, calendar_id)
+                if entry is None:
+                    raise KeyError(calendar_id)
+                if entry.subscribed:
+                    raise ValueError("Subscribed calendars are read-only.")
+            else:
+                stamp = now()
+                chosen_name = (calendar_name or parsed.name or "Imported").strip()[
+                    :80
+                ] or "Imported"
+                position = db.execute("SELECT COUNT(*) FROM calendars").fetchone()[0]
+                entry = CalendarEntry(
+                    id=uuid4().hex,
+                    name=chosen_name,
+                    color=color,
+                    visible=True,
+                    position=position,
+                    is_default=False,
+                    subscribed=False,
+                    created_at=stamp,
+                    updated_at=stamp,
+                )
+                db.execute("INSERT INTO calendars VALUES(?,?)", (entry.id, entry.model_dump_json()))
+
+            imported, updated, _ = self._apply_parsed_events(
+                db, entry.id, parsed, prune_missing=False
+            )
+            return {
+                "calendar": entry,
+                "imported": imported,
+                "updated": updated,
+                "skipped": parsed.skipped,
+                "revision": self._changed(db),
+            }
+
+    def create_subscription(
+        self,
+        *,
+        url: str,
+        tzid: str,
+        parsed: ParsedCalendar,
+        name: str | None = None,
+        color: str = "#0f8b6c",
+        etag: str | None = None,
+        last_modified: str | None = None,
+    ) -> dict:
+        """Create a read-only subscribed calendar and populate its initial events."""
+        stamp = now()
+        chosen_name = (name or parsed.name or "Subscribed").strip()[:80] or "Subscribed"
+        with self.connect(write=True) as db:
+            position = db.execute("SELECT COUNT(*) FROM calendars").fetchone()[0]
+            entry = CalendarEntry(
+                id=uuid4().hex,
+                name=chosen_name,
+                color=color,
+                visible=True,
+                position=position,
+                is_default=False,
+                subscribed=True,
+                last_synced_at=stamp,
+                sync_error=None,
+                created_at=stamp,
+                updated_at=stamp,
+            )
+            db.execute("INSERT INTO calendars VALUES(?,?)", (entry.id, entry.model_dump_json()))
+            db.execute(
+                "INSERT INTO subscriptions VALUES(?,?,?,?,?)",
+                (entry.id, url, tzid, etag, last_modified),
+            )
+            imported, updated, removed = self._apply_parsed_events(
+                db, entry.id, parsed, prune_missing=True
+            )
+            return {
+                "calendar": entry,
+                "imported": imported,
+                "updated": updated,
+                "removed": removed,
+                "skipped": parsed.skipped,
+                "not_modified": False,
+                "revision": self._changed(db),
+            }
+
+    def get_subscription_meta(self, calendar_id: str) -> dict:
+        """Return stored fetch metadata for a subscribed calendar."""
+        with self.connect() as db:
+            entry = self._calendar_entry(db, calendar_id)
+            if entry is None:
+                raise KeyError(calendar_id)
+            row = db.execute(
+                "SELECT url, tzid, etag, last_modified FROM subscriptions WHERE calendar_id=?",
+                (calendar_id,),
+            ).fetchone()
+            if not entry.subscribed or row is None:
+                raise ValueError("This calendar is not a subscription.")
+            return {
+                "url": row[0],
+                "tzid": row[1] or "UTC",
+                "etag": row[2],
+                "last_modified": row[3],
+            }
+
+    def apply_subscription_sync(
+        self,
+        calendar_id: str,
+        *,
+        parsed: ParsedCalendar | None,
+        not_modified: bool = False,
+        etag: str | None = None,
+        last_modified: str | None = None,
+    ) -> dict:
+        """Reconcile a subscribed calendar with a freshly fetched ``.ics`` feed."""
+        stamp = now()
+        with self.connect(write=True) as db:
+            entry = self._calendar_entry(db, calendar_id)
+            if entry is None:
+                raise KeyError(calendar_id)
+            if not entry.subscribed:
+                raise ValueError("This calendar is not a subscription.")
+            imported = updated = removed = skipped = 0
+            if not not_modified and parsed is not None:
+                imported, updated, removed = self._apply_parsed_events(
+                    db, calendar_id, parsed, prune_missing=True
+                )
+                skipped = parsed.skipped
+            entry = entry.model_copy(
+                update={
+                    "last_synced_at": stamp,
+                    "sync_error": None,
+                    "updated_at": stamp,
+                }
+            )
+            db.execute(
+                "UPDATE calendars SET payload=? WHERE id=?",
+                (entry.model_dump_json(), calendar_id),
+            )
+            db.execute(
+                "UPDATE subscriptions SET etag=COALESCE(?, etag), last_modified=COALESCE(?, last_modified) WHERE calendar_id=?",
+                (etag, last_modified, calendar_id),
+            )
+            return {
+                "calendar": entry,
+                "imported": imported,
+                "updated": updated,
+                "removed": removed,
+                "skipped": skipped,
+                "not_modified": not_modified,
+                "revision": self._changed(db),
+            }
+
+    def record_subscription_error(self, calendar_id: str, message: str) -> CalendarEntry:
+        """Persist the latest sync error on a subscribed calendar without clearing events."""
+        stamp = now()
+        with self.connect(write=True) as db:
+            entry = self._calendar_entry(db, calendar_id)
+            if entry is None:
+                raise KeyError(calendar_id)
+            entry = entry.model_copy(update={"sync_error": message[:300], "updated_at": stamp})
+            db.execute(
+                "UPDATE calendars SET payload=? WHERE id=?",
+                (entry.model_dump_json(), calendar_id),
+            )
+            self._changed(db)
+            return entry
 
 
 def get_calendar_store():

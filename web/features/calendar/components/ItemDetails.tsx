@@ -12,6 +12,7 @@ import {
   CircleDashed,
   Copy,
   Footprints,
+  Link2,
   ListPlus,
   MapPin,
   MessageSquare,
@@ -21,6 +22,7 @@ import {
   Sparkles,
   Text,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -100,6 +102,7 @@ export function EventDetails({
   const locale = i18n.language
   const { occurrence } = item
   const calendar = calendars.find(entry => entry.id === occurrence.calendar_id)
+  const readOnly = Boolean(calendar?.subscribed)
   return (
     <div className="dt-cal-detail">
       <Head
@@ -108,9 +111,13 @@ export function EventDetails({
         sub={describeWhen(item.start, item.end, item.allDay, locale)}
         actions={
           <>
-            <HeaderActionButton icon={Pencil} label={t('Edit event')} onClick={onEdit} />
+            {!readOnly && (
+              <HeaderActionButton icon={Pencil} label={t('Edit event')} onClick={onEdit} />
+            )}
             <HeaderActionButton icon={Copy} label={t('Duplicate')} onClick={onDuplicate} />
-            <HeaderActionButton icon={Trash2} label={t('Delete event')} onClick={onDelete} />
+            {!readOnly && (
+              <HeaderActionButton icon={Trash2} label={t('Delete event')} onClick={onDelete} />
+            )}
             <HeaderActionButton icon={X} label={t('Close')} onClick={onClose} />
           </>
         }
@@ -119,35 +126,36 @@ export function EventDetails({
         <Row icon={Repeat}>{describeRule(occurrence.rrule, item.start, locale, t)}</Row>
       )}
       {occurrence.location && <Row icon={MapPin}>{occurrence.location}</Row>}
-      {occurrence.task_id ? (
-        <Row icon={task?.status === 'done' ? CircleCheck : CircleDashed}>
-          <div className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate">
-              {task
-                ? t('Time block for “{{task}}”', { task: task.title })
-                : t('Time block for a task in another workspace')}
-            </span>
-            {task && task.status !== 'done' && (
-              <button
-                type="button"
-                className="dt-cal-text-button"
-                onClick={() => onCompleteTask(task)}
-              >
-                {t('Mark done')}
+      {!readOnly &&
+        (occurrence.task_id ? (
+          <Row icon={task?.status === 'done' ? CircleCheck : CircleDashed}>
+            <div className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate">
+                {task
+                  ? t('Time block for “{{task}}”', { task: task.title })
+                  : t('Time block for a task in another workspace')}
+              </span>
+              {task && task.status !== 'done' && (
+                <button
+                  type="button"
+                  className="dt-cal-text-button"
+                  onClick={() => onCompleteTask(task)}
+                >
+                  {t('Mark done')}
+                </button>
+              )}
+              <button type="button" className="dt-cal-text-button" onClick={onUnlinkTask}>
+                {t('Unlink')}
               </button>
-            )}
-            <button type="button" className="dt-cal-text-button" onClick={onUnlinkTask}>
-              {t('Unlink')}
+            </div>
+          </Row>
+        ) : (
+          <Row icon={ListPlus}>
+            <button type="button" className="dt-cal-text-button" onClick={onAddTask}>
+              {t('Add to Task Board')}
             </button>
-          </div>
-        </Row>
-      ) : (
-        <Row icon={ListPlus}>
-          <button type="button" className="dt-cal-text-button" onClick={onAddTask}>
-            {t('Add to Task Board')}
-          </button>
-        </Row>
-      )}
+          </Row>
+        ))}
       {occurrence.notes && (
         <Row icon={Text}>
           <p className="dt-cal-detail-notes">{occurrence.notes}</p>
@@ -173,6 +181,11 @@ export function EventDetails({
         </Row>
       )}
       {occurrence.source === 'dito' && <Row icon={Sparkles}>{t('Scheduled by Dito')}</Row>}
+      {readOnly ? (
+        <Row icon={Link2}>{t('Subscribed calendar')}</Row>
+      ) : (
+        occurrence.source === 'import' && <Row icon={Upload}>{t('Imported from .ics')}</Row>
+      )}
     </div>
   )
 }

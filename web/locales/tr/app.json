@@ -7088,5 +7088,22 @@
   "Identify elements": "Öğeleri tanımla",
   "Explain relationships": "İlişkileri açıkla",
   "Read a table or graph": "Tablo veya grafik oku",
-  "Selected knowledge points": "Seçilen bilgi noktaları"
+  "Selected knowledge points": "Seçilen bilgi noktaları",
+  "Import or subscribe": "İçe aktar veya abone ol",
+  "Subscribe via URL": "URL ile abone ol",
+  "Import .ics": ".ics içe aktar",
+  "iCalendar URL": "iCalendar URL’si",
+  "Paste .ics or webcal:// URL": ".ics veya webcal:// URL’sini yapıştırın",
+  "Paste an iCalendar (.ics) URL from Google Calendar, Apple Calendar, or Outlook.": "Google Takvim, Apple Takvim veya Outlook’tan bir iCalendar (.ics) URL’si yapıştırın.",
+  "Calendar name (optional)": "Takvim adı (isteğe bağlı)",
+  "iCalendar file": "iCalendar dosyası",
+  "Choose .ics file": ".ics dosyası seçin",
+  "iCalendar file exceeds 5 MB.": "iCalendar dosyası 5 MB sınırını aşıyor.",
+  "Subscribe": "Abone ol",
+  "Sync failed": "Eşitleme başarısız",
+  "Could not sync the calendar.": "Takvim eşitlenemedi.",
+  "Unsubscribe": "Abonelikten çık",
+  "Unsubscribe from calendar?": "Takvim aboneliğinden çıkılsın mı?",
+  "Subscribed calendar": "Abone olunan takvim",
+  "Imported from .ics": ".ics dosyasından içe aktarıldı"
 }

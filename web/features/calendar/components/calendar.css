@@ -1265,6 +1265,101 @@ button.dt-cal-rail-link {
 .dt-cal-add {
   color: var(--muted-foreground);
 }
+.dt-cal-sub-badge.is-error {
+  color: var(--destructive);
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+@keyframes dt-cal-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.dt-cal-spin {
+  animation: dt-cal-spin 0.9s linear infinite;
+}
+.dt-cal-import-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dt-cal-import-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--secondary);
+}
+.dt-cal-import-tabs button {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+.dt-cal-import-tabs button[aria-selected='true'] {
+  background: var(--background);
+  color: var(--foreground);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgb(15 15 15 / 0.08);
+}
+.dt-cal-import-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.dt-cal-import-label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+.dt-cal-import-input {
+  height: 32px;
+  width: 100%;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 400;
+}
+.dt-cal-import-input:focus {
+  outline: none;
+  border-color: var(--ring, var(--primary));
+}
+.dt-cal-file-picker {
+  height: 34px;
+  width: 100%;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px dashed var(--border);
+  background: var(--secondary);
+  color: var(--foreground);
+  font-size: 12.5px;
+  font-weight: 400;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.dt-cal-file-picker:hover {
+  border-color: var(--foreground);
+}
+.dt-cal-import-colors {
+  margin-bottom: 0;
+  padding-top: 2px;
+}
 .dt-cal-agenda-date {
   width: 95px;
   flex-shrink: 0;

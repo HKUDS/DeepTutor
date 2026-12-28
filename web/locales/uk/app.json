@@ -7124,5 +7124,22 @@
   "Identify elements": "Визначити елементи",
   "Explain relationships": "Пояснити зв’язки",
   "Read a table or graph": "Прочитати таблицю або графік",
-  "Selected knowledge points": "Вибрані знання"
+  "Selected knowledge points": "Вибрані знання",
+  "Import or subscribe": "Імпортувати або підписатися",
+  "Subscribe via URL": "Підписатися за URL",
+  "Import .ics": "Імпортувати .ics",
+  "iCalendar URL": "URL iCalendar",
+  "Paste .ics or webcal:// URL": "Вставте URL .ics або webcal://",
+  "Paste an iCalendar (.ics) URL from Google Calendar, Apple Calendar, or Outlook.": "Вставте URL iCalendar (.ics) із Google Календаря, Apple Календаря або Outlook.",
+  "Calendar name (optional)": "Назва календаря (необов’язково)",
+  "iCalendar file": "Файл iCalendar",
+  "Choose .ics file": "Вибрати файл .ics",
+  "iCalendar file exceeds 5 MB.": "Файл iCalendar перевищує 5 МБ.",
+  "Subscribe": "Підписатися",
+  "Sync failed": "Помилка синхронізації",
+  "Could not sync the calendar.": "Не вдалося синхронізувати календар.",
+  "Unsubscribe": "Відписатися",
+  "Unsubscribe from calendar?": "Відписатися від календаря?",
+  "Subscribed calendar": "Підписаний календар",
+  "Imported from .ics": "Імпортовано з .ics"
 }

@@ -67,6 +67,10 @@ export interface AutomationItem extends ItemBase {
 }
 export type CalendarItem = EventItem | TaskItem | ReviewItem | AutomationItem
 
+export function isEditableEvent(item: CalendarItem): item is EventItem {
+  return item.kind === 'event' && !item.calendar?.subscribed
+}
+
 /** Automations are moments; they take this much room in a time grid. */
 export const AUTOMATION_MINUTES = 30
 

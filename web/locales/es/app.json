@@ -7106,5 +7106,22 @@
   "Start check": "Iniciar comprobación",
   "Finish or skip the pending question before changing the prerequisite check.": "Termina u omite la pregunta pendiente antes de cambiar la comprobación de prerrequisitos.",
   "Loading prerequisite checks…": "Cargando comprobaciones de prerrequisitos…",
-  "Assessment limited to covered material": "Evaluación limitada al material cubierto"
+  "Assessment limited to covered material": "Evaluación limitada al material cubierto",
+  "Import or subscribe": "Importar o suscribirse",
+  "Subscribe via URL": "Suscribirse por URL",
+  "Import .ics": "Importar .ics",
+  "iCalendar URL": "URL de iCalendar",
+  "Paste .ics or webcal:// URL": "Pega una URL .ics o webcal://",
+  "Paste an iCalendar (.ics) URL from Google Calendar, Apple Calendar, or Outlook.": "Pega una URL de iCalendar (.ics) de Google Calendar, Calendario de Apple u Outlook.",
+  "Calendar name (optional)": "Nombre del calendario (opcional)",
+  "iCalendar file": "Archivo iCalendar",
+  "Choose .ics file": "Elegir archivo .ics",
+  "iCalendar file exceeds 5 MB.": "El archivo iCalendar supera los 5 MB.",
+  "Subscribe": "Suscribirse",
+  "Sync failed": "Error de sincronización",
+  "Could not sync the calendar.": "No se pudo sincronizar el calendario.",
+  "Unsubscribe": "Cancelar suscripción",
+  "Unsubscribe from calendar?": "¿Cancelar suscripción al calendario?",
+  "Subscribed calendar": "Calendario suscrito",
+  "Imported from .ics": "Importado desde .ics"
 }

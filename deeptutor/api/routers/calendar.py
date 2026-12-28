@@ -13,10 +13,14 @@ from pydantic import ValidationError
 
 from deeptutor.api.utils.http_headers import content_disposition
 from deeptutor.services.calendar import models as m
-from deeptutor.services.calendar.ics import ics_filename, render_calendar
+from deeptutor.services.calendar.ics import ics_filename, parse_calendar, render_calendar
 from deeptutor.services.calendar.layers import owner_key, read_layers
 from deeptutor.services.calendar.recurrence import parse_instant, zone
 from deeptutor.services.calendar.store import TaskLinked, get_calendar_store
+from deeptutor.services.calendar.subscription import (
+    fetch_subscription_ics,
+    normalize_subscription_url,
+)
 from deeptutor.services.task_board import CreateCard, UpdateCard, get_task_board_store
 from deeptutor.services.workspace.context import workspace_context
 
@@ -120,6 +124,72 @@ def update_calendar(id: str, payload: m.UpdateCalendar):
 def delete_calendar(id: str):
     with errors():
         return get_calendar_store().delete_calendar(id)
+
+
+@router.post("/import", response_model=m.ImportCalendarResponse)
+def import_ics(payload: m.ImportCalendarRequest):
+    """Import an RFC 5545 ``.ics`` document into an editable calendar."""
+    store = get_calendar_store()
+    with errors():
+        parsed = parse_calendar(payload.content, default_tzid=payload.tzid)
+        return store.import_ics(
+            parsed,
+            calendar_id=payload.calendar_id,
+            calendar_name=payload.calendar_name,
+            color=payload.color,
+        )
+
+
+@router.post("/subscriptions", response_model=m.SyncCalendarResponse, status_code=201)
+async def create_subscription(payload: m.CreateSubscription):
+    """Subscribe to an external ``.ics`` or ``webcal://`` feed as a read-only calendar."""
+    store = await asyncio.to_thread(get_calendar_store)
+    with errors():
+        normalised_url = normalize_subscription_url(payload.url)
+        fetched = await fetch_subscription_ics(normalised_url)
+        parsed = await asyncio.to_thread(parse_calendar, fetched.content, default_tzid=payload.tzid)
+        return await asyncio.to_thread(
+            store.create_subscription,
+            url=normalised_url,
+            tzid=payload.tzid,
+            parsed=parsed,
+            name=payload.name,
+            color=payload.color,
+            etag=fetched.etag,
+            last_modified=fetched.last_modified,
+        )
+
+
+@router.post("/calendars/{id}/sync", response_model=m.SyncCalendarResponse)
+async def sync_subscription(id: str):
+    """Refresh an existing subscribed calendar from its upstream ``.ics`` feed."""
+    store = await asyncio.to_thread(get_calendar_store)
+    with errors():
+        meta = await asyncio.to_thread(store.get_subscription_meta, id)
+    try:
+        fetched = await fetch_subscription_ics(
+            meta["url"],
+            etag=meta["etag"],
+            last_modified=meta["last_modified"],
+        )
+        parsed = (
+            None
+            if fetched.not_modified
+            else await asyncio.to_thread(parse_calendar, fetched.content, default_tzid=meta["tzid"])
+        )
+    except ValueError as exc:
+        await asyncio.to_thread(store.record_subscription_error, id, str(exc))
+        raise HTTPException(400, str(exc)) from exc
+
+    with errors():
+        return await asyncio.to_thread(
+            store.apply_subscription_sync,
+            id,
+            parsed=parsed,
+            not_modified=fetched.not_modified,
+            etag=fetched.etag,
+            last_modified=fetched.last_modified,
+        )
 
 
 @router.get("/events", response_model=m.OccurrenceList)

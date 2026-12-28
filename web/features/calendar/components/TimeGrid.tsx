@@ -29,6 +29,7 @@ import {
 } from '../model/dates'
 import {
   compareItems,
+  isEditableEvent,
   isSpanItem,
   itemDays,
   minutesOnDay,
@@ -395,7 +396,7 @@ export function TimeGrid({
     mode: 'move' | 'resize',
     segmentDay: DateKey
   ) => {
-    if (item.kind !== 'event') return
+    if (!isEditableEvent(item)) return
     event.stopPropagation()
     const column = columnAt(event.clientX)
     const pointer = column
@@ -422,7 +423,7 @@ export function TimeGrid({
     const day = spanDayAt(event.clientX)
     if (!day) return
     if (item) {
-      if (item.kind !== 'event') return
+      if (!isEditableEvent(item)) return
       event.stopPropagation()
       beginPointer(
         event,
@@ -574,10 +575,10 @@ export function TimeGrid({
                   if (item.kind === 'task') writeTaskDrag(event.dataTransfer, item.card.id)
                 }}
                 onPointerDown={event => {
-                  if (item.kind === 'event') startSpan(event, item)
+                  if (isEditableEvent(item)) startSpan(event, item)
                 }}
                 onClick={event => {
-                  if (item.kind !== 'event') onOpenItem(item, anchorOf(event.currentTarget)!)
+                  if (!isEditableEvent(item)) onOpenItem(item, anchorOf(event.currentTarget)!)
                 }}
               />
             )
@@ -646,7 +647,7 @@ export function TimeGrid({
                           drag.item.key === item.key)
                       }
                       past={item.end <= now}
-                      resizable={item.kind === 'event' && segmentEnds}
+                      resizable={isEditableEvent(item) && segmentEnds}
                       onPointerDown={(event, mode) => startItem(event, item, mode, key)}
                       onOpen={anchor => onOpenItem(item, anchor)}
                     />
@@ -724,8 +725,8 @@ function TimedBlock({
         className="dt-cal-block-body"
         aria-label={`${itemTitle(item, t)}, ${item.kind === 'automation' ? formatTime(item.start, i18n.language) : time}`}
         onClick={event => {
-          // Events open from the pointer gesture; this path is for keyboards.
-          if (event.detail === 0 || item.kind !== 'event') onOpen(anchorOf(event.currentTarget)!)
+          // Events open from the pointer gesture; this path is for keyboards and read-only items.
+          if (event.detail === 0 || !isEditableEvent(item)) onOpen(anchorOf(event.currentTarget)!)
         }}
       >
         <span className="dt-cal-block-title">

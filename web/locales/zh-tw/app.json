@@ -7088,5 +7088,22 @@
   "Identify elements": "識別圖中元素",
   "Explain relationships": "解釋圖中關係",
   "Read a table or graph": "解讀表格或圖表",
-  "Selected knowledge points": "已選知識點"
+  "Selected knowledge points": "已選知識點",
+  "Import or subscribe": "匯入或訂閱",
+  "Subscribe via URL": "透過連結訂閱",
+  "Import .ics": "匯入 .ics",
+  "iCalendar URL": "iCalendar 訂閱連結",
+  "Paste .ics or webcal:// URL": "貼上 .ics 或 webcal:// 連結",
+  "Paste an iCalendar (.ics) URL from Google Calendar, Apple Calendar, or Outlook.": "貼上來自 Google Calendar、Apple 日曆或 Outlook 的 iCalendar (.ics) 連結。",
+  "Calendar name (optional)": "日曆名稱（選填）",
+  "iCalendar file": "iCalendar 檔案",
+  "Choose .ics file": "選擇 .ics 檔案",
+  "iCalendar file exceeds 5 MB.": "iCalendar 檔案超過 5 MB。",
+  "Subscribe": "訂閱",
+  "Sync failed": "同步失敗",
+  "Could not sync the calendar.": "無法同步該日曆。",
+  "Unsubscribe": "取消訂閱",
+  "Unsubscribe from calendar?": "確定取消訂閱該日曆？",
+  "Subscribed calendar": "訂閱日曆",
+  "Imported from .ics": "匯入自 .ics"
 }

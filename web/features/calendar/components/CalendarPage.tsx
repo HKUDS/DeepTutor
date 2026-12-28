@@ -62,6 +62,7 @@ import {
   FootprintDetails,
 } from './ItemDetails'
 import { EventEditor, ScopeSelect } from './EventEditor'
+import { CalendarImportDialog, type ImportDialogMode } from './CalendarImportDialog'
 import './calendar.css'
 
 type View = 'day' | 'week' | 'month' | 'agenda'
@@ -69,6 +70,7 @@ type Panel = { anchor: Anchor } & (
   | { kind: 'detail'; item: CalendarItem }
   | { kind: 'footprint'; day: api.FootprintDay }
   | { kind: 'edit'; draft: EventDraft; original?: EventItem }
+  | { kind: 'import'; mode: ImportDialogMode; calendarId: string | null }
   | { kind: 'delete'; item: EventItem }
   | { kind: 'calendar-delete'; calendar: api.CalendarEntry }
   | { kind: 'move'; item: EventItem; start: Date; end: Date }
@@ -96,6 +98,8 @@ export default function CalendarPage() {
   const [busy, setBusy] = useState(false)
   const lock = useRef(false)
   const [undo, setUndo] = useState<string | null>(null)
+  const [syncingIds, setSyncingIds] = useState<Set<string>>(() => new Set())
+  const autoSyncedRef = useRef<Set<string>>(new Set())
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<api.SearchHit[] | null>(null)
   const [searching, setSearching] = useState(false)
@@ -311,6 +315,44 @@ export default function CalendarPage() {
       )
     }
   }
+  const syncCalendar = async (calendar: api.CalendarEntry, quiet = false) => {
+    if (!calendar.subscribed || syncingIds.has(calendar.id)) return
+    setSyncingIds(prev => new Set(prev).add(calendar.id))
+    if (!quiet) setError('')
+    try {
+      const response = await api.syncCalendarSubscription(calendar.id)
+      noteCalendarRevision(response.revision)
+      void refreshCalendars()
+    } catch (e) {
+      void refreshCalendars()
+      if (!quiet) {
+        setError(
+          e instanceof api.CalendarRequestError && e.detail
+            ? e.detail
+            : t('Could not sync the calendar.')
+        )
+      }
+    } finally {
+      setSyncingIds(prev => {
+        const next = new Set(prev)
+        next.delete(calendar.id)
+        return next
+      })
+    }
+  }
+  useEffect(() => {
+    if (!calendars) return
+    const threshold = Date.now() - 15 * 60_000
+    for (const cal of calendars) {
+      if (!cal.subscribed || !cal.visible || autoSyncedRef.current.has(cal.id)) continue
+      const last = cal.last_synced_at ? Date.parse(cal.last_synced_at) : 0
+      if (!Number.isFinite(last) || last < threshold) {
+        autoSyncedRef.current.add(cal.id)
+        void syncCalendar(cal, true)
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- auto-refresh stale subscriptions once per mount
+  }, [calendars])
   const drop = (id: string, target: GridDraft) => {
     const card = board?.cards.find(c => c.id === id)
     if (!card || card.archived) return
@@ -336,6 +378,7 @@ export default function CalendarPage() {
     onOpenDay: openDay,
   }
   const editing = panel?.kind === 'edit' ? panel : null
+  const importing = panel?.kind === 'import' ? panel : null
   const gridProps = {
     ...shared,
     draft: editing
@@ -501,7 +544,7 @@ export default function CalendarPage() {
           </button>
         </div>
       )}
-      {error && !editing && (
+      {error && !editing && !importing && (
         <div role="alert" className="dt-cal-alert is-error">
           <span>{error}</span>
         </div>
@@ -549,6 +592,17 @@ export default function CalendarPage() {
             }
             onExportCalendar={calendar => void downloadIcs(calendar.id)}
             onExportAll={() => void downloadIcs()}
+            onOpenImport={(opts, anchor) => {
+              setError('')
+              setPanel({
+                kind: 'import',
+                mode: opts?.mode ?? 'subscribe',
+                calendarId: opts?.calendarId ?? null,
+                anchor: anchor ?? center,
+              })
+            }}
+            onSyncCalendar={calendar => void syncCalendar(calendar)}
+            syncingIds={syncingIds}
             layers={toggles}
             onToggleLayer={key => setToggles(s => ({ ...s, [key]: !s[key] }))}
             notifications={permission}
@@ -594,13 +648,21 @@ export default function CalendarPage() {
         <AnchoredPopover
           anchor={panel.anchor}
           onClose={close}
-          width={panel.kind === 'edit' ? 410 : panel.kind === 'jump' ? 248 : 350}
+          width={
+            panel.kind === 'edit' || panel.kind === 'import'
+              ? 410
+              : panel.kind === 'jump'
+                ? 248
+                : 350
+          }
           label={t(
             panel.kind === 'edit'
               ? 'Edit event'
-              : panel.kind === 'jump'
-                ? 'Calendar'
-                : 'Calendar details'
+              : panel.kind === 'import'
+                ? 'Import or subscribe'
+                : panel.kind === 'jump'
+                  ? 'Calendar'
+                  : 'Calendar details'
           )}
         >
           {panel.kind === 'jump' ? (
@@ -636,6 +698,45 @@ export default function CalendarPage() {
                           { scope: chosen, occurrence: panel.original.occurrence.occurrence }
                         )
                       : api.createEvent(draftToInput(draft)),
+                  () => setPanel(null)
+                )
+              }
+            />
+          ) : panel.kind === 'import' ? (
+            <CalendarImportDialog
+              initialMode={panel.mode}
+              initialCalendarId={panel.calendarId}
+              calendars={entries}
+              usedColors={entries.map(c => c.color)}
+              busy={busy}
+              error={error}
+              onClose={close}
+              onSubscribe={payload =>
+                void act(
+                  async () => {
+                    const res = await api.createSubscription({
+                      ...payload,
+                      tzid: browserTimeZone(),
+                    })
+                    void refreshCalendars()
+                    return res
+                  },
+                  () => setPanel(null)
+                )
+              }
+              onImport={payload =>
+                void act(
+                  async () => {
+                    const res = await api.importIcs({
+                      content: payload.content,
+                      calendar_id: payload.calendarId,
+                      calendar_name: payload.calendarName,
+                      color: payload.color,
+                      tzid: browserTimeZone(),
+                    })
+                    void refreshCalendars()
+                    return res
+                  },
                   () => setPanel(null)
                 )
               }
@@ -786,7 +887,9 @@ export default function CalendarPage() {
                   panel.kind === 'move'
                     ? 'Reschedule event'
                     : panel.kind === 'calendar-delete'
-                      ? 'Delete calendar and its events?'
+                      ? panel.calendar.subscribed
+                        ? 'Unsubscribe from calendar?'
+                        : 'Delete calendar and its events?'
                       : 'Delete event?'
                 )}
               </strong>
@@ -827,7 +930,13 @@ export default function CalendarPage() {
                     )
                   }
                 >
-                  {t(panel.kind === 'move' ? 'Save' : 'Delete')}
+                  {t(
+                    panel.kind === 'move'
+                      ? 'Save'
+                      : panel.kind === 'calendar-delete' && panel.calendar.subscribed
+                        ? 'Unsubscribe'
+                        : 'Delete'
+                  )}
                 </button>
               </div>
             </div>

@@ -34,6 +34,13 @@ Open an event and choose **Add to Task Board** to create a To do card in the cur
 
 For a repeating event, only the occurrence you opened gets a card; the other occurrences stay unlinked until you add them, and edits to all events in the series keep each occurrence's card. If the whole series was reserved as time for one task, the event shows that task instead, and **Unlink** detaches the whole series from it.
 
+## Import or subscribe to external calendars
+
+Choose **Import or subscribe** in the Calendars sidebar to bring external schedules into DeepTutor:
+
+- **Subscribe via URL** connects an external `.ics` or `webcal://` feed (such as Google Calendar's secret iCal address, Apple Calendar, or Outlook) as a read-only calendar. Use **Sync now** in the calendar's menu to refresh on demand, or **Duplicate** on an event to copy it into an editable calendar.
+- **Import .ics** uploads an `.ics` file into an existing editable calendar or a new one. Re-importing updates matching events by `UID` instead of creating duplicates.
+
 ## Plan one week
 
 Keep your classes in an account calendar. In the `Probability` workspace, add a task due Friday and reserve a study event on Wednesday. Review the due-learning layer before choosing that slot. When you switch to another workspace, Wednesday's event remains visible while the task and study layers change to that project's context.

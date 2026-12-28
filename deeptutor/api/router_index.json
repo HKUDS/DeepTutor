@@ -1,5 +1,5 @@
 {
-  "fingerprint": "3597b1a73ddb2dd513d7e949a420a7fdc5a6e0251c8609548d4bddbefd7c215e",
+  "fingerprint": "e406c5167a70bfe6e5e849e5d7b3320d393dea37cb5e61c0790b05c3866117e8",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -2159,6 +2159,30 @@
         "kind": "http",
         "methods": [
           "DELETE"
+        ]
+      },
+      {
+        "path": "/import",
+        "name": "import_ics",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/subscriptions",
+        "name": "create_subscription",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/calendars/{id}/sync",
+        "name": "sync_subscription",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       },
       {

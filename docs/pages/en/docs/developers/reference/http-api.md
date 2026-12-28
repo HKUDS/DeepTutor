@@ -439,6 +439,9 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `POST` | `/api/calendar/calendars` |
 | `PATCH` | `/api/calendar/calendars/{id}` |
 | `DELETE` | `/api/calendar/calendars/{id}` |
+| `POST` | `/api/calendar/import` |
+| `POST` | `/api/calendar/subscriptions` |
+| `POST` | `/api/calendar/calendars/{id}/sync` |
 | `GET` | `/api/calendar/events` |
 | `POST` | `/api/calendar/events` |
 | `PATCH` | `/api/calendar/events/{id}` |

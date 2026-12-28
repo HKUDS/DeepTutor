@@ -21,6 +21,7 @@ import {
 } from '../model/dates'
 import {
   compareItems,
+  isEditableEvent,
   isSpanItem,
   itemDays,
   type CalendarItem,
@@ -149,7 +150,7 @@ export function MonthView({
   }
 
   const beginMove = (event: ReactPointerEvent<HTMLElement>, item: CalendarItem) => {
-    if (item.kind !== 'event') return
+    if (!isEditableEvent(item)) return
     event.stopPropagation()
     const target = event.currentTarget
     const grab = dayAtPoint(event.clientX, event.clientY) ?? dateKey(item.start)
@@ -416,7 +417,7 @@ function MonthWeek({
             }}
             onPointerDown={event => onPointerDownItem(event, item)}
             onClick={event => {
-              if (item.kind !== 'event') onOpenItem(item, anchorOf(event.currentTarget)!)
+              if (!isEditableEvent(item)) onOpenItem(item, anchorOf(event.currentTarget)!)
             }}
           />
         )

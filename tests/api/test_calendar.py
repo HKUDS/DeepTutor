@@ -6,6 +6,7 @@ import pytest
 
 from deeptutor.api.routers import auth, calendar, task_board
 from deeptutor.services.auth import TokenPayload
+from deeptutor.services.calendar.subscription import FetchedFeed
 from deeptutor.services.workspace.activity import WorkspaceActivityMiddleware
 from tests.multi_user.conftest import mu_isolated_root as mu_isolated_root
 
@@ -98,3 +99,128 @@ def test_export_does_not_include_another_users_events(client):
     assert b"SUMMARY:Bob only" not in alice.content
     assert b"SUMMARY:Bob only" in bob.content
     assert b"SUMMARY:Alice only" not in bob.content
+
+
+def test_import_ics_into_existing_and_new_calendar_and_isolates_accounts(client):
+    ics_payload = "\r\n".join(
+        [
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "X-WR-CALNAME:Google Study",
+            "BEGIN:VEVENT",
+            "UID:gcal-1@google.com",
+            "DTSTART:2026-10-17T03:00:00Z".replace("-", ""),
+            "DTEND:2026-10-17T04:00:00Z".replace("-", ""),
+            "SUMMARY:Imported Lecture",
+            "END:VEVENT",
+            "END:VCALENDAR",
+        ]
+    )
+    assert client.post("/api/calendar/import", json={"content": ics_payload}).status_code == 401
+
+    invalid = client.post("/api/calendar/import", headers=h(), json={"content": "NOT AN ICS"})
+    assert invalid.status_code == 400
+
+    res = client.post(
+        "/api/calendar/import",
+        headers=h(),
+        json={"content": ics_payload, "color": "#0f8b6c"},
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["calendar"]["name"] == "Google Study"
+    assert body["calendar"]["subscribed"] is False
+    assert body["imported"] == 1
+
+    # Bob cannot see Alice's imported calendar or event
+    bob_cals = client.get("/api/calendar/calendars", headers=h("bob")).json()["calendars"]
+    assert all(c["name"] != "Google Study" for c in bob_cals)
+    bob_events = client.get(
+        "/api/calendar/events",
+        headers=h("bob"),
+        params={"start": "2026-10-17T00:00:00Z", "end": "2026-10-18T00:00:00Z"},
+    ).json()["occurrences"]
+    assert bob_events == []
+
+
+def test_subscribe_and_sync_feed_redacts_secret_url_and_blocks_edits(client, monkeypatch):
+    feeds = [
+        "\r\n".join(
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "X-WR-CALNAME:Google Personal",
+                "BEGIN:VEVENT",
+                "UID:sub-1@google.com",
+                "DTSTART:20261017T050000Z",
+                "DTEND:20261017T060000Z",
+                "SUMMARY:Doctor Appointment",
+                "END:VEVENT",
+                "END:VCALENDAR",
+            ]
+        ),
+        "\r\n".join(
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "X-WR-CALNAME:Google Personal",
+                "BEGIN:VEVENT",
+                "UID:sub-1@google.com",
+                "DTSTART:20261017T050000Z",
+                "DTEND:20261017T060000Z",
+                "SUMMARY:Doctor Appointment (Confirmed)",
+                "END:VEVENT",
+                "END:VCALENDAR",
+            ]
+        ),
+    ]
+
+    async def fake_fetch(url: str, *, etag=None, last_modified=None):
+        assert "private-secret-token" in url
+        return FetchedFeed(not_modified=False, content=feeds.pop(0), etag='"e1"')
+
+    monkeypatch.setattr(calendar, "fetch_subscription_ics", fake_fetch)
+
+    secret_url = "webcal://calendar.google.com/calendar/ical/alice/private-secret-token/basic.ics"
+    assert client.post("/api/calendar/subscriptions", json={"url": secret_url}).status_code == 401
+
+    created = client.post(
+        "/api/calendar/subscriptions",
+        headers=h(),
+        json={"url": secret_url, "color": "#8a5cc2"},
+    )
+    assert created.status_code == 201, created.text
+    sub_cal = created.json()["calendar"]
+    assert sub_cal["name"] == "Google Personal"
+    assert sub_cal["subscribed"] is True
+    assert "private-secret-token" not in created.text
+
+    # Listing calendars never leaks the secret subscription URL
+    listed = client.get("/api/calendar/calendars", headers=h())
+    assert "private-secret-token" not in listed.text
+
+    # Read-only: creating or deleting events on the subscribed calendar returns 400
+    occ = client.get(
+        "/api/calendar/events",
+        headers=h(),
+        params={"start": "2026-10-17T00:00:00Z", "end": "2026-10-18T00:00:00Z"},
+    ).json()["occurrences"][0]
+    assert occ["title"] == "Doctor Appointment"
+    assert client.delete(f"/api/calendar/events/{occ['event_id']}", headers=h()).status_code == 400
+
+    # Bob cannot sync Alice's subscribed calendar
+    assert (
+        client.post(f"/api/calendar/calendars/{sub_cal['id']}/sync", headers=h("bob")).status_code
+        == 404
+    )
+
+    # Alice syncs and receives the updated event
+    synced = client.post(f"/api/calendar/calendars/{sub_cal['id']}/sync", headers=h())
+    assert synced.status_code == 200, synced.text
+    assert synced.json()["updated"] == 1
+    occ_after = client.get(
+        "/api/calendar/events",
+        headers=h(),
+        params={"start": "2026-10-17T00:00:00Z", "end": "2026-10-18T00:00:00Z"},
+    ).json()["occurrences"][0]
+    assert occ_after["title"] == "Doctor Appointment (Confirmed)"

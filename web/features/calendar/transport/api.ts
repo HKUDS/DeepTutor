@@ -20,8 +20,29 @@ export interface CalendarEntry {
   visible: boolean
   position: number
   is_default: boolean
+  subscribed?: boolean
+  last_synced_at?: string | null
+  sync_error?: string | null
   created_at: string
   updated_at: string
+}
+
+export interface ImportCalendarResponse {
+  calendar: CalendarEntry
+  imported: number
+  updated: number
+  skipped: number
+  revision: number
+}
+
+export interface SyncCalendarResponse {
+  calendar: CalendarEntry
+  imported: number
+  updated: number
+  removed: number
+  skipped: number
+  not_modified: boolean
+  revision: number
 }
 
 export interface EventFields {
@@ -170,6 +191,34 @@ export function updateCalendar(
 }
 export function deleteCalendar(id: string) {
   return json<{ revision: number }>(`/calendars/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+export function importIcs(payload: {
+  content: string
+  calendar_id?: string | null
+  calendar_name?: string | null
+  color?: string
+  tzid?: string
+}) {
+  return json<ImportCalendarResponse>('/import', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+export function createSubscription(payload: {
+  url: string
+  name?: string | null
+  color?: string
+  tzid?: string
+}) {
+  return json<SyncCalendarResponse>('/subscriptions', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+export function syncCalendarSubscription(id: string) {
+  return json<SyncCalendarResponse>(`/calendars/${encodeURIComponent(id)}/sync`, {
+    method: 'POST',
+  })
 }
 
 export function listOccurrences(

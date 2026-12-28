@@ -7088,5 +7088,22 @@
   "Identify elements": "识别图中元素",
   "Explain relationships": "解释图中关系",
   "Read a table or graph": "解读表格或图表",
-  "Selected knowledge points": "已选知识点"
+  "Selected knowledge points": "已选知识点",
+  "Import or subscribe": "导入或订阅",
+  "Subscribe via URL": "通过链接订阅",
+  "Import .ics": "导入 .ics",
+  "iCalendar URL": "iCalendar 订阅链接",
+  "Paste .ics or webcal:// URL": "粘贴 .ics 或 webcal:// 链接",
+  "Paste an iCalendar (.ics) URL from Google Calendar, Apple Calendar, or Outlook.": "粘贴来自 Google Calendar、Apple 日历或 Outlook 的 iCalendar (.ics) 链接。",
+  "Calendar name (optional)": "日历名称（可选）",
+  "iCalendar file": "iCalendar 文件",
+  "Choose .ics file": "选择 .ics 文件",
+  "iCalendar file exceeds 5 MB.": "iCalendar 文件超过 5 MB。",
+  "Subscribe": "订阅",
+  "Sync failed": "同步失败",
+  "Could not sync the calendar.": "无法同步该日历。",
+  "Unsubscribe": "取消订阅",
+  "Unsubscribe from calendar?": "确定取消订阅该日历？",
+  "Subscribed calendar": "订阅日历",
+  "Imported from .ics": "导入自 .ics"
 }

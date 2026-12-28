@@ -75,6 +75,9 @@ class CalendarEntry(BaseModel):
     visible: bool
     position: int
     is_default: bool
+    subscribed: bool = False
+    last_synced_at: str | None = None
+    sync_error: str | None = None
     created_at: str
     updated_at: str
 
@@ -240,6 +243,41 @@ class CalendarList(BaseModel):
 
 class CalendarResponse(BaseModel):
     calendar: CalendarEntry
+    revision: int
+
+
+class ImportCalendarRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    content: str = Field(min_length=1, max_length=6_000_000)
+    calendar_id: Identifier | None = None
+    calendar_name: CalendarName | None = None
+    color: CalendarColor = "#2f6fde"
+    tzid: TimeZoneId = "UTC"
+
+
+class ImportCalendarResponse(BaseModel):
+    calendar: CalendarEntry
+    imported: int
+    updated: int
+    skipped: int
+    revision: int
+
+
+class CreateSubscription(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    name: CalendarName | None = None
+    color: CalendarColor = "#0f8b6c"
+    tzid: TimeZoneId = "UTC"
+
+
+class SyncCalendarResponse(BaseModel):
+    calendar: CalendarEntry
+    imported: int
+    updated: int
+    removed: int
+    skipped: int
+    not_modified: bool = False
     revision: int
 
 

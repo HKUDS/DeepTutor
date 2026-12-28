@@ -1357,6 +1357,26 @@ export interface paths {
     readonly patch: operations["update_calendar_api_calendar_calendars__id__patch"];
     readonly trace?: never;
   };
+  readonly "/api/calendar/calendars/{id}/sync": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /**
+     * Sync Subscription
+     * @description Refresh an existing subscribed calendar from its upstream ``.ics`` feed.
+     */
+    readonly post: operations["sync_subscription_api_calendar_calendars__id__sync_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/calendar/events": {
     readonly parameters: {
       readonly query?: never;
@@ -1453,6 +1473,26 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/calendar/import": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /**
+     * Import Ics
+     * @description Import an RFC 5545 ``.ics`` document into an editable calendar.
+     */
+    readonly post: operations["import_ics_api_calendar_import_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/calendar/layers": {
     readonly parameters: {
       readonly query?: never;
@@ -1498,6 +1538,26 @@ export interface paths {
     readonly get: operations["stream_api_calendar_stream_get"];
     readonly put?: never;
     readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/calendar/subscriptions": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /**
+     * Create Subscription
+     * @description Subscribe to an external ``.ics`` or ``webcal://`` feed as a read-only calendar.
+     */
+    readonly post: operations["create_subscription_api_calendar_subscriptions_post"];
     readonly delete?: never;
     readonly options?: never;
     readonly head?: never;
@@ -13074,7 +13134,10 @@ export interface components {
     };
     /** Body_admin_import_users_api_auth_users_import_post */
     readonly Body_admin_import_users_api_auth_users_import_post: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       readonly file: string;
     };
     /** Body_create_knowledge_base_api_knowledge_bases_post */
@@ -13125,12 +13188,18 @@ export interface components {
     };
     /** Body_import_docx_api_documents_import_docx_post */
     readonly Body_import_docx_api_documents_import_docx_post: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       readonly file: string;
     };
     /** Body_import_preview_api_question_notebook_practice_import_preview_post */
     readonly Body_import_preview_api_question_notebook_practice_import_preview_post: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       readonly file: string;
       /**
        * Target
@@ -13141,13 +13210,17 @@ export interface components {
     };
     /** Body_import_visualizer_api_visualizers_import_post */
     readonly Body_import_visualizer_api_visualizers_import_post: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       readonly file: string;
     };
     /** Body_library_add */
     readonly Body_library_add: {
       /**
        * File
+       * Format: binary
        * @description Raw file bytes
        */
       readonly file: string;
@@ -13169,7 +13242,10 @@ export interface components {
     };
     /** Body_preview_office_upload_api_file_preview_pdf_post */
     readonly Body_preview_office_upload_api_file_preview_pdf_post: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       readonly file: string;
     };
     /** Body_reindex_knowledge_base_api_knowledge_bases__kb_name__reindex_post */
@@ -13192,14 +13268,20 @@ export interface components {
     };
     /** Body_speech_to_text_api_voice_stt_post */
     readonly Body_speech_to_text_api_voice_stt_post: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       readonly file: string;
       /** Language */
       readonly language?: string | null;
     };
     /** Body_upload_avatar_api_auth_profile_avatar_put */
     readonly Body_upload_avatar_api_auth_profile_avatar_put: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       readonly file: string;
     };
     /** Body_upload_files_api_knowledge_bases__kb_name__upload_post */
@@ -13227,12 +13309,18 @@ export interface components {
     };
     /** Body_upload_material_api_reading_materials_post */
     readonly Body_upload_material_api_reading_materials_post: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       readonly file: string;
     };
     /** Body_upload_note_asset_api_documents__doc_id__assets_post */
     readonly Body_upload_note_asset_api_documents__doc_id__assets_post: {
-      /** File */
+      /**
+       * File
+       * Format: binary
+       */
       readonly file: string;
     };
     /** BookEdit */
@@ -13437,10 +13525,19 @@ export interface components {
       readonly id: string;
       /** Is Default */
       readonly is_default: boolean;
+      /** Last Synced At */
+      readonly last_synced_at?: string | null;
       /** Name */
       readonly name: string;
       /** Position */
       readonly position: number;
+      /**
+       * Subscribed
+       * @default false
+       */
+      readonly subscribed: boolean;
+      /** Sync Error */
+      readonly sync_error?: string | null;
       /** Updated At */
       readonly updated_at: string;
       /** Visible */
@@ -14341,6 +14438,23 @@ export interface components {
       readonly name: string;
       /** Tags */
       readonly tags?: readonly string[];
+    };
+    /** CreateSubscription */
+    readonly CreateSubscription: {
+      /**
+       * Color
+       * @default #0f8b6c
+       */
+      readonly color: string;
+      /** Name */
+      readonly name?: string | null;
+      /**
+       * Tzid
+       * @default UTC
+       */
+      readonly tzid: string;
+      /** Url */
+      readonly url: string;
     };
     /** CreateSuggestionRequest */
     readonly CreateSuggestionRequest: {
@@ -15254,6 +15368,37 @@ export interface components {
       readonly id: string;
       /** Name */
       readonly name: string;
+    };
+    /** ImportCalendarRequest */
+    readonly ImportCalendarRequest: {
+      /** Calendar Id */
+      readonly calendar_id?: string | null;
+      /** Calendar Name */
+      readonly calendar_name?: string | null;
+      /**
+       * Color
+       * @default #2f6fde
+       */
+      readonly color: string;
+      /** Content */
+      readonly content: string;
+      /**
+       * Tzid
+       * @default UTC
+       */
+      readonly tzid: string;
+    };
+    /** ImportCalendarResponse */
+    readonly ImportCalendarResponse: {
+      readonly calendar: components["schemas"]["CalendarEntry"];
+      /** Imported */
+      readonly imported: number;
+      /** Revision */
+      readonly revision: number;
+      /** Skipped */
+      readonly skipped: number;
+      /** Updated */
+      readonly updated: number;
     };
     /** ImportedMessage */
     readonly ImportedMessage: {
@@ -18349,6 +18494,25 @@ export interface components {
       /** Raw View Extensions */
       readonly raw_view_extensions: readonly string[];
     };
+    /** SyncCalendarResponse */
+    readonly SyncCalendarResponse: {
+      readonly calendar: components["schemas"]["CalendarEntry"];
+      /** Imported */
+      readonly imported: number;
+      /**
+       * Not Modified
+       * @default false
+       */
+      readonly not_modified: boolean;
+      /** Removed */
+      readonly removed: number;
+      /** Revision */
+      readonly revision: number;
+      /** Skipped */
+      readonly skipped: number;
+      /** Updated */
+      readonly updated: number;
+    };
     /**
      * SyncFolderResponse
      * @description Response model for a linked-folder sync request.
@@ -20104,6 +20268,8 @@ export type SchemaCreatePersonaRequest =
   components["schemas"]["CreatePersonaRequest"];
 export type SchemaCreateSkillRequest =
   components["schemas"]["CreateSkillRequest"];
+export type SchemaCreateSubscription =
+  components["schemas"]["CreateSubscription"];
 export type SchemaCreateSuggestionRequest =
   components["schemas"]["CreateSuggestionRequest"];
 export type SchemaCreateTagRequest = components["schemas"]["CreateTagRequest"];
@@ -20213,6 +20379,10 @@ export type SchemaImageDescriptionModelSelection =
   components["schemas"]["ImageDescriptionModelSelection"];
 export type SchemaImaKnowledgeBaseSummary =
   components["schemas"]["ImaKnowledgeBaseSummary"];
+export type SchemaImportCalendarRequest =
+  components["schemas"]["ImportCalendarRequest"];
+export type SchemaImportCalendarResponse =
+  components["schemas"]["ImportCalendarResponse"];
 export type SchemaImportedMessage = components["schemas"]["ImportedMessage"];
 export type SchemaImportedSession = components["schemas"]["ImportedSession"];
 export type SchemaImportFromBookRequest =
@@ -20501,6 +20671,8 @@ export type SchemaSupplementRequest =
 export type SchemaSupportedFileTypesInfo =
   components["schemas"]["SupportedFileTypesInfo"];
 export type SchemaSupportedFormats = components["schemas"]["SupportedFormats"];
+export type SchemaSyncCalendarResponse =
+  components["schemas"]["SyncCalendarResponse"];
 export type SchemaSyncFolderResponse =
   components["schemas"]["SyncFolderResponse"];
 export type SchemaSyncObjectIn = components["schemas"]["SyncObjectIn"];
@@ -23598,6 +23770,41 @@ export interface operations {
       };
     };
   };
+  readonly sync_subscription_api_calendar_calendars__id__sync_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["SyncCalendarResponse"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly events_api_calendar_events_get: {
     readonly parameters: {
       readonly query: {
@@ -23860,6 +24067,43 @@ export interface operations {
       };
     };
   };
+  readonly import_ics_api_calendar_import_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ImportCalendarRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ImportCalendarResponse"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly layers_api_calendar_layers_get: {
     readonly parameters: {
       readonly query: {
@@ -23953,6 +24197,43 @@ export interface operations {
         };
         content: {
           readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly create_subscription_api_calendar_subscriptions_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["CreateSubscription"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["SyncCalendarResponse"];
         };
       };
       /** @description Validation Error */

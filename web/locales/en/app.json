@@ -7088,5 +7088,22 @@
   "Start check": "Start check",
   "Finish or skip the pending question before changing the prerequisite check.": "Finish or skip the pending question before changing the prerequisite check.",
   "Loading prerequisite checks…": "Loading prerequisite checks…",
-  "Assessment limited to covered material": "Assessment limited to covered material"
+  "Assessment limited to covered material": "Assessment limited to covered material",
+  "Import or subscribe": "Import or subscribe",
+  "Subscribe via URL": "Subscribe via URL",
+  "Import .ics": "Import .ics",
+  "iCalendar URL": "iCalendar URL",
+  "Paste .ics or webcal:// URL": "Paste .ics or webcal:// URL",
+  "Paste an iCalendar (.ics) URL from Google Calendar, Apple Calendar, or Outlook.": "Paste an iCalendar (.ics) URL from Google Calendar, Apple Calendar, or Outlook.",
+  "Calendar name (optional)": "Calendar name (optional)",
+  "iCalendar file": "iCalendar file",
+  "Choose .ics file": "Choose .ics file",
+  "iCalendar file exceeds 5 MB.": "iCalendar file exceeds 5 MB.",
+  "Subscribe": "Subscribe",
+  "Sync failed": "Sync failed",
+  "Could not sync the calendar.": "Could not sync the calendar.",
+  "Unsubscribe": "Unsubscribe",
+  "Unsubscribe from calendar?": "Unsubscribe from calendar?",
+  "Subscribed calendar": "Subscribed calendar",
+  "Imported from .ics": "Imported from .ics"
 }

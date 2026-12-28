@@ -7088,5 +7088,22 @@
   "Identify elements": "Xác định các thành phần",
   "Explain relationships": "Giải thích các mối quan hệ",
   "Read a table or graph": "Đọc bảng hoặc biểu đồ",
-  "Selected knowledge points": "Các kiến thức đã chọn"
+  "Selected knowledge points": "Các kiến thức đã chọn",
+  "Import or subscribe": "Nhập hoặc đăng ký",
+  "Subscribe via URL": "Đăng ký qua URL",
+  "Import .ics": "Nhập .ics",
+  "iCalendar URL": "URL iCalendar",
+  "Paste .ics or webcal:// URL": "Dán URL .ics hoặc webcal://",
+  "Paste an iCalendar (.ics) URL from Google Calendar, Apple Calendar, or Outlook.": "Dán URL iCalendar (.ics) từ Google Calendar, Apple Calendar hoặc Outlook.",
+  "Calendar name (optional)": "Tên lịch (tùy chọn)",
+  "iCalendar file": "Tệp iCalendar",
+  "Choose .ics file": "Chọn tệp .ics",
+  "iCalendar file exceeds 5 MB.": "Tệp iCalendar vượt quá 5 MB.",
+  "Subscribe": "Đăng ký",
+  "Sync failed": "Đồng bộ thất bại",
+  "Could not sync the calendar.": "Không thể đồng bộ lịch.",
+  "Unsubscribe": "Hủy đăng ký",
+  "Unsubscribe from calendar?": "Hủy đăng ký lịch này?",
+  "Subscribed calendar": "Lịch đã đăng ký",
+  "Imported from .ics": "Đã nhập từ .ics"
 }
