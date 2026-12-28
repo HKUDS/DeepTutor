@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from deeptutor.multi_user.context import get_current_user
+from deeptutor.services.request_access import get_current_user_or_none
 
 from .models import WorkspaceError
 from .service import ContentWorkspaceService
@@ -19,7 +19,8 @@ def browse_folders(service: ContentWorkspaceService, path: str = "") -> dict:
         if configured
         else list(service._allowed_roots())
     )
-    if configured and get_current_user().scope.kind == "user":
+    user = get_current_user_or_none()
+    if configured and user is not None and user.scope.kind == "user":
         # A deployment-wide picker root may contain an independent
         # administrator's private workspace. Offer that permitted subtree.
         candidates = [

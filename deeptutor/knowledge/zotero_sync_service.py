@@ -5,11 +5,13 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from deeptutor.knowledge import zotero_sync
+from deeptutor.knowledge.manager import KnowledgeBaseManager
 from deeptutor.multi_user.context import reset_current_user, set_current_user
 from deeptutor.multi_user.paths import local_admin_user
 from deeptutor.services.base_sync import BaseSourceSyncService, default_base_dir, is_stale
 from deeptutor.services.github_source.sync import redact_sync_error
-from deeptutor.services.zotero_source.sync import SYNC_INTERVAL_HOURS
+from deeptutor.services.web_source.ownership import SyncBusyError, SyncOwnership
 
 logger = logging.getLogger(__name__)
 
@@ -30,10 +32,6 @@ class ZoteroSourceSyncService(BaseSourceSyncService):
         return "zotero-source-sync"
 
     async def _sync_one_cycle(self) -> None:
-        from deeptutor.knowledge.manager import KnowledgeBaseManager
-        from deeptutor.services.web_source.ownership import SyncBusyError, SyncOwnership
-        from deeptutor.services.zotero_source.sync import sync_source
-
         token = set_current_user(self._owner)
         try:
             base_dir = self.effective_base_dir
@@ -43,12 +41,12 @@ class ZoteroSourceSyncService(BaseSourceSyncService):
             for kb_name, source in all_sources:
                 if not source.get("enabled", True):
                     continue
-                if not is_stale(source, stale_hours=SYNC_INTERVAL_HOURS):
+                if not is_stale(source, stale_hours=zotero_sync.SYNC_INTERVAL_HOURS):
                     continue
                 sid = source.get("id", "?")
                 try:
                     async with SyncOwnership(Path(base_dir) / kb_name):
-                        await sync_source(
+                        await zotero_sync.sync_source(
                             kb_name=kb_name,
                             source=source,
                             base_dir=base_dir,

@@ -7,9 +7,9 @@ from pathlib import Path
 import httpx
 import pytest
 
+from deeptutor.knowledge import zotero_sync as sync_module
 from deeptutor.knowledge.manager import KnowledgeBaseManager
 from deeptutor.services.config.runtime_settings import RuntimeSettingsService
-from deeptutor.services.zotero_source import sync as sync_module
 from deeptutor.services.zotero_source.client import ZoteroClient, ZoteroFileTooLargeError
 
 

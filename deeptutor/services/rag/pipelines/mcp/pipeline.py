@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from deeptutor.runtime.home import get_runtime_data_root
+from deeptutor.services.path_service import PathService
 from deeptutor.services.rag.provider_binding import load_kb_config_entry
 
 from .adapters import ADAPTERS
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 class MCPPipeline:
     def __init__(self, kb_base_dir=None, **kwargs):
-        self.kb_base_dir = kb_base_dir or get_runtime_data_root() / "knowledge_bases"
+        self.kb_base_dir = kb_base_dir or PathService().get_knowledge_bases_root()
 
     async def search(self, query: str, kb_name: str, **kwargs) -> dict:
         result = dict(query=query, provider="mcp", content="", sources=[])

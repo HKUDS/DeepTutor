@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from deeptutor.knowledge.kb_types import normalize_mcp_mount
+from deeptutor.core.kb_types import normalize_mcp_mount
 from deeptutor.services.config.kb_catalog import KnowledgeBaseCatalog
 from deeptutor.services.rag.factory import DEFAULT_PROVIDER, normalize_provider_name
 

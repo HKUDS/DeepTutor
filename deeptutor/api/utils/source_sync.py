@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 from deeptutor.api.utils.task_id_manager import TaskIDManager
 from deeptutor.api.utils.task_log_stream import get_task_stream_manager
+from deeptutor.knowledge import zotero_sync
 from deeptutor.knowledge.progress_tracker import ProgressStage, ProgressTracker
 from deeptutor.knowledge.source_progress import SourceProgress, active_source
 from deeptutor.multi_user.context import reset_current_user, set_current_user
@@ -20,13 +21,12 @@ from deeptutor.services.workspace.knowledge import library_request
 async def _sync_one(kind, source, tracker, ownership):
     from deeptutor.services.github_source.sync import sync_source as github_sync
     from deeptutor.services.web_source.sync import sync_source as web_sync
-    from deeptutor.services.zotero_source.sync import sync_source as zotero_sync
 
     args = dict(kb_name=tracker.kb_name, source=source, base_dir=str(tracker.base_dir))
     if kind == "github":
         result = await github_sync(**args)
     elif kind == "zotero":
-        result = await zotero_sync(**args)
+        result = await zotero_sync.sync_source(**args)
     else:
         result = await web_sync(
             **args,

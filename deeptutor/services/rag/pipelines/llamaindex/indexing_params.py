@@ -25,6 +25,8 @@ import json
 from pathlib import Path
 from typing import Any, Iterator, Mapping
 
+from deeptutor.core.kb_types import is_connected_kb
+
 from .config import chunk_geometry
 
 PARAMS_FILENAME = "indexing_params.json"
@@ -250,7 +252,6 @@ def _parse_engine_readiness() -> dict[str, dict[str, Any]]:
 
 def params_status(kb_dir: Path, entry: Mapping[str, Any] | None) -> dict[str, Any]:
     """Describe overrides, effective and published parameters for one KB."""
-    from deeptutor.knowledge.kb_types import is_connected_kb
     from deeptutor.services.rag.factory import normalize_provider_name
 
     entry = entry or {}

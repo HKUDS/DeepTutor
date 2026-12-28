@@ -26,7 +26,7 @@ def test_sync_worker_returns_a_pickled_result() -> None:
 
 
 def test_sync_worker_sets_no_window_flag_for_subprocess(monkeypatch: pytest.MonkeyPatch) -> None:
-    from deeptutor.runtime import isolated_worker
+    from deeptutor.utils import isolated_worker
 
     captured: dict[str, object] = {}
     real_popen = subprocess.Popen

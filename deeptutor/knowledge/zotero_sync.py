@@ -10,13 +10,16 @@ from pathlib import Path
 import re
 from typing import Any
 
-from deeptutor.knowledge.add_documents import DEFAULT_BASE_DIR
+from deeptutor.knowledge.add_documents import DEFAULT_BASE_DIR, add_documents, remove_raw_document
+from deeptutor.knowledge.manager import KnowledgeBaseManager
 from deeptutor.knowledge.source_progress import report_source
+from deeptutor.knowledge.staging import raw_staging_lock
 from deeptutor.services.config.runtime_settings import (
     load_zotero_settings,
     may_use_saved_zotero_credentials,
 )
 from deeptutor.services.github_source.sync import redact_sync_error
+from deeptutor.services.rag import provider_binding
 from deeptutor.services.zotero_source.client import (
     MAX_PDF_BYTES,
     ZoteroAPIError,
@@ -81,8 +84,6 @@ def _contained_dest(raw_dir: Path, rel: str) -> Path | None:
 
 
 def _write_raw_sync(raw_dir: Path, rel: str, content: bytes) -> Path | None:
-    from deeptutor.knowledge.staging import raw_staging_lock
-
     with raw_staging_lock(raw_dir):
         dest = _contained_dest(raw_dir, rel)
         if dest is None:
@@ -96,8 +97,6 @@ def _record_sync_failure(
     kb_name: str, source: dict, base_dir: str, error: str, **progress: Any
 ) -> None:
     try:
-        from deeptutor.knowledge.manager import KnowledgeBaseManager
-
         KnowledgeBaseManager(base_dir=base_dir).update_zotero_source_state(
             kb_name=kb_name,
             source_id=source["id"],
@@ -121,8 +120,6 @@ def _record_sync_success(
     truncated: bool | None = None,
     warning: str | None = None,
 ) -> None:
-    from deeptutor.knowledge.manager import KnowledgeBaseManager
-
     fields: dict[str, Any] = {}
     if files_synced is not None:
         fields["files_synced"] = files_synced
@@ -164,8 +161,6 @@ def resolve_zotero_credentials(source: dict[str, Any]) -> tuple[str, str, str]:
 async def _index_files(kb_name, file_paths, base_dir, *, accepted_indexing_snapshot=None):
     if not file_paths:
         return 0
-    from deeptutor.knowledge.add_documents import add_documents
-
     count = await add_documents(
         kb_name=kb_name,
         source_files=file_paths,
@@ -185,8 +180,6 @@ async def _remove_old_file(kb_dir: Path, raw_dir: Path, rel: str) -> bool:
     if target is None or not target.exists():
         return False
     try:
-        from deeptutor.knowledge.add_documents import remove_raw_document
-
         await asyncio.to_thread(remove_raw_document, kb_dir, target)
         return True
     except Exception as exc:
@@ -201,10 +194,8 @@ async def sync_source(
     base_dir: str = DEFAULT_BASE_DIR,
     client: ZoteroClient | None = None,
 ) -> ZoteroSyncResult:
-    from deeptutor.services.rag.provider_binding import resolve_bound_provider
-
     accepted_indexing_snapshot = None
-    if resolve_bound_provider(base_dir, kb_name) == "lightrag":
+    if provider_binding.resolve_bound_provider(base_dir, kb_name) == "lightrag":
         from deeptutor.services.rag.pipelines.lightrag.indexing_policy import (
             bind_target,
             resolve_write_snapshot,

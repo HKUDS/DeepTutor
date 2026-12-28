@@ -303,7 +303,7 @@ def test_file_limits_do_not_truncate_an_answer_key(monkeypatch):
 
 
 def test_pdf_timeout_returns_a_user_facing_error_and_cleans_up(monkeypatch, tmp_path):
-    from deeptutor.runtime import isolated_worker
+    from deeptutor.utils import isolated_worker
 
     run = isolated_worker.run_in_isolated_process_sync
 

@@ -13,6 +13,7 @@ import zlib
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 
+from deeptutor.utils import isolated_worker
 from deeptutor.utils.document_images import docx_paragraphs, render_docx_text
 from deeptutor.utils.file_types import FileTypeRouter
 
@@ -59,21 +60,15 @@ def _extract_pdf(data: bytes, max_pages: int) -> str:
 
 
 def _pdf_text(data: bytes) -> str:
-    from deeptutor.runtime.isolated_worker import (
-        IsolatedWorkerError,
-        IsolatedWorkerTimeout,
-        run_in_isolated_process_sync,
-    )
-
     if not data.startswith(b"%PDF-"):
         raise ValueError("Invalid PDF header")
     try:
-        return run_in_isolated_process_sync(
+        return isolated_worker.run_in_isolated_process_sync(
             "deeptutor.services.practice.exam_import:_extract_pdf", data, _MAX_PAGES
         )
-    except IsolatedWorkerTimeout as exc:
+    except isolated_worker.IsolatedWorkerTimeout as exc:
         raise ValueError("PDF processing timed out. Split the file and try again.") from exc
-    except IsolatedWorkerError as exc:
+    except isolated_worker.IsolatedWorkerError as exc:
         if exc.remote_type == "ValueError":
             raise ValueError(str(exc)) from exc
         if exc.remote_type == "ModuleNotFoundError":

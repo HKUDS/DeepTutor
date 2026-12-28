@@ -1,4 +1,4 @@
-"""Zotero Web API v3 PDF source sync for Knowledge Bases."""
+"""Zotero Web API v3 client and attachment types."""
 
 from deeptutor.services.zotero_source.client import (
     ZoteroAPIError,
@@ -7,11 +7,6 @@ from deeptutor.services.zotero_source.client import (
     ZoteroCollection,
     ZoteroFileTooLargeError,
 )
-from deeptutor.services.zotero_source.sync import ZoteroSyncResult, sync_source
-from deeptutor.services.zotero_source.sync_service import (
-    ZoteroSourceSyncService,
-    get_sync_service,
-)
 
 __all__ = [
     "ZoteroAPIError",
@@ -19,8 +14,4 @@ __all__ = [
     "ZoteroClient",
     "ZoteroCollection",
     "ZoteroFileTooLargeError",
-    "ZoteroSourceSyncService",
-    "ZoteroSyncResult",
-    "get_sync_service",
-    "sync_source",
 ]

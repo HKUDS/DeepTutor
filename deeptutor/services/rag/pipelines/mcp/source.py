@@ -8,13 +8,15 @@ import re
 from typing import Any
 
 from deeptutor.core.identities import is_partner_user_id
-from deeptutor.multi_user.context import get_current_user
-from deeptutor.multi_user.paths import current_owner_id
-from deeptutor.multi_user.tool_access import allowed_mcp_tools
 from deeptutor.services.mcp import get_mcp_manager, load_mcp_config
 from deeptutor.services.mcp.catalog import get_entry
 from deeptutor.services.mcp.manager import SHARED_OWNER, wrapped_tool_name
 from deeptutor.services.mcp.user_config import load_user_mcp_config
+from deeptutor.services.request_access import (
+    allowed_mcp_tools,
+    current_owner_id,
+    get_current_user_or_none,
+)
 from deeptutor.services.workspace.resources import current_resources
 
 # Only these read operations may ever be dispatched by this provider.
@@ -104,7 +106,8 @@ class Source:
 
 
 def sources() -> dict[str, Source]:
-    if is_partner_user_id(get_current_user().id):
+    user = get_current_user_or_none()
+    if user is not None and is_partner_user_id(user.id):
         return {}
     owner = current_owner_id()
     allowed = current_resources().mcp

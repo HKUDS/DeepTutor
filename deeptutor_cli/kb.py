@@ -17,6 +17,7 @@ from rich.table import Table
 from rich.text import Text
 import typer
 
+from deeptutor.knowledge import zotero_sync
 from deeptutor.knowledge.manager import KnowledgeBaseManager
 from deeptutor.knowledge.naming import validate_knowledge_base_name
 from deeptutor.services.path_service import get_path_service
@@ -802,7 +803,6 @@ def register(app: typer.Typer) -> None:
 
         from deeptutor.services.github_source.sync import sync_source as gh_sync
         from deeptutor.services.web_source.sync import sync_source as web_sync
-        from deeptutor.services.zotero_source.sync import sync_source as zotero_sync
 
         failed = False
         for src in gh_sources:
@@ -831,7 +831,9 @@ def register(app: typer.Typer) -> None:
             label = f"{src.get('library_type', 'user')}/{src.get('library_id', '')}"
             console.print(f"Syncing Zotero [bold]{label}[/] ...")
             try:
-                zr = asyncio.run(zotero_sync(kb_name=name, source=src, base_dir=str(mgr.base_dir)))
+                zr = asyncio.run(
+                    zotero_sync.sync_source(kb_name=name, source=src, base_dir=str(mgr.base_dir))
+                )
             except Exception as exc:
                 failed = True
                 console.print(Text(f"  Error: {exc}", style="red"))
