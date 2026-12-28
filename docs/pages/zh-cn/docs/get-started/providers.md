@@ -22,7 +22,7 @@ DeepTutor 的模型 catalog 覆盖 LLM、Task Models、Embedding、Search、语�
 | Provider                | Binding               | 默认 Base URL                                             |
 | :---------------------- | :-------------------- | :-------------------------------------------------------- |
 | <img src="/provider-icons/aihubmix-color.svg" alt="" width="16" height="16" /> AiHubMix | `aihubmix` | `https://aihubmix.com/v1`                                |
-| Ainestra Cloud          | `ainestra`            | `https://api.ainestracloud.com/v1`                       |
+| <img src="/provider-icons/ainestra.png" alt="" width="16" height="16" /> Ainestra Cloud | `ainestra` | `https://api.ainestracloud.com/v1`                       |
 | <img src="/provider-icons/anthropic.svg" alt="" width="16" height="16" /> Anthropic | `anthropic` | `https://api.anthropic.com/v1`                           |
 | API Route               | `api_route`           | `https://global.api-route.com/v1`                        |
 | Atlas Cloud             | `atlascloud`          | `https://api.atlascloud.ai/v1`                           |

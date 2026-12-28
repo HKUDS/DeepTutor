@@ -219,5 +219,9 @@ def test_ainestra_provider_lookup_aliases_and_protocol_endpoints() -> None:
     assert find_by_name("ainestracloud") == spec
     assert find_gateway(api_base="https://api.ainestracloud.com/v1") == spec
     assert find_gateway(api_base="https://api.ainestracloud.com") == spec
+    assert find_gateway(api_base="https://API.AINESTRACLOUD.COM:443/v1") == spec
     assert find_gateway(api_base="https://my-ainestra.example.com/v1") is None
+    assert find_gateway(api_base="https://evil.example/api.ainestracloud.com/v1") is None
+    assert find_gateway(api_base="https://api.ainestracloud.com.evil.example/v1") is None
+    assert find_gateway(api_base="https://api.ainestracloud.com@evil.example/v1") is None
     assert strip_provider_prefix("chatgpt-plus/gpt-6.3-astra", spec) == "chatgpt-plus/gpt-6.3-astra"
