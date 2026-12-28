@@ -6343,6 +6343,8 @@
   "Organize saved outputs from chat, research, Co-Writer, and more.": "Conservez les résultats originaux des conversations, de la recherche et de la lecture.",
   "Behavior presets you can apply per chat turn.": "Préréglages de comportement applicables à chaque tour de conversation.",
   "Capability playbooks the model reads on demand.": "Guides de capacités que le modèle lit à la demande.",
+  "HTML pages": "Pages HTML",
+  "Interactive pages you created in chat.": "Les pages interactives que vous avez créées dans le chat.",
   "Idle": "Inactif",
   "Add segment note": "Ajouter une note de segment",
   "Add a note for this segment": "Ajouter une note pour ce segment",

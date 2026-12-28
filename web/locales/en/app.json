@@ -5419,6 +5419,8 @@
   "Organize saved outputs from chat, research, Co-Writer, and more.": "Keep original results from conversations, research and reading.",
   "Behavior presets you can apply per chat turn.": "Behavior presets you can apply per chat turn.",
   "Capability playbooks the model reads on demand.": "Capability playbooks the model reads on demand.",
+  "HTML pages": "HTML pages",
+  "Interactive pages you created in chat.": "Interactive pages you created in chat.",
   "Session avatars — states": "Session avatars — states",
   "Avatar state preview description": "Running uses a blue animated orb; unread uses a solid blue dot; failed uses an amber dot; idle uses a thin gray ring. Rows start at different stages and advance every 1.8 seconds so states and transitions can be compared.",
   "Step forward": "Step forward",

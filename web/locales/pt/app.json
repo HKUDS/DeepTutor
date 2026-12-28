@@ -5270,6 +5270,8 @@
   "Organize saved outputs from chat, research, Co-Writer, and more.": "Guarde resultados originais de conversas, pesquisas e leituras.",
   "Behavior presets you can apply per chat turn.": "Predefinições de comportamento que você pode aplicar a cada turno de conversa.",
   "Capability playbooks the model reads on demand.": "Guias de recursos que o modelo lê sob demanda.",
+  "HTML pages": "Páginas HTML",
+  "Interactive pages you created in chat.": "Páginas interativas que você criou no chat.",
   "Session avatars — states": "Avatares de sessão — estados",
   "Avatar state preview description": "Em execução usa uma esfera azul animada; não lido usa um ponto azul sólido; falha usa um ponto âmbar; inativo usa um anel cinza fino. As linhas começam em estágios diferentes e avançam a cada 1,8 segundo para permitir a comparação de estados e transições.",
   "Step forward": "Avançar um passo",

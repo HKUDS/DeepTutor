@@ -5398,6 +5398,8 @@
   "Organize saved outputs from chat, research, Co-Writer, and more.": "Conserva i risultati originali di conversazioni, ricerche e letture.",
   "Behavior presets you can apply per chat turn.": "Preimpostazioni di comportamento che puoi applicare per turno di chat.",
   "Capability playbooks the model reads on demand.": "Playbook sulle capacità che il modello legge su richiesta.",
+  "HTML pages": "Pagine HTML",
+  "Interactive pages you created in chat.": "Le pagine interattive che hai creato in chat.",
   "Session avatars — states": "Avatar di sessione: stati",
   "Avatar state preview description": "La corsa utilizza una sfera animata blu; non letto utilizza un punto blu pieno; fallito utilizza un punto color ambra; inattivo utilizza un sottile anello grigio. Le righe iniziano in fasi diverse e avanzano ogni 1,8 secondi in modo da poter confrontare stati e transizioni.",
   "Step forward": "Fai un passo avanti",

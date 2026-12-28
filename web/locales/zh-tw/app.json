@@ -5391,6 +5391,8 @@
   "Organize saved outputs from chat, research, Co-Writer, and more.": "原樣儲存對話、研究和閱讀中的內容。",
   "Behavior presets you can apply per chat turn.": "可為每輪對話應用的行為預設。",
   "Capability playbooks the model reads on demand.": "模型按需讀取的能力指南。",
+  "HTML pages": "HTML 網頁",
+  "Interactive pages you created in chat.": "你在對話裡建立的互動網頁。",
   "Session avatars — states": "會話頭像 — 狀態",
   "Avatar state preview description": "執行中顯示藍色動態球；完成未讀顯示藍色實心圓點；出錯顯示琥珀色實心點；完成已讀顯示灰色空心環。每行錯開一個階段，每 1.8 秒切換一次，便於同時觀察各狀態及過渡效果。",
   "Step forward": "單步",

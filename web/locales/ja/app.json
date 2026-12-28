@@ -5271,6 +5271,8 @@
   "Organize saved outputs from chat, research, Co-Writer, and more.": "会話、リサーチ、読書で得た元の結果を保管します。",
   "Behavior presets you can apply per chat turn.": "チャットのターンごとに適用できる振る舞いのプリセットです。",
   "Capability playbooks the model reads on demand.": "モデルが必要に応じて読み込む機能プレイブックです。",
+  "HTML pages": "HTML ページ",
+  "Interactive pages you created in chat.": "チャットで作成したインタラクティブなページです。",
   "Session avatars — states": "セッションアバター — 状態",
   "Avatar state preview description": "実行中は青いアニメーションのオーブ、未読は青い塗りつぶしの点、失敗はアンバーの点、アイドルは細いグレーのリングで表示されます。各行は異なる段階から始まり1.8秒ごとに進むため、状態と遷移を比較できます。",
   "Step forward": "1つ進める",

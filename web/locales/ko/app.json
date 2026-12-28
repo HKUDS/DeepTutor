@@ -1343,6 +1343,8 @@
   "composer.create.placeholder.html": "만들고 싶은 페이지를 설명하세요…",
   "composer.create.managePages": "HTML 페이지 열기",
   "composer.create.draft.headerHtml": "HTML 페이지 초안",
+  "HTML pages": "HTML 페이지",
+  "Interactive pages you created in chat.": "채팅에서 만든 인터랙티브 페이지입니다.",
   "htmlPages.title": "HTML 페이지",
   "htmlPages.description": "채팅에서 만든 인터랙티브 페이지입니다. 네트워크 접근이 없는 샌드박스에서 실행됩니다.",
   "htmlPages.empty": "아직 페이지가 없습니다. 채팅에서 만들기 → HTML을 선택하고 원하는 내용을 설명하세요.",

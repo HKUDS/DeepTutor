@@ -5284,6 +5284,8 @@
   "Organize saved outputs from chat, research, Co-Writer, and more.": "Organizuj zapisane wyniki z czatu, badań, Notatnik i innych funkcji.",
   "Behavior presets you can apply per chat turn.": "Presety zachowania, które możesz stosować w poszczególnych turach czatu.",
   "Capability playbooks the model reads on demand.": "Instrukcje możliwości odczytywane przez model na żądanie.",
+  "HTML pages": "Strony HTML",
+  "Interactive pages you created in chat.": "Interaktywne strony utworzone przez Ciebie na czacie.",
   "Session avatars — states": "Awatary sesji — stany",
   "Avatar state preview description": "Stan „w toku” używa animowanego niebieskiego globusa; stan „nieprzeczytane” — pełnej niebieskiej kropki; stan „niepowodzenie” — pomarańczowej kropki; stan pusty — cienkiej szarej obręczy. Wiersze zaczynają się na różnych etapach i przechodzą dalej co 1,8 sekundy, co ułatwia porównanie stanów i przejść.",
   "Step forward": "Krok naprzód",

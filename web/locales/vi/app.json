@@ -5270,6 +5270,8 @@
   "Organize saved outputs from chat, research, Co-Writer, and more.": "Lưu giữ kết quả gốc từ trò chuyện, nghiên cứu và đọc.",
   "Behavior presets you can apply per chat turn.": "Các mẫu hành vi có thể áp dụng cho từng lượt trò chuyện.",
   "Capability playbooks the model reads on demand.": "Các playbook tính năng mà mô hình đọc khi cần.",
+  "HTML pages": "Trang HTML",
+  "Interactive pages you created in chat.": "Các trang tương tác bạn đã tạo trong cuộc trò chuyện.",
   "Session avatars — states": "Avatar phiên — trạng thái",
   "Avatar state preview description": "Đang chạy dùng quả cầu xanh dương có hoạt ảnh; chưa đọc dùng chấm xanh dương đặc; thất bại dùng chấm hổ phách; nhàn rỗi dùng vòng tròn xám mảnh. Các hàng bắt đầu ở những giai đoạn khác nhau và chuyển bước mỗi 1,8 giây để có thể so sánh các trạng thái và chuyển tiếp.",
   "Step forward": "Bước tiếp",

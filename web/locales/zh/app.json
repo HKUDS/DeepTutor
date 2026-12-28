@@ -5419,6 +5419,8 @@
   "Organize saved outputs from chat, research, Co-Writer, and more.": "原样保存对话、研究和阅读中的内容。",
   "Behavior presets you can apply per chat turn.": "可为每轮对话应用的行为预设。",
   "Capability playbooks the model reads on demand.": "模型按需读取的能力指南。",
+  "HTML pages": "HTML 网页",
+  "Interactive pages you created in chat.": "你在对话里创建的互动网页。",
   "Session avatars — states": "会话头像 — 状态",
   "Avatar state preview description": "运行中显示蓝色动态球；完成未读显示蓝色实心圆点；出错显示琥珀色实心点；完成已读显示灰色空心环。每行错开一个阶段，每 1.8 秒切换一次，便于同时观察各状态及过渡效果。",
   "Step forward": "单步",

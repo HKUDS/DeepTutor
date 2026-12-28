@@ -5447,6 +5447,8 @@
   "Organize saved outputs from chat, research, Co-Writer, and more.": "Храните исходные результаты разговоров, исследований и чтения.",
   "Behavior presets you can apply per chat turn.": "Наборы поведения, которые можно применять в каждом ходе чата.",
   "Capability playbooks the model reads on demand.": "Сценарии возможностей, которые модель читает по необходимости.",
+  "HTML pages": "HTML-страницы",
+  "Interactive pages you created in chat.": "Интерактивные страницы, созданные вами в чате.",
   "Session avatars — states": "Аватары сессий — состояния",
   "Avatar state preview description": "Выполнение — синий анимированный шар; непрочитанное — сплошная синяя точка; ошибка — янтарная точка; простой — тонкое серое кольцо. Строки начинаются с разных этапов и сменяются каждые 1,8 секунды, чтобы можно было сравнить состояния и переходы.",
   "Step forward": "Шаг вперёд",
