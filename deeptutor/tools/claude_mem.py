@@ -8,11 +8,12 @@ explicit opt-in saving.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import ipaddress
 import json
 import os
 import re
+import zlib
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -32,16 +33,28 @@ DEFAULT_TIMEOUT_S = 5.0
 MAX_RESPONSE_BYTES = 1_048_576
 DEFAULT_LIMIT = 10
 MAX_LIMIT = 50
+SEMANTIC_MIN_QUERY_CHARS = 20
+MAX_JSON_DEPTH = 64
+MAX_JSON_INT_DIGITS = 4300
+MAX_OBS_ID_DIGITS = 20
+MAX_PRIVATE_PASSES = 64
+MAX_PRIVATE_ATTR_SCAN = 4096
+_POSITIVE_HEALTH_STATUSES = frozenset({"ok", "healthy", "ready"})
+_SECURITY_REFUSAL_ERRORS = frozenset({
+    "redirect_refused",
+    "response_too_large",
+    "invalid_content_length",
+    "truncated_response",
+    "invalid_compression",
+    "invalid_json",
+    "http_401",
+    "http_403",
+})
 
 _FORBIDDEN_HEADER_NAMES = frozenset({"origin", "referer"})
 _FORBIDDEN_HEADER_PREFIX = "sec-fetch-"
 
-_CLOSED_PRIVATE_RE = re.compile(
-    r"<private(?:\s[^>]*)?>(?:(?!</?private\b).)*?</private\s*>",
-    re.IGNORECASE | re.DOTALL,
-)
-_UNCLOSED_PRIVATE_RE = re.compile(r"<private(?:\s[^>]*)?>.*$", re.IGNORECASE | re.DOTALL)
-_STRAY_CLOSE_PRIVATE_RE = re.compile(r"</private\s*>", re.IGNORECASE)
+
 
 _PRIVATE_KEY_BLOCK_RE = re.compile(
     r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)",
@@ -58,7 +71,29 @@ _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
     re.compile(r"\bxox[bpas]-[0-9A-Za-z-]{8,}"),
 )
-_OBS_ID_RE = re.compile(r"#(\d+)\b")
+_TABLE_OBS_ID_RE = re.compile(
+    r"^\s*\|\s*(?:\*\*|\[)?#(\d{1,20})(?:\*\*|\])?\s*\|"
+)
+_STRUCTURAL_OBS_ID_RE = re.compile(
+    r"^\s*(?:[-*•]|\d+\.)?\s*(?:\*\*|\[)?(?:Observation\s+)?#(\d{1,20})(?:\*\*|\])?(?=\s|$|[:\-–—.,;)\]])",
+    re.IGNORECASE,
+)
+_SEMANTIC_LIST_ID_RE = re.compile(
+    r"^\s*(?:[-*•]|\d+\.)\s*(?:\*\*|\[)?#(\d{1,20})\b"
+)
+_USER_PROMPT_RE = re.compile(
+    r"^\s*(?:#{1,6}\s*|\*{1,2}|💬\s*)?User\s+Prompt\s+#\d+\b",
+    re.IGNORECASE,
+)
+_SECTION_RESUME_RE = re.compile(
+    r"^\s*(?:#{1,6}\s+.*|\*\*Anchor:\*\*|\*\*Window:\*\*|\|\s*ID\s*\|\s*Time\s*\|)",
+    re.IGNORECASE,
+)
+_QUERY_ECHO_PREFIXES = (
+    "Timeline for query: ",
+    "No observations found matching ",
+    "Found observation matching ",
+)
 
 
 def is_claude_mem_enabled() -> bool:
@@ -72,10 +107,29 @@ def is_claude_mem_enabled() -> bool:
     return False
 
 
+def _has_control_chars(value: str) -> bool:
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+
+
+def _validate_token(token: str | None) -> str:
+    if token is None:
+        return ""
+    if not isinstance(token, str):
+        raise ValueError("Claude-Mem token must be a string.")
+    if _has_control_chars(token):
+        raise ValueError("Claude-Mem token must not contain control characters.")
+    cleaned = token.strip()
+    if not cleaned:
+        return ""
+    if not cleaned.isascii() or any(ord(ch) <= 32 or ord(ch) == 127 for ch in cleaned):
+        raise ValueError("Claude-Mem token must be printable ASCII without whitespace or control chars.")
+    return cleaned
+
+
 def validate_project(project: str | None) -> str:
-    """Validate required project identifier, failing closed on empty input."""
-    if not isinstance(project, str):
-        raise ValueError("Claude-Mem project is required and must be a non-empty string.")
+    """Validate required project identifier, failing closed on empty or control chars."""
+    if not isinstance(project, str) or _has_control_chars(project):
+        raise ValueError("Claude-Mem project is required and must be a clean non-empty string.")
     cleaned = project.strip()
     if not cleaned:
         raise ValueError("Claude-Mem project is required and cannot be empty or whitespace.")
@@ -83,51 +137,123 @@ def validate_project(project: str | None) -> str:
 
 
 def validate_worker_url(url: str, *, allow_remote: bool = False) -> str:
-    """Validate worker base URL and enforce loopback-only access by default."""
-    raw = (url or "").strip().rstrip("/")
+    """Validate worker base URL and enforce loopback-only access by default (HTTPS for remote)."""
+    if not isinstance(url, str) or _has_control_chars(url) or any(ch.isspace() for ch in url.strip()):
+        raise ValueError("Claude-Mem worker URL cannot be empty or contain whitespace.")
+    raw = url.strip().rstrip("/")
     if not raw:
         raise ValueError("Claude-Mem worker URL cannot be empty.")
     parsed = urlsplit(raw)
+    if "%" in (parsed.netloc or "") or "%" in (parsed.hostname or ""):
+        raise ValueError("Claude-Mem worker URL must not contain percent-encoded hostnames.")
     if parsed.scheme not in {"http", "https"}:
         raise ValueError(f"Unsupported Claude-Mem worker scheme: {parsed.scheme!r}")
     if parsed.username is not None or parsed.password is not None:
         raise ValueError("Claude-Mem worker URL must not contain embedded credentials.")
-    if parsed.query or parsed.fragment:
-        raise ValueError("Claude-Mem worker URL must not contain query parameters or fragments.")
+    if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+        raise ValueError("Claude-Mem worker URL must not contain path, query parameters, or fragments.")
     host = (parsed.hostname or "").strip().lower()
     if not host:
         raise ValueError("Claude-Mem worker URL must specify a hostname.")
-    if not allow_remote and not _is_loopback_host(host):
-        raise ValueError(
-            f"Refusing non-loopback Claude-Mem worker host {host!r}; "
-            "set allow_remote=True only for explicitly trusted remote workers."
-        )
+    if not _is_loopback_host(host):
+        if not allow_remote:
+            raise ValueError(
+                f"Refusing non-loopback Claude-Mem worker host {host!r}; "
+                "set allow_remote=True only for explicitly trusted remote workers."
+            )
+        if parsed.scheme != "https":
+            raise ValueError("Remote Claude-Mem worker URL must use https:// when allow_remote=True.")
     return raw
 
 
 def _is_loopback_host(host: str) -> bool:
-    if host in {"localhost", "127.0.0.1", "::1"}:
+    clean = host.strip("[]").lower()
+    if clean in {"localhost", "127.0.0.1", "::1"}:
         return True
     try:
-        return ipaddress.ip_address(host).is_loopback
+        addr = ipaddress.ip_address(clean)
+        if addr.is_loopback:
+            return True
+        if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+            return addr.ipv4_mapped.is_loopback
+        return False
     except ValueError:
         return False
 
 
-def strip_private_tags(text: str) -> str:
-    """Iteratively strip nested and unclosed ``<private>`` tags to fixed point."""
-    current = text
-    while True:
-        previous = current
-        while True:
-            updated = _CLOSED_PRIVATE_RE.sub("", current)
-            if updated == current:
+def _find_private_opener_end(text: str, pos: int) -> tuple[int, bool]:
+    n = len(text)
+    if pos + 8 > n or text[pos : pos + 8].lower() != "<private":
+        return -1, False
+    if pos + 8 == n:
+        return -1, True
+    nxt = text[pos + 8]
+    if nxt == ">":
+        return pos + 9, False
+    if not nxt.isspace():
+        return -1, False
+    quote: str | None = None
+    saw_gt_in_quote = False
+    limit = min(n, pos + MAX_PRIVATE_ATTR_SCAN)
+    j = pos + 9
+    while j < limit:
+        ch = text[j]
+        if quote is not None:
+            if ch == quote:
+                quote = None
+            elif ch == ">":
+                saw_gt_in_quote = True
+        else:
+            if ch in ('"', "'"):
+                quote = ch
+            elif ch == ">":
+                return j + 1, False
+        j += 1
+    return -1, (j >= pos + MAX_PRIVATE_ATTR_SCAN or (quote is not None and saw_gt_in_quote))
+
+
+def _strip_private_tags_once(text: str) -> str:
+    n = len(text)
+    lower = text.lower()
+    out: list[str] = []
+    i = 0
+    depth = 0
+    while i < n:
+        if lower.startswith("<private", i):
+            end_pos, unclosed_tail = _find_private_opener_end(text, i)
+            if end_pos != -1:
+                depth += 1
+                i = end_pos
+                continue
+            if unclosed_tail:
                 break
-            current = updated
-        current = _UNCLOSED_PRIVATE_RE.sub("", current)
-        current = _STRAY_CLOSE_PRIVATE_RE.sub("", current)
-        if current == previous:
-            return current
+        if lower.startswith("</private", i):
+            j = i + 9
+            while j < n and text[j].isspace():
+                j += 1
+            if j < n and text[j] == ">":
+                if depth > 0:
+                    depth -= 1
+                    i = j + 1
+                    continue
+        if depth == 0:
+            out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
+_STRAY_CLOSE_PRIVATE_RE = re.compile(r"</private\s*>", re.IGNORECASE)
+
+
+def strip_private_tags(text: str) -> str:
+    """Iteratively strip nested and unclosed ``<private>`` tags in linear time."""
+    current = text
+    for _ in range(MAX_PRIVATE_PASSES):
+        updated = _strip_private_tags_once(current)
+        if updated == current:
+            break
+        current = updated
+    return _STRAY_CLOSE_PRIVATE_RE.sub("", current)
 
 
 def redact_sensitive_text(text: str) -> str:
@@ -155,12 +281,83 @@ def redact_sensitive_value(value: Any) -> Any:
     return value
 
 
-def parse_observation_ids(text: str) -> list[int]:
-    """Extract unique ``#<id>`` integer observation IDs in appearance order."""
+def _quote_delta(line: str) -> int:
+    count = 0
+    escaped = False
+    for ch in line:
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\":
+            escaped = True
+            continue
+        if ch == '"':
+            count += 1
+    return count % 2
+
+
+def _mask_timeline_query_echo(text: str, query: str | None) -> str:
+    if not text or not query:
+        return text
+    masked = text
+    for prefix in _QUERY_ECHO_PREFIXES:
+        quoted = f'{prefix}"{query}"'
+        if quoted in masked:
+            masked = masked.replace(quoted, f'{prefix}""')
+        plain = f"{prefix}{query}"
+        if plain in masked:
+            masked = masked.replace(plain, prefix.rstrip())
+    return masked
+
+
+def parse_observation_ids(text: str, *, query: str | None = None) -> list[int]:
+    """Extract structural ``<=20``-digit ``#<id>`` IDs while isolating User Prompt & echoes."""
+    if not isinstance(text, str) or not text:
+        return []
+    scan_text = _mask_timeline_query_echo(text, query)
     seen: set[int] = set()
     ids: list[int] = []
-    for match in _OBS_ID_RE.findall(text or ""):
-        obs_id = int(match)
+    in_fence = False
+    in_user_prompt = False
+    in_query_echo = False
+    quote_parity = 0
+    for line in scan_text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if in_query_echo:
+            if _SECTION_RESUME_RE.match(line) or _TABLE_OBS_ID_RE.match(line):
+                in_query_echo = False
+                quote_parity = 0
+            else:
+                quote_parity ^= _quote_delta(line)
+                if quote_parity == 0:
+                    in_query_echo = False
+                continue
+        if any(stripped.startswith(prefix) for prefix in _QUERY_ECHO_PREFIXES):
+            quote_parity = _quote_delta(line)
+            if quote_parity == 1:
+                in_query_echo = True
+            continue
+        if _USER_PROMPT_RE.match(line):
+            in_user_prompt = True
+            continue
+        if in_user_prompt:
+            if not _SECTION_RESUME_RE.match(line) and not _TABLE_OBS_ID_RE.match(line):
+                continue
+            in_user_prompt = False
+        if not stripped or stripped.startswith(">"):
+            continue
+        m = _TABLE_OBS_ID_RE.match(line) or _STRUCTURAL_OBS_ID_RE.match(line) or _SEMANTIC_LIST_ID_RE.match(line)
+        if not m:
+            continue
+        raw_digits = m.group(1)
+        if not raw_digits or len(raw_digits) > MAX_OBS_ID_DIGITS:
+            continue
+        obs_id = int(raw_digits)
         if obs_id > 0 and obs_id not in seen:
             seen.add(obs_id)
             ids.append(obs_id)
@@ -194,7 +391,7 @@ class ClaudeMemConfig:
     """Connection and safety settings for the Claude-Mem worker."""
 
     base_url: str = DEFAULT_WORKER_URL
-    token: str = ""
+    token: str = field(default="", repr=False)
     default_project: str = ""
     timeout_s: float = DEFAULT_TIMEOUT_S
     max_response_bytes: int = MAX_RESPONSE_BYTES
@@ -203,7 +400,7 @@ class ClaudeMemConfig:
     def __post_init__(self) -> None:
         normalized = validate_worker_url(self.base_url, allow_remote=self.allow_remote)
         object.__setattr__(self, "base_url", normalized)
-        object.__setattr__(self, "token", (self.token or "").strip())
+        object.__setattr__(self, "token", _validate_token(self.token))
         object.__setattr__(self, "default_project", (self.default_project or "").strip())
 
     @classmethod
@@ -244,6 +441,10 @@ class ClaudeMemClient:
         self.config = config or ClaudeMemConfig.from_env()
         self._transport = transport
 
+    def __repr__(self) -> str:
+        tok = "***" if self.config.token else "None"
+        return f"ClaudeMemClient(base_url={self.config.base_url!r}, token={tok})"
+
     def _build_headers(self) -> dict[str, str]:
         headers = {
             "User-Agent": USER_AGENT,
@@ -270,9 +471,13 @@ class ClaudeMemClient:
         *,
         params: dict[str, Any] | None = None,
         json_body: dict[str, Any] | None = None,
+        include_auth: bool = True,
     ) -> tuple[bool, Any, str]:
         url = f"{self.config.base_url}{path}"
-        headers = self._build_headers()
+        headers = self._build_headers() if include_auth else {
+            "User-Agent": USER_AGENT,
+            "Accept": "application/json",
+        }
         client_kwargs: dict[str, Any] = {
             "timeout": self.config.timeout_s,
             "follow_redirects": False,
@@ -290,44 +495,225 @@ class ClaudeMemClient:
                     headers=headers,
                 ) as response:
                     if 300 <= response.status_code < 400:
-                        return False, None, f"Unexpected redirect status {response.status_code}"
-                    content_len = response.headers.get("Content-Length")
-                    if content_len and int(content_len) > self.config.max_response_bytes:
-                        return False, None, "Response exceeds maximum allowed size"
-                    chunks: list[bytes] = []
-                    total = 0
-                    async for chunk in response.aiter_bytes():
-                        total += len(chunk)
-                        if total > self.config.max_response_bytes:
-                            return False, None, "Response exceeds maximum allowed size"
-                        chunks.append(chunk)
-                    raw = b"".join(chunks)
+                        return False, None, "redirect_refused"
+                    raw_cl_vals = response.headers.get_list("content-length", split_commas=False)
+                    if len(raw_cl_vals) > 1:
+                        return False, None, "invalid_content_length"
+                    expected_len: int | None = None
+                    if raw_cl_vals:
+                        cl_str = raw_cl_vals[0].strip()
+                        if not cl_str or not (cl_str.isascii() and cl_str.isdigit()):
+                            return False, None, "invalid_content_length"
+                        cl_norm = cl_str.lstrip("0") or "0"
+                        if len(cl_norm) > MAX_OBS_ID_DIGITS:
+                            return False, None, "invalid_content_length"
+                        expected_len = int(cl_norm)
+                        if expected_len > self.config.max_response_bytes:
+                            return False, None, "response_too_large"
+                    raw_enc = (response.headers.get("content-encoding") or "").strip().lower()
+                    if raw_enc in {"", "identity"}:
+                        encoding = None
+                    elif raw_enc in {"gzip", "x-gzip"}:
+                        encoding = "gzip"
+                    elif raw_enc == "deflate":
+                        encoding = "deflate"
+                    else:
+                        return False, None, "invalid_compression"
+
+                    max_bytes = self.config.max_response_bytes
+                    wire_total = 0
+                    decoded = bytearray()
+                    decompressor = zlib.decompressobj(16 + zlib.MAX_WBITS) if encoding == "gzip" else None
+                    deflate_eof = False
+                    gzip_eof = False
+                    deflate_buffered = bytearray()
+
+                    async for chunk in response.aiter_raw():
+                        if not chunk:
+                            continue
+                        wire_total += len(chunk)
+                        if wire_total > max_bytes:
+                            return False, None, "response_too_large"
+                        if encoding is None:
+                            decoded.extend(chunk)
+                            if len(decoded) > max_bytes:
+                                return False, None, "response_too_large"
+                        elif encoding == "deflate":
+                            if deflate_eof:
+                                return False, None, "invalid_compression"
+                            if decompressor is None:
+                                deflate_buffered.extend(chunk)
+                                if len(deflate_buffered) < 2:
+                                    continue
+                                pending = bytes(deflate_buffered)
+                                deflate_buffered.clear()
+                                try:
+                                    decompressor = zlib.decompressobj(zlib.MAX_WBITS)
+                                    out = decompressor.decompress(pending, max_bytes - len(decoded) + 1)
+                                except zlib.error:
+                                    decompressor = zlib.decompressobj(-zlib.MAX_WBITS)
+                                    out = decompressor.decompress(pending, max_bytes - len(decoded) + 1)
+                            else:
+                                out = decompressor.decompress(chunk, max_bytes - len(decoded) + 1)
+                            decoded.extend(out)
+                            if len(decoded) > max_bytes or decompressor.unconsumed_tail:
+                                return False, None, "response_too_large"
+                            if decompressor.eof:
+                                decoded.extend(decompressor.flush(max_bytes - len(decoded) + 1))
+                                if len(decoded) > max_bytes:
+                                    return False, None, "response_too_large"
+                                if decompressor.unused_data:
+                                    return False, None, "invalid_compression"
+                                deflate_eof = True
+                        else:
+                            pending = chunk
+                            while pending:
+                                if decompressor is None:
+                                    decompressor = zlib.decompressobj(16 + zlib.MAX_WBITS)
+                                    gzip_eof = False
+                                out = decompressor.decompress(pending, max_bytes - len(decoded) + 1)
+                                decoded.extend(out)
+                                if len(decoded) > max_bytes or decompressor.unconsumed_tail:
+                                    return False, None, "response_too_large"
+                                if decompressor.eof:
+                                    decoded.extend(decompressor.flush(max_bytes - len(decoded) + 1))
+                                    if len(decoded) > max_bytes:
+                                        return False, None, "response_too_large"
+                                    gzip_eof = True
+                                    pending = decompressor.unused_data
+                                    decompressor = None
+                                else:
+                                    gzip_eof = False
+                                    pending = b""
+
+                    if expected_len is not None and wire_total != expected_len:
+                        return False, None, "truncated_response"
+                    if encoding == "deflate":
+                        if deflate_buffered:
+                            pending = bytes(deflate_buffered)
+                            try:
+                                decompressor = zlib.decompressobj(zlib.MAX_WBITS)
+                                out = decompressor.decompress(pending, max_bytes - len(decoded) + 1)
+                            except zlib.error:
+                                decompressor = zlib.decompressobj(-zlib.MAX_WBITS)
+                                out = decompressor.decompress(pending, max_bytes - len(decoded) + 1)
+                            decoded.extend(out)
+                            if len(decoded) > max_bytes or decompressor.unconsumed_tail:
+                                return False, None, "response_too_large"
+                            if decompressor.eof:
+                                deflate_eof = True
+                                if decompressor.unused_data:
+                                    return False, None, "invalid_compression"
+                        if decompressor is None or not deflate_eof:
+                            return False, None, "invalid_compression"
+                    elif encoding == "gzip":
+                        if decompressor is not None and not gzip_eof:
+                            return False, None, "invalid_compression"
+                    raw = bytes(decoded)
+                    if response.status_code in (401, 403):
+                        return False, None, f"http_{response.status_code}"
                     if response.status_code < 200 or response.status_code >= 300:
                         return False, None, f"HTTP {response.status_code}"
-                    if not raw:
+                    if not raw.strip():
                         return True, {}, ""
-                    return True, json.loads(raw.decode("utf-8")), ""
-        except (httpx.HTTPError, OSError, UnicodeDecodeError, ValueError) as exc:
-            return False, None, str(exc) or type(exc).__name__
+                    text = raw.decode("utf-8")
+                    depth = 0
+                    in_str = False
+                    esc = False
+                    n = len(text)
+                    i = 0
+                    while i < n:
+                        ch = text[i]
+                        if in_str:
+                            if esc:
+                                esc = False
+                            elif ch == "\\":
+                                esc = True
+                            elif ch == '"':
+                                in_str = False
+                            i += 1
+                            continue
+                        if ch == '"':
+                            in_str = True
+                        elif ch in "{[":
+                            depth += 1
+                            if depth > MAX_JSON_DEPTH:
+                                return False, None, "invalid_json"
+                        elif ch in "}]" and depth > 0:
+                            depth -= 1
+                        elif ch == "-" or ch.isdigit():
+                            start = i + 1 if ch == "-" else i
+                            if start < n and text[start].isdigit():
+                                end = start
+                                while end < n and text[end].isdigit():
+                                    end += 1
+                                if end - start > MAX_JSON_INT_DIGITS:
+                                    return False, None, "invalid_json"
+                                i = end
+                                continue
+                        i += 1
+                    def _reject_non_finite(val: str) -> Any:
+                        raise ValueError(f"Non-finite JSON constant: {val}")
+                    def _bounded_int(val: str) -> int:
+                        d = val[1:] if val.startswith("-") else val
+                        if len(d) > MAX_JSON_INT_DIGITS:
+                            raise ValueError("JSON integer exceeds 4300 digits")
+                        return int(val)
+                    parsed = json.loads(text, parse_constant=_reject_non_finite, parse_int=_bounded_int)
+                    return True, parsed, ""
+        except httpx.RemoteProtocolError:
+            return False, None, "truncated_response"
+        except (httpx.HTTPError, OSError):
+            return False, None, "offline"
+        except zlib.error:
+            return False, None, "invalid_compression"
+        except (UnicodeDecodeError, ValueError, RecursionError):
+            return False, None, "invalid_json"
 
     async def health(self) -> dict[str, Any]:
-        """Probe ``GET /api/health`` with graceful offline handling."""
-        ok, payload, error = await self._request("GET", "/api/health")
+        """Probe ``GET /api/health`` with zero auth headers and positive confirmation."""
+        ok, payload, error = await self._request("GET", "/api/health", include_auth=False)
         if not ok:
             return {
                 "ok": False,
-                "status": "offline",
+                "status": "offline" if error == "offline" else "error",
                 "worker_url": self.config.base_url,
                 "error": error,
             }
-        if isinstance(payload, dict):
+        if not isinstance(payload, dict):
             return {
-                "ok": True,
-                "status": str(payload.get("status") or "ok"),
+                "ok": False,
+                "status": "error",
                 "worker_url": self.config.base_url,
-                **payload,
+                "error": "invalid_health_payload",
             }
-        return {"ok": True, "status": "ok", "worker_url": self.config.base_url}
+        if (
+            payload.get("isError") is True
+            or payload.get("ok") is False
+            or payload.get("success") is False
+            or payload.get("healthy") is False
+        ):
+            return {
+                "ok": False,
+                "status": "error",
+                "worker_url": self.config.base_url,
+                "error": "health_refused",
+            }
+        raw_status = payload.get("status")
+        status_str = str(raw_status).strip().lower() if isinstance(raw_status, str) else ""
+        if not (payload.get("ok") is True or payload.get("healthy") is True or status_str in _POSITIVE_HEALTH_STATUSES):
+            return {
+                "ok": False,
+                "status": "error",
+                "worker_url": self.config.base_url,
+                "error": "unconfirmed_health_payload",
+            }
+        return {
+            "ok": True,
+            "status": str(raw_status or "ok"),
+            "worker_url": self.config.base_url,
+            **payload,
+        }
 
     async def search(
         self,
@@ -357,9 +743,9 @@ class ClaudeMemClient:
             "format": "json",
         }
         if obs_type and obs_type.strip():
-            params["type"] = obs_type.strip()
+            params["obs_type"] = obs_type.strip()
         ok, payload, error = await self._request("GET", "/api/search", params=params)
-        if not ok or not isinstance(payload, dict):
+        if not ok or not isinstance(payload, dict) or payload.get("isError") is True or payload.get("ok") is False or payload.get("success") is False:
             return {
                 "observations": [],
                 "sessions": [],
@@ -393,7 +779,7 @@ class ClaudeMemClient:
         """Step 1b semantic fallback via ``POST /api/context/semantic`` when ``len >= 3``."""
         resolved_project = self._resolve_project(project)
         cleaned_query = (query or "").strip()
-        if len(cleaned_query) < 3:
+        if len(cleaned_query) < SEMANTIC_MIN_QUERY_CHARS:
             return {
                 "context": "",
                 "ids": [],
@@ -411,7 +797,7 @@ class ClaudeMemClient:
                 "format": "index",
             },
         )
-        if not ok or not isinstance(payload, dict):
+        if not ok or not isinstance(payload, dict) or payload.get("isError") is True or payload.get("ok") is False or payload.get("success") is False:
             return {
                 "context": "",
                 "ids": [],
@@ -421,7 +807,7 @@ class ClaudeMemClient:
                 "error": error or "invalid_response",
             }
         context_text = str(payload.get("context") or "")
-        ids = parse_observation_ids(context_text)
+        ids = parse_observation_ids(context_text, query=cleaned_query)
         return {
             "context": context_text,
             "ids": ids,
@@ -460,7 +846,13 @@ class ClaudeMemClient:
         else:
             params["query"] = cleaned_query
         ok, payload, error = await self._request("GET", "/api/timeline", params=params)
-        if not ok or not isinstance(payload, dict):
+        if (
+            not ok
+            or not isinstance(payload, dict)
+            or payload.get("isError") is True
+            or payload.get("ok") is False
+            or payload.get("success") is False
+        ):
             return {
                 "text": "",
                 "ids": [],
@@ -477,7 +869,7 @@ class ClaudeMemClient:
         text = "\n".join(texts).strip()
         return {
             "text": text,
-            "ids": parse_observation_ids(text),
+            "ids": parse_observation_ids(text, query=cleaned_query if has_query else None),
             "project": resolved_project,
             "offline": False,
         }
@@ -579,7 +971,8 @@ class ClaudeMemClient:
             and obs["id"] > 0
         ]
         semantic_context = ""
-        if not candidate_ids and len(cleaned_query) >= 3:
+        has_obs_type = isinstance(obs_type, str) and bool(obs_type.strip())
+        if not candidate_ids and not has_obs_type and search_res.get("error") not in _SECURITY_REFUSAL_ERRORS and len(cleaned_query) >= SEMANTIC_MIN_QUERY_CHARS:
             sem_res = await self.semantic_context(
                 cleaned_query,
                 project=resolved_project,

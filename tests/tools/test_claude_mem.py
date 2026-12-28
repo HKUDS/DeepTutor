@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import gzip
 import json
 import socket
 import threading
+import zlib
 from typing import Any
 
 import pytest
@@ -303,8 +305,8 @@ class TestLoopbackWorkerProtocol:
         assert req["path"] == "/api/health"
         headers = req["headers"]
         assert headers["user-agent"] == USER_AGENT
-        assert headers["x-claude-mem-token"] == "tok-abc"
-        assert headers["authorization"] == "Bearer tok-abc"
+        assert "x-claude-mem-token" not in headers
+        assert "authorization" not in headers
         assert "origin" not in headers
         assert "referer" not in headers
         assert not any(k.startswith("sec-fetch-") for k in headers)
@@ -331,7 +333,7 @@ class TestLoopbackWorkerProtocol:
             "query": "caching",
         }
         state.timeline_response = {
-            "content": [{"type": "text", "text": "Before #10 -> Target #11 -> After #12"}]
+            "content": [{"type": "text", "text": "- #10 Before\n- #11 Target\n- #12 After"}]
         }
         state.batch_response = [
             {"id": 11, "project": "deeptutor", "title": "Valid hit", "text": "Prompt cache key"},
@@ -359,7 +361,7 @@ class TestLoopbackWorkerProtocol:
         assert state.requests[2]["body"]["project"] == "deeptutor"
 
     @pytest.mark.asyncio
-    async def test_semantic_fallback_respects_len_ge_3_and_parses_ids(self, mock_worker) -> None:
+    async def test_semantic_fallback_respects_len_ge_20_and_parses_ids(self, mock_worker) -> None:
         base_url, state = mock_worker
         state.search_response = {
             "observations": [],
@@ -372,7 +374,7 @@ class TestLoopbackWorkerProtocol:
             "context": "## Relevant Past Work\n- #42 Decision A\n- #45 Decision B\n- #42 Duplicate",
             "count": 2,
         }
-        state.timeline_response = {"content": [{"type": "text", "text": "Timeline around #42"}]}
+        state.timeline_response = {"content": [{"type": "text", "text": "- #42 Timeline"}]}
         state.batch_response = {
             "observations": [
                 {"id": 42, "project": "deeptutor", "title": "A", "text": "Alpha"},
@@ -382,12 +384,12 @@ class TestLoopbackWorkerProtocol:
 
         client = ClaudeMemClient(ClaudeMemConfig(base_url=base_url))
         # Short query (< 3 chars) must NOT call /api/context/semantic
-        short_res = await client.recall("ab", project="deeptutor")
+        short_res = await client.recall("x" * 19, project="deeptutor")
         assert short_res["observations"] == []
         assert [r["path"].split("?")[0] for r in state.requests] == ["/api/search"]
 
         state.requests.clear()
-        long_res = await client.recall("architecture", project="deeptutor")
+        long_res = await client.recall("architecture decision record", project="deeptutor")
         assert [o["id"] for o in long_res["observations"]] == [42, 45]
         assert [r["path"].split("?")[0] for r in state.requests] == [
             "/api/search",
@@ -396,13 +398,13 @@ class TestLoopbackWorkerProtocol:
             "/api/observations/batch",
         ]
         assert state.requests[1]["body"] == {
-            "q": "architecture",
+            "q": "architecture decision record",
             "project": "deeptutor",
             "limit": 10,
             "format": "index",
         }
         assert state.requests[3]["body"]["countAccess"] is False
-        assert parse_observation_ids("#42 and #45 and #42") == [42, 45]
+        assert parse_observation_ids("- #42 A\n- #45 B\n- #42 Dup\nProse #99") == [42, 45]
 
     @pytest.mark.asyncio
     async def test_timeline_anchor_xor_query_enforced(self, mock_worker) -> None:
@@ -415,7 +417,7 @@ class TestLoopbackWorkerProtocol:
             await client.timeline(project="deeptutor")
         assert state.requests == []
 
-        state.timeline_response = {"content": [{"type": "text", "text": "Query timeline #7"}]}
+        state.timeline_response = {"content": [{"type": "text", "text": "- #7 Query timeline"}]}
         tl = await client.timeline(project="deeptutor", query="topic")
         assert tl["ids"] == [7]
         assert "query=topic" in state.requests[0]["path"]
@@ -505,3 +507,128 @@ class TestLoopbackWorkerProtocol:
         assert r4.success is True
         assert r4.metadata["offline"] is True
         assert r4.metadata["observations"] == []
+
+
+
+class TestHardened37777Invariants:
+    @pytest.mark.asyncio
+    async def test_hardened_url_project_health_obs_type_and_query_echo(self, mock_worker) -> None:
+        base_url, state = mock_worker
+        from deeptutor.tools.claude_mem import validate_project, validate_worker_url
+
+        with pytest.raises(ValueError):
+            validate_worker_url("http://127.0.0.1%2e:37777")
+        with pytest.raises(ValueError):
+            validate_worker_url("http://remote.example.com:37777", allow_remote=True)
+        with pytest.raises(ValueError):
+            validate_project("proj\x7f")
+
+        cfg = ClaudeMemConfig(base_url=base_url, token="tok-secret")
+        client = ClaudeMemClient(cfg)
+        assert "tok-secret" not in repr(cfg)
+        assert "tok-secret" not in repr(client)
+
+        # obs_type skips semantic fallback and sets params["obs_type"]
+        state.search_response = {"observations": [], "sessions": [], "prompts": [], "totalResults": 0}
+        state.semantic_response = {"context": "- #42 Should skip", "count": 1}
+        obs_res = await client.recall("x" * 24, project="deeptutor", obs_type="decision")
+        assert obs_res["semantic_context"] == ""
+        assert not any(r["path"].startswith("/api/context/semantic") for r in state.requests)
+        assert "obs_type=decision" in state.requests[0]["path"]
+
+        # Security refusal (redirect) on search must not fall back to semantic
+        state.requests.clear()
+        state.redirect_next = True
+        ref_res = await client.recall("x" * 24, project="deeptutor")
+        state.redirect_next = False
+        assert not any(r["path"].startswith("/api/context/semantic") for r in state.requests)
+
+        # Multiline query echo & User Prompt isolation while preserving text
+        echo_text = (
+            'Timeline for query: "Review PRs:\n- #79 Fix parser"\n'
+            'No observations found matching "Review PRs:\n- #80 Skip"\n'
+            "## User Prompt #77\n- #88 Ignored prompt body\n"
+            "## Timeline\n- #42 Valid item\n"
+        )
+        state.timeline_response = {"content": [{"type": "text", "text": echo_text}]}
+        tl = await client.timeline(project="deeptutor", query="Review PRs:\n- #79 Fix parser")
+        assert tl["ids"] == [42]
+        assert tl["text"] == echo_text.strip()
+
+
+    @pytest.mark.asyncio
+    async def test_multimember_gzip_deflate_eos_content_length_mismatch_and_timeline_refusal(self) -> None:
+        import http.server
+        import socketserver
+
+        class _RawSrv(socketserver.ThreadingMixIn, http.server.HTTPServer):
+            daemon_threads = True
+
+        mode = {"case": "gzip"}
+        payload_bytes = json.dumps(
+            {"observations": [{"id": 42, "project": "deeptutor", "title": "GZ"}]}
+        ).encode("utf-8")
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a: Any) -> None:
+                return
+            def do_GET(self) -> None:
+                c = mode["case"]
+                if c == "gzip":
+                    gz = gzip.compress(payload_bytes[:24]) + gzip.compress(payload_bytes[24:])
+                    self.send_response(200)
+                    self.send_header("Content-Encoding", "gzip")
+                    self.send_header("Content-Length", str(len(gz)))
+                    self.end_headers()
+                    self.wfile.write(gz)
+                elif c == "deflate_trunc":
+                    bad_def = zlib.compress(payload_bytes)[:-4]
+                    self.send_response(200)
+                    self.send_header("Content-Encoding", "deflate")
+                    self.send_header("Content-Length", str(len(bad_def)))
+                    self.end_headers()
+                    self.wfile.write(bad_def)
+                elif c == "cl_mismatch":
+                    body = b'{"observations":[]}'
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body) + 10))
+                    self.end_headers()
+                    self.wfile.write(body)
+                elif c == "tl_refusal":
+                    body = json.dumps(
+                        {"isError": True, "content": [{"type": "text", "text": "- #999 Leaked"}]}
+                    ).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+        srv = _RawSrv(("127.0.0.1", 0), Handler)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            client = ClaudeMemClient(ClaudeMemConfig(base_url=f"http://127.0.0.1:{srv.server_address[1]}"))
+            mode["case"] = "gzip"
+            gz_res = await client.search("gzip test", project="deeptutor")
+            assert gz_res["offline"] is False
+            assert [o["id"] for o in gz_res["observations"]] == [42]
+
+            mode["case"] = "deflate_trunc"
+            def_res = await client.search("deflate test", project="deeptutor")
+            assert def_res["offline"] is True
+            assert def_res["error"] == "invalid_compression"
+
+            mode["case"] = "cl_mismatch"
+            cl_res = await client.search("mismatch test", project="deeptutor")
+            assert cl_res["offline"] is True
+            assert cl_res["error"] == "truncated_response"
+
+            mode["case"] = "tl_refusal"
+            tl_res = await client.timeline(project="deeptutor", anchor=42)
+            assert tl_res["offline"] is True
+            assert tl_res["ids"] == []
+            assert tl_res["text"] == ""
+        finally:
+            srv.shutdown()
+            srv.server_close()
