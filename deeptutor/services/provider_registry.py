@@ -196,6 +196,26 @@ ANTHROPIC_EFFORT_BASED_FAMILIES: tuple[str, ...] = (
 # services providers' ``_supports_temperature`` skips it for the same names;
 # the agentic Chat Completions path relies on these overrides (#2181).
 OPENAI_REASONING_FAMILIES: tuple[str, ...] = ("gpt-6", "gpt-5", "o1", "o3", "o4")
+
+
+def _names_vendor_family(pattern: str, model_lower: str) -> bool:
+    """Whether *model_lower* carries a family name; ``gpt-6`` must lead the id."""
+    if pattern == "gpt-6":
+        family = model_lower.rsplit("/", 1)[-1]
+        return family == "gpt-6" or family.startswith(("gpt-6-", "gpt-6."))
+    return pattern in model_lower
+
+
+def is_openai_reasoning_model(model: str | None) -> bool:
+    """Whether OpenAI serves *model* as a reasoning model.
+
+    These take their full set of features (tools together with reasoning) on the
+    Responses API, and no custom temperature on either API.
+    """
+    name = (model or "").strip().lower()
+    return any(_names_vendor_family(family, name) for family in OPENAI_REASONING_FAMILIES)
+
+
 # ``find_by_model`` maps gpt-* names to OpenAI but not bare o-series ids such
 # as ``o3-mini``, so the bindings that serve them carry the rule themselves.
 _OPENAI_REASONING_OVERRIDES: tuple[tuple[str, dict[str, Any]], ...] = tuple(
@@ -586,7 +606,9 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         default_api_base="https://api.deepseek.com",
         thinking_style="thinking_type",
         reasoning_model_patterns=("deepseek-v4-pro", "deepseek-reasoner"),
-        native_web_search_models=("deepseek-v4-flash", "deepseek-v4-pro"),
+        # The Flash models ignore this tool, and a search they ignore is a lost one.
+        # https://api-docs.deepseek.com/zh-cn/guides/responses_api/
+        native_web_search_models=("deepseek-v4-pro",),
     ),
     ProviderSpec(
         name="gemini",
@@ -957,11 +979,8 @@ def _matching_overrides(spec: ProviderSpec, model_lower: str) -> dict[str, Any]:
         matched = (
             _matches_model_family(pattern[1:], model_lower)
             if pattern.startswith("^")
-            else pattern in model_lower
+            else _names_vendor_family(pattern, model_lower)
         )
-        if pattern == "gpt-6":
-            family = model_lower.rsplit("/", 1)[-1]
-            matched = family == "gpt-6" or family.startswith(("gpt-6-", "gpt-6."))
         if matched:
             return dict(overrides)
     return {}

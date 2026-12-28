@@ -40,11 +40,14 @@ function WorkspaceRow({ row, run, busy, capabilities }: { row: ChatWorkspaceRegi
   const Icon = row.kind === 'system' ? Settings2 : row.kind === 'general' ? Globe2 : Folder
   const label = row.kind === 'system' ? t('System workspace') : row.kind === 'general' ? t('Default workspace') : row.display_name
   return (
-    <article aria-label={label} className="group min-w-0 border-b border-[var(--border)] py-4 last:border-b-0">
+    <article aria-label={label} className="min-w-0 border-b border-[var(--border)] py-4 last:border-b-0">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Icon size={18} strokeWidth={1.6} className="shrink-0 text-[var(--muted-foreground)]" />
-        <h3 className="min-w-0 flex-1 break-words text-[14px] font-medium">{label}</h3>
-        <div className="flex max-w-full flex-wrap items-center gap-0.5 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+        {/* Sized by its text, so the actions wrap below before the name is squeezed. */}
+        <div className="flex min-w-0 max-w-full flex-auto items-center gap-3">
+          <Icon size={18} strokeWidth={1.6} className="shrink-0 text-[var(--muted-foreground)]" />
+          <h3 className="min-w-0 flex-1 break-words text-[14px] font-medium">{label}</h3>
+        </div>
+        <div className="flex max-w-full flex-wrap items-center gap-0.5 sm:ml-5">
           {row.kind !== 'system' && capabilities.manage_workspaces && row.status === 'ready' && !busy && (
             <Link className={actionClass} href={row.kind === 'general' ? '/chat?dt_workspace=' : workspaceChatHref(row.workspace_id)}>
               <Plus size={14} />{t('New chat')}
@@ -132,8 +135,10 @@ function ArchivedWorkspaces({ rows, run, capabilities }: { rows: ChatWorkspaceRe
         {rows.map(row => (
           <article key={row.workspace_id} aria-label={row.display_name} className="min-w-0 border-b border-[var(--border)] py-4 last:border-b-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <Folder size={18} strokeWidth={1.6} className="shrink-0 text-[var(--muted-foreground)]" />
-              <h3 className="min-w-0 flex-1 break-words text-[14px] font-medium">{row.display_name}</h3>
+              <div className="flex min-w-0 max-w-full flex-auto items-center gap-3">
+                <Folder size={18} strokeWidth={1.6} className="shrink-0 text-[var(--muted-foreground)]" />
+                <h3 className="min-w-0 flex-1 break-words text-[14px] font-medium">{row.display_name}</h3>
+              </div>
               {capabilities.manage_workspaces && <button type="button" className={actionClass} onClick={() => void run(() => saveWorkspace({ archived: false }, row.workspace_id))}><ArchiveRestore size={14} />{t('Restore workspace')}</button>}
             </div>
             <div className="mt-1.5 min-w-0 sm:pl-[30px]">
@@ -166,10 +171,12 @@ function WorkspaceSettings() {
   const [path, setPath] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [stale, setStale] = useState(false)
   const refresh = useCallback(async () => {
     const next = await getWorkspaceCatalog()
     setCatalog(next)
     setRoot(next.root)
+    setStale(false)
     setError('')
   }, [])
   useEffect(() => { void refresh().catch(err => setError(String(err.message))) }, [refresh])
@@ -179,8 +186,12 @@ function WorkspaceSettings() {
     setNotice('')
     try {
       await action()
-      await refresh()
       setNotice(t('Workspace updated.'))
+      // The change is saved: a failed reload must not invite submitting it twice.
+      await refresh().catch(err => {
+        setStale(true)
+        setError(err instanceof Error ? err.message : String(err))
+      })
       return true
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -210,7 +221,7 @@ function WorkspaceSettings() {
           <li>{t('Assign knowledge bases, Skills and MCP services to each workspace from the resources you can access.')}</li>
         </ul>
       </details>
-      {error && <div role="alert" className="mb-4 rounded-lg border border-[var(--destructive)] p-3 text-sm text-[var(--destructive)]">{error}{!catalog && <button className="ml-3 underline" onClick={() => void refresh().catch(err => setError(String(err.message)))}>{t('Retry')}</button>}</div>}
+      {error && <div role="alert" className="mb-4 rounded-lg border border-[var(--destructive)] p-3 text-sm text-[var(--destructive)]">{error}{(!catalog || stale) && <button className="ml-3 underline" onClick={() => void refresh().catch(err => setError(String(err.message)))}>{t('Retry')}</button>}</div>}
       {(busy || notice) && <p role="status" className="mb-4 text-sm text-[var(--muted-foreground)]">{busy ? t('Working. Migration copies and verifies your files; please wait…') : notice}</p>}
       {!catalog ? (!error && <div aria-busy="true" className="h-44 animate-pulse rounded-xl bg-[var(--muted)]" />) : (
         <fieldset disabled={busy} className="min-w-0 disabled:opacity-70">

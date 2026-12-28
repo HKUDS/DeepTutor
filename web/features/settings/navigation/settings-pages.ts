@@ -13,7 +13,7 @@ export const SETTINGS_PAGE_GROUPS: { label: string; keys: string[] }[] = [
   { label: 'Personal', keys: ['general', 'workspace', 'data-migration', 'appearance', 'usage'] },
   {
     label: 'Models & services',
-    keys: ['quick-setup', 'connections', 'llm', 'task-models', 'embedding', 'search', 'voice', 'multimodal'],
+    keys: ['quick-setup', 'model-config', 'llm', 'embedding', 'search', 'voice', 'multimodal'],
   },
   {
     label: 'Learning & conversation',
@@ -21,7 +21,7 @@ export const SETTINGS_PAGE_GROUPS: { label: string; keys: string[] }[] = [
   },
   {
     label: 'Features & integrations',
-    keys: ['tools', 'capabilities', 'agent-claude-code', 'knowledge'],
+    keys: ['tools', 'agent-claude-code', 'knowledge'],
   },
   {
     label: 'System',
@@ -38,7 +38,6 @@ export const SETTINGS_PAGE_GROUPS: { label: string; keys: string[] }[] = [
  */
 const WIDE_SETTINGS_PAGES = new Set([
   'quick-setup',
-  'connections',
   'llm',
   'embedding',
   'search',
@@ -60,14 +59,6 @@ export function settingsPageFamily(key: string): string[] {
 }
 
 const extraPages: SettingsLeaf[] = [
-  {
-    key: 'progress',
-    label: 'Learning progress',
-    blurb: 'Reading progress and recent learning actions',
-    icon: BarChart3,
-    href: '/settings/progress',
-    tile: '',
-  },
   {
     key: 'data-migration',
     label: 'Data migration',
@@ -125,7 +116,6 @@ export function settingsPageLabel(key: string, fallback: string): string {
   if (key === 'llm') return 'Language models'
   if (key === 'agent-claude-code') return 'Partners & agents'
   if (key === 'starters') return 'Conversation'
-  if (key === 'connections') return 'Providers'
   if (key === 'knowledge') return 'Knowledge & documents'
   return fallback
 }

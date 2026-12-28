@@ -90,7 +90,7 @@ class TestResponsesReasoningReplayFallback:
 
         provider = OpenAICompatProvider(
             api_key="test-key",
-            default_model="deepseek-v4-flash",
+            default_model="deepseek-v4-pro",
             spec=find_by_name("deepseek"),
             provider_name="deepseek",
             wire_api="auto",
@@ -102,7 +102,7 @@ class TestResponsesReasoningReplayFallback:
 
         result = await provider.chat(
             messages=[{"role": "user", "content": "search"}],
-            model="deepseek-v4-flash",
+            model="deepseek-v4-pro",
             tools=[
                 {
                     "type": "function",

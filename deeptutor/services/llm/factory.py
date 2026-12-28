@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from typing import Any, TypedDict
 
 from deeptutor.config.settings import settings
+from deeptutor.services.config.harness_limits import harness_limit
 from deeptutor.services.keypool import primary_api_key
 from deeptutor.services.provider_registry import (
     PROVIDERS,
@@ -40,7 +41,6 @@ from .provider_factory import (
 from .types import StreamOutcome
 from .utils import is_local_llm_server
 
-DEFAULT_MAX_RETRIES = settings.retry.max_retries
 DEFAULT_RETRY_DELAY = settings.retry.base_delay
 DEFAULT_EXPONENTIAL_BACKOFF = settings.retry.exponential_backoff
 DEFAULT_STREAM_COALESCE_CHARS = 64
@@ -105,10 +105,12 @@ def _raise_for_error_response(
 
 
 def _build_retry_delays(
-    max_retries: int,
+    max_retries: int | None,
     retry_delay: float,
     exponential_backoff: bool,
 ) -> tuple[float, ...]:
+    if max_retries is None:
+        max_retries = harness_limit("llm_task_max_retries")
     if max_retries <= 0:
         return ()
     delays: list[float] = []
@@ -412,7 +414,7 @@ async def _complete_with_resolved_config(
     prompt: str,
     system_prompt: str,
     messages: list[dict[str, Any]] | None,
-    max_retries: int,
+    max_retries: int | None,
     retry_delay: float,
     exponential_backoff: bool,
     allow_image_fallback: bool | None,
@@ -509,7 +511,7 @@ async def complete(
     api_version: str | None = None,
     binding: str | None = None,
     messages: list[dict[str, Any]] | None = None,
-    max_retries: int = DEFAULT_MAX_RETRIES,
+    max_retries: int | None = None,
     retry_delay: float = DEFAULT_RETRY_DELAY,
     exponential_backoff: bool = DEFAULT_EXPONENTIAL_BACKOFF,
     allow_image_fallback: bool | None = None,
@@ -552,7 +554,7 @@ async def complete_with_config(
     prompt: str,
     system_prompt: str = "You are a helpful assistant.",
     messages: list[dict[str, Any]] | None = None,
-    max_retries: int = DEFAULT_MAX_RETRIES,
+    max_retries: int | None = None,
     retry_delay: float = DEFAULT_RETRY_DELAY,
     exponential_backoff: bool = DEFAULT_EXPONENTIAL_BACKOFF,
     allow_image_fallback: bool | None = None,
@@ -617,7 +619,7 @@ async def stream(
     api_version: str | None = None,
     binding: str | None = None,
     messages: list[dict[str, Any]] | None = None,
-    max_retries: int = DEFAULT_MAX_RETRIES,
+    max_retries: int | None = None,
     retry_delay: float = DEFAULT_RETRY_DELAY,
     exponential_backoff: bool = DEFAULT_EXPONENTIAL_BACKOFF,
     allow_image_fallback: bool | None = None,
@@ -937,7 +939,6 @@ __all__ = [
     "get_provider_presets",
     "API_PROVIDER_PRESETS",
     "LOCAL_PROVIDER_PRESETS",
-    "DEFAULT_MAX_RETRIES",
     "DEFAULT_RETRY_DELAY",
     "DEFAULT_EXPONENTIAL_BACKOFF",
     "LLMFactory",

@@ -767,11 +767,11 @@ def test_media_and_voice_provider_choices_include_dashscope() -> None:
         item["base_url"] == "https://dashscope.aliyuncs.com/api/v1" for item in dashscope.values()
     )
     assert dashscope["tts"]["default_model"] == "qwen3-tts-flash"
-    # Voice IDs are selected explicitly from provider discovery or entered by the user.
-    assert dashscope["tts"]["default_voice"] == ""
+    # A Qwen voice belongs to its model, so the default model brings one that fits it.
+    assert dashscope["tts"]["default_voice"] == "Cherry"
     assert dashscope["stt"]["default_model"] == "paraformer-realtime-v2"
-    assert dashscope["imagegen"]["default_model"] == "wanx2.1-t2i-turbo"
-    assert dashscope["videogen"]["default_model"] == "wanx2.1-t2v-turbo"
+    assert dashscope["imagegen"]["default_model"] == "qwen-image-3.0"
+    assert dashscope["videogen"]["default_model"] == "wan3.0-video"
 
 
 def test_llm_provider_choices_include_atlascloud() -> None:
@@ -1774,6 +1774,7 @@ def test_codex_provider_choice_is_advertised_as_oauth() -> None:
         "label": "OpenAI Codex",
         "base_url": "https://chatgpt.com/backend-api",
         "auth_mode": "oauth",
+        "requires_api_key": False,
         "supports_wire_api_selection": False,
         # OAuth fixes the protocol: nothing for a profile to choose.
         "api_formats": [],

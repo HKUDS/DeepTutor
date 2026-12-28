@@ -18,6 +18,7 @@ from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse, 
 from deeptutor.services.llm.provider_core.tool_arguments import load_tool_arguments
 from deeptutor.services.llm.reasoning_params import minimax_reasoning_kwargs
 from deeptutor.services.llm.stream_timeout import get_stream_idle_timeout_seconds
+from deeptutor.services.llm.thinking_levels import nearest_level, vendor_levels
 from deeptutor.services.llm.types import CONTEXT_LENGTH_EXCEEDED_FINISH
 from deeptutor.services.provider_registry import ANTHROPIC_EFFORT_BASED_FAMILIES
 from deeptutor.services.session.provider_response_state import (
@@ -26,10 +27,7 @@ from deeptutor.services.session.provider_response_state import (
 
 _ALNUM = string.ascii_letters + string.digits
 
-# reasoning_effort values that mean "thinking off" (see services/config
-# reasoning_params). On effort-based families the correct off/default
-# expression is omitting the `thinking` param entirely — explicit
-# `{type: "disabled"}` is itself rejected on Fable 5.
+# reasoning_effort values that mean "thinking off" (see reasoning_params).
 _THINKING_OFF_EFFORTS: frozenset[str] = frozenset({"none", "minimal", "minimum"})
 
 
@@ -467,6 +465,8 @@ class AnthropicProvider(LLMProvider):
         temperature: float,
         reasoning_effort: str | None,
         tool_choice: str | dict[str, Any] | None,
+        *,
+        respect_output_ceiling: bool = False,
     ) -> dict[str, Any]:
         model_name = self._strip_prefix(model or self.default_model)
         system, anthropic_msgs = self._convert_messages(self._sanitize_empty_content(messages))
@@ -507,22 +507,39 @@ class AnthropicProvider(LLMProvider):
         if minimax is not None:
             kwargs.update(minimax)
             thinking_enabled = minimax["thinking"]["type"] != "disabled"
-        elif thinking_enabled and effort_based:
-            # These families reject enabled+budget_tokens with a 400 —
-            # adaptive is their only on-mode, so any real effort level maps
-            # to adaptive (no budget headroom needed). Off-sentinels omit
-            # the param entirely.
-            kwargs["thinking"] = {"type": "adaptive"}
+        elif effort_based:
+            # These families reject enabled+budget_tokens with a 400. Adaptive is
+            # their only on-mode and the level goes beside it; the ones that
+            # always think get their lowest level when asked to stop.
+            levels = vendor_levels("anthropic", model_name)
+            level = nearest_level(levels, effort)
+            if level == "none":
+                kwargs["thinking"] = {"type": "disabled"}
+            elif effort:
+                kwargs["thinking"] = {"type": "adaptive"}
+                if level:
+                    kwargs["output_config"] = {"effort": level}
+            # Here it only decides forced tools, which the always-thinking ones refuse.
+            thinking_enabled = levels[0] != "none"
         elif thinking_enabled:
             # The older families are the mirror image: they take
             # enabled+budget_tokens and reject `adaptive`, so a stored
             # `adaptive` lands on the default budget rather than a 400.
             budget_map = {"low": 1024, "medium": 4096, "high": max(8192, max_tokens)}
             budget = budget_map.get(effort, 4096)
-            kwargs["thinking"] = {"type": "enabled", "budget_tokens": budget}
-            kwargs["max_tokens"] = max(max_tokens, budget + 4096)
-            kwargs.setdefault("extra_body", {})["temperature"] = 1.0
-        elif not effort_based:
+            if respect_output_ceiling:
+                # The loop reserved a combined reasoning + answer allowance.
+                # Legacy thinking requires at least 1024 tokens below max_tokens.
+                budget = min(budget, max_tokens - min(4096, max(256, max_tokens // 4)))
+            else:
+                kwargs["max_tokens"] = max(max_tokens, budget + 4096)
+            thinking_enabled = budget >= 1024
+            if thinking_enabled:
+                kwargs["thinking"] = {"type": "enabled", "budget_tokens": budget}
+                kwargs.setdefault("extra_body", {})["temperature"] = 1.0
+            else:
+                kwargs.setdefault("extra_body", {})["temperature"] = temperature
+        else:
             kwargs.setdefault("extra_body", {})["temperature"] = temperature
 
         if anthropic_tools:
@@ -636,6 +653,7 @@ class AnthropicProvider(LLMProvider):
             temperature,
             reasoning_effort,
             tool_choice,
+            respect_output_ceiling=extra_kwargs.pop("respect_output_ceiling", False),
         )
         for key in (
             "deeptutor_session_id",
@@ -674,6 +692,7 @@ class AnthropicProvider(LLMProvider):
             temperature,
             reasoning_effort,
             tool_choice,
+            respect_output_ceiling=extra_kwargs.pop("respect_output_ceiling", False),
         )
         for key in (
             "deeptutor_session_id",

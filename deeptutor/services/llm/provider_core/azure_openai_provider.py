@@ -23,6 +23,8 @@ from deeptutor.services.llm.provider_core.openai_responses import (
 )
 from deeptutor.services.llm.provider_core.openai_stream import managed_openai_stream
 from deeptutor.services.llm.stream_timeout import get_stream_idle_timeout_seconds
+from deeptutor.services.llm.thinking_levels import responses_effort
+from deeptutor.services.provider_registry import is_openai_reasoning_model
 
 _ENDPOINT_SUFFIXES = (
     "/chat/completions",
@@ -120,8 +122,7 @@ class AzureOpenAIProvider(LLMProvider):
     ) -> bool:
         if reasoning_effort and reasoning_effort.lower() != "none":
             return False
-        name = deployment_name.lower()
-        return not any(token in name for token in ("gpt-5", "o1", "o3", "o4"))
+        return not is_openai_reasoning_model(deployment_name)
 
     def _build_body(
         self,
@@ -146,8 +147,11 @@ class AzureOpenAIProvider(LLMProvider):
         }
         if self._supports_temperature(deployment, reasoning_effort):
             body["temperature"] = temperature
-        if reasoning_effort and reasoning_effort.lower() != "none":
-            body["reasoning"] = {"effort": reasoning_effort}
+        effort = responses_effort("azure_openai", deployment, reasoning_effort)
+        if effort:
+            body["reasoning"] = {"effort": effort}
+        if effort or is_openai_reasoning_model(deployment):
+            # Nothing is stored, so a tool round must send the reasoning back.
             body["include"] = ["reasoning.encrypted_content"]
         if tools:
             body["tools"] = convert_tools(tools)

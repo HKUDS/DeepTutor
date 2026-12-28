@@ -1152,7 +1152,7 @@ def test_search_marks_deprecated_provider() -> None:
         search_profile={
             "id": "search-p",
             "name": "Search",
-            "provider": "exa",
+            "provider": "baidu",
             "base_url": "",
             "api_key": "k",
             "proxy": "",
@@ -1162,7 +1162,7 @@ def test_search_marks_deprecated_provider() -> None:
     resolved = resolve_search_runtime_config(catalog=catalog)
     assert resolved.unsupported_provider is True
     assert resolved.deprecated_provider is True
-    assert resolved.provider == "exa"
+    assert resolved.provider == "baidu"
 
 
 def test_search_perplexity_missing_credentials() -> None:
@@ -1296,7 +1296,7 @@ def test_search_missing_credential_names_the_field() -> None:
     assert search_missing_credential("searxng", "", "") == "base_url"
     assert search_missing_credential("searxng", "", "https://searx.example.com") is None
     assert search_missing_credential("duckduckgo", "", "") is None
-    assert search_missing_credential("exa", "", "") is None
+    assert search_missing_credential("baidu", "", "") is None
 
 
 def test_search_credentials_come_from_the_matching_profile() -> None:

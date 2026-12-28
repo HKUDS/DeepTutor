@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -13,7 +14,7 @@ import {
   selectOptionClass,
 } from "./shared";
 import { RESPONSE_LANGUAGE_OPTIONS, useUiSettings } from "@/features/settings/store";
-import { useSettings } from "@/features/settings/store/SettingsStore";
+import { getActiveModel, useSettings } from "@/features/settings/store/SettingsStore";
 
 function LanguageSelect({
   label,
@@ -44,11 +45,29 @@ function LanguageSelect({
   );
 }
 
+function responseLanguageLabel(code: string): string {
+  return (
+    RESPONSE_LANGUAGE_OPTIONS.find((option) => option.value === code)?.label ??
+    code
+  );
+}
+
 export default function SettingsOverview() {
   const { t } = useTranslation();
-  const { language, responseLanguage, updateLanguage, updateResponseLanguage } =
-    useUiSettings();
-  const { catalogEditable } = useSettings();
+  const {
+    language,
+    responseLanguage,
+    linkedResponseLanguageFrom,
+    updateLanguage,
+    updateResponseLanguage,
+  } = useUiSettings();
+  const responseLanguageSelectRef = useRef<HTMLSelectElement>(null);
+  const { catalog, catalogEditable } = useSettings();
+  // The applied catalog, not the draft: an unapplied model cannot chat yet.
+  const chatModel = getActiveModel(catalog, "llm");
+  const chatModelName = chatModel?.model
+    ? chatModel.name || chatModel.model
+    : null;
   return (
     <div>
       <SettingsPageHeader
@@ -61,7 +80,7 @@ export default function SettingsOverview() {
         <SettingRow
           title={t("Interface language")}
           description={t(
-            "Controls navigation, settings, and status text only.",
+            "Controls navigation, settings, and status text. If the model output language is the same, it changes too.",
           )}
           control={
             <LanguageSelect
@@ -78,6 +97,7 @@ export default function SettingsOverview() {
           )}
           control={
             <select
+              ref={responseLanguageSelectRef}
               aria-label={t("Model output language")}
               value={responseLanguage}
               onChange={(event) =>
@@ -95,27 +115,64 @@ export default function SettingsOverview() {
             </select>
           }
         />
+        <div
+          className={
+            linkedResponseLanguageFrom
+              ? "flex flex-wrap items-center gap-x-3 gap-y-1 pb-4 text-[13px] leading-relaxed text-[var(--foreground)]"
+              : undefined
+          }
+        >
+          {/* Stays mounted so screen readers announce the text when it appears. */}
+          <p role="status">
+            {linkedResponseLanguageFrom &&
+              t(
+                "Will also change from {{previous}} to {{next}} when you apply.",
+                {
+                  previous: responseLanguageLabel(linkedResponseLanguageFrom),
+                  next: responseLanguageLabel(responseLanguage),
+                },
+              )}
+          </p>
+          {linkedResponseLanguageFrom && (
+            <button
+              type="button"
+              className="underline underline-offset-4 transition-colors hover:text-[var(--muted-foreground)]"
+              onClick={() => {
+                void updateResponseLanguage(linkedResponseLanguageFrom);
+                // This button disappears; leave the keyboard on the setting.
+                responseLanguageSelectRef.current?.focus();
+              }}
+            >
+              {t("Keep {{language}}", {
+                language: responseLanguageLabel(linkedResponseLanguageFrom),
+              })}
+            </button>
+          )}
+        </div>
       </SettingSection>
       {catalogEditable && <SettingSection
-        title={t("Set up chat first")}
-        description={t("Connect a provider and choose a language model. Other services are optional.")}
+        title={chatModelName ? t("Models & services") : t("Set up chat first")}
+        description={
+          chatModelName
+            ? undefined
+            : t("Connect a provider and choose a language model. Other services are optional.")
+        }
       >
         <AgentSetupHelp />
         {[
+          ...(chatModelName
+            ? [
+                {
+                  href: "/settings/llm",
+                  title: t("Language models"),
+                  description: chatModelName,
+                },
+              ]
+            : []),
           {
-            href: "/settings/connections",
-            title: t("1. Connect a provider"),
-            description: t("Add your provider and credentials, then test the connection."),
-          },
-          {
-            href: "/settings/llm",
-            title: t("2. Choose a chat model"),
-            description: t("Add a language model, test it, and select it as the default for conversations."),
-          },
-          {
-            href: "/settings/status",
-            title: t("3. Apply and check"),
-            description: t("Apply your changes using the bottom bar, then check service status before starting a conversation."),
+            href: "/settings/quick-setup",
+            title: t("Quick setup"),
+            description: t("Pick a provider, paste your API key, and start chatting in seconds."),
           },
         ].map((item) => (
           <Link
@@ -123,9 +180,9 @@ export default function SettingsOverview() {
             href={item.href}
             className="group flex items-center justify-between gap-5 border-b border-[var(--border)]/50 py-4 last:border-0 rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ring)]"
           >
-            <div>
+            <div className="min-w-0">
               <div className="text-[14px] font-medium">{item.title}</div>
-              <p className="mt-1 text-[13px] leading-relaxed text-[var(--muted-foreground)]">
+              <p className="mt-1 break-words text-[13px] leading-relaxed text-[var(--muted-foreground)]">
                 {item.description}
               </p>
             </div>
@@ -140,7 +197,7 @@ export default function SettingsOverview() {
         {[
           { href: "/settings/embedding", title: t("Knowledge search"), description: t("Configure an embedding model before indexing a knowledge base.") },
           { href: "/settings/search", title: t("Web search"), description: t("Connect a search service to find information on the web.") },
-          { href: "/settings/task-models", title: t("Background task models"), description: t("Choose models for automatic tasks such as titles and suggestions.") },
+          { href: "/settings/model-config", title: t("settings.modelConfig.title"), description: t("settings.modelConfig.hint") },
         ].map(item => (
           <Link key={item.href} href={item.href} className="flex items-center justify-between gap-5 border-b border-[var(--border)]/50 py-4 last:border-0 rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ring)]">
             <div>

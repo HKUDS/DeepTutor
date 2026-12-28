@@ -7,7 +7,6 @@ import { subPanelClass } from "./shared";
 
 export type ModelSectionGuideKind =
   | "llm"
-  | "task-models"
   | "embedding"
   | "search"
   | "voice"
@@ -27,12 +26,6 @@ const GUIDE_CONFIG: Record<
     tone: "required",
     purposeKey: "modelGuide.llm.purpose",
     ifUnsetKey: "modelGuide.llm.ifUnset",
-  },
-  "task-models": {
-    badgeKey: "modelGuide.badge.autoByDefault",
-    tone: "optional",
-    purposeKey: "modelGuide.taskModels.purpose",
-    ifUnsetKey: "modelGuide.taskModels.ifUnset",
   },
   embedding: {
     badgeKey: "quickSetup.progress.recommended",

@@ -539,7 +539,14 @@ def _install_request_workspace(request) -> None:
             ("/api/skills", "/api/space/mcp")
         )
         management = path.startswith(
-            ("/api/settings", "/api/auth", "/api/multi-user", "/api/task-board", "/api/calendar")
+            (
+                "/api/settings",
+                "/api/auth",
+                "/api/multi-user",
+                "/api/task-board",
+                "/api/calendar",
+                "/api/feedback",
+            )
         )
         selected = install_workspace_scope(
             None if management or catalog_management else header if header is not None else query

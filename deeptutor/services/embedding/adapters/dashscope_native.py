@@ -22,9 +22,11 @@ from __future__ import annotations
 import asyncio
 from http import HTTPStatus
 import logging
+import re
 from typing import Any, Dict, List
 
 from deeptutor.services.config.embedding_endpoint import (
+    dashscope_api_root,
     is_dashscope_multimodal_embedding_model,
 )
 
@@ -42,22 +44,65 @@ class DashScopeMultiModalEmbeddingAdapter(BaseEmbeddingAdapter):
             "dimensions": [256, 512, 768, 1024, 1536, 2048, 2560],
             "multimodal": True,
         },
+        "qwen2.5-vl-embedding": {
+            "default": 1024,
+            "dimensions": [512, 768, 1024, 2048],
+            "multimodal": True,
+        },
         "multimodal-embedding-v1": {
-            "default": 1536,
+            "default": 1024,
             "dimensions": [],
             "multimodal": True,
         },
-        "text-embedding-v3": {
+        "tongyi-embedding-vision-plus": {
+            "default": 1152,
+            "dimensions": [64, 128, 256, 512, 1024, 1152],
+            "multimodal": True,
+        },
+        "tongyi-embedding-vision-flash": {
+            "default": 768,
+            "dimensions": [64, 128, 256, 512, 768],
+            "multimodal": True,
+        },
+        "qwen3.7-text-embedding": {
             "default": 1024,
-            "dimensions": [],
+            "dimensions": [256, 512, 768, 1024, 1536, 2048, 2560],
+            "multimodal": False,
+        },
+        "qwen3.7-text-embedding-flash": {
+            "default": 1024,
+            "dimensions": [256, 512, 768, 1024],
             "multimodal": False,
         },
         "text-embedding-v4": {
             "default": 1024,
-            "dimensions": [],
+            "dimensions": [64, 128, 256, 512, 768, 1024, 1536, 2048],
             "multimodal": False,
         },
+        "text-embedding-v3": {
+            "default": 1024,
+            "dimensions": [64, 128, 256, 512, 768, 1024],
+            "multimodal": False,
+        },
+        "text-embedding-v2": {"default": 1536, "dimensions": [], "multimodal": False},
+        "text-embedding-v1": {"default": 1536, "dimensions": [], "multimodal": False},
     }
+
+    @classmethod
+    def _info(cls, model: str | None) -> Dict[str, Any]:
+        """What is known about *model*; a dated snapshot shares its family's entry."""
+        name = str(model or "").strip().lower()
+        return cls.MODELS_INFO.get(name) or cls.MODELS_INFO.get(
+            re.sub(r"-\d{4}-\d{2}-\d{2}$", "", name), {}
+        )
+
+    def _dimension(self, request: EmbeddingRequest) -> Dict[str, Any]:
+        """The requested size, unless the model only has one and refuses the field."""
+        wanted = request.dimensions or self.dimensions
+        info = self._info(request.model or self.model)
+        if not wanted or (info and not info["dimensions"]):
+            return {}
+        return {"dimension": wanted}
 
     def _build_contents(self, request: EmbeddingRequest) -> List[Dict[str, Any]]:
         if request.contents:
@@ -65,10 +110,7 @@ class DashScopeMultiModalEmbeddingAdapter(BaseEmbeddingAdapter):
         return [{"text": text} for text in request.texts]
 
     def _build_parameters(self, request: EmbeddingRequest) -> Dict[str, Any]:
-        params: Dict[str, Any] = {}
-        dim_value = request.dimensions or self.dimensions
-        if dim_value:
-            params["dimension"] = dim_value
+        params = self._dimension(request)
         if request.enable_fusion is not None:
             params["enable_fusion"] = bool(request.enable_fusion)
         return params
@@ -84,13 +126,8 @@ class DashScopeMultiModalEmbeddingAdapter(BaseEmbeddingAdapter):
         ]
 
     def _build_text_parameters(self, request: EmbeddingRequest) -> Dict[str, Any]:
-        # TextEmbedding takes `dimension` (v3/v4 support it) but has no
-        # `enable_fusion` — that is a multimodal-only knob.
-        params: Dict[str, Any] = {}
-        dim_value = request.dimensions or self.dimensions
-        if dim_value:
-            params["dimension"] = dim_value
-        return params
+        # TextEmbedding has no `enable_fusion` — that is a multimodal-only knob.
+        return self._dimension(request)
 
     async def embed(self, request: EmbeddingRequest) -> EmbeddingResponse:
         model_name = request.model or self.model
@@ -128,6 +165,7 @@ class DashScopeMultiModalEmbeddingAdapter(BaseEmbeddingAdapter):
             api_key=self.api_key,
             model=model_name,
             input=contents,
+            base_address=dashscope_api_root(self.base_url),
             **parameters,
         )
 
@@ -159,6 +197,7 @@ class DashScopeMultiModalEmbeddingAdapter(BaseEmbeddingAdapter):
             api_key=self.api_key,
             model=model_name,
             input=inputs,
+            base_address=dashscope_api_root(self.base_url),
             **parameters,
         )
 
@@ -192,6 +231,11 @@ class DashScopeMultiModalEmbeddingAdapter(BaseEmbeddingAdapter):
             raw = output.get("embeddings") or []
         else:
             raw = getattr(output, "embeddings", None) or []
+        # Text answers count with ``text_index``, multimodal ones with ``index``.
+        for key in ("index", "text_index"):
+            if raw and all(isinstance(row, dict) and type(row.get(key)) is int for row in raw):
+                raw = sorted(raw, key=lambda row: row[key])
+                break
 
         embeddings: List[List[float]] = []
         for item in raw:
@@ -231,7 +275,7 @@ class DashScopeMultiModalEmbeddingAdapter(BaseEmbeddingAdapter):
         )
 
     def get_model_info(self) -> Dict[str, Any]:
-        info = self.MODELS_INFO.get(self.model or "", {})
+        info = self._info(self.model)
         return {
             "model": self.model,
             "dimensions": info.get("default", self.dimensions),

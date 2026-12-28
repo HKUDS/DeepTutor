@@ -733,3 +733,98 @@ def test_search_does_not_inherit_the_vendor_chat_url(
         "k",
         expected,
     )
+
+
+def test_deleting_a_provider_with_its_models_leaves_nothing_pointing_at_them(tmp_path):
+    _, catalog = fixture(tmp_path)
+    catalog = merge_registry_edit(catalog, provider_edit())
+    catalog = add_model(catalog)
+    services = catalog["services"]
+    shared = next(p for p in services["llm"]["profiles"] if p["id"] != "llm")
+    pointer = {"profile_id": shared["id"], "model_id": "new-model"}
+    services["llm"].update(
+        active_profile_id=shared["id"],
+        active_model_id="new-model",
+        fallbacks=[pointer, {"profile_id": "llm", "model_id": "llm-two"}],
+    )
+    services["task"].update(
+        mode="reference",
+        selection=pointer,
+        overrides={"title": {"mode": "reference", "selection": pointer}},
+    )
+    edit = {"kind": "provider", "ref": {"connection_id": "account"}, "delete": True}
+
+    with pytest.raises(ValueError, match="used by models"):
+        merge_registry_edit(catalog, edit)
+    result = merge_registry_edit(catalog, {**edit, "cascade": True})
+
+    assert result["connections"] == []
+    assert [p["id"] for p in result["services"]["llm"]["profiles"]] == ["llm"]
+    assert result["services"]["llm"]["active_profile_id"] == "llm"
+    assert result["services"]["llm"]["fallbacks"] == [{"profile_id": "llm", "model_id": "llm-two"}]
+    assert result["services"]["task"]["mode"] == "inherit"
+    assert "selection" not in result["services"]["task"]
+    assert "overrides" not in result["services"]["task"]
+
+
+def test_deleting_a_key_keeps_models_that_use_another_provider(tmp_path):
+    _, catalog = fixture(tmp_path)
+    catalog = merge_registry_edit(catalog, provider_edit())
+    ref = {"connection_id": "account", "binding": "custom"}
+    catalog["services"]["embedding"]["profiles"][0]["models"][1]["provider_ref"] = ref
+
+    result = merge_registry_edit(
+        catalog,
+        {
+            "kind": "provider",
+            "ref": {"service": "embedding", "profile_id": "embedding"},
+            "delete": True,
+            "cascade": True,
+        },
+    )
+
+    profile = result["services"]["embedding"]["profiles"][0]
+    assert [m["id"] for m in profile["models"]] == ["embedding-two"]
+    assert "api_key" not in profile
+    assert resolve_profile_provider(result, "embedding", profile, profile["models"][0])[
+        "api_key"
+    ] == ("new-secret")
+
+
+def test_several_models_save_together_and_only_a_named_one_becomes_default(tmp_path):
+    _, catalog = fixture(tmp_path)
+    catalog = merge_registry_edit(catalog, provider_edit())
+    ref = {"connection_id": "account", "binding": "custom"}
+    edit = {
+        "kind": "model",
+        "service": "llm",
+        "profile_id": "together",
+        "models": [
+            {"id": name, "model": name, "name": name, "provider_ref": ref} for name in ("a", "b")
+        ],
+    }
+
+    kept = merge_registry_edit(catalog, edit)["services"]["llm"]
+    switched = merge_registry_edit(catalog, {**edit, "default_id": "b"})["services"]["llm"]
+
+    assert [m["id"] for m in kept["profiles"][-1]["models"]] == ["a", "b"]
+    assert (kept["active_profile_id"], kept["active_model_id"]) == ("llm", "llm-one")
+    assert (switched["active_profile_id"], switched["active_model_id"]) == ("together", "b")
+
+
+def test_a_search_engine_can_be_added_and_made_default_in_one_save(tmp_path):
+    _, catalog = fixture(tmp_path)
+    catalog = merge_registry_edit(catalog, provider_edit(provider="bocha"))
+
+    search = merge_registry_edit(
+        catalog,
+        {
+            "kind": "model",
+            "service": "search",
+            "profile_id": "engine",
+            "default_id": "engine",
+            "config": {"provider_ref": {"connection_id": "account", "binding": "bocha"}},
+        },
+    )["services"]["search"]
+
+    assert search["active_profile_id"] == "engine"

@@ -405,17 +405,11 @@ export function ModelCard({
     (model.name || "").trim() ||
     (language === "zh" ? `模型 ${index + 1}` : `Model ${index + 1}`);
   const detail =
-    service === "llm"
-      ? model.context_window
-        ? t("{{n}} ctx", { n: model.context_window })
-        : undefined
-      : service === "embedding"
-        ? model.dimension
-          ? t("{{n}} dim", { n: model.dimension })
-          : undefined
-        : service === "tts"
-          ? model.voice || undefined
-          : undefined;
+    service === "embedding" && model.dimension
+      ? t("{{n}} dim", { n: model.dimension })
+      : service === "tts"
+        ? model.voice || undefined
+        : undefined;
 
   return (
     <CardShell

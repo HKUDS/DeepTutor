@@ -115,13 +115,6 @@ export function flyoutViewportLeft(
   return Math.round(Math.min(Math.max(rightSide, margin), maxLeft));
 }
 
-function formatContextWindow(value?: number) {
-  if (!value) return "";
-  if (value >= 1_000_000) return `${Math.round(value / 1_000_000)}M ctx`;
-  if (value >= 1_000) return `${Math.round(value / 1_000)}k ctx`;
-  return `${value} ctx`;
-}
-
 function providerLabel(option: LLMOption) {
   return (
     option.provider_label || option.provider || option.profile_name || "LLM"
@@ -317,7 +310,6 @@ function ModelOptionRow({
   // Official model ID as the primary label (what gets sent to the API),
   // per design. The user-given nickname and profile live in the tooltip.
   const modelLabel = option.model || option.model_name;
-  const contextWindow = formatContextWindow(option.context_window);
   // Long model ids ("google/gemini-3-flash-preview") get ellipsized by the
   // inline layout; hovering the row reveals the full id as an overlay. The
   // scrollWidth check at mouseenter time keeps the overlay away from rows
@@ -370,11 +362,6 @@ function ModelOptionRow({
       <span className="min-w-0 flex-1 truncate text-[11px] text-[var(--muted-foreground)]">
         {providerLabel(option)}
       </span>
-      {contextWindow ? (
-        <span className="shrink-0 text-[11px] text-[var(--muted-foreground)]">
-          {contextWindow}
-        </span>
-      ) : null}
       {selected && (
         <Check
           size={14}
@@ -604,6 +591,7 @@ export default function ModelSelector({
       <Tooltip label={canRefresh ? t("Refresh models") : label} suppressed={open} side="top">
         <button
           type="button"
+          data-model-selector
           disabled={disabled}
           onClick={() => {
             if (open) closeMenu();

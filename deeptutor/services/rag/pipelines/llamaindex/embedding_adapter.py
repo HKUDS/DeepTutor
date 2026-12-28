@@ -13,9 +13,9 @@ from llama_index.core import Settings
 from llama_index.core.base.embeddings.base import BaseEmbedding
 from llama_index.core.bridge.pydantic import PrivateAttr
 
-from deeptutor.services.config.provider_runtime import EMBEDDING_PROVIDERS
 from deeptutor.services.embedding import EmbeddingConfig, get_embedding_client, get_embedding_config
 from deeptutor.services.embedding.config import scoped_embedding_config
+from deeptutor.services.embedding.limits import request_limits
 from deeptutor.services.embedding.validation import validate_embedding_batch
 
 from .config import chunk_geometry
@@ -55,10 +55,10 @@ def _config_fingerprint(config: EmbeddingConfig) -> tuple[Any, ...]:
 
 
 def _provider_batch_size(config: Any) -> int:
-    """Items per embedding request: configured size clamped to the provider cap."""
-    binding = getattr(config, "binding", "") if config is not None else ""
-    provider = EMBEDDING_PROVIDERS.get(binding)
-    provider_limit = provider.max_batch_items if provider else 256
+    """Items per embedding request: configured size clamped to the model's cap."""
+    provider_limit = request_limits(
+        getattr(config, "binding", None), getattr(config, "model", None)
+    ).items
     try:
         configured = int(getattr(config, "batch_size", 10))
     except (TypeError, ValueError):

@@ -5,7 +5,6 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   MODELGO_SIDEBAR_DISMISS_KEY,
-  MODELGO_SIDEBAR_URL,
   ModelGoPromoCard,
 } from "@/components/sidebar/ModelGoPromoCard";
 
@@ -52,13 +51,10 @@ it("appears once, and not again even when nobody closed it", async () => {
   const { unmount } = render(<ModelGoPromoCard />, { wrapper: StrictMode });
 
   await waitFor(() => expect(promo()).toBeInTheDocument());
-  expect(screen.getByRole("link", { name: "Get ModelGo Key" })).toHaveAttribute(
-    "href",
-    MODELGO_SIDEBAR_URL,
-  );
+  expect(screen.getAllByRole("link")).toHaveLength(1);
   expect(
     screen.getByRole("link", { name: "Configure in Settings" }),
-  ).toHaveAttribute("href", "/settings/connections");
+  ).toHaveAttribute("href", "/settings/quick-setup?add=1&vendor=modelgo");
   expect(localStorage.getItem(MODELGO_SIDEBAR_DISMISS_KEY)).toBe("1");
 
   unmount();
@@ -67,9 +63,9 @@ it("appears once, and not again even when nobody closed it", async () => {
   expect(promo()).toBeNull();
 });
 
-it.each(["Dismiss", "Not now"])("closes with %s", async (name) => {
+it("closes with Dismiss", async () => {
   render(<ModelGoPromoCard />);
-  fireEvent.click(await screen.findByRole("button", { name }));
+  fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
   expect(promo()).toBeNull();
 });
 

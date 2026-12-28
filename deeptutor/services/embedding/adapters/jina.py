@@ -26,10 +26,22 @@ class JinaEmbeddingAdapter(BaseEmbeddingAdapter):
             "multimodal": False,
         },
         "jina-embeddings-v4": {
-            "default": 1024,
-            "dimensions": [32, 64, 128, 256, 512, 768, 1024],
+            "default": 2048,
+            "dimensions": [128, 256, 512, 1024, 2048],
             "multimodal": True,
         },
+        "jina-embeddings-v5.1-omni-small": {
+            "default": 1024,
+            "dimensions": [32, 64, 128, 256, 512, 768, 1024],
+            "multimodal": False,
+        },
+        "jina-embeddings-v5.1-omni-nano": {
+            "default": 768,
+            "dimensions": [32, 64, 128, 256, 512, 768],
+            "multimodal": False,
+        },
+        "jina-embeddings-v5-text-small": {"default": 1024, "dimensions": [], "multimodal": False},
+        "jina-embeddings-v5-text-nano": {"default": 768, "dimensions": [], "multimodal": False},
     }
 
     INPUT_TYPE_TO_TASK = {
@@ -39,6 +51,17 @@ class JinaEmbeddingAdapter(BaseEmbeddingAdapter):
         "clustering": "separation",
         "text-matching": "text-matching",
     }
+    # Version 5 has one retrieval task for both sides and renamed clustering.
+    V5_TASKS = {
+        "search_document": "retrieval",
+        "search_query": "retrieval",
+        "clustering": "clustering",
+    }
+
+    def _task(self, model_name: str | None, input_type: str) -> str:
+        if (model_name or "").startswith("jina-embeddings-v5"):
+            return self.V5_TASKS.get(input_type, input_type)
+        return self.INPUT_TYPE_TO_TASK.get(input_type, input_type)
 
     def _should_send_dimensions(self, model_name: str | None, dim: int) -> bool:
         """Decide whether to attach `dimensions` (Matryoshka truncation)."""
@@ -99,7 +122,7 @@ class JinaEmbeddingAdapter(BaseEmbeddingAdapter):
             payload["dimensions"] = dim_value
 
         if request.input_type:
-            task = self.INPUT_TYPE_TO_TASK.get(request.input_type, request.input_type)
+            task = self._task(request.model or self.model, request.input_type)
             payload["task"] = task
             logger.debug(f"Using Jina task: {task}")
 
@@ -144,12 +167,12 @@ class JinaEmbeddingAdapter(BaseEmbeddingAdapter):
 
         logger.info(
             f"Successfully generated {len(embeddings)} embeddings "
-            f"(model: {data['model']}, dimensions: {actual_dims})"
+            f"(model: {request.model or self.model}, dimensions: {actual_dims})"
         )
 
         return EmbeddingResponse(
             embeddings=embeddings,
-            model=data["model"],
+            model=data.get("model") or request.model or self.model,
             dimensions=actual_dims,
             usage=data.get("usage", {}),
         )
@@ -162,7 +185,7 @@ class JinaEmbeddingAdapter(BaseEmbeddingAdapter):
                 "model": self.model,
                 "dimensions": model_info.get("default", self.dimensions),
                 "supported_dimensions": model_info.get("dimensions", []),
-                "supports_variable_dimensions": True,
+                "supports_variable_dimensions": bool(model_info.get("dimensions")),
                 "multimodal": bool(model_info.get("multimodal", False)),
                 "provider": "jina",
             }

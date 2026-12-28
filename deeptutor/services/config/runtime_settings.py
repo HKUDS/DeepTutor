@@ -52,7 +52,17 @@ DEFAULT_SYSTEM_SETTINGS: dict[str, Any] = {
     # validated against the FETCH_PROVIDERS table in _normalize_system.
     # DEEPTUTOR_FETCH_BACKEND is the deployment override.
     "web_fetch_backend": "local",
+    # How long DeepTutor waits and how often it tries again, whichever vendor
+    # serves the call; vendor adapters receive these and never pick their own.
+    # Bounds are in HARNESS_LIMIT_RANGES. Edited in Settings → Model
+    # configuration and read per call, so a change needs no restart.
     "llm_stream_idle_timeout_seconds": 90,
+    "llm_chat_max_retries": 2,
+    "llm_task_max_retries": 8,
+    "imagegen_timeout_seconds": 300,
+    "videogen_timeout_seconds": 600,
+    # Unset, a count saved with the search account or in main.yaml still applies.
+    "web_search_max_results": None,
     # Reference policy applied after every web-search provider. This belongs in
     # runtime JSON so packaged installs and the settings service share one
     # source of truth; project main.yaml is intentionally not an operator
@@ -122,6 +132,15 @@ DEFAULT_SYSTEM_SETTINGS: dict[str, Any] = {
 CHAT_ATTACHMENT_MAX_FILE_MB_RANGE = (1, 1024)
 CHAT_ATTACHMENT_MAX_TOTAL_MB_RANGE = (1, 2048)
 CHAT_ATTACHMENT_CHARS_RANGE = (10_000, 5_000_000)
+
+HARNESS_LIMIT_RANGES: dict[str, tuple[int, int]] = {
+    "llm_stream_idle_timeout_seconds": (30, 1800),
+    "llm_chat_max_retries": (0, 10),
+    "llm_task_max_retries": (0, 10),
+    "imagegen_timeout_seconds": (30, 3600),
+    "videogen_timeout_seconds": (60, 7200),
+    "web_search_max_results": (1, 10),
+}
 # Zero is a real choice here — it turns prior-image re-injection off for a
 # deployment whose model or bandwidth cannot afford it.
 CHAT_PRIOR_IMAGE_REINJECT_RANGE = (0, 20)
@@ -527,6 +546,16 @@ def _coerce_float(value: Any, default: float) -> float:
         return float(str(value).strip())
     except (TypeError, ValueError):
         return default
+
+
+def _harness_limit(value: Any, key: str) -> int | None:
+    """A stored limit within its range, or the default when it is not a number."""
+    try:
+        limit = int(str(value).strip())
+    except (TypeError, ValueError):
+        return DEFAULT_SYSTEM_SETTINGS[key]
+    low, high = HARNESS_LIMIT_RANGES[key]
+    return max(low, min(limit, high))
 
 
 def _coerce_clamped_int(value: Any, default: int, low: int, high: int) -> int:
@@ -1185,6 +1214,8 @@ class RuntimeSettingsService:
             payload["web_fetch_backend"] = value
         if value := self._process_env_value("DEEPTUTOR_STREAM_IDLE_TIMEOUT_SECONDS"):
             payload["llm_stream_idle_timeout_seconds"] = value
+        if value := self._process_env_value("LLM_RETRY__MAX_RETRIES"):
+            payload["llm_task_max_retries"] = value
         if value := self._process_env_value("CHAT_ATTACHMENT_MAX_FILE_MB"):
             payload["chat_attachment_max_file_mb"] = value
         if value := self._process_env_value("CHAT_ATTACHMENT_MAX_TOTAL_MB"):
@@ -1710,12 +1741,7 @@ class RuntimeSettingsService:
                 settings.get("capability_routing_enabled"), False
             ),
             "web_fetch_backend": _normalize_web_fetch_backend(settings.get("web_fetch_backend")),
-            "llm_stream_idle_timeout_seconds": _coerce_clamped_int(
-                settings.get("llm_stream_idle_timeout_seconds"),
-                DEFAULT_SYSTEM_SETTINGS["llm_stream_idle_timeout_seconds"],
-                30,
-                1800,
-            ),
+            **{key: _harness_limit(settings.get(key), key) for key in HARNESS_LIMIT_RANGES},
             "web_search_source_filtering": {
                 "enabled": _coerce_bool(source_filter.get("enabled"), True),
                 "blocked_domains": _string_or_list(source_filter.get("blocked_domains")),

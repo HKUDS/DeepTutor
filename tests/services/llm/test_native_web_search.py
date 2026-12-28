@@ -161,17 +161,12 @@ def test_native_search_follows_the_search_settings(_search_choice, chosen, nativ
     )
 
 
-def test_supported_deepseek_models_use_responses_for_native_search() -> None:
-    assert _provider("deepseek-v4-flash")._should_use_responses_api(
-        "deepseek-v4-flash", None, _TOOLS
-    )
+def test_only_the_model_that_searches_itself_uses_responses_for_it() -> None:
+    """https://api-docs.deepseek.com/zh-cn/guides/responses_api/ — Flash ignores the tool."""
     assert _provider("deepseek-v4-pro")._should_use_responses_api("deepseek-v4-pro", None, _TOOLS)
-    assert not _provider("deepseek-reasoner")._should_use_responses_api(
-        "deepseek-reasoner", None, _TOOLS
-    )
-    assert not _provider("deepseek-v4-flash")._should_use_responses_api(
-        "deepseek-v4-flash", None, None
-    )
+    assert not _provider("deepseek-v4-pro")._should_use_responses_api("deepseek-v4-pro", None, None)
+    for model in ("deepseek-flash", "deepseek-v4-flash", "deepseek-reasoner"):
+        assert not _provider(model)._should_use_responses_api(model, None, _TOOLS)
 
 
 def test_native_mapping_is_model_scoped() -> None:
@@ -202,7 +197,7 @@ def test_native_mapping_is_model_scoped() -> None:
         None,
         None,
     )
-    assert flash_body["tools"] == [{"type": "web_search"}]
+    assert flash_body["tools"][0]["type"] == "function"
     assert pro_body["tools"] == [{"type": "web_search"}]
     assert reasoner_body["tools"][0]["type"] == "function"
 
@@ -228,7 +223,7 @@ def test_agent_client_routes_supported_models_through_provider_adapter(monkeypat
         api_key="k",
         base_url="https://api.deepseek.com",
     )
-    assert client_module._build_native_provider_adapter(flash, spec) is sentinel
+    assert client_module._build_native_provider_adapter(flash, spec) is None
     pro = LLMClientConfig(
         binding="deepseek",
         model="deepseek-v4-pro",
@@ -241,7 +236,7 @@ def test_agent_client_routes_supported_models_through_provider_adapter(monkeypat
 
 @pytest.mark.asyncio
 async def test_provider_stream_returns_native_search_as_terminal_metadata() -> None:
-    provider = _provider("deepseek-v4-flash")
+    provider = _provider("deepseek-v4-pro")
     action = {"type": "open_page", "url": "https://example.com/current"}
     events = [
         SimpleNamespace(
@@ -276,7 +271,7 @@ async def test_provider_stream_returns_native_search_as_terminal_metadata() -> N
     result = await provider.chat_stream(
         messages=[{"role": "user", "content": "What changed today?"}],
         tools=_TOOLS,
-        model="deepseek-v4-flash",
+        model="deepseek-v4-pro",
         max_tokens=256,
     )
 

@@ -97,7 +97,7 @@ test("settings routes expose their configuration storage destinations", () => {
     network: "system.json",
     connections: "model_catalog.json",
     llm: "model_catalog.json",
-    "task-models": "model_catalog.json",
+    "model-config": "model_catalog.json · system.json · agents.yaml · main.yaml",
     embedding: "model_catalog.json",
     knowledge: "document_parsing.json",
     general: "interface.json",
