@@ -100,6 +100,44 @@ async def test_zotero_client_requests_public_user_library() -> None:
 
 
 @pytest.mark.asyncio
+async def test_zotero_tool_separates_authors_from_other_creators(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chapter = _item("A chapter")
+    chapter["data"]["itemType"] = "bookSection"
+    chapter["data"]["creators"] = [
+        {"creatorType": "editor", "firstName": "Sam", "lastName": "Lee"},
+        {"creatorType": "author", "name": "Research Group"},
+        {"creatorType": "author", "firstName": "Ada", "lastName": "Bell"},
+        {"creatorType": "translator", "name": "Translation Team"},
+    ]
+    client = FakeClient(FakeResponse([chapter]))
+    monkeypatch.setattr(
+        zotero_module, "ZoteroSearchClient", lambda: ZoteroSearchClient(lambda: client)
+    )
+
+    result = await ZoteroSearchToolWrapper().execute(query="chapter", user_id="12345")
+
+    assert result.metadata["items"][0]["authors"] == ["Research Group", "Ada Bell"]
+    assert "Authors: Research Group, Ada Bell" in result.content.splitlines()
+    assert "Sam Lee (editor)" in result.content
+    assert "Translation Team (translator)" in result.content
+
+
+@pytest.mark.asyncio
+async def test_zotero_editor_only_item_has_no_authors() -> None:
+    book = _item("Edited collection")
+    book["data"]["itemType"] = "book"
+    book["data"]["creators"] = [{"creatorType": "editor", "name": "Editorial Board"}]
+    client = FakeClient(FakeResponse([book]))
+
+    items = await ZoteroSearchClient(lambda: client).search(query="collection", user_id="12345")
+
+    assert items[0]["authors"] == []
+    assert items[0]["other_creators"] == [{"name": "Editorial Board", "role": "editor"}]
+
+
+@pytest.mark.asyncio
 async def test_zotero_client_maps_private_library_auth_error() -> None:
     client = FakeClient(FakeResponse([], status_code=403))
     search = ZoteroSearchClient(lambda: client)
