@@ -4,7 +4,7 @@ description: Follow one topic until the path records that you have shown the ski
 quadrant: how-to
 ---
 
-Record one waypoint in [Follow a path](/docs/learn/follow-a-path/).
+For an illustrated step-by-step recipe, see [Mastering a unit](/manual/high-school/unit-study/) in the Cookbook.
 
 A Mastery Path turns one goal into a route and records whether you have shown the skill. Start with one topic. Modes, evidence types, and the review schedule are further down this page.
 
@@ -33,6 +33,12 @@ Questions arrive one at a time, or in groups of two to four. The card ends that 
 ![Mastery Path topic and study workspace](/screenshots/dev/mastery-detail.png)
 
 After a turn settles, the configured **Task Model** can write a suggested next question from the waypoint and the recent transcript. With an empty composer, press **Tab** to accept the suggestion. It stays in the box until you send it.
+
+## Review a folder
+
+Each folder shows completed topics, mastered knowledge points and items due for review. The totals at the top count each topic once, even when it belongs to several folders.
+
+Choose **Review this folder** to open the first topic with due items. Finish that topic’s reviews and choose **Next topic**. DeepTutor checks the current schedule and folder membership before switching. If the current topic still has work due, the tutor stays on it. When nothing is due, use the folder name to return to the atlas. Each topic keeps its own review history.
 
 ## Conversations stay with the topic
 

@@ -806,20 +806,26 @@ deeptutor skill install clawhub:udiedrichsen/stock-analysis
 
 <table>
   <tr>
-    <td align="center"><a href="https://github.com/pancacake"><img src="https://avatars.githubusercontent.com/u/150592536?v=4&s=80" width="80" height="80" alt="Bingxi Zhao"><br><strong>Bingxi Zhao</strong></a></td>
-    <td align="center"><a href="https://github.com/TyrionH-is-coding"><img src="https://avatars.githubusercontent.com/u/275607548?v=4&s=80" width="80" height="80" alt="Xingyu Hou"><br><strong>Xingyu Hou</strong></a></td>
-    <td align="center"><a href="https://github.com/zzhtx258"><img src="https://avatars.githubusercontent.com/u/175302980?v=4&s=80" width="80" height="80" alt="Jiahao Zhang"><br><strong>Jiahao Zhang</strong></a></td>
-    <td align="center"><a href="https://github.com/ZQR1101"><img src="https://avatars.githubusercontent.com/u/278034003?v=4&s=80" width="80" height="80" alt="ZQR1101"><br><strong>ZQR1101</strong></a></td>
-    <td align="center"><a href="https://github.com/zszz3"><img src="https://avatars.githubusercontent.com/u/91608029?v=4&s=80" width="80" height="80" alt="zszz3"><br><strong>zszz3</strong></a></td>
-    <td align="center"><a href="https://github.com/AleFlyX"><img src="https://avatars.githubusercontent.com/u/167876494?v=4&s=80" width="80" height="80" alt="AleFlyX"><br><strong>AleFlyX</strong></a></td>
+    <td align="center"><a href="https://github.com/ZQR1101"><img src="https://avatars.githubusercontent.com/u/278034003?v=4&s=80" width="80" height="80" alt="ZQR1101"><br><strong>ZQR1101</strong></a><br><sub>Maintainer</sub></td>
+    <td align="center"><a href="https://github.com/zszz3"><img src="https://avatars.githubusercontent.com/u/91608029?v=4&s=80" width="80" height="80" alt="zszz3"><br><strong>zszz3</strong></a><br><sub>Maintainer</sub></td>
+    <td align="center"><a href="https://github.com/AleFlyX"><img src="https://avatars.githubusercontent.com/u/167876494?v=4&s=80" width="80" height="80" alt="AleFlyX"><br><strong>AleFlyX</strong></a><br><sub>Maintainer</sub></td>
+    <td align="center"><a href="https://github.com/Qiuner"><img src="https://avatars.githubusercontent.com/u/149919158?v=4&s=80" width="80" height="80" alt="Qiuner"><br><strong>Qiuner</strong></a><br><sub>Maintainer</sub></td>
+    <td align="center"><a href="https://github.com/OrdoAbChao7"><img src="https://avatars.githubusercontent.com/u/58732249?v=4&s=80" width="80" height="80" alt="OrdoAbChao7"><br><strong>OrdoAbChao7</strong></a><br><sub>Maintainer</sub></td>
+    <td align="center"><a href="https://github.com/JinhangHE126"><img src="https://avatars.githubusercontent.com/u/92627816?v=4&s=80" width="80" height="80" alt="JinhangHE126"><br><strong>JinhangHE126</strong></a><br><sub>Maintainer</sub></td>
   </tr>
   <tr>
-    <td align="center"><a href="https://github.com/Qiuner"><img src="https://avatars.githubusercontent.com/u/149919158?v=4&s=80" width="80" height="80" alt="Qiuner"><br><strong>Qiuner</strong></a></td>
-    <td align="center"><a href="https://github.com/OrdoAbChao7"><img src="https://avatars.githubusercontent.com/u/58732249?v=4&s=80" width="80" height="80" alt="OrdoAbChao7"><br><strong>OrdoAbChao7</strong></a></td>
-    <td align="center"><a href="https://github.com/JinhangHE126"><img src="https://avatars.githubusercontent.com/u/92627816?v=4&s=80" width="80" height="80" alt="JinhangHE126"><br><strong>JinhangHE126</strong></a></td>
-    <td align="center"><a href="https://github.com/panghufattiger996-maker"><img src="https://avatars.githubusercontent.com/u/273328597?v=4&s=80" width="80" height="80" alt="panghufattiger996-maker"><br><strong>panghufattiger996-maker</strong></a></td>
-    <td align="center"><a href="https://github.com/LIziak112"><img src="https://avatars.githubusercontent.com/u/129184753?v=4&s=80" width="80" height="80" alt="LIziak112"><br><strong>LIziak112</strong></a></td>
-    <td align="center"><a href="https://github.com/Frant1cc"><img src="https://avatars.githubusercontent.com/u/159453313?v=4&s=80" width="80" height="80" alt="Frant1cc"><br><strong>Frant1cc</strong></a></td>
+    <td align="center"><a href="https://github.com/TyrionH-is-coding"><img src="https://avatars.githubusercontent.com/u/275607548?v=4&s=80" width="80" height="80" alt="Xingyu Hou"><br><strong>Xingyu Hou</strong></a><br><sub>Community Ops</sub></td>
+    <td align="center"><a href="https://github.com/panghufattiger996-maker"><img src="https://avatars.githubusercontent.com/u/273328597?v=4&s=80" width="80" height="80" alt="panghufattiger996-maker"><br><strong>panghufattiger996-maker</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/LIziak112"><img src="https://avatars.githubusercontent.com/u/129184753?v=4&s=80" width="80" height="80" alt="LIziak112"><br><strong>LIziak112</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/Frant1cc"><img src="https://avatars.githubusercontent.com/u/159453313?v=4&s=80" width="80" height="80" alt="Frant1cc"><br><strong>Frant1cc</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/evan188199-tech"><img src="https://avatars.githubusercontent.com/u/238371241?v=4&s=80" width="80" height="80" alt="evan188199-tech"><br><strong>evan188199-tech</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/Antonio-Faure"><img src="https://avatars.githubusercontent.com/u/209759495?v=4&s=80" width="80" height="80" alt="Antonio-Faure"><br><strong>Antonio-Faure</strong></a><br><sub>Contributor</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/rudycelekli"><img src="https://avatars.githubusercontent.com/u/47457359?v=4&s=80" width="80" height="80" alt="rudycelekli"><br><strong>rudycelekli</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/stefanielizeth73-art"><img src="https://avatars.githubusercontent.com/u/240744009?v=4&s=80" width="80" height="80" alt="stefanielizeth73-art"><br><strong>stefanielizeth73-art</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/lytanjie"><img src="https://avatars.githubusercontent.com/u/18165762?v=4&s=80" width="80" height="80" alt="lytanjie"><br><strong>lytanjie</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/MohammadHijjawi97"><img src="https://avatars.githubusercontent.com/u/51020382?v=4&s=80" width="80" height="80" alt="MohammadHijjawi97"><br><strong>MohammadHijjawi97</strong></a><br><sub>Contributor</sub></td>
   </tr>
 </table>
 

@@ -1,133 +1,82 @@
 ---
-title: Chat
-description: "Send one useful chat turn: pick the workspace, attach material, and read the result in Activity."
+title: Chat, Solve & Research
+description: Run grounded conversations, solve photographed problems, generate cited research reports, and understand how the DeepTutor agent loop dispatches tools.
 quadrant: how-to
 ---
 
-Attach one source and open a citation in [Study with your materials](/docs/learn/ask-with-a-source/).
-
-Home is where a turn runs. This page is how to send a useful one. For how a turn plans, calls tools, and stops, see [How the agent loop works](/docs/learning-workspace/agent-loop/).
-
-## Where it is
-
-Select your [workspace](/docs/learning-workspace/workspaces/), then open **Home → Chat** (`/chat`). Home also contains the [Task Board](/docs/learning-workspace/task-board/), [Learning notebook](/docs/learning-workspace/notebook/) and [Calendar](/docs/learning-workspace/calendar/). Chat, tasks and notebook pages follow the workspace; Calendar events are account level, with workspace study layers.
+Select your [workspace](/docs/learning-workspace/workspaces/) and open **Home → Chat** (`/chat`). Every conversation runs on DeepTutor's unified agent loop—capable of reading attached files, querying Knowledge Bases, executing tools, solving photographed problems, and writing cited research reports.
 
 ![Home and the conversation composer](/screenshots/dev/overview.png)
 
-The window has three regions:
+## 1. Layout and composer controls
 
 | Region | What it does |
 | --- | --- |
-| **Left sidebar** | The workspace menu sits above **Home**, **Learning** and **Resources**. **Partners** and **Personalization** are account-level areas. Conversations reopen with their learning context; Settings and workspace management are available from the workspace menu. Classic layout uses a different navigation arrangement. |
-| **Composer** | The message box. Its **bottom-left** sets *what kind of turn* this is (capability) and adds references (`+`); its **bottom-right** exposes connected-agent, knowledge, persona, and model selectors. The microphone only transcribes the current message. |
-| **Activity panel** (top-right toggle) | Tool calls, references, generated files, attachments, and previews for the current session, plus a quick way to open a URL or local file. |
+| **Left sidebar** | Workspace switcher at the top, above workspace-scoped **Home**, **Learning**, and **Resources**, plus account-level **Partners** and **Personalization** (and **My profile** when authentication is enabled). |
+| **Composer** | **Bottom-left** selects the turn's capability (`Chat`, `Solve`, `Quiz`, `Research`, `Visualize`, etc.) and adds one-turn references (`+`). **Bottom-right** sets sticky session context: connected agent (`@`), Knowledge Bases, Persona, and Model. The microphone transcribes only the current draft. |
+| **Activity panel** (top-right) | Live trace of tool calls (`Done · 21s`), cited sources, generated files, and uploads, plus an **Open** box to view a URL or local file inline. Icons beside it save content to **Favorites** or export the thread as Markdown. |
 
-With authentication enabled, signed-in users also see **My profile** in the sidebar. It shows the username (not editable here), role, and join date; use it to upload an avatar image or choose an icon and color, and to sign out.
+### Sticky session context vs. `+` one-turn references
 
-The top-right icons above the thread let you **save useful content to Favorites**, **export the session as Markdown**, and **toggle the Activity panel**.
+- **Sticky context** persists across turns in the session until you change it: selected capability, workspace binding, enabled tools, **Knowledge Bases** (database icon—served by `rag` for LlamaIndex / GraphRAG / LightRAG / IMA, or agentic tree walking for PageIndex, Obsidian, and MarginNote 4), **Persona** (person icon—`Default`, `peer`, `research-assistant`, `teacher`, or custom presets), **Model** (switchable mid-session), and `@` connected agents (configured defaults live in **Settings → Conversation**).
+- **One-turn references (`+` button)** attach to the current message only unless you toggle reuse:
+  - **Attach files**: PDF, image, Office doc, Markdown, or data file.
+  - **Chat History** / **My Agents**: past conversations or imported Claude Code / Codex / ChatGPT transcripts ([My Agents](/docs/customize/agents/)).
+  - **Books / Reading / Notebooks / Question Bank**: items from [Resources & Favorites](/docs/learning-workspace/resources/).
+  - **Memory**: a specific memory document you want cited explicitly.
 
-## Your first useful conversation
+### Replying to an earlier answer & Little Tutor
 
-1. Select the workspace for your project and open a new Chat.
-2. Add a PDF or a specific saved reference with the resource control; attach a knowledge base when you need retrieval across its library.
-3. State the outcome and constraints: “Explain the sampling theorem using this lecture, then give me two questions. Let me try before showing answers.”
-4. Follow tool progress in Activity and open cited sources or generated files when you need to inspect the evidence.
-5. Save a useful result to [Favorites](/docs/learning-workspace/favorites/), or develop your own explanation in the [Learning notebook](/docs/learning-workspace/notebook/). Reopen the conversation from Resources → Chat History.
-
-A connected agent stays selected for the session. An imported agent transcript is a reference for this message. An attached file supplies this turn. Workspace instructions and session preferences shape later turns. If a reply uses the wrong source or persona, check the chips on the composer before you send again.
-
-## Reply to an earlier answer
-
-Choose **Reply to this answer** (the bent arrow) below a finished answer. A quote appears above your draft. Choose a different answer to replace the quote, or select **×** to remove it without losing your text.
-
-Send your follow-up when you're ready. It continues the current conversation rather than retrying the earlier question. If an answer is too long to quote in full, Chat tells you how much it included.
+- **Quote reply**: Click **Reply to this answer** (bent arrow) below any finished message to quote it above your draft without regenerating earlier turns.
+- **Little Tutor**: Highlight any passage in a reply and open **Little Tutor** to branch an independent, source-grounded sidebar thread without global memory or general tools derailing your main conversation.
 
 ![A follow-up about the first formula with the earlier answer quoted above the draft](/screenshots/dev/chat-reply.png)
 
-## Starting points
+## 2. Built-in turn modes: Vision Solver & Deep Research
 
-Under the empty composer, Explain, Solve, Practice, Plan, and Research offer editable starting prompts. A separate personalized suggestion draws on your memory and recent activities; **Suggest something else** replaces it. Choose either to fill the composer, then review before sending. **Customize page → Starting prompts** edits the reusable titles and requests.
+Beyond default `Chat` (and editable starting prompts under an empty composer), switching **Mode** hands the turn to a specialized multi-stage capability:
 
-**Settings → Conversation** sets how much history feeds them: raise the activity count for suggestions that range wider, lower it to keep them close to your latest work.
+### Vision Solver (`Solve`)
 
+Use **Solve** (`deep_solve`) when working from a photographed worksheet, textbook problem, or math derivation:
 
-## Sticky context vs. one-time references
+1. In **Chat**, open the capability menu (**More Capabilities**) and choose **Solve**.
+2. Click **`+`** to attach a photo cropped to the single problem (keep all labels, units, and boundary conditions visible).
+3. Ask for step-by-step verification: `"Solve this. Show each step, then the final answer. Stop and ask if the figure is ambiguous."`
+4. **Geometric figures**: For geometry constructions, enable `geogebra_analysis` under **Settings → Tools** before sending so Solve can translate the figure into GeoGebra commands (leave it off for pure algebra).
+5. Worth revisiting later? Save the problem into [Questions & Practice](/docs/learning-workspace/questions/).
 
-The composer keeps two kinds of context in two places.
+### Deep Research (`Research`)
 
-In **Settings → Conversation**, choose a connected agent or Partner to consult in new chats and set the maximum number of rounds. You can change or clear the choice before sending. Changing the account default leaves existing chats alone. If a selected helper is unavailable, the composer warns you and never substitutes another.
+Use **Research** (`deep_research`) when a quick chat reply is too thin and you need a structured report backed by verifiable citations:
 
-**Sticky session context** persists across turns until you change it: capability, workspace or course binding, tools, **knowledge bases**, **persona**, **model**, and Reading / Mastery state. The right side exposes the relevant selectors; an agent selected with the Agent chip or `@` stays attached by default, while the microphone only fills the current draft.
+1. Choose **Research** in the capability menu.
+2. Attach a Knowledge Base to restrict or ground research in your own paper library, or leave it off to use the workspace's permitted web and arXiv preprint search.
+3. Ask one bounded research question (for example: `"What changed in retrieval-augmented generation after 2023? Cite the papers you use, and stop at six."`).
+4. Inspect the cited sources before relying on any claim, save key passages to **Favorites** ([Resources & Favorites](/docs/learning-workspace/resources/#favorites)), and synthesize your draft in the [Learning Notebook](/docs/learning-workspace/notebook/).
 
-**References** live behind the **`+` button** on the left. They default to *this* turn only; use the reuse control to reuse a supported reference on every turn.
+## 3. How the agent loop & tools work
 
+A chat turn is an iterative loop rather than a single text completion:
 
-| `+` reference | What it pulls in |
-| --- | --- |
-| **Attach files** | A PDF, image, Office doc, Markdown, or data file for the agent to read. |
-| **Chat History** | A past session as grounding context. |
-| **My Agents** | An imported Claude Code / Codex / ChatGPT transcript to explore — see [My Agents](/docs/customize/agents/). |
-| **Books / Reading / Notebooks / Question Bank** | A compiled book, a reading section, a saved notebook, or practice questions from your [Resources](/docs/learning-workspace/resources/). Filter questions by material or category; **Select all** keeps earlier selections. |
-| **Memory** | A specific memory document, when you want the agent to work from a fact you can point at rather than whatever recall surfaces. |
-
-Typing **`@`** in the main Chat composer filters the same connected-agent list as the Agent chip and keeps the selection attached by default. Follow-up surfaces without live-agent selection use `@` for their Space reference menu instead.
-
-### Knowledge — ground answers in your library
-
-The **database icon** opens the knowledge picker. Untouched conversations inherit ready workspace assignments or the default KB; explicit selections, including none, persist until changed. The agent retrieves from these bases when grounding is needed.
-
-How it retrieves depends on the base's engine. Most bases — LlamaIndex, GraphRAG, LightRAG, a linked index, a remote LightRAG Server, a Tencent IMA library — are served by the `rag` tool. **PageIndex OSS** and **PageIndex Cloud** are not: their retrieval is agentic, so a reading loop walks the local or hosted document tree instead, and those bases are deliberately absent from `rag`'s list. An **Obsidian** vault has no index at all and is routed to the Obsidian capability, which navigates the live files; a **MarginNote 4** library is the same shape, walked by its own tools.
-
-
-### Persona — set the voice and stance
-
-The **person icon** chooses a persona. `Default` is the plain assistant; built-ins like **peer**, **research-assistant**, and **teacher** change tone and pedagogy. Personas are managed under **Personalization → Personas** and can be reused by Partners.
-
-
-### Model — switch per turn
-
-The **model chip** picks which model runs this turn. Every model you configured in Settings appears here with its provider and context window, and the default is marked. A provider is the service that hosts the model. Switch to a long-context model for a large document, or a cheaper, faster model for a short exchange. You can switch during the session and keep your place.
-
-
-## The Activity panel
-
-The panel toggle (top-right) opens **Activity** — a live record of the tools, references, and files the current session has used — generated files listed above your uploads — plus an **Open** box to pull a URL or a local file into the in-app viewer.
+1. The model reads your prompt and mounted context, then either answers or plans tool calls.
+2. DeepTutor executes the tools and streams observations into the **Activity** panel.
+3. With `ask_user`, the agent can **pause mid-turn** to ask you a structured clarifying question and resume once you answer.
+4. A context-window gauge chip on the composer measures the exact assembled prompt (prompt blocks, tool schemas, message history) so you know when to switch to a long-context model or start a fresh thread. Long threads also show a left-gutter tick rail to jump between questions.
 
 ![Conversation and its activity controls](/screenshots/dev/chat.png)
 
-As a turn runs, each tool call collapses into a compact header (for example, `Done · 21s`). Expand a header to inspect inputs and outputs. The thread stays short, and the full trace stays available.
+### Three tool tiers & `cron` scheduling
 
-## The content workspace
+- **User-toggled tools (`Settings → Tools`)**: `brainstorm`, `web_search`, `paper_search`, `zotero_search`, `reason`, `geogebra_analysis`, plus `imagegen` and `videogen` once multimodal models are configured.
+- **Context-mounted tools**: Mounted automatically when relevant—`rag`, `kb_files`, `read_source`, `read_memory`, `write_memory`, `read_skill`, `list_favorites`, `save_favorite`, `question_bank`, `web_fetch`, `github`, `preprint`, `ask_user`, `cron`, mastery/reading tools, and `exec` (Python, C, C++, or shell).
+- **Scheduled turns (`cron`)**: Ask in plain language (for example, `"Quiz me on chapter 4 every weekday at 9am"`) and `cron` schedules a one-shot, interval, or cron-expression job that runs back inside the same conversation—or delivers out through an IM channel for a [Partner](/docs/channels/).
 
-The **content workspace** is the folder bound to a conversation. Unbound sessions use the General workspace; you can create custom workspaces for separate projects. The System workspace holds shared skills and sanitized configuration snapshots; private runtime settings, API keys, databases, and memory stay outside conversational file access.
+## 4. Content workspace files & CLI examples
 
-Manage roots, workspaces, and **Workspace instructions** in **Settings → Workspace**. Instructions apply from the next turn for supported capabilities, excluding Deep Research, Quiz, and Manim; capability rules and permissions still apply. Built-in and managed custom folders live under `<runtime-home>/data/user/workspaces` by default. The CLI also manages the legacy content-folder binding:
+Each workspace binds to a local folder (`<runtime-home>/data/user/workspaces` by default, managed in **Settings → Workspace** or via `deeptutor workspace show | set | reset`; constrained to `/workspace` on [Docker](/docs/self-hosting/docker/)).
 
-```bash
-deeptutor workspace show
-deeptutor workspace set /absolute/path/to/my-folder
-deeptutor workspace reset
-```
-
-Reading is free; writing is not. Everything a turn creates — downloads, generated files, code output, rendered assets — lands under a turn-scoped `outputs/<capability>/<session>/<turn>/` directory. Execution is read-only everywhere else in the folder, and copying a generated file out of `outputs/` into the rest of your material takes an explicit **Allow once** confirmation naming that exact source and destination.
-
-The model never sees an absolute path — only relative ones such as `outputs/report.docx`. When it calls `workspace_present`, the UI renders an authenticated, openable snapshot; the same relative path also works in an ordinary Markdown link or image. Changing the source file later does not change a snapshot already presented.
-
-On Docker and server deployments the deployment folder constrains managed workspace storage — see [Docker](/docs/get-started/docker/).
-
-## On a phone
-
-Below tablet width the workspace collapses to a single column with a slide-over sidebar. The same thread fits a phone.
-
-## Practical examples
-
-```text
-Attach a KB + ask: "Explain chapter 4 and quiz me on the weak spots."
-```
-
-```text
-Attach a PDF + ask: "Extract the assumptions and save the final summary to my notebook."
-```
+- **Read-only inputs, isolated outputs**: The agent can read files in the workspace folder, while every generated file lands under `outputs/<capability>/<session>/<turn>/` (exposed via relative paths like `outputs/report.docx`). Moving a file out of `outputs/` into your source folders requires an explicit **Allow once** confirmation.
 
 ```bash
 deeptutor run chat "Explain the Fourier transform" --kb signals
@@ -136,14 +85,6 @@ deeptutor chat --capability deep_research --kb papers
 
 ## See also
 
-- [Immersive Reading](/docs/learning-workspace/reading/) — the same loop, with documents or media open beside it
-- [DeepTutor Ecosystem](/docs/customize/) — Skills, MCP Services, and CLI Apps the agent can call
-- [Partners](/docs/channels/) — the same loop, running inside IM companions
-- [My Agents](/docs/customize/agents/) — consult Claude Code, Codex, or a Partner from a chat turn
-- [Knowledge Center](/docs/learning-workspace/knowledge/) — build the RAG libraries you attach here
-- [Memory](/docs/learning-workspace/memory/) — the personalization the loop reads and writes
-- [Settings](/docs/self-hosting/settings/) — models, tools, capabilities, and runtime control
-- [How the agent loop works](/docs/learning-workspace/agent-loop/)
-- [Vision Solver](/docs/learning-workspace/vision-solver/)
-- [Research](/docs/learning-workspace/research/)
-- [Multimodal studio](/docs/multimodal-studio/)
+- [Visuals, Math Animations & Video Lessons](/docs/multimodal-studio/) — `Visualize`, `Math Animator`, and `Video Lesson` modes in Chat
+- [Immersive Reading](/docs/learning-workspace/reading/) — side-by-side PDF and media reading loop
+- [Knowledge Center](/docs/learning-workspace/knowledge/) · [Memory](/docs/learning-workspace/memory/) · [Partners & IM Channels](/docs/channels/)

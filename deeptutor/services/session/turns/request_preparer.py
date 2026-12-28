@@ -207,6 +207,7 @@ class TurnRequestPreparer:
         *,
         replace_assistant_message_id: int | str | None = None,
         persist_llm_selection_only: bool = False,
+        replay_document_texts: dict[int, str] | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         await self._ensure_accepting_turns()
         from deeptutor.services.workspace.context import get_workspace_scope
@@ -219,6 +220,9 @@ class TurnRequestPreparer:
         payload = TurnRequest.model_validate(
             {key: value for key, value in payload.items() if key != "type"}
         ).to_payload()
+        # Extracted text belongs to the stored row, never the wire request.
+        if replay_document_texts:
+            payload["_replay_document_texts"] = replay_document_texts
         persona_explicit = "persona" in payload
         from deeptutor.services.settings.interface_settings import get_ui_language
 
@@ -1225,6 +1229,9 @@ class TurnRequestPreparer:
             capability=capability,
         )
 
+        saved_attachments = [
+            att for att in (last_user.get("attachments") or []) if isinstance(att, dict)
+        ]
         payload: dict[str, Any] = {
             "session_id": session_id,
             "capability": capability,
@@ -1239,11 +1246,7 @@ class TurnRequestPreparer:
             "skills": skills,
             "mcp": mcp,
             "language": language,
-            "attachments": [
-                _replay_attachment(att)
-                for att in (last_user.get("attachments") or [])
-                if isinstance(att, dict)
-            ],
+            "attachments": [_replay_attachment(att) for att in saved_attachments],
             "notebook_references": list(
                 overrides.get("notebook_references")
                 if overrides.get("notebook_references") is not None
@@ -1375,10 +1378,20 @@ class TurnRequestPreparer:
         # A Resend runs with the model the user has selected now, so that one
         # choice is written back to the conversation. The failed turn's other
         # preferences are not (#2105).
-        if replace_assistant_message_id is None:
-            return await self.start_turn(payload, persist_llm_selection_only=replay_snapshot)
-        return await self.start_turn(
-            payload,
-            replace_assistant_message_id=replace_assistant_message_id,
-            persist_llm_selection_only=replay_snapshot,
-        )
+        options: dict[str, Any] = {"persist_llm_selection_only": replay_snapshot}
+        if replace_assistant_message_id is not None:
+            options["replace_assistant_message_id"] = replace_assistant_message_id
+        # Keep the original order even when several documents have the same name.
+        # PDFs have their own storage-backed parser; inline inputs use _replay_attachment.
+        texts = {
+            i: text
+            for i, att in enumerate(saved_attachments)
+            if att.get("type") == "file"
+            and not att.get("base64")
+            and not str(att.get("filename") or "").lower().endswith(".pdf")
+            and isinstance(text := att.get("extracted_text"), str)
+            and text
+        }
+        if texts:
+            options["replay_document_texts"] = texts
+        return await self.start_turn(payload, **options)

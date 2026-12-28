@@ -12,6 +12,7 @@ import httpx
 from deeptutor.services.generation_http import (
     GenerationProviderError,
     build_auth_headers,
+    get_with_retries,
     join_api_path,
     raise_for_provider,
 )
@@ -85,8 +86,9 @@ class DashScopeVideogenAdapter(BaseVideogenAdapter):
             async with httpx.AsyncClient(timeout=config.request_timeout) as client:
                 video_url = await self._poll(client, config, headers, task_id, progress)
                 await self._notify(progress, "Downloading rendered DashScope video...")
-                resp = await client.get(video_url)
-                raise_for_provider(resp, "DashScope video download")
+                resp = await get_with_retries(
+                    client, video_url, "DashScope video download", delay=config.poll_interval
+                )
         except httpx.HTTPError as exc:
             raise GenerationProviderError(f"DashScope video request error: {exc}") from exc
         if not resp.content:
@@ -212,8 +214,13 @@ class DashScopeVideogenAdapter(BaseVideogenAdapter):
         deadline = time.monotonic() + config.poll_timeout
         polls = 0
         while True:
-            resp = await client.get(poll_url, headers=headers)
-            raise_for_provider(resp, "DashScope video task status")
+            resp = await get_with_retries(
+                client,
+                poll_url,
+                "DashScope video task status",
+                delay=config.poll_interval,
+                headers=headers,
+            )
             data = resp.json()
             if not isinstance(data, dict):
                 raise GenerationProviderError("Malformed DashScope video task response.")

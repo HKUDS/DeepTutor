@@ -155,7 +155,7 @@ export default function BookLibrary({
       </div>
       <div>
         {/* Stats row */}
-        <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div data-page-extra className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
           <StatCard icon={<BookOpen size={14} />} label={t('Total books')} value={stats.total} />
           <StatCard
             icon={<Sparkles size={14} />}
@@ -173,7 +173,7 @@ export default function BookLibrary({
         </div>
 
         {/* Section heading */}
-        <div className="mb-3 flex items-end justify-between">
+        <div data-page-extra className="mb-3 flex items-end justify-between">
           <div>
             <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--muted-foreground)]">
               {t('My library')}

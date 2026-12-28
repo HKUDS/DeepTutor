@@ -4,7 +4,7 @@ description: DeepTutor 的控制面板——外观、网络、工作区、模型
 quadrant: how-to
 ---
 
-设置（Settings）是 DeepTutor 的运维控制面板。大多数版块采用**草稿—应用**（draft-and-apply）模式：你先编辑草稿、测试，再 **Apply**（应用）——这样一次糟糕的提供商改动永远不会搞垮一套正常的配置。配置值持久化到你账户下的 `data/user/settings/*.json`（以及少数几个 YAML 文件）。文件名和 setup 能力可写的键见[配置文件](/zh-cn/docs/self-hosting/configuration/)。
+设置（Settings）是 DeepTutor 的运维控制面板。大多数版块采用**草稿—应用**（draft-and-apply）模式：你先编辑草稿、测试，再 **Apply**（应用）——这样一次糟糕的提供商改动永远不会搞垮一套正常的配置。配置值持久化到你账户下的 `data/user/settings/*.json`（以及少数几个 YAML 文件）。文件名和 setup 能力可写的键见[运行目录与配置文件](/zh-cn/docs/self-hosting/)。
 
 ## 它在哪里
 
@@ -119,5 +119,5 @@ MCP 服务**不再**在这里：每个账号都从个性化的 MCP 服务商店�
 
 - [模型与搜索提供商](/zh-cn/docs/get-started/providers/)——模型与搜索的配置范例
 - [DeepTutor 生态](/zh-cn/docs/customize/)——在个性化管理 Skill、MCP 服务与 CLI App
-- [Docker](/zh-cn/docs/get-started/docker/)——端口与反向代理说明
+- [Docker 部署与运维](/zh-cn/docs/self-hosting/docker/)——端口与反向代理说明
 - [记忆](/zh-cn/docs/learning-workspace/memory/) · [知识空间](/zh-cn/docs/learning-workspace/knowledge/) · [我的智能体](/zh-cn/docs/customize/agents/)

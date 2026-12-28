@@ -257,7 +257,7 @@ export default function ComposerResources({
         className={`inline-flex h-8 items-center rounded-lg px-2 text-[14px] font-medium transition-colors hover:bg-[var(--muted)] ${configured ? "text-[var(--primary)]" : "text-[var(--muted-foreground)]"}`}
       >
         <span className="relative shrink-0">
-          <Plus size={17} strokeWidth={1.7} />
+          <Plus size={17} strokeWidth={1.7} className={configured ? undefined : "dt-composer-add"} />
           {configured && (
             <span
               className="absolute -right-1 -top-0.5 h-1.5 w-1.5 rounded-full bg-[var(--primary)]"

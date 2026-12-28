@@ -358,7 +358,8 @@ class TurnExecutor:
 
             from deeptutor.services.storage import get_attachment_store
 
-            for item in payload.get("attachments", []):
+            replay_texts = payload.get("_replay_document_texts", {})
+            for index, item in enumerate(payload.get("attachments", [])):
                 record = {
                     "type": item.get("type", "file"),
                     "url": item.get("url", ""),
@@ -367,6 +368,8 @@ class TurnExecutor:
                     "mime_type": item.get("mime_type", ""),
                     "id": item.get("id", "") or _uuid.uuid4().hex[:12],
                 }
+                if index in replay_texts:
+                    record["_replay_text"] = replay_texts[index]
                 attachment_records.append(record)
 
             # Persist original bytes to the attachment store before extraction

@@ -1,28 +1,34 @@
 'use client'
 
-import { CalendarDays } from 'lucide-react'
-
 import { createPortal } from 'react-dom'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
-import { Columns3, CornerDownLeft, MessageCircle, MessagesSquare, PenLine, Search, Settings, Users, type LucideIcon } from 'lucide-react'
+import { CalendarDays, Columns3, CornerDownLeft, MessageCircle, MessagesSquare, PenLine, Search, Settings, Users, type LucideIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import PartnerAvatar from '@/components/partners/PartnerAvatar'
 import { DASHBOARD_GROUPS, PERSONALIZATION_GROUPS, visibleGroups } from '@/components/space/dashboard-groups'
+import {
+  PENDING_SETTINGS_ACCESS,
+  settingsAccessFromAuthStatus,
+} from '@/features/settings/navigation/settings-access'
+import { settingsPageLabel, visibleSettingsPages } from '@/features/settings/navigation/settings-pages'
 import { useCapabilityFilter } from '@/features/capabilities/useCapabilityCatalog'
 import { useLearningIndex } from '@/hooks/useLearningIndex'
 import { usePartnerNavigation } from '@/hooks/usePartnerNavigation'
 import { allLearningActivity } from '@/lib/learning-dashboard'
+import { fetchAuthStatus } from '@/lib/auth'
 import { navigateTask } from '@/lib/workspace-scope'
 import type { SessionSummary } from '@/lib/session-api'
 import { isNoteSession } from '@/lib/mastery-session'
-import { learningSurface } from '@/components/learning/surfaces'
+import { LEARNING_SURFACES, learningSurface } from '@/components/learning/surfaces'
 import { navVisibleUnderPolicy } from './nav-entries'
 
 interface PaletteItem {
   id: string
   label: string
   detail?: string
+  /** What else it is called, so a search in another language still finds it. */
+  aliases?: string
   icon: ReactNode
   run: () => void
 }
@@ -56,13 +62,26 @@ export function CommandPalette({
   onSelectSession?: (sessionId: string) => void | Promise<void>
   onNewChat: () => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const router = useRouter()
   const available = useCapabilityFilter()
   const { sources } = useLearningIndex(open)
   const { data: partnerData } = usePartnerNavigation(open)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
+  const [settingsAccess, setSettingsAccess] = useState(PENDING_SETTINGS_ACCESS)
+  useEffect(() => {
+    let alive = true
+    void fetchAuthStatus()
+      .then(status => {
+        if (alive) setSettingsAccess(settingsAccessFromAuthStatus(status))
+      })
+      // Without it only the pages every account has are offered.
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [])
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const restoreFocus = useRef<HTMLElement | null>(null)
@@ -78,16 +97,31 @@ export function CommandPalette({
   const groups = useMemo<PaletteGroup[]>(() => {
     const go = (href: string) => () => navigateTask(href, router.push)
     const q = query.trim().toLocaleLowerCase()
+    // Names are found in Chinese and English whatever the interface speaks.
+    const named = ['en', 'zh'].map(language => i18n.getFixedT(language))
+    const aliases = (...keys: string[]) => keys.flatMap(key => named.map(translate => translate(key))).join(' ')
     const places: PaletteItem[] = [
       { id: 'new-chat', label: t('navigation.newChat'), icon: glyph(PenLine), run: onNewChat },
       ...categories.map(item => ({ id: `category:${item.id}`, label: t(item.label), icon: glyph(item.icon), run: go(item.href) })),
       ...[
         { href: '/calendar', label: 'Calendar', icon: CalendarDays },
-              { href: '/kanban', label: 'Task Board', icon: Columns3 },
+        { href: '/kanban', label: 'Task Board', icon: Columns3 },
         { href: '/co-writer', label: 'Co-Writer', icon: PenLine },
       ]
         .filter(item => navVisibleUnderPolicy(item.href, allowedSurfaces))
-        .map(item => ({ id: item.href, label: t(item.label), icon: glyph(item.icon), run: go(item.href) })),
+        .map(item => ({ id: item.href, label: t(item.label), aliases: aliases(item.label), icon: glyph(item.icon), run: go(item.href) })),
+      ...LEARNING_SURFACES.filter(
+        surface =>
+          !allowedSurfaces ||
+          allowedSurfaces.includes(surface.kind === 'mastery' || surface.kind === 'practice' ? 'chat' : surface.kind)
+      ).map(surface => ({
+        id: `surface:${surface.kind}`,
+        label: t(surface.title),
+        detail: t('navigation.learning'),
+        aliases: aliases(surface.title),
+        icon: glyph(surface.icon),
+        run: go(surface.href),
+      })),
       ...[
         { groups: DASHBOARD_GROUPS, detail: t('navigation.resources') },
         { groups: PERSONALIZATION_GROUPS, detail: t('navigation.personalization') },
@@ -99,6 +133,7 @@ export function CommandPalette({
               id: `resource:${row.key}`,
               label: t(row.title.en),
               detail,
+              aliases: aliases(row.title.en),
               icon: glyph(row.icon),
               run: go(row.href),
             }))
@@ -106,6 +141,17 @@ export function CommandPalette({
       ),
       { id: 'settings', label: t('Settings'), icon: glyph(Settings), run: go('/settings') },
     ]
+    const settings: PaletteItem[] = visibleSettingsPages(settingsAccess).map(page => {
+      const name = settingsPageLabel(page.key, page.label)
+      return {
+        id: `settings:${page.key}`,
+        label: t(name),
+        detail: t('Settings'),
+        aliases: aliases(name, page.label, page.blurb),
+        icon: glyph(page.icon),
+        run: go(`/settings/${page.key}`),
+      }
+    })
     const conversations: PaletteItem[] = sessions
       .filter(
         session =>
@@ -168,16 +214,23 @@ export function CommandPalette({
         run: go(`/partners/groups/${encodeURIComponent(group.group_id)}`),
       })),
     ]
-    const pick = (items: PaletteItem[], idle: number) =>
-      q ? items.filter(item => includes(`${item.label} ${item.detail ?? ''}`, q)).slice(0, 6) : items.slice(0, idle)
+    const pick = (items: PaletteItem[], idle: number) => {
+      if (!q) return items.slice(0, idle)
+      const byName = items.filter(item => includes(item.label, q))
+      const byOther = items.filter(
+        item => !byName.includes(item) && includes(`${item.detail ?? ''} ${item.aliases ?? ''}`, q)
+      )
+      return [...byName, ...byOther].slice(0, 6)
+    }
     return [
       { title: t('navigation.jumpTo'), items: pick(places, 1 + categories.length + 2) },
+      { title: t('Settings'), items: pick(settings, 0) },
       { title: t('Conversations'), items: pick(conversations, 5) },
       { title: t('Little Tutor'), items: pick(sideChats, q ? 6 : 3) },
       { title: t('navigation.learning'), items: pick(learning, q ? 6 : 0) },
       { title: t('navigation.partners'), items: pick(partners, q ? 6 : 0) },
     ].filter(group => group.items.length > 0)
-  }, [query, categories, allowedSurfaces, available, sessions, sources, partnerData, onSelectSession, onNewChat, router.push, t])
+  }, [query, categories, allowedSurfaces, available, sessions, sources, partnerData, settingsAccess, onSelectSession, onNewChat, router.push, t, i18n])
 
   const flat = groups.flatMap(group => group.items)
   const current = Math.min(activeIndex, Math.max(0, flat.length - 1))

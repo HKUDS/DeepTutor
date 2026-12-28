@@ -48,4 +48,4 @@ quadrant: how-to
 
 ## 一套实际学习流程
 
-创建 `信号与系统`，放入课件并分配对应知识库。在[主页](/zh-cn/docs/learning-workspace/chat/)询问简短解释，到[沉浸式阅读](/zh-cn/docs/learning-workspace/reading/)打开原文，为目标技能创建[精通之路](/zh-cn/docs/learning-workspace/mastery/)。把有用回答存到[收藏夹](/zh-cn/docs/learning-workspace/favorites/)，在[学习笔记本](/zh-cn/docs/learning-workspace/notebook/)写自己的总结，再用[练习](/zh-cn/docs/learning-workspace/questions/)进行每日回忆。这些内容始终围绕同一工作区组织。
+创建 `信号与系统`，放入课件并分配对应知识库。在[主页](/zh-cn/docs/learning-workspace/chat/)询问简短解释，到[沉浸式阅读](/zh-cn/docs/learning-workspace/reading/)打开原文，为目标技能创建[精通之路](/zh-cn/docs/learning-workspace/mastery/)。把有用回答存到[收藏夹](/zh-cn/docs/learning-workspace/resources/#收藏夹)，在[学习笔记本](/zh-cn/docs/learning-workspace/notebook/)写自己的总结，再用[练习](/zh-cn/docs/learning-workspace/questions/)进行每日回忆。这些内容始终围绕同一工作区组织。

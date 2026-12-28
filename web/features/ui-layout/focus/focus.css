@@ -1,0 +1,362 @@
+/* The focus layout: five fixed places in the sidebar, the pages of a place as
+   tabs above the content. It starts from the modern surfaces (modern.css
+   applies to both) and changes only what is listed here. */
+
+:root[data-ui-layout="focus"] { --dt-focus-column: 1040px; --dt-focus-gutter: 24px; }
+@media (min-width: 768px) { :root[data-ui-layout="focus"] { --dt-focus-gutter: 36px; } }
+@media (max-width: 767px) { :root[data-ui-layout="focus"] { --dt-focus-gutter: 16px; } }
+
+/* The server draws the default layout; until this one takes over its chrome
+   keeps the space without flashing. */
+:root[data-ui-layout="focus"] :is(.dt-product-sidebar:not(.dt-focus-sidebar), .dt-page-bar:not(.dt-focus-bar)) { visibility: hidden; }
+
+/* ---- Sidebar ------------------------------------------------------------ */
+.dt-focus-sidebar { --dt-nav-row: 32px; --dt-nav-text: 13.5px; --dt-nav-list-text: 13px; --dt-nav-label: 11.5px; }
+.dt-focus-rail-head { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 9px 0 4px; }
+.dt-focus-nav, .dt-focus-foot { display: flex; flex-direction: column; gap: 1px; flex-shrink: 0; padding: 2px 8px; }
+.dt-focus-foot { padding: 4px 8px 8px; }
+.dt-focus-gap { height: 12px; }
+.dt-focus-place, .dt-focus-new {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: var(--dt-nav-row); padding: 0 10px;
+  border-radius: 8px; font-size: var(--dt-nav-text); font-weight: 450; text-align: left; color: var(--dt-nav-ink);
+  transition: background-color 120ms, color 120ms;
+}
+.dt-focus-place > svg, .dt-focus-new > svg { flex-shrink: 0; width: 17px; height: 17px; opacity: .66; }
+.dt-focus-place:is(:hover, [aria-current="page"]), .dt-focus-new:is(:hover, [aria-current="page"]) { background: rgb(var(--dt-ink) / .06); color: var(--foreground); }
+:is(.dt-focus-place, .dt-focus-new):hover > svg { opacity: .9; }
+.dt-focus-place[aria-current="page"], .dt-focus-new[aria-current="page"] { font-weight: 550; }
+:is(.dt-focus-place, .dt-focus-new)[aria-current="page"] > svg { opacity: 1; }
+.dt-focus-place[aria-current="page"] .dt-shelf-fill { fill: color-mix(in srgb, currentColor 16%, transparent); }
+.dt-focus-place:focus-visible, .dt-focus-new:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.dt-focus-recent {
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 8px 12px;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
+}
+/* The list's own tools wait until the pointer or the keyboard is in the list. */
+@media (hover: hover) {
+  .dt-focus-recent .dt-navigation-actions { opacity: 0; transition: opacity 140ms; }
+  .dt-focus-recent:is(:hover, :focus-within) .dt-navigation-actions, .dt-focus-recent .dt-navigation-actions:has(.is-active, [aria-expanded="true"]) { opacity: 1; }
+}
+.dt-focus-sidebar.is-rail :is(.dt-focus-nav, .dt-focus-foot) { align-items: center; padding-inline: 0; }
+.dt-focus-sidebar.is-rail :is(.dt-focus-place, .dt-focus-new) { justify-content: center; width: 38px; height: 38px; padding: 0; }
+@media (max-width: 767px) { .dt-focus-sidebar { --dt-nav-row: 42px; --dt-nav-text: 15px; --dt-nav-list-text: 14px; } }
+
+/* The account menu opens above the footer, including on the narrow rail. */
+.dt-profile { position: relative; width: 100%; }
+.dt-profile-row, .dt-profile-trigger, .dt-profile-gear, .dt-profile-heading { display: flex; align-items: center; }
+.dt-profile-row { gap: 2px; padding-inline-end: 4px; border-radius: 9px; }
+.dt-profile-row:hover, .dt-profile-row[data-open] { background: rgb(var(--dt-ink) / .06); }
+.dt-profile-trigger { gap: 10px; width: 100%; height: 40px; padding: 0 8px; border-radius: 9px; font-size: 13.5px; font-weight: 500; }
+.dt-profile-gear { color: var(--muted-foreground); }
+.dt-profile-gear { justify-content: center; width: 28px; height: 28px; border-radius: 7px; }
+.dt-profile-gear:hover { color: var(--foreground); background: rgb(var(--dt-ink) / .07); }
+.dt-profile-avatar {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; border-radius: 50%;
+  overflow: hidden; background: rgb(var(--dt-ink) / .1); color: rgb(var(--dt-ink) / .78); font-weight: 600; line-height: 1;
+}
+.dt-focus-sidebar.is-rail .dt-profile { width: 44px; }
+.dt-focus-sidebar.is-rail .dt-profile-row { padding: 0; }
+.dt-popover.dt-profile-menu {
+  top: auto; bottom: calc(100% + 6px); left: 0; transform-origin: left bottom;
+  width: max(100%, 232px); max-height: calc(100dvh - 82px); overflow-y: auto; overscroll-behavior: contain;
+  padding: 5px; border-radius: 12px; background: var(--surface-raised, var(--popover));
+  box-shadow: 0 0 0 1px rgb(var(--dt-ink) / .09), 0 1px 3px rgb(0 0 0 / .04), 0 12px 28px -8px rgb(0 0 0 / .16);
+}
+.dt-profile-heading { gap: 10px; padding: 7px 9px 9px; line-height: 1.4; }
+.dt-profile-menu .dt-menu-item { min-height: 32px; gap: 10px; padding: 4px 9px; border-radius: 8px; font-size: 13px; }
+.dt-profile-menu .dt-menu-item > span:first-of-type:not(.dt-profile-swatch) { min-width: 0; }
+.dt-profile-menu .dt-menu-item > span:has(+ .dt-profile-end) { flex-shrink: 2; }
+.dt-profile-menu .dt-menu-item > svg { width: 16px; height: 16px; stroke-width: 1.6; opacity: 1; color: var(--muted-foreground); }
+.dt-profile-menu .dt-menu-item > .dt-profile-end { width: 14px; height: 14px; margin-left: -4px; opacity: .7; }
+.dt-profile-menu .dt-menu-item > .dt-profile-end.ml-auto { margin-left: auto; }
+.dt-profile-menu .dt-menu-divider { margin: 5px 9px; background: rgb(var(--dt-ink) / .08); }
+.dt-profile-menu .dt-menu-item[aria-checked="true"] { font-weight: 500; }
+.dt-profile-swatch { width: 16px; height: 16px; border-radius: 50%; background: linear-gradient(90deg, #fff 50%, #302e2c 50%); box-shadow: inset 0 0 0 1px rgb(var(--dt-ink) / .2); }
+.dt-profile-swatch[data-palette="snow"] { background: white; }
+.dt-profile-swatch[data-palette="light"] { background: #f7f0e4; }
+.dt-profile-swatch[data-palette="dark"] { background: #282725; }
+.dt-profile-swatch[data-palette="glass"] { background: linear-gradient(135deg, #776ca6, #24203c); }
+.dt-profile-form { display: grid; gap: 18px; }
+.dt-avatar-picker { display: grid; gap: 12px; }
+.dt-avatar-icons { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
+.dt-avatar-icons button {
+  display: flex; align-items: center; justify-content: center; justify-self: center; width: 36px; height: 36px;
+  border-radius: 50%; background: rgb(var(--dt-ink) / .05); color: rgb(var(--dt-ink) / .62); transition: background .12s;
+}
+.dt-avatar-icons button:not([aria-pressed="true"]):hover { background: rgb(var(--dt-ink) / .1); }
+.dt-avatar-colors { display: flex; flex-wrap: wrap; gap: 12px; padding-left: 6px; }
+.dt-avatar-colors button { width: 20px; height: 20px; border-radius: 50%; }
+.dt-avatar-colors button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--popover, var(--background)), 0 0 0 4px currentColor; }
+.dt-avatar-picker button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+@media (max-width: 420px) { .dt-avatar-icons { gap: 4px; } .dt-avatar-icons button { width: 32px; height: 32px; } }
+.dt-profile-form label { display: grid; gap: 6px; font-size: 13px; font-weight: 500; }
+.dt-profile-form :is(input:not([type="file"]), textarea) {
+  width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 9px;
+  background: var(--background); color: var(--foreground); font-size: 14px; font-weight: 400; resize: vertical;
+}
+.dt-profile-form :is(input, textarea):focus-visible, .dt-profile :is(button, a):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+:root[data-ui-layout="focus"] [data-chat-empty-state] h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 32px; line-height: 1.3; }
+:root[data-ui-layout="focus"] [data-chat-empty-state] { padding-bottom: 32px; }
+:root[data-ui-layout="focus"] [data-chat-empty-state] > div { gap: 12px; }
+:root[data-ui-layout="focus"] [data-chat-empty-state] img { width: 32px; height: 32px; }
+/* The fallback serif for Chinese is hairline thin at this size. */
+:root[data-ui-layout="focus"]:is(:lang(zh), :lang(ja), :lang(ko)) [data-chat-empty-state] h1 { font-family: theme("fontFamily.sans"); font-size: 28px; font-weight: 600; letter-spacing: -.01em; }
+@media (max-width: 767px) {
+  .dt-profile-menu .dt-menu-item { min-height: 40px; }
+  :root[data-ui-layout="focus"] [data-chat-empty-state] h1 { font-size: 26px; }
+}
+
+/* ---- Top of the page ----------------------------------------------------- */
+.dt-focus-bar.dt-page-bar { display: block; min-height: 0; padding: 0; }
+.dt-focus-bar-row {
+  display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 8px 16px;
+}
+.dt-focus-title { flex-shrink: 0; font-size: 22px; font-weight: 650; line-height: 1.3; letter-spacing: -0.02em; color: var(--foreground); }
+.dt-focus-back {
+  display: inline-flex; flex-shrink: 0; align-items: center; gap: 2px; max-width: 40%; height: 30px; padding: 0 9px 0 4px;
+  border-radius: var(--dt-radius-sm); font-size: 13.5px; color: var(--muted-foreground); transition: background-color 120ms, color 120ms;
+}
+.dt-focus-back:hover { background: var(--accent); color: var(--foreground); }
+.dt-focus-back:focus-visible, .dt-focus-tab:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.dt-focus-menu { display: none; }
+
+/* The title, the tabs and the page below share one column. */
+.dt-focus-bar[data-exact] :is(.dt-focus-bar-row, .dt-focus-tabs) {
+  width: 100%; max-width: calc(var(--dt-focus-column) + var(--dt-focus-gutter) * 2); margin-inline: auto;
+  padding-inline: var(--dt-focus-gutter);
+}
+/* The page below keeps 6px clear for its scrollbar (globals.css). */
+.dt-focus-bar[data-exact]:not([data-place="schedule"]) { padding-right: 6px; }
+.dt-focus-bar[data-exact] .dt-focus-bar-row { min-height: 60px; padding-top: 16px; padding-bottom: 6px; }
+.dt-focus-bar[data-place="schedule"][data-exact] :is(.dt-focus-bar-row, .dt-focus-tabs) { max-width: none; }
+.dt-focus-tabs {
+  display: flex; gap: 22px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  position: relative; background: linear-gradient(var(--border), var(--border)) bottom / calc(100% - var(--dt-focus-gutter) * 2) 1px no-repeat;
+}
+.dt-focus-tabs::-webkit-scrollbar { display: none; }
+.dt-focus-tab {
+  position: relative; flex-shrink: 0; padding: 9px 1px 11px; font-size: 14px; line-height: 20px; color: var(--muted-foreground);
+  transition: color 120ms;
+}
+.dt-focus-tab:hover { color: var(--foreground); }
+.dt-focus-tab[aria-current="page"] { font-weight: 550; color: var(--foreground); }
+.dt-focus-tab[aria-current="page"]::after {
+  content: ""; position: absolute; inset: auto 0 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--primary);
+}
+/* One solid button per page, whichever page draws it. */
+.dt-focus-bar .dt-page-bar-actions :is(a, button):not(.absolute *, .dt-popover *, [role="menu"] *, [role="tablist"] *, [role="dialog"] *, .dt-cal-toolbar *):is([class*="bg-[var(--primary)]"], [class~="bg-primary"]):is(*, :hover, [aria-expanded="true"]) {
+  background: var(--primary); color: var(--primary-foreground); height: 34px; padding: 0 13px; border-radius: 9px;
+}
+.dt-focus-bar .dt-page-bar-actions :is(a, button):not(.absolute *, .dt-popover *, [role="menu"] *, [role="tablist"] *, [role="dialog"] *, .dt-cal-toolbar *):is([class*="bg-[var(--primary)]"], [class~="bg-primary"]):hover { filter: brightness(1.07); }
+.dt-focus-bar .dt-page-bar-actions > div, .dt-focus-bar .dt-page-bar-actions { gap: 4px; }
+
+.dt-focus-bar .dt-page-bar-actions :is(a, button) { text-decoration: none; }
+
+/* A conversation needs its name and its tools, not the way it was reached. */
+.dt-focus-bar[data-chat] .dt-crumb-sep { display: none; }
+.dt-focus-bar[data-chat] .dt-crumb.is-placeholder { visibility: hidden; }
+
+/* ---- Pages --------------------------------------------------------------- */
+:root[data-ui-layout="focus"] main:has(.dt-focus-bar[data-exact]:not([data-place="schedule"])) [data-feature-page] > .dt-page-container {
+  max-width: calc(var(--dt-focus-column) + var(--dt-focus-gutter) * 2); padding-inline: var(--dt-focus-gutter);
+}
+:root[data-ui-layout="focus"] main:has(.dt-focus-bar[data-tabs]) [data-feature-page] > .dt-page-container { padding-top: 20px; }
+
+/* What the bar and its tabs already say is not said again under them. */
+:root[data-ui-layout="focus"] main:has(.dt-focus-bar) :is([data-bar-shows], [data-page-extra], .dt-section-back),
+:root[data-ui-layout="focus"] main:has(.dt-focus-bar) :has(> .dt-section-back:only-child) { display: none; }
+:root[data-ui-layout="focus"] main:has(.dt-focus-bar) :has(> [data-bar-shows]:first-child + ol) { justify-content: center; }
+/* A record's name is in the bar too; on the page it is a heading, not a poster. */
+:root[data-ui-layout="focus"] main:has(.dt-focus-bar:not([data-exact])) .dt-page-title { font-size: 22px; line-height: 1.35; }
+:root[data-ui-layout="focus"] main:has(.dt-focus-bar:not([data-exact])) .dt-page-icon { display: none; }
+/* Two rows of underlined tabs read as one broken row: views inside a page
+   are a segmented control. */
+:root[data-ui-layout="focus"] [data-inner-tabs] {
+  display: inline-flex; gap: 2px; margin: 0 0 18px; padding: 3px; border: 0; border-radius: 10px; background: rgb(var(--dt-ink) / 0.05);
+}
+:root[data-ui-layout="focus"] [data-inner-tabs] > div { gap: 2px; }
+:root[data-ui-layout="focus"] [data-inner-tabs] :is(a, button) {
+  height: 30px; margin: 0; padding: 0 12px; border: 0; border-radius: 8px; font-size: 13px; font-weight: 450; line-height: 30px; color: var(--muted-foreground);
+}
+:root[data-ui-layout="focus"] [data-inner-tabs] :is(a, button) > span[class*="absolute"] { display: none; }
+:root[data-ui-layout="focus"] [data-inner-tabs] :is([aria-selected="true"], [aria-current="page"], :has(> span[class*="absolute"])) {
+  background: var(--background); color: var(--foreground); font-weight: 550; box-shadow: var(--dt-shadow-sm);
+}
+/* Filled black is a filter that is on, or a second button: neither competes
+   with the page's one solid action. */
+:root[data-ui-layout="focus"] [data-feature-page] button:is([class~="bg-[var(--foreground)]"], [class~="bg-foreground"]) {
+  border-color: transparent; background: rgb(var(--dt-ink) / 0.09); color: var(--foreground); box-shadow: none;
+}
+
+/* ---- Learning and resources: resume cards, one list ---------------------- */
+.dt-focus-resume { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 12px; }
+.dt-focus-card {
+  display: flex; align-items: center; gap: 14px; min-width: 0; padding: 18px; border-radius: 14px;
+  background: var(--card); box-shadow: inset 0 0 0 1px var(--border); transition: background-color 140ms, box-shadow 140ms;
+}
+.dt-focus-card:hover { background: color-mix(in srgb, var(--accent) 45%, var(--card)); }
+.dt-focus-card:focus-visible, .dt-focus-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.dt-focus-card-icon {
+  display: grid; flex-shrink: 0; place-items: center; width: 40px; height: 40px; border-radius: 11px;
+  background: var(--muted); color: var(--foreground);
+}
+.dt-focus-card.is-lead .dt-focus-card-icon { background: color-mix(in srgb, var(--primary) 11%, transparent); color: var(--primary); }
+.dt-focus-card-kicker { display: block; font-size: 12px; line-height: 18px; color: var(--muted-foreground); }
+.dt-focus-card-title { display: block; overflow: hidden; font-size: 15px; font-weight: 550; line-height: 22px; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground); }
+.dt-focus-card-progress { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--muted-foreground); }
+.dt-focus-card-go { flex-shrink: 0; color: var(--muted-foreground); transition: transform 160ms var(--dt-ease); }
+.dt-focus-card:hover .dt-focus-card-go { transform: translateX(3px); color: var(--foreground); }
+.dt-focus-meter { display: inline-block; flex-shrink: 0; width: 88px; height: 4px; overflow: hidden; border-radius: 9px; background: var(--muted); }
+.dt-focus-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--primary); }
+/* Under the chat's composer the suggestion, what was left open and what is due
+   are one list: a mark, what it is, its name. */
+.dt-focus-resume[data-compact] { grid-template-columns: 1fr; gap: 0; width: 100%; max-width: 768px; margin: 0 auto; padding-inline: 24px; }
+.dt-focus-resume[data-compact] .dt-focus-card { gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; background: transparent; box-shadow: none; }
+.dt-focus-resume[data-compact] .dt-focus-card:hover { background: rgb(var(--dt-ink) / .04); }
+.dt-focus-resume[data-compact] .dt-focus-card-icon { width: 18px; height: 18px; border-radius: 0; background: none; color: var(--muted-foreground); }
+.dt-focus-resume[data-compact] .dt-focus-card > .flex-1 { display: flex; align-items: center; gap: 12px; }
+.dt-focus-resume[data-compact] .dt-focus-card-kicker { flex-shrink: 0; min-width: 4em; font-size: 13.5px; line-height: 20px; }
+.dt-focus-card-kind { flex-shrink: 0; font-size: 12.5px; color: var(--muted-foreground); }
+:root[data-ui-layout="focus"] .dt-starter-advice-label { min-width: 4em; }
+.dt-focus-resume[data-compact] .dt-focus-card-title { min-width: 0; font-size: 13.5px; font-weight: 450; line-height: 20px; }
+.dt-focus-resume[data-compact] .dt-focus-card-go { width: 15px; height: 15px; opacity: .6; }
+:root[data-ui-layout="focus"] .dt-starters { padding-bottom: 0; }
+:root[data-ui-layout="focus"] .dt-starter-tabs { gap: 8px; }
+:root[data-ui-layout="focus"] .dt-starter-tab { height: 34px; padding: 0 13px; gap: 6px; font-size: 13.5px; color: rgb(var(--dt-ink) / .8); box-shadow: inset 0 0 0 1px rgb(var(--dt-ink) / .1); }
+:root[data-ui-layout="focus"] .dt-starter-tab > svg { width: 16px; height: 16px; opacity: .75; }
+:root[data-ui-layout="focus"] .dt-starter-advice { min-height: 44px; margin-top: 18px; font-size: 13.5px; }
+:root[data-ui-layout="focus"] .dt-starter-advice-chip { align-items: center; width: 100%; height: 44px; padding: 0 7px 0 0; border-radius: 10px; }
+:root[data-ui-layout="focus"] .dt-starter-advice-chip > :first-child { display: flex; flex: 1; }
+:root[data-ui-layout="focus"] .dt-starter-advice .dt-starter-advice-main { flex: 1; flex-wrap: nowrap; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; text-align: left; }
+:root[data-ui-layout="focus"] .dt-starter-advice-main > svg { width: 18px; height: 17px; }
+:root[data-ui-layout="focus"] .dt-starter-advice-text { display: block; flex: 1; max-width: none; margin-left: 2px; font-weight: 450; white-space: nowrap; color: var(--foreground); }
+:root[data-ui-layout="focus"] .dt-starter-advice-more { margin-top: 0; }
+
+.dt-focus-list-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 28px 0 8px; }
+.dt-focus-list-head h2 { font-size: 15px; font-weight: 600; }
+.dt-focus-list-head.is-search { margin-top: 0; }
+.dt-focus-list-head.is-search .dt-focus-search { width: 100%; }
+.dt-focus-search {
+  display: flex; align-items: center; gap: 8px; width: min(280px, 60%); height: 36px; padding: 0 12px; border-radius: 9px;
+  background: rgb(var(--dt-ink) / 0.045); color: var(--muted-foreground); transition: box-shadow 140ms;
+}
+.dt-focus-search:focus-within { box-shadow: 0 0 0 1px var(--ring), 0 0 0 4px color-mix(in srgb, var(--ring) 14%, transparent); }
+.dt-focus-search input { flex: 1; min-width: 0; background: transparent; outline: none; font-size: 14px; color: var(--foreground); }
+.dt-focus-search input::placeholder { color: var(--muted-foreground); }
+.dt-focus-search input::-webkit-search-cancel-button { display: none; }
+.dt-focus-list > li + li { border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent); }
+.dt-focus-row { display: flex; align-items: center; gap: 12px; min-height: 52px; margin-inline: -10px; padding: 6px 10px; border-radius: 9px; transition: background-color 120ms; }
+.dt-focus-row:hover { background: rgb(var(--dt-ink) / 0.035); }
+.dt-focus-row > svg { flex-shrink: 0; color: var(--muted-foreground); }
+.dt-focus-row-title { flex: 1; min-width: 0; overflow: hidden; font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.dt-focus-row-detail { flex-shrink: 0; max-width: 34%; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
+.dt-focus-row-progress { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: flex-end; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+.dt-focus-row-progress .dt-focus-meter { width: 56px; }
+.dt-focus-row > time { flex-shrink: 0; width: 84px; font-size: 12px; text-align: right; white-space: nowrap; color: var(--muted-foreground); }
+.dt-focus-none { padding: 40px 0; font-size: 14px; text-align: center; color: var(--muted-foreground); }
+.dt-focus-more { display: block; margin: 12px auto 0; height: 34px; padding: 0 14px; border-radius: 9px; font-size: 13px; color: var(--muted-foreground); }
+.dt-focus-more:hover { background: var(--accent); color: var(--foreground); }
+.dt-focus-create { position: relative; }
+.dt-popover.dt-focus-create-panel { left: auto; right: 0; width: 300px; max-width: calc(100vw - 32px); transform-origin: top right; }
+.dt-focus-create-panel .dt-menu-item { align-items: flex-start; gap: 11px; padding: 9px 10px; line-height: 1.4; }
+.dt-focus-create-panel .dt-menu-item > svg { margin-top: 1px; }
+.dt-focus-starts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.dt-focus-starts > button { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: 10px; font-size: 14px; background: var(--background); box-shadow: inset 0 0 0 1px var(--border); transition: background-color 120ms; }
+.dt-focus-starts > button:hover { background: var(--accent); }
+
+/* Keep the first message light. The tray sits behind the same rounded edge. */
+/* No soft drop here: it fell on the tray as a grey smear. */
+:root[data-ui-layout="focus"] .dt-composer-surface.dt-composer-surface[data-home] {
+  box-shadow: 0 0 0 1px rgb(var(--dt-ink) / 0.13), 0 1px 3px rgb(0 0 0 / 0.04);
+}
+:root[data-ui-layout="focus"] .dt-composer-surface.dt-composer-surface[data-home]:focus-within {
+  box-shadow: 0 0 0 1px rgb(var(--dt-ink) / 0.24), 0 1px 3px rgb(0 0 0 / 0.05);
+}
+/* 5px gap + 24px row + 5px edge, less the 10px lip it folds to. */
+:root[data-ui-layout="focus"] .dt-composer-surface[data-home] + .dt-composer-tray {
+  --dt-tray-travel: 24px; padding: calc(var(--dt-tray-tuck) + 5px) 8px 5px;
+}
+:root[data-ui-layout="focus"] .dt-composer-surface[data-home] .dt-composer-input {
+  padding-block: 10px 8px;
+}
+:root[data-ui-layout="focus"] .dt-composer-surface[data-home] textarea {
+  display: block;
+}
+:root[data-ui-layout="focus"] .dt-composer-surface[data-home] .dt-composer-toolbar {
+  padding: 2px 7px 6px 4px;
+}
+:root[data-ui-layout="focus"] .dt-composer-surface[data-home] :is(.dt-composer-add, .dt-composer-mic) {
+  width: 18px;
+  height: 18px;
+  color: rgb(var(--dt-ink) / 0.72);
+}
+:root[data-ui-layout="focus"] .dt-composer-surface[data-home] [data-send-state="idle"] {
+  background: rgb(var(--dt-ink) / 0.07);
+  color: rgb(var(--dt-ink) / 0.4);
+  box-shadow: none;
+}
+
+/* ---- Composer tray: named tools once they are asked for ------------------ */
+:root[data-ui-layout="focus"] .dt-tray-bar[data-named] { flex-wrap: wrap; }
+:root[data-ui-layout="focus"] .dt-tray-bar[data-named] .dt-tray-button[data-fold]:not([data-active]) .dt-tray-reveal { grid-template-columns: 1fr; }
+:root[data-ui-layout="focus"] .dt-tray-bar[data-named] .dt-tray-button[data-fold]:not([data-active]) .dt-tray-reveal-run { opacity: 1; filter: none; transform: none; }
+:root[data-ui-layout="focus"] .dt-tray-bar[data-named] .dt-tray-button:not([data-active]) :is(.dt-tray-value, .dt-tray-dots) { display: none; }
+.dt-tray-more { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; }
+
+/* ---- Phone ---------------------------------------------------------------- */
+.dt-focus-tabbar { display: none; }
+@media (max-width: 767px) {
+  /* One bar: the menu button moves into it and the shell's own steps aside. */
+  main:has(.dt-focus-bar) > [data-mobile-top] { display: none; }
+  .dt-focus-menu { display: inline-flex; width: 36px; height: 36px; }
+  .dt-focus-bar .dt-focus-bar-row, .dt-focus-bar[data-exact] .dt-focus-bar-row { min-height: 50px; padding: 6px 10px 6px 8px; }
+  .dt-focus-title { font-size: 18px; }
+  .dt-focus-bar[data-exact] .dt-focus-tabs { padding-inline: 16px; }
+  .dt-focus-tabs { gap: 20px; }
+  .dt-focus-tab { padding: 8px 1px 10px; }
+  .dt-page-bar-instance { flex: 1; overflow: hidden; }
+  .dt-page-bar-actions { flex-wrap: nowrap; }
+  .dt-focus-bar .dt-page-bar-actions :is(a, button, summary):not(.absolute *, .dt-popover *, [role="menu"] *, [role="tablist"] *, [role="dialog"] *, .dt-cal-toolbar *) { min-width: 36px; height: 36px; }
+  /* Beside the page's main action only icons fit. */
+  .dt-focus-bar .dt-page-bar-actions :is(a, button):not(.absolute *, .dt-popover *, [role="menu"] *, [role="tablist"] *, [role="dialog"] *, .dt-cal-toolbar *, [class*="bg-[var(--primary)]"], [class~="bg-primary"]):has(> svg) { padding: 0; font-size: 0; gap: 0; }
+  .dt-focus-bar .dt-page-bar-actions :is(a, button):not(.absolute *, .dt-popover *, [role="menu"] *, [role="tablist"] *, [role="dialog"] *, .dt-cal-toolbar *, [class*="bg-[var(--primary)]"], [class~="bg-primary"]):has(> svg) > span { display: none; }
+  .dt-focus-bar .dt-page-bar-actions > * > svg { width: 18px; height: 18px; }
+
+  .dt-focus-tabbar {
+    display: flex; flex-shrink: 0; padding: 4px 6px max(4px, env(safe-area-inset-bottom)); background: var(--background);
+    border-top: 1px solid var(--border);
+  }
+  .dt-focus-tabbar > a {
+    display: flex; flex: 1; min-width: 0; min-height: 46px; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    border-radius: 9px; font-size: 11px; color: var(--muted-foreground);
+  }
+  .dt-focus-tabbar > a[aria-current="page"] { font-weight: 550; color: var(--primary); }
+  .dt-focus-tabbar > a[aria-current="page"] .dt-shelf-fill { fill: color-mix(in srgb, currentColor 16%, transparent); }
+
+  /* Opened from a list, the arrow alone says where back goes; the name of what
+     is open needs the room. A partner's views and tools take a second row. */
+  .dt-focus-bar-row:has(> .dt-page-bar-instance:not(:empty)) .dt-focus-back { padding: 0 4px; }
+  .dt-focus-bar-row:has(> .dt-page-bar-instance:not(:empty)) .dt-focus-back > span { display: none; }
+  .dt-focus-bar .dt-page-bar-instance > .dt-crumb-sep:first-child { display: none; }
+  .dt-focus-bar-row:has(.dt-bar-tabs) { flex-wrap: wrap; }
+  .dt-focus-bar-row:has(.dt-bar-tabs) .dt-page-bar-instance { overflow-x: auto; scrollbar-width: none; }
+  .dt-focus-bar-row:has(.dt-bar-tabs) .dt-page-bar-actions { width: 100%; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+  .dt-focus-bar-row:has(.dt-bar-tabs) .dt-page-bar-instance > :first-child { flex-shrink: 0; }
+  .dt-bar-tab { padding: 0 7px; }
+
+  /* The empty chat fits one screen: greeting, box, ways in. */
+  :has(> .dt-focus-resume[data-compact]) > :first-child { padding-bottom: 28px; }
+  :root[data-ui-layout="focus"] .dt-starter-tabs { gap: 6px; }
+  :root[data-ui-layout="focus"] .dt-starter-tab { padding: 0 11px; }
+  .dt-focus-card-kind { display: none; }
+  :root[data-ui-layout="focus"] .dt-starter-tab > svg { display: none; }
+
+  .dt-focus-row { flex-wrap: wrap; row-gap: 0; column-gap: 12px; padding-block: 9px; }
+  .dt-focus-row-title { flex-basis: calc(100% - 40px); }
+  .dt-focus-row-detail { flex: 1; max-width: none; margin-left: 30px; font-size: 12px; }
+  .dt-focus-row-progress .dt-focus-meter { display: none; }
+  .dt-focus-row > time { width: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dt-focus-sidebar *, .dt-focus-bar *, .dt-focus-card, .dt-focus-card * { transition-duration: 0ms !important; }
+}

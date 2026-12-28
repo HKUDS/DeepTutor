@@ -212,6 +212,18 @@ def _truncate(text: str, max_length: int) -> str:
     return text[:max_length] + f"... (truncated, {len(text)} chars total)"
 
 
+def _limit_replayed_text(text: str, limit: int) -> str:
+    # Stored text includes the extractor's notice beyond the character limit.
+    # Counting the notice as content would change the reported original length.
+    if len(text) > limit:
+        notice = re.search(
+            r"\.\.\. \(truncated, [0-9]{1,20} chars total(?:; turn quota hit)?\)\Z", text
+        )
+        if notice:
+            return text[: min(limit, notice.start())] + notice.group()
+    return _truncate(text, limit)
+
+
 def _check_magic(ext: str, data: bytes, filename: str) -> None:
     """Validate file header to catch extension spoofing.
 
@@ -643,10 +655,25 @@ class _EpubHTMLTextParser(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self._ignored_depth = 0
+        self._in_head = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         del attrs
         tag = tag.lower()
+        if tag == "head":
+            self._in_head = True
+        elif self._in_head and tag not in {
+            "base",
+            "link",
+            "meta",
+            "noscript",
+            "script",
+            "style",
+            "template",
+            "title",
+        }:
+            # HTML can omit </head> and even the opening <body>.
+            self._in_head = False
         if tag in {"script", "style"}:
             self._ignored_depth += 1
         elif not self._ignored_depth and tag == "br":
@@ -654,13 +681,15 @@ class _EpubHTMLTextParser(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
-        if tag in {"script", "style"} and self._ignored_depth:
+        if tag == "head":
+            self._in_head = False
+        elif tag in {"script", "style"} and self._ignored_depth:
             self._ignored_depth -= 1
         elif not self._ignored_depth and tag in _EPUB_BLOCK_TAGS:
             self.parts.append("\n\n")
 
     def handle_data(self, data: str) -> None:
-        if not self._ignored_depth:
+        if not self._ignored_depth and not self._in_head:
             self.parts.append(data)
 
 
@@ -1447,6 +1476,7 @@ def extract_documents_from_records(
 
     for raw in records:
         record = dict(raw)
+        replay_text = record.pop("_replay_text", None)
         filename = str(record.get("filename") or "")
         if not is_document_extension(filename):
             updated.append(record)
@@ -1458,6 +1488,20 @@ def extract_documents_from_records(
             # it would append the PDF after all newly uploaded documents.
             if retain_native_pdf_markdown and record.get("url") and _ext(filename) == ".pdf":
                 doc_texts.append(f"[File: {filename}]\n")
+            elif replay_text:
+                # Reuse the saved extraction without parsing Office bytes again
+                # or duplicating embedded images. Limits can change between turns.
+                remaining = max_chars_total - total_chars
+                if remaining <= 0:
+                    doc_texts.append(
+                        f"[File: {filename} — skipped: total extracted-text quota exceeded]"
+                    )
+                else:
+                    text = _limit_replayed_text(replay_text, min(max_chars_per_doc, remaining))
+                    record["extracted_text"] = text
+                    record["extracted_chars"] = len(text)
+                    total_chars += len(text)
+                    doc_texts.append(f"[File: {filename}]\n{text}")
             updated.append(record)
             continue
 

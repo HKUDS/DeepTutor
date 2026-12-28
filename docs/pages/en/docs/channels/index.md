@@ -1,28 +1,54 @@
 ---
-title: Create a partner
-description: Create one partner, talk to it in the app, then deliver one reply through a single channel.
+title: Partners & IM channels
+description: Create a persistent AI study companion with its own soul, library, and memory—and connect it to WeChat, Feishu, Telegram, Discord, Slack, or Email.
 quadrant: how-to
 ---
 
-A partner is a persistent companion on the same chat loop as [Chat](/docs/learning-workspace/chat/). It has its own soul, library, and memory. A channel only delivers that loop to an external app.
+A **Partner** is a persistent, account-level study companion running on the same agent loop as [Chat](/docs/learning-workspace/chat/). It maintains its own identity (**Soul**), private library or bound workspace, and per-user relationship memory—while **Channels** deliver that loop into your everyday messaging apps.
 
-Partners used to be a separate TutorBot engine with `deeptutor bot` commands and YAML channels. Those URLs redirect here. The companion now runs as a scoped chat turn, and channels are cards in the partner UI.
+:::note[Unified Partner runtime]
+Partners replace the legacy standalone TutorBot (`deeptutor bot` + YAML channel files). Each companion now runs as a scoped turn inside the main runtime, configured directly through channel cards in the **Partners** UI or `deeptutor partner` CLI.
+:::
 
-## Create one and send one message
+## 1. Create a Partner and connect your first channel
 
-1. Open **Partners** and choose **New partner**.
-2. Set **Identity** (name and default reply language) and **Soul** (role and tone). The first reply uses this soul.
-3. In **Mind**, pick a model. Leave extra tools off until the first reply works.
-4. In **Library**, copy one small knowledge base or skill into a private library, or bind one existing workspace. Finish the wizard.
-5. Open the partner's **Chat** tab and send one question. Continue only after it answers in the soul you wrote.
-6. Open **Channels**, enable one channel, and save. Use your own sender id in **Allow From**. Keep **Send Progress** and **Send Tool Hints** on for this test.
-7. Send one message from that app. The reply should land in the same thread you see in the partner's Chat tab.
+1. Open **Partners** in the sidebar and choose **New partner**.
+2. Set **Identity** (name and default reply language) and **Soul** (role, stance, and tone).
+3. In **Mind**, choose a language model—leave extra tools off until you verify the first reply.
+4. In **Library**, copy a knowledge base or skill into the partner's private library, or bind an existing workspace, then finish the wizard.
+5. Test in the partner's **Chat** tab first to confirm it replies in character.
+6. Open **Channels**, enable **one** channel card, put your own sender ID in **Allow From**, keep **Send Progress** and **Send Tool Hints** enabled for testing, and save.
+7. Send a message from that IM app—the exchange appears in the same thread under the partner's Chat tab.
 
-Field names for the card are in the [channel schema](/docs/channels/schema/). Choose the app in [Domestic IM](/docs/channels/domestic/) or [International IM](/docs/channels/international/).
+You own the partners you create. Administrators can assign a partner to other users (who each get isolated conversations and relationship memory without seeing channel credentials). All per-channel configuration fields are documented in the [Channel schema reference](/docs/channels/schema/).
 
-You own the partners you create. An admin can assign one to other people; they can talk to it and cannot see its credentials. Each person gets a private conversation and relationship memory.
+## 2. Domestic IM channels
+
+| Channel | Connection method | Best fit |
+| --- | --- | --- |
+| [WeChat](/docs/channels/domestic/weixin/) | QR login + HTTP long-poll | Personal WeChat assistant (requires a human QR scan) |
+| [WeCom](/docs/channels/domestic/wecom/) | WeCom AI Bot WebSocket | Enterprise WeChat / WeChat Work teams |
+| [QQ / NapCat](/docs/channels/domestic/qq/) | Official bot WebSocket, or personal QQ via NapCat | Official QQ bots or an intentionally bridged personal account |
+| [Feishu / Lark](/docs/channels/domestic/feishu/) | Open Platform WebSocket + CardKit streaming cards | Feishu or Lark workspaces (no public webhook required) |
+| [DingTalk](/docs/channels/domestic/dingtalk/) | Stream Mode | DingTalk org chat without exposing a public callback URL |
+| [Mochat](/docs/channels/domestic/mochat/) | Socket.IO with HTTP polling fallback | Web customer-support and study helpdesk panels |
+
+## 3. International IM & Email channels
+
+| Channel | Connection method | Best fit |
+| --- | --- | --- |
+| [Telegram](/docs/channels/international/telegram/) | Bot API long-poll | Fastest setup—just a `@BotFather` token, no public URL |
+| [Discord](/docs/channels/international/discord/) | Gateway WebSocket | Discord study servers and direct messages |
+| [Slack](/docs/channels/international/slack/) | Socket Mode | Slack workspaces and threaded discussions |
+| [Microsoft Teams](/docs/channels/international/msteams/) | Bot Framework webhook (`:3978`) | Microsoft Teams (requires a public messaging endpoint) |
+| [WhatsApp](/docs/channels/international/whatsapp/) | External bridge runtime | Personal or dedicated WhatsApp via local bridge |
+| [Matrix](/docs/channels/international/matrix/) | Homeserver `/sync` loop | Self-hosted or federated Matrix rooms (optional E2EE) |
+| [Zulip](/docs/channels/international/zulip/) | Event queue long-poll | Stream- and topic-organized communities |
+| [Mattermost](/docs/channels/international/mattermost/) | Native v4 WebSocket | Self-hosted Mattermost instances |
+| [Email](/docs/channels/international/email/) | IMAP polling + SMTP reply | Asynchronous study inbox where delayed replies fit |
 
 ## See also
 
-- [My Agents](/docs/customize/agents/) — consult a partner from a normal chat turn
-- [Memory](/docs/learning-workspace/memory/) — what the partner can read and write
+- [Channel schema reference](/docs/channels/schema/) — shared delivery switches and every channel's exact config fields
+- [My Agents](/docs/customize/agents/) — consult a Partner directly from a regular Chat turn
+- [Memory](/docs/learning-workspace/memory/) — what a Partner can read and write

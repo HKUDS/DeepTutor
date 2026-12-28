@@ -15,7 +15,7 @@ test("getQuickProviderGroups prioritizes domestic vendors for zh and global vend
   const zh = getQuickProviderGroups("zh-CN");
   assert.deepEqual(
     zh.featured.map((p) => p.id),
-    ["deepseek", "dashscope", "siliconflow", "zhipu", "moonshot", "volcengine"],
+    ["deeptutor", "deepseek", "dashscope", "siliconflow", "zhipu", "moonshot", "volcengine"],
   );
   assert.ok(zh.more.some((p) => p.id === "minimax"));
   assert.ok(zh.more.some((p) => p.id === "openai"));
@@ -23,7 +23,7 @@ test("getQuickProviderGroups prioritizes domestic vendors for zh and global vend
   const en = getQuickProviderGroups("en");
   assert.deepEqual(
     en.featured.map((p) => p.id),
-    ["openai", "anthropic", "gemini", "openrouter", "deepseek", "custom"],
+    ["deeptutor", "openai", "anthropic", "gemini", "openrouter", "deepseek", "custom"],
   );
   assert.ok(en.more.some((p) => p.id === "dashscope"));
 });

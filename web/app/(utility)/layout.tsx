@@ -1,7 +1,7 @@
 import CalendarRuntime from "@/features/calendar/components/CalendarRuntime";
 import UtilitySidebar from "@/components/sidebar/UtilitySidebar";
 import AppShell from "@/components/layout/AppShell";
-import { LayoutPageBar } from "@/features/ui-layout/slots";
+import { LayoutPageBar, LayoutTabBar } from "@/features/ui-layout/slots";
 import { CapabilityAccessProvider } from "@/components/access/CapabilityAccessContext";
 import CapabilityGate from "@/components/access/CapabilityGate";
 import { WorkspaceRuntimeBoundary } from "@/components/workspaces/WorkspaceRuntimeBoundary";
@@ -18,7 +18,7 @@ export default function UtilityLayout({
       <Suspense>
         <WorkspaceRuntimeBoundary>
           <CalendarRuntime>
-          <AppShell sidebar={<UtilitySidebar />} pageBar={<LayoutPageBar />}>
+          <AppShell sidebar={<UtilitySidebar />} pageBar={<LayoutPageBar />} tabBar={<LayoutTabBar />}>
             <CapabilityGate>{children}</CapabilityGate>
           </AppShell>
         </CalendarRuntime>

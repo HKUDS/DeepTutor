@@ -174,7 +174,8 @@ def normalize_question(raw: dict) -> dict:
     if kind in {"single_choice", "multi_choice"}:
         if len(options) < 2:
             raise ValueError("Choice questions need at least two options")
-        if answer in options.values():
+        # A key wins over matching text: an option's text can itself be a letter.
+        if answer.upper() not in options and answer in options.values():
             answer = next(key for key, text in options.items() if text == answer)
         keys = [key.strip().upper() for key in re.split(r"[,;，；\s]+", answer) if key.strip()]
         if kind == "multi_choice" and len(keys) == 1 and keys[0] not in options:

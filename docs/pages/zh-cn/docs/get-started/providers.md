@@ -173,7 +173,7 @@ API key: your-api-key
 
 ## 本地模型
 
-DeepTutor 通过若干 provider 支持本地托管的模型。Docker 里连接宿主机模型时，`localhost` 指容器自身；请用 `host.docker.internal` 或参考 [Docker 文档](/zh-cn/docs/get-started/docker/#连本地-llmollama--lm-studio--llamacpp--vllm)。
+DeepTutor 通过若干 provider 支持本地托管的模型。Docker 里连接宿主机模型时，`localhost` 指容器自身；请用 `host.docker.internal` 或参考 [Docker 部署与运维](/zh-cn/docs/self-hosting/docker/#连本地-llmollama--lm-studio--llamacpp--vllm)。
 
 ### Ollama
 

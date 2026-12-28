@@ -17,7 +17,7 @@ quadrant: explanation
 | **桌面端** | macOS、Windows 与 x64 Linux 默认推荐，无需安装 Python 或 Node.js | [**快速入门**](/zh-cn/docs/get-started/desktop/) |
 | **PyPI** | 已发布安装包；1.7.x 完整应用使用 [full] | [**PyPI 安装**](/zh-cn/docs/self-hosting/pypi/) |
 | **源码** | 当前 dev、源码开发与可选热重载 | [**源码安装**](/zh-cn/docs/self-hosting/source/) |
-| **Docker** | 生产部署、托管主机、需要持久化卷 | [**Docker**](/zh-cn/docs/get-started/docker/) |
+| **Docker** | 生产部署、托管主机、需要持久化卷 | [**Docker 部署与运维**](/zh-cn/docs/self-hosting/docker/) |
 | **纯 CLI** | 无界面服务器、被其他 agent 调度、不需要 Web UI | [**纯 CLI 安装**](/zh-cn/docs/self-hosting/cli-only/) |
 
 > **1.7.x 安装：** `deeptutor[full]` 安装完整 Web 应用，裸 `deeptutor` 安装最小 CLI/SDK。修改模块前停止应用，功能 wheel 与 core 保持同版本。开发时使用源码安装，或[构建本地 wheels](https://github.com/HKUDS/DeepTutor/blob/dev/docs-for-dev/MODULES.md)；升级旧环境前请备份运行目录。

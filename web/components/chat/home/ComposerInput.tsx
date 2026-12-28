@@ -577,7 +577,7 @@ export const ComposerInput = memo(
     const showHintOverlay = Boolean(placeholderCompletion) && !input.trim();
 
     return (
-      <div className="px-4 pt-3.5 pb-2">
+      <div className="dt-composer-input px-4 pt-3.5 pb-2">
         {showAtPopup && agentMentionMode && (
           <div
             ref={popupRef}

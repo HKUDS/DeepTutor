@@ -787,7 +787,7 @@ def register(app: typer.Typer) -> None:
 
     @app.command("sync")
     def kb_sync(name: str = typer.Argument(..., help="KB name.")) -> None:
-        """Immediately sync all GitHub and web sources for a KB."""
+        """Immediately sync all GitHub, Zotero and web sources for a KB."""
         mgr = _get_kb_manager()
         if name not in mgr.list_knowledge_bases():
             console.print(f"[red]Knowledge base '{name}' not found.[/]")
@@ -804,6 +804,7 @@ def register(app: typer.Typer) -> None:
         from deeptutor.services.web_source.sync import sync_source as web_sync
         from deeptutor.services.zotero_source.sync import sync_source as zotero_sync
 
+        failed = False
         for src in gh_sources:
             if not src.get("enabled", True):
                 continue
@@ -811,16 +812,18 @@ def register(app: typer.Typer) -> None:
             try:
                 r = asyncio.run(gh_sync(kb_name=name, source=src, base_dir=str(mgr.base_dir)))
             except Exception as exc:
-                console.print(f"  [red]Error: {exc}[/]")
+                failed = True
+                console.print(Text(f"  Error: {exc}", style="red"))
                 continue
             if r.skipped:
                 console.print("  [dim]Up to date.[/]")
             elif r.ok:
                 console.print(f"  [green]+{r.files_added} ~{r.files_updated} -{r.files_removed}[/]")
                 if r.warning:
-                    console.print(f"  [yellow]Warning: {r.warning}[/]")
+                    console.print(Text(f"  Warning: {r.warning}", style="yellow"))
             else:
-                console.print(f"  [red]Failed: {r.error}[/]")
+                failed = True
+                console.print(Text(f"  Failed: {r.error}", style="red"))
 
         for src in zotero_sources:
             if not src.get("enabled", True):
@@ -830,7 +833,8 @@ def register(app: typer.Typer) -> None:
             try:
                 zr = asyncio.run(zotero_sync(kb_name=name, source=src, base_dir=str(mgr.base_dir)))
             except Exception as exc:
-                console.print(f"  [red]Error: {exc}[/]")
+                failed = True
+                console.print(Text(f"  Error: {exc}", style="red"))
                 continue
             if zr.skipped:
                 console.print("  [dim]Up to date.[/]")
@@ -839,9 +843,10 @@ def register(app: typer.Typer) -> None:
                     f"  [green]+{zr.files_added} ~{zr.files_updated} -{zr.files_removed}[/]"
                 )
                 if zr.warning:
-                    console.print(f"  [yellow]Warning: {zr.warning}[/]")
+                    console.print(Text(f"  Warning: {zr.warning}", style="yellow"))
             else:
-                console.print(f"  [red]Failed: {zr.error}[/]")
+                failed = True
+                console.print(Text(f"  Failed: {zr.error}", style="red"))
 
         for source in web_sources:
             if not source.get("enabled", True):
@@ -852,7 +857,8 @@ def register(app: typer.Typer) -> None:
                     web_sync(kb_name=name, source=source, base_dir=str(mgr.base_dir))
                 )
             except Exception as exc:
-                console.print(f"  [red]Error: {exc}[/]")
+                failed = True
+                console.print(Text(f"  Error: {exc}", style="red"))
                 continue
             if result.ok:
                 console.print(
@@ -860,4 +866,8 @@ def register(app: typer.Typer) -> None:
                     f"-{result.pages_removed} ({result.pages_unchanged} unchanged)[/]"
                 )
             else:
-                console.print(f"  [red]Failed: {result.error}[/]")
+                failed = True
+                console.print(Text(f"  Failed: {result.error}", style="red"))
+
+        if failed:
+            raise typer.Exit(code=1)

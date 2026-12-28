@@ -1,19 +1,48 @@
 ---
-title: Which generator to use
-description: How Visualize, Math Animator, and Video Lesson divide the work of making something you can watch.
-quadrant: explanation
+title: Visuals, Math Animations & Video Lessons
+description: Choose and run Visualize, Math Animator, or Video Lesson in Chat to produce inline diagrams, Manim proofs, and captioned browser lessons.
+quadrant: how-to
 ---
 
-Make one figure in [Make a figure](/docs/learn/make-a-figure/). Math Animator and Video Lesson stay on this page.
+DeepTutor includes three visual generators that run directly inside [Chat](/docs/learning-workspace/chat/) on the same agent loop and model, each built for a distinct study outcome:
 
-DeepTutor has three generators. They share the chat thread and a model, and they answer different jobs.
-
-| Generator | You want | What comes back |
+| Capability | Choose it when you want | Output & runtime requirements |
 | --- | --- | --- |
-| [Visualize](/docs/multimodal-studio/visualize/) | A figure you can read: a plot, a diagram, a small interactive page | SVG, Mermaid, Chart.js, or HTML in the thread |
-| [Math Animator](/docs/multimodal-studio/math-animator/) | A derivation or geometric construction that has to move | A Manim video or a storyboard |
-| [Video Lesson](/docs/multimodal-studio/video-lesson/) | A short lesson someone can play, with captions | A browser lesson, optionally narrated |
+| **[Visualize](#visualize)** (`visualize`) | A readable still or interactive figure: plot, architecture diagram, mind map, or chart | Inline **SVG**, **Mermaid**, **Chart.js**, or **HTML** (no extra system tools required; can also route to Manim) |
+| **[Math Animator](#math-animator)** (`math_animator`) | A step-by-step mathematical derivation or geometric construction that must move | **Manim** video or storyboard (requires system `latex` + `ffmpeg`, and the `math-animator` extra on source/PyPI installs) |
+| **[Video Lesson](#video-lesson)** (`video_lesson`) | A short, self-contained lesson someone can play in the browser with captions and voice | Interactive **Remotion** browser lesson with subtitles + TTS narration (Node.js 22+ bundled in Desktop; required on source installs) |
 
-Visualize can also hand a math animation to the Manim renderer. Math Animator is the path when the subject is the mathematics itself. Video Lesson is a lesson, not a single figure: it writes a sequence, checks the render, and plays it in the browser.
+<a id="visualize"></a>
 
-All three are capabilities on top of the same [agent loop](/docs/learning-workspace/agent-loop/). A missing system tool (LaTeX, ffmpeg, or Node for a source install) stops the render. It does not change which generator you should have chosen.
+## 1. Visualize: diagrams, plots & interactive figures
+
+**Visualize** turns a prompt into a figure rendered directly in the thread (SVG, Mermaid diagrams and mind maps, Chart.js, or interactive HTML; GeoGebra is an optional tool integration).
+
+1. Open [Chat](/docs/learning-workspace/chat/) and select **Visualize** in the capability menu.
+2. State the exact relationship or claim the figure must make clear—for example: `"A Chart.js line chart of sampling rate against aliasing, with the Nyquist rate marked. No 3D."`
+3. Wait for the figure to render inline. If you prefer a different format, reply naming the format (`SVG`, `Mermaid`, or `Chart.js`) to regenerate it.
+
+<a id="math-animator"></a>
+
+## 2. Math Animator: Manim derivations & geometry
+
+**Math Animator** (`math_animator`) writes and renders a Manim scene into an inline video or storyboard.
+
+:::note[System prerequisites for Manim]
+The machine running DeepTutor needs working `latex` and `ffmpeg` binaries on `PATH` (not bundled inside the desktop installer). On source or PyPI installations, install the Python renderer extra as well—see [Install from Source](/docs/self-hosting/source/#optional-install-extras).
+:::
+
+1. Verify `latex` and `ffmpeg` run in a terminal on your machine.
+2. In [Chat](/docs/learning-workspace/chat/), choose **Math Animator**.
+3. Focus on one mathematical transformation at a time—for example: `"Animate the derivative of sin(x²) using the chain rule step by step, then hold on the final expression."`
+4. Play the rendered animation in the thread and pause at each step to verify it against your own algebra. (If a render stops due to a missing binary, install the tool and retry rather than switching generators.)
+
+<a id="video-lesson"></a>
+
+## 3. Video Lesson: narrated browser lessons
+
+**Video Lesson** (`video_lesson`) scripts a multi-scene short lesson, verifies rendering, and plays it live in the browser with synchronized captions. Narration uses your configured Text-to-Speech provider in **Settings → Models & services** (falling back to Edge TTS when unset).
+
+1. Open [Chat](/docs/learning-workspace/chat/) and choose **Video Lesson**.
+2. Specify one concept, target audience, and duration—for example: `"A three-minute lesson on the sampling theorem for a first-year class. Captions on. Include one worked numeric example."`
+3. Watch the lesson inside the thread player and verify captions match the visuals. If you want spoken audio and the lesson rendered silent, configure a Voice (TTS) provider in [Model setup](/docs/get-started/models/) and generate again.

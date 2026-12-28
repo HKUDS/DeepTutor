@@ -163,12 +163,19 @@ DASHSCOPE_TEXT_EMBEDDING_ENDPOINT = (
 def is_dashscope_multimodal_embedding_model(model: str | None) -> bool:
     """Whether a DashScope embedding model uses the multimodal endpoint.
 
-    Multimodal models (``qwen3-vl-embedding``, ``multimodal-embedding-v1``) use
-    the MultiModalEmbedding surface; text models (``text-embedding-v1..v4``) and
-    any unrecognised id fall through to the text-embedding surface.
+    Multimodal models (``qwen3-vl-embedding``, ``qwen2.5-vl-embedding``,
+    ``multimodal-embedding-v1``, ``tongyi-embedding-vision-*``) use the
+    MultiModalEmbedding surface; text models (``text-embedding-v1..v4``,
+    ``qwen3.7-text-embedding*``) and any unrecognised id fall through to the
+    text-embedding surface.
     """
     name = str(model or "").strip().lower()
-    return "multimodal" in name or "vl-embedding" in name or name.endswith("-vl")
+    return (
+        "multimodal" in name
+        or "vl-embedding" in name
+        or "embedding-vision" in name
+        or name.endswith("-vl")
+    )
 
 
 def dashscope_embedding_endpoint(model: str | None) -> str:

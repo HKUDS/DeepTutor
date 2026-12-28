@@ -6,4 +6,6 @@ export const classicTokens: UiLayoutTokens = {
     learning: "Personalized Learning",
     defaultCapability: "Chat",
   },
+  pages: "shelves",
+  composer: { modeInTray: false, foldTools: false },
 };

@@ -144,6 +144,32 @@ def _compose_note(frontmatter: dict[str, Any], body: str) -> str:
     return f"---\n{fm}\n---\n{body}"
 
 
+def _set_frontmatter_key(text: str, key: str, value: Any) -> str:
+    """Set one top-level property and leave the rest of the note as it is.
+
+    Loading and dumping the whole block would rewrite the user's other
+    properties (``12:30`` becomes ``750``) and drop comments, and it cannot
+    work at all when another property is not valid YAML.
+    """
+    entry = yaml.safe_dump({key: value}, allow_unicode=True, sort_keys=False).strip()
+    match = _FRONTMATTER_RE.match(text)
+    if not match:
+        return f"---\n{entry}\n---\n{text}"
+    block = match.group(1)
+    name = re.escape(key)
+    # A property owns its line and the indented or "- " lines below it, with any
+    # blank lines between them.
+    current = re.compile(
+        rf"""^(?:{name}|"{name}"|'{name}')[ \t]*:(?=\s|$).*"""
+        r"(?:(?:\n[ \t]*)*\n(?:[ \t]+\S.*|-(?:[ \t].*)?$))*",
+        re.MULTILINE,
+    )
+    block, replaced = current.subn(lambda _: entry, block, count=1)
+    if not replaced:
+        block = f"{block}\n{entry}" if block.strip() else entry
+    return text[: match.start(1)] + block + text[match.end(1) :]
+
+
 def _rel(root: Path, path: Path) -> str:
     return path.resolve().relative_to(root.resolve()).as_posix()
 
@@ -318,9 +344,13 @@ def set_property(root: Path, ref: str, key: str, value: Any) -> str:
     path = resolve_note(root, ref)
     if path is None:
         raise VaultError(f"Note {ref!r} not found; create it first.")
-    frontmatter, body = split_frontmatter(_read_text_exact(path))
-    frontmatter[key] = value
-    path.write_text(_compose_note(frontmatter, body), encoding="utf-8")
+    text = _read_text_exact(path)
+    updated = _set_frontmatter_key(text, key, value)
+    frontmatter, body = split_frontmatter(text)
+    if frontmatter and split_frontmatter(updated)[0] != {**frontmatter, key: value}:
+        # An unusual layout, such as a comment inside a list: rewrite the block.
+        updated = _compose_note({**frontmatter, key: value}, body)
+    path.write_text(updated, encoding="utf-8")
     return _rel(root, path)
 
 

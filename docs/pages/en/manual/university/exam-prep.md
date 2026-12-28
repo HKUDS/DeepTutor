@@ -1,23 +1,28 @@
 ---
 title: Preparing for an exam
-description: Turn a chapter into a short quiz, then revisit the questions that gave you trouble.
+description: Turn a chapter into a practice set with Quiz, test recall from the Question Bank, and review missed items on schedule.
 quadrant: how-to
 sidebar:
   order: 2
 ---
 
-## Make a quiz from your notes
+Use this guide after reading a chapter or lecture notes when you want to test active recall without looking at the explanation.
 
-1. In **Chat**, choose **Quiz** and attach the chapter or notes you need to revise.
-2. Ask for three questions on a specific distinction, such as when to use a sample mean and when to use a median. Ask for one example where the choice changes the conclusion.
-3. Check that the questions cover the chapter, then save the set to the workspace's question bank. In **Resources → Question Bank**, open the set and attempt a question before revealing its answer.
+## Generate a quiz and test your recall
 
-[Build and answer a practice set](/docs/learn/practice-a-topic/)
+![Choose Quiz and type a practice request](/gifs/learn-practice-a-topic.gif)
 
-## Revisit a question you missed
+1. In **Home → Chat**, open **Mode** and choose **Quiz** (**Quiz settings** opens beside the composer).
+2. Attach the chapter or notes you need to revise and ask for targeted questions—for example, three questions on when to use a sample mean versus a median, including one case where the choice changes the conclusion.
+3. Check that the generated questions cover your material, then save the set into this workspace's **Question Bank**.
+4. Open **Resources → Question Bank**, select the set, and attempt each item from memory before revealing the reference answer and rating controls.
 
-1. Open **Resources → Question Bank** and filter for mistakes. Select a question and compare your attempt with its reference answer.
-2. Identify the clue you missed. Close the explanation and answer again, including that clue in your reasoning.
-3. For scheduled reviews, open **Learning → Practice** and choose **Start today's review** when questions are due. Rate your recall after revealing each answer. Choose **Again** to try the question once more in this round.
+![A revealed answer with the rating controls](/screenshots/dev/learn-practice-answer.png)
 
-[See the review schedule and ratings](/docs/learning-workspace/questions/)
+## Revisit mistakes and run daily reviews
+
+1. In **Resources → Question Bank**, filter for mistakes and compare your earlier attempt against the reference answer.
+2. Spot the condition or clue you missed, close the explanation, and answer again with that clue in your reasoning.
+3. Leading up to the exam, open **Learning → Practice** and choose **Start today's review** for due items. Rate your recall honestly after revealing each answer—choose **Again** to retry an item in the same round.
+
+[See Question Bank limits, ratings & review schedule](/docs/learning-workspace/questions/)

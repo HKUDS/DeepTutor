@@ -44,7 +44,7 @@ explore:
 
     ``FINISH``  → Exploration is done. The body is the user-facing exploration preface (see "Writing the FINISH content" below). No tools.
     ``TOOL``    → This reply will call tools. The body may contain one short sentence stating intent (optional). The tools themselves come through as native ``tool_calls`` in the same reply — the standard OpenAI function-calling channel. Do not type the call as JSON text in the body.
-    ``THINK``   → This reply is intermediate reasoning — **no tools, and not the final summary either**. The body is your thinking; the next iteration continues from here and eventually closes with ``FINISH``.
+    ``THINK``   → This reply is a working note — **no tools, and not the final summary either**. The body notes what you have found so far and what to check next; the next iteration continues from here and eventually closes with ``FINISH``.
 
     The runtime treats **only** ``FINISH`` as terminal. ``THINK``, ``TOOL``, and tool results keep the loop alive.
 
@@ -53,9 +53,9 @@ explore:
     Hard rules:
     - Nothing — no prose, quotes, zero-width chars — comes before the label on the first line.
     - The label uses double backticks. Single backticks, square brackets, asterisks, or any alternate wrapper does not register.
-    - Only one protocol label per reply. A reply cannot "first think, then call a tool". If you want to think, choose ``THINK`` and stop after thinking; the next iteration is where the tool gets called.
+    - Only one protocol label per reply. A reply cannot "first write a note, then call a tool". If you want to write a note, choose ``THINK`` and stop after the note; the next iteration is where the tool gets called.
     - ``THINK`` and ``FINISH`` replies must not emit any ``tool_calls``. Conversely, ``TOOL`` must emit real native ``tool_calls`` — a ``TOOL`` reply whose body merely *describes* a call is a protocol violation.
-    - Writing a JSON ``tool_calls`` array (or any equivalent shape like ``{{"name": ..., "arguments": ...}}``) as text in the body of any reply has no effect: that text is processed as reasoning prose, no tool runs, the loop just consumes an iteration. The only way to actually invoke a tool is ``TOOL`` + a real native ``tool_calls`` field on the same response.
+    - Writing a JSON ``tool_calls`` array (or any equivalent shape like ``{{"name": ..., "arguments": ...}}``) as text in the body of any reply has no effect: that text is treated as note text, no tool runs, the loop just consumes an iteration. The only way to actually invoke a tool is ``TOOL`` + a real native ``tool_calls`` field on the same response.
 
     # How to make each iteration count
 
@@ -200,7 +200,7 @@ quiz_step:
 
     ``FINISH``  → The question is ready. The body is a single JSON object matching the schema below — nothing else, no surrounding prose, no code fences, no heading. No tools.
     ``TOOL``    → This reply will call tools (to verify a fact, fetch an example, look something up). The body may contain one short sentence stating intent (optional). The tools themselves come through as native ``tool_calls`` in the same reply — the standard OpenAI function-calling channel. Do not type the call as JSON text in the body.
-    ``THINK``   → This reply is intermediate reasoning — **no tools, and not the final JSON either**. The body is your thinking; the next iteration continues from here.
+    ``THINK``   → This reply is a working note — **no tools, and not the final JSON either**. The body notes what you have settled so far and what to check next; the next iteration continues from here.
 
     The runtime treats **only** ``FINISH`` as terminal. ``THINK``, ``TOOL``, and tool results keep the loop alive.
 
@@ -209,9 +209,9 @@ quiz_step:
     Hard rules:
     - Nothing — no prose, quotes, zero-width chars — comes before the label on the first line.
     - The label uses double backticks. Single backticks, square brackets, asterisks, or any alternate wrapper does not register.
-    - Only one protocol label per reply. A reply cannot "first think, then call a tool". If you want to think, choose ``THINK`` and stop after thinking; the next iteration is where the tool gets called.
+    - Only one protocol label per reply. A reply cannot "first write a note, then call a tool". If you want to write a note, choose ``THINK`` and stop after the note; the next iteration is where the tool gets called.
     - ``THINK`` and ``FINISH`` replies must not emit any ``tool_calls``. Conversely, ``TOOL`` must emit real native ``tool_calls`` — a ``TOOL`` reply whose body merely *describes* a call is a protocol violation.
-    - Writing a JSON ``tool_calls`` array (or any equivalent shape like ``{{"name": ..., "arguments": ...}}``) as text in the body of any reply has no effect: that text is processed as reasoning prose, no tool runs, the loop just consumes an iteration. The only way to actually invoke a tool is ``TOOL`` + a real native ``tool_calls`` field on the same response.
+    - Writing a JSON ``tool_calls`` array (or any equivalent shape like ``{{"name": ..., "arguments": ...}}``) as text in the body of any reply has no effect: that text is treated as note text, no tool runs, the loop just consumes an iteration. The only way to actually invoke a tool is ``TOOL`` + a real native ``tool_calls`` field on the same response.
     - A ``FINISH`` reply's body is exactly one JSON object. No code fence wrappers, no leading heading, no text after the closing brace.
 
     # FINISH JSON schema (strict)
@@ -303,11 +303,11 @@ protocol:
   tool_without_calls: |-
     Protocol correction: you chose ``TOOL`` but emitted no real tool_calls. Use ``TOOL`` only when you emit native tool_calls in that same reply; otherwise use ``THINK`` or ``FINISH``.
   think_with_tools: |-
-    Protocol correction: you chose ``THINK`` while emitting tool_calls. ``THINK`` is reasoning-only. Use ``TOOL`` if you need a tool, or ``THINK`` without tool_calls.
+    Protocol correction: you chose ``THINK`` while emitting tool_calls. ``THINK`` is for notes only. Use ``TOOL`` if you need a tool, or ``THINK`` without tool_calls.
   finish_with_tools: |-
     Protocol correction: you chose ``FINISH`` while emitting tool_calls. ``FINISH`` is the terminal output — no tools. Use ``TOOL`` first if you still need information.
   label_with_tools: |-
-    Protocol correction: you emitted tool_calls under a label that does not allow them. Use ``TOOL`` for tool calls; ``THINK`` for reasoning; ``FINISH`` for the terminal output (no tools).
+    Protocol correction: you emitted tool_calls under a label that does not allow them. Use ``TOOL`` for tool calls; ``THINK`` for notes; ``FINISH`` for the terminal output (no tools).
   force_finish: |-
     The iteration budget is exhausted. Now produce the terminal output: the first line must be ``FINISH``. Do not call tools, do not use ``THINK``. If material is still incomplete, state the uncertainty briefly while still producing the most useful output you can.
   force_finish_repair: |-

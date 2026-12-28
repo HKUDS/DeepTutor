@@ -17,7 +17,7 @@ For the full terminal-based app, the recommended flow is **pick a runtime-home d
 | **Desktop** | Default for macOS, Windows & x64 Linux; no Python or Node.js setup | [**Quickstart**](/docs/get-started/desktop/) |
 | **PyPI** | Published packages; full app uses [full] in 1.7.x | [**Install from PyPI**](/docs/self-hosting/pypi/) |
 | **From Source** | Current dev, local development, optional hot reload | [**Install from Source**](/docs/self-hosting/source/) |
-| **Docker** | Production deployments, hosted hosts, persistent volumes | [**Docker**](/docs/get-started/docker/) |
+| **Docker** | Production deployments, hosted hosts, persistent volumes | [**Docker**](/docs/self-hosting/docker/) |
 | **CLI Only** | Headless server, agent harness, no Web UI needed | [**CLI-Only Install**](/docs/self-hosting/cli-only/) |
 
 > **1.7.x installation:** `deeptutor[full]` installs the Web app; bare `deeptutor` installs core CLI/SDK. Stop DeepTutor before changing modules and keep feature wheels at the core version. For development, use the source instructions or [build local wheels](https://github.com/HKUDS/DeepTutor/blob/dev/docs-for-dev/MODULES.md). Back up your runtime home before upgrading older installations.

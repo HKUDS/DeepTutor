@@ -40,6 +40,7 @@ import {
   pickRecommendedModel,
   resolveQuickPresetRegion,
   selectChatModelIds,
+  vendorForKey,
   type FriendlyErrorResult,
   type QuickProviderPreset,
 } from "@/lib/quick-setup-presets";
@@ -146,7 +147,10 @@ export function QuickModelSetupWorkspace() {
   }, [settingsLoading, hasConfiguredLlm]);
 
   const [selectedVendorId, setSelectedVendorId] = useState<string>(
-    () => featuredProviders[0]?.id ?? "deepseek",
+    // Other vendors' keys must not default to our own service.
+    () =>
+      featuredProviders.find((preset) => preset.id !== "deeptutor")?.id ??
+      "deepseek",
   );
   const [selectedRegionId, setSelectedRegionId] = useState<string | null>(null);
   const [showMoreVendors, setShowMoreVendors] = useState(false);
@@ -253,6 +257,13 @@ export function QuickModelSetupWorkspace() {
     setSyncedServices([]);
     setManualModel("");
     setShowModelPicker(false);
+  };
+
+  const handleApiKeyChange = (value: string) => {
+    const vendorId = vendorForKey(value);
+    // A custom relay may legitimately take any key, so leave that choice alone.
+    if (vendorId && selectedVendorId !== "custom") handleSelectVendor(vendorId);
+    setApiKey(value);
   };
 
   const handleSelectRegion = (regionId: string) => {
@@ -678,6 +689,8 @@ export function QuickModelSetupWorkspace() {
         disabled={isApplying}
         onClick={() => handleSelectVendor(preset.id)}
         className={`group relative flex flex-col gap-2 rounded-xl border p-4 text-left transition-[border-color,background-color,box-shadow] duration-150 disabled:cursor-not-allowed disabled:opacity-60 ${
+          preset.id === "deeptutor" ? "sm:col-span-2 lg:col-span-3" : ""
+        } ${
           isSelected
             ? "border-[var(--foreground)] bg-[color-mix(in_srgb,var(--foreground)_3%,var(--background))] shadow-sm ring-1 ring-[var(--foreground)]"
             : "border-[color-mix(in_srgb,var(--border)_85%,transparent)] bg-[var(--background)] hover:border-[color-mix(in_srgb,var(--foreground)_28%,var(--border))] hover:bg-[color-mix(in_srgb,var(--muted)_35%,transparent)]"
@@ -1323,7 +1336,7 @@ export function QuickModelSetupWorkspace() {
                     type={showApiKey ? "text" : "password"}
                     disabled={isApplying}
                     value={apiKey}
-                    onChange={(e) => setApiKey(e.target.value)}
+                    onChange={(e) => handleApiKeyChange(e.target.value)}
                     placeholder={
                       selectedPreset.keyPlaceholderKey
                         ? t(selectedPreset.keyPlaceholderKey)

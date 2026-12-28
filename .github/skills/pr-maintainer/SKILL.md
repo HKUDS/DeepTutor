@@ -193,6 +193,15 @@ mislead both the Maintainer and the contributor.
 Evaluate the diff against DeepTutor's standing engineering bar:
 **decoupled, clear, stable, no redundancy.**
 
+### EduHub and Projects submissions
+
+Require an English `summary` in each submitted catalog card. Compare it with
+the actual skill or repository and any supplied translations. Verify that
+the page shows its own language when available and otherwise English.
+Flag missing or misleading English descriptions before recommending merge,
+even when automated language detection is inconclusive. This requirement
+does not apply to the skill instructions, Docs or Cookbook pages.
+
 ### Decoupled
 - **Single source of truth**: does the PR converge on one seam/helper instead of
   copy-pasting the same guard or branch across multiple call sites?

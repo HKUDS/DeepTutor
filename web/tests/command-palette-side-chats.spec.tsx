@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
 import { CommandPalette } from "@/components/sidebar/CommandPalette";
@@ -14,6 +14,7 @@ vi.mock("@/hooks/useLearningIndex", () => ({
     sources: { books: [], mastery: [], reading: [], watching: [], practice: [] },
   }),
 }));
+vi.mock("@/lib/auth", () => ({ fetchAuthStatus: async () => null }));
 vi.mock("@/hooks/usePartnerNavigation", () => ({
   usePartnerNavigation: () => ({
     data: { partners: [], groups: [] },
@@ -64,4 +65,15 @@ it("finds a Little Tutor thread from another conversation", () => {
   expect(screen.getByText("Little Tutor")).toBeTruthy();
   expect(screen.getByText("Why fork returns twice")).toBeTruthy();
   expect(screen.getAllByText("Fork and exec").length).toBeGreaterThan(0);
+});
+
+it("finds settings pages and ways to learn by name", () => {
+  render(
+    <CommandPalette open onClose={vi.fn()} categories={[]} allowedSurfaces={null} sessions={[]} onNewChat={vi.fn()} />,
+  );
+  const field = screen.getByRole("combobox");
+  fireEvent.change(field, { target: { value: "appearance" } });
+  expect(screen.getAllByRole("option")[0]).toHaveTextContent("Appearance");
+  fireEvent.change(field, { target: { value: "immersive" } });
+  expect(screen.getAllByRole("option")[0]).toHaveTextContent("Immersive Reading");
 });

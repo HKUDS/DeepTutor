@@ -1,7 +1,8 @@
 'use client'
 
+import Link from 'next/link'
 import { useLayoutEffect, useState, type ReactNode } from 'react'
-import { ArrowDownUp, Check, ChevronDown, ListFilter, Search, X, type LucideIcon } from 'lucide-react'
+import { ArrowDownUp, Check, ChevronDown, ChevronRight, ListFilter, Search, X, type LucideIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { formatMonth, formatRelativeTime, getDayGroupKey, type DayGroupKey } from '@/lib/relative-time'
 import { browserStorage } from '@/shared/storage'
@@ -147,9 +148,12 @@ export function RecordHeader<T extends string = string>({
   searchLabel,
   sorts = ['updatedAt', 'createdAt'],
   filter,
+  allHref,
 }: {
   title: string
   count?: number
+  /** The page that lists every record, linked beside the title. */
+  allHref?: string
   view: RecordView
   searchLabel: string
   sorts?: RecordSort[]
@@ -165,6 +169,12 @@ export function RecordHeader<T extends string = string>({
           {count !== undefined && <span className="dt-navigation-count">{count}</span>}
         </h2>
         <div className="dt-navigation-actions">
+          {allHref && (
+            <Link href={allHref} prefetch={false} className="dt-navigation-view-all">
+              {t('navigation.viewAll')}
+              <ChevronRight size={12} strokeWidth={1.8} aria-hidden />
+            </Link>
+          )}
           {filter && (
             <RecordMenu
               label={filter.label}

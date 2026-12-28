@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 import uuid
 
-from openai import AsyncOpenAI
+from openai import APIStatusError, AsyncOpenAI
 
 from deeptutor.services.llm.openai_http_client import openai_client_kwargs
 from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse
@@ -154,12 +154,20 @@ class AzureOpenAIProvider(LLMProvider):
             body["tool_choice"] = convert_tool_choice(tool_choice) or "auto"
         return body
 
-    @staticmethod
-    def _handle_error(exc: Exception) -> LLMResponse:
+    @classmethod
+    def _handle_error(cls, exc: Exception) -> LLMResponse:
+        status_code = (
+            cls._status_code_from_exception(exc) if isinstance(exc, APIStatusError) else None
+        )
+        status = f"HTTP {status_code}: " if status_code is not None else ""
         response = getattr(exc, "response", None)
         body = getattr(exc, "body", None) or getattr(response, "text", None)
         body_text = str(body).strip() if body is not None else ""
-        message = f"Error: {body_text[:500]}" if body_text else f"Error calling Azure OpenAI: {exc}"
+        message = (
+            f"Error: {status}{body_text[:500]}"
+            if body_text
+            else f"Error calling Azure OpenAI: {status}{exc}"
+        )
         return LLMResponse(content=message, finish_reason="error")
 
     async def chat(

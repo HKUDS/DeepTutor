@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import {
@@ -21,6 +21,7 @@ import {
   PageHeader,
   pageActionClass,
 } from "@/components/layout/FeaturePage";
+import { useCreateRequest } from "@/components/learning/create-request";
 import { deleteCoWriterDocument } from "@/lib/co-writer-api";
 import { noteDocumentTypes, useNoteImport } from "@/features/notes/components/useNoteImport";
 import { useNoteDestination } from "@/features/notes/components/useNoteNavigation";
@@ -118,6 +119,14 @@ function PageCard({
 }
 
 export default function CoWriterHomePage() {
+  return (
+    <Suspense>
+      <CoWriterHome />
+    </Suspense>
+  );
+}
+
+function CoWriterHome() {
   const router = useRouter();
   const { t, i18n } = useTranslation();
   const initial = useNoteDestination();
@@ -158,6 +167,8 @@ export default function CoWriterHomePage() {
       setCreating(false);
     }
   }, [creating, router]);
+
+  useCreateRequest(() => void handleCreate());
 
   const handlePin = async (page: NoteSummary) => {
     setBusyId(page.id);

@@ -11,10 +11,14 @@ deliberately scoped to image/video generation rather than refactoring voice.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
+import logging
 
 import httpx
+
+logger = logging.getLogger(__name__)
 
 # Auth header styles understood by the generation adapters.
 AUTH_BEARER = "bearer"  # Authorization: Bearer <key>  (OpenAI, Volcengine, gateways)
@@ -27,6 +31,11 @@ DEFAULT_IMAGEGEN_REQUEST_TIMEOUT = 120
 DEFAULT_VIDEOGEN_REQUEST_TIMEOUT = 60
 GENERATION_REQUEST_TIMEOUT_MIN = 10
 GENERATION_REQUEST_TIMEOUT_MAX = 3600
+
+# Consecutive tries of one status check or download, and the HTTP answers worth
+# another: they come from a busy or restarting gateway, not from the task.
+MAX_GET_ATTEMPTS = 5
+_RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 
 
 def resolve_generation_request_timeout(value: object, *, default: int, label: str) -> int:
@@ -111,12 +120,46 @@ def raise_for_provider(resp: httpx.Response, action: str) -> None:
     )
 
 
+async def get_with_retries(
+    client: httpx.AsyncClient,
+    url: str,
+    action: str,
+    *,
+    delay: float,
+    headers: dict[str, str] | None = None,
+) -> httpx.Response:
+    """GET the status or the result of an accepted task, through a short outage.
+
+    The provider finishes and bills an accepted task whatever happens to one of
+    these requests, so a dropped connection or a 502 must not abandon it. The
+    last try reports its failure like a single request would.
+    """
+    attempt = 1
+    while True:
+        last = attempt == MAX_GET_ATTEMPTS
+        try:
+            resp = await client.get(url, headers=headers)
+            if last or resp.status_code not in _RETRYABLE_STATUS_CODES:
+                raise_for_provider(resp, action)
+                return resp
+            reason = f"HTTP {resp.status_code}"
+        except httpx.TransportError as exc:
+            if last:
+                raise
+            reason = str(exc) or type(exc).__name__
+        logger.warning("%s failed (%s), attempt %d; trying again", action, reason, attempt)
+        attempt += 1
+        await asyncio.sleep(delay)
+
+
 __all__ = [
     "AUTH_BEARER",
     "AUTH_API_KEY_HEADER",
+    "MAX_GET_ATTEMPTS",
     "GenerationProviderError",
     "build_auth_headers",
     "decode_base64_media",
+    "get_with_retries",
     "join_api_path",
     "raise_for_provider",
 ]

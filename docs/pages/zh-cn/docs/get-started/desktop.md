@@ -21,17 +21,19 @@ DeepTutor 提供的是学习界面与工具，回答问题需要接上一个 **A
 
 ## 1. 下载并安装 Open DeepTutor
 
-**Open DeepTutor** 是桌面应用，自带 Python 和 Node.js 运行环境，不需要你手动配置开发环境或敲命令行。
+**Open DeepTutor** 是适用于 macOS、Windows 和 x64 Linux 的桌面应用，自带 Python 和 Node.js 运行环境，双击启动即可在本机自动拉起服务并打开界面，无需敲命令行。
 
-| 你的电脑 | 下载安装包 | 安装方式 |
+| 你的电脑与架构 | 下载安装包 | 安装方式 |
 | --- | --- | --- |
-| Apple 芯片 Mac（M1/M2/M3/M4） | [macOS（Apple 芯片）版 Open DeepTutor](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Apple-Silicon.dmg) | 打开 DMG，将 **Open DeepTutor** 拖入“应用程序”。 |
-| Intel 芯片 Mac | [macOS（Intel）版 Open DeepTutor](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Intel.dmg) | 打开 DMG，将 **Open DeepTutor** 拖入“应用程序”。 |
-| Windows（64 位） | [Windows 版 Open DeepTutor](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Windows-Setup.exe) | 双击完成安装向导。 |
-| Linux x64 | [AppImage](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Linux.AppImage) · [Debian](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Linux.deb) | 运行 AppImage 或安装 Debian 软件包。 |
+| Apple 芯片 Mac（`macos-arm64`） | [macOS（Apple 芯片）版 Open DeepTutor](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Apple-Silicon.dmg) | 打开 DMG，将 **Open DeepTutor** 拖入“应用程序”。 |
+| Intel 芯片 Mac（`macos-x64`） | [macOS（Intel）版 Open DeepTutor](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Intel.dmg) | 打开 DMG，将 **Open DeepTutor** 拖入“应用程序”。 |
+| Windows 64 位（`windows-x64`） | [Windows 版 Open DeepTutor](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Windows-Setup.exe) | 双击完成安装向导（[同一 Release](https://github.com/HKUDS/DeepTutor/releases/latest) 也提供 `-Portable.zip` 便携版）。 |
+| Linux x64（`linux-x64`） | [AppImage](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Linux.AppImage) · [Debian](https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Linux.deb) | 运行 AppImage 或安装 `.deb` 软件包。 |
+
+每个版本同时发布上述固定下载链接与带版本号的安装包（`Open-DeepTutor-*-v<version>.*`）。如果你使用 Docker、PyPI、源码或纯 CLI 部署，请看[其他安装方式](/zh-cn/docs/get-started/)。
 
 :::caution[Windows 安全提示]
-当前 Windows 安装包未签名，SmartScreen 可能会弹窗拦截。点击 **更多信息 → 仍要运行** 继续安装。Windows 便携 ZIP 在[同一个 Release](https://github.com/HKUDS/DeepTutor/releases/latest) 上。如果你使用 Docker、PyPI、源码或纯 CLI，请看[其他安装方式](/zh-cn/docs/get-started/)。
+当前 Windows 安装包未签名，SmartScreen 可能会弹窗拦截。点击 **更多信息 → 仍要运行** 继续安装。
 :::
 
 启动 **Open DeepTutor**。第一次打开会先解压自带运行时，稍等片刻后弹出工作区窗口。当侧栏里出现 **主页（Home）** 时，就可以继续。如果几分钟后仍停在启动画面，退出再重新打开一次。
@@ -103,22 +105,21 @@ DeepTutor 提供的是学习界面与工具，回答问题需要接上一个 **A
 
 如果仍提示未配置模型，检查提供方连接、**Default model** 标记、是否点了 **Apply changes** 以及当前对话的模型选择，然后点击 **Retry**。
 
-## 数据放在哪里
+## 数据、运行时与日志路径
 
-笔记、对话和设置都保存在本机工作区目录里。安装新版本桌面应用不会清空这些数据：
+笔记、对话和设置都保存在本机工作区目录里，升级桌面应用不会清空这些数据。退出桌面应用只会停掉它自己拉起的服务，不会影响你在终端单独运行的 `deeptutor start`：
 
-| 系统 | 工作区数据 |
-| --- | --- |
-| macOS | `~/Library/Application Support/Open DeepTutor/workspace/data` |
-| Windows | `%LOCALAPPDATA%\Open DeepTutor\workspace\data` |
-| Linux | `~/.config/Open DeepTutor/workspace/data` |
+| 目录类型 | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| **工作区数据** | `~/Library/Application Support/Open DeepTutor/workspace/data` | `%LOCALAPPDATA%\Open DeepTutor\workspace\data` | `~/.config/Open DeepTutor/workspace/data` |
+| **自带运行时** | `~/Library/Application Support/Open DeepTutor/runtimes/<runtime-id>` | `%LOCALAPPDATA%\Open DeepTutor\runtimes\<runtime-id>` | `~/.config/Open DeepTutor/runtimes/<runtime-id>` |
+| **运行日志** | `~/Library/Application Support/Open DeepTutor/logs/runtime.log` | `%LOCALAPPDATA%\Open DeepTutor\logs\runtime.log` | `~/.config/Open DeepTutor/logs/runtime.log` |
 
 ## 下一步
 
 日常聊天不需要先配齐嵌入、语音、图片或视频模型，以后用到对应功能时再添加。
 
-- [模型配置指南](/zh-cn/docs/get-started/models/) — 看懂七类模型的区别，按学习场景选出合适组合。
-- [带着材料学习](/zh-cn/docs/learn/ask-with-a-source/) — 附上一份 PDF 或笔记，让回复带上可点击核对的原文出处。
-- [从照片解题](/zh-cn/docs/learn/solve-a-photo/) — 拍下纸上的题目，一步步看懂解法。
-- [串起一次完整学习](/zh-cn/docs/learning-workspace/) — 用一个主题、一份材料、一个问题串起工作区。
-- [更新日志](/zh-cn/docs/get-started/changelog/) — 替换旧版桌面应用前先看这里。v1.7.4 更换了运行时签名密钥，需要安装这个版本的应用本身，而不是把更新导入旧版本。
+- [模型配置指南](/zh-cn/docs/get-started/models/) — 看懂七类模型的区别与 OpenAI Codex 账号登录机制。
+- [核心学习空间](/zh-cn/docs/learning-workspace/) — 了解工作区、对话、沉浸式阅读、书籍、精通之路与题库练习。
+- [使用手册（Cookbook）](/zh-cn/manual/) — 按学习阶段跟着动图跑通读课件、拍照解题、备考复习与研究写作。
+- [更新日志](/zh-cn/docs/get-started/changelog/) — 升级旧版桌面应用前先看这里。
