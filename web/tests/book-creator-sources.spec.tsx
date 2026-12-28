@@ -8,7 +8,7 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
-import BookCreator from '@/app/(workspace)/learning/books/components/BookCreator'
+import BookCreator from '@/app/(shell)/(workspace)/learning/books/components/BookCreator'
 import type { Book, BookProposal } from '@/lib/book-types'
 
 vi.mock('react-i18next', () => ({

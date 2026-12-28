@@ -55,6 +55,8 @@ Under the empty composer, Explain, Solve, Practice, Plan, and Research offer edi
 
 The composer keeps two kinds of context in two places.
 
+In **Settings → Conversation**, choose a connected agent or Partner to consult in new chats and set the maximum number of rounds. You can change or clear the choice before sending. Changing the account default leaves existing chats alone. If a selected helper is unavailable, the composer warns you and never substitutes another.
+
 **Sticky session context** persists across turns until you change it: capability, workspace or course binding, tools, **knowledge bases**, **persona**, **model**, and Reading / Mastery state. The right side exposes the relevant selectors; an agent selected with the Agent chip or `@` stays attached by default, while the microphone only fills the current draft.
 
 **References** live behind the **`+` button** on the left. They default to *this* turn only; use the reuse control to reuse a supported reference on every turn.

@@ -683,6 +683,8 @@ async def stream(
         if not chunk:
             return
         saw_output = True
+        if outcome is not None:
+            outcome.reasoning_chars += len(chunk)
         if not in_think_block:
             in_think_block = True
             await queue.put("<think>")
@@ -694,6 +696,8 @@ async def stream(
             return
         saw_output = True
         saw_content = True
+        if outcome is not None:
+            outcome.output_chars += len(chunk)
         if in_think_block:
             in_think_block = False
             await queue.put("</think>")
@@ -703,6 +707,8 @@ async def stream(
         nonlocal saw_output, in_think_block
 
         async def _attempt(active_config: LLMConfig, *, raise_errors: bool = False) -> Any:
+            if outcome is not None:
+                outcome.model = active_config.model
             attempt_kwargs = _resolve_attempt_kwargs(
                 active_config=active_config,
                 primary_config=config,
@@ -743,6 +749,11 @@ async def stream(
                 response = await _attempt(config)
             if outcome is not None:
                 outcome.finish_reason = str(response.finish_reason or "")
+                # After partial output the adapter's error message is not yielded
+                # as model text. Retain only the explicit idle timeout signal.
+                outcome.stream_stalled = outcome.finish_reason == "error" and (
+                    "stream stalled for more than" in (response.content or "")
+                )
                 outcome.usage = dict(response.usage or {})
             if in_think_block:
                 in_think_block = False
@@ -758,6 +769,8 @@ async def stream(
                 and response.content != response.reasoning_content
             ):
                 saw_output = True
+                if outcome is not None:
+                    outcome.output_chars = len(response.content)
                 await queue.put(response.content)
             if response.finish_reason == "error" and not saw_output:
                 await queue.put(

@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 import logging
+import os
+from pathlib import Path
 import time
 from typing import Any
 import uuid
@@ -31,6 +33,17 @@ def _now_ms() -> int:
 
 def _hours_ms(hours: int) -> int:
     return hours * 60 * 60 * 1000
+
+
+def _owner_ids() -> list[str]:
+    from deeptutor.multi_user.paths import (
+        LOCAL_ADMIN_ID,
+        USERS_ROOT,
+        migrate_legacy_multi_user_tree,
+    )
+
+    migrate_legacy_multi_user_tree()
+    return [LOCAL_ADMIN_ID, *(path.name for path in USERS_ROOT.glob("*") if path.is_dir())]
 
 
 def default_repository() -> SQLiteWebSourceSyncRepository:
@@ -74,13 +87,13 @@ class WebSourceSyncScheduler:
             self._repository = default_repository()
         return self._repository
 
-    def _make_manager(self) -> Any:
+    def _make_manager(self, base_dir: Path | None = None) -> Any:
         if self._manager_factory is not None:
             return self._manager_factory()
         from deeptutor.knowledge.manager import KnowledgeBaseManager
         from deeptutor.multi_user.knowledge_access import current_kb_base_dir
 
-        return KnowledgeBaseManager(base_dir=str(current_kb_base_dir()))
+        return KnowledgeBaseManager(base_dir=str(base_dir or current_kb_base_dir()))
 
     async def start(self) -> None:
         if self._running:
@@ -115,14 +128,14 @@ class WebSourceSyncScheduler:
                 logger.exception("Web source scheduler cycle failed")
             await asyncio.sleep(self._check_interval_s)
 
-    def _manager_for_owner(self, owner_id: str) -> Any:
-        from deeptutor.multi_user.context import reset_current_user, set_current_user
+    def _sources_for_owner(self, owner_id: str) -> list[tuple[str, dict]]:
         from deeptutor.multi_user.models import CurrentUser
         from deeptutor.multi_user.paths import (
             LOCAL_ADMIN_ID,
-            ensure_scope_workspace,
+            get_path_service_for_scope,
             local_admin_user,
             scope_for_user,
+            user_context,
         )
 
         user = (
@@ -135,29 +148,27 @@ class WebSourceSyncScheduler:
                 scope=scope_for_user(owner_id, is_admin=False),
             )
         )
-        if user.scope.kind == "user":
-            ensure_scope_workspace(user.scope)
-        token = set_current_user(user)
-        try:
-            return self._make_manager()
-        finally:
-            reset_current_user(token)
+        with user_context(user):
+            base_dir = get_path_service_for_scope(user.scope).get_knowledge_bases_root()
+            if self._manager_factory is None:
+                # An idle poll must not create a workspace just to discover
+                # that it has no sources. Recheck on each poll for new KBs.
+                try:
+                    with os.scandir(base_dir) as entries:
+                        if next(entries, None) is None:
+                            return []
+                except FileNotFoundError:
+                    return []
+            return self._make_manager(base_dir).get_all_web_sources()
 
     async def _synchronize_sources(self) -> None:
-        from deeptutor.multi_user.paths import LOCAL_ADMIN_ID, USERS_ROOT
-
-        manager = self._manager_for_owner(LOCAL_ADMIN_ID)
-        owner_ids = [LOCAL_ADMIN_ID, *(path.name for path in USERS_ROOT.glob("*") if path.is_dir())]
-        # The first manager call above also validates the configured admin path.
-        del manager
-        source_keys: set[tuple[str, str, str]] = set()
         sources: dict[tuple[str, str, str], dict[str, Any]] = {}
         scanned_owner_ids: set[str] = set()
-        for owner_id in owner_ids:
+        for owner_id in await asyncio.to_thread(_owner_ids):
             owner_sources: dict[tuple[str, str, str], dict[str, Any]] = {}
             try:
-                owner_manager = await asyncio.to_thread(self._manager_for_owner, owner_id)
-                for kb_name, source in owner_manager.get_all_web_sources():
+                inventory = await asyncio.to_thread(self._sources_for_owner, owner_id)
+                for kb_name, source in inventory:
                     if not source.get("enabled", True) or not source.get("auto_sync_enabled", True):
                         continue
                     source_id = str(source.get("id") or "")
@@ -169,10 +180,9 @@ class WebSourceSyncScheduler:
                 continue
             scanned_owner_ids.add(owner_id)
             sources.update(owner_sources)
-            source_keys.update(owner_sources)
         self._sources = sources
         await asyncio.to_thread(
-            self.repo.reconcile_sources, source_keys, scanned_owner_ids=scanned_owner_ids
+            self.repo.reconcile_sources, set(sources), scanned_owner_ids=scanned_owner_ids
         )
 
     def _start_due_jobs(self) -> None:

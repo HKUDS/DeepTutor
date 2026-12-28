@@ -1125,6 +1125,11 @@ class TurnExecutor:
                     # graded or not: "A" is an answer, not something to search.
                     "mastery_card_answered": workspace_mode == WORKSPACE_MODE_MASTERY
                     and bool(payload.get("mastery_answer")),
+                    # The exact card this turn is answering, so mastery_assess
+                    # resolves a choice label only against that interaction.
+                    "mastery_card_answer_question_id": str(
+                        (payload.get("mastery_answer") or {}).get("question_id") or ""
+                    ).strip(),
                     "mastery_path_lease_managed": mastery_lease_managed,
                     # Immersive reading: the open material activates the reading
                     # capability and binds its tools; the viewport tells the

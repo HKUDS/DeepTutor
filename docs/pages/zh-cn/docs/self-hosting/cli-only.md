@@ -64,7 +64,7 @@ deeptutor config show
 
 例如，`deep_solve` 需要 Solve；知识库需要 Knowledge 与检索配置；伙伴需要对应模块及渠道 SDK。`--tool` 只接受八个用户可开关工具。通过 `--kb` 附加知识库后，检索按上下文挂载，`--tool rag` 不会启用它。
 
-后续给这份源码增加 Web 时，安装 Node.js 22 LTS，在 `web/` 中运行 `npm ci --legacy-peer-deps`，然后用相同运行目录执行 `deeptutor start`。要测试本地构建的精简 wheel 环境，可按照[模块说明](https://github.com/HKUDS/DeepTutor/blob/dev/docs-for-dev/MODULES.md)构建、安装本地包家族。
+后续给这份源码增加 Web 时，安装 Node.js 22 LTS，在 `web/` 中运行 `npm ci`，然后用相同运行目录执行 `deeptutor start`。要测试本地构建的精简 wheel 环境，可按照[模块说明](https://github.com/HKUDS/DeepTutor/blob/dev/docs-for-dev/MODULES.md)构建、安装本地包家族。
 
 ## 补装可选渠道依赖
 

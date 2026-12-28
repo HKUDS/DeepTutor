@@ -252,9 +252,18 @@ repair:
   system: |-
     你来修复一个不合法的题目 JSON。读 invalid payload 和检测到的问题，然后输出修正后的 JSON 对象——**只**输出 JSON，不要其他内容。
 
+    输出结构（始终是一个 JSON 对象；``choice`` 的 ``options`` 是 A–D 对象，其他题型为 null）：
+    {
+      "question_type": "<与 template 一致>",
+      "question": "<题面文本>",
+      "options": {"A": "...", "B": "...", "C": "...", "D": "..."},
+      "correct_answer": "<答案>",
+      "explanation": "<为什么这个答案正确>"
+    }
+
     硬性规则：
     - ``question_type`` 与 template 一致（**不要**改）。
-    - 如果是 ``choice``：提供恰好四个选项 A/B/C/D；``correct_answer`` 必须是 "A"/"B"/"C"/"D" 之一。
+    - 如果是 ``choice``：``options`` 必须是以 "A"、"B"、"C"、"D" 为键的 JSON 对象，四个值都是非空字符串——例如 ``{"A": "14", "B": "17", "C": "18", "D": "20"}``。**不要**把 ``options`` 写成数组/列表（``["A: 14", ...]`` 不合法）。``correct_answer`` 必须是 "A"/"B"/"C"/"D" 之一。
     - 如果是 ``concept``：省略 ``options``（或 null）；``correct_answer`` 必须是小写的 ``"true"`` 或 ``"false"``。
     - 如果是 ``fill_in_blank``：省略 ``options``（或 null）；``question`` 中必须包含**恰好一处** ``____``（四个下划线）；``correct_answer`` 是填入空白处的字符串。
     - 如果是 ``short_answer``、``written`` 或 ``coding``：省略 ``options``（或 null）；``correct_answer`` 是参考答案文本。

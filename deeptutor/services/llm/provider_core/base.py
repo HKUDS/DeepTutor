@@ -277,6 +277,8 @@ class LLMProvider(ABC):
             tool_choice=tool_choice,
             **kwargs,
         )
+        if response.finish_reason == "error":
+            return response
         if on_reasoning_delta and response.reasoning_content:
             await on_reasoning_delta(response.reasoning_content)
         if on_content_delta and response.content:
@@ -356,6 +358,24 @@ class LLMProvider(ABC):
         )
 
         raw_call = call
+        emitted_output = False
+
+        def _track_delta(
+            original: Callable[..., Awaitable[Any]],
+        ) -> Callable[..., Awaitable[Any]]:
+            async def _tracked(*args: Any, **kw: Any) -> Any:
+                nonlocal emitted_output
+                delta = args[0] if args else next(iter(kw.values()), None)
+                if delta:
+                    emitted_output = True
+                return await original(*args, **kw)
+
+            return _tracked
+
+        for callback_key in ("on_content_delta", "on_reasoning_delta"):
+            callback = kwargs.get(callback_key)
+            if callback is not None:
+                kwargs[callback_key] = _track_delta(callback)
 
         async def measured_call(**call_kwargs: Any) -> LLMResponse:
             call_kwargs["model"] = call_kwargs.get("model") or self.get_default_model()
@@ -396,6 +416,11 @@ class LLMProvider(ABC):
                 )
 
             if response.finish_reason != "error":
+                return response
+
+            # Retrying after a delta has reached the caller would replay
+            # the response prefix, including on a text-only image fallback.
+            if emitted_output:
                 return response
 
             if not self._is_transient_error(
@@ -520,7 +545,8 @@ class LLMProvider(ABC):
         **kwargs: Any,
     ) -> LLMResponse:
         """Call chat_stream() with the same transient + Stage-2 image retry
-        policy as :meth:`chat_with_retry`."""
+        policy as :meth:`chat_with_retry`, stopping automatic retries once any
+        content or reasoning delta has been delivered to the caller."""
         if max_tokens is self._SENTINEL:
             max_tokens = self.generation.max_tokens
         if temperature is self._SENTINEL:

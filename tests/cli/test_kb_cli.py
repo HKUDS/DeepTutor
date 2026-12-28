@@ -8,6 +8,32 @@ import typer
 from deeptutor_cli.kb import _collect_documents
 
 
+def test_search_prints_the_retrieved_text_literally(tmp_path: Path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from typer.testing import CliRunner
+
+    from deeptutor.services.rag import provider_binding
+    from deeptutor.tools import rag_tool
+    from deeptutor_cli import kb
+    from deeptutor_cli.main import app
+
+    answer = "Explain [/INST] and [red]red[/red] :tada:"
+
+    async def search(**kwargs):
+        return {"answer": answer, "provider": "llamaindex"}
+
+    manager = SimpleNamespace(base_dir=tmp_path, list_knowledge_bases=lambda: ["kb1"])
+    monkeypatch.setattr(kb, "_get_kb_manager", lambda: manager)
+    monkeypatch.setattr(provider_binding, "resolve_bound_provider", lambda *_args: "llamaindex")
+    monkeypatch.setattr(rag_tool, "rag_search", search)
+
+    result = CliRunner().invoke(app, ["kb", "search", "kb1", "prompt formats"])
+
+    assert result.exit_code == 0, result.output
+    assert answer in result.stdout
+
+
 def test_collect_documents_from_directory_matches_uppercase_extensions(tmp_path: Path) -> None:
     docs_dir = tmp_path / "资料"
     docs_dir.mkdir()

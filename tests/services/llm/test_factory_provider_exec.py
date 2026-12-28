@@ -15,6 +15,7 @@ from deeptutor.services.llm.exceptions import LLMAPIError
 from deeptutor.services.llm.factory import complete, complete_with_config, stream
 from deeptutor.services.llm.provider_core import base as provider_base
 from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse
+from deeptutor.services.llm.types import StreamOutcome
 
 
 class _FakeProvider:
@@ -122,10 +123,12 @@ async def test_stream_merges_config_and_caller_extra_headers(monkeypatch) -> Non
     )
 
     chunks = []
-    async for chunk in stream("hello", extra_headers={"X-Caller": "clr"}):
+    outcome = StreamOutcome()
+    async for chunk in stream("hello", extra_headers={"X-Caller": "clr"}, outcome=outcome):
         chunks.append(chunk)
 
     assert chunks == ["A"]
+    assert outcome.output_chars == 1 and outcome.reasoning_chars == 0
     merged = captured_config["config"].extra_headers
     assert merged == {"X-Config": "cfg", "X-Caller": "clr"}
 
@@ -202,13 +205,17 @@ async def test_complete_with_config_rejects_identity_overrides() -> None:
 
 
 @pytest.mark.asyncio
-async def test_stream_does_not_replay_reasoning_as_final_content(monkeypatch) -> None:
+@pytest.mark.parametrize("stalled", [False, True])
+async def test_stream_does_not_replay_reasoning_as_final_content(monkeypatch, stalled) -> None:
     cfg = _make_cfg()
     provider = _FakeProvider(
         stream_chunk="",
         reasoning_chunk="scratchpad",
         stream_response=LLMResponse(
-            content="scratchpad",
+            content="Error calling LLM: stream stalled for more than 90 seconds"
+            if stalled
+            else "scratchpad",
+            finish_reason="error" if stalled else "stop",
             reasoning_content="scratchpad",
         ),
     )
@@ -220,10 +227,15 @@ async def test_stream_does_not_replay_reasoning_as_final_content(monkeypatch) ->
     )
 
     chunks = []
-    async for chunk in stream("hello"):
+    outcome = StreamOutcome()
+    async for chunk in stream("hello", outcome=outcome):
         chunks.append(chunk)
 
     assert chunks == ["<think>", "scratchpad", "</think>"]
+    assert outcome.model == cfg.model
+    assert outcome.reasoning_chars == len("scratchpad")
+    assert outcome.output_chars == 0
+    assert outcome.stream_stalled is stalled
 
 
 @pytest.mark.asyncio
@@ -597,4 +609,242 @@ async def test_complete_still_caps_per_candidate_retries_when_failover_chain_con
     assert result == "from-fallback"
     assert primary.calls == 2
     assert fallback.calls == 1
+    assert sleeps == [0.5]
+
+
+class _ScriptedStreamProvider(LLMProvider):
+    """Real LLMProvider subclass whose chat_stream() replays scripted deltas/outcomes."""
+
+    def __init__(
+        self,
+        steps: list[tuple[list[tuple[str, str]], LLMResponse | BaseException]],
+        *,
+        default_model: str = "gpt-4o-mini",
+    ) -> None:
+        super().__init__()
+        self._steps = list(steps)
+        self._default_model = default_model
+        self.calls = 0
+
+    def get_default_model(self) -> str:
+        return self._default_model
+
+    async def chat(self, **_kwargs: Any) -> LLMResponse:
+        raise AssertionError("chat_stream() should be used in streaming tests")
+
+    async def chat_stream(
+        self,
+        messages: list[dict[str, Any]],
+        on_content_delta: Any = None,
+        on_reasoning_delta: Any = None,
+        **_kwargs: Any,
+    ) -> LLMResponse:
+        self.calls += 1
+        deltas, outcome = self._steps[min(self.calls - 1, len(self._steps) - 1)]
+        for kind, text in deltas:
+            if kind == "content" and on_content_delta is not None:
+                await on_content_delta(text)
+            elif kind == "reasoning" and on_reasoning_delta is not None:
+                await on_reasoning_delta(text)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+
+def _stub_stream_provider(monkeypatch, provider: LLMProvider) -> list[float]:
+    cfg = _make_cfg()
+    _stub_global_fallback_chain(monkeypatch, enabled=False)
+    monkeypatch.setattr("deeptutor.services.llm.factory.get_llm_config", lambda: cfg)
+    monkeypatch.setattr(
+        "deeptutor.services.llm.factory.acquire_runtime_provider",
+        lambda _cfg: nullcontext(provider),
+    )
+    return _patch_retry_sleep(monkeypatch)
+
+
+_STALL_ERROR = "Error calling LLM: stream stalled for more than 90 seconds"
+_STALL_RESPONSE = LLMResponse(content=_STALL_ERROR, finish_reason="error")
+_OK_HELLO_STEP = ([("content", "Hello")], LLMResponse(content="Hello", finish_reason="stop"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    (
+        "first_deltas",
+        "first_outcome",
+        "expected_calls",
+        "expected_sleeps",
+        "expected_chunks",
+        "expected_finish",
+        "expected_stalled",
+        "expected_output_chars",
+        "expected_reasoning_chars",
+    ),
+    [
+        ([], _STALL_RESPONSE, 2, [0.5], ["Hello"], "stop", False, 5, 0),
+        (
+            [("reasoning", ""), ("content", "")],
+            _STALL_RESPONSE,
+            2,
+            [0.5],
+            ["Hello"],
+            "stop",
+            False,
+            5,
+            0,
+        ),
+        ([("content", "Hel")], _STALL_RESPONSE, 1, [], ["Hel"], "error", True, 3, 0),
+        (
+            [("content", "Hel")],
+            ConnectionError("connection reset"),
+            1,
+            [],
+            ["Hel"],
+            "error",
+            False,
+            3,
+            0,
+        ),
+        (
+            [("reasoning", "plan")],
+            _STALL_RESPONSE,
+            1,
+            [],
+            ["<think>", "plan", "</think>"],
+            "error",
+            True,
+            0,
+            4,
+        ),
+    ],
+    ids=[
+        "pre_output_stall",
+        "empty_deltas_stall",
+        "partial_content_stall",
+        "partial_content_transport_error",
+        "partial_reasoning_stall",
+    ],
+)
+async def test_stream_retry_guards_partial_output(
+    monkeypatch,
+    first_deltas: list[tuple[str, str]],
+    first_outcome: LLMResponse | BaseException,
+    expected_calls: int,
+    expected_sleeps: list[float],
+    expected_chunks: list[str],
+    expected_finish: str,
+    expected_stalled: bool,
+    expected_output_chars: int,
+    expected_reasoning_chars: int,
+) -> None:
+    provider = _ScriptedStreamProvider([(first_deltas, first_outcome), _OK_HELLO_STEP])
+    observer_calls: list[dict[str, Any]] = []
+
+    async def _observe(**info: Any) -> None:
+        observer_calls.append(info)
+
+    provider.retry_observer = _observe  # type: ignore[attr-defined]
+    sleeps = _stub_stream_provider(monkeypatch, provider)
+
+    outcome = StreamOutcome()
+    chunks = [
+        chunk async for chunk in stream("hello", max_retries=1, retry_delay=0.5, outcome=outcome)
+    ]
+
+    assert provider.calls == expected_calls
+    assert sleeps == expected_sleeps
+    assert len(observer_calls) == len(expected_sleeps)
+    assert chunks == expected_chunks
+    assert outcome.finish_reason == expected_finish
+    assert outcome.stream_stalled is expected_stalled
+    assert outcome.output_chars == expected_output_chars
+    assert outcome.reasoning_chars == expected_reasoning_chars
+
+
+@pytest.mark.asyncio
+async def test_stream_skips_stage2_image_fallback_after_partial_output(monkeypatch) -> None:
+    provider = _ScriptedStreamProvider(
+        [
+            (
+                [("content", "Hel")],
+                LLMResponse(content="HTTP 400: unsupported image payload", finish_reason="error"),
+            ),
+            _OK_HELLO_STEP,
+        ]
+    )
+    sleeps = _stub_stream_provider(monkeypatch, provider)
+    messages: list[dict[str, Any]] = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "describe"},
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,abc"}},
+            ],
+        }
+    ]
+
+    outcome = StreamOutcome()
+    chunks = [
+        chunk
+        async for chunk in stream(
+            "ignored",
+            messages=messages,
+            max_retries=1,
+            retry_delay=0.5,
+            allow_image_fallback=True,
+            outcome=outcome,
+        )
+    ]
+
+    assert provider.calls == 1
+    assert sleeps == []
+    assert chunks == ["Hel"]
+    assert outcome.finish_reason == "error"
+    assert any(part.get("type") == "image_url" for part in messages[0]["content"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("recovers", [True, False], ids=["recovers", "exhausted"])
+async def test_default_chat_stream_skips_error_deltas(monkeypatch, recovers: bool) -> None:
+    err = LLMResponse(content="HTTP 503 service unavailable", finish_reason="error")
+    second = LLMResponse(content="Hello", finish_reason="stop") if recovers else err
+    provider = _ScriptedProvider([err, second])
+    sleeps = _stub_stream_provider(monkeypatch, provider)
+
+    if recovers:
+        outcome = StreamOutcome()
+        chunks = [
+            chunk
+            async for chunk in stream("hello", max_retries=1, retry_delay=0.5, outcome=outcome)
+        ]
+        assert chunks == ["Hello"]
+        assert outcome.finish_reason == "stop"
+    else:
+        chunks = []
+        with pytest.raises(LLMAPIError, match="503"):
+            async for chunk in stream("hello", max_retries=1, retry_delay=0.5):
+                chunks.append(chunk)
+        assert chunks == []
+
+    assert provider.calls == 2
+    assert sleeps == [0.5]
+
+
+@pytest.mark.asyncio
+async def test_chat_stream_with_retry_without_callbacks_preserves_transient_retry(
+    monkeypatch,
+) -> None:
+    provider = _ScriptedStreamProvider(
+        [([], _STALL_RESPONSE), ([], LLMResponse(content="ok", finish_reason="stop"))]
+    )
+    sleeps = _patch_retry_sleep(monkeypatch)
+
+    response = await provider.chat_stream_with_retry(
+        messages=[{"role": "user", "content": "ping"}],
+        retry_delays=(0.5,),
+    )
+
+    assert response.content == "ok"
+    assert response.finish_reason == "stop"
+    assert provider.calls == 2
     assert sleeps == [0.5]

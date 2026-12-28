@@ -19,16 +19,19 @@ import type { Block, QuizAttempt } from '@/lib/book-types'
 const Geometry = dynamic(() => import('./NoteGeometry'), { ssr: false })
 const Result = dynamic(() => import('./NoteResult'), { ssr: false })
 const Timeline = dynamic(
-  () => import('@/app/(workspace)/learning/books/components/blocks/TimelineBlock'),
+  () => import('@/app/(shell)/(workspace)/learning/books/components/blocks/TimelineBlock'),
   { ssr: false }
 )
 const Task = dynamic(() => import('./NoteTaskBlock'), { ssr: false })
 const Markdown = dynamic(() => import('@/components/common/MarkdownRenderer'), { ssr: false })
-const Quiz = dynamic(() => import('@/app/(workspace)/learning/books/components/blocks/QuizBlock'), {
-  ssr: false,
-})
+const Quiz = dynamic(
+  () => import('@/app/(shell)/(workspace)/learning/books/components/blocks/QuizBlock'),
+  {
+    ssr: false,
+  }
+)
 const Flashcards = dynamic(
-  () => import('@/app/(workspace)/learning/books/components/blocks/FlashCardsBlock'),
+  () => import('@/app/(shell)/(workspace)/learning/books/components/blocks/FlashCardsBlock'),
   { ssr: false }
 )
 
@@ -235,6 +238,7 @@ export default function NoteLearningContent({
                 explanation: String(question.explanation || ''),
                 user_answer: args.userAnswer,
                 is_correct: args.isCorrect,
+                ...(args.isCorrect === undefined ? { result: 'ungraded' as const } : {}),
                 material_title: document.title,
               }).catch(e => setError(String(e)))
             }}

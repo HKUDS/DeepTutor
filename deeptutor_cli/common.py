@@ -722,7 +722,7 @@ def _resolve_answer(raw: str, labels: list[str], multi: bool) -> str:
     tokens = [t.strip() for t in cleaned.split(",") if t.strip()] if multi else [cleaned]
     resolved: list[str] = []
     for token in tokens:
-        if token.isdigit() and labels and 1 <= int(token) <= len(labels):
+        if token.isdecimal() and labels and 1 <= int(token) <= len(labels):
             resolved.append(labels[int(token) - 1])
         else:
             resolved.append(token)

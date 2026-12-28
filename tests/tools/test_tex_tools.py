@@ -532,6 +532,13 @@ class TestGetOverlapText:
         chunker = _cl100k_chunker(monkeypatch)
         assert chunker._get_overlap_text("tiny", 100) == "tiny"
 
+    def test_overlap_skips_partial_utf8_character(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        chunker = _cl100k_chunker(monkeypatch)
+        text = "prefix\U0001f642 end"
+
+        assert chunker._get_overlap_text(text, 2) == " end"
+        assert chunker._get_overlap_text(text, 3) == "\U0001f642 end"
+
     def test_tail_overlap_is_suffix_of_previous_chunk(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
