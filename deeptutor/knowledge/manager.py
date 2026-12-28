@@ -33,7 +33,7 @@ from deeptutor.knowledge.kb_types import (
     external_root_of,
     is_connected_kb,
 )
-from deeptutor.knowledge.linked_folders import find_folder_changes, scan_link_target
+from deeptutor.knowledge.linked_folders import find_folder_changes, scan_for_kb, scan_link_target
 from deeptutor.knowledge.manifest import iter_kb_documents
 from deeptutor.knowledge.metadata_lock import metadata_update
 from deeptutor.knowledge.naming import validate_knowledge_base_name
@@ -1997,7 +1997,9 @@ class KnowledgeBaseManager:
         if kb_name not in self.list_knowledge_bases():
             raise ValueError(f"Knowledge base not found: {kb_name}")
 
-        folder, file_count = scan_link_target(folder_path)
+        folder, file_count = scan_for_kb(
+            self.base_dir / kb_name, self.get_kb_entry(kb_name), scan_link_target, folder_path
+        )
         return self.record_linked_folder(kb_name, folder, file_count)
 
     @_catalog_writer
@@ -2173,7 +2175,13 @@ class KnowledgeBaseManager:
         if not folder_info:
             raise ValueError(f"Linked folder not found: {folder_id}")
 
-        return find_folder_changes(folder_info["path"], folder_info.get("synced_files", {}))
+        return scan_for_kb(
+            self.base_dir / kb_name,
+            self.get_kb_entry(kb_name),
+            find_folder_changes,
+            folder_info["path"],
+            folder_info.get("synced_files", {}),
+        )
 
     @_catalog_writer
     def update_folder_sync_state(

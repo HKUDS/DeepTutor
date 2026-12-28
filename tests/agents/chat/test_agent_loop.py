@@ -1949,6 +1949,9 @@ async def test_mastery_card_promise_repair_uses_real_question_tool(
     client = _ScriptedChatClient(script)
     registry = RealQuizRegistry()
     pipeline = MasteryLoopPipeline(language="zh")
+    # The real tutor prompt and quiz schema can fill an unknown model's
+    # fallback window before the repair rounds, especially on a cold tokenizer.
+    pipeline.llm_config.context_window = 128_000
     if repair == "selected_budget":
         pipeline._max_rounds = 1
     pipeline.registry = registry

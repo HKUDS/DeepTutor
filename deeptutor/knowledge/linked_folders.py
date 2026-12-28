@@ -45,10 +45,37 @@ class LinkedFolderBusyError(LinkedFolderUnavailableError):
     """No scan was started because earlier ones are still running."""
 
 
+def parser_upload_extensions(engine: str | None) -> set[str]:
+    """Formats of the KB's own parser, or of the global one when it has none."""
+    if engine:
+        return FileTypeRouter.upload_extensions_for_engine(engine)
+    return FileTypeRouter.accepted_upload_extensions()
+
+
+def kb_append_parser(kb_dir: Path, kb_entry: dict) -> str | None:
+    """Resolve the KB's pinned parser, if any, for both uploads and scans."""
+    from deeptutor.services.rag.factory import normalize_provider_name
+    from deeptutor.services.rag.pipelines.llamaindex.indexing_params import (
+        SUPPORTED_PROVIDER,
+        append_parse_engine,
+    )
+
+    provider = normalize_provider_name(kb_entry.get("rag_provider"))
+    return append_parse_engine(kb_dir, kb_entry) if provider == SUPPORTED_PROVIDER else None
+
+
+def scan_for_kb(kb_dir: Path, entry: dict | None, scan: Callable[..., T], *args: Any) -> T:
+    """Use the same published parser as an incremental upload to this KB."""
+    if entry is not None and (engine := kb_append_parser(kb_dir, entry)):
+        return scan(*args, parse_engine=engine)
+    return scan(*args)
+
+
 async def run_scan(
     kb_dir: Path,
     scan: Callable[..., T],
     *args: Any,
+    kb_entry: dict | None = None,
     retain: Callable[[], Callable[[], None]] | None = None,
 ) -> T:
     """Run a read-only ``scan`` for ``kb_dir`` on its own thread.
@@ -88,7 +115,7 @@ async def run_scan(
 
     def work() -> None:
         try:
-            result = context.run(scan, *args)
+            result = context.run(scan_for_kb, kb_dir, kb_entry, scan, *args)
         except BaseException as exc:  # noqa: BLE001 - re-raised in the caller
             finish()
             outcome.set_exception(exc)
@@ -106,7 +133,7 @@ async def run_scan(
     return await asyncio.wrap_future(outcome)
 
 
-def scan_link_target(folder_path: str) -> tuple[Path, int]:
+def scan_link_target(folder_path: str, *, parse_engine: str | None = None) -> tuple[Path, int]:
     """Resolve a folder the user wants to link and count its supported files."""
     # Cross-platform: handles ~, relative paths, etc.
     folder = Path(folder_path).expanduser().resolve()
@@ -114,15 +141,18 @@ def scan_link_target(folder_path: str) -> tuple[Path, int]:
         raise ValueError(f"Folder does not exist: {folder}")
     if not folder.is_dir():
         raise ValueError(f"Path is not a directory: {folder}")
-    return folder, len(scan_supported_files(folder))
+    return folder, len(scan_supported_files(folder, parse_engine=parse_engine))
 
 
-def find_folder_changes(folder_path: str, synced_files: dict[str, str]) -> dict:
+def find_folder_changes(
+    folder_path: str, synced_files: dict[str, str], *, parse_engine: str | None = None
+) -> dict:
     """Compare a linked folder with the modification times of its last sync."""
     new_files = []
     modified_files = []
 
-    for file_path in scan_supported_files(Path(folder_path).expanduser().resolve()):
+    folder = Path(folder_path).expanduser().resolve()
+    for file_path in scan_supported_files(folder, parse_engine=parse_engine):
         file_str = str(file_path)
         file_mtime = datetime.fromtimestamp(file_path.stat().st_mtime)
 
@@ -146,7 +176,7 @@ def find_folder_changes(folder_path: str, synced_files: dict[str, str]) -> dict:
     }
 
 
-def scan_supported_files(folder: Path) -> list[Path]:
+def scan_supported_files(folder: Path, *, parse_engine: str | None = None) -> list[Path]:
     """List the supported files under ``folder``, or raise if it can't be read.
 
     Hidden subfolders are the exception: a volume root holds system folders such
@@ -160,11 +190,14 @@ def scan_supported_files(folder: Path) -> list[Path]:
             return
         raise _unavailable(path, error) from error
 
+    # Resolve the parser once per scan. The discovery catalog also contains
+    # formats exclusive to inactive engines. An empty set means sniff all.
+    supported = parser_upload_extensions(parse_engine)
     files: list[Path] = []
     for dirpath, _dirnames, filenames in os.walk(folder, onerror=on_error):
         for filename in filenames:
             path = Path(dirpath, filename)
-            if not FileTypeRouter.has_supported_extension(path):
+            if supported and FileTypeRouter.get_extension(path, supported) not in supported:
                 continue
             try:
                 mode = path.stat().st_mode

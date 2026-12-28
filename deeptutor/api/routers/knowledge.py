@@ -57,6 +57,8 @@ from deeptutor.knowledge.kb_types import IMA_KB_TYPE, is_connected_kb, supports_
 from deeptutor.knowledge.linked_folders import (
     LinkedFolderUnavailableError,
     find_folder_changes,
+    kb_append_parser,
+    parser_upload_extensions,
     run_scan,
     scan_link_target,
 )
@@ -1489,22 +1491,6 @@ def _resolve_embedding_form(value, provider: str, entry: dict | None = None):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-def _parser_upload_extensions(engine: str | None) -> set[str]:
-    """Formats of the KB's own parser, or of the global one when it has none."""
-    if engine:
-        return FileTypeRouter.upload_extensions_for_engine(engine)
-    return FileTypeRouter.accepted_upload_extensions()
-
-
-def _append_parse_engine(provider: str, kb_dir: Path, kb_entry: dict) -> str | None:
-    from deeptutor.services.rag.pipelines.llamaindex.indexing_params import (
-        SUPPORTED_PROVIDER,
-        append_parse_engine,
-    )
-
-    return append_parse_engine(kb_dir, kb_entry) if provider == SUPPORTED_PROVIDER else None
-
-
 def _upload_extensions(
     provider: str, files: list[UploadFile], parse_engine: str | None = None
 ) -> set[str]:
@@ -1513,7 +1499,7 @@ def _upload_extensions(
     The extractor removes .zip from the policy and skips nested archives.
     An empty set means content detection, not an empty allow-list.
     """
-    allowed = _parser_upload_extensions(parse_engine)
+    allowed = parser_upload_extensions(parse_engine)
     if provider not in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}:
         return allowed | {".zip"} if allowed else set()
     from deeptutor.services.rag.pipelines.pageindex.pipeline import (
@@ -2803,12 +2789,9 @@ async def get_supported_file_types(parse_engine: str | None = None, kb_name: str
         manager, name = _readable_kb(kb_name)
         entry = _load_kb_entry_or_404(manager, name)
         engine = await asyncio.to_thread(
-            _append_parse_engine,
-            _validate_registered_provider(entry.get("rag_provider") or DEFAULT_PROVIDER),
-            manager.get_knowledge_base_path(name),
-            entry,
+            kb_append_parser, manager.get_knowledge_base_path(name), entry
         )
-    accepted = _parser_upload_extensions(engine)
+    accepted = parser_upload_extensions(engine)
     allow_any_extension = not accepted
     extensions = sorted(accepted)
     accept_items = (
@@ -4463,7 +4446,7 @@ async def upload_files(
         upload_extensions = _upload_extensions(
             kb_provider,
             files,
-            await asyncio.to_thread(_append_parse_engine, kb_provider, kb_path, kb_entry),
+            await asyncio.to_thread(kb_append_parser, kb_path, kb_entry),
         )
         validated = _validate_upload_batch(
             files, allowed_extensions=upload_extensions, rel_paths=rel_paths
@@ -5852,11 +5835,14 @@ async def link_folder(kb_name: str, request: LinkFolderRequest):
     """
     try:
         manager, resolved_name, base_dir = _writable_kb(kb_name)
-        _assert_not_connected_kb(resolved_name, _load_kb_entry_or_404(manager, resolved_name))
+        kb_entry = _load_kb_entry_or_404(manager, resolved_name)
+        _assert_not_connected_kb(resolved_name, kb_entry)
         kb_dir = Path(base_dir) / resolved_name
         identity = _kb_dir_identity(kb_dir)
 
-        folder, file_count = await run_scan(kb_dir, scan_link_target, request.folder_path)
+        folder, file_count = await run_scan(
+            kb_dir, scan_link_target, request.folder_path, kb_entry=kb_entry
+        )
 
         # Nothing below awaits, so what is checked here still holds when written.
         manager, kb_entry = _recheck_kb_after_scan(kb_name, resolved_name, base_dir, identity)
@@ -5952,6 +5938,7 @@ async def sync_folder(kb_name: str, folder_id: str, background_tasks: Background
             find_folder_changes,
             folder_path,
             folder_info.get("synced_files", {}),
+            kb_entry=kb_entry,
             retain=lease.retain,
         )
 

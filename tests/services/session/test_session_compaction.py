@@ -368,6 +368,35 @@ async def test_automatic_compaction_does_not_restore_a_deleted_turn(
 
 
 @pytest.mark.asyncio
+async def test_summary_conflict_reloads_once_even_when_the_new_history_still_overflows(
+    store, config, monkeypatch
+):
+    db, _ = store
+    sid = (await db.create_session())["id"]
+    await db.add_message(sid, "user", "First question")
+    first = await db.add_message(sid, "assistant", "First answer")
+    await db.add_message(sid, "user", "Long question")
+    await db.add_message(sid, "assistant", "long answer " * 4000)
+    await db.add_message(sid, "user", "Current")
+    leaf = await db.add_message(sid, "assistant", "Current answer")
+
+    async def summarize(**kwargs):
+        await db.update_summary(sid, "Concurrent summary", first)
+        return "Superseded draft", []
+
+    builder = ContextBuilder(db)
+    summary = AsyncMock(side_effect=summarize)
+    monkeypatch.setattr(builder, "_summarize", summary)
+    result = await builder.build(
+        session_id=sid, llm_config=config, leaf_message_id=leaf, request_guard=True
+    )
+    summary.assert_awaited_once()
+    assert result.conversation_summary == "Concurrent summary"
+    assert (await db.get_session(sid))["summary_up_to_msg_id"] == first
+    assert [m["content"] for m in result.model_history] == ["Current", "Current answer"]
+
+
+@pytest.mark.asyncio
 async def test_manual_compaction_bounds_every_fold_including_an_oversize_prior_summary(
     store, config, monkeypatch
 ):

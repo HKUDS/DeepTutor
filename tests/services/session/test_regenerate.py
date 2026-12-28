@@ -189,6 +189,15 @@ def _seed_session(
 
 
 class TestRegenerateLastTurn:
+    @pytest.fixture(autouse=True)
+    def _isolate_response_language(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Auto resolves the current account setting on regenerate, even when
+        # the session remembers the previous turn's language.
+        monkeypatch.setattr(
+            "deeptutor.services.settings.interface_settings._interface_settings_file",
+            lambda: tmp_path / "interface.json",
+        )
+
     def test_assistant_tail_is_deleted_and_payload_replays_user(
         self, store: SQLiteSessionStore
     ) -> None:

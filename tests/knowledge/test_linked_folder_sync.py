@@ -21,7 +21,6 @@ from deeptutor.api.routers.knowledge import LinkedFolderInfo
 from deeptutor.knowledge import manager as manager_module
 from deeptutor.knowledge.linked_folders import LinkedFolderUnavailableError
 from deeptutor.knowledge.manager import KnowledgeBaseManager
-from deeptutor.utils.file_types import FileTypeRouter
 
 
 def _manager_with_linked_folder(tmp_path: Path) -> tuple[KnowledgeBaseManager, Path, str, Path]:
@@ -250,7 +249,10 @@ def test_scan_reports_folder_removed_after_linking(tmp_path: Path) -> None:
 def test_scan_recurses_and_ignores_broken_links_and_unsupported_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(FileTypeRouter, "active_parser_accepts_any_format", lambda: False)
+    monkeypatch.setattr(
+        "deeptutor.services.parsing.service.load_document_parsing_settings",
+        lambda: {"engine": "text_only"},
+    )
     manager, _metadata_file, folder_id, doc = _manager_with_linked_folder(tmp_path)
     nested = doc.parent / "sub" / "deep.MD"
     nested.parent.mkdir()
@@ -264,3 +266,28 @@ def test_scan_recurses_and_ignores_broken_links_and_unsupported_files(
     assert manager.detect_folder_changes("kb", folder_id)["new_files"] == sorted(
         [str(doc), str(nested)]
     )
+
+
+def test_link_and_rescan_follow_the_published_parser_over_the_global_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from deeptutor.services.rag.pipelines.llamaindex import indexing_params
+
+    monkeypatch.setattr(
+        "deeptutor.services.parsing.service.load_document_parsing_settings",
+        lambda: {"engine": "tika"},
+    )
+    manager, _, folder_id, doc = _manager_with_linked_folder(tmp_path)
+    unknown = doc.parent / "scan.vendor-format"
+    unknown.write_bytes(b"\x00")
+    assert manager.detect_folder_changes("kb", folder_id)["new_files"] == sorted(
+        [str(doc), str(unknown)]
+    )
+
+    published = tmp_path / "published"
+    published.mkdir()
+    indexing_params.write_params(published, indexing_params.IndexingParams(512, 50, "text_only"))
+    monkeypatch.setattr(indexing_params, "_active_published_storage", lambda *_args: published)
+    assert manager.detect_folder_changes("kb", folder_id)["new_files"] == [str(doc)]
+    manager.unlink_folder("kb", folder_id)
+    assert manager.link_folder("kb", str(doc.parent))["file_count"] == 1
