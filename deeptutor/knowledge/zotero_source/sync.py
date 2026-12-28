@@ -14,18 +14,18 @@ import httpx
 
 from deeptutor.knowledge.add_documents import DEFAULT_BASE_DIR
 from deeptutor.knowledge.source_progress import report_source
-from deeptutor.services.config.runtime_settings import (
-    load_zotero_settings,
-    may_use_deployment_zotero_credentials,
-)
-from deeptutor.services.github_source.sync import redact_sync_error
-from deeptutor.services.zotero_source.client import (
+from deeptutor.knowledge.zotero_source.client import (
     MAX_PDF_BYTES,
     ZoteroAPIError,
     ZoteroAttachment,
     ZoteroClient,
     ZoteroFileTooLargeError,
 )
+from deeptutor.services.config.runtime_settings import (
+    load_zotero_settings,
+    may_use_deployment_zotero_credentials,
+)
+from deeptutor.services.github_source.sync import redact_sync_error
 
 logger = logging.getLogger(__name__)
 

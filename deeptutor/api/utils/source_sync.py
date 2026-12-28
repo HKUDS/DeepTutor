@@ -18,9 +18,9 @@ from deeptutor.services.workspace.knowledge import library_request
 
 
 async def _sync_one(kind, source, tracker, ownership):
+    from deeptutor.knowledge.zotero_source.sync import sync_source as zotero_sync
     from deeptutor.services.github_source.sync import sync_source as github_sync
     from deeptutor.services.web_source.sync import sync_source as web_sync
-    from deeptutor.services.zotero_source.sync import sync_source as zotero_sync
 
     args = dict(kb_name=tracker.kb_name, source=source, base_dir=str(tracker.base_dir))
     if kind == "github":

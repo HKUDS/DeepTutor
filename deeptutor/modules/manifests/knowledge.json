@@ -21,7 +21,6 @@
     "deeptutor/knowledge",
     "deeptutor/services/github_source",
     "deeptutor/services/web_source",
-    "deeptutor/services/zotero_source",
     "deeptutor/services/config/knowledge_base_config.py",
     "deeptutor/services/workspace/kb_move.py",
     "deeptutor/tools/rag_tool.py"

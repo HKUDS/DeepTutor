@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Iterator
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
@@ -91,6 +92,31 @@ def current_resources() -> WorkspaceResources:
             raise WorkspaceError("Workspace not found.")
         return _narrow_to_turn(WorkspaceResources())
     return _narrow_to_turn(WorkspaceResources.model_validate(row.get("resources") or {}))
+
+
+@dataclass(frozen=True)
+class MCPAccess:
+    """What the current account may reach over MCP. ``None`` means unrestricted."""
+
+    account: str
+    selected: list[str] | None
+    granted_tools: set[str] | None
+
+
+def current_mcp_access() -> MCPAccess | None:
+    """Return the current account's MCP access, or ``None`` for a partner."""
+    from deeptutor.core.identities import is_partner_user_id
+    from deeptutor.multi_user.context import get_current_user
+    from deeptutor.multi_user.paths import current_owner_id
+    from deeptutor.multi_user.tool_access import allowed_mcp_tools
+
+    if is_partner_user_id(get_current_user().id):
+        return None
+    return MCPAccess(
+        account=current_owner_id(),
+        selected=current_resources().mcp,
+        granted_tools=allowed_mcp_tools(),
+    )
 
 
 def validate_resources(value, *, previous=None, workspace_id="") -> dict:

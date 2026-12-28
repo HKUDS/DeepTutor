@@ -8,6 +8,7 @@ import pytest
 
 from deeptutor.knowledge.manager import KnowledgeBaseManager
 from deeptutor.knowledge.manifest import UNAVAILABLE_REMOTE, build_manifest
+from deeptutor.multi_user import paths, tool_access
 from deeptutor.services.mcp.config import MCPConfig
 from deeptutor.services.mcp.manager import (
     MCPConnectionManager,
@@ -28,10 +29,10 @@ def setup_mcp(monkeypatch, tmp_path):
     account = MCPConfig()
     shared = MCPConfig()
     monkeypatch.setattr(source, "get_mcp_manager", lambda: manager)
-    monkeypatch.setattr(source, "current_owner_id", lambda: "alice")
+    monkeypatch.setattr(paths, "current_owner_id", lambda: "alice")
     monkeypatch.setattr(source, "load_user_mcp_config", lambda owner: (account, []))
     monkeypatch.setattr(source, "load_mcp_config", lambda: shared)
-    monkeypatch.setattr(source, "allowed_mcp_tools", set)
+    monkeypatch.setattr(tool_access, "allowed_mcp_tools", set)
     kb = KnowledgeBaseManager(base_dir=str(tmp_path))
 
     def install(kind, *, deployment=False):
@@ -157,7 +158,7 @@ async def test_recheck_access_and_errors(setup_mcp, monkeypatch):
     with turn_resource_selection(mcp=["account:another"]):
         await check()
     with monkeypatch.context() as m:
-        m.setattr(source, "current_owner_id", lambda: "bob")
+        m.setattr(paths, "current_owner_id", lambda: "bob")
         await check()
     conn.config.enabled = False
     await check()
@@ -175,7 +176,7 @@ def test_shared_requires_grants(setup_mcp, monkeypatch):
     conn = install("github", deployment=True)
     assert source.sources() == {}
     monkeypatch.setattr(
-        source, "allowed_mcp_tools", lambda: {wrapped_tool_name("custom", "search_code")}
+        tool_access, "allowed_mcp_tools", lambda: {wrapped_tool_name("custom", "search_code")}
     )
     assert source.resolve("deployment:custom").tools == ("search_code",)
     conn.config.disabled_tools = ["search_code"]

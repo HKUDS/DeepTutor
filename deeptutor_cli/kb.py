@@ -800,9 +800,9 @@ def register(app: typer.Typer) -> None:
             console.print("[yellow]No sources to sync.[/]")
             raise typer.Exit(code=0)
 
+        from deeptutor.knowledge.zotero_source.sync import sync_source as zotero_sync
         from deeptutor.services.github_source.sync import sync_source as gh_sync
         from deeptutor.services.web_source.sync import sync_source as web_sync
-        from deeptutor.services.zotero_source.sync import sync_source as zotero_sync
 
         failed = False
         for src in gh_sources:

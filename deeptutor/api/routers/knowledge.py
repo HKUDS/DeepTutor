@@ -2258,9 +2258,9 @@ async def list_zotero_collections(
     library_id: str = "",
 ):
     """Fetch available collections for the configured Zotero user or group library."""
+    from deeptutor.knowledge.zotero_source.client import ZoteroAPIError, ZoteroClient
     from deeptutor.services.config.runtime_settings import load_zotero_settings
     from deeptutor.services.github_source.sync import redact_sync_error
-    from deeptutor.services.zotero_source.client import ZoteroAPIError, ZoteroClient
 
     saved = load_zotero_settings()
     resolved_id = library_id.strip() or (

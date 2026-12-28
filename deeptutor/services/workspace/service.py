@@ -35,6 +35,15 @@ _MAX_SEARCH_SCAN_ENTRIES = 10_000
 _SAFE_COMPONENT = re.compile(r"[^A-Za-z0-9._-]+")
 
 
+def current_scope_kind() -> str:
+    """``user`` for an account with its own storage, otherwise ``admin``."""
+    return get_current_user().scope.kind
+
+
+def current_user_is_admin() -> bool:
+    return get_current_user().is_admin
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 

@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from deeptutor.knowledge.kb_types import is_connected_kb, normalize_mcp_mount
+from deeptutor.core.kb_types import is_connected_kb, normalize_mcp_mount
 from deeptutor.services.config.kb_catalog import KnowledgeBaseCatalog
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.rag.factory import (

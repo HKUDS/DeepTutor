@@ -7,15 +7,11 @@ from dataclasses import dataclass, replace
 import re
 from typing import Any
 
-from deeptutor.core.identities import is_partner_user_id
-from deeptutor.multi_user.context import get_current_user
-from deeptutor.multi_user.paths import current_owner_id
-from deeptutor.multi_user.tool_access import allowed_mcp_tools
 from deeptutor.services.mcp import get_mcp_manager, load_mcp_config
 from deeptutor.services.mcp.catalog import get_entry
 from deeptutor.services.mcp.manager import SHARED_OWNER, MCPResponse, wrapped_tool_name
 from deeptutor.services.mcp.user_config import load_user_mcp_config
-from deeptutor.services.workspace.resources import current_resources
+from deeptutor.services.workspace.resources import current_mcp_access
 
 # Only these read operations may ever be dispatched by this provider.
 TOOLS = {
@@ -49,7 +45,8 @@ def normalize_repository(value: str) -> str:
 class Source:
     id: str
     catalog: str
-    owner: str
+    account: str  # who mounts the source
+    owner: str  # whose MCP connection serves it: the account or SHARED_OWNER
     name: str
     url: str
     timeout: int
@@ -66,7 +63,7 @@ class Source:
             source=self.id,
             catalog_entry=self.catalog,
             repository=repository,
-            owner=current_owner_id(),
+            owner=self.account,
         )
 
     async def connect(self) -> Source:
@@ -104,20 +101,18 @@ class Source:
 
 
 def sources() -> dict[str, Source]:
-    if is_partner_user_id(get_current_user().id):
+    access = current_mcp_access()
+    if access is None:
         return {}
-    owner = current_owner_id()
-    allowed = current_resources().mcp
-    grant = allowed_mcp_tools()
-    personal, _ = load_user_mcp_config(owner)
+    personal, _ = load_user_mcp_config(access.account)
     result = {}
-    for origin, account, config in (
-        ("account", owner, personal),
+    for origin, owner, config in (
+        ("account", access.account, personal),
         ("deployment", SHARED_OWNER, load_mcp_config()),
     ):
         for name, cfg in config.servers.items():
             key = f"{origin}:{name}"
-            if not cfg.enabled or (allowed is not None and key not in allowed):
+            if not cfg.enabled or (access.selected is not None and key not in access.selected):
                 continue
             catalog = cfg.catalog_entry
             if catalog not in TOOLS:
@@ -133,10 +128,16 @@ def sources() -> dict[str, Source]:
                 t
                 for t in TOOLS[catalog]
                 if cfg.tool_allowed(t, wrapped_tool_name(name, t))
-                and (origin == "account" or grant is None or wrapped_tool_name(name, t) in grant)
+                and (
+                    origin == "account"
+                    or access.granted_tools is None
+                    or wrapped_tool_name(name, t) in access.granted_tools
+                )
             )
             if tools and (catalog == "deepwiki" or TOOLS[catalog][0] in tools):
-                result[key] = Source(key, catalog, account, name, cfg.url, cfg.tool_timeout, tools)
+                result[key] = Source(
+                    key, catalog, access.account, owner, name, cfg.url, cfg.tool_timeout, tools
+                )
     return result
 
 

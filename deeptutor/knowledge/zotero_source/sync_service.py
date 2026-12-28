@@ -5,11 +5,11 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from deeptutor.knowledge.zotero_source.sync import SYNC_INTERVAL_HOURS
 from deeptutor.multi_user.context import reset_current_user, set_current_user
 from deeptutor.multi_user.paths import local_admin_user
 from deeptutor.services.base_sync import BaseSourceSyncService, default_base_dir, is_stale
 from deeptutor.services.github_source.sync import redact_sync_error
-from deeptutor.services.zotero_source.sync import SYNC_INTERVAL_HOURS
 
 logger = logging.getLogger(__name__)
 
@@ -31,8 +31,8 @@ class ZoteroSourceSyncService(BaseSourceSyncService):
 
     async def _sync_one_cycle(self) -> None:
         from deeptutor.knowledge.manager import KnowledgeBaseManager
+        from deeptutor.knowledge.zotero_source.sync import sync_source
         from deeptutor.services.web_source.ownership import SyncBusyError, SyncOwnership
-        from deeptutor.services.zotero_source.sync import sync_source
 
         token = set_current_user(self._owner)
         try:

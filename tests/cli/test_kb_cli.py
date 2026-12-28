@@ -79,9 +79,9 @@ def test_collect_documents_rejects_a_directory_passed_as_doc(tmp_path: Path) -> 
 def test_sync_reports_failures_after_trying_all_sources(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str | None
 ) -> None:
+    from deeptutor.knowledge.zotero_source import sync as zotero
     from deeptutor.services.github_source import sync as github
     from deeptutor.services.web_source import sync as web
-    from deeptutor.services.zotero_source import sync as zotero
     from deeptutor_cli import kb
     from deeptutor_cli.main import app
 

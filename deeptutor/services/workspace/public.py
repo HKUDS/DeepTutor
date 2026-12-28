@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from deeptutor.multi_user.context import get_current_user
 from deeptutor.services.workspace.models import WorkspaceError
+from deeptutor.services.workspace.service import current_user_is_admin
 
 
 def _safe_message(message: str) -> str:
@@ -18,7 +18,7 @@ def _safe_message(message: str) -> str:
 
 def public_workspace_error(error: Exception, *, admin: bool | None = None) -> str:
     if admin is None:
-        admin = get_current_user().is_admin
+        admin = current_user_is_admin()
     if admin:
         return str(error)
     if isinstance(error, WorkspaceError):
@@ -28,7 +28,7 @@ def public_workspace_error(error: Exception, *, admin: bool | None = None) -> st
 
 def public_workspace_row(row: dict, *, admin: bool | None = None) -> dict:
     if admin is None:
-        admin = get_current_user().is_admin
+        admin = current_user_is_admin()
     if admin:
         return row.copy()
     result = {**row, "path": ""}
@@ -41,7 +41,7 @@ def public_workspace_row(row: dict, *, admin: bool | None = None) -> dict:
 
 def public_data_operation(value: Any) -> Any:
     """Serialize a migration result without exposing its physical locations."""
-    if get_current_user().is_admin:
+    if current_user_is_admin():
         return value
     return _redact_operation(value)
 
