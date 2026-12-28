@@ -9,7 +9,7 @@
  */
 
 import { FeaturePage, PageHeader, pageActionClass, pageGridClass } from '@/components/layout/FeaturePage'
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { CircleAlert, HeartHandshake, Loader2, Plus, Users, MessageCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -38,16 +38,19 @@ type DirectoryList<T> =
 function useDirectoryList<T>(load: () => Promise<T[]>) {
   const [result, setResult] = useState<DirectoryList<T>>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const retryPending = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
     void load().then(
       (items) => {
         if (cancelled) return;
+        retryPending.current = false;
         setResult(Array.isArray(items) ? { status: "ready", items } : { status: "failed" });
       },
       (error: unknown) => {
         if (cancelled) return;
+        retryPending.current = false;
         const status = isApiError(error) ? error.status : undefined;
         setResult({ status: status === 401 ? "sign-in" : status === 403 ? "forbidden" : "failed" });
       },
@@ -58,11 +61,13 @@ function useDirectoryList<T>(load: () => Promise<T[]>) {
   }, [load, attempt]);
 
   function retry() {
+    if (retryPending.current) return;
+    retryPending.current = true;
     setResult({ status: "loading" });
     setAttempt((current) => current + 1);
   }
 
-  return { result, retry };
+  return { result, retry, hasRetried: attempt > 0 };
 }
 
 function DirectoryAlert({
@@ -102,7 +107,9 @@ export default function PartnersPage() {
   const modeLabel = useDiscussionModeLabel();
   const { t, i18n } = useTranslation();
   const { result: partnerList, retry: retryPartners } = useDirectoryList(listPartners);
-  const { result: groupList, retry: retryGroups } = useDirectoryList(listPartnerGroups);
+  const { result: groupList, retry: retryGroups, hasRetried: groupsRetried } =
+    useDirectoryList(listPartnerGroups);
+  const groupSection = useRef<HTMLElement>(null);
   const partners = partnerList.status === "ready" ? partnerList.items : [];
   const groups = groupList.status === "ready" ? groupList.items : [];
   const partnersLoading = partnerList.status === "loading";
@@ -110,7 +117,7 @@ export default function PartnersPage() {
   const canFormGroup = groupList.status === "ready" && partners.length >= 2;
   const showGroups = groupList.status === "sign-in" ||
     groupList.status === "forbidden" || groupList.status === "failed" ||
-    groups.length > 0 || partners.length > 0;
+    groups.length > 0 || partners.length > 0 || groupsRetried;
 
   useEffect(() => {
     const revealDirectorySection = () => {
@@ -240,9 +247,16 @@ export default function PartnersPage() {
       )}
 
       {showGroups ? (
-        <section id="groups" className="mt-9 scroll-mt-7 border-t border-[var(--border)] pt-7">
+        <section
+          id="groups"
+          ref={groupSection}
+          tabIndex={-1}
+          aria-labelledby="groups-heading"
+          className="mt-9 scroll-mt-7 border-t border-[var(--border)] pt-7"
+        >
           <PageHeader
             level={2}
+            titleId="groups-heading"
             title={t("Groups")}
             description={t("Ask several Partners at once and compare how they differ.")}
             action={canFormGroup ? (
@@ -257,15 +271,19 @@ export default function PartnersPage() {
           />
 
           {groupList.status === "loading" ? (
-            <div className="flex min-h-32 items-center justify-center">
-              <Loader2 className="h-5 w-5 animate-spin text-[var(--muted-foreground)]" />
+            <div role="status" className="flex min-h-32 items-center justify-center gap-2 text-[12.5px] text-[var(--muted-foreground)]">
+              <Loader2 aria-hidden className="h-5 w-5 animate-spin" />
+              {t("Loading...")}
             </div>
           ) : groupList.status === "sign-in" ? (
             <DirectoryAlert message={t("Sign in to your account")} signIn />
           ) : groupList.status === "forbidden" ? (
             <DirectoryAlert message={t("You don't have access to groups")} />
           ) : groupList.status === "failed" ? (
-            <DirectoryAlert message={t("Could not load groups")} retry={retryGroups} />
+            <DirectoryAlert message={t("Could not load groups")} retry={() => {
+              groupSection.current?.focus({ preventScroll: true });
+              retryGroups();
+            }} />
           ) : groups.length === 0 ? (
             <div className="flex items-center gap-3 rounded-2xl border border-dashed border-[var(--border)] px-4 py-5">
               <Users
@@ -277,7 +295,9 @@ export default function PartnersPage() {
                   ? t(
                       "Bring two or more Partners together — they share the conversation but reason on their own.",
                     )
-                  : t("Create one more Partner to form your first group.")}
+                  : partners.length === 1
+                    ? t("Create one more Partner to form your first group.")
+                    : t("navigation.noGroups")}
               </p>
             </div>
           ) : (

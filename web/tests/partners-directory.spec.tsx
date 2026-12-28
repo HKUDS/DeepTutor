@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import PartnersPage from "@/app/(shell)/(workspace)/partners/page";
@@ -134,3 +134,44 @@ it("shows a group permission denial even when the partner list is empty", async 
   expect(screen.getByRole("link", { name: "Create your first partner" })).toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "New group" })).not.toBeInTheDocument();
 });
+
+it.each(["failed", "empty"] as const)(
+  "keeps the groups section focused during a single slow retry when partners are %s",
+  async (partnerState) => {
+    const pending = Promise.withResolvers<Response>();
+    const unavailable = () => new Response(null, { status: 503 });
+    const groups = vi.fn(() => pending.promise).mockResolvedValueOnce(unavailable());
+    const { listPartners, listGroups } = renderDirectory(
+      async () => partnerState === "failed" ? unavailable() : Response.json([]),
+      groups,
+    );
+
+    const section = await screen.findByRole("region", { name: "Groups" });
+    const retry = await within(section).findByRole("button", { name: "Retry" });
+    const partnerMessage = partnerState === "failed" ? "Could not load partners" : "No partners yet";
+    expect(await screen.findByText(partnerMessage)).toBeInTheDocument();
+    retry.focus();
+    act(() => {
+      for (let click = 0; click < 5; click++) retry.click();
+    });
+
+    expect(section).toHaveFocus();
+    expect(within(section).getByRole("status")).toHaveTextContent("Loading...");
+    expect(within(section).queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText(partnerMessage)).toBeInTheDocument();
+    expect(listPartners).toHaveBeenCalledTimes(1);
+    expect(listGroups).toHaveBeenCalledTimes(2);
+
+    await act(async () => pending.resolve(Response.json(partnerState === "failed" ? [group] : [])));
+    expect(section).toHaveFocus();
+    expect(within(section).queryByRole("status")).not.toBeInTheDocument();
+    if (partnerState === "failed") {
+      expect(within(section).getByRole("link", { name: /Study circle/ })).toBeInTheDocument();
+    } else {
+      expect(within(section).getByText("Bring two or more partners together.")).toBeInTheDocument();
+    }
+    expect(screen.getByText(partnerMessage)).toBeInTheDocument();
+    expect(listPartners).toHaveBeenCalledTimes(1);
+    expect(listGroups).toHaveBeenCalledTimes(2);
+  },
+);
