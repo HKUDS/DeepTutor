@@ -676,6 +676,13 @@ IMAGEGEN_PROVIDERS: dict[str, GenerationProviderSpec] = {
         adapter="chat_completions",
         default_model="google/gemini-3.1-flash-image",
     ),
+    # Yir routes one key across several upstream channels (async job API).
+    "yir": GenerationProviderSpec(
+        label="Yir",
+        default_api_base="https://gateway.yir.ai/v1",
+        adapter="yir",
+        default_model="google/nano-banana-2",
+    ),
     "azure_openai": GenerationProviderSpec(
         label="Azure OpenAI",
         default_api_base="",
@@ -722,6 +729,12 @@ VIDEOGEN_PROVIDERS: dict[str, GenerationProviderSpec] = {
         default_api_base="https://api.x.ai/v1",
         adapter="xai",
         default_model="grok-imagine-video-1.5",
+    ),
+    "yir": GenerationProviderSpec(
+        label="Yir",
+        default_api_base="https://gateway.yir.ai/v1",
+        adapter="yir",
+        default_model="bytedance/seedance-2.0-mini",
     ),
     "custom": GenerationProviderSpec(
         label="Async Task (Custom)",

@@ -38,6 +38,11 @@
       "sha256": "21f50cd74ca927d57102f255f234791d8f8008837362a9b32c5f32688f01df06",
       "source": "Official website asset"
     },
+    "yir.svg": {
+      "url": "https://yir.ai/assets/favicon.svg",
+      "sha256": "878cdd586366ca2272eabd57375dafa56ae93cba4f00151328a89157fdd5e3a0",
+      "source": "Official website asset"
+    },
     "codebuddy-official.svg": {
       "url": "https://download.codebuddy.cn/web/website/a156fee78f35e874d407848198e5f96a4cf383ef/assets/logo.svg",
       "sha256": "149baa45b9f9370c15f20d599afe381aa138e4fc13acf503f435c571ac93ecf5",
