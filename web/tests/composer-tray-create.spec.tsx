@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { ComposerTray } from "@/components/chat/home/ComposerTray";
 import { CHAT_CAPABILITIES } from "@/features/capabilities/presentation";
@@ -28,4 +28,18 @@ it.each(UI_LAYOUTS)("keeps only the mode and preferences in the %s layout", (lay
     expect(screen.getByRole("button", { name })).toBeInTheDocument();
   }
   expect(screen.getAllByRole("button")).toHaveLength(2);
+});
+
+it("offers skills and HTML next to the mode", () => {
+  const onChange = vi.fn();
+  const { rerender } = render(<ComposerTray placement="down" create={{ value: null, onChange }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  expect(screen.getAllByRole("option")).toHaveLength(2);
+  fireEvent.click(screen.getByRole("option", { name: /HTML/ }));
+  expect(onChange).toHaveBeenLastCalledWith("html");
+
+  rerender(<ComposerTray placement="down" create={{ value: "html", onChange }} />);
+  fireEvent.click(screen.getByRole("button", { name: /Create/ }));
+  fireEvent.click(screen.getByRole("option", { name: /HTML/ }));
+  expect(onChange).toHaveBeenLastCalledWith(null);
 });

@@ -1,10 +1,9 @@
 """What create mode can author, and how each kind validates and publishes.
 
 A ``CreationKind`` is the only place that knows the difference between a
-Skill and a Persona. The loop capability, the ``propose_creation`` tool, the
+Skill, a Persona and an HTML page. The loop capability, the ``propose_creation`` tool, the
 draft store, and the router all work through this adapter and never branch on
-kind — adding a third kind (e.g. a persona-adjacent "soul template") is
-adding a class here, not touching any of the shared plumbing.
+kind — adding another kind is adding a class here, not touching any of the shared plumbing.
 """
 
 from __future__ import annotations
@@ -24,6 +23,7 @@ _FRONTMATTER_RE = re.compile(r"^---\s*\n.*?\n---\s*\n?", re.DOTALL)
 
 _MAX_DESCRIPTION_CHARS = 300
 _MAX_CONTENT_CHARS = 60_000
+_MAX_HTML_CHARS = 300_000
 _MAX_TAGS = 6
 _MAX_REFERENCE_FILES = 12
 _MAX_REFERENCE_FILE_BYTES = 200_000
@@ -41,7 +41,9 @@ def _slugify_name(raw: Any) -> str:
     return re.sub(r"[\s_]+", "-", text)
 
 
-def _normalize_common(fields: dict[str, Any]) -> tuple[str, str, str]:
+def _normalize_common(
+    fields: dict[str, Any], *, max_content: int = _MAX_CONTENT_CHARS
+) -> tuple[str, str, str]:
     """Validate the fields every kind shares; raises ``ValueError`` for the model."""
     name = _slugify_name(fields.get("name"))
     if not name or not _NAME_RE.match(name) or not _spec_name_ok(name):
@@ -62,8 +64,8 @@ def _normalize_common(fields: dict[str, Any]) -> tuple[str, str, str]:
     content = _FRONTMATTER_RE.sub("", str(fields.get("content") or ""), count=1).strip()
     if not content:
         raise ValueError("content is required.")
-    if len(content) > _MAX_CONTENT_CHARS:
-        raise ValueError(f"content must be at most {_MAX_CONTENT_CHARS} characters.")
+    if len(content) > max_content:
+        raise ValueError(f"content must be at most {max_content} characters.")
     return name, description, content
 
 
@@ -269,7 +271,47 @@ class PersonaKind(CreationKind):
         return info.name
 
 
-CREATION_KINDS: dict[str, CreationKind] = {"skill": SkillKind(), "persona": PersonaKind()}
+class HtmlKind(CreationKind):
+    key = "html"
+    label = "HTML page"
+    href = "/space/html"
+
+    def normalize(self, fields: dict[str, Any]) -> dict[str, Any]:
+        from deeptutor.services.creations.pages import check_page
+
+        name, description, content = _normalize_common(fields, max_content=_MAX_HTML_CHARS)
+        check_page(content)
+        return {
+            "name": name,
+            "description": description,
+            "content": content,
+            "tags": [],
+            "references": [],
+        }
+
+    def name_in_use(self, name: str) -> bool:
+        from deeptutor.services.creations.pages import HtmlPageService
+
+        return HtmlPageService().exists(name)
+
+    def list_names(self, limit: int = 60) -> list[str]:
+        from deeptutor.services.creations.pages import HtmlPageService
+
+        return [page.name for page in HtmlPageService().list_pages()][:limit]
+
+    def publish(self, draft: "CreationDraft", *, replace: bool) -> str:
+        from deeptutor.services.creations.pages import HtmlPageService
+
+        return (
+            HtmlPageService()
+            .save(draft.name, description=draft.description, html=draft.content)
+            .name
+        )
+
+
+CREATION_KINDS: dict[str, CreationKind] = {
+    kind.key: kind for kind in (SkillKind(), PersonaKind(), HtmlKind())
+}
 
 
 def get_creation_kind(key: Any) -> CreationKind | None:
@@ -279,6 +321,7 @@ def get_creation_kind(key: Any) -> CreationKind | None:
 __all__ = [
     "CREATION_KINDS",
     "CreationKind",
+    "HtmlKind",
     "PersonaKind",
     "SkillKind",
     "get_creation_kind",

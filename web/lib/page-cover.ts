@@ -19,8 +19,8 @@ export function pagePathname(): string {
   return coveredPath ?? window.location.pathname
 }
 
-/** Whether the `@modal` slot's route is the settings window; progress is a page of its own. */
+/** Whether the `@modal` slot's route is the settings window. */
 export function showsSettings(slot: readonly string[]): boolean {
   const at = slot.indexOf('settings')
-  return at !== -1 && at <= 1 && slot[at + 1] !== 'progress'
+  return at !== -1 && at <= 1
 }
