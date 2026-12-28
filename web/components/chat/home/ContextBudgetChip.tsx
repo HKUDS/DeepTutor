@@ -23,6 +23,7 @@ import {
 } from "@/features/chat/transport/context-summary";
 import type { LLMOption } from "@/lib/llm-options";
 import { isApiError } from "@/shared/api/errors";
+import Tooltip from "@/shared/ui/Tooltip";
 
 export type {
   ContextBudget,
@@ -330,33 +331,38 @@ export default function ContextBudgetChip({
       : usageLabel + " · " + t("contextBudget.draftOnly");
   return (
     <div ref={rootRef} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((current) => !current)}
-        aria-label={label}
-        title={!hasGauge || !budget ? label : undefined}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[14px] font-medium tabular-nums transition-[background-color,color,transform] duration-150 active:scale-[0.97] ${
-          open
-            ? "bg-[var(--muted)] text-[var(--foreground)]"
-            : nearFull
-              ? "text-amber-500 hover:bg-amber-500/10"
-              : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)]"
-        }`}
+      <Tooltip
+        label={label}
+        side="top"
+        suppressed={open || (hasGauge && Boolean(budget))}
       >
-        {hasGauge ? (
-          <>
-            <UsageRing share={usedShare} />
-            <span>
-              {plan.projected && "≈"}
-              {usedPercentLabel}
-            </span>
-          </>
-        ) : (
-          <History size={16} aria-hidden />
-        )}
-      </button>
+        <button
+          type="button"
+          onClick={() => setOpen((current) => !current)}
+          aria-label={label}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[14px] font-medium tabular-nums transition-[background-color,color,transform] duration-150 active:scale-[0.97] ${
+            open
+              ? "bg-[var(--muted)] text-[var(--foreground)]"
+              : nearFull
+                ? "text-amber-500 hover:bg-amber-500/10"
+                : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)]"
+          }`}
+        >
+          {hasGauge ? (
+            <>
+              <UsageRing share={usedShare} />
+              <span>
+                {plan.projected && "≈"}
+                {usedPercentLabel}
+              </span>
+            </>
+          ) : (
+            <History size={16} aria-hidden />
+          )}
+        </button>
+      </Tooltip>
 
       {open && (
         <div

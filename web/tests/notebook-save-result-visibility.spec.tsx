@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SaveToNotebookModal from "@/components/notebook/SaveToNotebookModal";
 import { apiFetch } from "@/lib/api";
@@ -47,7 +47,9 @@ async function save(names: string[], onSaved?: () => void) {
   render(<SaveToNotebookModal open payload={payload} onClose={onClose} onSaved={onSaved} />);
   await screen.findByText("First");
   for (const name of names) fireEvent.click(screen.getByText(name));
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  });
   return onClose;
 }
 const pressed = (name: RegExp) => screen.getByRole("button", { name }).getAttribute("aria-pressed");

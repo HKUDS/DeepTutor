@@ -368,7 +368,9 @@ it.each([
 const addDocsRepo = async () => {
   await openForm();
   type(/^Repo/, "https://github.com/owner/docs.git");
-  click("Add");
+  await act(async () => {
+    click("Add");
+  });
 };
 
 it("finds a source whose add was never answered, without adding it again", async () => {

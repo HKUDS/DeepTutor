@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import ContextBudgetChip from '@/components/chat/home/ContextBudgetChip'
 import {
@@ -132,7 +132,11 @@ it('reads the selected branch on demand and compacts it with the current model, 
   render(<ContextBudgetChip budget={budget} branch={branch} selection={selection} />)
   fireEvent.click(screen.getByRole('button'))
   expect(network).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByText('contextBudget.viewSummary'))
+  fireEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', {
+      name: 'contextBudget.viewSummary',
+    })
+  )
   await screen.findByText('contextBudget.noSummary')
   expect(network.mock.calls[0][0]).toBe(
     '/api/sessions/chat%2F1/context-summary?leaf_message_id=leaf%2Ba&dt_workspace=course'
@@ -172,7 +176,11 @@ it("drops a previous branch's summary when navigating between conversations", ()
   vi.stubGlobal('fetch', network)
   const view = render(<ContextBudgetChip key="old" budget={budget} branch={branch} />)
   fireEvent.click(screen.getByRole('button'))
-  fireEvent.click(screen.getByText('contextBudget.viewSummary'))
+  fireEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', {
+      name: 'contextBudget.viewSummary',
+    })
+  )
   view.rerender(
     <ContextBudgetChip key="new" budget={budget} branch={{ ...branch, leafMessageId: 33 }} />
   )
@@ -309,7 +317,11 @@ it('keeps summary actions available on reloaded branches without claiming zero u
   expect(screen.queryByText(/%/)).toBeNull()
   expect(screen.queryByText(/contextBudget.lastRequest/)).toBeNull()
   expect(screen.getByText('contextBudget.compact')).toBeEnabled()
-  fireEvent.click(screen.getByText('contextBudget.viewSummary'))
+  fireEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', {
+      name: 'contextBudget.viewSummary',
+    })
+  )
   await screen.findByText(summary.summary)
   view.rerender(<ContextBudgetChip budget={null} model={option} branch={branch} />)
   expect(screen.queryByText(/%/)).toBeNull()
