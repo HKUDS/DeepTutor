@@ -7,7 +7,7 @@ description: >-
   origin/dev or shipped in a release, classifies each issue into an actionable
   triage verdict with evidence, supports unclaimed-pool batch claiming
   (/claim, /unclaim), and prepares slash-command comment drafts
-  (/label, /unlabel, /need-info, /close, /reopen) for the human Maintainer to
+  (/ready, /label, /unlabel, /need-info, /pancake, /close, /reopen) for the human Maintainer to
   review before posting. Never touches Pull Requests, never modifies repository
   code, and never posts or closes issues without explicit human confirmation.
 ---
@@ -69,17 +69,44 @@ human Maintainer owns every judgment and every external write.
 
 ---
 
+## 0.5 States: Every Open Issue Has Exactly One
+
+GitHub is the source of truth. The state label says whose turn it is; the
+assignee says who is responsible. `.github/workflows/state-sync.yml` removes the
+old state when a new one is added, so never remove states by hand.
+
+| State | Whose turn | How it gets there |
+| --- | --- | --- |
+| `needs-triage` | Issue team | New issue, or the reporter answered a `needs-info` question |
+| `needs-info` | Reporter | `/need-info` |
+| `ready` | Anyone: contributors, maintainers and their agents | `/ready`, after §3.1 is met |
+| `awaiting-release` | Nobody | Automatic when a PR with `Closes #N` merges; closed automatically at the release |
+| `needs-pancake` | Project lead | `/pancake <question and recommended option>` |
+
+`ready` has no sub-types. Priority labels only affect the order people look at
+issues. `roadmap` marks work on the public roadmap (#498); it is a label, not a
+state, and only the project lead and team leads decide what goes on it.
+
+### Work order for each run
+1. `needs-info` issues whose reporter replied (they return as `needs-triage`).
+2. `needs-triage`, oldest first, so old issues are not buried by new ones.
+3. `awaiting-release` issues whose fix has already shipped but are still open.
+
+---
+
 ## 1. Scope, Anti-Collision & Batch Workflow
 
 Accept whatever the Maintainer specifies: a single issue (`#3210`), a list,
 `open`, a label, or a date window (e.g. "last 7 days", `created:>=YYYY-MM-DD`).
-Default when unspecified: open, **unclaimed** issues from the last 7 days.
+Default when unspecified: open, **unclaimed** `needs-triage` issues, oldest first.
 
 ```bash
 gh issue list --repo HKUDS/DeepTutor --state open --limit 200 \
-  --search "created:>=<YYYY-MM-DD>" \
+  --search "label:needs-triage no:assignee sort:created-asc" \
   --json number,title,author,createdAt,updatedAt,labels,assignees,comments,url
 ```
+
+For a date window, replace the search with `created:>=<YYYY-MM-DD>`.
 
 - **`--limit` is mandatory.** The `gh` default is 30 and truncates silently.
 - **Use today's date from the environment**, never from memory.
@@ -206,20 +233,58 @@ Separate two independent axes before picking a verdict:
 Orthogonally, record the **fix state**:
 `unfixed` / `fixed on dev only` / `fixed and shipped` / `partially fixed`.
 
-Use one of these **6 triage verdicts**:
+Use one of these **7 triage verdicts**:
 
 | Verdict | Meaning | Human-confirmed GitHub action |
 | --- | --- | --- |
-| **确认真 Bug** | Symptom confirmed, unfixed on `origin/dev` | Comment root-cause pointer + `/label <type> <module> [priority]` (do **not** write a code fix) |
+| **可开工** | Confirmed bug or agreed feature that meets §3.1 | Post the §3.1 brief + `/label <type> <module> [priority]` + `/ready` |
+| **确认真 Bug** | Symptom confirmed, unfixed on `origin/dev`, but §3.1 is not met yet | Comment root-cause pointer + `/label <type> <module> [priority]`, and say what is missing (do **not** write a code fix) |
 | **待补修** | Related fix landed, but part of the reporter's pain remains | Comment what is fixed vs. what still fails + `/label ...` (keep issue open) |
 | **已修待发版** | Fix exists on `origin/dev` only, not yet in a release | Comment the `dev` commit/PR and note it ships in the next release (**do not close**) |
 | **建议关闭** | Already fixed in a shipped release, duplicate, or invalid/out-of-scope | `/close fixed #PR` (citing shipped version + SHA), `/close dup #N`, or `/close not-planned` / `invalid` / `stale` |
 | **回问信息** | Cannot reproduce and missing version, steps, or logs | `/need-info` (plus any specific question if needed) |
-| **需核心团队拍板** | Product direction or architecture trade-off, not a pure bug | Summarize the trade-off and flag for core maintainers; do not close on technical grounds alone |
+| **需核心团队拍板** | Product direction, breaking change or security trade-off, not a pure bug | `/pancake` with the options and the one you recommend; do not close on technical grounds alone |
 
 Always record the **residual** — anything important that remains true or
 uncertain after the triage action (e.g., "only verified on macOS; Windows path
 still needs confirmation").
+
+### 3.1 The `ready` brief
+
+An issue is `ready` only when someone who was not part of the discussion could
+start from it. Post this brief in the issue's language:
+
+```markdown
+**Problem:** <what happens and who it affects>
+**Reproduce / evidence:** <steps, or `path:line`; for a feature, the use case>
+**In scope:** <what the PR should change>
+**Out of scope:** <what to leave alone, or "nothing specific">
+**Done when:**
+- [ ] <observable result>
+- [ ] <regression test or check>
+```
+
+If a line can only be filled with a guess, the issue is not `ready`: ask the
+reporter (`/need-info`) or escalate (`/pancake`).
+
+### 3.2 Feature requests
+
+There is no symptom to reproduce, so answer these instead:
+1. Does it already exist, or is it covered by a setting, plugin, skill or MCP
+   server? Point the reporter to it.
+2. Is the problem behind the request real and stated? If only a solution is
+   given, ask what they were trying to do.
+3. Is it a duplicate, or part of a roadmap item (#498)? Link them.
+4. Does it change product direction, break existing behavior, or touch
+   authentication, code execution or stored data? → `/pancake`.
+5. Otherwise, write the smallest useful version as a §3.1 brief.
+
+### 3.3 Disagreements
+
+When people disagree on an issue, draft one neutral summary comment: what is
+agreed, what is not, the options, and the one you recommend with the reason.
+The issue team lead decides; only product direction, breaking changes and
+security go to `/pancake`. Never argue a side in the thread.
 
 ---
 
@@ -234,7 +299,9 @@ blocks; executed automatically by `.github/workflows/maintainer-commands.yml`):
 /unclaim                  # Release triage lock if you stop mid-way
 /label <tag1> [tag2 ...]
 /unlabel <tag1> [tag2 ...]
+/ready                    # Agreed and scoped (§3.1): anyone can /claim it
 /need-info
+/pancake [question]       # Needs a decision from the project lead
 /close [dup #N | fixed #N | not-planned | invalid | stale]
 /reopen
 ```
@@ -242,9 +309,12 @@ blocks; executed automatically by `.github/workflows/maintainer-commands.yml`):
 ### Standard labels & aliases (never invent new labels)
 - **Type**: `bug`, `enhancement` (alias `feat`), `documentation` (`docs`), `question` (`q`), `community`
 - **Platform / Surface**: `windows` (`win`), `macos` (`mac`), `linux`, `desktop`, `mobile`, `web` (`ui`), `backend` (`rag`/`kb`/`api`/`cli`), `ci`
-- **Status / Priority**: `needs-info`, `duplicate` (`dup`), `invalid`, `wontfix`, `stale`, `has logs`, `good first issue`, `help wanted`, `P0`, `P1`, `P2`
+- **State**: see §0.5. Prefer the commands; adding the label directly works too
+- **Planning**: `roadmap`
+- **Status / Priority**: `duplicate` (`dup`), `invalid`, `wontfix`, `stale`, `has logs`, `good first issue`, `help wanted`, `P0`, `P1`, `P2`
 
-Note: `/label` automatically removes `needs-triage`.
+Contributors without a team role can only use `/claim` on `ready` issues and
+`/unclaim` on their own. Triage, Moderate and Write roles can use all of the above.
 
 ---
 
@@ -260,7 +330,7 @@ each item's detail block:
 
 ```markdown
 ### [1] Issue #<N>：<标题>
-- **判定**：确认真 Bug / 待补修 / 已修待发版 / 建议关闭 / 回问信息 / 需核心团队拍板
+- **判定**：可开工 / 确认真 Bug / 待补修 / 已修待发版 / 建议关闭 / 回问信息 / 需核心团队拍板
 - **修复状态**：未修复 / 仅合入 dev / 已随 vX.Y.Z 发布 / 部分修复
 - **核实证据**：`path/to/file.py:123`（或复现输出 / commit SHA / 重复单 `#M`）
 - **残留说明（Residual）**：<仍未验证或需留意的边界，无则写无>

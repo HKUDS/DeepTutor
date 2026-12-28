@@ -24,6 +24,10 @@ Using a coding agent? Point it at .github/skills/code-contributor/SKILL.md
 ## Change
 <!-- What does this PR do, and why here? -->
 
+<!-- Link the issue so the PR gets its labels and the issue is closed at release:
+  Closes #123      this PR finishes the issue
+  Related to #123  this PR is one part of it, the issue stays open
+A feat needs an issue marked `ready`. Small, obvious fixes can go without one. -->
 Closes #
 
 ## Impact
