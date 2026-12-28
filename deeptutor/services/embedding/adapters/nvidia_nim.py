@@ -1,7 +1,9 @@
-"""Text retrieval embeddings using NVIDIA NIM's OpenAI-shaped HTTP API."""
+"""Text and document-image retrieval using NVIDIA NIM's embeddings API."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+import re
 from typing import Any
 
 from deeptutor.services.embedding.validation import validate_embedding_batch
@@ -15,18 +17,41 @@ class NvidiaNIMEmbeddingAdapter(OpenAICompatibleEmbeddingAdapter):
 
     SUPPORTS_INPUT_TYPE = True
     PROVIDER_NAME = "nvidia_nim"
+    SUPPORTED_IMAGE_MIME_TYPES = frozenset({"image/png", "image/jpeg"})
     DEFAULT_MODEL = "nvidia/nemotron-3.5-embed-8b"
-    MODELS_INFO = {DEFAULT_MODEL: {"default": 4096, "dimensions": []}}
+    MODELS_INFO = {
+        DEFAULT_MODEL: {"default": 4096, "min_dim": 1},
+        "nvidia/nemotron-3.5-embed-1b": {"default": 2048, "min_dim": 128},
+    }
 
     def _should_send_dimensions(self, model_name: str | None) -> bool:
         """Send a requested dimension unless the profile explicitly opts out."""
         del model_name
         return self.send_dimensions is not False
 
+    @classmethod
+    def _content_input(cls, item: dict[str, Any], role: str) -> str:
+        """NIM infers each item's modality from a string in the input array."""
+        if not isinstance(item, dict) or len(item) != 1:
+            raise ValueError("NVIDIA NIM expects one text or image per content item.")
+        kind, value = next(iter(item.items()))
+        if kind == "text" and isinstance(value, str) and value.strip():
+            return value
+        if kind != "image":
+            raise ValueError("NVIDIA NIM expects non-empty text or an image.")
+        if role != "passage":
+            raise ValueError("NVIDIA NIM images require input_type='passage'.")
+        match = (
+            re.fullmatch(r"data:([^;,]+);base64,[A-Za-z0-9+/]+={0,2}", value)
+            if isinstance(value, str)
+            else None
+        )
+        if not match or match[1] not in cls.SUPPORTED_IMAGE_MIME_TYPES:
+            raise ValueError("NVIDIA NIM images require a base64 PNG or JPEG data URL.")
+        return value
+
     def _build_payload(self, request: EmbeddingRequest) -> dict[str, Any]:
-        """Translate retrieval roles for text-only NIM requests."""
-        if request.contents is not None:
-            raise ValueError("NVIDIA NIM text embeddings do not support multimodal contents.")
+        """Translate retrieval roles and flatten document images into NIM inputs."""
         roles = {
             None: "passage",  # Unqualified calls include connection checks.
             "search_document": "passage",
@@ -38,15 +63,23 @@ class NvidiaNIMEmbeddingAdapter(OpenAICompatibleEmbeddingAdapter):
             raise ValueError(f"Unsupported NVIDIA NIM retrieval role: {request.input_type!r}")
         dimension = request.dimensions or self.dimensions
         model = request.model or self.model
-        if model == self.DEFAULT_MODEL and dimension:
-            if type(dimension) is not int or not 1 <= dimension <= 4096:
-                raise ValueError(
-                    "Nemotron 3.5 Embed 8B dimensions must be an integer from 1 to 4096."
-                )
+        info = self.MODELS_INFO.get(model)
+        if isinstance(info, dict) and dimension:
+            lower, upper = info["min_dim"], info["default"]
+            if type(dimension) is not int or not lower <= dimension <= upper:
+                raise ValueError(f"{model} dimensions must be an integer from {lower} to {upper}.")
         if request.encoding_format not in {None, "float"}:
-            raise ValueError("NVIDIA NIM text embeddings require float encoding.")
+            raise ValueError("NVIDIA NIM embeddings require float encoding.")
+        role = roles[request.input_type]
+        if request.contents is not None:
+            if not info:
+                raise ValueError(
+                    f"NVIDIA NIM model '{model}' does not support multimodal contents."
+                )
+            inputs = [self._content_input(item, role) for item in request.contents]
+            request = replace(request, texts=inputs, contents=None)
         payload = super()._build_payload(request)
-        payload["input_type"] = roles[request.input_type]
+        payload["input_type"] = role
         payload["encoding_format"] = "float"
         if request.truncate is not None:
             payload["truncate"] = "END" if request.truncate else "NONE"
@@ -78,12 +111,13 @@ class NvidiaNIMEmbeddingAdapter(OpenAICompatibleEmbeddingAdapter):
         )
 
     async def embed(self, request: EmbeddingRequest) -> EmbeddingResponse:
-        """Use the shared transport, then validate text/vector correspondence."""
-        if not request.texts:
+        """Use the shared transport, then validate one vector per input."""
+        items = request.contents if request.contents is not None else request.texts
+        if not items:
             self._build_payload(request)
             return EmbeddingResponse([], request.model or self.model, 0, {})
         response = await super().embed(request)
-        if len(response.embeddings) != len(request.texts):
+        if len(response.embeddings) != len(items):
             raise ValueError(
                 "NVIDIA NIM returned an unexpected number of vectors for the input batch."
             )
@@ -96,10 +130,10 @@ class NvidiaNIMEmbeddingAdapter(OpenAICompatibleEmbeddingAdapter):
         return response
 
     def get_model_info(self) -> dict[str, Any]:
-        """Advertise text support even when the upstream model accepts images."""
+        """Only enable image indexing for known Nemotron 3.5 Embed models."""
         return {
             **super().get_model_info(),
             "provider": self.PROVIDER_NAME,
-            "multimodal": False,
-            "supports_variable_dimensions": self.model == self.DEFAULT_MODEL,
+            "multimodal": self.model in self.MODELS_INFO,
+            "supports_variable_dimensions": self.model in self.MODELS_INFO,
         }

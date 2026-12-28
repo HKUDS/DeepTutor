@@ -220,6 +220,11 @@ class EmbeddingClient:
         )
         return all_embeddings
 
+    @property
+    def supported_image_mime_types(self) -> frozenset[str] | None:
+        """Return the adapter's image allowlist, if it declares one."""
+        return getattr(self.adapter, "SUPPORTED_IMAGE_MIME_TYPES", None)
+
     def supports_multimodal_contents(self) -> bool:
         """Return whether the configured adapter/model accepts multimodal contents."""
         try:

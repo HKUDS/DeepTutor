@@ -1,4 +1,4 @@
-"""NVIDIA's explicit text embedding binding and retrieval request contract."""
+"""NVIDIA NIM embedding binding and retrieval request contract."""
 
 from __future__ import annotations
 
@@ -45,6 +45,9 @@ async def test_nim_binding_sends_retrieval_role(monkeypatch, role, expected) -> 
 
 
 MODEL = "nvidia/nemotron-3.5-embed-8b"
+SMALL_MODEL = "nvidia/nemotron-3.5-embed-1b"
+PNG = "data:image/png;base64,iVBORw0KGgo="
+JPEG = "data:image/jpeg;base64,/9j/2Q=="
 ENDPOINT = "https://gateway.test/prefix/embeddings?tenant=test"
 
 
@@ -128,20 +131,76 @@ async def test_nim_dimension_policy_and_unqualified_connection_checks(
 
 
 @pytest.mark.asyncio
-async def test_nim_empty_input_and_multimodal_rejection_do_not_send_http(monkeypatch) -> None:
+async def test_nim_unknown_model_stays_text_only(monkeypatch) -> None:
     calls = _transport(monkeypatch, lambda r: pytest.fail("unexpected HTTP"))
-    client = EmbeddingClient(_config())
+    model = "nvidia/nemotron-3-embed-1b"
+    client = EmbeddingClient(_config(model=model))
     assert await client.embed([]) == []
-    assert (await client.adapter.embed(EmbeddingRequest(texts=[], model=MODEL))).embeddings == []
+    assert (await client.adapter.embed(EmbeddingRequest(texts=[], model=model))).embeddings == []
     assert not client.supports_multimodal_contents()
     with pytest.raises(ValueError, match="multimodal"):
-        await client.embed_contents([{"image": "data:image/png;base64,fixture"}])
-    for contents in ([], [{"text": "1"}], [{"image": "fixture"}]):
+        await client.embed_contents([{"image": PNG}])
+    for contents in ([], [{"text": "1"}], [{"image": PNG}]):
         with pytest.raises(ValueError, match="multimodal"):
             await client.adapter.embed(
-                EmbeddingRequest(texts=["1"], model=MODEL, contents=contents)
+                EmbeddingRequest(texts=["1"], model=model, contents=contents)
             )
     assert calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model,width", [(SMALL_MODEL, 2048), (MODEL, 4096)])
+async def test_nim_image_passages_keep_one_vector_per_item(monkeypatch, model, width) -> None:
+    def respond(request):
+        inputs = json.loads(request.content)["input"]
+        rows = [{"index": i, "embedding": [float(i + 1)] * 128} for i in range(len(inputs))]
+        return httpx.Response(200, json={"data": rows[::-1]})
+
+    calls = _transport(monkeypatch, respond)
+    client = EmbeddingClient(_config(model=model, dim=128))
+    assert client.supports_multimodal_contents()
+    assert client.adapter.get_model_info()["dimensions"] == width
+    vectors = await client.embed_contents([{"image": PNG}, {"text": "caption"}, {"image": JPEG}])
+    assert vectors == [[1.0] * 128, [2.0] * 128, [1.0] * 128]
+    first, second = [json.loads(r.content) for r in calls]
+    assert first == {
+        "model": model,
+        "input": [PNG, "caption"],
+        "input_type": "passage",
+        "dimensions": 128,
+        "encoding_format": "float",
+        "truncate": "END",
+    }
+    assert second == {**first, "input": [JPEG]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "item,role",
+    [
+        ({"image": PNG}, "search_query"),
+        ({"image": JPEG}, "query"),
+        ({"image": "https://example.org/page.png"}, None),
+        ({"image": "data:image/gif;base64,R0lG"}, None),
+        ({"image": "data:image/png;base64,"}, None),
+        ({"video": "clip"}, None),
+        ({"text": "page", "video": "clip"}, None),
+        ({}, None),
+    ],
+)
+async def test_nim_rejects_invalid_contents_before_http(monkeypatch, item, role) -> None:
+    _transport(monkeypatch, lambda r: pytest.fail("unexpected HTTP"))
+    request = EmbeddingRequest(texts=[], model=MODEL, input_type=role, contents=[item])
+    with pytest.raises(ValueError):
+        await EmbeddingClient(_config()).adapter.embed(request)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dimension", [127, 2049])
+async def test_nim_1b_checks_its_own_dimension_range(monkeypatch, dimension) -> None:
+    _transport(monkeypatch, lambda r: pytest.fail("unexpected HTTP"))
+    with pytest.raises(ValueError, match="dimensions"):
+        await EmbeddingClient(_config(model=SMALL_MODEL, dim=dimension)).embed(["1"])
 
 
 @pytest.mark.asyncio
@@ -238,6 +297,7 @@ async def test_custom_profile_on_nvidia_host_keeps_legacy_wire_contract(monkeypa
     client = EmbeddingClient(
         _config(binding="custom", base_url="https://integrate.api.nvidia.com/v1/embeddings")
     )
+    assert not client.supports_multimodal_contents()
     await client.embed(["1"], input_type="search_query")
     payload = json.loads(calls[0].content)
     assert "input_type" not in payload
@@ -277,4 +337,4 @@ def test_nim_catalog_resolution_and_default_endpoint() -> None:
     assert config.binding == "nvidia_nim"
     assert config.effective_url == "https://integrate.api.nvidia.com/v1/embeddings"
     assert normalize_embedding_endpoint_for_display("nvidia_nim", "") == config.effective_url
-    assert not EmbeddingClient(config).supports_multimodal_contents()
+    assert EmbeddingClient(config).supports_multimodal_contents()

@@ -243,6 +243,7 @@ EMBEDDING_PROVIDERS: dict[str, EmbeddingProviderSpec] = {
         is_local=False,
         default_model="nvidia/nemotron-3.5-embed-8b",
         default_dim=4096,
+        multimodal=True,
     ),
     "openai": EmbeddingProviderSpec(
         label="OpenAI",
