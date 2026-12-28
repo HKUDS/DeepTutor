@@ -194,10 +194,9 @@ def test_strip_markdown_does_not_speak_asterisks_for_bold() -> None:
     assert "squared" in out
 
 
-def test_strip_markdown_truncates_on_boundary() -> None:
-    out = strip_markdown_for_speech("Sentence one. Sentence two. Sentence three.", max_chars=20)
-    assert len(out) <= 20
-    assert out.endswith(".")
+def test_strip_markdown_keeps_long_text_whole() -> None:
+    text = "Sentence one. Sentence two. " * 400
+    assert strip_markdown_for_speech(text) == text.strip()
 
 
 def test_strip_markdown_unwraps_latex_dollars() -> None:
@@ -498,10 +497,10 @@ async def test_qwen_audio_pcm_preserves_the_requested_sample_rate_for_playback(m
 @pytest.mark.parametrize(
     "overrides,diagnosis",
     [
-        ({"base_url": "https://dashscope-intl.aliyuncs.com/api/v1"}, "only in Beijing"),
+        ({"base_url": "https://dashscope-us.aliyuncs.com/api/v1"}, "not available in the region"),
         (
-            {"base_url": "https://workspace.ap-southeast-1.maas.aliyuncs.com/api/v1"},
-            "only in Beijing",
+            {"base_url": "https://workspace.eu-central-1.maas.aliyuncs.com/api/v1"},
+            "not available in the region",
         ),
         (
             {
@@ -973,7 +972,7 @@ def test_chinese_math_preserves_prose_and_respects_language_and_toggle() -> None
     )
     assert strip_markdown_for_speech(prose, language="zh-CN") == prose
     assert strip_markdown_for_speech("<em>算一算</em>3X4", language="zh") == "算一算3乘4"
-    assert strip_markdown_for_speech("3X4", max_chars=2, language="Chinese") == "3乘"
+    assert strip_markdown_for_speech("3X4", language="Chinese") == "3乘4"
     assert strip_markdown_for_speech("算式 $3×4$", language="zh", math_speak=False) == "算式 3×4"
     for language in ("auto", None):
         assert strip_markdown_for_speech("算一算：3X4", language=language) == "算一算：3乘4"
