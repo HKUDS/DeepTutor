@@ -56,7 +56,9 @@ Ask about, and help them think through:
   gh issue list --repo HKUDS/DeepTutor --state open --search "<keywords>"
   gh pr list --repo HKUDS/DeepTutor --state open --search "<keywords>"
   ```
-  If someone is already on it, suggest helping there instead.
+  If someone is already on it, suggest helping there instead. An issue labeled
+  `ready` is agreed and scoped: with the person's OK, comment `/claim` on it to
+  have it assigned to them, and `/unclaim` if they stop.
 - **Agreement from maintainers.** What the project accepts
   (from [`CONTRIBUTING.md`](https://github.com/HKUDS/DeepTutor/blob/dev/CONTRIBUTING.md)):
 
