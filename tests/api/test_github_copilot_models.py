@@ -275,15 +275,15 @@ def test_copilot_web_auth_routes_owner_isolated_and_admin_gated(client, tmp_path
     assert res.json()["account_id"] == "fixture-account"
     assert "fixture-github" not in res.text
 
-    # Two distinct production admins (both receive shared admin_scope from
-    # user_from_token_payload) must have strictly isolated Copilot auth state.
+    # Two distinct production admins, each with their own account scope, must
+    # have strictly isolated Copilot auth state.
     admin_a = user_from_token_payload(
         SimpleNamespace(user_id="u_admin_a", username="alice", role="admin")
     )
     admin_b = user_from_token_payload(
         SimpleNamespace(user_id="u_admin_b", username="bob", role="admin")
     )
-    assert admin_a.scope.kind == "admin" and admin_b.scope.kind == "admin"
+    assert admin_a.is_admin and admin_b.is_admin
 
     with user_context(admin_a):
         assert (
