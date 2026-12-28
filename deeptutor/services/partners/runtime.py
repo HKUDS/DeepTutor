@@ -51,6 +51,14 @@ from deeptutor.services.partners.interaction import (
 from deeptutor.services.partners.links import linked_user_id
 from deeptutor.services.partners.scope import partner_scope
 from deeptutor.services.partners.sessions import PartnerSessionStore, conversation_scope
+from deeptutor.services.partners.turn_failure import (
+    TURN_FAILURE_KEY,
+    TurnFailure,
+    classify_error,
+    classify_exception,
+    safe_error_event,
+    safe_notice_event,
+)
 from deeptutor.services.partners.workspace import ensure_partner_workspace, read_soul
 from deeptutor.services.partners.workspace_binding import partner_content_context
 from deeptutor.services.session.artifact_attachments import artifact_attachments
@@ -232,7 +240,11 @@ class PartnerRunner:
             },
         )
 
+        failure: dict[str, Any] | None = None
+
         async def on_event(event: StreamEvent) -> None:
+            nonlocal failure
+            failure = (event.metadata or {}).get(TURN_FAILURE_KEY) or failure
             await self._emit_channel_activity(
                 msg,
                 {
@@ -256,7 +268,9 @@ class PartnerRunner:
             logger.exception(
                 "Partner %s failed to process message on %s", self.partner_id, msg.channel
             )
-            final = f"Sorry, something went wrong while processing your message: {exc}"
+            crashed = classify_exception(exc)
+            failure = crashed.to_dict()
+            final = crashed.message(self._language())
         if self.on_channel_activity is not None:
             # The outbound router must not send a second final-only notification
             # after this full turn has already been mirrored.
@@ -267,6 +281,7 @@ class PartnerRunner:
                 {
                     "type": "content",
                     "content": final,
+                    **({"failure": failure} if failure else {}),
                     "activity_id": activity_id,
                     "session_key": msg.session_key,
                     "channel": msg.channel,
@@ -417,6 +432,11 @@ class PartnerRunner:
                                 if inbound_meta.get("_model_turn")
                                 else {}
                             ),
+                            **(
+                                {TURN_FAILURE_KEY: inbound_meta["_turn_failure"]}
+                                if inbound_meta.get("_turn_failure")
+                                else {}
+                            ),
                         }
                         or None,
                         events=turn_events or None,
@@ -434,6 +454,7 @@ class PartnerRunner:
         options: PartnerTurnOptions | None = None,
     ) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
         ensure_partner_workspace(self.partner_id)
+        msg.metadata.pop("_turn_failure", None)
         primary = getattr(self.config, "llm_selection", None) or None
         backup = getattr(self.config, "backup_llm_selection", None) or None
 
@@ -449,7 +470,7 @@ class PartnerRunner:
             logger.warning(
                 "Partner %s turn failed on primary model (%s); retrying with backup",
                 self.partner_id,
-                errors[-1][:200],
+                errors[-1].kind,
             )
             if delivery_meta is not None:
                 delivery_meta.pop("_streamed", None)
@@ -463,7 +484,21 @@ class PartnerRunner:
             )
 
         if not final_text and errors:
-            final_text = f"Sorry, the turn failed: {errors[-1]}"
+            failure = errors[-1]
+            final_text = failure.message(self._language())
+            msg.metadata["_turn_failure"] = failure.to_dict()
+            # The one signal that the *turn* failed. An earlier error event may
+            # belong to a primary model whose backup went on to answer.
+            ended = StreamEvent(
+                type=StreamEventType.ERROR,
+                source="partner",
+                content=final_text,
+                metadata={TURN_FAILURE_KEY: failure.to_dict()},
+            )
+            if on_event is not None:
+                await on_event(ended)
+            if options is None or options.capture_events:
+                events.append(ended.to_dict())
         return final_text, events, generated_attachments
 
     async def _execute_turn(
@@ -475,16 +510,17 @@ class PartnerRunner:
         on_event: EventCallback | None = None,
         delivery_meta: dict[str, Any] | None = None,
         options: PartnerTurnOptions | None = None,
-    ) -> tuple[str, list[str], list[dict[str, Any]], list[dict[str, Any]]]:
+    ) -> tuple[str, list[TurnFailure], list[dict[str, Any]], list[dict[str, Any]]]:
         """Run one chat turn with *selection* active; returns (final, errors, events).
 
         ``events`` is the turn's trace (every StreamEvent except done/session,
         as ``to_dict()`` — the exact shape the web socket forwards live), so the
         web chat can rehydrate its collapsible "Done" activity after a refresh.
 
-        A failed turn is ``("", [error, …], events)`` — the caller decides
+        A failed turn is ``("", [failure, …], events)`` — the caller decides
         whether a backup model gets a second attempt. Exceptions are folded into
-        the error list so the retry policy sees them too.
+        the error list so the retry policy sees them too. Raw provider text
+        stops here: viewers and history receive the classified failure.
 
         When the inbound message asks for streaming (``_wants_stream``, set
         by channels whose config enables it), every loop round's text is
@@ -507,7 +543,7 @@ class PartnerRunner:
         streamed_rounds: dict[str, str] = {}  # call_id → accumulated streamed text
         ended_rounds: set[str] = set()
         answer_visible_parts: list[str] = []
-        errors: list[str] = []
+        errors: list[TurnFailure] = []
         turn_events: list[dict[str, Any]] = []
         generated_attachments: list[dict[str, Any]] = []
         seen_artifact_urls: set[str] = set()
@@ -589,6 +625,11 @@ class PartnerRunner:
                 with partner_turn_context(turn_context):
                     event_stream = get_turn_engine().execute(context)
                     async for event in event_stream:
+                        if event.type == StreamEventType.ERROR and event.content:
+                            errors.append(classify_error(event.content, event.metadata))
+                            event = safe_error_event(event, errors[-1], self._language())
+                        elif event.type == StreamEventType.PROGRESS:
+                            event = safe_notice_event(event, self._language())
                         if on_event is not None:
                             await on_event(event)
                         meta = event.metadata or {}
@@ -660,12 +701,9 @@ class PartnerRunner:
 
                         elif event.type == StreamEventType.RESULT and event.source == "chat":
                             final_text = str(meta.get("response") or "")
-
-                        elif event.type == StreamEventType.ERROR and event.content:
-                            errors.append(event.content)
         except Exception as exc:
             logger.exception("Partner %s turn crashed", self.partner_id)
-            errors.append(f"{type(exc).__name__}: {exc}")
+            errors.append(classify_exception(exc))
         finally:
             if context is not None and context.runtime.model_turn is not None:
                 msg.metadata["_model_turn"] = context.runtime.model_turn

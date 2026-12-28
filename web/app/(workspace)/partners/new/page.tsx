@@ -8,7 +8,7 @@
  */
 
 import { PageContainer, PageHeader } from '@/components/layout/FeaturePage'
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, Loader2, Sparkles } from "lucide-react";
@@ -22,15 +22,23 @@ import type { LLMSelection } from "@/features/chat/model/protocol";
 import {
   createPartner,
   getToolOptions,
-  type SoulSpec,
   type ToolOptions,
 } from "@/lib/partners-api";
-import AssetPicker, {
-  type AssetSelection,
-} from "@/components/partners/AssetPicker";
+import AssetPicker from "@/components/partners/AssetPicker";
+import PartnerReview from "@/components/partners/PartnerReview";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import {
+  EMPTY_PARTNER_DRAFT,
+  clearPartnerDraft,
+  isEmptyPartnerDraft,
+  partnerDraftScope,
+  readPartnerDraft,
+  writePartnerDraft,
+  type PartnerWizardDraft,
+} from "@/lib/partner-wizard-draft";
+import { RECOVERY_PRINCIPAL_CHANGED } from "@/lib/recovery-principal";
 import PartnerWorkspacePicker from "@/components/partners/PartnerWorkspacePicker";
-import PartnerAvatar from "@/components/partners/PartnerAvatar";
-import FaceEditor, { type FaceValue } from "@/components/partners/FaceEditor";
+import FaceEditor from "@/components/partners/FaceEditor";
 import PartnerModelPicker from "@/components/partners/PartnerModelPicker";
 import PartnerModelSelect from "@/components/partners/PartnerModelSelect";
 import PartnerReplyLanguageSelect from "@/components/partners/PartnerReplyLanguageSelect";
@@ -38,6 +46,11 @@ import SoulPicker from "@/components/partners/SoulPicker";
 import ToolPicker from "@/components/partners/ToolPicker";
 
 type StepKey = "identity" | "soul" | "mind" | "library" | "review";
+
+function subscribeDraftScope(onChange: () => void) {
+  window.addEventListener(RECOVERY_PRINCIPAL_CHANGED, onChange);
+  return () => window.removeEventListener(RECOVERY_PRINCIPAL_CHANGED, onChange);
+}
 
 export default function NewPartnerPage() {
   const router = useRouter();
@@ -50,30 +63,72 @@ export default function NewPartnerPage() {
     { key: "library", label: t("Library") },
     { key: "review", label: t("Review") },
   ];
-  const [stepIndex, setStepIndex] = useState(0);
-  const step = steps[stepIndex].key;
 
-  // ── form state ────────────────────────────────────────────────
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [face, setFace] = useState<FaceValue>({
-    emoji: "",
-    color: "",
-    avatar: "",
-  });
-  const [language, setLanguage] = useState("");
-  const [soul, setSoul] = useState<SoulSpec>({ source: "default" });
-  const [selection, setSelection] = useState<LLMSelection | null>(null);
-  const [backupSelection, setBackupSelection] = useState<LLMSelection | null>(
-    null,
+  // ── form state, saved in this browser as it changes ───────────
+  const scope = useSyncExternalStore(
+    subscribeDraftScope,
+    partnerDraftScope,
+    () => null,
   );
-  const [workspaceId, setWorkspaceId] = useState("");
-  const [workspaceName, setWorkspaceName] = useState("");
-  const [assets, setAssets] = useState<AssetSelection>({
-    knowledge_bases: [],
-    skills: [],
-    notebooks: [],
-  });
+  const [draft, setDraft] = useState<PartnerWizardDraft>(EMPTY_PARTNER_DRAFT);
+  const [draftOwner, setDraftOwner] = useState<string | null>(null);
+  const [draftNotice, setDraftNotice] = useState<
+    "restored" | "saved" | "unsaved" | null
+  >(null);
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+  if (scope && scope !== draftOwner) {
+    setDraftOwner(scope);
+    // Input typed before the account was known is newer than the saved draft;
+    // input belonging to another account is not this one's to keep.
+    if (draftOwner || isEmptyPartnerDraft(draft)) {
+      const saved = readPartnerDraft(scope);
+      setDraft(saved ?? EMPTY_PARTNER_DRAFT);
+      setDraftNotice(saved ? "restored" : null);
+    }
+  }
+  // An avatar or the skill list can land after more typing; merge into the
+  // newest draft, not the one its handler was created with.
+  const latestDraft = useRef(draft);
+  useEffect(() => {
+    latestDraft.current = draft;
+  }, [draft]);
+  const updateDraft = (patch: Partial<PartnerWizardDraft>) => {
+    const next = { ...latestDraft.current, ...patch };
+    latestDraft.current = next;
+    setDraft(next);
+    const kept = scope !== null && writePartnerDraft(scope, next);
+    if (isEmptyPartnerDraft(next)) setDraftNotice(null);
+    else if (!kept) setDraftNotice("unsaved");
+    else if (draftNotice !== "restored") setDraftNotice("saved");
+  };
+  const discardDraft = () => {
+    if (scope) clearPartnerDraft(scope);
+    setDraft(EMPTY_PARTNER_DRAFT);
+    setDraftNotice(null);
+    setConfirmingDiscard(false);
+  };
+  // Only a draft the browser refused to keep is lost by closing the tab.
+  useEffect(() => {
+    if (draftNotice !== "unsaved") return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [draftNotice]);
+
+  const {
+    name,
+    description,
+    face,
+    language,
+    soul,
+    selection,
+    backupSelection,
+    workspaceId,
+    assets,
+    stepIndex,
+    furthestStep,
+  } = draft;
+  const step = steps[stepIndex].key;
 
   const [llmOptions, setLLMOptions] = useState<LLMOption[]>([]);
   const [activeLLMDefault, setActiveLLMDefault] = useState<LLMSelection | null>(
@@ -83,10 +138,13 @@ export default function NewPartnerPage() {
   const [llmError, setLLMError] = useState(false);
 
   const [toolOptions, setToolOptions] = useState<ToolOptions | null>(null);
-  const [enabledTools, setEnabledTools] = useState<string[]>([]);
-  const [builtinTools, setBuiltinTools] = useState<string[]>([]);
-  const [mcpTools, setMcpTools] = useState<string[]>([]);
-  const [toolsTouched, setToolsTouched] = useState(false);
+  // Untouched means everything except MCP: those tools reach host-side
+  // capabilities, so a new partner gets them only by an explicit pick here.
+  const tools = draft.tools ?? {
+    enabled: toolOptions?.tools.map((tool) => tool.name) ?? [],
+    builtin: toolOptions?.builtin_tools.map((tool) => tool.name) ?? [],
+    mcp: [],
+  };
 
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
@@ -104,33 +162,29 @@ export default function NewPartnerPage() {
       }
     })();
     void getToolOptions()
-      .then((options) => {
-        setToolOptions(options);
-        setEnabledTools(options.tools.map((tool) => tool.name));
-        setBuiltinTools(options.builtin_tools.map((tool) => tool.name));
-        // MCP starts empty: these tools reach host-side capabilities, so a new
-        // partner gets them only by an explicit pick here.
-        setMcpTools([]);
-      })
+      .then(setToolOptions)
       .catch(() => {});
   }, []);
 
   const canContinue = step !== "identity" || Boolean(name.trim());
 
+  const goTo = (index: number) => {
+    const next = Math.min(Math.max(index, 0), steps.length - 1);
+    updateDraft({
+      stepIndex: next,
+      furthestStep: Math.max(furthestStep, next),
+    });
+  };
   const goNext = () => {
     if (!canContinue) return;
-    setStepIndex((index) => Math.min(index + 1, steps.length - 1));
+    goTo(stepIndex + 1);
   };
-  const goBack = () => setStepIndex((index) => Math.max(index - 1, 0));
 
   const submit = async () => {
     if (!name.trim()) return;
     setCreating(true);
     setError("");
     try {
-      const allTools = toolOptions?.tools.map((tool) => tool.name) ?? [];
-      const allBuiltin =
-        toolOptions?.builtin_tools.map((tool) => tool.name) ?? [];
       const result = await createPartner({
         name: name.trim(),
         description: description.trim() || undefined,
@@ -143,23 +197,16 @@ export default function NewPartnerPage() {
         avatar: face.avatar || undefined,
         // Untouched = default-everything → persist as null so newly
         // configured tools are picked up automatically later.
-        enabled_tools: toolsTouched
-          ? enabledTools
-          : enabledTools.length === allTools.length
-            ? null
-            : enabledTools,
-        builtin_tools: toolsTouched
-          ? builtinTools
-          : builtinTools.length === allBuiltin.length
-            ? null
-            : builtinTools,
+        enabled_tools: draft.tools?.enabled ?? null,
+        builtin_tools: draft.tools?.builtin ?? null,
         // Never null for MCP: the list stays explicit so a server configured
         // later is not silently inherited by this partner.
-        mcp_tools: mcpTools,
+        mcp_tools: tools.mcp,
         workspace_id: workspaceId,
         assets: workspaceId ? undefined : assets,
         start: true,
       });
+      if (scope) clearPartnerDraft(scope);
       // Land in the chat tab — the partner is ready to talk to right away
       // (any provisioning misses are visible on the Configure tab's library).
       router.push(`/partners/${result.partner_id}`);
@@ -197,11 +244,6 @@ export default function NewPartnerPage() {
   const modelSummary = describeSelection(selection, t("System default"));
   const backupSummary = describeSelection(backupSelection, t("No backup"));
 
-  const assetCount =
-    assets.knowledge_bases.length +
-    assets.skills.length +
-    assets.notebooks.length;
-
   const stepTitle: Record<StepKey, { title: string; subtitle: string }> = {
     identity: {
       title: t("Who is this partner?"),
@@ -234,7 +276,7 @@ export default function NewPartnerPage() {
   return (
     <div className="flex h-full flex-col">
       {/* Top bar: back link + step indicator */}
-      <div className="flex items-center justify-between px-6 pt-5">
+      <div className="flex items-center justify-between gap-x-4 px-6 pt-5">
         <Link
           href="/partners"
           data-bar-shows
@@ -264,8 +306,8 @@ export default function NewPartnerPage() {
                 )}
                 <button
                   type="button"
-                  disabled={index > stepIndex}
-                  onClick={() => setStepIndex(index)}
+                  disabled={creating || index > furthestStep || (index > 0 && !name.trim())}
+                  onClick={() => goTo(index)}
                   className="group flex items-center gap-1.5 disabled:cursor-default"
                   aria-label={label}
                 >
@@ -294,6 +336,38 @@ export default function NewPartnerPage() {
         </ol>
         <span className="w-16" />
       </div>
+      {/* Always takes its line, so the form doesn't jump on the first keystroke. */}
+      <div className="flex min-h-[34px] items-center justify-center px-6 pt-3 text-center text-[12px] text-[var(--muted-foreground)]">
+        {draftNotice === "saved" ? (
+          <span>{t("Draft saved")}</span>
+        ) : draftNotice === "restored" ? (
+          <div role="status" className="flex flex-wrap items-center justify-center gap-x-2">
+            {t("Draft restored")}
+            <button
+              type="button"
+              disabled={creating}
+              onClick={() => setConfirmingDiscard(true)}
+              className="rounded-md px-1.5 py-0.5 font-medium underline-offset-2 hover:text-[var(--foreground)] hover:underline disabled:opacity-40"
+            >
+              {t("Start over")}
+            </button>
+          </div>
+        ) : draftNotice === "unsaved" ? (
+          <p role="alert" className="text-[var(--destructive)]">
+            {t("This browser could not save the draft. It will be lost if you leave this page.")}
+          </p>
+        ) : null}
+      </div>
+      <ConfirmDialog
+        open={confirmingDiscard}
+        title={t("Discard this draft?")}
+        confirmLabel={t("Start over")}
+        tone="danger"
+        onConfirm={discardDraft}
+        onCancel={() => setConfirmingDiscard(false)}
+      >
+        {t("This clears what you entered and cannot be undone.")}
+      </ConfirmDialog>
 
       {/* Step body */}
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -309,7 +383,7 @@ export default function NewPartnerPage() {
                 </label>
                 <input
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => updateDraft({ name: e.target.value })}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") goNext();
                   }}
@@ -324,7 +398,7 @@ export default function NewPartnerPage() {
                 </label>
                 <input
                   value={description}
-                  onChange={(e) => setDescription(e.target.value)}
+                  onChange={(e) => updateDraft({ description: e.target.value })}
                   placeholder={t("What is this partner for?")}
                   className="w-full rounded-xl border border-[var(--border)] bg-transparent px-3.5 py-2.5 text-[14px] outline-none transition-colors focus:border-[var(--ring)]"
                 />
@@ -333,7 +407,7 @@ export default function NewPartnerPage() {
                 <label className="mb-2 block text-[13px] font-medium">
                   {t("Face")}
                 </label>
-                <FaceEditor name={name} value={face} onChange={setFace} />
+                <FaceEditor name={name} value={face} onChange={(next) => updateDraft({ face: next })} />
               </div>
               <div>
                 <label className="mb-1.5 block text-[13px] font-medium">
@@ -341,14 +415,14 @@ export default function NewPartnerPage() {
                 </label>
                 <PartnerReplyLanguageSelect
                   value={language}
-                  onChange={setLanguage}
+                  onChange={(next) => updateDraft({ language: next })}
                   className="w-48 rounded-xl border border-[var(--border)] bg-transparent px-3 py-2 text-[14px] outline-none transition-colors focus:border-[var(--ring)]"
                 />
               </div>
             </div>
           )}
 
-          {step === "soul" && <SoulPicker value={soul} onChange={setSoul} />}
+          {step === "soul" && <SoulPicker value={soul} onChange={(next) => updateDraft({ soul: next })} />}
 
           {step === "mind" && (
             <div className="space-y-6">
@@ -362,7 +436,7 @@ export default function NewPartnerPage() {
                   value={selection}
                   loading={llmLoading}
                   error={llmError}
-                  onChange={setSelection}
+                  onChange={(next) => updateDraft({ selection: next })}
                 />
               </div>
               <div>
@@ -377,26 +451,23 @@ export default function NewPartnerPage() {
                   error={llmError}
                   noneLabel={t("No backup")}
                   noneDetail={t("Failed turns are not retried.")}
-                  onChange={setBackupSelection}
+                  onChange={(next) => updateDraft({ backupSelection: next })}
                 />
               </div>
               <ToolPicker
                 options={toolOptions}
-                enabledTools={enabledTools}
-                builtinTools={builtinTools}
-                mcpTools={mcpTools}
-                onChangeEnabledTools={(next) => {
-                  setToolsTouched(true);
-                  setEnabledTools(next);
-                }}
-                onChangeBuiltinTools={(next) => {
-                  setToolsTouched(true);
-                  setBuiltinTools(next);
-                }}
-                onChangeMcpTools={(next) => {
-                  setToolsTouched(true);
-                  setMcpTools(next);
-                }}
+                enabledTools={tools.enabled}
+                builtinTools={tools.builtin}
+                mcpTools={tools.mcp}
+                onChangeEnabledTools={(enabled) =>
+                  updateDraft({ tools: { ...tools, enabled } })
+                }
+                onChangeBuiltinTools={(builtin) =>
+                  updateDraft({ tools: { ...tools, builtin } })
+                }
+                onChangeMcpTools={(mcp) =>
+                  updateDraft({ tools: { ...tools, mcp } })
+                }
               />
             </div>
           )}
@@ -406,15 +477,20 @@ export default function NewPartnerPage() {
               <PartnerWorkspacePicker
                 value={workspaceId}
                 onChange={(id, label) => {
-                  setWorkspaceId(id);
-                  setWorkspaceName(label);
+                  updateDraft({ workspaceId: id, workspaceName: label });
                 }}
               />
               {!workspaceId && (
                 <AssetPicker
                   value={assets}
-                  onChange={setAssets}
-                  preselectAllSkills
+                  onChange={(next, labels) =>
+                    updateDraft({
+                      assets: next,
+                      assetLabels: { ...draft.assetLabels, ...labels },
+                      assetsTouched: true,
+                    })
+                  }
+                  preselectAllSkills={!draft.assetsTouched}
                 />
               )}
             </div>
@@ -422,58 +498,17 @@ export default function NewPartnerPage() {
 
           {step === "review" && (
             <div className="space-y-3">
-              <dl className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)]">
-                {[
-                  [t("Name"), name.trim() || "—"],
-                  [t("Description"), description.trim() || "—"],
-                  [t("Soul"), soulSummary],
-                  [
-                    t("Workspace"),
-                    workspaceId
-                      ? workspaceName
-                      : t("Partner private workspace"),
-                  ],
-                  [t("Model"), modelSummary],
-                  [t("Backup model"), backupSummary],
-                  [
-                    t("Tools"),
-                    `${enabledTools.length} ${t("System tools")}${
-                      mcpTools.length
-                        ? ` · ${mcpTools.length} ${t("MCP tools")}`
-                        : ""
-                    }`,
-                  ],
-                  [
-                    t("Library"),
-                    workspaceId
-                      ? t("Live workspace resources")
-                      : assetCount > 0
-                        ? t("{{count}} items will be copied", {
-                            count: assetCount,
-                          })
-                        : t(
-                            "Nothing assigned yet — this partner only knows what you tell it.",
-                          ),
-                  ],
-                ].map(([label, valueText]) => (
-                  <div
-                    key={label}
-                    className="flex items-baseline gap-4 px-4 py-3"
-                  >
-                    <dt className="w-24 shrink-0 text-[12.5px] text-[var(--muted-foreground)]">
-                      {label}
-                    </dt>
-                    <dd className="min-w-0 truncate text-[13.5px] text-[var(--foreground)]">
-                      {valueText}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-              <p className="text-[12.5px] text-[var(--muted-foreground)]">
-                {t(
-                  "You can connect Feishu, Telegram, Slack and more right after creating.",
-                )}
-              </p>
+              <PartnerReview
+                draft={draft}
+                toolOptions={toolOptions}
+                soulSummary={soulSummary}
+                modelSummary={modelSummary}
+                backupSummary={backupSummary}
+                disabled={creating}
+                onEdit={(target) =>
+                  goTo(steps.findIndex(({ key }) => key === target))
+                }
+              />
               {error && (
                 <p className="rounded-lg border border-[var(--destructive)] bg-[var(--secondary)] px-3 py-2 text-[13px] text-[var(--destructive)]">
                   {error}
@@ -491,8 +526,8 @@ export default function NewPartnerPage() {
         <div className="mx-auto flex w-full max-w-2xl items-center justify-between">
           <button
             type="button"
-            onClick={goBack}
-            disabled={stepIndex === 0}
+            onClick={() => goTo(stepIndex - 1)}
+            disabled={creating || stepIndex === 0}
             className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[13.5px] text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)] disabled:invisible"
           >
             <ArrowLeft className="h-4 w-4" />

@@ -40,6 +40,7 @@ from deeptutor.services.partners.runtime_status import (
     get_partner_runtime_status_repository,
 )
 from deeptutor.services.partners.sessions import PartnerSessionStore
+from deeptutor.services.partners.turn_failure import TURN_FAILURE_KEY
 from deeptutor.services.partners.workspace import (
     DEFAULT_SOUL,
     ensure_partner_workspace,
@@ -1402,7 +1403,11 @@ class PartnerManager:
         media: list[str],
         turn: "LiveTurn",
     ) -> None:
+        failure: dict[str, Any] | None = None
+
         async def on_event(event: Any) -> None:
+            nonlocal failure
+            failure = (getattr(event, "metadata", None) or {}).get(TURN_FAILURE_KEY) or failure
             turn.emit({"type": "stream_event", "event": event.to_dict()})
 
         try:
@@ -1413,7 +1418,10 @@ class PartnerManager:
                 media=media,
                 on_event=on_event,
             )
-            turn.finish([{"type": "content", "content": final}, {"type": "done"}])
+            reply = {"type": "content", "content": final}
+            if failure:
+                reply["failure"] = failure
+            turn.finish([reply, {"type": "done"}])
         except asyncio.CancelledError:
             turn.finish([{"type": "stopped"}])
             raise
