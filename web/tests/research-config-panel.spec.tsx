@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -24,7 +24,9 @@ function Harness() {
   const [value, setValue] = useState(createEmptyResearchConfig());
   const [confirmed, setConfirmed] = useState(false);
   const { valid, errors } = validateResearchConfig(value);
-  latest = value;
+  useEffect(() => {
+    latest = value;
+  }, [value]);
   return (
     <CapabilityConfigCard
       capability="deep_research"

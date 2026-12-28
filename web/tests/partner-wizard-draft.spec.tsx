@@ -1,7 +1,7 @@
 /** The New partner wizard: leaving, coming back, and what Review promises. */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import NewPartnerPage from "@/app/(workspace)/partners/new/page";
+import NewPartnerPage from "@/app/(shell)/(workspace)/partners/new/page";
 import { partnerDraftScope, readPartnerDraft } from "@/lib/partner-wizard-draft";
 import { updateRecoveryPrincipal } from "@/lib/recovery-principal";
 

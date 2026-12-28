@@ -7,7 +7,7 @@ import { MasteryRequestError, type MasteryFolder, type MasteryTopic } from '@/li
 import { groupByFolder } from '@/lib/mastery-folders'
 import { TopicAtlas } from '@/components/space/learning/TopicAtlas'
 import { CreateTopicWizard } from '@/components/space/learning/CreateTopicWizard'
-import MasteryTopicPage from '@/app/(workspace)/learning/mastery/[pathId]/page'
+import MasteryTopicPage from '@/app/(shell)/(workspace)/learning/mastery/[pathId]/page'
 
 initI18n('en')
 

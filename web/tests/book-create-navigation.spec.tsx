@@ -34,12 +34,12 @@ vi.mock('@/lib/book-api', () => ({
   BookApiError: class BookApiError extends Error {},
   bookApi: { create: nav.create },
 }))
-vi.mock('@/app/(workspace)/learning/books/components/BookLibrary', () => ({
+vi.mock('@/app/(shell)/(workspace)/learning/books/components/BookLibrary', () => ({
   default: ({ onNewBook }: { onNewBook: () => void }) => (
     <button onClick={onNewBook}>New book</button>
   ),
 }))
-vi.mock('@/app/(workspace)/learning/books/components/BookCreator', () => ({
+vi.mock('@/app/(shell)/(workspace)/learning/books/components/BookCreator', () => ({
   default: ({ back, onCancel, onCreate, failure, loading }: any) => (
     <div data-testid="creator">
       {back}
@@ -51,14 +51,14 @@ vi.mock('@/app/(workspace)/learning/books/components/BookCreator', () => ({
     </div>
   ),
 }))
-vi.mock('@/app/(workspace)/learning/books/components/BookGenerationActivity', () => ({
+vi.mock('@/app/(shell)/(workspace)/learning/books/components/BookGenerationActivity', () => ({
   default: () => null,
 }))
-vi.mock('@/app/(workspace)/learning/books/components/PageReader', () => ({ default: () => null }))
-vi.mock('@/app/(workspace)/learning/books/components/BookChatPanel', () => ({ default: () => null }))
-vi.mock('@/app/(workspace)/learning/books/components/SpineEditor', () => ({ default: () => null }))
+vi.mock('@/app/(shell)/(workspace)/learning/books/components/PageReader', () => ({ default: () => null }))
+vi.mock('@/app/(shell)/(workspace)/learning/books/components/BookChatPanel', () => ({ default: () => null }))
+vi.mock('@/app/(shell)/(workspace)/learning/books/components/SpineEditor', () => ({ default: () => null }))
 
-import BookPage from '@/app/(workspace)/learning/books/BooksRoute'
+import BookPage from '@/app/(shell)/(workspace)/learning/books/BooksRoute'
 import { bookDraftScope, readBookDraft, writeBookDraft } from '@/lib/book-draft'
 import { BookSocketOutcomeUnknownError } from '@/lib/book-ws-operation'
 import { setCoveredPath } from '@/lib/page-cover'

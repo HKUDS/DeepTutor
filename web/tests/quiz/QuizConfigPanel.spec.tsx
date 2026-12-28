@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -35,7 +35,9 @@ function Host({
   const [value, setValue] = useState({ ...DEFAULT_QUIZ_CONFIG, ...initial });
   const [pdf, setPdf] = useState<File | null>(null);
   const [confirmed, setConfirmed] = useState(startConfirmed);
-  current = value;
+  useEffect(() => {
+    current = value;
+  }, [value]);
   return (
     <CapabilityConfigCard
       capability="deep_question"

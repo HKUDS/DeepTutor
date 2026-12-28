@@ -16,7 +16,7 @@ initI18n('en')
 // jsdom has no layout: these cases hold the wrapping rules and accessible
 // names in place, while actual widths still need checking in a browser.
 const page = readFileSync(
-  path.resolve(process.cwd(), 'app/(workspace)/learning/mastery/[pathId]/page.tsx'),
+  path.resolve(process.cwd(), 'app/(shell)/(workspace)/learning/mastery/[pathId]/page.tsx'),
   'utf8'
 )
 

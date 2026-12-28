@@ -455,7 +455,7 @@ export default function OrganizedSessionList({
             <span className="relative flex h-[21px] min-w-[21px] shrink-0 items-center justify-end">
               <RecordTime
                 seconds={rowTime}
-                className={menuOpen ? "invisible" : "group-hover/session:invisible group-focus-within/session:invisible"}
+                className={`dt-session-time ${menuOpen ? "invisible" : "group-hover/session:invisible group-focus-within/session:invisible"}`}
               />
               <button
                 type="button"
@@ -476,10 +476,10 @@ export default function OrganizedSessionList({
                   );
                   setOpenMenuId(session.session_id);
                 }}
-                className={`absolute right-0 rounded p-1 hover:bg-[var(--muted)] ${
+                className={`dt-session-action absolute right-0 inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--muted)] ${
                   menuOpen
                     ? "opacity-100"
-                    : "opacity-0 group-hover/session:opacity-100 focus:opacity-100"
+                    : "opacity-100 md:opacity-0 md:group-hover/session:opacity-100 md:focus:opacity-100"
                 }`}
                 aria-label={t("Conversation actions")}
                 aria-haspopup="menu"
@@ -508,10 +508,10 @@ export default function OrganizedSessionList({
                 );
                 setOpenMenuId(session.session_id);
               }}
-              className={`rounded p-1 hover:bg-[var(--muted)] ${timeline ? "absolute right-0" : ""} ${
+              className={`dt-session-action inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--muted)] ${timeline ? "absolute right-0" : ""} ${
                 menuOpen
                   ? "opacity-100"
-                  : "opacity-0 group-hover/session:opacity-100 focus:opacity-100"
+                  : "opacity-100 md:opacity-0 md:group-hover/session:opacity-100 md:focus:opacity-100"
               }`}
               aria-label={t("Conversation actions")}
               aria-haspopup="menu"

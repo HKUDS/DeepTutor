@@ -365,7 +365,12 @@ class HandoffCapability(TurnCapability):
         from deeptutor.knowledge.kb_types import SUBAGENT_KB_TYPE
         from deeptutor.multi_user.knowledge_access import resolve_kb_metadata
         from deeptutor.services.subagent import get_backend, load_subagent_settings
-        from deeptutor.services.subagent.sessions import remember_session
+        from deeptutor.services.subagent.sessions import (
+            get_session,
+            remember_session,
+            session_key,
+            session_lock,
+        )
 
         meta = resolve_kb_metadata(connection)
         if not meta or meta.get("type") != SUBAGENT_KB_TYPE:
@@ -382,25 +387,28 @@ class HandoffCapability(TurnCapability):
         config = settings.backend(kind)
         if not config.system_prompt.strip():
             config = replace(config, system_prompt=_HANDOFF_INSTRUCTION)
-        registry_key, session_id = _session(context, name)
-        image_dir, images = (
-            _stage_images(context) if getattr(config, "forward_images", False) else (None, [])
-        )
+        chat_sid = str(getattr(context, "session_id", "") or "").strip()
+        registry_key = session_key(chat_sid, name) if chat_sid else ""
         relay = _AgentRelay(writer)
-        try:
-            result = await backend.consult(
-                context.user_message,
-                on_event=relay,
-                cwd=cwd or None,
-                session_id=session_id,
-                config=config,
-                images=images or None,
+        async with session_lock(registry_key):
+            session_id = get_session(registry_key) if registry_key else None
+            image_dir, images = (
+                _stage_images(context) if getattr(config, "forward_images", False) else (None, [])
             )
-        finally:
-            _drop_images(image_dir)
+            try:
+                result = await backend.consult(
+                    context.user_message,
+                    on_event=relay,
+                    cwd=cwd or None,
+                    session_id=session_id,
+                    config=config,
+                    images=images or None,
+                )
+            finally:
+                _drop_images(image_dir)
+            if result.session_id and registry_key:
+                remember_session(registry_key, result.session_id, kind=kind, cwd=cwd)
         await relay.flush()
-        if result.session_id and registry_key:
-            remember_session(registry_key, result.session_id, kind=kind, cwd=cwd)
         reply = (result.final_text or "").strip()
         if not reply and not writer.wrote:
             raise HandoffError(result.error or f"{name} produced no answer.")

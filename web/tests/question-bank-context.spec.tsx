@@ -1,7 +1,7 @@
 import { act, configure, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useSyncExternalStore } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import SpaceQuestionsPage from '@/app/(utility)/space/questions/page'
+import SpaceQuestionsPage from '@/app/(shell)/(utility)/space/questions/page'
 import {
   bankReturnQuery,
   readBankList,

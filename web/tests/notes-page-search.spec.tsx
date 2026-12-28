@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
-import CoWriterHomePage from '@/app/(workspace)/co-writer/page'
+import CoWriterHomePage from '@/app/(shell)/(workspace)/co-writer/page'
 import { listNotes, searchNotes, type NoteSummary } from '@/lib/notes-api'
 
 const t = vi.hoisted(

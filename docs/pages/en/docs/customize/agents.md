@@ -6,9 +6,24 @@ quadrant: how-to
 
 **Subagents** (`/agents`) turns other agents into live context for DeepTutor. It does two distinct things: it lets you **consult a live agent** (any of 11 supported subagent connectors, a configured ACP agent, or one of your Partners) from inside a chat turn, and it lets you **import Claude Code, Codex, or ChatGPT history** as named, searchable, resumable agents.
 
+## Who answers?
+
+Suppose you want a teacher to explain a bug and consult Codex about the code. Keep **DeepTutor** selected under **Who answers**, choose the **teacher** persona and select Codex under **Partners → Ask subagent**.
+
+```text
+Your message
+├─ DeepTutor answers
+│  ├─ Settings → Models supplies the chat model
+│  ├─ Persona guides how it explains the answer
+│  └─ Optional consult → agent or Partner → DeepTutor writes the reply
+└─ Who answers → agent or Partner → their reply goes straight to you
+```
+
+The assistant's display name labels the conversation. To change the model behind DeepTutor, use the model selector. To get Codex's own reply, choose Codex under **Who answers** instead.
+
 ## Where it is
 
-Open **Account Menu → Apps and extensions → Subagents** (`/agents`). From a **Chat** turn you can also reach live agents directly by typing **`@`** or clicking **`+`** in the composer to open the unified context card.
+Open **Account Menu → Apps and extensions → Subagents** (`/agents`). From a **Chat** turn you can also reach live agents directly by typing **`@`** or clicking **`+`** in the composer to open the unified context card. Use **Ask partner** to consult a Partner with its own session and resources.
 
 ![Subagents](/screenshots/dev/agents.png)
 
@@ -34,7 +49,7 @@ When you consult a connected agent, DeepTutor does not paste a transcript — it
 
 ### Consulting from chat
 
-Select the agent from the **`+` / `@`** context card (or the Agent chip), then set **Max rounds DeepTutor may ask** — the ceiling on how many back-and-forth rounds the consult may take. The selection persists until cleared or replaced.
+Select the agent from the **`+` / `@`** context card (or the Agent chip), then set **Max rounds DeepTutor may ask** — the ceiling on how many back-and-forth rounds the consult may take. Choose **This turn only** for a one-off consult or **Every turn** to keep the selection until you clear or replace it.
 
 ### What a live consult looks like
 

@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { FileText } from 'lucide-react'
 import type { ComponentProps } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { FeatureCrumb, InstanceCrumb, type CrumbItem } from '@/components/layout/LocationCrumbs'
+import { InstanceCrumb, type CrumbItem } from '@/components/layout/LocationCrumbs'
+import { FeatureCrumb } from '@/components/sidebar/PageBar'
 import { initI18n } from '@/i18n/init'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))

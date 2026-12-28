@@ -57,6 +57,28 @@ def test_weekly_wall_time_survives_dst_and_reload(store):
     ]
 
 
+def test_edit_first_wall_time_after_dst_gap(store):
+    event = create(
+        store,
+        start="2026-03-22T02:00:00Z",  # 03:00 in Berlin
+        end="2026-03-22T03:00:00Z",
+        rrule="FREQ=WEEKLY;COUNT=3",
+    )
+    key = occurrences(store)[1].occurrence
+    assert key == "2026-03-29T01:00:00Z"  # The clock jumps from 01:59:59 to 03:00.
+    patch(store, event, "this", key, title="Exam")
+    assert [row.title for row in occurrences(store)] == ["Study", "Exam", "Study"]
+
+
+def test_delete_only_the_selected_second_of_a_series(store):
+    event = create(store, end="2026-03-22T08:00:01Z", rrule="FREQ=DAILY;BYSECOND=0,1,2;COUNT=3")
+    store.delete(event.id, "this", "2026-03-22T08:00:01Z")
+    assert [row.start for row in occurrences(store)] == [
+        "2026-03-22T08:00:00Z",
+        "2026-03-22T08:00:02Z",
+    ]
+
+
 def test_all_day_exclusive_range_and_local_zone(store):
     create(store, all_day=True, start="2026-03-22", end="2026-03-24")
     assert (

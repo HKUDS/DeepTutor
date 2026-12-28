@@ -298,7 +298,7 @@ export default function AdminUsersPage() {
     );
 
   return (
-    <div className="h-screen overflow-y-auto bg-[var(--background)] px-4 py-10 [scrollbar-gutter:stable]">
+    <div className="h-screen overflow-y-auto overflow-x-hidden bg-[var(--background)] px-4 py-10 [scrollbar-gutter:stable]">
       <div className="mx-auto max-w-3xl">
         {/* Header */}
         <div className="mb-8">
@@ -309,8 +309,8 @@ export default function AdminUsersPage() {
             <ArrowLeft size={16} />
             {t("Back")}
           </Link>
-          <div className="flex items-start justify-between gap-4">
-            <div>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
               <h1 className="font-serif text-xl font-semibold text-[var(--foreground)]">
                 {t("User Management")}
               </h1>
@@ -318,10 +318,10 @@ export default function AdminUsersPage() {
                 {t("Manage registered accounts")}
               </p>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
               <button
                 onClick={openCreateDialog}
-                className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm
                            border border-[var(--border)] text-[var(--foreground)]
                            hover:bg-[var(--card)] transition-colors"
               >
@@ -330,7 +330,7 @@ export default function AdminUsersPage() {
               </button>
               <button
                 onClick={openImportDialog}
-                className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm
                            border border-[var(--border)] text-[var(--foreground)]
                            hover:bg-[var(--card)] transition-colors"
               >
@@ -340,7 +340,7 @@ export default function AdminUsersPage() {
               <button
                 onClick={load}
                 disabled={loading}
-                className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm
                            border border-[var(--border)] text-[var(--muted-foreground)]
                            hover:text-[var(--foreground)] hover:bg-[var(--card)]
                            disabled:opacity-50 transition-colors"
@@ -479,7 +479,8 @@ export default function AdminUsersPage() {
               </button>
             </div>
           ) : (
-            <table className="w-full text-sm">
+            <div className="w-full overflow-x-auto">
+            <table className="w-full min-w-[640px] text-sm">
               <thead>
                 <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--muted-foreground)] uppercase tracking-wider">
                   <th className="w-12 px-5 py-3">
@@ -694,6 +695,7 @@ export default function AdminUsersPage() {
                 })}
               </tbody>
             </table>
+            </div>
           )}
         </div>
 

@@ -85,6 +85,17 @@ Use **Test** before **Apply**—a green test confirms the profile can complete a
 
 See [Chat Workspace](/docs/learning-workspace/chat/) for how Chat uses these models in context, and [Providers](/docs/get-started/providers/) for setup recipes.
 
+### Try keyless web search and fetch with WebRouter
+
+DeepTutor 1.7.6 includes [WebRouter](https://github.com/Nimbleway/webrouter) for both tools when the providers module is installed. The two settings are independent and need no WebRouter API key.
+
+1. In **Settings → Providers**, choose **Add provider**, select **WebRouter (no proxy support)**, and click **Continue**. Skip this step if WebRouter is already configured.
+2. In **Settings → Search**, choose **Add search configuration**, select the WebRouter provider, and click **Continue**. Choose **Set as default** for the new configuration. WebRouter search requires a blank search proxy.
+3. On the same page, under **Web fetch backend**, choose **WebRouter** in **Backend** and click **Apply** to save your changes. If the page shows a `DEEPTUTOR_FETCH_BACKEND` override, the deployment setting takes precedence.
+4. In a chat that has access to the web tools, ask: “Search the web for the Python `pathlib` documentation, then fetch `https://docs.python.org/3/library/pathlib.html` and show me the section on `Path.read_text`.” Look for search results with source links and Markdown from the fetched page. The chat still uses your configured language model.
+
+Both adapters ignore backend credentials from the server environment in this setup. Web Fetch is for public URLs and still applies DeepTutor’s URL safety checks. See the [WebRouter documentation](https://docs.webrouter.net/) for details on backend routing.
+
 ## Knowledge & documents
 
 **Settings → Knowledge & documents** (`/settings/knowledge`) selects the **document parsing** engine that converts uploads into text for knowledge bases and question generation—**Text-only** (`text_only`), **MinerU** (`mineru`), **Docling** (`docling`, local or remote Docling Serve with layout/enrichment options), **markitdown** (`markitdown`), **PyMuPDF4LLM** (`pymupdf4llm`), **LiteParse** (`liteparse`), **PaddleOCR** (`paddle`), or **Apache Tika** (`tika`)—plus the optional **Image description model** for describing embedded figures. Local model downloads are **off by default**. See [Knowledge Center → Document parsing](/docs/learning-workspace/knowledge/#document-parsing).

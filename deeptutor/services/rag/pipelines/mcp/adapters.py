@@ -7,24 +7,21 @@ import json
 import re
 from urllib.parse import urlparse
 
-from deeptutor.services.mcp.manager import MCPResponse
-
 from .source import Source, SourceError
 
 
-def _data(response: MCPResponse):
+def _data(response):
+    """The server's structured result, or its text parsed as JSON when it has none."""
     if response.data is not None:
         return response.data
     try:
-        return json.loads(response.text)
+        return json.loads(response.content)
     except ValueError:
-        return response.text
+        return response.content
 
 
-def _text(response: MCPResponse) -> str:
-    if response.text != "(no output)":
-        return response.text.strip()
-    return json.dumps(response.data, ensure_ascii=False) if response.data else ""
+def _text(response) -> str:
+    return "" if response.content == "(no output)" else response.content.strip()
 
 
 def _chunk(title: str, url: str, text: str) -> dict:

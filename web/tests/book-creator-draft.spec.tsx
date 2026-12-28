@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-import BookCreator from '@/app/(workspace)/learning/books/components/BookCreator'
+import BookCreator from '@/app/(shell)/(workspace)/learning/books/components/BookCreator'
 import { BookApiError } from '@/lib/book-api'
 import { bookDraftScope, readBookDraft, writeBookDraft } from '@/lib/book-draft'
 import type { Book, BookProposal } from '@/lib/book-types'

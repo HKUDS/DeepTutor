@@ -13,7 +13,7 @@ from deeptutor.multi_user.paths import current_owner_id
 from deeptutor.multi_user.tool_access import allowed_mcp_tools
 from deeptutor.services.mcp import get_mcp_manager, load_mcp_config
 from deeptutor.services.mcp.catalog import get_entry
-from deeptutor.services.mcp.manager import SHARED_OWNER, MCPResponse, wrapped_tool_name
+from deeptutor.services.mcp.manager import SHARED_OWNER, wrapped_tool_name
 from deeptutor.services.mcp.user_config import load_user_mcp_config
 from deeptutor.services.workspace.resources import current_resources
 
@@ -92,13 +92,13 @@ class Source:
         repo_parameter = "repo_name" if "repo_name" in properties else "repoName"
         return replace(self, tools=tools, repo_parameter=repo_parameter)
 
-    async def call(self, tool: str, **arguments: Any) -> MCPResponse:
+    async def call(self, tool: str, **arguments: Any) -> Any:
         if tool not in self.tools:
             raise SourceError("MCP tool unavailable.")
         result = await get_mcp_manager().call_tool_result(
             self.owner, self.name, tool, arguments, timeout=self.timeout, expected_url=self.url
         )
-        if not isinstance(result, MCPResponse) or result.failed:
+        if not result.success:
             raise SourceError("MCP retrieval failed. Check the connection and access permissions.")
         return result
 

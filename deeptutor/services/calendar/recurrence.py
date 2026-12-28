@@ -310,7 +310,7 @@ class Timing:
             target = self.at_key(key)
         except ValueError:
             return False
-        for start in self.starts(target - timedelta(seconds=1)):
+        for start in self.starts(target):
             return self.key(start) == key
         return False
 

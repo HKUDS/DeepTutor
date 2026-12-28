@@ -445,6 +445,10 @@ def _summary_slice(
     raise ValueError("No room for summary material in the selected context window")
 
 
+class _SummaryChanged(Exception):
+    """The stored summary moved while a new one was being written."""
+
+
 class ContextBuilder:
     """Construct history against a bounded plan plus optional summary trace.
 
@@ -804,6 +808,9 @@ class ContextBuilder:
             raise ValueError("Context summary system prompt is not configured")
         return system_prompt.format(summary_language=language_label(language)).strip()
 
+    def _condensation_failure_reason(self, exc: Exception) -> str:
+        return type(exc).__name__
+
     async def build(
         self,
         *,
@@ -838,8 +845,6 @@ class ContextBuilder:
         messages = without_current_message(ancestors, current_message_id)
 
         budget = self._history_budget(llm_config)
-        summary_budget = self._summary_budget(budget, llm_config)
-        recent_budget = self._recent_budget(budget)
 
         stored_summary, covered_rows = branch_summary(session, messages)
         messages = with_current_summary_only(messages, stored_summary)
@@ -882,6 +887,113 @@ class ContextBuilder:
                 previous_model_turn=previous_model_turn,
             )
 
+        try:
+            stored_summary, retained_rows, events = await self._condense(
+                session_id=session_id,
+                llm_config=llm_config,
+                language=language,
+                on_event=on_event,
+                messages=messages,
+                unsummarized=unsummarized,
+                stored_summary=stored_summary,
+                route=route,
+                previous_model_turn=previous_model_turn,
+                session=session,
+                request_guard=request_guard,
+                skip_summary=_skip_summary,
+            )
+        except _SummaryChanged:
+            # An earlier exchange may have been deleted while the summary
+            # model streamed. Read the current branch once, without a second
+            # billable call or stale private state.
+            return await self.build(
+                session_id=session_id,
+                llm_config=llm_config,
+                language=language,
+                on_event=on_event,
+                leaf_message_id=leaf_message_id,
+                current_message_id=current_message_id,
+                request_guard=True,
+                _skip_summary=True,
+            )
+        retained_groups = history_groups(retained_rows, pair_legacy=request_guard)
+        while (
+            len(retained_groups) > 1
+            and self._model_tokens(retained_rows, stored_summary, route) > budget
+        ):
+            retained_groups.pop(0)
+            retained_rows = [row for group in retained_groups for row in group]
+        final_tokens = self._model_tokens(retained_rows, stored_summary, route)
+        replay = replay_history(retained_rows, stored_summary, route)
+        # Chat has a complete-request guard after prompts and schemas are known.
+        # Its 35% target triggers compaction, not a hard failure on the newest
+        # indivisible exchange. Strict consumers retain their old bound.
+        fitted_tokens = None
+        if request_guard:
+            if final_tokens > self._effective_context_window(llm_config):
+                fitted_tokens = _fit_tool_arguments(replay, stored_summary, budget)
+        else:
+            try:
+                self._check_history_budget(final_tokens, budget)
+            except HistoryBudgetExceeded:
+                fitted_tokens = _fit_tool_arguments(replay, stored_summary, budget)
+                if fitted_tokens is None:
+                    raise
+                self._check_history_budget(fitted_tokens, budget)
+        if fitted_tokens is not None:
+            final_tokens = fitted_tokens
+            prompts = get_prompt_manager().load_prompts("chat", "context_summary_agent", language)
+            await self._append_event(
+                events,
+                StreamEvent(
+                    type=StreamEventType.PROGRESS,
+                    source="history_replay",
+                    stage="compact_history",
+                    content=prompts["tool_arguments_omitted"],
+                    metadata=build_trace_metadata(
+                        call_id=new_call_id("history-replay"),
+                        phase="compact_history",
+                        label=prompts["history_replay_label"],
+                        call_kind="history_replay",
+                        call_state="complete",
+                    ),
+                ),
+                on_event,
+            )
+        final_history = self._build_history(stored_summary, retained_rows)
+
+        final_text = build_history_text(final_history)
+        return ContextBuildResult(
+            conversation_history=final_history,
+            conversation_summary=stored_summary,
+            context_text=final_text,
+            events=events,
+            token_count=final_tokens,
+            budget=budget,
+            model_history=replay,
+            previous_model_turn=previous_model_turn,
+        )
+
+    async def _condense(
+        self,
+        *,
+        session_id: str,
+        llm_config: LLMConfig,
+        language: str,
+        on_event: Callable[[StreamEvent], Awaitable[None]] | None,
+        messages: list[dict[str, Any]],
+        unsummarized: list[dict[str, Any]],
+        stored_summary: str,
+        route: dict[str, str] | None,
+        previous_model_turn: dict[str, Any] | None,
+        session: dict[str, Any] | None = None,
+        request_guard: bool = False,
+        skip_summary: bool = False,
+    ) -> tuple[str, list[dict[str, Any]], list[StreamEvent]]:
+        """Persist one successful summary and return the still-unsummarized rows."""
+        budget = self._history_budget(llm_config)
+        summary_budget = self._summary_budget(budget, llm_config)
+        recent_budget = self._recent_budget(budget)
         older_unsummarized, recent_messages = self._select_recent_messages(
             unsummarized, recent_budget, route=route
         )
@@ -966,7 +1078,7 @@ class ContextBuilder:
             )
             if request_guard:
                 summary_kwargs["context_window"] = self._effective_context_window(llm_config)
-            if not _skip_summary and up_to_msg_id and (older_unsummarized or not request_guard):
+            if not skip_summary and up_to_msg_id and (older_unsummarized or not request_guard):
                 new_summary, events = await self._summarize(
                     session_id=session_id,
                     language=language,
@@ -979,7 +1091,7 @@ class ContextBuilder:
             # Keep private transcript/provider details out of diagnostics.
             logger.warning(
                 "Context condensation failed (%s); bounding recent history without advancing its watermark",
-                type(exc).__name__,
+                self._condensation_failure_reason(exc),
             )
 
         if up_to_msg_id and new_summary:
@@ -990,19 +1102,7 @@ class ContextBuilder:
                     session_id, new_summary, up_to_msg_id, expected=session
                 )
                 if not published:
-                    # An earlier exchange may have been deleted while the
-                    # summary model streamed. Read the current branch once,
-                    # without a second billable call or stale private state.
-                    return await self.build(
-                        session_id=session_id,
-                        llm_config=llm_config,
-                        language=language,
-                        on_event=on_event,
-                        leaf_message_id=leaf_message_id,
-                        current_message_id=current_message_id,
-                        request_guard=True,
-                        _skip_summary=True,
-                    )
+                    raise _SummaryChanged
             else:
                 await self.store.update_summary(session_id, new_summary, up_to_msg_id)
             stored_summary = new_summary
@@ -1012,63 +1112,7 @@ class ContextBuilder:
             # unsummarized turns as fit; nothing is marked as summarized, so
             # the next turn retries with the full material.
             retained_rows = unsummarized
-        retained_groups = history_groups(retained_rows, pair_legacy=request_guard)
-        while (
-            len(retained_groups) > 1
-            and self._model_tokens(retained_rows, stored_summary, route) > budget
-        ):
-            retained_groups.pop(0)
-            retained_rows = [row for group in retained_groups for row in group]
-        final_tokens = self._model_tokens(retained_rows, stored_summary, route)
-        replay = replay_history(retained_rows, stored_summary, route)
-        # Chat has a complete-request guard after prompts and schemas are known.
-        # Its 35% target triggers compaction, not a hard failure on the newest
-        # indivisible exchange. Strict consumers retain their old bound.
-        fitted_tokens = None
-        if request_guard:
-            if final_tokens > self._effective_context_window(llm_config):
-                fitted_tokens = _fit_tool_arguments(replay, stored_summary, budget)
-        else:
-            try:
-                self._check_history_budget(final_tokens, budget)
-            except HistoryBudgetExceeded:
-                fitted_tokens = _fit_tool_arguments(replay, stored_summary, budget)
-                if fitted_tokens is None:
-                    raise
-                self._check_history_budget(fitted_tokens, budget)
-        if fitted_tokens is not None:
-            final_tokens = fitted_tokens
-            prompts = get_prompt_manager().load_prompts("chat", "context_summary_agent", language)
-            await self._append_event(
-                events,
-                StreamEvent(
-                    type=StreamEventType.PROGRESS,
-                    source="history_replay",
-                    stage="compact_history",
-                    content=prompts["tool_arguments_omitted"],
-                    metadata=build_trace_metadata(
-                        call_id=new_call_id("history-replay"),
-                        phase="compact_history",
-                        label=prompts["history_replay_label"],
-                        call_kind="history_replay",
-                        call_state="complete",
-                    ),
-                ),
-                on_event,
-            )
-        final_history = self._build_history(stored_summary, retained_rows)
-
-        final_text = build_history_text(final_history)
-        return ContextBuildResult(
-            conversation_history=final_history,
-            conversation_summary=stored_summary,
-            context_text=final_text,
-            events=events,
-            token_count=final_tokens,
-            budget=budget,
-            model_history=replay,
-            previous_model_turn=previous_model_turn,
-        )
+        return stored_summary, retained_rows, events
 
 
 __all__ = [
