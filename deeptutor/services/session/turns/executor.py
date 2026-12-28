@@ -1604,41 +1604,39 @@ class TurnExecutor:
                     )
             else:
                 logger.error("Turn %s failed: %s", turn_id, exc, exc_info=True)
+                failure_metadata = {
+                    "status": "failed",
+                    "error_code": resolved_failure_code,
+                    "retryable": resolved_retryable,
+                }
                 await self._publish_live_event(
                     execution,
                     StreamEvent(
                         type=StreamEventType.ERROR,
                         source=capability_name,
                         content=str(exc),
-                        metadata={
-                            "turn_terminal": True,
-                            "status": "failed",
-                            "error_code": resolved_failure_code,
-                            "retryable": resolved_retryable,
-                        },
+                        metadata={"turn_terminal": True, **failure_metadata},
                     ),
                 )
-                await self._publish_live_event(
-                    execution,
-                    StreamEvent(
-                        type=StreamEventType.DONE,
-                        source=capability_name,
-                        metadata={
-                            "status": "failed",
-                            "error_code": resolved_failure_code,
-                            "retryable": resolved_retryable,
-                        },
-                    ),
-                )
+                # A subscriber can query the same submission on another worker
+                # as soon as it sees DONE. Commit the failure first.
                 with contextlib.suppress(Exception):
                     await self._flush_buffered_events(execution)
-                await self._transition_execution(
+                if await self._transition_execution(
                     execution,
                     "failed",
                     str(exc),
                     failure_code=resolved_failure_code,
                     retryable=resolved_retryable,
-                )
+                ):
+                    await self._publish_live_event(
+                        execution,
+                        StreamEvent(
+                            type=StreamEventType.DONE,
+                            source=capability_name,
+                            metadata=failure_metadata,
+                        ),
+                    )
         finally:
             if usage_token is not None:
                 current_usage.reset(usage_token)
