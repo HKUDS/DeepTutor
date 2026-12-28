@@ -5,6 +5,7 @@ import path from 'node:path';
 import { validateConfig } from './config.mjs';
 import { ProcessGroup, availablePort, waitReady, probe } from './processes.mjs';
 import { WINDOWS, runtimePath } from './platform.mjs';
+import { createWakeGrace } from './wake.mjs';
 
 const SKIP = new Set(['node_modules', 'dist', 'out', 'coverage', 'playwright-report', 'test-results', '.git']);
 
@@ -62,6 +63,15 @@ export class SourceRuntime extends EventEmitter {
     this.group = new ProcessGroup(log);
     this.controller = new AbortController();
     this.state = { protocolVersion: 1, phase: 'idle' };
+    // A miss right after the machine wakes is not evidence that the core died
+    // (see wake.mjs); the grace window keeps it out of the failure breaker.
+    this.wakeGrace = createWakeGrace();
+  }
+
+  /** The machine just woke: give the core a moment before judging it. */
+  notifyWake() {
+    this.wakeGrace.mark();
+    this.unhealthySince = undefined;
   }
 
   update(state) { this.state = { ...this.state, ...state }; this.emit('status', this.state); }
@@ -171,6 +181,7 @@ export class SourceRuntime extends EventEmitter {
         this.unhealthySince = undefined;
         return;
       }
+      if (this.wakeGrace.shouldTolerate()) return;
       // Liveness uses the same event loop as indexing. Keep the recovery grace
       // period: a missed deadline during native work is not a process exit.
       this.unhealthySince ??= Date.now();
