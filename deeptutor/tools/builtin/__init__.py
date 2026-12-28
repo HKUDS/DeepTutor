@@ -180,47 +180,25 @@ async def _semantic_tool_result(
     )
 
 
-def _document_keys_of(value: Any) -> set[str]:
-    """Normalised relative path (under raw/) a document is recognised by, case-exact."""
-    normalized = str(value or "").replace("\\", "/").strip("/")
-    return {normalized} if normalized else set()
-
-
-def _scoped_source_identity(entry: dict[str, Any]) -> set[str] | None:
-    """Document keys one retrieved source entry claims, or ``None`` if it names none.
-
-    Pipelines disagree on how a provenance row names its document —
-    ``document_key`` (LlamaIndex source pages), ``file_name``/``source``
-    (chunk provenance). Full-path namings (``document_key`` and
-    ``source``, the row's location under the KB's ``raw`` directory) are
-    authoritative: when either is present it alone defines the row's
-    identity, and basename-only metadata (``file_name``) cannot widen
-    it (#2374). A row whose full path is under another folder therefore
-    never matches a bare basename request — or a different folder path.
-    Rows that name no document at all (query metadata) stay neutral.
-    """
-    keys: set[str] = set()
-    for field in ("document_key", "source"):
-        keys |= _document_keys_of(entry.get(field))
-    if not keys:
-        keys = _document_keys_of(entry.get("file_name"))
-    return keys or None
-
-
 def _split_scoped_sources(
-    entries: list[Any] | None, source_path: str
+    entries: list[Any] | None, source_path: str, verified_path: str
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Partition retrieved rows into (matching, foreign) for one source scope."""
-    wanted = _document_keys_of(source_path)
+    """Accept only the requested key or its verified location in this knowledge base."""
     matching: list[dict[str, Any]] = []
     foreign: list[dict[str, Any]] = []
     for entry in entries or []:
         if not isinstance(entry, dict):
             continue
-        identity = _scoped_source_identity(entry)
-        if identity is None:
+        # LlamaIndex reports absolute paths for plain text and relative keys for parsed pages.
+        claims = [entry[k] for k in ("document_key", "source") if k in entry]
+        if not claims and "file_name" in entry:
+            claims = [entry["file_name"]]
+        if not claims:
             continue
-        (matching if identity & wanted else foreign).append(entry)
+        if all(isinstance(v, str) and v in (source_path, verified_path) for v in claims):
+            matching.append(entry)
+        else:
+            foreign.append(entry)
     return matching, foreign
 
 
@@ -588,7 +566,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             return await _semantic_tool_result(
                 result, query=query, kb_name=kb_name, vision_supported=vision_supported
             )
-        matching, foreign = _split_scoped_sources(result.get("sources"), source_path)
+        matching, foreign = _split_scoped_sources(result.get("sources"), source_path, str(source))
         if foreign:
             provider = str(result.get("provider") or "").strip() or "rag"
             return ToolResult(
