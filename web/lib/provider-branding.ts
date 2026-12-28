@@ -3,6 +3,7 @@
 export type ProviderIconSpec = { file: string; mono?: boolean; darkFile?: string };
 export const PROVIDER_ICONS: Readonly<Record<string, ProviderIconSpec>> = {
   aihubmix: { file: "aihubmix-color.svg" },
+  ainestra: { file: "ainestra.png" },
   aliyun: { file: "bailian-color.svg" },
   aliyun_iqs: { file: "alibabacloud-color.svg" },
   anthropic: { file: "anthropic.svg", mono: true },
@@ -102,7 +103,11 @@ const PROVIDER_ALIASES: Readonly<Record<string, string>> = {
   "api route": "api_route",
   "future_infra": "futureinfra",
   "volcenginecodingplan": "volcengine_coding_plan",
-  "bytepluscodingplan": "byteplus_coding_plan"
+  "bytepluscodingplan": "byteplus_coding_plan",
+  "ainestra_cloud": "ainestra",
+  "ainestra-cloud": "ainestra",
+  "ainestra cloud": "ainestra",
+  "ainestracloud": "ainestra"
 };
 
 const CHINESE_NAMES: Readonly<Record<string, { name: string; labels: string[] }>> = {

@@ -164,6 +164,10 @@ PROVIDER_ALIASES = {
     "model_go": "modelgo",
     "y-api": "y_api",
     "yapi": "y_api",
+    "ainestra_cloud": "ainestra",
+    "ainestra-cloud": "ainestra",
+    "ainestra cloud": "ainestra",
+    "ainestracloud": "ainestra",
 }
 
 
@@ -433,6 +437,17 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         is_gateway=True,
         detect_by_base_keyword="stdcmpt",
         default_api_base="https://api.stdcmpt.com/v1",
+    ),
+    ProviderSpec(
+        name="ainestra",
+        keywords=("ainestra", "ainestracloud", "ainestra cloud"),
+        env_key="AINESTRA_API_KEY",
+        display_name="Ainestra Cloud",
+        backend="openai_compat",
+        is_gateway=True,
+        detect_by_base_keyword="api.ainestracloud.com",
+        default_api_base="https://api.ainestracloud.com/v1",
+        api_base_by_format=(("anthropic", "https://api.ainestracloud.com"),),
     ),
     ProviderSpec(
         name="volcengine",
