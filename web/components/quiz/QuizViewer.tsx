@@ -266,6 +266,10 @@ export default function QuizViewer({
   const followupThreads = useAllFollowupThreads();
   const [idx, setIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<number, AnswerState>>({});
+  const answersRef = useRef(answers);
+  useEffect(() => {
+    answersRef.current = answers;
+  }, [answers]);
   const lastReportedSignatureRef = useRef("");
 
   const [entryIds, setEntryIds] = useState<Record<string, number>>({});
@@ -350,12 +354,17 @@ export default function QuizViewer({
               previewUrl: null,
             }),
           );
+          // Restore only questions the learner has not touched. A local draft
+          // may have an image read in flight, and a stored verdict belongs to
+          // the stored answer, not to the draft.
+          const canRestore =
+            questionIndex !== undefined && !answersRef.current[questionIndex];
           if (
-            questionIndex !== undefined &&
+            canRestore &&
             (entry.user_answer || persistedImages.length > 0)
           ) {
             setAnswers((prev) => {
-              if (prev[questionIndex]?.submitted) return prev;
+              if (prev[questionIndex]) return prev;
               return {
                 ...prev,
                 [questionIndex]: {
@@ -374,7 +383,7 @@ export default function QuizViewer({
           // is still empty so an in-flight judge run isn't clobbered.
           const storedVerdict = parseQuizVerdict(entry.ai_verdict);
           if (
-            questionIndex !== undefined &&
+            canRestore &&
             ((entry.ai_judgment && entry.ai_judgment.length > 0) ||
               storedVerdict)
           ) {
@@ -907,6 +916,20 @@ export default function QuizViewer({
   return (
     <div
       data-chat-grow="quiz"
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = canAttachImage && !ans.submitted ? "copy" : "none";
+      }}
+      onDrop={(event) => {
+        if (!event.dataTransfer.files.length) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (canAttachImage && !ans.submitted) {
+          void attachImages(Array.from(event.dataTransfer.files));
+        }
+      }}
       className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)]"
     >
       <div className="flex items-center gap-2 border-b border-[var(--border)] px-3 py-2">
@@ -1337,16 +1360,6 @@ export default function QuizViewer({
               <button
                 type="button"
                 onClick={handlePickImageClick}
-                onDragOver={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  event.dataTransfer.dropEffect = "copy";
-                }}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  void attachImages(Array.from(event.dataTransfer.files));
-                }}
                 className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-[12px] text-[var(--muted-foreground)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)]"
               >
                 {ans.pendingUploads > 0 ? (

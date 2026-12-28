@@ -725,6 +725,59 @@ describe("quiz answer context", () => {
     expect(screen.getByText("Correct")).toBeInTheDocument();
   });
 
+  it("accepts a file dropped on the answer field outside the attach button", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:work");
+    mocks.readFileAsBase64.mockResolvedValueOnce({
+      name: "work.png", mime: "image/png", base64: "QUJD",
+    });
+    renderViewer([shortAnswerQuestion]);
+    const field = screen.getByRole("textbox");
+    const dataTransfer = {
+      types: ["Files"],
+      files: [new File(["x"], "work.png", { type: "image/png" })],
+    };
+    expect(fireEvent.dragOver(field, { dataTransfer })).toBe(false);
+    expect(fireEvent.drop(field, { dataTransfer })).toBe(false);
+    expect(await screen.findByAltText("work.png")).toBeInTheDocument();
+  });
+
+  it("blocks a missed drop on a question that takes no image", () => {
+    renderViewer([choiceQuestion]);
+    const dataTransfer = {
+      types: ["Files"],
+      files: [new File(["x"], "work.png", { type: "image/png" })],
+      dropEffect: "",
+    };
+    const question = screen.getByText(choiceQuestion.question);
+    expect(fireEvent.dragOver(question, { dataTransfer })).toBe(false);
+    expect(dataTransfer.dropEffect).toBe("none");
+    expect(fireEvent.drop(question, { dataTransfer })).toBe(false);
+    expect(mocks.readFileAsBase64).not.toHaveBeenCalled();
+  });
+
+  it("keeps a pending image when a saved answer arrives during the read", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:work");
+    let restore!: () => void;
+    mocks.lookupNotebookEntry.mockReturnValue(new Promise(resolve => {
+      restore = () => resolve({ id: 42, user_answer: "Old answer", ai_judgment: "Old judgment" });
+    }));
+    let finish!: () => void;
+    mocks.readFileAsBase64.mockReturnValueOnce(new Promise(resolve => {
+      finish = () => resolve({ name: "work.png", mime: "image/png", base64: "QUJD" });
+    }));
+    renderViewer([shortAnswerQuestion], { sessionId: "s", turnId: "t" });
+    fireEvent.drop(screen.getByRole("button", { name: /Attach an image/ }), {
+      dataTransfer: { files: [new File(["x"], "work.png", { type: "image/png" })] },
+    });
+    await act(async () => restore());
+    await act(async () => finish());
+    expect(screen.getByAltText("work.png")).toBeInTheDocument();
+    const check = screen.getByRole("button", { name: /Check Answer/ });
+    expect(check).toBeEnabled();
+    await userEvent.click(check);
+    expect(screen.queryByText("Old judgment")).not.toBeInTheDocument();
+  });
+
   it("keeps a pending drop on its question during navigation", async () => {
     const user = userEvent.setup();
     URL.createObjectURL = vi.fn(() => "blob:work");
@@ -735,7 +788,7 @@ describe("quiz answer context", () => {
     renderViewer([shortAnswerQuestion, choiceQuestion]);
     await user.type(screen.getByRole("textbox"), "My solution");
     const target = screen.getByRole("button", { name: /Attach an image/ });
-    expect(fireEvent.dragOver(target, { dataTransfer: {} })).toBe(false);
+    expect(fireEvent.dragOver(target, { dataTransfer: { types: ["Files"] } })).toBe(false);
     fireEvent.drop(target, {
       dataTransfer: { files: [new File(["x"], "work.png", { type: "image/png" })] },
     });

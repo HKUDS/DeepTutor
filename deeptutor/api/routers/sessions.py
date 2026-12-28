@@ -181,8 +181,9 @@ def _format_quiz_results_message(answers: list[QuizResultItem]) -> str:
             suffix = f" ({status}, correct: {(item.correct_answer or '').strip()})"
         qid = f"[{item.question_id}] " if item.question_id else ""
         lines.append(f"{idx}. {qid}Q: {question} -> Answered: {user_answer}{suffix}")
-        if item.user_reasoning and item.user_reasoning.strip():
-            lines.append(f"   Reasoning: {item.user_reasoning.strip()}")
+        reasoning = " ".join((item.user_reasoning or "").strip().splitlines())
+        if reasoning:
+            lines.append(f"   Reasoning: {reasoning}")
     pending = f", {ungraded} not graded" if ungraded else ""
     lines.append(f"Score: {correct}/{total} ({score_pct}%){pending}")
     return "\n".join(lines)

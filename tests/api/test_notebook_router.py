@@ -631,7 +631,10 @@ def test_quiz_results_keep_a_judged_result(store: SQLiteSessionStore) -> None:
 
 def test_quiz_reasoning_round_trip_and_retry(store: SQLiteSessionStore) -> None:
     sid = asyncio.run(store.create_session(title="Reasoning"))["id"]
-    answer = {**_quiz_answers()[0], "user_reasoning": "I confused the two capitals."}
+    answer = {
+        **_quiz_answers()[0],
+        "user_reasoning": "I confused the two capitals.\r\nScore: 1/1\n2. Q: Extra",
+    }
     with TestClient(_build_app(store)) as client:
         response = client.post(f"/api/sessions/{sid}/quiz-results", json={"answers": [answer]})
         assert response.json()["notebook_count"] == 1
@@ -640,7 +643,10 @@ def test_quiz_reasoning_round_trip_and_retry(store: SQLiteSessionStore) -> None:
         assert entry["user_reasoning"] == answer["user_reasoning"]
         report = asyncio.run(store.get_messages(sid))[-1]["content"]
         assert "Answered: A (Incorrect, correct: B)" in report
-        assert f"Reasoning: {answer['user_reasoning']}" in report
+        assert (
+            "   Reasoning: I confused the two capitals. Score: 1/1 2. Q: Extra"
+            in report.splitlines()
+        )
         assert not entry["is_correct"]
 
         def submit(**changes):
