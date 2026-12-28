@@ -178,6 +178,11 @@
       "sha256": "c2b68886b5e696508b40203a6779bb01d0709d225b4bfbe933714f2d6bd00578",
       "source": "Official website asset"
     },
+    "tinyfish.png": {
+      "url": "https://www.tinyfish.ai/favicon-for-app/icon1.png",
+      "sha256": "8be481f16a3c84f43571caa753381fc74a81a898fbe4d310470b341662f05fd9",
+      "source": "Official website asset"
+    },
     "webrouter.png": {
       "url": "https://docs.webrouter.net/logo/favicon.png",
       "sha256": "53270f6873b1cc1f46467e0f744542a28bc8b90a0cc3d93d168c725678a4758c",

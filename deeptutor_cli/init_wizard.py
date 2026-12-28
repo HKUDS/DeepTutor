@@ -203,6 +203,13 @@ SEARCH_PROVIDERS: tuple[SearchProviderSpec, ...] = (
         env_keys=("FIRECRAWL_API_KEY", "SEARCH_API_KEY"),
         hint="search + full-page markdown",
     ),
+    SearchProviderSpec(
+        name="tinyfish",
+        label="TinyFish",
+        requires_api_key=True,
+        env_keys=("TINYFISH_API_KEY", "SEARCH_API_KEY"),
+        hint="ranked web results with snippets",
+    ),
     # China-hosted engines. Worth calling out separately in the wizard: they are
     # the ones that stay reachable on mainland networks, where the DuckDuckGo
     # default does not.
