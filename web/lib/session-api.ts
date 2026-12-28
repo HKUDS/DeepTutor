@@ -1,5 +1,6 @@
 import type { BranchSelections, MessageId } from "./message-branches";
 import { clearFailedSubmission } from "@/lib/failed-submissions";
+import { clearResearchMarkers } from "@/lib/research-submissions";
 import { scopedUrl } from "@/lib/workspace-scope";
 import { notifySessionsChanged } from "@/lib/session-events";
 import { apiFetch, apiUrl } from "@/lib/api";
@@ -507,6 +508,7 @@ export async function deleteSession(sessionId: string, workspaceId?: string): Pr
   const data = await expectJson<{ deleted: boolean }>(response);
   if (!data.deleted) throw new Error("Session was not deleted");
   clearFailedSubmission(sessionId);
+  clearResearchMarkers(sessionId);
   invalidateClientCache("sessions:");
   notifySessionsChanged();
 }

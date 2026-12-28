@@ -21,6 +21,7 @@ from deeptutor.services.session.protocol import (
     SUBMISSION_USER_FIELD,
     ActiveTurnConflict,
     NoLlmAccess,
+    ResearchAttempt,
 )
 from deeptutor.services.session.quote_attachments import is_quote
 from deeptutor.services.session.thread_attribution import (
@@ -147,6 +148,73 @@ def _tutor_thread_preferences(context: dict[str, Any]) -> dict[str, Any]:
         if source_message_id is not None:
             preferences["tutor_source_message_id"] = source_message_id
     return preferences
+
+
+def resolve_turn_model_selection(raw_llm_selection: Any) -> dict[str, str] | None:
+    """Apply the same account grants to a chat turn and a manual summary."""
+    from deeptutor.multi_user.context import get_current_user
+
+    try:
+        llm_selection = _llm_selection_dict(raw_llm_selection)
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from exc
+    from deeptutor.multi_user.model_access import (
+        apply_allowed_llm_selection,
+        has_capability_access,
+        redacted_model_access,
+    )
+
+    if llm_selection:
+        try:
+            llm_selection = apply_allowed_llm_selection(llm_selection) or {}
+        except PermissionError as exc:
+            if not has_capability_access("llm"):
+                raise NoLlmAccess() from exc
+            raise RuntimeError(str(exc)) from exc
+    else:
+        # Non-admin users MUST end up with a concrete llm_selection so we
+        # never silently fall through to the global LLM client (which is
+        # configured from admin runtime settings). Admin keeps the existing behavior
+        # (None llm_selection → default config from admin scope).
+        current_user = get_current_user()
+        if not current_user.is_admin:
+            # Single gate, shared with the frontend lock and any HTTP
+            # surface: no usable LLM grant → a clear terminal error here
+            # instead of a silent fall-through to the global client.
+            if not has_capability_access("llm"):
+                raise NoLlmAccess()
+            # Pin the first granted-and-available model as the selection.
+            assigned_llms = [
+                item
+                for item in redacted_model_access(current_user.id).get("llm", [])
+                if item.get("available")
+            ]
+            if not assigned_llms:
+                raise NoLlmAccess()
+            llm_selection = {
+                "profile_id": assigned_llms[0].get("profile_id"),
+                "model_id": assigned_llms[0].get("model_id"),
+            }
+    if llm_selection:
+        from deeptutor.multi_user.personal_models import merge_personal_llm_profiles
+        from deeptutor.services.config import get_model_catalog_service
+        from deeptutor.services.model_selection import (
+            LLMSelection,
+            apply_llm_selection_to_catalog,
+        )
+
+        try:
+            # Personal (owner-bound) profiles live in the user's own
+            # catalog, so validating against the shared one alone would
+            # reject a Codex model the user signed in for themselves —
+            # the same merge the resolution path performs (#781).
+            apply_llm_selection_to_catalog(
+                merge_personal_llm_profiles(get_model_catalog_service().load()),
+                LLMSelection.from_payload(llm_selection),
+            )
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from exc
+    return llm_selection
 
 
 class TurnRequestPreparer:
@@ -601,64 +669,7 @@ class TurnRequestPreparer:
         raw_llm_selection = payload.get("llm_selection")
         if raw_llm_selection is None:
             raw_llm_selection = preferences.get("llm_selection")
-        try:
-            llm_selection = _llm_selection_dict(raw_llm_selection)
-        except ValueError as exc:
-            raise RuntimeError(str(exc)) from exc
-        from deeptutor.multi_user.model_access import (
-            apply_allowed_llm_selection,
-            has_capability_access,
-            redacted_model_access,
-        )
-
-        if llm_selection:
-            try:
-                llm_selection = apply_allowed_llm_selection(llm_selection) or {}
-            except PermissionError as exc:
-                if not has_capability_access("llm"):
-                    raise NoLlmAccess() from exc
-                raise RuntimeError(str(exc)) from exc
-        else:
-            # Non-admin users MUST end up with a concrete llm_selection so we
-            # never silently fall through to the global LLM client (which is
-            # configured from admin runtime settings). Admin keeps the existing behavior
-            # (None llm_selection → default config from admin scope).
-            current_user = get_current_user()
-            if not current_user.is_admin:
-                # Single gate, shared with the frontend lock and any HTTP
-                # surface: no usable LLM grant → a clear terminal error here
-                # instead of a silent fall-through to the global client.
-                if not has_capability_access("llm"):
-                    raise NoLlmAccess()
-                # Pin the first granted-and-available model as the selection.
-                assigned_llms = [
-                    item
-                    for item in redacted_model_access(current_user.id).get("llm", [])
-                    if item.get("available")
-                ]
-                llm_selection = {
-                    "profile_id": assigned_llms[0].get("profile_id"),
-                    "model_id": assigned_llms[0].get("model_id"),
-                }
-        if llm_selection:
-            from deeptutor.multi_user.personal_models import merge_personal_llm_profiles
-            from deeptutor.services.config import get_model_catalog_service
-            from deeptutor.services.model_selection import (
-                LLMSelection,
-                apply_llm_selection_to_catalog,
-            )
-
-            try:
-                # Personal (owner-bound) profiles live in the user's own
-                # catalog, so validating against the shared one alone would
-                # reject a Codex model the user signed in for themselves —
-                # the same merge the resolution path performs (#781).
-                apply_llm_selection_to_catalog(
-                    merge_personal_llm_profiles(get_model_catalog_service().load()),
-                    LLMSelection.from_payload(llm_selection),
-                )
-            except ValueError as exc:
-                raise RuntimeError(str(exc)) from exc
+        llm_selection = resolve_turn_model_selection(raw_llm_selection)
         # If the caller didn't pin a per-turn tool list (e.g. non-web
         # channels or the new web UI which sources tools from
         # /settings/tools), back-fill from the user's saved toggleable-tool
@@ -907,11 +918,13 @@ class TurnRequestPreparer:
             submission_kwargs = {}
             if (
                 payload.get("client_submission_id")
-                and payload.get("persist_user_message", True)
                 and not payload.get("regenerate")
                 and callable(getattr(self.store, "reserve_submission", None))
             ):
                 submission_kwargs["submission_id"] = payload["client_submission_id"]
+                research_attempt = ResearchAttempt.from_payload(payload)
+                if research_attempt is not None:
+                    submission_kwargs["research_attempt"] = research_attempt
             if lease is None:
                 creation = self.store.create_turn(
                     session["id"], capability=capability, **submission_kwargs
