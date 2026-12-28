@@ -496,7 +496,15 @@ async def test_qualitative_probe_uses_only_the_bound_tutor_turn(service, monkeyp
 
     async def request(config, instruction, payload, **kwargs):
         item = payload[0]
-        assert item["answer"] == expected
+        if case == "clarification":
+            assert "answer" not in item
+            assert item["learner_turns"] == [
+                {"turn": 1, "text": "Earlier reply"},
+                {"turn": 2, "text": answer},
+            ]
+        else:
+            assert item["answer"] == expected
+            assert "learner_turns" not in item
         assert question not in instruction
         assert "ungraded" in instruction and "missing premises" in instruction
         if case in {"probe", "shared_snapshot", "same_focus", "finished_module_check"}:
