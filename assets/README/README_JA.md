@@ -95,7 +95,7 @@
 <details>
 <summary><b>📰 ニュース</b></summary>
 
-- **2026-12-28** 🚀 **DeepTutor v1.8.0 が公開されました！** タブバーを備えた新しいフォーカスレイアウト、Quick setup と Model configuration へのモデル設定刷新、コンテキスト上限とセッション圧縮、チャットでのインタラクティブ HTML ページ作成と EduHub 表示、MCP / Zotero 連携ナレッジベース、問題バンク・マスタリーパス強化、スペイン語・ロシア語 UI、Windows システムトレイ対応。
+- **2026-12-29** 🚀 **DeepTutor v1.8.0 が公開されました！** タブバーを備えた新しいフォーカスレイアウト、Quick setup と Model configuration へのモデル設定刷新、コンテキスト上限とセッション圧縮、チャットでのインタラクティブ HTML ページ作成と EduHub 表示、MCP / Zotero 連携ナレッジベース、問題バンク・マスタリーパス強化、スペイン語・ロシア語 UI、Windows システムトレイ対応。
 - **2026-05-22** 🌐 公式ドキュメントサイトが [**deeptutor.info**](https://deeptutor.info/) で公開 — ガイド、リファレンス、機能ツアーを一か所に。
 - **2026-04-10** 📄 arXivに論文を公開 — DeepTutorの設計とアイデアについては[プレプリント](https://arxiv.org/abs/2604.26962)をご覧ください。
 - **2025-12-29** 🎓 DeepTutor正式リリース！

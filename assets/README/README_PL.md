@@ -95,7 +95,7 @@
 <details>
 <summary><b>📰 Aktualności</b></summary>
 
-- **2026-12-28** 🚀 **DeepTutor v1.8.0 jest już dostępny!** Nowy układ skupienia z paskiem kart, przebudowana szybka konfiguracja i ustawienia modeli, limity kontekstu i kompresja sesji, interaktywne strony HTML oraz EduHub w czacie, bazy wiedzy MCP i Zotero, ulepszenia Banku pytań i Ścieżki mistrzostwa, interfejs po hiszpańsku i rosyjsku oraz zasobnik systemowy w Windows.
+- **2026-12-29** 🚀 **DeepTutor v1.8.0 jest już dostępny!** Nowy układ skupienia z paskiem kart, przebudowana szybka konfiguracja i ustawienia modeli, limity kontekstu i kompresja sesji, interaktywne strony HTML oraz EduHub w czacie, bazy wiedzy MCP i Zotero, ulepszenia Banku pytań i Ścieżki mistrzostwa, interfejs po hiszpańsku i rosyjsku oraz zasobnik systemowy w Windows.
 - **2026-05-22** 🌐 Oficjalna strona dokumentacji jest dostępna na [**deeptutor.info**](https://deeptutor.info/) — przewodniki, materiały referencyjne i prezentacje możliwości w jednym miejscu.
 - **2026-04-10** 📄 Nasz artykuł jest już dostępny na arXiv — przeczytaj [preprint](https://arxiv.org/abs/2604.26962), aby poznać projekt i pomysły stojące za DeepTutor.
 - **2025-12-29** 🎓 DeepTutor został oficjalnie wydany!

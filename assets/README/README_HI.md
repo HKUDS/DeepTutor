@@ -95,7 +95,7 @@
 <details>
 <summary><b>📰 समाचार</b></summary>
 
-- **2026-12-28** 🚀 **DeepTutor v1.8.0 अब live है!** नया focused layout और tab bar, Quick setup और Model configuration, context limits और session compaction, chat में interactive HTML pages और EduHub cards, MCP और Zotero KBs, Question Bank और Mastery Path upgrades, Spanish और Russian UI, और Windows system tray support।
+- **2026-12-29** 🚀 **DeepTutor v1.8.0 अब live है!** नया focused layout और tab bar, Quick setup और Model configuration, context limits और session compaction, chat में interactive HTML pages और EduHub cards, MCP और Zotero KBs, Question Bank और Mastery Path upgrades, Spanish और Russian UI, और Windows system tray support।
 - **2026-05-22** 🌐 आधिकारिक docs साइट [**deeptutor.info**](https://deeptutor.info/) पर live — guides, references, और capability tours एक ही जगह।
 - **2026-04-10** 📄 हमारा paper अब arXiv पर live है — DeepTutor के design और विचारों के लिए [preprint](https://arxiv.org/abs/2604.26962) पढ़ें।
 - **2025-12-29** 🎓 DeepTutor आधिकारिक रूप से जारी हुआ!
