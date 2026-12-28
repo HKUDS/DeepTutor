@@ -225,3 +225,11 @@ def test_ainestra_provider_lookup_aliases_and_protocol_endpoints() -> None:
     assert find_gateway(api_base="https://api.ainestracloud.com.evil.example/v1") is None
     assert find_gateway(api_base="https://api.ainestracloud.com@evil.example/v1") is None
     assert strip_provider_prefix("chatgpt-plus/gpt-6.3-astra", spec) == "chatgpt-plus/gpt-6.3-astra"
+
+
+def test_dotted_base_keyword_hostname_matching_preserves_subdomains_and_blocks_spoofing() -> None:
+    assert find_gateway(api_base="https://global.api-route.com/v1") == find_by_name("api_route")
+    assert find_gateway(api_base="https://evil-api-route.com/v1") is None
+    assert find_gateway(api_base="https://evil.example/api-route.com/v1") is None
+    assert find_gateway(api_base="https://api.opper.ai/v1") == find_by_name("opper")
+    assert find_gateway(api_base="https://evil.example/api.opper.ai/v1") is None
