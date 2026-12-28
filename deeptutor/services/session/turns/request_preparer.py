@@ -1219,9 +1219,21 @@ class TurnRequestPreparer:
         # explicit conversation selector is applied by start_turn as usual.
         language = str(overrides.get("language") or get_response_language(default="en"))
 
-        config: dict[str, Any] = dict(overrides.get("config") or {})
-        consultation_fields = {}
         snapshot_config = snapshot.get("config") or {}
+        config: dict[str, Any] = dict(overrides.get("config") or {})
+        if (
+            capability == "deep_question"
+            and snapshot_config.get("mode") == "mimic"
+            and "config" not in overrides
+        ):
+            # The paper and question limit belong to this user message, even
+            # when Regenerate uses today's session preferences for other fields.
+            config = {
+                key: snapshot_config[key]
+                for key in ("mode", "paper_path", "max_questions")
+                if key in snapshot_config
+            }
+        consultation_fields = {}
         for field, snapshot_key in (
             ("subagent_consult_budget", "subagentConsultBudget"),
             ("consult_partner_id", "consultPartnerId"),

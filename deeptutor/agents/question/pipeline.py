@@ -544,6 +544,14 @@ class QuestionPipeline:
         each type to produce; when supplied, it must sum to
         ``num_questions`` (caller's responsibility).
         """
+        if templates_override is not None and not templates_override:
+            raise ValueError(
+                self._t(
+                    "notices.mimic_empty",
+                    default="No usable questions were found in the selected exam paper.",
+                )
+            )
+
         attachments = list(attachments or [])
         image_attachments = [a for a in attachments if getattr(a, "type", "") == "image"]
         quiz_history = list(quiz_history or [])
@@ -567,7 +575,7 @@ class QuestionPipeline:
                 attachments=attachments,
                 image_attachments=image_attachments,
                 quiz_history=quiz_history,
-                templates_override=list(templates_override) if templates_override else None,
+                templates_override=templates_override,
                 stream=stream,
                 client=client,
             )

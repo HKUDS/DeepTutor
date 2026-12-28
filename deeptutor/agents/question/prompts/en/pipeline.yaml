@@ -340,6 +340,7 @@ notices:
   final_protocol_failed: "The model still did not produce a valid FINISH reply after the finalization prompt."
   plan_count_mismatch: "Plan returned {got} templates instead of {requested}; proceeding with what we have."
   plan_unusable: "Quiz planning produced no usable question templates, so there is nothing to build a quiz from. Please retry or narrow the topic."
+  mimic_empty: "No usable questions were found in the selected exam paper."
   plan_reasoning_retry: "The planner spent its whole budget reasoning and produced no plan; asking again with less thinking."
   repair_attempted: "The previous question payload was invalid; repairing the schema once."
   repair_reasoning_retry: "The repair round spent its whole budget reasoning; asking again with less thinking."
