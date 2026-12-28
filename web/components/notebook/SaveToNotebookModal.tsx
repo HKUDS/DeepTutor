@@ -20,6 +20,13 @@ import {
   listNotebooks,
   type NotebookSummary as RealNotebookSummary,
 } from "@/lib/notebook-api";
+import {
+  canSaveMessage,
+  isSavedByDefault,
+  type NotebookMessageStatus,
+} from "@/lib/conversation-notebook-save";
+import { describeBookRequestFailure } from "@/lib/book-failure";
+import { notify } from "@/lib/notifications";
 
 const AddToNote = dynamic(
   () => import("@/features/notes/components/AddToNote"),
@@ -42,7 +49,16 @@ export interface NotebookSaveMessage {
   role: "user" | "assistant" | "system";
   content: string;
   capability?: string;
+  /** Absent for a settled message. */
+  status?: NotebookMessageStatus;
 }
+
+const STATUS_LABEL_KEYS: Record<NotebookMessageStatus, string> = {
+  unsent: "Not sent",
+  unconfirmed: "Not confirmed",
+  pending: "Generating…",
+  incomplete: "This reply did not finish.",
+};
 
 interface SaveToNotebookModalProps {
   open: boolean;
@@ -53,10 +69,31 @@ interface SaveToNotebookModalProps {
    * saved notebook record. The transcript / userQuery in the final request
    * are rebuilt from the selected subset, while other fields (recordType,
    * metadata, kbName) come from `payload`.
+   *
+   * Both are read once, when the dialog opens. The conversation can go on
+   * changing behind it, and must not undo the choices made here.
    */
   messages?: NotebookSaveMessage[] | null;
   onClose: () => void;
+  /** Replaces the default success toast with the caller's own feedback. */
   onSaved?: (result: { summary: string }) => void;
+}
+
+/** What the learner is told; `detail` is the raw cause, folded away. */
+interface SaveFailure {
+  title: string;
+  body?: string;
+  detail?: string;
+}
+
+/** Nothing was written for certain, so saving again cannot make a copy. */
+class NotSavedError extends Error {
+  readonly reason: string;
+
+  constructor(reason: string, detail = "") {
+    super(detail);
+    this.reason = reason;
+  }
 }
 
 function parseSseEvents(
@@ -90,7 +127,10 @@ function roleLabelKey(role: NotebookSaveMessage["role"]): string {
   return "System";
 }
 
-function buildTranscript(messages: NotebookSaveMessage[]): string {
+function buildTranscript(
+  messages: NotebookSaveMessage[],
+  incompleteNote: string,
+): string {
   return messages
     .map((msg) => {
       const role =
@@ -99,7 +139,9 @@ function buildTranscript(messages: NotebookSaveMessage[]): string {
           : msg.role === "assistant"
             ? "Assistant"
             : "System";
-      return `## ${role}\n${msg.content}`;
+      // Said in the body, so the summary and every later reader see it too.
+      const note = msg.status === "incomplete" ? `> ${incompleteNote}\n\n` : "";
+      return `## ${role}\n${note}${msg.content}`;
     })
     .join("\n\n");
 }
@@ -121,11 +163,16 @@ function deriveTitle(
   return candidate.slice(0, 80);
 }
 
+function defaultIndexes(messages: NotebookSaveMessage[]): number[] {
+  return messages.flatMap((msg, idx) => (isSavedByDefault(msg) ? [idx] : []));
+}
+
 /**
  * Compute the indexes of the most recent N "turns". A turn is loosely
  * defined as a user message plus any assistant/system messages that follow
  * it until the next user message. When N exceeds the available turn count
- * we just return all message indexes.
+ * we start from the first turn. Messages that need picking by hand are neither
+ * counted nor returned.
  */
 function indexesForLastTurns(
   messages: NotebookSaveMessage[],
@@ -134,26 +181,36 @@ function indexesForLastTurns(
   if (messages.length === 0 || turnCount <= 0) return [];
   const userPositions: number[] = [];
   messages.forEach((msg, idx) => {
-    if (msg.role === "user") userPositions.push(idx);
+    if (msg.role === "user" && isSavedByDefault(msg)) userPositions.push(idx);
   });
-  if (userPositions.length === 0) {
-    return messages.map((_, idx) => idx);
-  }
+  if (userPositions.length === 0) return defaultIndexes(messages);
   const startUserIdx = Math.max(0, userPositions.length - turnCount);
   const startMessageIdx = userPositions[startUserIdx];
-  const result: number[] = [];
-  for (let i = startMessageIdx; i < messages.length; i += 1) result.push(i);
-  return result;
+  return defaultIndexes(messages).filter((idx) => idx >= startMessageIdx);
 }
 
 export default function SaveToNotebookModal({
   open,
-  payload,
-  messages,
+  payload: livePayload,
+  messages: liveMessages,
   onClose,
   onSaved,
 }: SaveToNotebookModalProps) {
   const { t } = useTranslation();
+  // Taken during render, so the dialog never paints the previous opening.
+  const [captured, setCaptured] = useState(false);
+  const [snapshot, setSnapshot] = useState<Pick<
+    SaveToNotebookModalProps,
+    "payload" | "messages"
+  > | null>(null);
+  if (open && livePayload && !captured) {
+    setCaptured(true);
+    setSnapshot({ payload: livePayload, messages: liveMessages });
+  } else if (!open && captured) {
+    setCaptured(false);
+  }
+  const payload = snapshot?.payload ?? null;
+  const messages = snapshot?.messages;
   const [notebooks, setNotebooks] = useState<RealNotebookSummary[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [title, setTitle] = useState("");
@@ -161,7 +218,7 @@ export default function SaveToNotebookModal({
   const [summaryPreview, setSummaryPreview] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingNotebooks, setIsLoadingNotebooks] = useState(false);
-  const [error, setError] = useState("");
+  const [failure, setFailure] = useState<SaveFailure | null>(null);
   const [selectedMessageIdx, setSelectedMessageIdx] = useState<Set<number>>(
     new Set(),
   );
@@ -172,6 +229,8 @@ export default function SaveToNotebookModal({
   const abortRef = useRef<AbortController | null>(null);
 
   const hasMessageSelection = Array.isArray(messages) && messages.length > 0;
+  const totalMessages = messages?.filter(canSaveMessage).length ?? 0;
+  const defaultMessageIdx = messages ? defaultIndexes(messages) : [];
 
   useEffect(() => {
     if (!open) setIsLoading(false);
@@ -182,18 +241,22 @@ export default function SaveToNotebookModal({
   }, [open]);
 
   useEffect(() => {
-    if (!open) {
-      abortRef.current?.abort();
-      return;
-    }
+    if (!snapshot) return;
+    const { payload, messages } = snapshot;
     setSummaryPreview("");
-    setError("");
+    setFailure(null);
     setSelectedIds([]);
     setTitleEdited(false);
     setNewNotebookName("");
-    if (hasMessageSelection && messages) {
-      setSelectedMessageIdx(new Set(messages.map((_, idx) => idx)));
-      setTitle(deriveTitle(messages, payload?.title || ""));
+    if (messages?.length) {
+      const initial = defaultIndexes(messages);
+      setSelectedMessageIdx(new Set(initial));
+      setTitle(
+        deriveTitle(
+          initial.map((idx) => messages[idx]),
+          payload?.title || "",
+        ),
+      );
     } else {
       setSelectedMessageIdx(new Set());
       setTitle(payload?.title || "");
@@ -211,13 +274,31 @@ export default function SaveToNotebookModal({
         setIsLoadingNotebooks(false);
       }
     })();
-  }, [open, payload, messages, hasMessageSelection]);
+  }, [snapshot]);
+
+  /**
+   * Re-read the record counts after a save that did not simply succeed. The
+   * server may have written the record before the answer was lost, and the
+   * count next to each notebook is how the learner can tell before retrying.
+   */
+  const refreshNotebooks = async () => {
+    try {
+      const list = await listNotebooks();
+      const writable = list.filter((notebook) => !notebook.unreadable);
+      setNotebooks(writable);
+      setSelectedIds((prev) =>
+        prev.filter((id) => writable.some((notebook) => notebook.id === id)),
+      );
+    } catch {
+      // Keep the list already on screen; the save error is what matters.
+    }
+  };
 
   const handleCreateNotebook = async () => {
     const name = newNotebookName.trim();
     if (!name || isCreatingNotebook) return;
     setIsCreatingNotebook(true);
-    setError("");
+    setFailure(null);
     try {
       const created = await createNotebook({ name });
       setNotebooks((prev) => [created, ...prev]);
@@ -225,7 +306,7 @@ export default function SaveToNotebookModal({
       setSelectedIds([created.id]);
       setNewNotebookName("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setFailure({ title: err instanceof Error ? err.message : String(err) });
     } finally {
       setIsCreatingNotebook(false);
     }
@@ -256,10 +337,13 @@ export default function SaveToNotebookModal({
 
   const effectiveOutput = useMemo(() => {
     if (hasMessageSelection) {
-      return buildTranscript(orderedSelectedMessages);
+      return buildTranscript(
+        orderedSelectedMessages,
+        t("This reply did not finish."),
+      );
     }
     return payload?.output || "";
-  }, [hasMessageSelection, orderedSelectedMessages, payload?.output]);
+  }, [hasMessageSelection, orderedSelectedMessages, payload?.output, t]);
 
   const effectiveUserQuery = useMemo(() => {
     if (hasMessageSelection) {
@@ -307,7 +391,7 @@ export default function SaveToNotebookModal({
 
   const selectAllMessages = () => {
     if (!messages) return;
-    setSelectedMessageIdx(new Set(messages.map((_, idx) => idx)));
+    setSelectedMessageIdx(new Set(defaultIndexes(messages)));
   };
 
   const clearMessages = () => {
@@ -325,13 +409,13 @@ export default function SaveToNotebookModal({
     const controller = new AbortController();
     abortRef.current = controller;
     setIsLoading(true);
-    setError("");
+    setFailure(null);
     setSummaryPreview("");
 
     const metadata: Record<string, unknown> = { ...(payload.metadata || {}) };
     if (hasMessageSelection && messages) {
       metadata.message_count = orderedSelectedMessages.length;
-      metadata.total_message_count = messages.length;
+      metadata.total_message_count = totalMessages;
       metadata.selected_message_indexes = Array.from(selectedMessageIdx).sort(
         (a, b) => a - b,
       );
@@ -358,7 +442,18 @@ export default function SaveToNotebookModal({
 
       if (controller.signal.aborted) return;
       if (!response.ok || !response.body) {
-        throw new Error(t("Failed to save to notebook."));
+        const { status } = response;
+        // Refused before the save began. A gateway answering 408 or 5xx says
+        // nothing about what the server behind it went on to do.
+        if (status >= 400 && status < 500 && status !== 408) {
+          throw new NotSavedError(
+            t(
+              "Something went wrong. If trying again does not help, the details below show why.",
+            ),
+            `HTTP ${status}`,
+          );
+        }
+        throw new Error(`HTTP ${status}`);
       }
 
       const reader = response.body.getReader();
@@ -384,8 +479,15 @@ export default function SaveToNotebookModal({
             finalSummary += chunk;
             setSummaryPreview(finalSummary);
           } else if (type === "error") {
-            throw new Error(
-              String(event.payload.detail || t("Failed to save to notebook.")),
+            const detail = String(event.payload.detail || "");
+            // Only the server knows whether it had started writing.
+            if (event.payload.saved !== false) throw new Error(detail);
+            throw new NotSavedError(
+              [
+                t("The summary could not be generated, so nothing was saved."),
+                t(describeBookRequestFailure(detail).message),
+              ].join(" "),
+              detail,
             );
           } else if (type === "result") {
             // The backend skips notebooks it cannot write to and still
@@ -396,7 +498,7 @@ export default function SaveToNotebookModal({
               : [];
             const rejected = selectedIds.filter((id) => !accepted.includes(id));
             if (!accepted.length) {
-              throw new Error(
+              throw new NotSavedError(
                 t(
                   "No notebook accepted this save. Their files may be missing or damaged.",
                 ),
@@ -405,13 +507,28 @@ export default function SaveToNotebookModal({
             const summary = String(event.payload.summary || finalSummary);
             setSummaryPreview(summary);
             if (rejected.length) {
-              // Partial success: the save happened, but say what missed.
-              const names = rejected
-                .map((id) => notebooks.find((n) => n.id === id)?.name ?? id)
-                .join("、");
-              setError(t("Could not save to: {{names}}", { names }));
+              // Partial success: say what missed and what did not.
+              const namesOf = (ids: string[]) =>
+                ids
+                  .map((id) => notebooks.find((n) => n.id === id)?.name ?? id)
+                  .join("、");
+              const title = t("Could not save to: {{names}}", {
+                names: namesOf(rejected),
+              });
+              setFailure({
+                title,
+                body: `${t("Saved to")}: ${namesOf(accepted)}`,
+              });
+              // Such a caller may close the dialog, taking this with it.
+              if (onSaved) notify(title, { tone: "error", durationMs: 10000 });
+              // Saving again must not add a second copy where it worked.
+              setSelectedIds(rejected);
+              void refreshNotebooks();
             }
-            onSaved?.({ summary });
+            if (onSaved) onSaved({ summary });
+            else if (!rejected.length) {
+              notify(t("Saved to notebook."), { tone: "success" });
+            }
             setIsLoading(false);
             if (!rejected.length) onClose();
             return;
@@ -422,10 +539,27 @@ export default function SaveToNotebookModal({
       throw new Error(t("Notebook save stream ended unexpectedly."));
     } catch (err) {
       if (controller.signal.aborted) return;
-      setError(
-        err instanceof Error ? err.message : t("Failed to save to notebook."),
-      );
+      const detail = err instanceof Error ? err.message : String(err);
+      if (err instanceof NotSavedError) {
+        setFailure({
+          title: t("Failed to save to notebook."),
+          body: err.reason,
+          detail,
+        });
+      } else {
+        setFailure({
+          title: t("It is not clear whether this was saved"),
+          body: t(
+            "It may already be in the collection. Check there before saving again, or you could end up with two copies.",
+          ),
+          detail,
+        });
+        // Picking a notebook again, next to its fresh count, is what makes a
+        // second save deliberate rather than a reflex.
+        setSelectedIds([]);
+      }
       setIsLoading(false);
+      void refreshNotebooks();
     } finally {
       if (abortRef.current === controller) {
         abortRef.current = null;
@@ -436,12 +570,14 @@ export default function SaveToNotebookModal({
 
   // payload may be null while the parent is preparing the save context.
   // Treat that as "not open" so the shell never renders without content.
-  const isOpen = open && !!payload;
+  const isOpen = open && captured;
 
-  const totalMessages = messages?.length ?? 0;
   const selectedMessageCount = selectedMessageIdx.size;
+  // "Select all" leaves out what has to be picked by hand.
   const allMessagesSelected =
-    totalMessages > 0 && selectedMessageCount === totalMessages;
+    defaultMessageIdx.length > 0 &&
+    selectedMessageCount === defaultMessageIdx.length &&
+    defaultMessageIdx.every((idx) => selectedMessageIdx.has(idx));
 
   return (
     <PickerShell
@@ -517,7 +653,7 @@ export default function SaveToNotebookModal({
                 <button
                   type="button"
                   onClick={selectAllMessages}
-                  disabled={allMessagesSelected}
+                  disabled={allMessagesSelected || !defaultMessageIdx.length}
                   className="rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors hover:border-[var(--primary)]/40 hover:text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {t("Select all")}
@@ -560,8 +696,10 @@ export default function SaveToNotebookModal({
                     <button
                       key={idx}
                       type="button"
+                      aria-pressed={selected}
+                      disabled={!canSaveMessage(msg)}
                       onClick={() => toggleMessage(idx)}
-                      className={`flex w-full items-start gap-3 rounded-lg border px-3 py-2 text-left transition ${
+                      className={`flex w-full items-start gap-3 rounded-lg border px-3 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-60 ${
                         selected
                           ? "border-[var(--primary)]/40 bg-[var(--primary)]/8"
                           : "border-transparent hover:border-[var(--border)] hover:bg-[var(--muted)]/40"
@@ -584,6 +722,11 @@ export default function SaveToNotebookModal({
                             ·
                           </span>
                           <span>#{idx + 1}</span>
+                          {msg.status && (
+                            <span className="text-[var(--destructive)]">
+                              {t(STATUS_LABEL_KEYS[msg.status])}
+                            </span>
+                          )}
                         </div>
                         <p
                           className={`line-clamp-2 text-xs leading-5 ${
@@ -714,13 +857,27 @@ export default function SaveToNotebookModal({
               )}
             </div>
           </div>
-
-          {error && (
-            <div className="rounded-xl border border-[var(--destructive)]/30 bg-[var(--destructive)]/8 px-4 py-3 text-sm text-[var(--destructive)]">
-              {error}
-            </div>
-          )}
         </div>
+
+        {/* Outside the scroll area: beside the button that caused it. */}
+        {failure && (
+          <div className="max-h-40 shrink-0 overflow-y-auto border-t border-[var(--destructive)]/30 bg-[var(--destructive)]/8 px-5 py-3 text-sm">
+            <div role="alert">
+              <p className="font-medium text-[var(--destructive)]">
+                {failure.title}
+              </p>
+              {failure.body && <p className="mt-1 leading-5">{failure.body}</p>}
+            </div>
+            {failure.detail && (
+              <details className="mt-1.5 text-xs text-[var(--muted-foreground)]">
+                <summary className="cursor-pointer">
+                  {t("Technical details")}
+                </summary>
+                <p className="mt-1 break-words">{failure.detail}</p>
+              </details>
+            )}
+          </div>
+        )}
 
         <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] bg-[var(--card)] px-5 py-4">
           <button
@@ -735,7 +892,7 @@ export default function SaveToNotebookModal({
             className="btn-primary inline-flex items-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-            {t("Save")}
+            {isLoading ? t("Saving...") : t("Save")}
           </button>
         </div>
       </div>

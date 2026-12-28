@@ -26,7 +26,14 @@ import { deleteCoWriterDocument } from "@/lib/co-writer-api";
 import { noteDocumentTypes, useNoteImport } from "@/features/notes/components/useNoteImport";
 import { useNoteDestination } from "@/features/notes/components/useNoteNavigation";
 import { notifyCoWriterChanged } from "@/lib/co-writer-events";
-import { createNote, listNotes, saveNote, type NoteSummary } from "@/lib/notes-api";
+import {
+  createNote,
+  listNotes,
+  NOTE_QUERY_MAX,
+  saveNote,
+  searchNotes,
+  type NoteSummary,
+} from "@/lib/notes-api";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { useMenuPopover } from "@/shared/ui/useMenuPopover";
 import "@/features/notes/components/note-library.css";
@@ -135,6 +142,12 @@ function CoWriterHome() {
   const [creating, setCreating] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [search, setSearch] = useState<{
+    query: string;
+    pages: NoteSummary[];
+    error: string;
+  } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
   const { openFile, importing, dialog } = useNoteImport(pages, setError);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -153,6 +166,27 @@ function CoWriterHome() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // The list carries only the opening lines of each page, so the server searches
+  // the rest. Runs again when the list changes (a page pinned or deleted here).
+  const trimmed = query.trim();
+  useEffect(() => {
+    if (!trimmed) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      let next = { query: trimmed, pages: [] as NoteSummary[], error: "" };
+      try {
+        next = { ...next, pages: (await searchNotes(trimmed, controller.signal)).documents };
+      } catch (err) {
+        next = { ...next, error: err instanceof Error ? err.message : String(err) };
+      }
+      if (!controller.signal.aborted) setSearch(next);
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [trimmed, pages, attempt]);
 
   const handleCreate = useCallback(async () => {
     if (creating) return;
@@ -187,6 +221,9 @@ function CoWriterHome() {
     setBusyId(page.id);
     try {
       await deleteCoWriterDocument(page.id);
+      setSearch((found) =>
+        found && { ...found, pages: found.pages.filter((item) => item.id !== page.id) },
+      );
       notifyCoWriterChanged();
       await refresh();
     } catch (err) {
@@ -203,9 +240,14 @@ function CoWriterHome() {
       if (page.parent_id) counts.set(page.parent_id, (counts.get(page.parent_id) ?? 0) + 1);
     return counts;
   }, [pages]);
-  const needle = query.trim().toLocaleLowerCase();
-  // Browsing shows the notebook's top level; a search reaches every page.
-  const visible = needle
+  const needle = trimmed.toLocaleLowerCase();
+  // An answer to an earlier query is never shown for this one.
+  const answer = needle && search?.query === trimmed ? search : null;
+  // Browsing shows the notebook's top level; a search reaches every page. Until
+  // the server answers, or if it cannot, titles and openings still match here.
+  const visible = answer && !answer.error
+    ? answer.pages.map((page) => byId.get(page.id) ?? page)
+    : needle
     ? pages.filter((page) =>
         `${page.title} ${page.preview}`.toLocaleLowerCase().includes(needle),
       )
@@ -311,6 +353,7 @@ function CoWriterHome() {
               <input
                 type="search"
                 value={query}
+                maxLength={NOTE_QUERY_MAX}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={t("Search pages…")}
                 aria-label={t("Search pages")}
@@ -320,8 +363,26 @@ function CoWriterHome() {
               {t("{{count}} pages", { count: pages.length })}
             </span>
           </div>
-          {!visible.length && (
-            <p className="dt-notes-none">{t("No pages match “{{query}}”.", { query: query.trim() })}</p>
+          {answer?.error && (
+            <div className="dt-notes-error" role="alert">
+              {answer.error}{" "}
+              <button
+                type="button"
+                className="underline"
+                onClick={() => {
+                  setSearch(null);
+                  setAttempt((count) => count + 1);
+                }}
+              >
+                {t("Retry")}
+              </button>
+            </div>
+          )}
+          {needle && !answer && !visible.length && (
+            <p className="dt-notes-none" role="status">{t("Searching…")}</p>
+          )}
+          {!visible.length && (!needle || (answer && !answer.error)) && (
+            <p className="dt-notes-none">{t("No pages match “{{query}}”.", { query: trimmed })}</p>
           )}
           {!!pinned.length && (
             <section className="dt-notes-section" aria-label={t("Pinned pages")}>

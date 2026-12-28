@@ -18,6 +18,8 @@ import type { NotePage, NoteSummary } from '@/lib/notes-api'
 const NotePageMenu = dynamic(() => import('./NotePageMenu'), { ssr: false })
 
 export type NoteSaveStatus = 'Saved' | 'Saving…' | 'Unsaved changes' | 'Save failed'
+/** Before the page is on screen there is nothing to call saved. */
+export type NoteStatus = NoteSaveStatus | 'Loading…' | 'Load failed'
 
 function Crumb({
   page,
@@ -62,7 +64,7 @@ export default function NoteTopBar({
   page: NotePage | null
   pages: NoteSummary[]
   invalidParents: Set<string>
-  status: NoteSaveStatus
+  status: NoteStatus
   busy: boolean
   embedded: boolean
   treeOpen: boolean
@@ -158,7 +160,7 @@ export default function NoteTopBar({
         )}
       </nav>
       <span
-        className={`dt-note-status ${status === 'Save failed' ? 'is-error' : ''} ${status === 'Saved' ? 'is-idle' : ''}`}
+        className={`dt-note-status ${status === 'Save failed' || status === 'Load failed' ? 'is-error' : ''} ${status === 'Saved' ? 'is-idle' : ''}`}
         role="status"
       >
         {t(status)}

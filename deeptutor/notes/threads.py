@@ -163,10 +163,17 @@ def thread_anchor_context(storage, doc_id: str, session_id: str, *, zh: bool) ->
     )
     quote = str(thread.get("quote") or "").strip()
     content = card_content(block) if block is not None else ""
+    table = block is not None and block.get("type") == "table"
     if zh:
         lines = [
             f"这段对话是在页面的块 {thread['block_id']} 处发起的"
-            + ("（该块已被删除）。" if block is None else f"：「{block_text(block)}」。")
+            + (
+                "（该块已被删除）。"
+                if block is None
+                else "，对象是整张表格；用户点的是哪一格并不知道，需要时先问清楚。"
+                if table
+                else f"：「{block_text(block)}」。"
+            )
         ]
         if quote:
             lines.append(f"用户当时选中的文字：「{quote}」。")
@@ -182,6 +189,9 @@ def thread_anchor_context(storage, doc_id: str, session_id: str, *, zh: bool) ->
             + (
                 " (that block has since been deleted)."
                 if block is None
+                else ", a table, and is about the whole table. Which cell the learner clicked "
+                "is not known: ask when it matters."
+                if table
                 else f': "{block_text(block)}".'
             )
         ]
