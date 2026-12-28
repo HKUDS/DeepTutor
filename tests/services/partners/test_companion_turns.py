@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import json
-import os
 from types import SimpleNamespace
 
 import pytest
-import pytest_asyncio
 
 from deeptutor.core.context import UnifiedContext
 from deeptutor.core.stream import StreamEventType
@@ -17,76 +14,13 @@ from deeptutor.partners.bus.queue import MessageBus
 from deeptutor.runtime.turn_engine import TurnEngine
 from deeptutor.services.companion.contracts import COMPANION_SESSION_KEY
 from deeptutor.services.companion.identities import get_or_create_companion
-from deeptutor.services.llm.config import LLMConfig, reset_scoped_llm_config, set_scoped_llm_config
 from deeptutor.services.partners.interaction import actor_for_account, session_store_for
 from deeptutor.services.partners.runtime import PartnerRunner
-
-
-@pytest.fixture
-def owner(partners_root):
-    identity.save_user("root", "dummy", "admin")
-    actor = actor_for_account(identity.save_user("alice", "dummy", "user")["id"])
-    with paths.user_context(actor):
-        yield actor
-
-
-@pytest.fixture
-def runner(owner):
-    companion = get_or_create_companion(owner)
-    companion.config.language = "zh"
-    return PartnerRunner(companion.partner_id, companion.config, MessageBus())
+from tests.services.partners.conftest import tool_round
 
 
 def web_message(actor):
     return InboundMessage("web", "web", "main", "怎么求矩阵的秩？", actor=actor)
-
-
-@pytest_asyncio.fixture
-async def model(monkeypatch):
-    """只替换外部模型端点，用流式分块驱动完整执行引擎。"""
-    from tests.agents.chat.test_agent_loop import _llm_chunk, _ScriptedChatClient
-
-    client = None
-
-    def script(*rounds):
-        nonlocal client
-        client = _ScriptedChatClient(
-            [[_llm_chunk(**chunk) for chunk in chunks] for chunks in rounds]
-        )
-        monkeypatch.setattr(
-            "deeptutor.runtime.agentic.chain_client.build_chain_client",
-            lambda *args, **kwargs: client,
-        )
-        return client
-
-    # 原生 TypeScript 直接请求模型，用本机 HTTP 端点复用同一组流式响应。
-    server = None
-    config = LLMConfig(model="gpt-test", api_key="test")
-    if os.environ.get("DEEPTUTOR_CHAT_ENGINE") == "typescript-native":
-        from aiohttp import web
-        from aiohttp.test_utils import TestServer
-
-        async def completions(request):
-            stream = await client.chat.completions.create(**await request.json())
-            events = [f"data: {json.dumps(chunk, default=vars)}\n\n" async for chunk in stream]
-            return web.Response(
-                text="".join(events) + "data: [DONE]\n\n", content_type="text/event-stream"
-            )
-
-        app = web.Application()
-        app.router.add_post("/v1/chat/completions", completions)
-        server = TestServer(app)
-        await server.start_server()
-        config.base_url = str(server.make_url("/v1"))
-        config.context_window = 128_000
-
-    token = set_scoped_llm_config(config)
-    try:
-        yield script
-    finally:
-        reset_scoped_llm_config(token)
-        if server is not None:
-            await server.close()
 
 
 @pytest.mark.asyncio
@@ -226,44 +160,6 @@ async def test_owner_and_scope_cannot_be_supplied_by_request(owner, runner, mode
     assert client.calls == []
 
 
-@pytest.fixture
-def daily(owner, runner, monkeypatch):
-    from datetime import datetime, timezone
-
-    from deeptutor.services.companion import module_service
-    from deeptutor.services.companion.contracts import Trigger
-    from deeptutor.services.companion.management import AgreementRequest, manage_agreement
-    from tests.services.companion.conftest import Clock, local_ms
-
-    clock = Clock(local_ms(2026, 12, 7, 19, 59))
-    scheduler = module_service.create_scheduler(now_ms=clock)
-    monkeypatch.setattr(module_service, "_scheduler", scheduler)
-    item = manage_agreement(
-        AgreementRequest(
-            action="create",
-            content="按我的错题出一道线性代数题",
-            frequency="daily",
-            timezone="Asia/Shanghai",
-            at="20:00",
-        )
-    )
-    clock.advance(minutes=1)
-    assert scheduler.timers.fire_due() == 1
-    event = scheduler.queue.claim_next(runner.partner_id)
-    assert event is not None
-    scheduled = datetime.fromtimestamp(event.scheduled_at_ms / 1000, timezone.utc)
-    return Trigger(
-        event.event_id,
-        "agreement_due",
-        runner.partner_id,
-        owner.id,
-        item["agreement_id"],
-        event.payload["content"],
-        scheduled,
-        scheduled,
-    )
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize("has_mistake", [True, False])
 async def test_daily_question_is_an_unpublished_candidate(owner, runner, daily, model, has_mistake):
@@ -284,7 +180,10 @@ async def test_daily_question_is_an_unpublished_candidate(owner, runner, daily, 
     assert prompt.count(mistake) == int(has_mistake)
     assert daily.prompt in prompt and "20:00" in prompt
     assert "现在履行约定" in prompt and "两三句话提醒" not in prompt
-    assert {s["function"]["name"] for s in request["tools"]} == {"partner_read"}
+    assert {s["function"]["name"] for s in request["tools"]} == {
+        "partner_read",
+        "select_daily_question",
+    }
     assert session_store_for(runner.partner_id, owner).list_sessions() == []
     assert runner.bus.outbound.empty()
 
@@ -337,16 +236,6 @@ def optional_trigger(owner, runner):
         scheduled_at=now,
         fired_at=now,
     )
-
-
-def tool_round(name, arguments="{}", content=""):
-    return [
-        {
-            "content": content,
-            "tool_calls": [{"name": name, "id": f"call-{name}", "arguments": arguments}],
-            "finish_reason": "tool_calls",
-        }
-    ]
 
 
 @pytest.mark.asyncio

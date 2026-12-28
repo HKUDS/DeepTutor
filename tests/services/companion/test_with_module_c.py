@@ -14,9 +14,9 @@ from deeptutor.services.companion.contracts import (
 )
 from deeptutor.services.companion.mocks import MockCandidate
 from deeptutor.services.companion.providers import PartnerDeliveryAdapter
+from tests.services.partners.conftest import model as model
+from tests.services.partners.conftest import owner as owner
 from tests.services.partners.conftest import partners_root as partners_root
-from tests.services.partners.test_companion_turns import model as model
-from tests.services.partners.test_companion_turns import owner as owner
 
 from .conftest import TZ, Clock, local_ms
 
