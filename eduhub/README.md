@@ -2,6 +2,12 @@
 
 EduHub is the community learning catalog at `deeptutor.info/eduhub/`. Publish and update entries through GitHub pull requests. Each skill lists its own license where the publisher has provided one.
 
+## Use EduHub from Any Agent
+
+Point your agent at the [eduhub skill](../.github/skills/eduhub/SKILL.md). It
+covers searching, recommending and downloading resources, and leads to the
+contribution guide. **Use in your agent** on the EduHub page has a prompt to copy.
+
 ## How to Submit an Interactive HTML Lesson
 
 Give your HTML file to an agent with the
@@ -25,8 +31,9 @@ Each [lesson](interactives/HKUDS/wave-lab/) lives in
 Run `python3 scripts/validate_eduhub.py` before submission. Reviewers should
 inspect scripts and verify the controls and screenshot before merging.
 The website previews lessons in a sandbox and downloads the original file.
-Only open downloaded HTML from authors you trust. Lesson submissions leave
-the installed app's skill catalog unchanged.
+Only open downloaded HTML from authors you trust. After the site is published,
+DeepTutor's chat can find a lesson by its name, summary and tags and open it in
+the same kind of sandbox.
 
 ## How to Submit a Skill
 

@@ -1,0 +1,620 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Self-attention explorer · 自注意力机制沙盒</title>
+<style>
+:root {
+  --bg: #0f1829;
+  --panel: #15223b;
+  --panel-alt: #1b2c4c;
+  --ink: #edf4fc;
+  --muted: #93abc6;
+  --rule: #293e63;
+  --cyan: #5ce4d8;
+  --amber: #ffb067;
+  --violet: #a796ff;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: clamp(14px, 1.9vw, 22px) clamp(16px, 2.8vw, 32px) clamp(16px, 2vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 42px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(22px, 2.8vw, 34px);
+  letter-spacing: -0.02em;
+  line-height: 1.12;
+}
+.subtitle {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: clamp(13px, 1.3vw, 15px);
+}
+.header-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font: 500 12.5px/1.1 inherit;
+  padding: 6px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.seg button[aria-pressed="true"] {
+  background: var(--amber);
+  color: #101828;
+  font-weight: 600;
+}
+.lang-toggle button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--bg);
+}
+.arc-card {
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  padding: 14px 16px 12px;
+}
+.arc-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.arc-head strong { color: var(--amber); }
+svg#arcs {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.tok-node { cursor: pointer; }
+.tok-node:hover rect { stroke: var(--amber); }
+.lower-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  gap: 13px;
+}
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  padding: 13px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.panel-head strong { color: var(--ink); font-size: 13px; }
+svg#heatmap {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 230px;
+}
+.ctrl-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 10px;
+  align-items: center;
+}
+.ctrl-row label { font-size: 13px; font-weight: 500; }
+.ctrl-row output {
+  font-size: 13.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--cyan);
+}
+.ctrl-row input[type="range"] {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 0;
+  accent-color: var(--cyan);
+  cursor: pointer;
+}
+.weights-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.w-row {
+  display: grid;
+  grid-template-columns: 82px 1fr 48px;
+  gap: 10px;
+  align-items: center;
+  font-size: 12.5px;
+}
+.w-tok {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.w-bar-bg {
+  height: 10px;
+  background: #0e1728;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.w-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--cyan), var(--amber));
+}
+.w-pct {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--cyan);
+}
+.formula {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.8px;
+  color: var(--violet);
+  background: #0f192d;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+.insight {
+  margin-top: auto;
+  font-size: 12.8px;
+  color: #d1e3f7;
+  background: #101c33;
+  border-left: 3px solid var(--amber);
+  padding: 8px 11px;
+  border-radius: 0 8px 8px 0;
+}
+@media (max-width: 780px) {
+  .lower-grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Self-attention explorer</h1>
+      <p class="subtitle" data-i18n="subtitle">Inspect how a Transformer resolves meaning by routing weighted links between tokens.</p>
+    </div>
+    <div class="header-tools">
+      <div class="seg" role="group" aria-label="Sentence example">
+        <button type="button" data-case="tired" aria-pressed="true" data-i18n="caseTired">“too tired”</button>
+        <button type="button" data-case="wide" aria-pressed="false" data-i18n="caseWide">“too wide”</button>
+        <button type="button" data-case="bank" aria-pressed="false" data-i18n="caseBank">“river bank”</button>
+      </div>
+      <div class="seg lang-toggle" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="arc-card">
+    <div class="arc-head">
+      <span id="queryHint"></span>
+      <span id="headHint" data-i18n="clickTip">Click any token to make it the Query (Q)</span>
+    </div>
+    <svg id="arcs" viewBox="0 0 1000 176" role="img" aria-label="Attention arcs between tokens"></svg>
+  </section>
+
+  <section class="lower-grid">
+    <div class="panel">
+      <div class="panel-head">
+        <strong data-i18n="matTitle">Attention weight matrix · Softmax(Q·Kᵀ / √d · 1/T)</strong>
+        <span data-i18n="matSub">Row = Query · Col = Key</span>
+      </div>
+      <svg id="heatmap" viewBox="0 0 460 242" role="img" aria-label="Self-attention heatmap matrix"></svg>
+    </div>
+
+    <div class="panel">
+      <div class="ctrl-row">
+        <label for="temp" data-i18n="lblTemp">Softmax temperature (T)</label>
+        <output id="outTemp">0.80</output>
+        <input id="temp" type="range" min="0.25" max="2.20" step="0.05" value="0.80">
+      </div>
+      <div class="panel-head" style="margin-top:2px">
+        <strong id="topTitle">Top attended Keys</strong>
+        <span id="entropyOut" style="font-variant-numeric:tabular-nums"></span>
+      </div>
+      <div class="weights-list" id="weightsList"></div>
+      <div class="formula">Attention(Q, K, V) = softmax((Q · Kᵀ) / (√d · T)) · V</div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  // Hand-crafted, pedagogically faithful pre-softmax Q·K similarity logits for 3 Winograd / disambiguation sentences
+  const CASES = {
+    tired: {
+      tokens: ["The", "animal", "didn't", "cross", "the", "street", "because", "it", "was", "tired"],
+      defaultQuery: 7, // "it"
+      logits: [
+        [2.2, 2.5, 0.4, 0.3, 0.2, 0.3, 0.1, 0.2, 0.1, 0.2],
+        [1.1, 2.9, 0.6, 1.4, 0.2, 0.7, 0.3, 1.5, 0.4, 1.9],
+        [0.3, 1.3, 2.4, 2.5, 0.2, 0.6, 0.8, 0.4, 0.5, 0.7],
+        [0.2, 1.8, 1.6, 2.6, 0.5, 2.3, 0.4, 0.5, 0.3, 0.5],
+        [0.3, 0.2, 0.2, 0.4, 2.1, 2.7, 0.2, 0.2, 0.2, 0.2],
+        [0.2, 0.8, 0.4, 2.0, 1.2, 2.9, 0.3, 0.9, 0.3, 0.4],
+        [0.1, 0.5, 1.4, 1.3, 0.1, 0.5, 2.2, 1.2, 1.1, 1.6],
+        [0.5, 3.6, 0.4, 0.7, 0.2, 1.2, 0.6, 1.6, 0.9, 2.5], // "it" attends strongly to "animal" & "tired"
+        [0.2, 1.2, 0.5, 0.4, 0.2, 0.4, 0.7, 2.2, 1.9, 2.7],
+        [0.2, 2.7, 0.7, 0.8, 0.1, 0.4, 1.0, 2.3, 1.4, 2.6]
+      ],
+      noteEn: (q, top, pct) => `When Query = “${q}”, context “tired” steers attention to “${top}” (${pct}%) — resolving the pronoun to the living creature.`,
+      noteZh: (q, top, pct) => `当 Query =「${q}」时，尾词 “tired” 让注意力高度聚焦到「${top}」（${pct}%），从而判断 “it” 指代动物而非街道。`
+    },
+    wide: {
+      tokens: ["The", "animal", "didn't", "cross", "the", "street", "because", "it", "was", "wide"],
+      defaultQuery: 7, // "it"
+      logits: [
+        [2.2, 2.5, 0.4, 0.3, 0.2, 0.3, 0.1, 0.2, 0.1, 0.2],
+        [1.1, 2.9, 0.6, 1.5, 0.2, 0.9, 0.3, 0.9, 0.4, 0.5],
+        [0.3, 1.3, 2.4, 2.5, 0.2, 0.6, 0.8, 0.4, 0.5, 0.5],
+        [0.2, 1.8, 1.6, 2.6, 0.5, 2.4, 0.4, 0.5, 0.3, 0.8],
+        [0.3, 0.2, 0.2, 0.4, 2.1, 2.7, 0.2, 0.2, 0.2, 0.3],
+        [0.2, 0.7, 0.4, 2.0, 1.2, 2.9, 0.3, 1.6, 0.4, 2.2],
+        [0.1, 0.4, 1.4, 1.3, 0.1, 0.8, 2.2, 1.2, 1.1, 1.7],
+        [0.2, 1.1, 0.4, 0.8, 0.5, 3.6, 0.6, 1.5, 0.9, 2.5], // "it" flips to "street" & "wide"!
+        [0.2, 0.5, 0.5, 0.4, 0.2, 1.4, 0.7, 2.2, 1.9, 2.7],
+        [0.1, 0.4, 0.5, 1.1, 0.4, 3.0, 0.9, 2.2, 1.4, 2.5]
+      ],
+      noteEn: (q, top, pct) => `Changing one word (“tired” → “wide”) flips Query “${q}” onto “${top}” (${pct}%) — the exact mechanism behind contextual understanding.`,
+      noteZh: (q, top, pct) => `仅把句尾从 “tired” 换成 “wide”，Query「${q}」的最高权重立刻翻转到「${top}」（${pct}%）——这就是上下文理解的核心。`
+    },
+    bank: {
+      tokens: ["She", "sat", "quietly", "by", "the", "mossy", "river", "bank", "at", "dusk"],
+      defaultQuery: 7, // "bank"
+      logits: [
+        [2.6, 2.2, 1.0, 0.4, 0.2, 0.3, 0.4, 0.5, 0.2, 0.4],
+        [2.1, 2.5, 1.6, 1.5, 0.3, 0.5, 0.8, 1.6, 0.6, 0.9],
+        [1.1, 2.2, 2.4, 0.6, 0.2, 0.7, 0.5, 0.6, 0.4, 1.0],
+        [0.4, 1.6, 0.6, 2.0, 1.2, 0.9, 1.4, 2.2, 0.5, 0.4],
+        [0.2, 0.3, 0.2, 0.9, 1.9, 1.5, 1.8, 2.4, 0.2, 0.2],
+        [0.2, 0.4, 0.5, 0.5, 0.8, 2.4, 2.1, 2.6, 0.2, 0.5],
+        [0.3, 0.7, 0.4, 0.9, 0.9, 2.0, 2.8, 3.0, 0.3, 0.8],
+        [0.4, 1.2, 0.4, 1.1, 0.7, 2.4, 3.7, 2.0, 0.5, 1.0], // "bank" attends strongly to "river" & "mossy"
+        [0.2, 1.0, 0.5, 0.5, 0.2, 0.3, 0.4, 0.7, 2.1, 2.9],
+        [0.4, 1.2, 1.1, 0.4, 0.2, 0.6, 0.9, 1.0, 1.8, 2.8]
+      ],
+      noteEn: (q, top, pct) => `Query “${q}” attends heavily to “${top}” (${pct}%) and “mossy”, locking its meaning to “shore” instead of a financial bank.`,
+      noteZh: (q, top, pct) => `Query「${q}」将最高注意力分配给「${top}」（${pct}%）和 “mossy”，从而消歧为“河岸”而非“银行”。`
+    }
+  };
+
+  const I18N = {
+    en: {
+      title: "Self-attention explorer",
+      subtitle: "Inspect how a Transformer resolves meaning by routing weighted links between tokens.",
+      caseTired: "“too tired”",
+      caseWide: "“too wide”",
+      caseBank: "“river bank”",
+      clickTip: "Click any token to set Query (Q)",
+      matTitle: "Attention weight matrix · Softmax(Q·Kᵀ / √d · 1/T)",
+      matSub: "Row = Query · Col = Key",
+      lblTemp: "Softmax temperature (T)",
+      topTitle: (tok) => `Where Query “${tok}” looks (Top Keys)`,
+      queryBanner: (tok) => `Active Query (Q): “${tok}” → thicker arcs carry more context`,
+      entropy: (h) => `Entropy H = ${h.toFixed(2)} bits`,
+      tempLow: "Low T sharpens focus onto the single strongest Key (near argmax).",
+      tempHigh: "High T flattens weights across all tokens, diluting contextual specificity."
+    },
+    zh: {
+      title: "自注意力机制沙盒",
+      subtitle: "点击句子中的任意词元并调节温度 T，直观观察 Transformer 如何在词与词之间传递上下文。",
+      caseTired: "“too tired”",
+      caseWide: "“too wide”",
+      caseBank: "“river bank”",
+      clickTip: "点击任意词元作为 Query (Q)",
+      matTitle: "注意力权重矩阵 · Softmax(Q·Kᵀ / √d · 1/T)",
+      matSub: "行 = Query · 列 = Key",
+      lblTemp: "Softmax 温度系数 (T)",
+      topTitle: (tok) => `Query「${tok}」最关注的 Key 权重`,
+      queryBanner: (tok) => `当前 Query (Q)：「${tok}」→ 连线越粗、越亮，注意力权重越高`,
+      entropy: (h) => `分布熵 H = ${h.toFixed(2)} bits`,
+      tempLow: "低温 T 会把权重急剧集中在最相关的单一 Key 上（趋近 argmax）。",
+      tempHigh: "高温 T 会把注意力平均摊薄到所有词元上，上下文指向变得模糊。"
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let currentCase = "tired";
+  let queryIdx = CASES.tired.defaultQuery;
+  let temp = 0.80;
+
+  const arcsSvg = document.getElementById("arcs");
+  const heatSvg = document.getElementById("heatmap");
+  const tempEl = document.getElementById("temp");
+  const outTemp = document.getElementById("outTemp");
+  const queryHint = document.getElementById("queryHint");
+  const topTitle = document.getElementById("topTitle");
+  const entropyOut = document.getElementById("entropyOut");
+  const weightsList = document.getElementById("weightsList");
+  const insightEl = document.getElementById("insight");
+
+  function softmax(row, T) {
+    const scaled = row.map(v => v / T);
+    const m = Math.max(...scaled);
+    const exps = scaled.map(v => Math.exp(v - m));
+    const sum = exps.reduce((a, b) => a + b, 0);
+    return exps.map(v => v / sum);
+  }
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const data = CASES[currentCase];
+    const tokens = data.tokens;
+    const n = tokens.length;
+    const matrix = data.logits.map(r => softmax(r, temp));
+    const weights = matrix[queryIdx];
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const key = el.getAttribute("data-i18n");
+      if (typeof t[key] === "string") el.textContent = t[key];
+    });
+    document.querySelectorAll("[data-case]").forEach(btn => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.case === currentCase));
+    });
+    document.querySelectorAll("[data-lang]").forEach(btn => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.lang === lang));
+    });
+
+    outTemp.textContent = temp.toFixed(2);
+    queryHint.textContent = t.queryBanner(tokens[queryIdx]);
+    topTitle.textContent = t.topTitle(tokens[queryIdx]);
+
+    const entropy = -weights.reduce((acc, p) => acc + (p > 1e-9 ? p * Math.log2(p) : 0), 0);
+    entropyOut.textContent = t.entropy(entropy);
+
+    // 1. Arcs SVG
+    arcsSvg.replaceChildren();
+    const W = 1000, H = 176;
+    const padX = 24;
+    const slotW = (W - padX * 2) / n;
+    const pillY = 128;
+    const centers = tokens.map((_, i) => padX + slotW * (i + 0.5));
+
+    // Draw attention arcs from queryIdx to every key
+    const qx = centers[queryIdx];
+    weights.forEach((w, j) => {
+      if (w < 0.015) return;
+      const kx = centers[j];
+      const strokeW = 1 + w * 11;
+      const alpha = Math.min(0.98, 0.14 + w * 1.45);
+      if (j === queryIdx) {
+        // Self-loop above token
+        arcsSvg.append(svgEl("path", {
+          d: `M ${qx - 12} ${pillY - 2} C ${qx - 25} ${pillY - 46}, ${qx + 25} ${pillY - 46}, ${qx + 12} ${pillY - 2}`,
+          fill: "none",
+          stroke: "#a796ff",
+          "stroke-width": Math.max(1.5, strokeW * 0.75),
+          "stroke-opacity": alpha
+        }));
+      } else {
+        const dist = Math.abs(kx - qx);
+        const arcH = Math.min(112, 32 + dist * 0.21);
+        const midX = (qx + kx) / 2;
+        arcsSvg.append(svgEl("path", {
+          d: `M ${qx} ${pillY - 2} Q ${midX} ${pillY - arcH} ${kx} ${pillY - 2}`,
+          fill: "none",
+          stroke: w > 0.22 ? "#ffb067" : "#5ce4d8",
+          "stroke-width": strokeW,
+          "stroke-opacity": alpha,
+          "stroke-linecap": "round"
+        }));
+      }
+      if (w >= 0.08) {
+        const labelX = j === queryIdx ? qx : (qx + kx) / 2;
+        const labelY = j === queryIdx ? pillY - 39 : pillY - Math.min(112, 32 + Math.abs(kx - qx) * 0.21) * 0.53 - 4;
+        arcsSvg.append(svgEl("text", {
+          x: labelX, y: labelY, "text-anchor": "middle",
+          fill: w > 0.22 ? "#ffd5a8" : "#9df3ea",
+          "font-size": 11.5, "font-weight": 700
+        }, `${Math.round(w * 100)}%`));
+      }
+    });
+
+    // Draw token pills
+    tokens.forEach((tok, i) => {
+      const cx = centers[i];
+      const bw = slotW - 10;
+      const isQ = i === queryIdx;
+      const w = weights[i];
+      const g = svgEl("g", { class: "tok-node" });
+      g.append(svgEl("rect", {
+        x: cx - bw / 2, y: pillY, width: bw, height: 38, rx: 10,
+        fill: isQ ? "#ffb067" : `rgba(92, 228, 216, ${(0.08 + w * 0.45).toFixed(2)})`,
+        stroke: isQ ? "#ffd7ae" : (w > 0.2 ? "#5ce4d8" : "#30486f"),
+        "stroke-width": isQ ? 2 : 1.2
+      }));
+      g.append(svgEl("text", {
+        x: cx, y: pillY + 24, "text-anchor": "middle",
+        fill: isQ ? "#0f1829" : "#eef5fc",
+        "font-size": 14, "font-weight": isQ ? 700 : 500
+      }, tok));
+      g.onclick = () => { queryIdx = i; render(); };
+      arcsSvg.append(g);
+    });
+
+    // 2. Heatmap SVG
+    heatSvg.replaceChildren();
+    const hPadL = 66, hPadT = 48, cell = 18.4;
+    const gridW = n * cell;
+    tokens.forEach((tok, i) => {
+      // Angled column label so tokens never collide
+      const cx = hPadL + i * cell + cell / 2;
+      const cy = hPadT - 6;
+      heatSvg.append(svgEl("text", {
+        x: cx, y: cy,
+        transform: `rotate(-38 ${cx} ${cy})`,
+        "text-anchor": "start",
+        fill: i === queryIdx ? "#ffb067" : "#97b0cf",
+        "font-size": 10, "font-weight": i === queryIdx ? 700 : 500
+      }, tok));
+      // Row label
+      const rowLbl = svgEl("text", {
+        x: hPadL - 6, y: hPadT + i * cell + 12.5,
+        "text-anchor": "end",
+        fill: i === queryIdx ? "#ffb067" : "#9cb2ce",
+        "font-size": 10.5, "font-weight": i === queryIdx ? 700 : 500,
+        style: "cursor:pointer"
+      }, tok);
+      rowLbl.onclick = () => { queryIdx = i; render(); };
+      heatSvg.append(rowLbl);
+
+      // Cells
+      for (let j = 0; j < n; j++) {
+        const val = matrix[i][j];
+        const intensity = Math.min(1, val * 2.1);
+        const r = Math.round(20 + intensity * 235);
+        const gCol = Math.round(35 + intensity * 165);
+        const b = Math.round(62 + (1 - intensity * 0.4) * 145);
+        const rect = svgEl("rect", {
+          x: hPadL + j * cell + 1,
+          y: hPadT + i * cell + 1,
+          width: cell - 2,
+          height: cell - 2,
+          rx: 3,
+          fill: `rgb(${r},${gCol},${b})`,
+          opacity: i === queryIdx ? 1 : 0.72,
+          style: "cursor:pointer"
+        });
+        rect.onclick = () => { queryIdx = i; render(); };
+        heatSvg.append(rect);
+      }
+    });
+
+    // Highlight active query row outline
+    heatSvg.append(svgEl("rect", {
+      x: hPadL - 1, y: hPadT + queryIdx * cell - 0.5,
+      width: gridW + 2, height: cell + 1, rx: 4,
+      fill: "none", stroke: "#ffb067", "stroke-width": 1.8, "pointer-events": "none"
+    }));
+
+    // Legend bar on right of heatmap
+    const legX = hPadL + gridW + 20;
+    const legH = n * cell - 10;
+    const defs = svgEl("defs");
+    const lg = svgEl("linearGradient", { id: "heatScale", x1: "0", y1: "1", x2: "0", y2: "0" });
+    lg.append(
+      svgEl("stop", { offset: "0%", "stop-color": "rgb(20,35,140)" }),
+      svgEl("stop", { offset: "50%", "stop-color": "rgb(92,228,216)" }),
+      svgEl("stop", { offset: "100%", "stop-color": "rgb(255,176,103)" })
+    );
+    defs.append(lg);
+    heatSvg.append(defs);
+    heatSvg.append(svgEl("rect", { x: legX, y: hPadT + 5, width: 10, height: legH, rx: 5, fill: "url(#heatScale)" }));
+    heatSvg.append(svgEl("text", { x: legX + 16, y: hPadT + 14, fill: "#ffb067", "font-size": 10, "font-weight": 600 }, "High"));
+    heatSvg.append(svgEl("text", { x: legX + 16, y: hPadT + legH + 4, fill: "#8ea7c6", "font-size": 10 }, "0.0"));
+
+    // 3. Top attended keys bar list
+    const ranked = weights.map((w, idx) => ({ tok: tokens[idx], idx, w }))
+      .sort((a, b) => b.w - a.w)
+      .slice(0, 4);
+    weightsList.replaceChildren();
+    ranked.forEach(item => {
+      const row = document.createElement("div");
+      row.className = "w-row";
+      const lbl = document.createElement("span");
+      lbl.className = "w-tok";
+      lbl.textContent = item.idx === queryIdx ? `${item.tok} (self)` : item.tok;
+      const barBg = document.createElement("div");
+      barBg.className = "w-bar-bg";
+      const fill = document.createElement("div");
+      fill.className = "w-bar-fill";
+      fill.style.width = `${Math.max(2, item.w * 100).toFixed(1)}%`;
+      barBg.append(fill);
+      const pct = document.createElement("span");
+      pct.className = "w-pct";
+      pct.textContent = `${Math.round(item.w * 100)}%`;
+      row.append(lbl, barBg, pct);
+      weightsList.append(row);
+    });
+
+    // Dynamic insight
+    const topNonSelf = ranked.find(r => r.idx !== queryIdx) || ranked[0];
+    if (temp <= 0.4) {
+      insightEl.textContent = t.tempLow;
+    } else if (temp >= 1.7) {
+      insightEl.textContent = t.tempHigh;
+    } else {
+      insightEl.textContent = lang === "zh"
+        ? data.noteZh(tokens[queryIdx], topNonSelf.tok, Math.round(topNonSelf.w * 100))
+        : data.noteEn(tokens[queryIdx], topNonSelf.tok, Math.round(topNonSelf.w * 100));
+    }
+  }
+
+  tempEl.oninput = () => { temp = Number(tempEl.value); render(); };
+  document.querySelectorAll("[data-case]").forEach(btn => {
+    btn.onclick = () => {
+      currentCase = btn.dataset.case;
+      queryIdx = CASES[currentCase].defaultQuery;
+      render();
+    };
+  });
+  document.querySelectorAll("[data-lang]").forEach(btn => {
+    btn.onclick = () => { lang = btn.dataset.lang; render(); };
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

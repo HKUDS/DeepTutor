@@ -2611,6 +2611,8 @@ CONFIGURABLE_BUILTIN_TOOL_NAMES: tuple[str, ...] = (
     "question_bank",
     "web_fetch",
     "github",
+    "eduhub_search",
+    "eduhub_present",
     "exec",
     "load_tools",
     "call_tool",

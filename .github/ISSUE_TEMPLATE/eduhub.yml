@@ -1,7 +1,7 @@
 name: EduHub / Skill Registry
 description: Report an issue with EduHub — the DeepTutor skill registry (site, API, CLI, or a published skill)
 title: "[EduHub]:"
-labels: ["eduhub", "triage"]
+labels: ["eduhub"]
 
 body:
   - type: markdown
