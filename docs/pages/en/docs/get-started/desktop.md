@@ -102,7 +102,7 @@ If you still see the unconfigured-model message, verify that your model is marke
 
 ## Where data, runtimes, and logs live
 
-Notes, chats, and settings stay inside the app's local workspace folder, which is preserved across upgrades. Quitting the desktop app stops the services it started (without stopping a separate terminal `deeptutor start`):
+Notes, chats, and settings stay inside the app's local workspace folder, which is preserved across upgrades. On Windows, you can click **Minimize to System Tray** in the title bar—or turn on **Preferences → Minimize to System Tray on Close**—to hide the window while local services keep running. Quitting the desktop app stops the services it started (without stopping a separate terminal `deeptutor start`):
 
 | Path | macOS | Windows | Linux |
 | --- | --- | --- | --- |

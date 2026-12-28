@@ -4,6 +4,12 @@ description: DeepTutor 近期版本的更新摘要和发布说明。
 quadrant: reference
 ---
 
+## v1.8.0 — 2026-12-28
+
+全新专注布局与顶部标签栏，围绕**快速配置**与**模型配置**重做模型设置，并扩充图像、视频、语音与搜索服务商。对话新增统一的 **Agent 上下文窗口**与按需**压缩历史**、更清晰的失败提示、回复指定回答、默认咨询对象、离线**交互式 HTML 网页**与对话内 **EduHub** 资源卡片。知识库新增 **MCP 知识库**（Notion、GitHub、DeepWiki）、**Zotero** PDF 同步、GitHub/网页来源后台同步、单个 LlamaIndex 知识库的切块与解析覆盖，以及保留目录结构的 ZIP 压缩包导入。题库支持单题编写与编辑、编号试卷导入与 CSV/JSON/Anki 导出；精通之路新增文件夹、先修检查、模块应用检查与撤回上次单题评分；日历事件可一键加入任务板。新增西班牙语和俄语界面、应用内 GitHub 意见反馈与 Windows 系统托盘。从 v1.7.7 升级时，现有设置、数据库与知识库索引自动沿用。[发布说明](https://github.com/HKUDS/DeepTutor/blob/v1.8.0/assets/releases/ver1-8-0.md) · [v1.8.0](https://github.com/HKUDS/DeepTutor/releases/tag/v1.8.0)
+
+## v1.7.5 – v1.7.7
+
 [v1.7.7](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.7) 笔记本可导入 Markdown 和 PDF 文字，聊天可排队发送。[v1.7.6](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.6) 聊天可显示知识库原图。[v1.7.5](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.5) 新增 Linux 桌面版和模型故障切换。
 
 ## v1.7.4 — 2026-11-20

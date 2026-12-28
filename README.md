@@ -69,11 +69,13 @@ DeepTutor is an **agent-native learning workspace** where tutoring, research, an
 
 ### 📦 Releases
 
-- **2026-12-12** [v1.7.7](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.7) — Queue follow-ups, preview cited PDFs, and import Markdown or PDF text into notebooks.
-- **2026-12-10** [v1.7.6](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.6) — View knowledge-base figures in chat, edit Mastery Path sources, contribute EduHub skills by pull request, and use new speech, media, search, and parsing providers.
+- **2026-12-28** [v1.8.0](https://github.com/HKUDS/DeepTutor/releases/tag/v1.8.0) — Focused layout with top tabs, rebuilt Quick setup & Model configuration, more image/video/voice/search providers, context limits & compaction, interactive HTML pages & EduHub in chat, MCP & Zotero KBs, Question Bank & Mastery upgrades, Spanish & Russian UI, and Windows tray support.
 
 <details>
 <summary><b>Past releases (more than 1 week ago)</b></summary>
+
+- **2026-12-12** [v1.7.7](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.7) — Queue follow-ups, preview cited PDFs, and import Markdown or PDF text into notebooks.
+- **2026-12-10** [v1.7.6](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.6) — View knowledge-base figures in chat, edit Mastery Path sources, contribute EduHub skills by pull request, and use new speech, media, search, and parsing providers.
 
 - **2026-12-03** [v1.7.5](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.5) — Linux x64 desktop builds, ModelGo & LiteLLM providers, quick model setup, provider failover, floating Settings card, Traditional Chinese UI, workspace file manager, and reliability upgrades.
 - **2026-11-20** [v1.7.4](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.4) — Desktop security update for macOS and Windows. Install the new app to trust the replacement runtime signing key.
@@ -171,6 +173,7 @@ DeepTutor is an **agent-native learning workspace** where tutoring, research, an
 
 ### 📰 News
 
+- **2026-12-28** 🚀 **DeepTutor v1.8.0 is live!** Focused workspace shell, Quick setup & Model configuration, context compaction, interactive HTML pages & EduHub in chat, MCP/Zotero KBs, Question Bank & Mastery upgrades, Spanish & Russian UI, and Windows tray support.
 - **2026-05-22** 🌐 Official docs site live at [**deeptutor.info**](https://deeptutor.info/) — guides, references, and capability tours in one place.
 - **2026-04-10** 📄 Our paper is live on arXiv — read the [preprint](https://arxiv.org/abs/2604.26962) for the design and ideas behind DeepTutor.
 - **2025-12-29** 🎓 DeepTutor is officially released!
@@ -282,7 +285,7 @@ Everything is covered in the [documentation](https://deeptutor.info/docs/).
 | [**Get started**](https://deeptutor.info/docs/get-started/) | Install, choose models and providers |
 | [**Learning workspace**](https://deeptutor.info/docs/learning-workspace/) | Chat, Mastery Path, Books, Reading, Knowledge, Memory |
 | [**Partners**](https://deeptutor.info/docs/channels/) | Persistent companions in your IM apps |
-| [**Customize**](https://deeptutor.info/docs/customize/) | Personas, Skills, MCP, CLI Apps, My Agents, RAG |
+| [**Customize**](https://deeptutor.info/docs/customize/) | Personas, HTML pages, Skills, MCP, CLI Apps, Subagents, RAG |
 | [**Multimodal studio**](https://deeptutor.info/docs/multimodal-studio/) | Visualizations, math animations, video lessons |
 | [**Self-hosting**](https://deeptutor.info/docs/self-hosting/) | Configuration, multi-user, troubleshooting |
 | [**Developers**](https://deeptutor.info/docs/developers/architecture/) | Architecture, CLI, Python SDK, HTTP API, contributing |
@@ -294,9 +297,9 @@ DeepTutor skills use the open **Agent-Skills** format — a folder with a `SKILL
 <details>
 <summary><b>EduHub — DeepTutor's skill ecosystem</b></summary>
 
-[**EduHub**](https://deeptutor.info/eduhub/) is the community hub DeepTutor launched for sharing teaching-oriented agent skills — Socratic tutors, flashcard builders, essay feedback, exam blueprints, concept explainers, and more. It is built into DeepTutor, so there's nothing to configure: a bare slug or an `eduhub:` prefix resolves to it.
+[**EduHub**](https://deeptutor.info/eduhub/) is the community hub DeepTutor launched for sharing teaching-oriented agent skills and interactive HTML lessons — Socratic tutors, flashcard builders, essay feedback, exam blueprints, concept explainers, and simulations. It is built into DeepTutor, so there's nothing to configure: chat can search and present EduHub resources directly as inline cards, and a bare slug or `eduhub:` prefix resolves to it.
 
-**Find and install** — in the browser, open **Personalization → Skills → Import from EduHub** to browse the catalog and download a skill straight into your library. From the terminal:
+**Find and install** — in the browser, open **Account Menu → Apps and extensions → Skills → Import from EduHub** to browse the catalog and download a skill straight into your library. From the terminal:
 
 ```bash
 deeptutor skill search "socratic tutor"               # search EduHub (the default hub)

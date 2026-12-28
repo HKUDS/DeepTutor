@@ -95,6 +95,7 @@
 <details>
 <summary><b>📰 最新消息</b></summary>
 
+- **2026-12-28** 🚀 **DeepTutor v1.8.0 正式上線！** 全新專注版面與頂部分頁列、重做快速設定與統一模型設定、上下文上限與工作階段壓縮、對話內建立互動式 HTML 頁面並呈現 EduHub 資源、MCP／Zotero 知識庫、題庫與精通之路升級、新增西班牙語與俄語介面，以及 Windows 系統匣支援。
 - **2026-05-22** 🌐 官方文件網站 [**deeptutor.info**](https://deeptutor.info/) 正式上線 — 指南、參考資料與能力導覽集中在同一處。
 - **2026-04-10** 📄 論文已登上 arXiv — 閱讀[預印本](https://arxiv.org/abs/2604.26962)，了解 DeepTutor 背後的設計與理念。
 - **2025-12-29** 🎓 DeepTutor 正式發布！
@@ -116,7 +117,7 @@ DeepTutor 是代理程式原生的學習工作區，在同一個可擴充系統�
 
 ## 🚀 開始使用
 
-選擇符合你使用 DeepTutor 方式的安裝路徑。透過終端機安裝的版本共用同一個執行環境目錄：私有設定會儲存在啟動目錄下的 `data/user/settings/`；若明確設定 `DEEPTUTOR_HOME` 或 `deeptutor start --home`，則改儲存在該位置。啟動應用程式後，請在 **Settings → Providers** 與 **Language models** 設定供應商與模型。
+選擇符合你使用 DeepTutor 方式的安裝路徑。透過終端機安裝的版本共用同一個執行環境目錄：私有設定會儲存在啟動目錄下的 `data/user/settings/`；若明確設定 `DEEPTUTOR_HOME` 或 `deeptutor start --home`，則改儲存在該位置。啟動應用程式後，請在 **Settings → Quick setup** 與 **Model configuration**（或 **Language models**）設定供應商與模型。
 
 ### 讓代理程式為你完成設定
 
@@ -737,9 +738,9 @@ DeepTutor 技能採用開放的 **Agent-Skills** 格式，也就是包含 `SKILL
 <details>
 <summary><b>EduHub — DeepTutor 的技能生態系</b></summary>
 
-[**EduHub**](https://deeptutor.info/eduhub/) 是 DeepTutor 推出的社群中心，用於分享教學導向的代理程式技能，包括蘇格拉底式導師、單字卡建立工具、文章回饋、考試藍圖、概念解說等。它已整合至 DeepTutor，無須任何設定；只輸入 slug 或加上 `eduhub:` 前置字串都會解析至此。
+[**EduHub**](https://deeptutor.info/eduhub/) 是 DeepTutor 推出的社群中心，用於分享教學導向的代理程式技能與互動式 HTML 課程，包括蘇格拉底式導師、單字卡建立工具、文章回饋、考試藍圖、概念解說與互動模擬等。它已整合至 DeepTutor，無須任何設定；對話可直接搜尋並以卡片呈現 EduHub 資源，只輸入 slug 或加上 `eduhub:` 前置字串也會解析至此。
 
-**尋找並安裝** — 在瀏覽器中開啟 **Personalization → Skills → Import from EduHub**，即可瀏覽型錄並將技能直接下載到技能庫。若從終端機操作：
+**尋找並安裝** — 在瀏覽器中開啟 **Account Menu → Apps and extensions → Skills → Import from EduHub**，即可瀏覽型錄並將技能直接下載到技能庫。若從終端機操作：
 
 ```bash
 deeptutor skill search "socratic tutor"               # search EduHub (the default hub)

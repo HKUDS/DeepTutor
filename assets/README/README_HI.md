@@ -95,6 +95,7 @@
 <details>
 <summary><b>📰 समाचार</b></summary>
 
+- **2026-12-28** 🚀 **DeepTutor v1.8.0 अब live है!** नया focused layout और tab bar, Quick setup और Model configuration, context limits और session compaction, chat में interactive HTML pages और EduHub cards, MCP और Zotero KBs, Question Bank और Mastery Path upgrades, Spanish और Russian UI, और Windows system tray support।
 - **2026-05-22** 🌐 आधिकारिक docs साइट [**deeptutor.info**](https://deeptutor.info/) पर live — guides, references, और capability tours एक ही जगह।
 - **2026-04-10** 📄 हमारा paper अब arXiv पर live है — DeepTutor के design और विचारों के लिए [preprint](https://arxiv.org/abs/2604.26962) पढ़ें।
 - **2025-12-29** 🎓 DeepTutor आधिकारिक रूप से जारी हुआ!
@@ -116,7 +117,7 @@ DeepTutor एक agent-native learning workspace है जो tutoring, researc
 
 ## 🚀 शुरू करें
 
-DeepTutor उपयोग करने के अपने पसंदीदा तरीके के अनुसार installation path चुनें। Terminal-based installs एक runtime home share करते हैं: private settings launch directory के नीचे `data/user/settings/` में रहती हैं, या explicitly set करने पर `DEEPTUTOR_HOME` / `deeptutor start --home` के नीचे। App शुरू करने के बाद, **Settings → Providers** और **Language models** में provider और model configure करें।
+DeepTutor उपयोग करने के अपने पसंदीदा तरीके के अनुसार installation path चुनें। Terminal-based installs एक runtime home share करते हैं: private settings launch directory के नीचे `data/user/settings/` में रहती हैं, या explicitly set करने पर `DEEPTUTOR_HOME` / `deeptutor start --home` के नीचे। App शुरू करने के बाद, **Settings → Quick setup** और **Model configuration** (या **Language models**) में provider और model configure करें।
 
 ### अपने एजेंट से सेटअप कराएं
 
@@ -740,9 +741,9 @@ DeepTutor skills open **Agent-Skills** format उपयोग करती ह�
 <details>
 <summary><b>EduHub — DeepTutor का स्किल इकोसिस्टम</b></summary>
 
-[**EduHub**](https://deeptutor.info/eduhub/) वह community hub है जिसे DeepTutor ने teaching-oriented agent skills share करने के लिए launch किया — Socratic tutors, flashcard builders, essay feedback, exam blueprints, concept explainers, और बहुत कुछ। यह DeepTutor में built in है, इसलिए configure करने की कोई जरूरत नहीं: एक bare slug या `eduhub:` prefix इसे resolve करता है।
+[**EduHub**](https://deeptutor.info/eduhub/) वह community hub है जिसे DeepTutor ने teaching-oriented agent skills और interactive HTML lessons share करने के लिए launch किया — Socratic tutors, flashcard builders, essay feedback, exam blueprints, concept explainers, और simulations। यह DeepTutor में built in है, इसलिए configure करने की कोई जरूरत नहीं: chat सीधे EduHub resources खोजकर cards के रूप में दिखा सकता है, और एक bare slug या `eduhub:` prefix इसे resolve करता है।
 
-**ढूंढें और install करें** — browser में, catalog browse करने और directly आपकी library में skill download करने के लिए **Personalization → Skills → Import from EduHub** खोलें। Terminal से:
+**ढूंढें और install करें** — browser में, catalog browse करने और directly आपकी library में skill download करने के लिए **Account Menu → Apps and extensions → Skills → Import from EduHub** खोलें। Terminal से:
 
 ```bash
 deeptutor skill search "socratic tutor"               # search EduHub (the default hub)

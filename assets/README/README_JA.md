@@ -95,6 +95,7 @@
 <details>
 <summary><b>📰 ニュース</b></summary>
 
+- **2026-12-28** 🚀 **DeepTutor v1.8.0 が公開されました！** タブバーを備えた新しいフォーカスレイアウト、Quick setup と Model configuration へのモデル設定刷新、コンテキスト上限とセッション圧縮、チャットでのインタラクティブ HTML ページ作成と EduHub 表示、MCP / Zotero 連携ナレッジベース、問題バンク・マスタリーパス強化、スペイン語・ロシア語 UI、Windows システムトレイ対応。
 - **2026-05-22** 🌐 公式ドキュメントサイトが [**deeptutor.info**](https://deeptutor.info/) で公開 — ガイド、リファレンス、機能ツアーを一か所に。
 - **2026-04-10** 📄 arXivに論文を公開 — DeepTutorの設計とアイデアについては[プレプリント](https://arxiv.org/abs/2604.26962)をご覧ください。
 - **2025-12-29** 🎓 DeepTutor正式リリース！
@@ -116,7 +117,7 @@ DeepTutorは、個別指導、研究、創作、練習を1つの拡張可能な�
 
 ## 🚀 はじめに
 
-DeepTutorの使い方に合うインストール方法を選択してください。ターミナルからのインストールでは、共通のランタイムホームを使用します。プライベート設定は起動元ディレクトリ配下の`data/user/settings/`に保存され、明示的に設定した場合は`DEEPTUTOR_HOME` / `deeptutor start --home`配下に保存されます。アプリを起動したら、**Settings → Providers**と**Language models**でプロバイダーとモデルを設定してください。
+DeepTutorの使い方に合うインストール方法を選択してください。ターミナルからのインストールでは、共通のランタイムホームを使用します。プライベート設定は起動元ディレクトリ配下の`data/user/settings/`に保存され、明示的に設定した場合は`DEEPTUTOR_HOME` / `deeptutor start --home`配下に保存されます。アプリを起動したら、**Settings → Quick setup**と**Model configuration**（または**Language models**）でプロバイダーとモデルを設定してください。
 
 ### エージェントにセットアップを任せる
 
@@ -718,9 +719,9 @@ DeepTutorスキルはオープンな**Agent-Skills**フォーマットを使用�
 <details>
 <summary><b>EduHub — DeepTutorのスキルエコシステム</b></summary>
 
-[**EduHub**](https://deeptutor.info/eduhub/)は、DeepTutorが教育指向のエージェントスキルを共有するために立ち上げたコミュニティハブです — ソクラテス式チューター、フラッシュカードビルダー、エッセイフィードバック、試験ブループリント、概念説明など。DeepTutorに組み込まれているため設定は不要で、ベアスラッグまたは`eduhub:`プレフィックスがEduHubに解決されます。
+[**EduHub**](https://deeptutor.info/eduhub/)は、DeepTutorが教育指向のエージェントスキルやインタラクティブHTMLレッスンを共有するために立ち上げたコミュニティハブです — ソクラテス式チューター、フラッシュカードビルダー、エッセイフィードバック、試験ブループリント、概念説明、シミュレーションなど。DeepTutorに組み込まれているため設定は不要で、チャットからEduHubリソースを直接検索・表示できるほか、ベアスラッグまたは`eduhub:`プレフィックスもEduHubに解決されます。
 
-**検索とインストール** — ブラウザで**Personalization → Skills → Import from EduHub**を開き、カタログを参照してスキルをライブラリに直接ダウンロードできます。ターミナルからは：
+**検索とインストール** — ブラウザで**Account Menu → Apps and extensions → Skills → Import from EduHub**を開き、カタログを参照してスキルをライブラリに直接ダウンロードできます。ターミナルからは：
 
 ```bash
 deeptutor skill search "socratic tutor"               # search EduHub (the default hub)

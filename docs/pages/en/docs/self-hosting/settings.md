@@ -89,7 +89,7 @@ See [Chat Workspace](/docs/learning-workspace/chat/) for how Chat uses these mod
 
 DeepTutor 1.7.6 includes [WebRouter](https://github.com/Nimbleway/webrouter) for both tools when the providers module is installed. The two settings are independent and need no WebRouter API key.
 
-1. In **Settings → Providers**, choose **Add provider**, select **WebRouter (no proxy support)**, and click **Continue**. Skip this step if WebRouter is already configured.
+1. In **Settings → Quick setup** (or directly in **Settings → Search**), add **WebRouter (no proxy support)** if it is not already configured.
 2. In **Settings → Search**, choose **Add search configuration**, select the WebRouter provider, and click **Continue**. Choose **Set as default** for the new configuration. WebRouter search requires a blank search proxy.
 3. On the same page, under **Web fetch backend**, choose **WebRouter** in **Backend** and click **Apply** to save your changes. If the page shows a `DEEPTUTOR_FETCH_BACKEND` override, the deployment setting takes precedence.
 4. In a chat that has access to the web tools, ask: “Search the web for the Python `pathlib` documentation, then fetch `https://docs.python.org/3/library/pathlib.html` and show me the section on `Path.read_text`.” Look for search results with source links and Markdown from the fetched page. The chat still uses your configured language model.
@@ -104,7 +104,7 @@ Both adapters ignore backend credentials from the server environment in this set
 
 Pages under **Learning & conversation** and **Features & integrations** tune daily study and chat behavior:
 
-- **Conversation** (`/settings/starters`) — how much recent activity shapes the starting suggestions under an empty composer.
+- **Conversation** (`/settings/starters`) — how much recent activity shapes the starting suggestions under an empty composer, plus the default consult agent or Partner and round limit for new chats.
 - **Attachments** (`/settings/attachments`, admin-gated) — upload size caps and extracted-text budgets for chat attachments.
 - **Video Learning** (`/settings/video-learning`, admin-gated) — choose the caption provider and configure a self-hosted Invidious browsing/API origin with a connection test. Immersive Reading uses native YouTube playback; changing these settings preserves materials and progress.
 - **Learning progress** (`/settings/progress`) — review reading progress and recent learning activity across workspaces; **Learner profile** (`/settings/learner-profile`) and **Guardian** (`/settings/guardian`) appear automatically for learner or guardian accounts.
@@ -150,7 +150,7 @@ It can also do the slow jobs: installing a parsing engine or fetching its model 
 
 - **Network** (`/settings/network`) — frontend proxy API base, ports, and CORS rules.
 - **Runtime status** (`/settings/status`) — backend health, resident memory, and the **Readiness** matrix grading capabilities as blocker, warning, or suggestion (optional unconfigured capabilities are not faults).
-- **About** (`/settings/about`) — linked from the sidebar version badge with an update-state dot; identifies the running version, install type, stable release channel, latest published release, and release notes. Checks are cached for 24 hours and can be disabled for offline or controlled deployments; DeepTutor never starts an install without confirmation.
+- **About** (`/settings/about`) — linked from the sidebar version badge with an update-state dot; identifies the running version, install type, stable release channel, latest published release, release notes, and **Send feedback** (also in the **Account Menu**) to report issues or suggest ideas to GitHub. Checks are cached for 24 hours and can be disabled for offline or controlled deployments; DeepTutor never starts an install without confirmation.
 
 Automatic **Update and restart** is offered only for a regular PyPI install inside the active virtual environment and when DeepTutor owns the launcher process. Active conversations must finish before the updater can start; it then hands off to a worker, upgrades the package, and reconnects to the same data directory. Source checkouts stay in Git, Docker deployments update their image, and unknown or direct-artifact installs receive a manual path instead.
 

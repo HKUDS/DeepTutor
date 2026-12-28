@@ -4,6 +4,12 @@ description: Highlights and release notes for recent DeepTutor versions.
 quadrant: reference
 ---
 
+## v1.8.0 — 2026-12-28
+
+New Focus workspace layout with top tab bars, rebuilt model setup around **Quick setup** and **Model configuration**, and expanded image, video, voice, and search providers. Chat adds a shared **Agent context window** with on-demand **Compact history**, clearer turn failures, direct replies to earlier answers, default consult targets, offline **Interactive HTML pages**, and inline **EduHub** resource cards. Knowledge bases add zero-copy **MCP** (Notion, GitHub, DeepWiki), **Zotero** PDF sync, background GitHub/Web sync, per-KB LlamaIndex chunk and parser overrides, and folder-preserving ZIP uploads. Question Bank gains single-question authoring, numbered exam imports, and CSV/JSON/Anki exports; Mastery Path adds folders, prerequisite checks, module application checks, and answer withdrawal; Calendar events can be sent to the Task Board. Added Spanish and Russian UI languages, in-app GitHub feedback, and a Windows system tray. Existing v1.7.7 settings, databases, and knowledge-base indexes carry over automatically. [Release notes](https://github.com/HKUDS/DeepTutor/blob/v1.8.0/assets/releases/ver1-8-0.md) · [v1.8.0](https://github.com/HKUDS/DeepTutor/releases/tag/v1.8.0)
+
+## v1.7.5 – v1.7.7
+
 [v1.7.7](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.7) adds Markdown and PDF text imports to notebooks and restores chat queuing. [v1.7.6](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.6) added knowledge-base figures in chat. [v1.7.5](https://github.com/HKUDS/DeepTutor/releases/tag/v1.7.5) introduced Linux desktop packages and provider failover.
 
 ## v1.7.4 — 2026-11-20

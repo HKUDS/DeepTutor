@@ -95,6 +95,7 @@
 <details>
 <summary><b>📰 Notícias</b></summary>
 
+- **2026-12-28** 🚀 **O DeepTutor v1.8.0 já está disponível!** Novo layout focado com barra de separadores, configuração rápida e centralizada de modelos, limites de contexto e compactação de sessões, páginas HTML interativas e EduHub no chat, bases de conhecimento MCP e Zotero, melhorias no Banco de Questões e Percurso de Domínio, interface em espanhol e russo e bandeja do sistema no Windows.
 - **2026-05-22** 🌐 Site oficial de documentação disponível em [**deeptutor.info**](https://deeptutor.info/) — guias, referências e tours de capacidades num só lugar.
 - **2026-04-10** 📄 O nosso artigo está disponível no arXiv — leia o [preprint](https://arxiv.org/abs/2604.26962) para conhecer o design e as ideias por trás do DeepTutor.
 - **2025-12-29** 🎓 O DeepTutor está oficialmente lançado!
@@ -116,7 +117,7 @@ O DeepTutor é um espaço de trabalho de aprendizagem nativo de agentes que liga
 
 ## 🚀 Começar
 
-Escolha o caminho de instalação adequado à forma como pretende usar o DeepTutor. As instalações pelo terminal partilham um diretório de runtime: as definições privadas ficam em `data/user/settings/` sob o diretório de arranque, ou sob `DEEPTUTOR_HOME` / `deeptutor start --home` quando definidos explicitamente. Depois de iniciar a aplicação, configure um provedor e um modelo em **Settings → Providers** e **Language models**.
+Escolha o caminho de instalação adequado à forma como pretende usar o DeepTutor. As instalações pelo terminal partilham um diretório de runtime: as definições privadas ficam em `data/user/settings/` sob o diretório de arranque, ou sob `DEEPTUTOR_HOME` / `deeptutor start --home` quando definidos explicitamente. Depois de iniciar a aplicação, configure um provedor e um modelo em **Settings → Quick setup** e **Model configuration** (ou **Language models**).
 
 ### Deixe o seu agente configurar por si
 
@@ -741,9 +742,9 @@ As skills do DeepTutor usam o formato aberto **Agent-Skills** — uma pasta com 
 <details>
 <summary><b>EduHub — o ecossistema de habilidades do DeepTutor</b></summary>
 
-[**EduHub**](https://deeptutor.info/eduhub/) é o hub da comunidade que o DeepTutor lançou para partilhar skills de agentes orientadas para o ensino — tutores socráticos, construtores de cartões flash, feedback de redações, planos de exames, explicadores de conceitos e muito mais. Está integrado no DeepTutor, por isso não há nada a configurar: um slug simples ou um prefixo `eduhub:` resolve para ele.
+[**EduHub**](https://deeptutor.info/eduhub/) é o hub da comunidade que o DeepTutor lançou para partilhar skills de agentes orientadas para o ensino e lições HTML interativas — tutores socráticos, construtores de cartões flash, feedback de redações, planos de exames, explicadores de conceitos e simulações. Está integrado no DeepTutor, por isso não há nada a configurar: o chat pode pesquisar e apresentar recursos do EduHub diretamente como cartões, e um slug simples ou um prefixo `eduhub:` resolve para ele.
 
-**Encontrar e instalar** — no navegador, abra **Personalização → Skills → Importar do EduHub** para navegar no catálogo e descarregar uma skill diretamente para a sua biblioteca. Do terminal:
+**Encontrar e instalar** — no navegador, abra **Menu da conta → Aplicações e extensões → Skills → Importar do EduHub** para navegar no catálogo e descarregar uma skill diretamente para a sua biblioteca. Do terminal:
 
 ```bash
 deeptutor skill search "socratic tutor"               # search EduHub (the default hub)

@@ -102,7 +102,7 @@ DeepTutor 提供的是学习界面与工具，回答问题需要接上一个 **A
 
 ## 数据、运行时与日志路径
 
-笔记、对话和设置都保存在本机工作区目录里，升级桌面应用不会清空这些数据。退出桌面应用只会停掉它自己拉起的服务，不会影响你在终端单独运行的 `deeptutor start`：
+笔记、对话和设置都保存在本机工作区目录里，升级桌面应用不会清空这些数据。在 Windows 上，点击标题栏的 **Minimize to System Tray**（或在 **Preferences** 中开启 **Minimize to System Tray on Close**）可将窗口隐藏到系统托盘并保持本地服务运行。退出桌面应用只会停掉它自己拉起的服务，不会影响你在终端单独运行的 `deeptutor start`：
 
 | 目录类型 | macOS | Windows | Linux |
 | --- | --- | --- | --- |

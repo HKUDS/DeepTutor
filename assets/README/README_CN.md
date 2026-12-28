@@ -95,6 +95,7 @@
 <details>
 <summary><b>📰 新闻动态</b></summary>
 
+- **2026-12-28** 🚀 **DeepTutor v1.8.0 正式发布！** 全新专注布局与顶部标签栏、重做模型快速配置与统一设置、上下文限额与会话压缩、对话内创建交互式 HTML 页面与调用 EduHub 资源、MCP/Zotero 知识库、题库与精通之路升级、新增西班牙语和俄语界面，以及 Windows 系统托盘支持。
 - **2026-05-22** 🌐 官方文档站点上线 [**deeptutor.info**](https://deeptutor.info/) — 指南、参考文档与能力演示一站汇聚。
 - **2026-04-10** 📄 论文已发布于 arXiv — 阅读[预印本](https://arxiv.org/abs/2604.26962)，了解 DeepTutor 的设计理念与背后的思考。
 - **2025-12-29** 🎓 DeepTutor 正式发布！
@@ -116,7 +117,7 @@ DeepTutor 是一个智能体原生的学习工作区，将辅导、研究、创�
 
 ## 🚀 快速开始
 
-选择适合你使用 DeepTutor 方式的安装路径。终端安装方式共享同一个运行时主目录：私有设置位于启动目录下的 `data/user/settings/`；如果显式设置了 `DEEPTUTOR_HOME` / `deeptutor start --home`，则位于其指定位置。启动应用后，在 **Settings → Providers** 和 **Language models** 中配置提供商和模型。
+选择适合你使用 DeepTutor 方式的安装路径。终端安装方式共享同一个运行时主目录：私有设置位于启动目录下的 `data/user/settings/`；如果显式设置了 `DEEPTUTOR_HOME` / `deeptutor start --home`，则位于其指定位置。启动应用后，在 **Settings → Quick setup** 与 **Model configuration**（或 **Language models**）中配置服务商连接与默认模型。
 
 ### 让你的智能体为你完成配置
 
@@ -726,9 +727,9 @@ DeepTutor 技能使用开放的 **Agent-Skills** 格式 — 一个包含 `SKILL.
 <details>
 <summary><b>EduHub — DeepTutor 的技能生态</b></summary>
 
-[**EduHub**](https://deeptutor.info/eduhub/) 是 DeepTutor 为分享教学导向的智能体技能而创建的社区 Hub — 苏格拉底式导师、闪卡生成器、作文反馈、考试蓝图、概念讲解器等。它内置于 DeepTutor，无需任何配置：裸 slug 或 `eduhub:` 前缀均可解析到它。
+[**EduHub**](https://deeptutor.info/eduhub/) 是 DeepTutor 为分享教学导向的智能体技能与交互式 HTML 课件而创建的社区 Hub — 苏格拉底式导师、闪卡生成器、作文反馈、考试蓝图、概念讲解器与互动仿真等。它内置于 DeepTutor，无需任何配置：对话中可直接查找并展示 EduHub 资源卡片，裸 slug 或 `eduhub:` 前缀也会解析到它。
 
-**查找与安装** — 在浏览器中，打开 **Personalization → Skills → Import from EduHub**，浏览目录并将技能直接下载到你的库中。从终端：
+**查找与安装** — 在浏览器中，打开 **Account Menu → Apps and extensions → Skills → Import from EduHub**，浏览目录并将技能直接下载到你的库中。从终端：
 
 ```bash
 deeptutor skill search "socratic tutor"               # search EduHub (the default hub)
