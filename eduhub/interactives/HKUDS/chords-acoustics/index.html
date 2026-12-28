@@ -6,17 +6,62 @@
 <title>Chords, intervals &amp; acoustics · 和弦、音程与声学波形</title>
 <style>
 :root {
-  --bg: #faf5ec;
-  --surface: #f1e9dc;
-  --card: #fffdf8;
-  --ink: #241d17;
-  --muted: #6f6256;
-  --rule: #ded3c1;
-  --brass: #b97023;
-  --indigo: #2c52a3;
-  --rose: #b84257;
-  --scope-bg: #151e30;
-  --scope-grid: #25344f;
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --primary: #b0501e;
+  --primary-soft: #faece7;
+  --blue: #185fa5;
+  --teal: #0f6e56;
+  --purple: #534ab7;
+  --rose: #993556;
+  --scope-bg: #fcfbf8;
+  --grid: #efede7;
+  --axis: #d8d4ca;
+  --signal: #1c1816;
+  --key-white: #ffffff;
+  --key-white-hover: #f9f7f2;
+  --key-white-active: #faece7;
+  --key-black: #2b2825;
+  --key-black-active: #b0501e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --primary: #d4734b;
+    --primary-soft: rgba(212, 115, 75, 0.18);
+    --blue: #85b7eb;
+    --teal: #5dcaa5;
+    --purple: #afa9ec;
+    --rose: #ed93b1;
+    --scope-bg: #1e1c1a;
+    --grid: #2b2825;
+    --axis: #46423d;
+    --signal: #f3efe9;
+    --key-white: #2a2826;
+    --key-white-hover: #322f2c;
+    --key-white-active: rgba(212, 115, 75, 0.25);
+    --key-black: #141312;
+    --key-black-active: #d4734b;
+  }
 }
 * { box-sizing: border-box; }
 body {
@@ -24,39 +69,39 @@ body {
   background: var(--bg);
   color: var(--ink);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
-  line-height: 1.45;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 main {
-  max-width: 1180px;
+  max-width: 1140px;
   margin: 0 auto;
-  padding: clamp(16px, 2.3vw, 26px) clamp(16px, 3vw, 34px) clamp(18px, 2.4vw, 26px);
+  padding: clamp(16px, 2.1vw, 24px) clamp(16px, 2.8vw, 32px) clamp(18px, 2.1vw, 24px);
   display: flex;
   flex-direction: column;
   gap: 13px;
 }
 header {
   display: flex;
-  align-items: flex-start;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  padding-right: 42px;
+  padding-right: 40px;
 }
 h1 {
   margin: 0;
-  font-family: Georgia, "Times New Roman", "Songti SC", serif;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
   font-weight: 500;
-  font-size: clamp(24px, 3.1vw, 38px);
-  letter-spacing: -0.025em;
-  line-height: 1.12;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
 }
 .subtitle {
-  margin: 5px 0 0;
-  color: var(--muted);
-  font-size: clamp(13px, 1.3vw, 15px);
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
 }
-.header-tools {
+.toolbar {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -64,32 +109,35 @@ h1 {
 }
 .seg {
   display: inline-flex;
-  background: var(--surface);
-  border: 1px solid var(--rule);
-  border-radius: 999px;
-  padding: 2px;
+  align-items: center;
   gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
 }
 .seg button {
   border: none;
   background: transparent;
-  color: var(--muted);
-  font: 500 12.2px/1.1 inherit;
-  padding: 6px 11px;
-  border-radius: 999px;
+  color: var(--muted-ink);
+  font: 500 12.2px/1 inherit;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
   cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
 }
+.seg button:hover { color: var(--ink); }
 .seg button[aria-pressed="true"] {
-  background: var(--ink);
-  color: var(--bg);
-  font-weight: 600;
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
 }
-.scope-card {
-  background: var(--scope-bg);
-  color: #edf3fc;
-  border-radius: 16px;
-  padding: 13px 16px 12px;
-  box-shadow: 0 4px 18px rgba(21, 30, 48, 0.14);
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 14px 18px 13px;
 }
 .scope-head {
   display: flex;
@@ -97,9 +145,9 @@ h1 {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  margin-bottom: 8px;
-  font-size: 12.5px;
-  color: #9cb2ce;
+  margin-bottom: 9px;
+  font-size: 12px;
+  color: var(--muted-ink);
 }
 .chord-badge {
   display: inline-flex;
@@ -107,19 +155,17 @@ h1 {
   gap: 10px;
 }
 .chord-title {
-  font-family: Georgia, serif;
-  font-size: 18px;
-  color: #fff;
-  font-weight: 500;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
 }
 .ratio-pill {
-  background: rgba(255, 184, 108, 0.16);
-  color: #ffc67c;
-  border: 1px solid rgba(255, 184, 108, 0.35);
-  border-radius: 999px;
-  padding: 2px 10px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-radius: 7px;
+  padding: 2px 9px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
+  font-size: 11.8px;
   font-weight: 600;
 }
 svg#scope {
@@ -127,66 +173,68 @@ svg#scope {
   width: 100%;
   height: auto;
   border-radius: 10px;
-  background: #101828;
+  background: var(--scope-bg);
+  border: 1px solid var(--border);
 }
 .bottom-grid {
   display: grid;
-  grid-template-columns: 1.28fr 1fr;
-  gap: 14px;
+  grid-template-columns: 1.24fr 1fr;
+  gap: 13px;
 }
 .panel {
   background: var(--card);
-  border: 1px solid var(--rule);
-  border-radius: 15px;
-  padding: 14px 16px;
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 14px 18px;
   display: flex;
   flex-direction: column;
   gap: 11px;
+  min-width: 0;
 }
-.piano-head {
+.panel-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
-.piano-head strong { font-size: 13px; }
-.piano-head span { font-size: 12px; color: var(--muted); }
+.panel-head strong { font-size: 12.5px; font-weight: 550; }
+.panel-head span { font-size: 12px; color: var(--muted-ink); }
 .piano {
   position: relative;
   display: flex;
-  height: 152px;
+  height: 144px;
   user-select: none;
   border-radius: 10px;
   overflow: hidden;
-  border: 1px solid #cfc2ae;
-  background: #e5dccb;
+  border: 1px solid var(--border-strong);
+  background: var(--secondary);
 }
 .key-white {
   flex: 1;
   position: relative;
   border: none;
-  border-right: 1px solid #d5c9b6;
-  background: linear-gradient(180deg, #fffefb 0%, #f5efe3 100%);
-  color: #6a5e52;
+  border-right: 1px solid var(--border);
+  background: var(--key-white);
+  color: var(--muted-ink);
   cursor: pointer;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
   align-items: center;
   padding-bottom: 10px;
-  font: 600 12px/1 inherit;
-  transition: background 0.1s;
+  font: 550 11.5px/1 inherit;
+  transition: background-color 110ms;
 }
 .key-white:last-child { border-right: none; }
-.key-white:hover { background: #fbf3e3; }
+.key-white:hover { background: var(--key-white-hover); }
 .key-white.active {
-  background: linear-gradient(180deg, #ffe9c8 0%, #f5c882 100%);
-  color: #241d17;
+  background: var(--key-white-active);
+  color: var(--ink);
 }
 .key-white .dot-mark {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   margin-bottom: 5px;
   opacity: 0;
@@ -196,95 +244,96 @@ svg#scope {
   position: absolute;
   top: 0;
   width: 8%;
-  height: 60%;
+  height: 58%;
   z-index: 3;
-  border: 1px solid #15120f;
+  border: 1px solid rgba(0, 0, 0, 0.28);
   border-top: none;
   border-radius: 0 0 6px 6px;
-  background: linear-gradient(180deg, #332c27 0%, #1a1512 100%);
-  color: #b7a998;
+  background: var(--key-black);
+  color: #b7b1a8;
   cursor: pointer;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
   align-items: center;
   padding-bottom: 7px;
-  font: 600 10px/1 inherit;
+  font: 550 10px/1 inherit;
+  transition: background-color 110ms;
 }
-.key-black:hover { background: #413730; }
+.key-black:hover { filter: brightness(1.16); }
 .key-black.active {
-  background: linear-gradient(180deg, #3962bd 0%, #244085 100%);
-  color: #fff;
-  border-color: #1c3269;
+  background: var(--key-black-active);
+  color: #ffffff;
+  border-color: transparent;
 }
 .action-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex-wrap: wrap;
 }
-.play-btn {
-  border: none;
-  background: var(--ink);
-  color: var(--bg);
-  font: 600 13px/1 inherit;
-  padding: 9px 16px;
-  border-radius: 999px;
+.btn {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--ink);
+  font: 500 12.5px/1 inherit;
+  height: 31px;
+  padding: 0 13px;
+  border-radius: 8px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  transition: background-color 120ms;
 }
-.play-btn:hover { background: #3b2f26; }
-.ghost-btn {
-  border: 1px solid var(--rule);
-  background: var(--surface);
-  color: var(--ink);
-  font: 500 12.5px/1 inherit;
-  padding: 8px 13px;
-  border-radius: 999px;
-  cursor: pointer;
+.btn:hover { background: var(--secondary); }
+.btn.primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
 }
-.ghost-btn:hover { border-color: var(--ink); }
+.btn.primary:hover { filter: brightness(1.06); }
 .notes-list {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
 }
 .note-row {
   display: grid;
-  grid-template-columns: 44px 76px 1fr 56px;
+  grid-template-columns: 40px 72px 1fr 50px;
   gap: 8px;
   align-items: center;
   font-size: 12.5px;
 }
 .note-pill {
   text-align: center;
-  padding: 3px 0;
+  padding: 2px 0;
   border-radius: 6px;
-  font-weight: 700;
-  color: #fff;
-  font-size: 12px;
+  font-weight: 600;
+  font-size: 11.5px;
+  color: #ffffff;
 }
 .note-hz {
   font-variant-numeric: tabular-nums;
-  color: var(--muted);
+  color: var(--muted-ink);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
 }
 .bar-track {
-  height: 9px;
-  background: var(--surface);
-  border-radius: 999px;
+  height: 7px;
+  background: var(--muted);
+  border-radius: 99px;
   overflow: hidden;
 }
 .bar-fill {
   height: 100%;
-  border-radius: 999px;
+  border-radius: 99px;
 }
 .note-ratio {
   text-align: right;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-weight: 600;
+  font-size: 12px;
   color: var(--ink);
 }
 .meter {
@@ -292,24 +341,22 @@ svg#scope {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  background: var(--surface);
-  border-radius: 10px;
-  padding: 8px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
   font-size: 12.5px;
+  color: var(--muted-ink);
 }
-.meter strong { font-variant-numeric: tabular-nums; }
+.meter strong { font-weight: 600; }
 .insight {
   margin-top: auto;
-  font-size: 12.8px;
-  color: var(--ink);
-  background: var(--surface);
-  border-left: 3px solid var(--brass);
-  padding: 8px 11px;
-  border-radius: 0 8px 8px 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--muted-ink);
 }
 @media (max-width: 800px) {
   .bottom-grid { grid-template-columns: 1fr; }
-  .piano { height: 132px; }
+  .piano { height: 128px; }
 }
 </style>
 </head>
@@ -318,15 +365,15 @@ svg#scope {
   <header>
     <div>
       <h1 data-i18n="title">Chords, intervals &amp; acoustics</h1>
-      <p class="subtitle" data-i18n="subtitle">Play chords to hear their color and see how simple frequency ratios create clean, consonant waves.</p>
+      <p class="subtitle" data-i18n="subtitle">Play chords to hear their color and see how simple frequency ratios form smooth, consonant waves.</p>
     </div>
-    <div class="header-tools">
+    <div class="toolbar">
       <div class="seg" role="group" aria-label="Chord presets">
         <button type="button" data-chord="major" aria-pressed="true" data-i18n="cMaj">Major</button>
         <button type="button" data-chord="minor" aria-pressed="false" data-i18n="cMin">Minor</button>
         <button type="button" data-chord="fifth" aria-pressed="false" data-i18n="cFifth">5th</button>
         <button type="button" data-chord="maj7" aria-pressed="false" data-i18n="cMaj7">Maj7</button>
-        <button type="button" data-chord="dim" aria-pressed="false" data-i18n="cDim">Diminished</button>
+        <button type="button" data-chord="dim" aria-pressed="false" data-i18n="cDim">Dim</button>
       </div>
       <div class="seg" role="group" aria-label="Language">
         <button type="button" data-lang="en" aria-pressed="true">EN</button>
@@ -335,40 +382,40 @@ svg#scope {
     </div>
   </header>
 
-  <section class="scope-card">
+  <section class="surface">
     <div class="scope-head">
       <div class="chord-badge">
         <span class="chord-title" id="chordName">C Major Triad</span>
         <span class="ratio-pill" id="ratioPill">Ratio 4 : 5 : 6</span>
       </div>
-      <span id="scopeLegend" data-i18n="scopeLeg">Faint lines = individual notes · Bright white = combined sound wave</span>
+      <span data-i18n="scopeLeg">Thin lines = individual notes · Bold line = combined wave</span>
     </div>
-    <svg id="scope" viewBox="0 0 1000 220" role="img" aria-label="Combined acoustic waveform of selected notes"></svg>
+    <svg id="scope" viewBox="0 0 1000 212" role="img" aria-label="Combined acoustic waveform of selected notes"></svg>
   </section>
 
   <section class="bottom-grid">
     <div class="panel">
-      <div class="piano-head">
+      <div class="panel-head">
         <strong data-i18n="kbTitle">Interactive keyboard (C4 – C5)</strong>
         <span data-i18n="kbHint">Click keys to toggle notes &amp; audition</span>
       </div>
       <div class="piano" id="piano"></div>
       <div class="action-bar">
-        <button type="button" class="play-btn" id="playChordBtn">▶ <span data-i18n="btnPlay">Play chord</span></button>
-        <button type="button" class="ghost-btn" id="arpBtn" data-i18n="btnArp">Arpeggiate</button>
-        <button type="button" class="ghost-btn" id="tuningBtn" data-i18n="btnTuning">Equal temperament</button>
+        <button type="button" class="btn primary" id="playChordBtn">▶ <span data-i18n="btnPlay">Play chord</span></button>
+        <button type="button" class="btn" id="arpBtn" data-i18n="btnArp">Arpeggiate</button>
+        <button type="button" class="btn" id="tuningBtn" data-i18n="btnTuning">Tuning: 12-TET</button>
       </div>
     </div>
 
     <div class="panel">
-      <div class="piano-head">
-        <strong data-i18n="freqTitle">Active pitches &amp; frequency ratios</strong>
+      <div class="panel-head">
+        <strong data-i18n="freqTitle">Active pitches &amp; ratios</strong>
         <span id="noteCount">3 notes</span>
       </div>
       <div class="notes-list" id="notesList"></div>
       <div class="meter">
         <span data-i18n="lblCons">Harmonic consonance</span>
-        <strong id="consLabel">High · Smooth periodicity</strong>
+        <strong id="consLabel">High · Clean periodic cycle</strong>
       </div>
       <div class="insight" id="insight"></div>
     </div>
@@ -394,91 +441,65 @@ svg#scope {
     { semi: 12, name: "C5",  black: false, just: [2, 1] }
   ];
 
-  const COLORS = ["#ffb067", "#5de4d7", "#a594ff", "#ff849d", "#89e07c"];
-
   const PRESETS = {
     major: {
-      notes: [0, 4, 7],
-      en: "C Major Triad", zh: "C 大三和弦",
-      ratio: "4 : 5 : 6",
+      notes: [0, 4, 7], en: "C Major Triad", zh: "C 大三和弦", ratio: "4 : 5 : 6",
       insEn: "Major triads lock into the crisp 4 : 5 : 6 ratio — their combined wave repeats smoothly every 4 cycles, giving a bright, stable feel.",
       insZh: "大三和弦近似严格的 4 : 5 : 6 简单整数比，合成声波周期规整平滑，因此听感明亮而稳定。"
     },
     minor: {
-      notes: [0, 3, 7],
-      en: "C Minor Triad", zh: "C 小三和弦",
-      ratio: "10 : 12 : 15",
+      notes: [0, 3, 7], en: "C Minor Triad", zh: "C 小三和弦", ratio: "10 : 12 : 15",
       insEn: "Lowering the third by one semitone shifts the ratio to 10 : 12 : 15 — still consonant, yet darker and more introspective.",
-      insZh: "将三音降半音后，频率比变为 10 : 12 : 15——依然协和，但波形包络起伏更深沉、带有柔和的忧郁色彩。"
+      insZh: "将三音降半音后，频率比变为 10 : 12 : 15——依然协和，但波形包络起伏更深沉柔和。"
     },
     fifth: {
-      notes: [0, 7],
-      en: "Perfect Fifth (C + G)", zh: "纯五度 (C + G)",
-      ratio: "2 : 3",
+      notes: [0, 7], en: "Perfect Fifth (C + G)", zh: "纯五度 (C + G)", ratio: "2 : 3",
       insEn: "A 2 : 3 frequency ratio aligns peaks every 2 root cycles, making the perfect fifth the most open, resonant interval after the octave.",
-      insZh: "纯五度呈现最简洁的 2 : 3 频率比，每 2 个根音周期就重新对齐，是仅次于八度的极致协和音程。"
+      insZh: "纯五度呈现最简洁的 2 : 3 频率比，每 2 个根音周期重新对齐，是仅次于八度的极致协和音程。"
     },
     maj7: {
-      notes: [0, 4, 7, 11],
-      en: "C Major 7th", zh: "C 大七和弦",
-      ratio: "8 : 10 : 12 : 15",
-      insEn: "Adding B4 (15:8) introduces a gentle shimmer against C4, creating the lush, dreamy harmonic texture beloved in jazz and lo-fi.",
-      insZh: "在 C 大三和弦上叠加 B4（15:8），柔和的微弱拍频赋予了爵士与氛围音乐中常见的梦幻流动感。"
+      notes: [0, 4, 7, 11], en: "C Major 7th", zh: "C 大七和弦", ratio: "8 : 10 : 12 : 15",
+      insEn: "Adding B4 (15:8) introduces a gentle shimmer against C4, creating the warm, airy texture loved in jazz and lo-fi.",
+      insZh: "在 C 大三和弦上叠加 B4（15:8），柔和的微弱拍频赋予了爵士与氛围音乐中常见的流动色彩。"
     },
     dim: {
-      notes: [0, 3, 6],
-      en: "C Diminished (Tritone)", zh: "C 减三和弦（含三全音）",
-      ratio: "32 : 38 : 45",
-      insEn: "The tritone (C–F♯) resists simple integer alignment, producing irregular wave beating and restless tension that begs to resolve.",
-      insZh: "三全音（C–F♯）难以形成简单整数比，合成声波出现明显拍频与不规则抖动，带来强烈的紧张感与解决倾向。"
+      notes: [0, 3, 6], en: "C Diminished (Tritone)", zh: "C 减三和弦（含三全音）", ratio: "32 : 38 : 45",
+      insEn: "The tritone (C–F♯) resists simple integer alignment, producing irregular wave beating and restless tension that seeks resolution.",
+      insZh: "三全音（C–F♯）难以形成简单整数比，合成声波出现明显拍频抖动，带来强烈的张力与解决倾向。"
     }
   };
 
   const I18N = {
     en: {
       title: "Chords, intervals & acoustics",
-      subtitle: "Play chords to hear their color and see how simple frequency ratios create clean, consonant waves.",
-      cMaj: "Major", cMin: "Minor", cFifth: "5th", cMaj7: "Maj7", cDim: "Diminished",
-      scopeLeg: "Faint lines = individual notes · Bright white = combined sound wave",
-      kbTitle: "Interactive keyboard (C4 – C5)",
-      kbHint: "Click keys to toggle notes & audition",
-      btnPlay: "Play chord",
-      btnArp: "Arpeggiate",
-      tuneEqual: "Tuning: 12-TET",
-      tuneJust: "Tuning: Just Intonation",
-      freqTitle: "Active pitches & frequency ratios",
-      lblCons: "Harmonic consonance",
-      customEn: "Custom Voicing",
-      customZh: "自定义音程组合",
-      consHigh: "High · Clean periodic cycle",
-      consMed: "Balanced · Rich harmonic color",
-      consLow: "Tense · Irregular beating wave",
+      subtitle: "Play chords to hear their color and see how simple frequency ratios form smooth, consonant waves.",
+      cMaj: "Major", cMin: "Minor", cFifth: "5th", cMaj7: "Maj7", cDim: "Dim",
+      scopeLeg: "Thin lines = individual notes · Bold line = combined wave",
+      kbTitle: "Interactive keyboard (C4 – C5)", kbHint: "Click keys to toggle & audition",
+      btnPlay: "Play chord", btnArp: "Arpeggiate",
+      tuneEqual: "Tuning: 12-TET", tuneJust: "Tuning: Just",
+      freqTitle: "Active pitches & ratios", lblCons: "Harmonic consonance",
+      customEn: "Custom Voicing", customZh: "自定义音程组合",
+      consHigh: "High · Clean periodic cycle", consMed: "Balanced · Rich color", consLow: "Tense · Irregular beating",
       customIns: (n) => n === 1
-        ? "A single note produces a pure, steady periodic wave. Click another key to hear an interval."
-        : `You combined ${n} notes. Notice how close intervals create fast amplitude beating while fifths and thirds lock cleanly.`,
-      emptyIns: "Select at least one key on the keyboard to visualize and audition its sound wave."
+        ? "A single note produces a pure periodic wave. Click another key to hear and compare an interval."
+        : `Combining ${n} notes: notice how close semitones create fast amplitude beating while fifths and thirds lock cleanly.`,
+      emptyIns: "Select at least one key to visualize and audition its sound wave."
     },
     zh: {
       title: "和弦、音程与声学波形",
-      subtitle: "点击琴键或切换预设和弦，边听声学合成音色，边看频率比如何决定协和与紧张感。",
+      subtitle: "点击琴键或切换预设和弦，边听声学合成音色，边观察频率比如何决定协和与张力。",
       cMaj: "大三和弦", cMin: "小三和弦", cFifth: "纯五度", cMaj7: "大七和弦", cDim: "减三和弦",
-      scopeLeg: "细彩线 = 单音声波 · 高亮白线 = 叠加后的合成声波",
-      kbTitle: "互动琴键（C4 – C5）",
-      kbHint: "点击琴键即可增减音符并实时发声",
-      btnPlay: "弹奏和弦",
-      btnArp: "分解琶音",
-      tuneEqual: "律制：十二平均律",
-      tuneJust: "律制：纯律 (Just)",
-      freqTitle: "当前音高与频率比",
-      lblCons: "声学协和度",
-      customEn: "Custom Voicing",
-      customZh: "自定义音程组合",
-      consHigh: "高度协和 · 周期清晰稳定",
-      consMed: "色彩丰富 · 柔和张力",
-      consLow: "强张力 · 明显拍频抖动",
+      scopeLeg: "细彩线 = 单音声波 · 粗墨线 = 叠加后的合成声波",
+      kbTitle: "互动琴键（C4 – C5）", kbHint: "点击琴键增减音符并试听",
+      btnPlay: "弹奏和弦", btnArp: "分解琶音",
+      tuneEqual: "律制：十二平均律", tuneJust: "律制：纯律",
+      freqTitle: "当前音高与频率比", lblCons: "声学协和度",
+      customEn: "Custom Voicing", customZh: "自定义音程组合",
+      consHigh: "高度协和 · 周期清晰稳定", consMed: "色彩丰富 · 柔和张力", consLow: "强张力 · 明显拍频抖动",
       customIns: (n) => n === 1
         ? "单个音符呈现纯粹规整的正弦周期波。再点一个琴键试试叠加后的音程波形。"
-        : `当前叠加了 ${n} 个音符。相邻半音会产生明显的“拍频”抖动，而三度、五度则呈现出干净的周期对齐。`,
+        : `当前叠加了 ${n} 个音符。相邻半音会产生明显拍频抖动，而三度、五度呈现干净的周期对齐。`,
       emptyIns: "请在左侧琴键上至少选中一个音符以查看声波并试听。"
     }
   };
@@ -498,7 +519,11 @@ svg#scope {
   const consLabelEl = document.getElementById("consLabel");
   const insightEl = document.getElementById("insight");
   const tuningBtn = document.getElementById("tuningBtn");
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
+  function palette() {
+    return [cssVar("--primary"), cssVar("--blue"), cssVar("--teal"), cssVar("--purple"), cssVar("--rose")];
+  }
   function freqOf(semi) {
     if (justTuning) {
       const [num, den] = NOTES[semi].just;
@@ -506,7 +531,6 @@ svg#scope {
     }
     return C4 * Math.pow(2, semi / 12);
   }
-
   function ensureAudio() {
     if (!audioCtx) {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -515,7 +539,6 @@ svg#scope {
     if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
     return audioCtx;
   }
-
   function playNote(freq, delay = 0, dur = 1.35, gainPeak = 0.18) {
     const ctx = ensureAudio();
     if (!ctx) return;
@@ -526,30 +549,22 @@ svg#scope {
     master.gain.exponentialRampToValueAtTime(gainPeak * 0.48, now + 0.28);
     master.gain.exponentialRampToValueAtTime(0.0001, now + dur);
     master.connect(ctx.destination);
-
-    // Warm Rhodes-like harmonic stack (fundamental + soft 2nd & 3rd partials)
     [1, 2, 3].forEach((mult, idx) => {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = idx === 0 ? "triangle" : "sine";
       osc.frequency.setValueAtTime(freq * mult, now);
       g.gain.setValueAtTime([0.72, 0.20, 0.08][idx], now);
-      osc.connect(g);
-      g.connect(master);
-      osc.start(now);
-      osc.stop(now + dur + 0.05);
+      osc.connect(g); g.connect(master);
+      osc.start(now); osc.stop(now + dur + 0.05);
     });
   }
-
   function playSelected(arpeggio = false) {
     const list = [...selected].sort((a, b) => a - b);
     if (!list.length) return;
     const peak = Math.min(0.22, 0.42 / Math.max(1, list.length));
-    list.forEach((semi, i) => {
-      playNote(freqOf(semi), arpeggio ? i * 0.14 : 0, arpeggio ? 1.45 : 1.55, peak);
-    });
+    list.forEach((semi, i) => playNote(freqOf(semi), arpeggio ? i * 0.14 : 0, arpeggio ? 1.45 : 1.55, peak));
   }
-
   function consonanceScore(semis) {
     if (semis.length <= 1) return 1.0;
     const nice = { 0: 1, 12: 1, 7: 0.96, 5: 0.9, 4: 0.86, 9: 0.84, 3: 0.80, 8: 0.78, 2: 0.48, 10: 0.52, 11: 0.42, 6: 0.25, 1: 0.15 };
@@ -562,7 +577,6 @@ svg#scope {
     }
     return count ? total / count : 1;
   }
-
   function svgEl(tag, attrs = {}, text = "") {
     const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
     for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
@@ -572,10 +586,7 @@ svg#scope {
 
   function buildPiano() {
     pianoEl.replaceChildren();
-    const whites = NOTES.filter(n => !n.black);
-    const blacks = NOTES.filter(n => n.black);
-
-    whites.forEach(note => {
+    NOTES.filter(n => !n.black).forEach(note => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "key-white";
@@ -588,8 +599,7 @@ svg#scope {
       btn.onclick = () => toggleNote(note.semi);
       pianoEl.append(btn);
     });
-
-    blacks.forEach(note => {
+    NOTES.filter(n => n.black).forEach(note => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "key-black";
@@ -605,10 +615,7 @@ svg#scope {
     if (selected.has(semi) && selected.size > 1) {
       selected.delete(semi);
     } else if (!selected.has(semi)) {
-      if (selected.size >= 5) {
-        const first = [...selected][0];
-        selected.delete(first);
-      }
+      if (selected.size >= 5) selected.delete([...selected][0]);
       selected.add(semi);
       playNote(freqOf(semi), 0, 0.9, 0.22);
     } else {
@@ -617,17 +624,23 @@ svg#scope {
     activePreset = matchPreset();
     render();
   }
-
   function matchPreset() {
     const arr = [...selected].sort((a, b) => a - b).join(",");
-    for (const [k, p] of Object.entries(PRESETS)) {
-      if (p.notes.join(",") === arr) return k;
-    }
+    for (const [k, p] of Object.entries(PRESETS)) if (p.notes.join(",") === arr) return k;
     return "";
   }
 
   function render() {
     const t = I18N[lang];
+    const colors = palette();
+    const colGrid = cssVar("--grid");
+    const colAxis = cssVar("--axis");
+    const colSignal = cssVar("--signal");
+    const colMuted = cssVar("--muted-ink");
+    const colTeal = cssVar("--teal");
+    const colPrimary = cssVar("--primary");
+    const colRose = cssVar("--rose");
+
     document.querySelectorAll("[data-i18n]").forEach(el => {
       const key = el.getAttribute("data-i18n");
       if (typeof t[key] === "string") el.textContent = t[key];
@@ -641,9 +654,8 @@ svg#scope {
     tuningBtn.textContent = justTuning ? t.tuneJust : t.tuneEqual;
 
     const list = [...selected].sort((a, b) => a - b);
-    const colorMap = new Map(list.map((s, i) => [s, COLORS[i % COLORS.length]]));
+    const colorMap = new Map(list.map((s, i) => [s, colors[i % colors.length]]));
 
-    // Update piano active styling
     pianoEl.querySelectorAll("[data-semi]").forEach(btn => {
       const s = Number(btn.dataset.semi);
       const on = selected.has(s);
@@ -652,7 +664,6 @@ svg#scope {
       if (dot && on) dot.style.background = colorMap.get(s);
     });
 
-    // Header badge & insight
     if (activePreset && PRESETS[activePreset]) {
       const p = PRESETS[activePreset];
       chordNameEl.textContent = lang === "zh" ? p.zh : p.en;
@@ -663,90 +674,66 @@ svg#scope {
       if (list.length) {
         const rootF = freqOf(list[0]);
         ratioPillEl.textContent = list.map(s => (freqOf(s) / rootF).toFixed(2)).join(" : ");
-      } else {
-        ratioPillEl.textContent = "—";
-      }
+      } else ratioPillEl.textContent = "—";
       insightEl.textContent = list.length ? t.customIns(list.length) : t.emptyIns;
     }
 
     noteCountEl.textContent = lang === "zh" ? `${list.length} 个音符` : `${list.length} note${list.length === 1 ? "" : "s"}`;
 
     const score = consonanceScore(list);
-    if (score >= 0.78) {
-      consLabelEl.textContent = t.consHigh;
-      consLabelEl.style.color = "#237356";
-    } else if (score >= 0.56) {
-      consLabelEl.textContent = t.consMed;
-      consLabelEl.style.color = "#b97023";
-    } else {
-      consLabelEl.textContent = t.consLow;
-      consLabelEl.style.color = "#b84257";
-    }
+    if (score >= 0.78) { consLabelEl.textContent = t.consHigh; consLabelEl.style.color = colTeal; }
+    else if (score >= 0.56) { consLabelEl.textContent = t.consMed; consLabelEl.style.color = colPrimary; }
+    else { consLabelEl.textContent = t.consLow; consLabelEl.style.color = colRose; }
 
-    // Draw oscilloscope waveform (22 ms window)
+    // Oscilloscope SVG
     scopeSvg.replaceChildren();
-    const W = 1000, H = 220, mid = H / 2;
-    const windowSec = 0.022;
-
-    // Grid
+    const W = 1000, H = 212, mid = H / 2, windowSec = 0.022;
     for (let x = 0; x <= W; x += 50) {
-      scopeSvg.append(svgEl("line", { x1: x, y1: 0, x2: x, y2: H, stroke: "#1f2e47", "stroke-width": 1 }));
+      scopeSvg.append(svgEl("line", { x1: x, y1: 0, x2: x, y2: H, stroke: colGrid, "stroke-width": 1 }));
     }
-    [40, mid, H - 40].forEach(y => {
-      scopeSvg.append(svgEl("line", { x1: 0, y1: y, x2: W, y2: y, stroke: y === mid ? "#3b5177" : "#1f2e47", "stroke-width": y === mid ? 1.4 : 1 }));
+    [38, mid, H - 38].forEach(y => {
+      scopeSvg.append(svgEl("line", { x1: 0, y1: y, x2: W, y2: y, stroke: y === mid ? colAxis : colGrid, "stroke-width": y === mid ? 1.2 : 1 }));
     });
-    scopeSvg.append(svgEl("text", { x: W - 12, y: H - 10, "text-anchor": "end", fill: "#6e86a8", "font-size": 11 }, "22 ms window"));
+    scopeSvg.append(svgEl("text", { x: W - 12, y: H - 10, "text-anchor": "end", fill: colMuted, "font-size": 11 }, "22 ms window"));
 
     const freqs = list.map(freqOf);
-    // Individual component waves
     freqs.forEach((f, idx) => {
       const pts = [];
       for (let px = 0; px <= W; px += 4) {
         const sec = (px / W) * windowSec;
-        const y = mid - Math.sin(2 * Math.PI * f * sec) * 52;
-        pts.push(`${px ? "L" : "M"}${px} ${y.toFixed(1)}`);
+        pts.push(`${px ? "L" : "M"}${px} ${(mid - Math.sin(2 * Math.PI * f * sec) * 48).toFixed(1)}`);
       }
       scopeSvg.append(svgEl("path", {
-        d: pts.join(" "), fill: "none", stroke: COLORS[idx % COLORS.length],
-        "stroke-width": 1.6, "stroke-opacity": 0.55
+        d: pts.join(" "), fill: "none", stroke: colors[idx % colors.length],
+        "stroke-width": 1.4, "stroke-opacity": 0.45
       }));
     });
 
-    // Combined composite wave
     if (freqs.length) {
       const pts = [];
-      const scale = 78 / Math.max(1, freqs.length * 0.85);
+      const scale = 74 / Math.max(1, freqs.length * 0.85);
       for (let px = 0; px <= W; px += 2) {
         const sec = (px / W) * windowSec;
         let sum = 0;
         for (const f of freqs) sum += Math.sin(2 * Math.PI * f * sec);
-        const y = mid - sum * scale;
-        pts.push(`${px ? "L" : "M"}${px} ${y.toFixed(1)}`);
+        pts.push(`${px ? "L" : "M"}${px} ${(mid - sum * scale).toFixed(1)}`);
       }
       scopeSvg.append(svgEl("path", {
-        d: pts.join(" "), fill: "none", stroke: "rgba(255, 198, 124, 0.35)",
-        "stroke-width": 7, "stroke-linecap": "round"
-      }));
-      scopeSvg.append(svgEl("path", {
-        d: pts.join(" "), fill: "none", stroke: "#ffffff",
-        "stroke-width": 2.8, "stroke-linecap": "round", "stroke-linejoin": "round"
+        d: pts.join(" "), fill: "none", stroke: colSignal,
+        "stroke-width": 2.6, "stroke-linecap": "round", "stroke-linejoin": "round"
       }));
     }
 
-    // Frequency ratio breakdown rows
     notesListEl.replaceChildren();
     const rootFreq = freqs[0] || C4;
     list.forEach((semi, idx) => {
-      const n = NOTES[semi];
-      const f = freqOf(semi);
-      const ratio = f / rootFreq;
+      const n = NOTES[semi], f = freqOf(semi), ratio = f / rootFreq;
       const row = document.createElement("div");
       row.className = "note-row";
 
       const badge = document.createElement("span");
       badge.className = "note-pill";
-      badge.style.background = COLORS[idx % COLORS.length];
-      badge.style.color = idx < 2 ? "#161a24" : "#fff";
+      badge.style.background = colors[idx % colors.length];
       badge.textContent = n.name;
 
       const hz = document.createElement("span");
@@ -758,7 +745,7 @@ svg#scope {
       const fill = document.createElement("div");
       fill.className = "bar-fill";
       fill.style.width = `${Math.min(100, (f / (C4 * 2)) * 100).toFixed(1)}%`;
-      fill.style.background = COLORS[idx % COLORS.length];
+      fill.style.background = colors[idx % colors.length];
       track.append(fill);
 
       const rat = document.createElement("span");
@@ -776,7 +763,6 @@ svg#scope {
   document.getElementById("playChordBtn").onclick = () => playSelected(false);
   document.getElementById("arpBtn").onclick = () => playSelected(true);
   tuningBtn.onclick = () => { justTuning = !justTuning; render(); playSelected(false); };
-
   document.querySelectorAll("[data-chord]").forEach(btn => {
     btn.onclick = () => {
       activePreset = btn.dataset.chord;
@@ -788,6 +774,7 @@ svg#scope {
   document.querySelectorAll("[data-lang]").forEach(btn => {
     btn.onclick = () => { lang = btn.dataset.lang; render(); };
   });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
 })();
 </script>
 </body>
