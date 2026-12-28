@@ -135,3 +135,25 @@ async def test_figure_generator_repairs_structural_mindmap_defect_and_sanitizes_
     assert block.status == BlockStatus.READY
     pipeline.run_repair.assert_awaited_once()
     assert block.payload["code"]["content"] == _CLEAN_MINDMAP
+
+
+@pytest.mark.asyncio
+async def test_figure_generator_preserves_educational_css_labels_in_mindmap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    educational_mindmap = (
+        "mindmap\n"
+        "  root((CSS Vocabulary))\n"
+        "    style Node color: red\n"
+        "    classDef CSS fill:red\n"
+        "    Other"
+    )
+    block, pipeline = await _run_figure(
+        chart_type="mindmap",
+        generated_code=educational_mindmap,
+        monkeypatch=monkeypatch,
+    )
+
+    assert block.status == BlockStatus.READY
+    assert block.payload["code"]["content"] == educational_mindmap
+    pipeline.run_repair.assert_not_awaited()

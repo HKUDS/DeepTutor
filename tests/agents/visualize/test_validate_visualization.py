@@ -140,7 +140,7 @@ def test_mermaid_validation_enforces_mindmap_structure() -> None:
     assert "exactly one non-empty root" in error
 
 
-def test_sanitize_mermaid_mindmap_handles_indented_directives_and_variants() -> None:
+def test_sanitize_mermaid_mindmap_handles_root_and_companion_directives() -> None:
     dirty = """---
 title: Fractions
 ---
@@ -155,7 +155,7 @@ mindmap
     class nodeA highlight
     class nodeA, nodeB highlight
     style nodeA fill:#eee,color:#111
-    linkStyle default stroke:#999
+  linkStyle default stroke:#999
 """
     cleaned = sanitize_mermaid_mindmap(dirty)
 
@@ -171,6 +171,41 @@ mindmap
         "    Plain label\n"
     )
     assert validate_visualization(cleaned, "mermaid") == (True, "")
+
+
+def test_sanitize_mermaid_mindmap_strips_indented_classdef_for_broken_inline_class() -> None:
+    dirty = """mindmap
+  root((Fractions))
+    nodeA[Add]:::highlight
+    nodeB[Subtract]:::highlight
+    classDef highlight fill:#ffe,stroke:#333
+"""
+    ok_raw, error_raw = validate_visualization(dirty, "mermaid")
+    assert ok_raw is False
+    assert "flowchart styling" in error_raw
+
+    cleaned = sanitize_mermaid_mindmap(dirty)
+    assert cleaned == ("mindmap\n  root((Fractions))\n    nodeA[Add]\n    nodeB[Subtract]\n")
+    assert validate_visualization(cleaned, "mermaid") == (True, "")
+    assert validate_visualization(cleaned, "mindmap") == (True, "")
+
+
+def test_sanitize_mermaid_mindmap_strips_indented_syntax_error_directives() -> None:
+    dirty = """mindmap
+  root((Shapes))
+    a[Square]
+    classDef c1 fill:rgba(0, 0, 0, 0.5),stroke:#333
+    style a fill:rgb(1, 2, 3),stroke:#333
+    linkStyle 0 stroke:rgba(0, 0, 0, 0.5),stroke-width:2px
+"""
+    ok_raw, error_raw = validate_visualization(dirty, "mermaid")
+    assert ok_raw is False
+    assert "flowchart styling" in error_raw
+
+    cleaned = sanitize_mermaid_mindmap(dirty)
+    assert cleaned == "mindmap\n  root((Shapes))\n    a[Square]\n"
+    assert validate_visualization(cleaned, "mermaid") == (True, "")
+    assert validate_visualization(cleaned, "mindmap") == (True, "")
 
 
 def test_sanitize_mermaid_mindmap_leaves_flowcharts_unchanged() -> None:
@@ -190,6 +225,7 @@ def test_sanitize_mermaid_mindmap_preserves_legitimate_nodes_and_colons() -> Non
       style guide
         PEP 8
       C++ std::vector
+      Array item]:::bar
       node["literal:::inside"]
       nodeComment[Comment] %% mention :::literal
       Highlighted node
@@ -207,6 +243,8 @@ def test_sanitize_mermaid_mindmap_preserves_legitimate_nodes_and_colons() -> Non
         "mindmap\n  class design patterns\n    Factory\n    Singleton\n",
         "mindmap\n  classDef overview\n    Syntax\n    Examples\n",
         "mindmap\n  linkStyle overview\n    Syntax\n    Examples\n",
+        "mindmap\n  style Node color: red\n    Property: color\n    Value: red\n",
+        "mindmap\n  classDef CSS fill:red\n    Property: fill\n    Value: red\n",
     ],
 )
 def test_sanitize_mermaid_mindmap_preserves_root_starting_with_styling_keyword(
@@ -223,6 +261,26 @@ def test_sanitize_mermaid_mindmap_preserves_root_starting_with_styling_keyword(
         "mindmap\n  root((CSS Vocabulary))\n    classDef syntax\n    Other\n",
         "mindmap\n  root((CSS Vocabulary))\n    linkStyle syntax\n    Other\n",
         "mindmap\n  root((CSS Vocabulary))\n    classDef syntax\n    linkStyle syntax\n    Other\n",
+        "mindmap\n  root((CSS Vocabulary))\n    style Node color: red\n    Other\n",
+        "mindmap\n  root((CSS Vocabulary))\n    classDef CSS fill:red\n    Other\n",
+        (
+            "mindmap\n"
+            "  root((CSS Vocabulary))\n"
+            "    Node[Example Node]\n"
+            "    style Node color: red\n"
+            "    classDef CSS fill:red\n"
+            "    linkStyle 0 stroke:#333\n"
+            "    linkStyle default stroke:#999\n"
+            "    class Node CSS;\n"
+            "    Other\n"
+        ),
+        (
+            "mindmap\n"
+            "  root((Mermaid Mindmap Classes))\n"
+            "    classDef urgent fill:red\n"
+            "    Highlighted\n"
+            "      :::urgent\n"
+        ),
         (
             "mindmap\n"
             "  root((Mermaid Reference))\n"
@@ -230,6 +288,9 @@ def test_sanitize_mermaid_mindmap_preserves_root_starting_with_styling_keyword(
             "      fill color\n"
             "    linkStyle syntax\n"
             "      stroke width\n"
+            '    classDef fontStyle font-family: "Helvetica Neue", Arial, sans-serif\n'
+            "    linkStyle default interpolate basis stroke:#999\n"
+            "    linkStyle 0,1 interpolate linear\n"
             "    classDef\n"
             "    linkStyle\n"
             "    style\n"
@@ -269,6 +330,8 @@ def test_sanitize_mermaid_mindmap_keeps_keyword_labels_while_stripping_real_dire
   root((Mermaid Styling))
     classDef syntax
     linkStyle syntax
+    style Node color: red
+    classDef CSS fill:red
     5" screen
     nodeA[Example]:::hl
 classDef hl fill:#1f77b4,color:#fff
@@ -284,6 +347,8 @@ linkStyle 0 stroke:#333
         "  root((Mermaid Styling))\n"
         "    classDef syntax\n"
         "    linkStyle syntax\n"
+        "    style Node color: red\n"
+        "    classDef CSS fill:red\n"
         '    5" screen\n'
         "    nodeA[Example]\n"
     )
@@ -300,11 +365,12 @@ classDef c1,c2 fill:rgba(0, 0, 0, 0.5),stroke:#333 !important;
     c{{Hex}}:::c1
     d)Cloud(:::c2
     e))Bang((:::c1
-    classDef fontStyle font-family: "Helvetica Neue", Arial, sans-serif, stroke-dasharray: 5, 5
-    class a,b customClass
-    class a anotherClass;
-    linkStyle default interpolate basis stroke:#999
-    linkStyle 0,1 interpolate linear
+    f(-Cloud2-):::1
+  classDef fontStyle font-family: "Helvetica Neue", Arial, sans-serif, stroke-dasharray: 5, 5
+  class a,b customClass
+  class a anotherClass;
+  linkStyle default interpolate basis stroke:#999
+  linkStyle 0,1 interpolate linear
 """
     ok_raw, error_raw = validate_visualization(dirty, "mermaid")
     assert ok_raw is False
@@ -319,7 +385,50 @@ classDef c1,c2 fill:rgba(0, 0, 0, 0.5),stroke:#333 !important;
         "    c{{Hex}}\n"
         "    d)Cloud(\n"
         "    e))Bang((\n"
+        "    f(-Cloud2-)\n"
     )
+    assert validate_visualization(cleaned, "mermaid") == (True, "")
+    assert validate_visualization(cleaned, "mindmap") == (True, "")
+
+
+def test_sanitize_mermaid_mindmap_strips_multiline_quoted_inline_class_and_preroot_classdef() -> (
+    None
+):
+    dirty = (
+        "mindmap\n"
+        "classDef hl fill:#f00\n"
+        "  root((Topic))\n"
+        '    id["Line 1\n'
+        '    Line 2"]:::hl\n'
+        "class root hl;\n"
+    )
+    ok_raw, error_raw = validate_visualization(dirty, "mermaid")
+    assert ok_raw is False
+    assert "flowchart styling" in error_raw
+
+    cleaned = sanitize_mermaid_mindmap(dirty)
+    assert cleaned == 'mindmap\n  root((Topic))\n    id["Line 1\n    Line 2"]\n'
+    assert validate_visualization(cleaned, "mermaid") == (True, "")
+    assert validate_visualization(cleaned, "mindmap") == (True, "")
+
+
+def test_sanitize_mermaid_mindmap_handles_stacked_directives_across_indents() -> None:
+    dirty = """mindmap
+  root((Topic))
+    nodeA[Add]:::hl
+    style Node color: red
+classDef hl fill:#1f77b4,color:#fff
+  class nodeA hl;
+  linkStyle 0 stroke:#333
+    classDef badRgba fill:rgba(0, 0, 0, 0.5),stroke:#333
+"""
+    ok_raw, error_raw = validate_visualization(dirty, "mermaid")
+    assert ok_raw is False
+    assert "flowchart styling" in error_raw
+
+    cleaned = sanitize_mermaid_mindmap(dirty)
+    assert cleaned == ("mindmap\n  root((Topic))\n    nodeA[Add]\n    style Node color: red\n")
+    assert sanitize_mermaid_mindmap(cleaned) == cleaned
     assert validate_visualization(cleaned, "mermaid") == (True, "")
     assert validate_visualization(cleaned, "mindmap") == (True, "")
 

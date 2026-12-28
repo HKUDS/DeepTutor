@@ -192,3 +192,41 @@ async def test_review_agent_sanitizes_repaired_mindmap(
     assert "class root" not in review.optimized_code
     assert ":::accent" not in review.optimized_code
     assert "nodeA[Branch]" in review.optimized_code
+
+
+@pytest.mark.asyncio
+async def test_code_generator_preserves_educational_css_labels_in_mindmap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    educational_mindmap = (
+        "```mermaid\n"
+        "mindmap\n"
+        "  root((CSS Vocabulary))\n"
+        "    style Node color: red\n"
+        "    classDef CSS fill:red\n"
+        "    Other\n"
+        "```"
+    )
+    _record_call_llm(monkeypatch, educational_mindmap)
+    analysis = VisualizationAnalysis(
+        render_type="mermaid",
+        description="mindmap",
+        data_description="hierarchy",
+        chart_type="mindmap",
+        visual_elements=["nodes"],
+        rationale="hierarchical concepts",
+    )
+
+    result = await CodeGeneratorAgent().process(
+        user_input="make a CSS vocabulary mindmap",
+        history_context="",
+        analysis=analysis,
+    )
+
+    assert result == (
+        "mindmap\n"
+        "  root((CSS Vocabulary))\n"
+        "    style Node color: red\n"
+        "    classDef CSS fill:red\n"
+        "    Other"
+    )
