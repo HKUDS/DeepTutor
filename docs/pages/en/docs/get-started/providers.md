@@ -101,6 +101,7 @@ Choose a provider-supported **API format** per LLM or Task profile. **Auto** rou
 | Opper                | `opper`      | `openai/text-embedding-3-large` | 3072    |
 | Any OpenAI-compatible| `custom`      | —                         |      —      |
 | NVIDIA NIM | `nvidia_nim` | `nvidia/nemotron-3.5-embed-8b` | 4096 |
+| NVIDIA NIM | `nvidia_nim` | `nvidia/nemotron-3.5-embed-1b` | 2048 |
 | Custom OpenAI SDK    | `custom_openai_sdk` | —                    |      —      |
 
 ### Configuration
@@ -115,6 +116,14 @@ API key: sk-xxx
 Base URL: https://api.openai.com/v1/embeddings
 Dimension: 3072
 ```
+
+For document images, select **NVIDIA NIM** and use the Nemotron 3.5 Embed
+[1B](https://build.nvidia.com/nvidia/nemotron-3_5-embed-1b/apireference)
+or [8B](https://build.nvidia.com/nvidia/nemotron-3_5-embed-8b/apireference)
+model ID above. The endpoint must accept NIM image inputs. LlamaIndex sends
+extracted PNG and JPEG images to both the configured image description model
+and the embedding endpoint during indexing. Queries remain text-only.
+Re-index existing documents to include previously skipped images.
 
 :::caution
 Changing the embedding model after creating a knowledge base will cause a mismatch. DeepTutor detects this and warns you — rebuild the knowledge base if you switch models.

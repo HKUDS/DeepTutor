@@ -409,6 +409,20 @@ class LlamaIndexDocumentLoader:
             )
             return []
 
+        # A single unsupported format would otherwise discard the whole embedding
+        # batch. Filter before sending any such images to the caption model.
+        allowed = getattr(embedding_client, "supported_image_mime_types", None)
+        if allowed:
+            supported = []
+            for source in sources:
+                if mimetypes.guess_type(source.path.name)[0] in allowed:
+                    supported.append(source)
+                else:
+                    self.logger.warning("Skipped unsupported image format: %s", source.path.name)
+            sources = supported
+            if not sources:
+                return []
+
         # Resolve the LLM only after the embedding prerequisite passes. This
         # keeps text-only embedding setups independent of LLM configuration and
         # reuses one client for the whole image batch.
