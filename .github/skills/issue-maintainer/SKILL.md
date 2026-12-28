@@ -244,7 +244,9 @@ blocks; executed automatically by `.github/workflows/maintainer-commands.yml`):
 - **Platform / Surface**: `windows` (`win`), `macos` (`mac`), `linux`, `desktop`, `mobile`, `web` (`ui`), `backend` (`rag`/`kb`/`api`/`cli`), `ci`
 - **Status / Priority**: `needs-info`, `duplicate` (`dup`), `invalid`, `wontfix`, `stale`, `has logs`, `good first issue`, `help wanted`, `P0`, `P1`, `P2`
 
-Note: `/label` automatically removes `needs-triage`.
+Note: `/label` automatically removes `needs-triage`. Issues sent from the feedback
+form in the app arrive with a type label (and `desktop`, `windows` or `macos` for the
+packaged app), added by `.github/workflows/issue-labeler.yml`.
 
 ---
 

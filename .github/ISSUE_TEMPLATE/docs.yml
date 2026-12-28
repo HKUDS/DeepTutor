@@ -1,7 +1,7 @@
 name: Documentation Issue
 description: Report an inaccuracy, broken link, missing topic, or unclear explanation in the docs at docs.deeptutor.info
 title: "[Docs]: "
-labels: ["docs", "triage"]
+labels: ["documentation"]
 
 body:
   - type: checkboxes
