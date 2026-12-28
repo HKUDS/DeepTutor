@@ -42,6 +42,9 @@ it("offers partner creation for a successful empty list", async () => {
     "href", "/partners/new",
   );
   expect(screen.getByRole("link", { name: "New partner" })).toBeInTheDocument();
+  const groupsSection = screen.getByRole("region", { name: "Groups" });
+  expect(groupsSection).toHaveAttribute("id", "groups");
+  expect(await within(groupsSection).findByText("No partner groups yet")).toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
@@ -147,16 +150,21 @@ it.each(["failed", "empty"] as const)(
     );
 
     const section = await screen.findByRole("region", { name: "Groups" });
+    const status = within(section).getByRole("status");
+    expect(status).toBeEmptyDOMElement();
     const retry = await within(section).findByRole("button", { name: "Retry" });
     const partnerMessage = partnerState === "failed" ? "Could not load partners" : "No partners yet";
     expect(await screen.findByText(partnerMessage)).toBeInTheDocument();
     retry.focus();
-    act(() => {
-      for (let click = 0; click < 5; click++) retry.click();
-    });
+    // Commit each click so React batching cannot hide extra requests.
+    for (let click = 0; click < 5; click++) {
+      act(() => retry.click());
+    }
 
     expect(section).toHaveFocus();
-    expect(within(section).getByRole("status")).toHaveTextContent("Loading...");
+    expect(retry).toHaveAttribute("aria-disabled", "true");
+    expect(within(section).getByRole("status")).toBe(status);
+    expect(status).toHaveTextContent("Loading...");
     expect(within(section).queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByText(partnerMessage)).toBeInTheDocument();
     expect(listPartners).toHaveBeenCalledTimes(1);
@@ -164,14 +172,35 @@ it.each(["failed", "empty"] as const)(
 
     await act(async () => pending.resolve(Response.json(partnerState === "failed" ? [group] : [])));
     expect(section).toHaveFocus();
-    expect(within(section).queryByRole("status")).not.toBeInTheDocument();
+    expect(within(section).getByRole("status")).toBe(status);
     if (partnerState === "failed") {
+      expect(status).toHaveTextContent("Done");
       expect(within(section).getByRole("link", { name: /Study circle/ })).toBeInTheDocument();
     } else {
-      expect(within(section).getByText("Bring two or more partners together.")).toBeInTheDocument();
+      expect(status).toHaveTextContent("No partner groups yet");
+      expect(within(section).getAllByText("No partner groups yet")).toHaveLength(2);
     }
     expect(screen.getByText(partnerMessage)).toBeInTheDocument();
     expect(listPartners).toHaveBeenCalledTimes(1);
     expect(listGroups).toHaveBeenCalledTimes(2);
   },
 );
+
+it("announces a failed retry through the previously mounted status without a second alert", async () => {
+  const unavailable = () => new Response(null, { status: 503 });
+  const pending = Promise.withResolvers<Response>();
+  renderDirectory(async () => Response.json([]), vi.fn(() => pending.promise).mockResolvedValueOnce(unavailable()));
+
+  const section = screen.getByRole("region", { name: "Groups" });
+  const status = within(section).getByRole("status");
+  expect(status).toBeEmptyDOMElement();
+  fireEvent.click(await within(section).findByRole("button", { name: "Retry" }));
+  expect(status).toHaveTextContent("Loading...");
+  await act(async () => pending.resolve(unavailable()));
+
+  expect(within(section).getByRole("status")).toBe(status);
+  expect(status).toHaveTextContent("Could not load groups");
+  expect(within(section).queryByRole("alert")).not.toBeInTheDocument();
+  expect(within(section).getByRole("button", { name: "Retry" })).not.toHaveAttribute("aria-disabled");
+  expect(section).toHaveFocus();
+});

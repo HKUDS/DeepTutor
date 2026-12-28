@@ -74,23 +74,38 @@ function DirectoryAlert({
   message,
   retry,
   signIn,
+  announce = true,
+  retrying = false,
 }: {
   message: string;
   retry?: () => void;
   signIn?: boolean;
+  announce?: boolean;
+  retrying?: boolean;
 }) {
   const { t } = useTranslation();
   return (
     <div
-      role="alert"
+      role={announce ? "alert" : undefined}
       className="flex min-h-32 flex-wrap items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 text-[12.5px] text-[var(--foreground)]"
     >
       <div className="flex min-w-0 flex-1 items-center gap-3">
-        <CircleAlert size={16} strokeWidth={1.8} className="shrink-0 text-[var(--muted-foreground)]" aria-hidden />
-        <p className="font-medium">{message}</p>
+        {retrying ? (
+          <Loader2 size={16} className="shrink-0 animate-spin text-[var(--muted-foreground)]" aria-hidden />
+        ) : (
+          <CircleAlert size={16} strokeWidth={1.8} className="shrink-0 text-[var(--muted-foreground)]" aria-hidden />
+        )}
+        <p className="font-medium" aria-hidden={retrying || undefined}>{message}</p>
       </div>
       {retry && (
-        <button type="button" className={pageActionClass("secondary")} onClick={retry}>
+        <button
+          type="button"
+          className={pageActionClass("secondary") + (retrying ? " opacity-60" : "")}
+          aria-disabled={retrying || undefined}
+          tabIndex={retrying ? -1 : undefined}
+          onMouseDown={retrying ? event => event.preventDefault() : undefined}
+          onClick={retry}
+        >
           {t("Retry")}
         </button>
       )}
@@ -115,9 +130,14 @@ export default function PartnersPage() {
   const partnersLoading = partnerList.status === "loading";
   const anyAssigned = partners.some((partner) => partner.can_manage === false);
   const canFormGroup = groupList.status === "ready" && partners.length >= 2;
-  const showGroups = groupList.status === "sign-in" ||
-    groupList.status === "forbidden" || groupList.status === "failed" ||
-    groups.length > 0 || partners.length > 0 || groupsRetried;
+  const groupProblem = groupList.status === "sign-in" ? t("Sign in to your account")
+    : groupList.status === "forbidden" ? t("You don't have access to groups")
+    : t("Could not load groups");
+  const groupsEmpty = t("No partner groups yet");
+  const groupAnnouncement = !groupsRetried ? ""
+    : groupList.status === "loading" ? t("Loading...")
+    : groupList.status === "ready" ? (groups.length ? t("Done") : groupsEmpty)
+    : groupProblem;
 
   useEffect(() => {
     const revealDirectorySection = () => {
@@ -129,7 +149,7 @@ export default function PartnersPage() {
     revealDirectorySection();
     window.addEventListener("hashchange", revealDirectorySection);
     return () => window.removeEventListener("hashchange", revealDirectorySection);
-  }, [partnersLoading, showGroups]);
+  }, [partnersLoading]);
 
   return (
     <FeaturePage>
@@ -246,121 +266,125 @@ export default function PartnersPage() {
         </div>
       )}
 
-      {showGroups ? (
-        <section
-          id="groups"
-          ref={groupSection}
-          tabIndex={-1}
-          aria-labelledby="groups-heading"
-          className="mt-9 scroll-mt-7 border-t border-[var(--border)] pt-7"
-        >
-          <PageHeader
-            level={2}
-            titleId="groups-heading"
-            title={t("Groups")}
-            description={t("Ask several Partners at once and compare how they differ.")}
-            action={canFormGroup ? (
-              <Link
-                href="/partners/groups/new"
-                className={pageActionClass('secondary')}
-              >
-                <Plus className="h-3.5 w-3.5" />
-                {t("New group")}
-              </Link>
-            ) : null}
-          />
+      <section
+        id="groups"
+        ref={groupSection}
+        tabIndex={-1}
+        aria-labelledby="groups-heading"
+        className="mt-9 scroll-mt-7 border-t border-[var(--border)] pt-7"
+      >
+        <PageHeader
+          level={2}
+          titleId="groups-heading"
+          title={t("Groups")}
+          description={t("Ask several Partners at once and compare how they differ.")}
+          action={canFormGroup ? (
+            <Link
+              href="/partners/groups/new"
+              className={pageActionClass('secondary')}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {t("New group")}
+            </Link>
+          ) : null}
+        />
 
-          {groupList.status === "loading" ? (
-            <div role="status" className="flex min-h-32 items-center justify-center gap-2 text-[12.5px] text-[var(--muted-foreground)]">
-              <Loader2 aria-hidden className="h-5 w-5 animate-spin" />
-              {t("Loading...")}
-            </div>
-          ) : groupList.status === "sign-in" ? (
-            <DirectoryAlert message={t("Sign in to your account")} signIn />
-          ) : groupList.status === "forbidden" ? (
-            <DirectoryAlert message={t("You don't have access to groups")} />
-          ) : groupList.status === "failed" ? (
-            <DirectoryAlert message={t("Could not load groups")} retry={() => {
+        <div role="status" aria-atomic="true" className="sr-only">{groupAnnouncement}</div>
+        {groupList.status === "loading" && !groupsRetried ? (
+          <div className="flex min-h-32 items-center justify-center gap-2 text-[12.5px] text-[var(--muted-foreground)]">
+            <Loader2 aria-hidden className="h-5 w-5 animate-spin" />
+            {t("Loading...")}
+          </div>
+        ) : groupList.status === "sign-in" ? (
+          <DirectoryAlert message={groupProblem} signIn announce={!groupsRetried} />
+        ) : groupList.status === "forbidden" ? (
+          <DirectoryAlert message={groupProblem} announce={!groupsRetried} />
+        ) : groupList.status === "failed" || groupList.status === "loading" ? (
+          <DirectoryAlert
+            message={groupList.status === "loading" ? t("Loading...") : groupProblem}
+            announce={!groupsRetried}
+            retrying={groupList.status === "loading"}
+            retry={() => {
               groupSection.current?.focus({ preventScroll: true });
               retryGroups();
-            }} />
-          ) : groups.length === 0 ? (
-            <div className="flex items-center gap-3 rounded-2xl border border-dashed border-[var(--border)] px-4 py-5">
-              <Users
-                className="h-6 w-6 shrink-0 text-[var(--muted-foreground)]"
-                strokeWidth={1.5}
-              />
-              <p className="text-[12px] leading-relaxed text-[var(--muted-foreground)]">
-                {canFormGroup
-                  ? t(
-                      "Bring two or more Partners together — they share the conversation but reason on their own.",
-                    )
-                  : partners.length === 1
-                    ? t("Create one more Partner to form your first group.")
-                    : t("navigation.noGroups")}
-              </p>
-            </div>
-          ) : (
-            <div className={pageGridClass(2)}>
-              {groups.map((group) => (
-                <Link
-                  key={group.group_id}
-                  href={`/partners/groups/${encodeURIComponent(group.group_id)}`}
-                  className="group flex items-start gap-3 rounded-2xl border border-[var(--border)] p-4 text-left transition-colors hover:border-[var(--ring)]"
+            }}
+          />
+        ) : groups.length === 0 ? (
+          <div className="flex items-center gap-3 rounded-2xl border border-dashed border-[var(--border)] px-4 py-5">
+            <Users
+              className="h-6 w-6 shrink-0 text-[var(--muted-foreground)]"
+              strokeWidth={1.5}
+            />
+            <p className="text-[12px] leading-relaxed text-[var(--muted-foreground)]">
+              {canFormGroup
+                ? t(
+                    "Bring two or more Partners together — they share the conversation but reason on their own.",
+                  )
+                : partners.length === 1
+                  ? t("Create one more Partner to form your first group.")
+                  : groupsEmpty}
+            </p>
+          </div>
+        ) : (
+          <div className={pageGridClass(2)}>
+            {groups.map((group) => (
+              <Link
+                key={group.group_id}
+                href={`/partners/groups/${encodeURIComponent(group.group_id)}`}
+                className="group flex items-start gap-3 rounded-2xl border border-[var(--border)] p-4 text-left transition-colors hover:border-[var(--ring)]"
+              >
+                <div
+                  className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-2xl text-xl"
+                  style={{
+                    backgroundColor: `${group.color}2e`,
+                    color: group.color,
+                  }}
                 >
-                  <div
-                    className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-2xl text-xl"
-                    style={{
-                      backgroundColor: `${group.color}2e`,
-                      color: group.color,
-                    }}
-                  >
-                    {group.emoji || "👥"}
+                  {group.emoji || "👥"}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[14px] font-medium text-[var(--foreground)]">
+                    {group.name}
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[14px] font-medium text-[var(--foreground)]">
-                      {group.name}
+                  {group.description ? (
+                    <p className="mt-0.5 line-clamp-2 text-[12px] leading-relaxed text-[var(--muted-foreground)]">
+                      {group.description}
+                    </p>
+                  ) : null}
+                  <div className="mt-2 flex items-center gap-2">
+                    <div className="flex -space-x-1.5">
+                      {group.members.slice(0, 5).map((member) => (
+                        <PartnerAvatar
+                          key={member.partner_id}
+                          name={member.name}
+                          emoji={member.emoji}
+                          color={member.color}
+                          image={member.avatar}
+                          size={20}
+                          className="ring-2 ring-[var(--background)]"
+                        />
+                      ))}
                     </div>
-                    {group.description ? (
-                      <p className="mt-0.5 line-clamp-2 text-[12px] leading-relaxed text-[var(--muted-foreground)]">
-                        {group.description}
-                      </p>
-                    ) : null}
-                    <div className="mt-2 flex items-center gap-2">
-                      <div className="flex -space-x-1.5">
-                        {group.members.slice(0, 5).map((member) => (
-                          <PartnerAvatar
-                            key={member.partner_id}
-                            name={member.name}
-                            emoji={member.emoji}
-                            color={member.color}
-                            image={member.avatar}
-                            size={20}
-                            className="ring-2 ring-[var(--background)]"
-                          />
-                        ))}
-                      </div>
-                      <span className="truncate text-[11px] text-[var(--muted-foreground)]">
-                        {t("{{count}} members", {
-                          count: group.member_ids.length,
-                        })}
-                        {" · "}
-                        {modeLabel(group.discussion_mode)}
-                        {group.updated_at
-                          ? ` · ${formatRelativeTime(
-                              Date.parse(group.updated_at) / 1000,
-                              i18n.language,
-                            )}`
-                          : ""}
-                      </span>
-                    </div>
+                    <span className="truncate text-[11px] text-[var(--muted-foreground)]">
+                      {t("{{count}} members", {
+                        count: group.member_ids.length,
+                      })}
+                      {" · "}
+                      {modeLabel(group.discussion_mode)}
+                      {group.updated_at
+                        ? ` · ${formatRelativeTime(
+                            Date.parse(group.updated_at) / 1000,
+                            i18n.language,
+                          )}`
+                        : ""}
+                    </span>
                   </div>
-                </Link>
-              ))}
-            </div>
-          )}
-        </section>
-      ) : null}
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
     </FeaturePage>
   );
 }
