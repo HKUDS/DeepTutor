@@ -366,7 +366,7 @@ it('keeps a pending root destination when a workspace is renamed', async () => {
   fireEvent.change(root, { target: { value: '/pending' } })
   fireEvent.click(screen.getByRole('button', { name: 'Rename workspace' }))
   fireEvent.change(screen.getByLabelText('Workspace name'), { target: { value: 'Geometry' } })
-  fixtures.catalog.mockResolvedValueOnce({ root: '/root', workspaces: [{ ...workspace, display_name: 'Geometry' }] })
+  fixtures.catalog.mockResolvedValueOnce({ root: '/root', workspaces: [{ ...workspace, display_name: 'Geometry' }], capabilities: adminCapabilities })
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   await screen.findByText('Geometry')
   expect(root).toHaveValue('/pending')
@@ -383,7 +383,7 @@ it('keeps a failed root destination for retry and shows the confirmed path after
   expect(await screen.findByRole('alert')).toHaveTextContent('Migration failed')
   expect(root).toHaveValue('/new-root/')
 
-  fixtures.catalog.mockResolvedValueOnce({ root: '/new-root', workspaces: [workspace] })
+  fixtures.catalog.mockResolvedValueOnce({ root: '/new-root', workspaces: [workspace], capabilities: adminCapabilities })
   fireEvent.click(screen.getByRole('button', { name: 'Migrate to new root' }))
   await waitFor(() => expect(root).toHaveValue('/new-root'))
   expect(screen.queryByRole('button', { name: 'Migrate to new root' })).toBeNull()
