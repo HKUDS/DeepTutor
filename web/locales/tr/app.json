@@ -7179,6 +7179,7 @@
   "profileMenu.apps": "Uygulamalar ve eklentiler",
   "profileMenu.help": "Yardım ve belgeler",
   "profileMenu.feedback": "Geri bildirim gönder",
+  "profileMenu.tryStudio": "DeepTutor Studio'yu deneyin!",
   "feedback.hint": "Ne olduğunu veya neye ihtiyacınız olduğunu anlatın. Göndermeden önce kontrol edebilirsiniz.",
   "feedback.publicHint": "Bunu GitHub’da herkes görebilir. Özel bilgileri silin.",
   "feedback.kind": "Ne hakkında?",
@@ -7412,5 +7413,7 @@
   "Identify elements": "Öğeleri tanımla",
   "Explain relationships": "İlişkileri açıkla",
   "Read a table or graph": "Tablo veya grafik oku",
-  "Selected knowledge points": "Seçilen bilgi noktaları"
+  "Selected knowledge points": "Seçilen bilgi noktaları",
+  "One year of DeepTutor. Thank you for learning with us.": "DeepTutor bir yaşında. Bizimle öğrendiğiniz için teşekkürler.",
+  "Hide the anniversary effect": "Yıl dönümü efektini gizle"
 }

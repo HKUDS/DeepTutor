@@ -7179,6 +7179,7 @@
   "profileMenu.apps": "アプリと拡張機能",
   "profileMenu.help": "ヘルプとドキュメント",
   "profileMenu.feedback": "フィードバックを送信",
+  "profileMenu.tryStudio": "DeepTutor Studio を試す！",
   "feedback.hint": "起きたことや必要なことを教えてください。送信前に内容を確認できます。",
   "feedback.publicHint": "この内容は GitHub で公開されます。公開したくない情報は削除してください。",
   "feedback.kind": "何についてですか？",
@@ -7412,5 +7413,7 @@
   "Identify elements": "図の要素を特定する",
   "Explain relationships": "関係を説明する",
   "Read a table or graph": "表やグラフを読み取る",
-  "Selected knowledge points": "選択した知識項目"
+  "Selected knowledge points": "選択した知識項目",
+  "One year of DeepTutor. Thank you for learning with us.": "DeepTutor は1周年を迎えました。一緒に学んでいただきありがとうございます。",
+  "Hide the anniversary effect": "1周年エフェクトを非表示"
 }

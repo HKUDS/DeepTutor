@@ -7197,6 +7197,7 @@
   "profileMenu.apps": "Aplicativos e extensões",
   "profileMenu.help": "Ajuda e documentação",
   "profileMenu.feedback": "Enviar feedback",
+  "profileMenu.tryStudio": "Experimente o DeepTutor Studio!",
   "feedback.hint": "Conte o que aconteceu ou do que você precisa. Você pode conferir tudo antes de enviar.",
   "feedback.publicHint": "Todos podem ver isto no GitHub. Remova o que for privado.",
   "feedback.kind": "Sobre o que é?",
@@ -7430,5 +7431,7 @@
   "Identify elements": "Identificar elementos",
   "Explain relationships": "Explicar relações",
   "Read a table or graph": "Ler uma tabela ou um gráfico",
-  "Selected knowledge points": "Pontos de conhecimento selecionados"
+  "Selected knowledge points": "Pontos de conhecimento selecionados",
+  "One year of DeepTutor. Thank you for learning with us.": "Um ano de DeepTutor. Obrigado por aprender conosco.",
+  "Hide the anniversary effect": "Ocultar o efeito de aniversário"
 }

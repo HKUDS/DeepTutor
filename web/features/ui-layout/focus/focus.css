@@ -100,7 +100,7 @@
 .dt-profile-form :is(input, textarea):focus-visible, .dt-profile :is(button, a):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 :root[data-ui-layout="focus"] [data-chat-empty-state] h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 32px; line-height: 1.3; }
 :root[data-ui-layout="focus"] [data-chat-empty-state] { padding-bottom: 32px; }
-:root[data-ui-layout="focus"] [data-chat-empty-state] > div { gap: 12px; }
+:root[data-ui-layout="focus"] [data-chat-empty-state] .dt-chat-empty-heading { gap: 12px; }
 :root[data-ui-layout="focus"] [data-chat-empty-state] img { width: 32px; height: 32px; }
 /* A square glyph reads larger than a Latin one at the same size. */
 :root[data-ui-layout="focus"]:is(:lang(zh), :lang(ja), :lang(ko)) [data-chat-empty-state] h1 { font-size: 30px; letter-spacing: 0; }

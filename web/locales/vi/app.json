@@ -7179,6 +7179,7 @@
   "profileMenu.apps": "Ứng dụng và tiện ích",
   "profileMenu.help": "Trợ giúp và tài liệu",
   "profileMenu.feedback": "Gửi phản hồi",
+  "profileMenu.tryStudio": "Dùng thử DeepTutor Studio!",
   "feedback.hint": "Hãy cho chúng tôi biết điều gì đã xảy ra hoặc bạn cần gì. Bạn có thể kiểm tra trước khi gửi.",
   "feedback.publicHint": "Mọi người đều thấy nội dung này trên GitHub. Hãy xóa thông tin riêng tư.",
   "feedback.kind": "Về vấn đề gì?",
@@ -7412,5 +7413,7 @@
   "Identify elements": "Xác định các thành phần",
   "Explain relationships": "Giải thích các mối quan hệ",
   "Read a table or graph": "Đọc bảng hoặc biểu đồ",
-  "Selected knowledge points": "Các kiến thức đã chọn"
+  "Selected knowledge points": "Các kiến thức đã chọn",
+  "One year of DeepTutor. Thank you for learning with us.": "Một năm cùng DeepTutor. Cảm ơn bạn đã đồng hành học tập cùng chúng tôi.",
+  "Hide the anniversary effect": "Ẩn hiệu ứng kỷ niệm"
 }

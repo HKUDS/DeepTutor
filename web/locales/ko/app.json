@@ -1062,6 +1062,7 @@
   "profileMenu.apps": "앱 및 확장 프로그램",
   "profileMenu.help": "도움말 및 문서",
   "profileMenu.feedback": "의견 보내기",
+  "profileMenu.tryStudio": "DeepTutor Studio 사용해 보기!",
   "feedback.hint": "무슨 일이 있었는지, 무엇이 필요한지 알려 주세요. 보내기 전에 확인할 수 있습니다.",
   "feedback.publicHint": "이 내용은 GitHub에 공개됩니다. 공개하고 싶지 않은 정보는 지워 주세요.",
   "feedback.kind": "무엇에 관한 의견인가요?",
@@ -1418,5 +1419,7 @@
   "{{folders}} folder · {{items}} item": "{{folders}}개 폴더 · {{items}}개 항목",
   "{{folders}} folder · {{items}} items": "{{folders}}개 폴더 · {{items}}개 항목",
   "{{folders}} folders · {{items}} item": "{{folders}}개 폴더 · {{items}}개 항목",
-  "{{folders}} folders · {{items}} items": "{{folders}}개 폴더 · {{items}}개 항목"
+  "{{folders}} folders · {{items}} items": "{{folders}}개 폴더 · {{items}}개 항목",
+  "One year of DeepTutor. Thank you for learning with us.": "DeepTutor 1주년입니다. 함께 배워 주셔서 감사합니다.",
+  "Hide the anniversary effect": "기념 효과 숨기기"
 }

@@ -87,6 +87,8 @@ function ThemeChoices({ choose }: { choose: (theme: ThemePreference) => void }) 
   ))
 }
 
+const STUDIO_URL = 'https://deeptutor.studio'
+
 export function FocusAccountMenu({
   collapsed,
   personal,
@@ -408,6 +410,35 @@ export function FocusAccountMenu({
                   {t('Sign out')}
                 </button>
               )}
+              {divider}
+              <a
+                role="menuitem"
+                className="dt-menu-item"
+                href={STUDIO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={done}
+              >
+                {/* Drawn in the open-source site's hand: a colour wash under a loose ink line. */}
+                <svg
+                  className="dt-studio-sketch"
+                  viewBox="0 0 48 48"
+                  width="20"
+                  height="20"
+                  fill="none"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2.6"
+                  aria-hidden="true"
+                >
+                  <path fill="#7bceff" opacity=".5" d="M8 22Q26 8 43 7Q36 26 28 42L21 29Z" />
+                  <path fill="#ffda54" opacity=".6" d="M21 29L43 7L24 33L23 42Z" />
+                  <path stroke="#3682ba" d="M5 23Q24 13 43 6Q35 25 28 43L21 29L5 23ZM21 29L42 7" />
+                  <path stroke="#e8825a" d="M6 36Q10 33 14 35M10 43Q13 40 17 41" />
+                </svg>
+                {t('profileMenu.tryStudio')}
+                <ArrowUpRight className="dt-profile-end ml-auto" />
+              </a>
             </>
           ) : (
             <>

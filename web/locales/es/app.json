@@ -7197,6 +7197,7 @@
   "profileMenu.apps": "Aplicaciones y extensiones",
   "profileMenu.help": "Ayuda y documentación",
   "profileMenu.feedback": "Enviar comentarios",
+  "profileMenu.tryStudio": "¡Prueba DeepTutor Studio!",
   "feedback.hint": "Cuéntanos qué ocurrió o qué necesitas. Podrás revisarlo antes de enviarlo.",
   "feedback.publicHint": "Todo el mundo podrá verlo en GitHub. Elimina cualquier dato privado.",
   "feedback.kind": "¿De qué se trata?",
@@ -7430,5 +7431,7 @@
   "Start check": "Iniciar comprobación",
   "Finish or skip the pending question before changing the prerequisite check.": "Termina u omite la pregunta pendiente antes de cambiar la comprobación de prerrequisitos.",
   "Loading prerequisite checks…": "Cargando comprobaciones de prerrequisitos…",
-  "Assessment limited to covered material": "Evaluación limitada al material cubierto"
+  "Assessment limited to covered material": "Evaluación limitada al material cubierto",
+  "One year of DeepTutor. Thank you for learning with us.": "Un año de DeepTutor. Gracias por aprender con nosotros.",
+  "Hide the anniversary effect": "Ocultar el efecto de aniversario"
 }

@@ -7215,6 +7215,7 @@
   "profileMenu.apps": "Застосунки й розширення",
   "profileMenu.help": "Довідка й документація",
   "profileMenu.feedback": "Надіслати відгук",
+  "profileMenu.tryStudio": "Спробуйте DeepTutor Studio!",
   "feedback.hint": "Розкажіть, що сталося або що вам потрібно. Перед надсиланням усе можна перевірити.",
   "feedback.publicHint": "Це побачать усі на GitHub. Видаліть особисту інформацію.",
   "feedback.kind": "Про що йдеться?",
@@ -7448,5 +7449,7 @@
   "Identify elements": "Визначити елементи",
   "Explain relationships": "Пояснити зв’язки",
   "Read a table or graph": "Прочитати таблицю або графік",
-  "Selected knowledge points": "Вибрані знання"
+  "Selected knowledge points": "Вибрані знання",
+  "One year of DeepTutor. Thank you for learning with us.": "DeepTutor виповнився рік. Дякуємо, що навчаєтеся з нами.",
+  "Hide the anniversary effect": "Приховати ефект річниці"
 }

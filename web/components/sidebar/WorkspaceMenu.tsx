@@ -174,8 +174,12 @@ export function WorkspaceMenu({
           {accountSlot ? <div className="dt-menu-slot">{accountSlot}</div> : null}
           <div className="dt-menu-divider" />
           <div className="dt-menu-footer">
+            {/* eslint-disable @next/next/no-img-element */}
+            <img src="/brand/open-banner-color.png" alt="DeepTutor Open" className="dt-menu-banner dt-menu-banner-light" />
+            <img src="/brand/open-banner-black.png" alt="DeepTutor Open" className="dt-menu-banner dt-menu-banner-dark" />
+            {/* eslint-enable @next/next/no-img-element */}
             <span
-              className="min-w-0 truncate"
+              className="ml-auto min-w-0 truncate"
               title={clientEditionLabel(process.env.NEXT_PUBLIC_APP_VERSION)}
             >
               {clientEditionLabel(process.env.NEXT_PUBLIC_APP_VERSION, undefined, 'short')}

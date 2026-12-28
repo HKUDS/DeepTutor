@@ -7215,6 +7215,7 @@
   "profileMenu.apps": "Приложения и расширения",
   "profileMenu.help": "Справка и документация",
   "profileMenu.feedback": "Отправить отзыв",
+  "profileMenu.tryStudio": "Попробуйте DeepTutor Studio!",
   "feedback.hint": "Расскажите, что произошло или что вам нужно. Перед отправкой всё можно проверить.",
   "feedback.publicHint": "Это увидят все на GitHub. Удалите личную информацию.",
   "feedback.kind": "О чём речь?",
@@ -7448,5 +7449,7 @@
   "Identify elements": "Определить элементы",
   "Explain relationships": "Объяснить связи",
   "Read a table or graph": "Прочитать таблицу или график",
-  "Selected knowledge points": "Выбранные знания"
+  "Selected knowledge points": "Выбранные знания",
+  "One year of DeepTutor. Thank you for learning with us.": "DeepTutor исполнился год. Спасибо, что учитесь с нами.",
+  "Hide the anniversary effect": "Скрыть эффект годовщины"
 }

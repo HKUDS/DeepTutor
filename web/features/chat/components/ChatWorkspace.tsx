@@ -82,6 +82,7 @@ import {
 } from "@/context/GeogebraTabContext";
 import { Archive, PanelRight } from "lucide-react";
 import ChatSessionMenu from "@/features/chat/components/ChatSessionMenu";
+import ChatAnniversaryEffect from "@/features/chat/components/ChatAnniversaryEffect";
 import HeaderActionButton from "@/features/chat/components/HeaderActionButton";
 import { ChatLocation } from "@/features/chat/components/ChatLocation";
 import { CrumbRename } from "@/components/layout/LocationCrumbs";
@@ -3249,19 +3250,22 @@ export default function ChatWorkspace() {
                   data-chat-empty-state="true"
                   className="dt-chat-empty-state flex w-full flex-1 min-h-0 items-end justify-center overflow-hidden pb-14 px-6"
                 >
-                  <div className="dt-chat-empty-greeting flex w-full max-w-[960px] items-center justify-center gap-4">
-                    <Image
-                      src="/brand/black-logo.png"
-                      alt="DeepTutor"
-                      width={40}
-                      height={40}
-                      sizes="40px"
-                      className="h-10 w-10 select-none dark:invert"
-                      draggable={false}
-                    />
-                    <h1 className="dt-chat-empty-title font-serif text-[40px] font-medium leading-[1.1] tracking-[-0.015em] text-[var(--foreground)]">
-                      <LayoutChatGreeting fallback={t(welcomeGreeting)} />
-                    </h1>
+                  <div className="dt-chat-empty-greeting flex w-full max-w-[960px] flex-col items-center justify-center gap-2.5">
+                    <div className="dt-chat-empty-heading relative z-[1] flex w-full items-center justify-center gap-4">
+                      <Image
+                        src="/brand/black-logo.png"
+                        alt="DeepTutor"
+                        width={40}
+                        height={40}
+                        sizes="40px"
+                        className="h-10 w-10 select-none dark:invert"
+                        draggable={false}
+                      />
+                      <h1 className="dt-chat-empty-title font-serif text-[40px] font-medium leading-[1.1] tracking-[-0.015em] text-[var(--foreground)]">
+                        <LayoutChatGreeting fallback={t(welcomeGreeting)} />
+                      </h1>
+                    </div>
+                    <ChatAnniversaryEffect hasMessages={hasMessages} />
                   </div>
                 </div>
               ) : (

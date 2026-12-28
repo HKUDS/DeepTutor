@@ -7179,6 +7179,7 @@
   "profileMenu.apps": "應用程式與擴充功能",
   "profileMenu.help": "說明與文件",
   "profileMenu.feedback": "提供意見",
+  "profileMenu.tryStudio": "試用 DeepTutor Studio！",
   "feedback.hint": "說說遇到了什麼，或者需要什麼。送出前可以先檢查一遍。",
   "feedback.publicHint": "這些內容會公開顯示在 GitHub 上，請刪除不想公開的資訊。",
   "feedback.kind": "想回饋哪方面？",
@@ -7412,5 +7413,7 @@
   "Identify elements": "識別圖中元素",
   "Explain relationships": "解釋圖中關係",
   "Read a table or graph": "解讀表格或圖表",
-  "Selected knowledge points": "已選知識點"
+  "Selected knowledge points": "已選知識點",
+  "One year of DeepTutor. Thank you for learning with us.": "DeepTutor 一週年，謝謝你一路同行",
+  "Hide the anniversary effect": "隱藏週年特效"
 }
