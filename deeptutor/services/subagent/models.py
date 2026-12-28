@@ -293,7 +293,7 @@ async def _terminate_subprocess(
     """
     if process.returncode is not None and not force_group:
         return
-    if os.name == "posix":
+    if os.name == "posix" and hasattr(os, "killpg") and hasattr(signal, "SIGKILL"):
         with suppress(ProcessLookupError, PermissionError, OSError):
             os.killpg(process.pid, signal.SIGKILL)
     if process.returncode is None:
