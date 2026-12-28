@@ -1,5 +1,5 @@
 {
-  "Mount as knowledge base": "Bilgi tabanı olarak bağla",
+  "Mount as knowledge base": "Bilgi bankası olarak bağla",
   "Removing this mount keeps the MCP server and its data.": "Bağlantı kaldırıldığında MCP sunucusu ve verileri korunur.",
   "GitHub repository": "GitHub deposu",
   "Deployment": "Dağıtım",
@@ -5097,7 +5097,7 @@
   "Web Sources": "Web kaynakları",
   "Zotero": "Zotero",
   "Zotero Sources": "Zotero Kaynakları",
-  "Sync PDF attachments from a Zotero user or group library into this knowledge base.": "Bir Zotero kullanıcı veya grup kitaplığındaki PDF eklerini bu bilgi tabanına eşitleyin.",
+  "Sync PDF attachments from a Zotero user or group library into this knowledge base.": "Bir Zotero kullanıcı veya grup kitaplığındaki PDF eklerini bu bilgi bankasına eşitleyin.",
   "Zotero settings": "Zotero ayarları",
   "Configure Zotero": "Zotero'yu yapılandır",
   "Zotero account credentials": "Zotero hesap kimlik bilgileri",
