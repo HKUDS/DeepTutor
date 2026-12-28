@@ -1764,7 +1764,9 @@ export interface paths {
     };
     /**
      * List Documents
-     * @description List all Co-Writer documents (summary view, sorted by recency).
+     * @description List Co-Writer documents (summary view, sorted by recency).
+     *
+     *     ``q`` keeps the pages whose title or full text contains it.
      */
     readonly get: operations["list_documents_api_documents_get"];
     readonly put?: never;
@@ -2184,6 +2186,92 @@ export interface paths {
     readonly get: operations["get_tool_call_api_documents_tool_calls__operation_id__get"];
     readonly put?: never;
     readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/feedback/github": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Github Status */
+    readonly get: operations["github_status_api_feedback_github_get"];
+    readonly put?: never;
+    readonly post?: never;
+    /** Disconnect Github */
+    readonly delete: operations["disconnect_github_api_feedback_github_delete"];
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/feedback/github/connect": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Connect Github */
+    readonly post: operations["connect_github_api_feedback_github_connect_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/feedback/github/poll": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Poll Github */
+    readonly post: operations["poll_github_api_feedback_github_poll_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/feedback/issues": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** File Feedback */
+    readonly post: operations["file_feedback_api_feedback_issues_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/feedback/preview": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Preview Feedback */
+    readonly post: operations["preview_feedback_api_feedback_preview_post"];
     readonly delete?: never;
     readonly options?: never;
     readonly head?: never;
@@ -4689,6 +4777,26 @@ export interface paths {
     readonly put?: never;
     /** Set Learner Override */
     readonly post: operations["set_learner_override_api_mastery_paths_topics__path_id__objectives__kp_id__override_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/resume": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /**
+     * Resume Learner Objective
+     * @description Clear one deferral so the objective returns to the normal order.
+     */
+    readonly post: operations["resume_learner_objective_api_mastery_paths_topics__path_id__objectives__kp_id__resume_post"];
     readonly delete?: never;
     readonly options?: never;
     readonly head?: never;
@@ -8562,6 +8670,46 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/sessions/{session_id}/compact": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /**
+     * Compact Session History
+     * @description Summarize older turns, leaving the newest exchange and all source rows intact.
+     */
+    readonly post: operations["compact_session_history_api_sessions__session_id__compact_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/sessions/{session_id}/context-summary": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /**
+     * Get Context Summary
+     * @description Inspect the selected branch without running a model or modifying history.
+     */
+    readonly get: operations["get_context_summary_api_sessions__session_id__context_summary_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/sessions/{session_id}/messages/{message_id}": {
     readonly parameters: {
       readonly query?: never;
@@ -8703,6 +8851,66 @@ export interface paths {
     readonly put?: never;
     /** Restore Session */
     readonly post: operations["restore_session_api_sessions__session_id__restore_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/sessions/{session_id}/submissions": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /**
+     * Outline Attempts
+     * @description Read-only: lets a device without a local record find an outline's runs.
+     */
+    readonly get: operations["outline_attempts_api_sessions__session_id__submissions_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/sessions/{session_id}/submissions/{submission_id}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /**
+     * Submission Status
+     * @description Read-only: never starts, fences or cancels the request.
+     */
+    readonly get: operations["submission_status_api_sessions__session_id__submissions__submission_id__get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/sessions/{session_id}/submissions/{submission_id}/retire": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /**
+     * Retire Submission
+     * @description Fence a request that has no turn. One that has a turn is left running.
+     */
+    readonly post: operations["retire_submission_api_sessions__session_id__submissions__submission_id__retire_post"];
     readonly delete?: never;
     readonly options?: never;
     readonly head?: never;
@@ -9275,6 +9483,24 @@ export interface paths {
      *     not the profile's API key or base URL.
      */
     readonly post: operations["fetch_models_from_provider_api_settings_fetch_models_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/settings/harness": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Harness Settings */
+    readonly get: operations["get_harness_settings_api_settings_harness_get"];
+    /** Update Harness Settings */
+    readonly put: operations["update_harness_settings_api_settings_harness_put"];
+    readonly post?: never;
     readonly delete?: never;
     readonly options?: never;
     readonly head?: never;
@@ -10930,6 +11156,29 @@ export interface paths {
      * @description Full metadata + SKILL.md body for one hub skill (browser detail view).
      */
     readonly get: operations["hub_detail_api_skills_hub_detail_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/skills/hub/lesson": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /**
+     * Hub Lesson
+     * @description HTML of one EduHub interactive lesson.
+     *
+     *     Community code: the web app must only run it in a sandboxed frame, so it is
+     *     returned as JSON and never served as a document on this origin.
+     */
+    readonly get: operations["hub_lesson_api_skills_hub_lesson_get"];
     readonly put?: never;
     readonly post?: never;
     readonly delete?: never;
@@ -12602,6 +12851,42 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /**
+     * AccountStatus
+     * @description What the page may know about the connection; never the credential.
+     */
+    readonly AccountStatus: {
+      /** Available */
+      readonly available: boolean;
+      /**
+       * Interval
+       * @default 0
+       */
+      readonly interval: number;
+      /**
+       * Login
+       * @default
+       */
+      readonly login: string;
+      /** Problem */
+      readonly problem?: ("expired" | "denied") | null;
+      /**
+       * State
+       * @default disconnected
+       * @enum {string}
+       */
+      readonly state: "disconnected" | "waiting" | "connected";
+      /**
+       * User Code
+       * @default
+       */
+      readonly user_code: string;
+      /**
+       * Verification Uri
+       * @default
+       */
+      readonly verification_uri: string;
+    };
     /** ActionPayload */
     readonly ActionPayload: {
       /**
@@ -13256,10 +13541,7 @@ export interface components {
     };
     /** Body_admin_import_users_api_auth_users_import_post */
     readonly Body_admin_import_users_api_auth_users_import_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
     };
     /** Body_create_knowledge_base_api_knowledge_bases_post */
@@ -13316,18 +13598,12 @@ export interface components {
     };
     /** Body_import_docx_api_documents_import_docx_post */
     readonly Body_import_docx_api_documents_import_docx_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
     };
     /** Body_import_preview_api_question_notebook_practice_import_preview_post */
     readonly Body_import_preview_api_question_notebook_practice_import_preview_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
       /**
        * Skip Invalid
@@ -13343,17 +13619,13 @@ export interface components {
     };
     /** Body_import_visualizer_api_visualizers_import_post */
     readonly Body_import_visualizer_api_visualizers_import_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
     };
     /** Body_library_add */
     readonly Body_library_add: {
       /**
        * File
-       * Format: binary
        * @description Raw file bytes
        */
       readonly file: string;
@@ -13375,10 +13647,7 @@ export interface components {
     };
     /** Body_preview_office_upload_api_file_preview_pdf_post */
     readonly Body_preview_office_upload_api_file_preview_pdf_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
     };
     /** Body_reindex_knowledge_base_api_knowledge_bases__kb_name__reindex_post */
@@ -13401,20 +13670,14 @@ export interface components {
     };
     /** Body_speech_to_text_api_voice_stt_post */
     readonly Body_speech_to_text_api_voice_stt_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
       /** Language */
       readonly language?: string | null;
     };
     /** Body_upload_avatar_api_auth_profile_avatar_put */
     readonly Body_upload_avatar_api_auth_profile_avatar_put: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
     };
     /** Body_upload_files_api_knowledge_bases__kb_name__upload_post */
@@ -13442,18 +13705,12 @@ export interface components {
     };
     /** Body_upload_material_api_reading_materials_post */
     readonly Body_upload_material_api_reading_materials_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
     };
     /** Body_upload_note_asset_api_documents__doc_id__assets_post */
     readonly Body_upload_note_asset_api_documents__doc_id__assets_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
     };
     /** BookEdit */
@@ -14097,6 +14354,14 @@ export interface components {
       /** Token */
       readonly token: string;
     };
+    /** CompactHistoryRequest */
+    readonly CompactHistoryRequest: {
+      /** Language */
+      readonly language?: string | null;
+      /** Leaf Message Id */
+      readonly leaf_message_id?: number | string | null;
+      readonly llm_selection?: components["schemas"]["LLMSelection"] | null;
+    };
     /** CompilePageRequest */
     readonly CompilePageRequest: {
       /** Book Id */
@@ -14333,6 +14598,23 @@ export interface components {
       readonly name: string;
       /** Server Url */
       readonly server_url: string;
+    };
+    /** ContextSummaryResponse */
+    readonly ContextSummaryResponse: {
+      /** Compacted */
+      readonly compacted: boolean;
+      /** History Tokens */
+      readonly history_tokens: number;
+      /** Previous History Tokens */
+      readonly previous_history_tokens: number;
+      /** Retained Messages */
+      readonly retained_messages: number;
+      /** Summarized Messages */
+      readonly summarized_messages: number;
+      /** Summary */
+      readonly summary: string;
+      /** Summary Up To Msg Id */
+      readonly summary_up_to_msg_id: number | string | null;
     };
     /** CreateBookRequest */
     readonly CreateBookRequest: {
@@ -15241,6 +15523,45 @@ export interface components {
        */
       readonly title: string;
     };
+    /** FeedbackDraft */
+    readonly FeedbackDraft: {
+      /** Content */
+      readonly content: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      readonly kind: "bug" | "idea" | "question" | "docs";
+      /**
+       * Language
+       * @default
+       */
+      readonly language: string;
+      /**
+       * Page
+       * @default
+       */
+      readonly page: string;
+      /**
+       * Title
+       * @default
+       */
+      readonly title: string;
+    };
+    /**
+     * FeedbackPreview
+     * @description Exactly what becomes public, plus the same report as a GitHub form.
+     */
+    readonly FeedbackPreview: {
+      /** Body */
+      readonly body: string;
+      /** Title */
+      readonly title: string;
+      /** Web Url */
+      readonly web_url: string;
+      /** Web Url Filled */
+      readonly web_url_filled: boolean;
+    };
     /** FetchModelsPayload */
     readonly FetchModelsPayload: {
       /** Api Format */
@@ -15265,6 +15586,13 @@ export interface components {
        * @enum {string}
        */
       readonly service: "llm" | "task";
+    };
+    /** FiledIssue */
+    readonly FiledIssue: {
+      /** Number */
+      readonly number: number;
+      /** Url */
+      readonly url: string;
     };
     /** FootprintDay */
     readonly FootprintDay: {
@@ -15463,6 +15791,26 @@ export interface components {
       readonly allowed_surfaces: readonly string[];
       /** Extensions */
       readonly extensions: readonly string[];
+    };
+    /**
+     * HarnessSettingsUpdate
+     * @description Waits, retries and result counts that hold for every vendor.
+     *
+     *     One field per ``HARNESS_LIMIT_RANGES`` entry; one left out keeps its value.
+     */
+    readonly HarnessSettingsUpdate: {
+      /** Imagegen Timeout Seconds */
+      readonly imagegen_timeout_seconds?: number | null;
+      /** Llm Chat Max Retries */
+      readonly llm_chat_max_retries?: number | null;
+      /** Llm Stream Idle Timeout Seconds */
+      readonly llm_stream_idle_timeout_seconds?: number | null;
+      /** Llm Task Max Retries */
+      readonly llm_task_max_retries?: number | null;
+      /** Videogen Timeout Seconds */
+      readonly videogen_timeout_seconds?: number | null;
+      /** Web Search Max Results */
+      readonly web_search_max_results?: number | null;
     };
     /** HTTPValidationError */
     readonly HTTPValidationError: {
@@ -17143,6 +17491,31 @@ export interface components {
        */
       readonly url: string | null;
     };
+    /** OutlineAttempt */
+    readonly OutlineAttempt: {
+      /** Execution Ended */
+      readonly execution_ended?: boolean | null;
+      /**
+       * State
+       * @enum {string}
+       */
+      readonly state:
+        "unknown" | "reserved" | "bound" | "retired" | "turn_deleted";
+      /** Submission Id */
+      readonly submission_id: string;
+      readonly turn?: components["schemas"]["SubmissionTurn"] | null;
+    };
+    /**
+     * OutlineAttemptsResponse
+     * @description Admitted runs of one outline, newest first.
+     *
+     *     An empty list is not proof that none ran. Requests still on their way and
+     *     clients that do not name an outline are not in it.
+     */
+    readonly OutlineAttemptsResponse: {
+      /** Attempts */
+      readonly attempts: readonly components["schemas"]["OutlineAttempt"][];
+    };
     /** PageChatSessionRequest */
     readonly PageChatSessionRequest: {
       /** Book Id */
@@ -17505,6 +17878,10 @@ export interface components {
       readonly binding: string;
       /** Connection Id */
       readonly connection_id?: string | null;
+      /** Credentials From */
+      readonly credentials_from?: {
+        readonly [key: string]: unknown;
+      } | null;
       /** Extra Headers */
       readonly extra_headers?:
         | {
@@ -17879,10 +18256,17 @@ export interface components {
     };
     /** RegistryEditPayload */
     readonly RegistryEditPayload: {
+      /**
+       * Cascade
+       * @default false
+       */
+      readonly cascade: boolean;
       /** Config */
       readonly config?: {
         readonly [key: string]: unknown;
       } | null;
+      /** Default Id */
+      readonly default_id?: string | null;
       /**
        * Delete
        * @default false
@@ -17903,6 +18287,12 @@ export interface components {
       } | null;
       /** Model Id */
       readonly model_id?: string | null;
+      /** Models */
+      readonly models?:
+        | readonly {
+            readonly [key: string]: unknown;
+          }[]
+        | null;
       /** Profile Id */
       readonly profile_id?: string | null;
       /** Ref */
@@ -17988,6 +18378,14 @@ export interface components {
       readonly book_id: string;
       /** Expected Revision */
       readonly expected_revision?: number | null;
+    };
+    /**
+     * ResumeObjectiveRequest
+     * @description ``deferred_at`` from the objective report names the deferral to clear.
+     */
+    readonly ResumeObjectiveRequest: {
+      /** Deferred At */
+      readonly deferred_at: number;
     };
     /** ReviewCardRequest */
     readonly ReviewCardRequest: {
@@ -18301,6 +18699,16 @@ export interface components {
     };
     /** SessionStoreCapabilities */
     readonly SessionStoreCapabilities: {
+      /**
+       * Research Outline Guard
+       * @default false
+       */
+      readonly research_outline_guard: boolean;
+      /**
+       * Submission Recovery
+       * @default false
+       */
+      readonly submission_recovery: boolean;
       /** Submission Replacement */
       readonly submission_replacement: boolean;
     };
@@ -18536,6 +18944,39 @@ export interface components {
       readonly turn: {
         readonly [key: string]: unknown;
       };
+    };
+    /**
+     * SubmissionStatusResponse
+     * @description What the server knows about one request that writes no user row.
+     *
+     *     ``unknown`` and ``reserved`` do not mean that it will not start: it can
+     *     still arrive. ``retired`` can no longer start. ``turn_deleted`` did run, and
+     *     its record was deleted afterwards.
+     */
+    readonly SubmissionStatusResponse: {
+      /** Execution Ended */
+      readonly execution_ended?: boolean | null;
+      /**
+       * State
+       * @enum {string}
+       */
+      readonly state:
+        "unknown" | "reserved" | "bound" | "retired" | "turn_deleted";
+      readonly turn?: components["schemas"]["SubmissionTurn"] | null;
+    };
+    /** SubmissionTurn */
+    readonly SubmissionTurn: {
+      /** Assistant Message Id */
+      readonly assistant_message_id?: number | string | null;
+      /**
+       * Failure Code
+       * @default
+       */
+      readonly failure_code: string;
+      /** Id */
+      readonly id: string;
+      /** Status */
+      readonly status: string;
     };
     /** SupplementRequest */
     readonly SupplementRequest: {
@@ -19150,6 +19591,16 @@ export interface components {
        * @default null
        */
       readonly reply_language_override: string | null;
+      /**
+       * Research Outline Message Id
+       * @default null
+       */
+      readonly research_outline_message_id: number | null;
+      /**
+       * Research Restart Of
+       * @default null
+       */
+      readonly research_restart_of: string | null;
       /**
        * Selection Tutor Context
        * @default null
@@ -20261,6 +20712,7 @@ export interface components {
   headers: never;
   pathItems: never;
 }
+export type SchemaAccountStatus = components["schemas"]["AccountStatus"];
 export type SchemaActionPayload = components["schemas"]["ActionPayload"];
 export type SchemaActiveModelUpdate =
   components["schemas"]["ActiveModelUpdate"];
@@ -20400,6 +20852,8 @@ export type SchemaCodexOAuthCallbackPayload =
 export type SchemaCodexReasoningEffortUpdate =
   components["schemas"]["CodexReasoningEffortUpdate"];
 export type SchemaCommitRequest = components["schemas"]["CommitRequest"];
+export type SchemaCompactHistoryRequest =
+  components["schemas"]["CompactHistoryRequest"];
 export type SchemaCompilePageRequest =
   components["schemas"]["CompilePageRequest"];
 export type SchemaComposerControls = components["schemas"]["ComposerControls"];
@@ -20429,6 +20883,8 @@ export type SchemaConnectSubagentRequest =
   components["schemas"]["ConnectSubagentRequest"];
 export type SchemaConnectWeKnoraRequest =
   components["schemas"]["ConnectWeKnoraRequest"];
+export type SchemaContextSummaryResponse =
+  components["schemas"]["ContextSummaryResponse"];
 export type SchemaCreateBookRequest =
   components["schemas"]["CreateBookRequest"];
 export type SchemaCreateCalendar = components["schemas"]["CreateCalendar"];
@@ -20524,8 +20980,11 @@ export type SchemaEventTaskResponse =
   components["schemas"]["EventTaskResponse"];
 export type SchemaExportDocxRequest =
   components["schemas"]["ExportDocxRequest"];
+export type SchemaFeedbackDraft = components["schemas"]["FeedbackDraft"];
+export type SchemaFeedbackPreview = components["schemas"]["FeedbackPreview"];
 export type SchemaFetchModelsPayload =
   components["schemas"]["FetchModelsPayload"];
+export type SchemaFiledIssue = components["schemas"]["FiledIssue"];
 export type SchemaFootprintDay = components["schemas"]["FootprintDay"];
 export type SchemaFootprintSession = components["schemas"]["FootprintSession"];
 export type SchemaGeneratedOutputCleanupPayload =
@@ -20552,6 +21011,8 @@ export type SchemaGuardianMaterialsPayload =
   components["schemas"]["GuardianMaterialsPayload"];
 export type SchemaGuardianRestrictionsPayload =
   components["schemas"]["GuardianRestrictionsPayload"];
+export type SchemaHarnessSettingsUpdate =
+  components["schemas"]["HarnessSettingsUpdate"];
 export type SchemaHttpValidationError =
   components["schemas"]["HTTPValidationError"];
 export type SchemaImaConfigUpdate = components["schemas"]["ImaConfigUpdate"];
@@ -20676,6 +21137,9 @@ export type SchemaOrganizeNotesRequest =
   components["schemas"]["OrganizeNotesRequest"];
 export type SchemaOutgoingAttachment =
   components["schemas"]["OutgoingAttachment"];
+export type SchemaOutlineAttempt = components["schemas"]["OutlineAttempt"];
+export type SchemaOutlineAttemptsResponse =
+  components["schemas"]["OutlineAttemptsResponse"];
 export type SchemaPageChatSessionRequest =
   components["schemas"]["PageChatSessionRequest"];
 export type SchemaPageIndexConfigUpdate =
@@ -20769,6 +21233,8 @@ export type SchemaResolveRequest = components["schemas"]["ResolveRequest"];
 export type SchemaRestoreBody = components["schemas"]["RestoreBody"];
 export type SchemaResumeBookRequest =
   components["schemas"]["ResumeBookRequest"];
+export type SchemaResumeObjectiveRequest =
+  components["schemas"]["ResumeObjectiveRequest"];
 export type SchemaReviewCardRequest =
   components["schemas"]["ReviewCardRequest"];
 export type SchemaReviewDay = components["schemas"]["ReviewDay"];
@@ -20841,6 +21307,9 @@ export type SchemaSubmissionReplacementRequest =
   components["schemas"]["SubmissionReplacementRequest"];
 export type SchemaSubmissionReplacementResponse =
   components["schemas"]["SubmissionReplacementResponse"];
+export type SchemaSubmissionStatusResponse =
+  components["schemas"]["SubmissionStatusResponse"];
+export type SchemaSubmissionTurn = components["schemas"]["SubmissionTurn"];
 export type SchemaSupplementRequest =
   components["schemas"]["SupplementRequest"];
 export type SchemaSupportedFileTypesInfo =
@@ -24829,7 +25298,9 @@ export interface operations {
   };
   readonly list_documents_api_documents_get: {
     readonly parameters: {
-      readonly query?: never;
+      readonly query?: {
+        readonly q?: string;
+      };
       readonly header?: {
         readonly Authorization?: string | null;
       };
@@ -25837,6 +26308,212 @@ export interface operations {
         };
         content: {
           readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly github_status_api_feedback_github_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["AccountStatus"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly disconnect_github_api_feedback_github_delete: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["AccountStatus"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly connect_github_api_feedback_github_connect_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["AccountStatus"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly poll_github_api_feedback_github_poll_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["AccountStatus"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly file_feedback_api_feedback_issues_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["FeedbackDraft"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["FiledIssue"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly preview_feedback_api_feedback_preview_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["FeedbackDraft"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["FeedbackPreview"];
         };
       };
       /** @description Validation Error */
@@ -31014,6 +31691,46 @@ export interface operations {
     readonly requestBody: {
       readonly content: {
         readonly "application/json": components["schemas"]["LearnerOverrideRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly resume_learner_objective_api_mastery_paths_topics__path_id__objectives__kp_id__resume_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly kp_id: string;
+        readonly path_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ResumeObjectiveRequest"];
       };
     };
     readonly responses: {
@@ -40293,6 +41010,82 @@ export interface operations {
       };
     };
   };
+  readonly compact_session_history_api_sessions__session_id__compact_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["CompactHistoryRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ContextSummaryResponse"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_context_summary_api_sessions__session_id__context_summary_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly leaf_message_id?: string | null;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ContextSummaryResponse"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly delete_turn_by_message_api_sessions__session_id__messages__message_id__delete: {
     readonly parameters: {
       readonly query?: never;
@@ -40612,6 +41405,115 @@ export interface operations {
         };
         content: {
           readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly outline_attempts_api_sessions__session_id__submissions_get: {
+    readonly parameters: {
+      readonly query: {
+        readonly outline_message_id: number;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["OutlineAttemptsResponse"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly submission_status_api_sessions__session_id__submissions__submission_id__get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+        readonly submission_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["SubmissionStatusResponse"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly retire_submission_api_sessions__session_id__submissions__submission_id__retire_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+        readonly submission_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["SubmissionStatusResponse"];
         };
       };
       /** @description Validation Error */
@@ -41812,6 +42714,76 @@ export interface operations {
     readonly requestBody: {
       readonly content: {
         readonly "application/json": components["schemas"]["FetchModelsPayload"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_harness_settings_api_settings_harness_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly update_harness_settings_api_settings_harness_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["HarnessSettingsUpdate"];
       };
     };
     readonly responses: {
@@ -45710,6 +46682,44 @@ export interface operations {
         content: {
           readonly "application/json": {
             readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly hub_lesson_api_skills_hub_lesson_get: {
+    readonly parameters: {
+      readonly query: {
+        readonly owner: string;
+        readonly slug: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: string;
           };
         };
       };

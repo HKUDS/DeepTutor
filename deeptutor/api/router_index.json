@@ -1,5 +1,5 @@
 {
-  "fingerprint": "b5907ddb7a918aa24df51c31e3db898563efc415d05bf49542c0a57b63a5cfb3",
+  "fingerprint": "1a86686a56b23540098cc8465287943d167869b1fa2706c35122f0411c21cebd",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1500,6 +1500,14 @@
       {
         "path": "/topics/{path_id}/objectives/{kp_id}/defer",
         "name": "defer_learner_objective",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/objectives/{kp_id}/resume",
+        "name": "resume_learner_objective",
         "kind": "http",
         "methods": [
           "POST"
@@ -3346,6 +3354,30 @@
         ]
       },
       {
+        "path": "/{session_id}/submissions",
+        "name": "outline_attempts",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{session_id}/submissions/{submission_id}",
+        "name": "submission_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{session_id}/submissions/{submission_id}/retire",
+        "name": "retire_submission",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/submission-replacement",
         "name": "replace_submission",
         "kind": "http",
@@ -3391,6 +3423,22 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/{session_id}/context-summary",
+        "name": "get_context_summary",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{session_id}/compact",
+        "name": "compact_session_history",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       },
       {
@@ -3892,6 +3940,22 @@
       {
         "path": "/web-fetch",
         "name": "update_web_fetch_settings",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/harness",
+        "name": "get_harness_settings",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/harness",
+        "name": "update_harness_settings",
         "kind": "http",
         "methods": [
           "PUT"
@@ -4928,6 +4992,14 @@
         ]
       },
       {
+        "path": "/hub/lesson",
+        "name": "hub_lesson",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
         "path": "/{name}",
         "name": "get_skill",
         "kind": "http",
@@ -5531,6 +5603,56 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.feedback:router": [
+      {
+        "path": "/github",
+        "name": "github_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/github/connect",
+        "name": "connect_github",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/github/poll",
+        "name": "poll_github",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/github",
+        "name": "disconnect_github",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/preview",
+        "name": "preview_feedback",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/issues",
+        "name": "file_feedback",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       }
     ],
@@ -6313,6 +6435,30 @@
         "kind": "http",
         "methods": [
           "POST"
+        ]
+      },
+      {
+        "path": "/pages",
+        "name": "list_html_pages",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/pages/{name}",
+        "name": "get_html_page",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/pages/{name}",
+        "name": "delete_html_page",
+        "kind": "http",
+        "methods": [
+          "DELETE"
         ]
       }
     ],
