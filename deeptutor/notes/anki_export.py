@@ -35,9 +35,22 @@ _PROTECTED_SPANS = re.compile(
     r"(?P<math>(?<!\$)\$(?:(?![\s$])[^$\n]*?[^\s$]"
     r"|(?=[^$\n]*?(?:\\[A-Za-z]|[\^_=]))[^$\n]+?)\$(?!\d))"
 )
-_BOLD = re.compile(r"\*\*(.+?)\*\*|__(.+?)__")
+# Match whole one- or two-character markers touching the text they wrap.
+# Spaced operators (2 * 3 * 4) and answer blanks (___) must stay literal.
+# A bracketed blank or a blank before sentence punctuation must not open
+# emphasis on a later hint. Still allow emphasized punctuation like __?__.
+_UNDERSCORE_TEXT = (
+    r"(?![)\]}）】」』])"
+    r"(?![.,;:!?，。；：！？、…]+(?:\s|_+[^\W_]))"
+    r"([^\s_].*?)(?<![\s_])"
+)
+_BOLD = re.compile(
+    r"(?<!\*)\*\*([^\s*].*?)(?<![\s*])\*\*(?!\*)"
+    rf"|(?<!_)__{_UNDERSCORE_TEXT}__(?!_)"
+)
 _ITALIC = re.compile(
-    r"(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)|(?<![A-Za-z0-9_])_(?!_)(.+?)(?<!_)_(?![A-Za-z0-9_])"
+    r"(?<!\*)\*([^\s*].*?)(?<![\s*])\*(?!\*)"
+    rf"|(?<![A-Za-z0-9_])_{_UNDERSCORE_TEXT}_(?![A-Za-z0-9_])"
 )
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 _SLUG_SPLIT = re.compile(r"[^\w]+", flags=re.UNICODE)

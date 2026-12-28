@@ -4,11 +4,14 @@ from datetime import datetime, timezone
 import json
 from types import SimpleNamespace as NS
 
+import httpx
+import openai
 import pytest
 
 from deeptutor.services.llm import factory, metrics, usage_ledger
 from deeptutor.services.llm.config import LLMConfig
 from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse
+from deeptutor.services.llm.provider_core.openai_compat_provider import OpenAICompatProvider
 from deeptutor.services.session.usage_statistics import aggregate_usage
 
 
@@ -192,3 +195,46 @@ def test_doubao_search_records_response_api_tokens(monkeypatch):
     record = usage_ledger.usage_records(0, 9999999999)[0]
     assert record["summaries"][0]["total_tokens"] == 100
     assert record["summaries"][0]["call_details"][0]["model"] == "doubao-test"
+
+
+@pytest.mark.asyncio
+async def test_http_400_provider_error_records_zero_completion_tokens_in_ledger():
+    async def send(request):
+        return httpx.Response(
+            400,
+            json={"error": {"message": "invalid parameter", "type": "invalid_request_error"}},
+        )
+
+    provider = OpenAICompatProvider(
+        api_key="fixture",
+        api_base="https://provider.test/v1",
+        default_model="m1",
+        wire_api="chat_completions",
+    )
+    await provider.aclose()
+
+    collector = metrics.TurnUsage()
+    token = metrics.current_usage.set(collector)
+    try:
+        async with openai.AsyncOpenAI(
+            api_key="fixture",
+            base_url="https://provider.test/v1",
+            http_client=httpx.AsyncClient(transport=httpx.MockTransport(send)),
+            max_retries=0,
+        ) as client:
+            provider._client = client
+            response = await provider.chat_with_retry(
+                messages=[{"role": "user", "content": "ping"}],
+                retry_delays=(),
+            )
+            assert response.finish_reason == "error"
+            assert not response.usage
+    finally:
+        metrics.current_usage.reset(token)
+
+    summary = collector.summary()
+    entry = usage_ledger.usage_records(0, 9999999999)[0]["summaries"][0]["call_details"][0]
+    assert entry["status"] == "failed"
+    assert entry["estimated"] is True
+    assert entry["completion_tokens"] == summary["completion_tokens"] == 0
+    assert entry["total_tokens"] == entry["prompt_tokens"]

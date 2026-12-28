@@ -266,12 +266,12 @@ export function EventEditor({
           </div>
         </div>
         <div className="dt-cal-field">
-          <span
-            aria-hidden
-            className="dt-cal-field-dot"
-            style={{ background: draft.color ?? calendarColor }}
-          />
           <div className="dt-cal-field-body dt-cal-field-row">
+            <span
+              aria-hidden
+              className="dt-cal-field-dot"
+              style={{ background: draft.color ?? calendarColor }}
+            />
             <select
               aria-label={t('Calendar')}
               className="dt-cal-inline-select"

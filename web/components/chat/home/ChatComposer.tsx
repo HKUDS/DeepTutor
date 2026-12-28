@@ -1312,6 +1312,8 @@ export default memo(function ChatComposer({
                 options: partners,
                 selected: selectedPartner,
                 onSelect: onSelectPartner,
+                budget: subagentBudget,
+                onBudgetChange: onAnswerByChange ? onSubagentBudgetChange : undefined,
                 loading: partnersLoading,
                 error: partnerLoadError,
               }

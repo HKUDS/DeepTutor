@@ -273,10 +273,19 @@ function NotebookList({
             />
           </label>
           <span className="dt-fav-home-count">
-            {t("{{folders}} folders · {{items}} items", {
-              folders: notebooks.length,
-              items: total,
-            })}
+            {t(
+              notebooks.length === 1 && total === 1
+                ? "{{folders}} folder · {{items}} item"
+                : notebooks.length === 1
+                  ? "{{folders}} folder · {{items}} items"
+                  : total === 1
+                    ? "{{folders}} folders · {{items}} item"
+                    : "{{folders}} folders · {{items}} items",
+              {
+                folders: notebooks.length,
+                items: total,
+              },
+            )}
           </span>
         </div>
       )}

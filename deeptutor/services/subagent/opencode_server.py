@@ -27,10 +27,12 @@ import logging
 import os
 import secrets
 import socket
+import subprocess
 import time
 
 import httpx
 
+from deeptutor.runtime.process import kill_process_tree
 from deeptutor.services.subagent.process import resolve_cli_command
 
 logger = logging.getLogger(__name__)
@@ -43,6 +45,24 @@ _READY_POLL_SECONDS = 0.3
 _TERMINATE_GRACE_SECONDS = 5.0
 
 
+class IncompatibleSessionAPI(RuntimeError):
+    """The server responded, but does not expose the expected session API."""
+
+    def __init__(self, detail: str, *, env_prefix: str, detail_zh: str = "") -> None:
+        if env_prefix == "OPENCODE":
+            detail += (
+                ". DeepTutor requires the OpenCode 1.x HTTP session API. "
+                "OpenCode 2.x's Web UI uses a different API. "
+                "Switch to a compatible OpenCode 1.x executable on PATH and restart DeepTutor.\n"
+                f"{detail_zh}DeepTutor 需要 OpenCode 1.x 的 HTTP 会话接口。"
+                "OpenCode 2.x 的网页界面使用的是另一套接口。"
+                "请将 PATH 中的 opencode 换成兼容的 1.x 可执行文件，再重启 DeepTutor。"
+            )
+        else:
+            detail += ". Use a compatible CLI version that exposes the HTTP session API."
+        super().__init__(detail)
+
+
 @dataclass(slots=True)
 class ServerHandle:
     """One live ``<cli> serve`` process and how to talk to it."""
@@ -52,6 +72,7 @@ class ServerHandle:
     password: str
     process: asyncio.subprocess.Process
     last_used: float = field(default_factory=time.monotonic)
+    windows_shim: bool = False
 
     @property
     def alive(self) -> bool:
@@ -123,18 +144,20 @@ async def _spawn(cli_command: str, *, cwd: str, env_prefix: str, username: str) 
         username=username,
         password=password,
         process=process,
+        windows_shim=os.name == "nt" and cli.lower().endswith((".cmd", ".bat")),
     )
     try:
-        await _wait_ready(handle)
-    except Exception:
+        await _wait_ready(handle, env_prefix=env_prefix)
+    except (Exception, asyncio.CancelledError):
         _terminate_sync(handle)
+        await _wait_for_exit(handle)
         raise
     logger.info("%s serve started on %s (cwd=%s)", cli_command, handle.base_url, cwd or ".")
     return handle
 
 
-async def _wait_ready(handle: ServerHandle) -> None:
-    """Poll until the server answers HTTP (any status means it's listening)."""
+async def _wait_ready(handle: ServerHandle, *, env_prefix: str) -> None:
+    """Poll through startup until the server returns a compatible OpenAPI document."""
     deadline = time.monotonic() + _READY_TIMEOUT_SECONDS
     async with httpx.AsyncClient(base_url=handle.base_url, auth=handle.auth) as client:
         while True:
@@ -143,12 +166,47 @@ async def _wait_ready(handle: ServerHandle) -> None:
                     f"server exited during startup (code {handle.process.returncode})"
                 )
             try:
-                await client.get("/doc", timeout=2.0)
-                return
-            except httpx.HTTPError:
-                if time.monotonic() >= deadline:
-                    raise RuntimeError("server did not become ready in time") from None
-                await asyncio.sleep(_READY_POLL_SECONDS)
+                response = await client.get("/doc", timeout=2.0)
+            except httpx.RequestError:
+                pass
+            else:
+                if response.status_code != httpx.codes.SERVICE_UNAVAILABLE:
+                    response.raise_for_status()
+                    _check_session_doc(response, env_prefix=env_prefix)
+                    return
+            if time.monotonic() >= deadline:
+                raise RuntimeError("server did not become ready in time")
+            await asyncio.sleep(_READY_POLL_SECONDS)
+
+
+def _check_session_doc(response: httpx.Response, *, env_prefix: str) -> None:
+    media_type = response.headers.get("Content-Type", "").partition(";")[0].strip().lower()
+    if media_type == "text/html":
+        raise IncompatibleSessionAPI(
+            "GET /doc returned a Web UI (HTML)",
+            env_prefix=env_prefix,
+            detail_zh="GET /doc 返回了网页。",
+        )
+    if media_type != "application/json":
+        raise IncompatibleSessionAPI("GET /doc did not return OpenAPI JSON", env_prefix=env_prefix)
+    try:
+        doc = response.json()
+    except ValueError as exc:
+        raise IncompatibleSessionAPI(
+            "GET /doc returned invalid OpenAPI JSON", env_prefix=env_prefix
+        ) from exc
+    version = doc.get("openapi") if isinstance(doc, dict) else None
+    if not isinstance(version, str) or not version.startswith("3."):
+        raise IncompatibleSessionAPI("GET /doc is not an OpenAPI 3 document", env_prefix=env_prefix)
+    # MiMo Code's /doc covers control routes. Sessions are mounted separately.
+    if env_prefix != "OPENCODE":
+        return
+    paths = doc.get("paths")
+    session = paths.get("/session") if isinstance(paths, dict) else None
+    if not isinstance(session, dict) or not isinstance(session.get("post"), dict):
+        raise IncompatibleSessionAPI(
+            "GET /doc does not expose POST /session", env_prefix=env_prefix
+        )
 
 
 def _free_port() -> int:
@@ -171,10 +229,28 @@ def _reap_stale(*, except_key: tuple[str, str] | None = None) -> None:
 def _terminate_sync(handle: ServerHandle) -> None:
     if not handle.alive:
         return
+    if handle.windows_shim:
+        # Terminate the executable behind cmd.exe as well as the shim itself.
+        try:
+            kill_process_tree(handle.process.pid)
+            return
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            logger.warning("Could not terminate the server process tree", exc_info=True)
     try:
         handle.process.terminate()
     except ProcessLookupError:
         pass
+
+
+async def _wait_for_exit(handle: ServerHandle) -> None:
+    try:
+        await asyncio.wait_for(handle.process.wait(), timeout=_TERMINATE_GRACE_SECONDS)
+    except TimeoutError:
+        try:
+            handle.process.kill()
+        except ProcessLookupError:
+            pass
+        await handle.process.wait()
 
 
 async def shutdown_servers() -> None:
@@ -185,13 +261,7 @@ async def shutdown_servers() -> None:
     for handle in handles:
         _terminate_sync(handle)
     for handle in handles:
-        try:
-            await asyncio.wait_for(handle.process.wait(), timeout=_TERMINATE_GRACE_SECONDS)
-        except (TimeoutError, asyncio.TimeoutError):
-            try:
-                handle.process.kill()
-            except ProcessLookupError:
-                pass
+        await _wait_for_exit(handle)
 
 
 @atexit.register
@@ -201,4 +271,4 @@ def _atexit_cleanup() -> None:  # pragma: no cover - process teardown
     _servers.clear()
 
 
-__all__ = ["ServerHandle", "acquire_server", "shutdown_servers"]
+__all__ = ["IncompatibleSessionAPI", "ServerHandle", "acquire_server", "shutdown_servers"]
