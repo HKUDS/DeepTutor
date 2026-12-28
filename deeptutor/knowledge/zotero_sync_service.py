@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 
@@ -55,7 +56,8 @@ class ZoteroSourceSyncService(BaseSourceSyncService):
                 except SyncBusyError:
                     continue
                 except Exception as exc:
-                    manager.update_zotero_source_state(
+                    await asyncio.to_thread(
+                        manager.update_zotero_source_state,
                         kb_name=kb_name,
                         source_id=sid,
                         last_sync_status="error",

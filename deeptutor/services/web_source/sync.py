@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import logging
@@ -149,10 +150,10 @@ async def _sync_source(kb_name, source, *, base_dir, max_depth, max_pages, owner
     except Exception as exc:
         logger.exception("Crawl failed for %s", source["url"])
         error = str(exc)
-        _record_sync_failure(kb_name, source["id"], base_dir, error)
+        await asyncio.to_thread(_record_sync_failure, kb_name, source["id"], base_dir, error)
         return WebSyncResult(ok=False, error=error)
     if not diff.ok:
-        _record_sync_failure(kb_name, source["id"], base_dir, diff.error)
+        await asyncio.to_thread(_record_sync_failure, kb_name, source["id"], base_dir, diff.error)
         return WebSyncResult(ok=False, error=diff.error)
 
     from deeptutor.knowledge.manager import KnowledgeBaseManager
@@ -167,7 +168,8 @@ async def _sync_source(kb_name, source, *, base_dir, max_depth, max_pages, owner
     )
     pending_rebuild = bool(stored_source.get("pending_index_rebuild"))
     if diff.pages_removed:
-        manager.update_web_source_state(
+        await asyncio.to_thread(
+            manager.update_web_source_state,
             kb_name,
             source["id"],
             pending_index_rebuild=True,
@@ -197,7 +199,7 @@ async def _sync_source(kb_name, source, *, base_dir, max_depth, max_pages, owner
 
     if removal_errors:
         error = "Failed to remove deleted pages: " + "; ".join(removal_errors)
-        _record_sync_failure(kb_name, source["id"], base_dir, error)
+        await asyncio.to_thread(_record_sync_failure, kb_name, source["id"], base_dir, error)
         return WebSyncResult(ok=False, error=error)
 
     indexed = 0
@@ -216,11 +218,12 @@ async def _sync_source(kb_name, source, *, base_dir, max_depth, max_pages, owner
     except Exception as exc:
         logger.warning("Indexing failed for web source files: %s", exc)
         error = f"Indexing failed: {exc}"
-        _record_sync_failure(kb_name, source["id"], base_dir, error)
+        await asyncio.to_thread(_record_sync_failure, kb_name, source["id"], base_dir, error)
         return WebSyncResult(ok=False, error=error)
 
     # Persist sync state.
-    manager.update_web_source_state(
+    await asyncio.to_thread(
+        manager.update_web_source_state,
         kb_name=kb_name,
         source_id=source["id"],
         page_hashes=diff.page_hashes,

@@ -208,7 +208,7 @@ async def sync_source(
             )
         except Exception as exc:
             error = redact_sync_error(exc)
-            _record_sync_failure(kb_name, source, base_dir, error)
+            await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
             return ZoteroSyncResult(ok=False, error=error)
 
     indexing_options = (
@@ -220,7 +220,7 @@ async def sync_source(
     library_type, library_id, api_key = resolve_zotero_credentials(source)
     if not library_id:
         error = "Zotero library ID is not configured. Set your Zotero User ID in Settings or provide a Library ID."
-        _record_sync_failure(kb_name, source, base_dir, error)
+        await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
         return ZoteroSyncResult(ok=False, error=error)
 
     client = client or ZoteroClient()
@@ -241,11 +241,11 @@ async def sync_source(
         latest_version = await client.get_library_version(library_type, library_id, api_key=api_key)
     except (ZoteroAPIError, ValueError) as exc:
         error = redact_sync_error(exc)
-        _record_sync_failure(kb_name, source, base_dir, error)
+        await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
         return ZoteroSyncResult(ok=False, error=error)
     except Exception as exc:
         error = f"Failed to probe Zotero library version: {redact_sync_error(exc)}"
-        _record_sync_failure(kb_name, source, base_dir, error)
+        await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
         return ZoteroSyncResult(ok=False, error=error)
 
     if (
@@ -254,7 +254,9 @@ async def sync_source(
         and latest_version > 0
         and old_version == latest_version
     ):
-        _record_sync_success(kb_name, source, base_dir, version=latest_version)
+        await asyncio.to_thread(
+            _record_sync_success, kb_name, source, base_dir, version=latest_version
+        )
         return ZoteroSyncResult(ok=True, skipped=True)
 
     since_version = old_version if old_version > 0 else None
@@ -284,11 +286,11 @@ async def sync_source(
             )
     except (ZoteroAPIError, ValueError) as exc:
         error = redact_sync_error(exc)
-        _record_sync_failure(kb_name, source, base_dir, error)
+        await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
         return ZoteroSyncResult(ok=False, error=error)
     except Exception as exc:
         error = redact_sync_error(exc)
-        _record_sync_failure(kb_name, source, base_dir, error)
+        await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
         return ZoteroSyncResult(ok=False, error=error)
 
     def _is_already_synced(att: ZoteroAttachment) -> bool:
@@ -433,7 +435,7 @@ async def sync_source(
             )
         else:
             error = "No PDF attachments were found in the selected Zotero library or collection."
-        _record_sync_failure(kb_name, source, base_dir, error)
+        await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
         return ZoteroSyncResult(
             ok=False,
             files_skipped=files_skipped,
@@ -446,14 +448,15 @@ async def sync_source(
             await _index_files(kb_name, downloaded_paths, base_dir, **indexing_options)
         except Exception as exc:
             error = redact_sync_error(exc)
-            _record_sync_failure(kb_name, source, base_dir, error)
+            await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
             return ZoteroSyncResult(ok=False, error=error)
 
     if failures:
         # Keep what arrived and leave the cursor alone, so that the next sync
         # only downloads what is still missing.
         error = f"{failures} PDF(s) could not be downloaded and will be retried: {failure}"
-        _record_sync_failure(
+        await asyncio.to_thread(
+            _record_sync_failure,
             kb_name,
             source,
             base_dir,
@@ -477,7 +480,8 @@ async def sync_source(
     # Keep the previous cursor when truncated so subsequent syncs resume and pull
     # remaining items (already-synced entries are skipped via synced_files/synced_versions).
     next_version = old_version if truncated else effective_version
-    _record_sync_success(
+    await asyncio.to_thread(
+        _record_sync_success,
         kb_name,
         source,
         base_dir,

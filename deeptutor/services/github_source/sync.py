@@ -397,7 +397,7 @@ async def sync_source(kb_name, source, *, base_dir=DEFAULT_BASE_DIR, client=None
             )
         except Exception as exc:
             error = redact_sync_error(exc)
-            _record_sync_failure(kb_name, source, base_dir, error)
+            await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
             return SyncResult(ok=False, error=error)
     indexing_options = (
         {"accepted_indexing_snapshot": accepted_indexing_snapshot}
@@ -420,15 +420,15 @@ async def sync_source(kb_name, source, *, base_dir=DEFAULT_BASE_DIR, client=None
         latest_sha = await client.get_latest_commit_sha(repo, branch)
     except GitHubAPIError as exc:
         error = redact_sync_error(exc)
-        _record_sync_failure(kb_name, source, base_dir, error)
+        await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
         return SyncResult(ok=False, error=error)
     except Exception as exc:
         error = f"Failed to fetch latest SHA: {redact_sync_error(exc)}"
-        _record_sync_failure(kb_name, source, base_dir, error)
+        await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
         return SyncResult(ok=False, error=error)
 
     if old_sha and old_sha == latest_sha and not pending:
-        _record_sync_success(kb_name, source, base_dir, sha=latest_sha)
+        await asyncio.to_thread(_record_sync_success, kb_name, source, base_dir, sha=latest_sha)
         return SyncResult(ok=True, skipped=True)
 
     try:
@@ -462,18 +462,19 @@ async def sync_source(kb_name, source, *, base_dir=DEFAULT_BASE_DIR, client=None
             )
     except GitHubAPIError as exc:
         error = redact_sync_error(exc)
-        _record_sync_failure(kb_name, source, base_dir, error)
+        await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
         return SyncResult(ok=False, error=error)
     except Exception as exc:
         error = redact_sync_error(exc)
-        _record_sync_failure(kb_name, source, base_dir, error)
+        await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
         return SyncResult(ok=False, error=error)
 
     if not result.ok:
-        _record_sync_failure(kb_name, source, base_dir, result.error)
+        await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, result.error)
         return result
 
-    _record_sync_success(
+    await asyncio.to_thread(
+        _record_sync_success,
         kb_name,
         source,
         base_dir,

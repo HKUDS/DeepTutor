@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 from datetime import datetime
-import json
 import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
@@ -15,11 +14,11 @@ if TYPE_CHECKING:
     from deeptutor.multi_user.models import CurrentUser
     from deeptutor.services.rag.pipelines.lightrag.indexing_policy import IndexingPolicySnapshot
 
+from deeptutor.knowledge.metadata_lock import edit_metadata
 from deeptutor.knowledge.naming import validate_knowledge_base_name
 from deeptutor.knowledge.progress_tracker import ProgressStage, ProgressTracker
 from deeptutor.knowledge.staging import raw_staging_lock, stage_source
 from deeptutor.services.config import resolve_llm_runtime_config
-from deeptutor.services.file_io import atomic_write_json
 from deeptutor.services.rag.factory import normalize_provider_name
 from deeptutor.services.rag.service import RAGService
 from deeptutor.services.setup.data_volume import (
@@ -90,34 +89,30 @@ class KnowledgeBaseInitializer:
             logger.warning(f"Failed to register KB to config: {e}")
 
     def _update_metadata_with_provider(self, provider: str) -> None:
-        metadata_file = self.kb_dir / "metadata.json"
-        metadata: dict = {}
-        if metadata_file.exists():
-            try:
-                with open(metadata_file, "r", encoding="utf-8") as f:
-                    metadata = json.load(f)
-            except Exception:
-                metadata = {}
-
-        metadata["rag_provider"] = provider
-        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        metadata["last_updated"] = timestamp
-        metadata["last_indexed_at"] = timestamp
-        metadata["last_indexed_count"] = len(
-            FileTypeRouter.collect_supported_files(self.raw_dir, recursive=True)
-        )
+        receipt = None
         if provider == "llamaindex":
             from deeptutor.knowledge.indexing_run import load_run
 
             receipt = load_run(self.kb_dir)
-            if receipt:
-                metadata["last_indexed_count"] = sum(
-                    doc.get("status") == "completed" for doc in receipt["documents"].values()
-                )
-                metadata["indexing_state"] = receipt["state"]
-        metadata["last_indexed_action"] = "create"
+        if receipt:
+            indexed_count = sum(
+                doc.get("status") == "completed" for doc in receipt["documents"].values()
+            )
+        else:
+            indexed_count = len(
+                FileTypeRouter.collect_supported_files(self.raw_dir, recursive=True)
+            )
 
-        atomic_write_json(metadata_file, metadata)
+        with edit_metadata(self.kb_dir) as (metadata, save):
+            timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            metadata["rag_provider"] = provider
+            metadata["last_updated"] = timestamp
+            metadata["last_indexed_at"] = timestamp
+            metadata["last_indexed_count"] = indexed_count
+            if receipt:
+                metadata["indexing_state"] = receipt["state"]
+            metadata["last_indexed_action"] = "create"
+            save()
 
         try:
             from deeptutor.services.config import KnowledgeBaseConfigService
@@ -141,7 +136,7 @@ class KnowledgeBaseInitializer:
         ]:
             dir_path.mkdir(parents=True, exist_ok=True)
 
-        metadata = {
+        defaults = {
             "name": self.kb_name,
             "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "description": f"Knowledge base: {self.kb_name}",
@@ -150,7 +145,12 @@ class KnowledgeBaseInitializer:
             "needs_reindex": False,
         }
 
-        atomic_write_json(self.kb_dir / "metadata.json", metadata)
+        # A source can be registered as soon as the catalog claim is visible.
+        with edit_metadata(self.kb_dir) as (metadata, save):
+            missing = {key: value for key, value in defaults.items() if key not in metadata}
+            if missing:
+                metadata.update(missing)
+                save()
 
         self._register_to_config()
 
@@ -281,7 +281,7 @@ class KnowledgeBaseInitializer:
             self.index_published = provider == "lightrag"
             try:
                 if provider != "lightrag":
-                    self._update_metadata_with_provider(provider)
+                    await asyncio.to_thread(self._update_metadata_with_provider, provider)
                     self.progress_tracker.update(
                         ProgressStage.PROCESSING_DOCUMENTS,
                         message_key="Documents processed successfully",
@@ -441,10 +441,10 @@ async def main() -> None:
         api_key=args.api_key,
         base_url=args.base_url,
     )
-    initializer.create_directory_structure()
+    await asyncio.to_thread(initializer.create_directory_structure)
 
     if doc_files:
-        initializer.copy_documents(doc_files)
+        await asyncio.to_thread(initializer.copy_documents, doc_files)
 
     if not args.skip_processing:
         await initializer.process_documents()

@@ -63,6 +63,7 @@ from deeptutor.knowledge.linked_folders import (
     scan_link_target,
 )
 from deeptutor.knowledge.manager import KnowledgeBaseManager
+from deeptutor.knowledge.metadata_lock import edit_metadata
 from deeptutor.knowledge.naming import validate_knowledge_base_name
 from deeptutor.knowledge.progress_tracker import ProgressStage, ProgressTracker
 from deeptutor.knowledge.staging import (
@@ -91,7 +92,6 @@ from deeptutor.multi_user.knowledge_access import (
 )
 from deeptutor.services.config import PROJECT_ROOT, load_config_with_main
 from deeptutor.services.config.kb_catalog import KnowledgeBaseCatalogError
-from deeptutor.services.file_io import atomic_write_json
 from deeptutor.services.rag.factory import (
     DEFAULT_PROVIDER,
     GRAPHRAG_PROVIDER,
@@ -1882,21 +1882,28 @@ async def run_upload_processing_task(
                 total=len(staged_files),
             )
 
+            async def record_folder_sync() -> None:
+                if not folder_id:
+                    return
+                try:
+                    # Change detection uses the original source paths and mtimes,
+                    # including duplicates that were already indexed.
+                    await asyncio.to_thread(
+                        get_kb_manager().update_folder_sync_state,
+                        kb_name,
+                        folder_id,
+                        uploaded_file_paths,
+                        source_mtimes,
+                    )
+                    _task_log(task_id, f"Updated folder sync state: {folder_id}")
+                except Exception as sync_err:
+                    _task_log(
+                        task_id, f"Folder sync state update failed: {sync_err}", level="warning"
+                    )
+
             if not staged_files:
                 _task_log(task_id, "No new files to process (all duplicates or invalid)")
-                if folder_id:
-                    try:
-                        manager = get_kb_manager()
-                        manager.update_folder_sync_state(
-                            kb_name, folder_id, uploaded_file_paths, source_mtimes
-                        )
-                        _task_log(task_id, f"Updated folder sync state: {folder_id}")
-                    except Exception as sync_err:
-                        _task_log(
-                            task_id,
-                            f"Folder sync state update failed: {sync_err}",
-                            level="warning",
-                        )
+                await record_folder_sync()
                 progress_tracker.update(
                     ProgressStage.COMPLETED,
                     message_key="No new files to process (all duplicates or invalid)",
@@ -1956,23 +1963,9 @@ async def run_upload_processing_task(
                 current=index_result.processed_count,
                 total=len(staged_files),
             )
-            adder.update_metadata(index_result.processed_count)
+            await asyncio.to_thread(adder.update_metadata, index_result.processed_count)
 
-            if folder_id:
-                try:
-                    manager = get_kb_manager()
-                    # Indexed paths are the staged copies under raw/.
-                    # Folder change detection keys state by the original
-                    # source paths, so persist the complete successful input
-                    # batch instead of the internal staging paths.
-                    manager.update_folder_sync_state(
-                        kb_name, folder_id, uploaded_file_paths, source_mtimes
-                    )
-                    _task_log(task_id, f"Updated folder sync state: {folder_id}")
-                except Exception as sync_err:
-                    _task_log(
-                        task_id, f"Folder sync state update failed: {sync_err}", level="warning"
-                    )
+            await record_folder_sync()
 
             num_processed = index_result.processed_count
             progress_tracker.update(
@@ -4983,24 +4976,15 @@ async def run_reindex_task(
                     len(indexed_files) if indexed_files is not None else len(file_paths)
                 )
                 if candidate_root is None:
-                    completed_at = datetime.now().isoformat()
-                    metadata_file = kb_dir / "metadata.json"
-                    try:
-                        metadata = {}
-                        if metadata_file.exists():
-                            with open(metadata_file, encoding="utf-8") as handle:
-                                loaded_metadata = json.load(handle)
-                            if isinstance(loaded_metadata, dict):
-                                metadata = loaded_metadata
+                    with edit_metadata(kb_dir) as (metadata, save):
+                        completed_at = datetime.now().isoformat()
                         metadata["last_updated"] = completed_at
                         metadata["last_indexed_at"] = completed_at
                         metadata["last_indexed_count"] = completed_count
                         metadata["last_indexed_action"] = "reindex"
                         if reindexed_hashes is not None:
                             metadata["file_hashes"] = reindexed_hashes
-                        atomic_write_json(metadata_file, metadata)
-                    except Exception:
-                        raise
+                        save()
 
                 progress_tracker.update(
                     ProgressStage.COMPLETED,
@@ -5088,7 +5072,7 @@ async def run_reindex_task(
                     hashes_for_indexed_files, sorted(indexed_files), raw_dir
                 )
 
-            persist_terminal_state()
+            await asyncio.to_thread(persist_terminal_state)
 
             if indexed_files is not None and len(indexed_files) < len(file_paths):
                 _task_log(
@@ -5844,10 +5828,12 @@ async def link_folder(kb_name: str, request: LinkFolderRequest):
             kb_dir, scan_link_target, request.folder_path, kb_entry=kb_entry
         )
 
-        # Nothing below awaits, so what is checked here still holds when written.
-        manager, kb_entry = _recheck_kb_after_scan(kb_name, resolved_name, base_dir, identity)
-        _assert_not_connected_kb(resolved_name, kb_entry)
-        folder_info = manager.record_linked_folder(resolved_name, folder, file_count)
+        def record_after_scan():
+            manager, entry = _recheck_kb_after_scan(kb_name, resolved_name, base_dir, identity)
+            _assert_not_connected_kb(resolved_name, entry)
+            return manager.record_linked_folder(resolved_name, folder, file_count)
+
+        folder_info = await asyncio.to_thread(record_after_scan)
         logger.info(f"Linked folder '{request.folder_path}' to KB '{kb_name}'")
         return LinkedFolderInfo(**folder_info)
     except (HTTPException, AccessError):
@@ -5885,7 +5871,7 @@ async def unlink_folder(kb_name: str, folder_id: str):
     try:
         manager, resolved_name, _ = _writable_kb(kb_name)
         _assert_not_connected_kb(resolved_name, _load_kb_entry_or_404(manager, resolved_name))
-        success = manager.unlink_folder(resolved_name, folder_id)
+        success = await asyncio.to_thread(manager.unlink_folder, resolved_name, folder_id)
         if not success:
             raise HTTPException(status_code=404, detail=f"Folder '{folder_id}' not found")
         logger.info(f"Unlinked folder '{folder_id}' from KB '{kb_name}'")
@@ -5942,7 +5928,6 @@ async def sync_folder(kb_name: str, folder_id: str, background_tasks: Background
             retain=lease.retain,
         )
 
-        # Nothing below awaits, so what is checked here still holds when written.
         manager, kb_entry = _recheck_kb_after_scan(kb_ref, kb_name, kb_base_dir, identity)
         _assert_kb_writable_or_409(kb_name, kb_entry)
         kb_provider = _validate_registered_provider(
@@ -5959,7 +5944,7 @@ async def sync_folder(kb_name: str, folder_id: str, background_tasks: Background
             # A completed scan is a successful sync even when it found no work.
             # Persisting this timestamp makes the UI's "last successful sync"
             # truthful for empty and already-current folders as well.
-            manager.update_folder_sync_state(kb_name, folder_id, [])
+            await asyncio.to_thread(manager.update_folder_sync_state, kb_name, folder_id, [])
             return SyncFolderResponse(
                 message="No new or modified files to sync",
                 folder_path=folder_path,
@@ -6154,8 +6139,13 @@ def _knowledge_source_errors(kb_name: str, *, validation_status: int = 404):
 async def add_github_source(kb_name: str, request: AddGitHubSourceRequest):
     with _knowledge_source_errors(kb_name, validation_status=400):
         manager, resolved_name, _ = _writable_kb(kb_name)
-        info = manager.add_github_source(
-            resolved_name, request.repo, request.branch, request.path, request.glob
+        info = await asyncio.to_thread(
+            manager.add_github_source,
+            resolved_name,
+            request.repo,
+            request.branch,
+            request.path,
+            request.glob,
         )
         return GitHubSourceInfo(**info)
 
@@ -6171,7 +6161,7 @@ async def get_github_sources(kb_name: str):
 async def remove_github_source(kb_name: str, source_id: str):
     with _knowledge_source_errors(kb_name):
         manager, resolved_name, _ = _writable_kb(kb_name)
-        if not manager.remove_github_source(resolved_name, source_id):
+        if not await asyncio.to_thread(manager.remove_github_source, resolved_name, source_id):
             raise HTTPException(status_code=404, detail=f"Source '{source_id}' not found")
         return {"message": "Removed", "source_id": source_id}
 
@@ -6249,7 +6239,8 @@ async def sync_github_sources(kb_name: str, background_tasks: BackgroundTasks):
 async def add_zotero_source(kb_name: str, request: AddZoteroSourceRequest):
     with _knowledge_source_errors(kb_name, validation_status=400):
         manager, resolved_name, _ = _writable_kb(kb_name)
-        info = manager.add_zotero_source(
+        info = await asyncio.to_thread(
+            manager.add_zotero_source,
             resolved_name,
             library_type=request.library_type,
             library_id=request.library_id,
@@ -6270,7 +6261,7 @@ async def get_zotero_sources(kb_name: str):
 async def remove_zotero_source(kb_name: str, source_id: str):
     with _knowledge_source_errors(kb_name):
         manager, resolved_name, _ = _writable_kb(kb_name)
-        if not manager.remove_zotero_source(resolved_name, source_id):
+        if not await asyncio.to_thread(manager.remove_zotero_source, resolved_name, source_id):
             raise HTTPException(status_code=404, detail=f"Source '{source_id}' not found")
         return {"message": "Removed", "source_id": source_id}
 
@@ -6285,8 +6276,8 @@ async def sync_zotero_sources(kb_name: str, background_tasks: BackgroundTasks):
 async def add_web_source(kb_name: str, request: AddWebSourceRequest):
     with _knowledge_source_errors(kb_name, validation_status=400):
         manager, resolved_name, _ = _writable_kb(kb_name)
-        info = manager.add_web_source(
-            resolved_name, request.url, request.max_depth, request.max_pages
+        info = await asyncio.to_thread(
+            manager.add_web_source, resolved_name, request.url, request.max_depth, request.max_pages
         )
         scheduler = get_web_source_sync_scheduler()
         scheduler.repo.ensure_source((get_current_user().id, resolved_name, str(info["id"])))
@@ -6304,7 +6295,7 @@ async def get_web_sources(kb_name: str):
 async def remove_web_source(kb_name: str, source_id: str):
     with _knowledge_source_errors(kb_name):
         manager, resolved_name, _ = _writable_kb(kb_name)
-        if not manager.remove_web_source(resolved_name, source_id):
+        if not await asyncio.to_thread(manager.remove_web_source, resolved_name, source_id):
             raise HTTPException(status_code=404, detail=f"Source '{source_id}' not found")
         await get_web_source_sync_scheduler().request_cancel(
             get_current_user().id, resolved_name, source_id
@@ -6365,7 +6356,8 @@ async def update_web_source_schedule(
 ):
     with _knowledge_source_errors(kb_name, validation_status=400):
         manager, resolved_name, _ = _writable_kb(kb_name)
-        info = manager.update_web_source_schedule(
+        info = await asyncio.to_thread(
+            manager.update_web_source_schedule,
             resolved_name,
             source_id,
             auto_sync_enabled=request.auto_sync_enabled,
