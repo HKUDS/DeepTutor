@@ -340,6 +340,15 @@ class TurnApplicationService:
                 # The turn task publishes its post-turn events before releasing
                 # the lease, so once the lease is gone the tail is complete.
                 if await self.coordinator.get_lease(turn_id) is None:
+                    # The live snapshot above may predate the owner's final
+                    # flush and lease release. Read the durable tail once more
+                    # now that the owner no longer has events to publish.
+                    for event in await store.get_events(turn_id, last_seq):
+                        seq = int(event.get("seq") or 0)
+                        if seq <= last_seq:
+                            continue
+                        last_seq = seq
+                        yield event
                     return
                 if now - first_done_at >= self._POST_DONE_MAX_SECONDS:
                     return
