@@ -45,6 +45,11 @@ DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5"
 SYSTEM_NOTE_LABEL = "[System note]"
 
 
+# The API's refusal of a replayed thinking block, and the message it names.
+_REJECTED_THINKING_MARKER = "Invalid `signature` in `thinking` block"
+_REJECTED_THINKING_INDEX = re.compile(r"messages\.(\d+)\.content\.\d+")
+
+
 class AnthropicProvider(LLMProvider):
     """LLM provider using the native Anthropic SDK for Claude models."""
 
@@ -84,16 +89,56 @@ class AnthropicProvider(LLMProvider):
             client_kw["default_headers"] = extra_headers
         self._client = AsyncAnthropic(**client_kw)
 
-    @classmethod
-    def _handle_error(cls, e: Exception) -> LLMResponse:
+    @staticmethod
+    def _error_text(e: Exception) -> str:
         payload = (
             getattr(e, "body", None)
             or getattr(e, "doc", None)
             or getattr(getattr(e, "response", None), "text", None)
         )
-        payload_text = (
-            payload if isinstance(payload, str) else str(payload) if payload is not None else ""
-        )
+        return payload if isinstance(payload, str) else str(payload) if payload is not None else ""
+
+    @classmethod
+    def _without_rejected_thinking(
+        cls, kwargs: dict[str, Any], e: Exception
+    ) -> dict[str, Any] | None:
+        """The same request without the thinking blocks the API just refused.
+
+        A signed thinking block is bound to everything sent before it. A turn
+        that rewrites an earlier message after the block was made (a replaced
+        lesson packet, a folded context checkpoint, a compacted history) sends
+        a block whose signature no longer matches, and the API answers 400
+        naming the first one. Every later block was signed over the same
+        rewritten content, so those go too; earlier ones still verify and
+        stay. Returns ``None`` when the error is something else.
+        """
+        text = cls._error_text(e) or str(e)
+        if _REJECTED_THINKING_MARKER not in text:
+            return None
+        named = _REJECTED_THINKING_INDEX.search(text)
+        first = int(named.group(1)) if named else 0
+        messages: list[dict[str, Any]] = []
+        dropped = False
+        for index, msg in enumerate(kwargs.get("messages") or []):
+            content = msg.get("content")
+            if index >= first and msg.get("role") == "assistant" and isinstance(content, list):
+                kept = [
+                    block
+                    for block in content
+                    if not (
+                        isinstance(block, dict)
+                        and block.get("type") in {"thinking", "redacted_thinking"}
+                    )
+                ]
+                if len(kept) != len(content):
+                    dropped = True
+                    msg = {**msg, "content": kept or [{"type": "text", "text": "(empty)"}]}
+            messages.append(msg)
+        return {**kwargs, "messages": messages} if dropped else None
+
+    @classmethod
+    def _handle_error(cls, e: Exception) -> LLMResponse:
+        payload_text = cls._error_text(e)
         msg = (
             f"Error: {payload_text.strip()[:500]}"
             if payload_text.strip()
@@ -643,10 +688,48 @@ class AnthropicProvider(LLMProvider):
             extra_kwargs.pop(key, None)
         kwargs.update({k: v for k, v in extra_kwargs.items() if v is not None})
         try:
-            response = await self._client.messages.create(**kwargs)
+            try:
+                response = await self._client.messages.create(**kwargs)
+            except Exception as e:
+                retry = self._without_rejected_thinking(kwargs, e)
+                if retry is None:
+                    raise
+                response = await self._client.messages.create(**retry)
             return self._parse_response(response)
         except Exception as e:
             return self._handle_error(e)
+
+    async def _stream_once(
+        self,
+        kwargs: dict[str, Any],
+        idle_timeout_s: float,
+        on_content_delta: Callable[[str], Awaitable[None]] | None,
+        on_reasoning_delta: Callable[[str], Awaitable[None]] | None,
+    ) -> LLMResponse:
+        async with self._client.messages.stream(**kwargs) as stream:
+            # The SDK's accumulated message can be returned after EOF
+            # even if the server never finished sending it.
+            stream_iter = stream.__aiter__()
+            while True:
+                try:
+                    event = await asyncio.wait_for(
+                        stream_iter.__anext__(),
+                        timeout=idle_timeout_s,
+                    )
+                except StopAsyncIteration:
+                    return LLMResponse(
+                        content="Error calling LLM: Anthropic stream ended before message_stop",
+                        finish_reason="error",
+                    )
+                if event.type == "message_stop":
+                    return self._parse_response(event.message)
+                if event.type != "content_block_delta":
+                    continue
+                delta = event.delta
+                if delta.type == "text_delta" and on_content_delta and delta.text:
+                    await on_content_delta(delta.text)
+                elif delta.type == "thinking_delta" and on_reasoning_delta and delta.thinking:
+                    await on_reasoning_delta(delta.thinking)
 
     async def chat_stream(
         self,
@@ -682,30 +765,21 @@ class AnthropicProvider(LLMProvider):
         kwargs.update({k: v for k, v in extra_kwargs.items() if v is not None})
         idle_timeout_s = get_stream_idle_timeout_seconds()
         try:
-            async with self._client.messages.stream(**kwargs) as stream:
-                # The SDK's accumulated message can be returned after EOF
-                # even if the server never finished sending it.
-                stream_iter = stream.__aiter__()
-                while True:
-                    try:
-                        event = await asyncio.wait_for(
-                            stream_iter.__anext__(),
-                            timeout=idle_timeout_s,
-                        )
-                    except StopAsyncIteration:
-                        return LLMResponse(
-                            content="Error calling LLM: Anthropic stream ended before message_stop",
-                            finish_reason="error",
-                        )
-                    if event.type == "message_stop":
-                        return self._parse_response(event.message)
-                    if event.type != "content_block_delta":
-                        continue
-                    delta = event.delta
-                    if delta.type == "text_delta" and on_content_delta and delta.text:
-                        await on_content_delta(delta.text)
-                    elif delta.type == "thinking_delta" and on_reasoning_delta and delta.thinking:
-                        await on_reasoning_delta(delta.thinking)
+            try:
+                return await self._stream_once(
+                    kwargs, idle_timeout_s, on_content_delta, on_reasoning_delta
+                )
+            except asyncio.TimeoutError:
+                raise
+            except Exception as e:
+                # The refusal is a 400 on the request itself, so nothing has
+                # been streamed to the callbacks yet and a second pass is safe.
+                retry = self._without_rejected_thinking(kwargs, e)
+                if retry is None:
+                    raise
+                return await self._stream_once(
+                    retry, idle_timeout_s, on_content_delta, on_reasoning_delta
+                )
         except asyncio.TimeoutError:
             return LLMResponse(
                 content=f"Error calling LLM: stream stalled for more than {idle_timeout_s} seconds",
