@@ -121,8 +121,7 @@ async def build_inventory(
     current_turn_ordinal: int,
     fresh_attachment_records: Sequence[dict[str, Any]],
     fresh_notebook_records: Sequence[dict[str, Any]],
-    fresh_book_context_text: str,
-    fresh_book_references: Sequence[dict[str, Any]],
+    fresh_book_sections: dict[str, str],
     fresh_history_session_ids: Sequence[Any],
     fresh_question_entry_ids: Sequence[Any],
     fresh_partner_group_references: Sequence[Any] = (),
@@ -145,8 +144,7 @@ async def build_inventory(
         current_turn_ordinal=current_turn_ordinal,
         attachment_records=fresh_attachment_records,
         notebook_records=fresh_notebook_records,
-        book_context_text=fresh_book_context_text,
-        book_references=fresh_book_references,
+        book_sections=fresh_book_sections,
         reading_references=fresh_reading_references,
     )
     # History + question entries are async (per-id store fetches), keep them
@@ -265,8 +263,7 @@ def _add_fresh(
     current_turn_ordinal: int,
     attachment_records: Sequence[dict[str, Any]],
     notebook_records: Sequence[dict[str, Any]],
-    book_context_text: str,
-    book_references: Sequence[dict[str, Any]],
+    book_sections: dict[str, str],
     reading_references: Sequence[dict[str, Any]],
 ) -> None:
     """Add the synchronously-available fresh sources (notebook records,
@@ -287,13 +284,7 @@ def _add_fresh(
             )
         )
 
-    # Books: split the cumulative ``build_book_context`` output by the
-    # ``---`` section separator so each book gets its own ``bk-{book_id}``
-    # sid. The order in ``book_references`` matches the order
-    # ``build_book_context`` produces sections in, so we can zip them.
-    book_sections = _split_book_sections(book_context_text)
-    for ref, section in zip(book_references, book_sections, strict=False):
-        book_id = str(ref.get("book_id") or "").strip()
+    for book_id, section in book_sections.items():
         if not book_id or not section.strip():
             continue
         inv.add(
@@ -789,16 +780,6 @@ def _add_reading_sources(
                 first_seen_turn=turn_ordinal,
             )
         )
-
-
-def _split_book_sections(book_context_text: str) -> list[str]:
-    """Split the output of ``build_book_context`` back into per-book
-    sections. ``build_book_context`` joins sections with ``"\\n\\n---\\n\\n"``;
-    we split on the same separator. Returns an empty list when input is
-    empty."""
-    if not book_context_text.strip():
-        return []
-    return [seg for seg in book_context_text.split("\n\n---\n\n") if seg.strip()]
 
 
 def _extract_book_title(section: str, *, fallback: str) -> str:

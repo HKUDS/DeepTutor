@@ -198,8 +198,7 @@ async def test_build_inventory_fresh_attachments_only() -> None:
             {"id": "img", "type": "image", "filename": "p.png", "extracted_text": ""},  # skipped
         ],
         fresh_notebook_records=[],
-        fresh_book_context_text="",
-        fresh_book_references=[],
+        fresh_book_sections={},
         fresh_history_session_ids=[],
         fresh_question_entry_ids=[],
     )
@@ -234,8 +233,7 @@ async def test_inline_answers_are_not_document_sources(historical, with_document
         current_turn_ordinal=2 if historical else 1,
         fresh_attachment_records=[] if historical else records,
         fresh_notebook_records=[],
-        fresh_book_context_text="",
-        fresh_book_references=[],
+        fresh_book_sections={},
         fresh_history_session_ids=[],
         fresh_question_entry_ids=[],
     )
@@ -280,8 +278,7 @@ async def test_partner_group_reference_is_a_structured_bounded_source(monkeypatc
         current_turn_ordinal=1,
         fresh_attachment_records=[],
         fresh_notebook_records=[],
-        fresh_book_context_text="",
-        fresh_book_references=[],
+        fresh_book_sections={},
         fresh_history_session_ids=[],
         fresh_question_entry_ids=[],
         fresh_partner_group_references=[
@@ -369,8 +366,7 @@ async def test_build_inventory_historical_attachment_visible_to_next_turn() -> N
         current_turn_ordinal=2,
         fresh_attachment_records=[],
         fresh_notebook_records=[],
-        fresh_book_context_text="",
-        fresh_book_references=[],
+        fresh_book_sections={},
         fresh_history_session_ids=[],
         fresh_question_entry_ids=[],
     )
@@ -445,8 +441,7 @@ async def test_build_inventory_branch_isolated() -> None:
         current_turn_ordinal=3,
         fresh_attachment_records=[],
         fresh_notebook_records=[],
-        fresh_book_context_text="",
-        fresh_book_references=[],
+        fresh_book_sections={},
         fresh_history_session_ids=[],
         fresh_question_entry_ids=[],
     )
@@ -486,8 +481,7 @@ async def test_build_inventory_fresh_shadows_historical_on_same_sid() -> None:
             }
         ],
         fresh_notebook_records=[],
-        fresh_book_context_text="",
-        fresh_book_references=[],
+        fresh_book_sections={},
         fresh_history_session_ids=[],
         fresh_question_entry_ids=[],
     )
@@ -521,8 +515,7 @@ async def test_build_inventory_adds_server_resolved_reading_units(
         current_turn_ordinal=1,
         fresh_attachment_records=[],
         fresh_notebook_records=[],
-        fresh_book_context_text="",
-        fresh_book_references=[],
+        fresh_book_sections={},
         fresh_history_session_ids=[],
         fresh_question_entry_ids=[],
         fresh_reading_references=[
@@ -586,8 +579,7 @@ async def test_historical_reading_units_are_re_resolved_from_snapshot(
         current_turn_ordinal=2,
         fresh_attachment_records=[],
         fresh_notebook_records=[],
-        fresh_book_context_text="",
-        fresh_book_references=[],
+        fresh_book_sections={},
         fresh_history_session_ids=[],
         fresh_question_entry_ids=[],
     )
@@ -997,8 +989,7 @@ async def test_fresh_attachment_without_extracted_text_shows_a_reason() -> None:
             }
         ],
         fresh_notebook_records=[],
-        fresh_book_context_text="",
-        fresh_book_references=[],
+        fresh_book_sections={},
         fresh_history_session_ids=[],
         fresh_question_entry_ids=[],
     )
@@ -1041,8 +1032,7 @@ async def test_historical_attachment_without_extracted_text_shows_a_reason() -> 
         current_turn_ordinal=2,
         fresh_attachment_records=[],
         fresh_notebook_records=[],
-        fresh_book_context_text="",
-        fresh_book_references=[],
+        fresh_book_sections={},
         fresh_history_session_ids=[],
         fresh_question_entry_ids=[],
     )
