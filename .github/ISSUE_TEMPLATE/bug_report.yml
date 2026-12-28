@@ -1,7 +1,7 @@
 name: Bug Report
 description: File a bug report
 title: "[Bug]:"
-labels: ["bug"]
+labels: ["bug", "needs-triage"]
 
 body:
   - type: checkboxes
@@ -18,22 +18,58 @@ body:
       label: Describe the bug
       description: A clear and concise description of what the bug is.
       placeholder: What went wrong?
+    validations:
+      required: true
   - type: textarea
     id: reproduce
     attributes:
       label: Steps to reproduce
-      description: Steps to reproduce the behavior.
+      description: Someone who has never seen the problem should be able to follow these steps.
       placeholder: |
         1. Go to '...'
         2. Click on '....'
         3. Scroll down to '....'
         4. See error
+    validations:
+      required: true
   - type: textarea
     id: expected_behavior
     attributes:
       label: Expected Behavior
       description: A clear and concise description of what you expected to happen.
       placeholder: What should have happened?
+  - type: input
+    id: version
+    attributes:
+      label: DeepTutor version
+      description: Shown in the app's settings, or the commit hash if you run from source.
+      placeholder: e.g. 1.7.7
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run DeepTutor?
+      options:
+        - Desktop app
+        - pip install
+        - Docker
+        - From source
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Linux
+        - Other
+    validations:
+      required: true
   - type: dropdown
     id: module
     attributes:
@@ -70,22 +106,20 @@ body:
     attributes:
       label: Logs and screenshots
       description: If applicable, add screenshots and logs to help explain your problem.
-      placeholder: Add logs and screenshots here
+      placeholder: Add logs and screenshots here. Remove API keys first.
   - type: textarea
     id: additional_information
     attributes:
       label: Additional Information
       description: |
-        - DeepTutor Version: e.g., v0.5.0
-        - Operating System: e.g., macOS 14.0, Windows 11, Ubuntu 22.04
+        - OS version: e.g., macOS 14.0, Windows 11, Ubuntu 22.04
         - Python Version: e.g., 3.11.0
         - Node.js Version: e.g., 18.17.0
         - Browser (if applicable): e.g., Chrome 120, Firefox 121
         - Related Issues: e.g., #1
         - Any other relevant information.
       value: |
-        - DeepTutor Version:
-        - Operating System:
+        - OS version:
         - Python Version:
         - Node.js Version:
         - Browser (if applicable):
