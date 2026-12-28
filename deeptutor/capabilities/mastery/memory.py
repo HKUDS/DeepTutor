@@ -69,7 +69,8 @@ _DEFAULT_GENERATION_LIMIT = DEFAULT_CHAT_PARAMS["responding"]["max_tokens"]
 _TRUNCATION_BACKOFF_SECONDS = 15 * 60
 _TRUNCATION_BACKOFF_MAX = 256
 _TruncationKey = tuple[str, str, str, int]
-_truncation_retries: OrderedDict[_TruncationKey, tuple[int, str, float]] = OrderedDict()
+_truncation_retries: OrderedDict[_TruncationKey, int] = OrderedDict()
+_truncation_backoff: OrderedDict[tuple[_TruncationKey, str], float] = OrderedDict()
 
 # A malformed or invalid completed response can recover on an immediate retry.
 # After two rejections for the same request, leave a short interval before
@@ -92,11 +93,16 @@ class MemoryTruncated(ValueError):
 
 
 def _record_truncation(key: _TruncationKey, first_archive: str, exchange_count: int) -> None:
-    retry_at = time.monotonic() + _TRUNCATION_BACKOFF_SECONDS if exchange_count == 1 else 0
-    _truncation_retries[key] = (max(1, exchange_count // 2), first_archive, retry_at)
+    _truncation_retries[key] = max(1, exchange_count // 2)
     _truncation_retries.move_to_end(key)
     while len(_truncation_retries) > _TRUNCATION_BACKOFF_MAX:
         _truncation_retries.popitem(last=False)
+    if exchange_count == 1:
+        archive_key = (key, first_archive)
+        _truncation_backoff[archive_key] = time.monotonic() + _TRUNCATION_BACKOFF_SECONDS
+        _truncation_backoff.move_to_end(archive_key)
+        while len(_truncation_backoff) > _TRUNCATION_BACKOFF_MAX:
+            _truncation_backoff.popitem(last=False)
 
 
 def archive_id(group: list[dict[str, Any]]) -> str:
@@ -270,9 +276,7 @@ class MasteryContextBuilder(ContextBuilder):
         # archived once, not once per probe.
         self._pair_over_budget = False
         start, end = 0, len(groups)
-        retry = _truncation_retries.get(self._truncation_key)
-        if retry is not None:
-            end = min(end, retry[0])
+        end = min(end, _truncation_retries.get(self._truncation_key, end))
         capped_to_one = end == 1 and len(groups) > 1
         while start < end:
             middle = (start + end + 1) // 2
@@ -458,10 +462,14 @@ class MasteryContextBuilder(ContextBuilder):
         previous = getattr(self, "_summary_prior", "")
         truncation_key = getattr(self, "_truncation_key", None)
         first_archive = archive_id(groups[0]) if groups else None
-        retry = _truncation_retries.get(truncation_key) if truncation_key is not None else None
-        if retry is not None and first_archive == retry[1] and time.monotonic() < retry[2]:
-            # Keep the watermark without reporting a skipped call as a new failure.
-            return "", []
+        if truncation_key is not None and first_archive is not None:
+            # Sibling branches can have different oldest archives in the same session.
+            archive_key = (truncation_key, first_archive)
+            retry_at = _truncation_backoff.get(archive_key)
+            if retry_at is not None:
+                if time.monotonic() < retry_at:
+                    return "", []
+                _truncation_backoff.pop(archive_key, None)
         generation_budget = getattr(self, "_generation_limit", _DEFAULT_GENERATION_LIMIT)
         material = (
             _memory_material(previous, [m for g in groups for m in _archived_messages(g)])

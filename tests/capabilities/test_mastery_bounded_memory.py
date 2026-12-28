@@ -45,9 +45,11 @@ def fresh_memory_backoff():
     from deeptutor.capabilities.mastery import memory as memory_module
 
     memory_module._truncation_retries.clear()
+    memory_module._truncation_backoff.clear()
     memory_module._invalid_response_backoff.clear()
     yield
     memory_module._truncation_retries.clear()
+    memory_module._truncation_backoff.clear()
     memory_module._invalid_response_backoff.clear()
 
 
@@ -611,6 +613,89 @@ async def test_the_backoff_expires(monkeypatch):
     now[0] += 2
     await _build(holder, store)
     assert len(calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_single_exchange_truncation_cools_down_each_sqlite_branch(monkeypatch, tmp_path):
+    from deeptutor.capabilities.mastery import memory as memory_module
+    from deeptutor.services.session.model_history import history_groups
+    from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+
+    now = [1000.0]
+    monkeypatch.setattr(memory_module.time, "monotonic", lambda: now[0])
+    store = SQLiteSessionStore(tmp_path / "branches.db")
+    await store.create_session(session_id="s")
+    root = await store.add_message("s", "user", "First question")
+    mark = await store.add_message("s", "assistant", "First answer", parent_message_id=root)
+    prior = "Legacy prose: learner prefers smaller examples."
+    await store.update_summary("s", prior, mark)
+
+    archive_ids, leaves = [], []
+    for branch in ("A", "B"):
+        parent = mark
+        for number in range(4):
+            question = f"Question {branch}{number}"
+            answer = f"Answer {branch}{number}" + " token" * 10_100
+            user = await store.add_message("s", "user", question, parent_message_id=parent)
+            parent = await store.add_message(
+                "s",
+                "assistant",
+                answer,
+                parent_message_id=user,
+                metadata={
+                    "model_turn": {
+                        "version": 1,
+                        "messages": [
+                            {"role": "user", "content": question},
+                            {"role": "assistant", "content": answer},
+                        ],
+                        "system": "Tutor",
+                        "tools": [],
+                    }
+                },
+            )
+            if number == 0:
+                archive_ids.append(f"hs-tutor-{parent}")
+        leaves.append(parent)
+
+    attempts = []
+    config = LLMConfig(model="reasoning-model", api_key="sk-test", context_window=272000)
+
+    async def stream(_self, **kwargs):
+        ids = [memory_module.archive_id(group) for group in history_groups(builder._summary_rows)]
+        attempts.append(ids)
+        kwargs["outcome"].finish_reason = "length"
+        yield memory(ids)
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+
+    async def visit(branch):
+        nonlocal builder
+        builder = MasteryContextBuilder(store)
+        result = await builder.build(
+            session_id="s", leaf_message_id=leaves[branch], llm_config=config
+        )
+        session = await store.get_session("s")
+        assert session["summary_up_to_msg_id"] == mark
+        assert session["compressed_summary"] == prior
+        assert result.token_count <= result.budget
+        assert archive_ids[branch] in result.history_sources
+        assert archive_ids[1 - branch] not in result.history_sources
+
+    builder = None
+    for index, branch in enumerate((0, 0, 1, 1, 0, 1)):
+        now[0] = 1000.0 + index
+        await visit(branch)
+    first, second = ([archive] for archive in archive_ids)
+    assert attempts == [first, second]
+
+    now[0] = 1000.0 + memory_module._TRUNCATION_BACKOFF_SECONDS
+    await visit(0)
+    await visit(1)
+    assert attempts == [first, second, first]
+    now[0] += 2
+    await visit(1)
+    assert attempts == [first, second, first, second]
 
 
 @pytest.mark.asyncio
