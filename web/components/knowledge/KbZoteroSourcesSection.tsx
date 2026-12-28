@@ -1,7 +1,13 @@
 "use client";
 
 import Tooltip from "@/shared/ui/Tooltip";
-import { useCallback, useEffect, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   BookMarked,
@@ -22,13 +28,35 @@ import {
   type ZoteroConfig,
   type ZoteroSource,
 } from "@/features/knowledge/api/sources";
+import { OutcomeUnknownError } from "@/features/knowledge/model/outcome";
+import type { SourceChange } from "@/features/knowledge/model/source-change";
 import { formatKnowledgeTimestamp } from "@/lib/knowledge-helpers";
+import { isZoteroLibraryId } from "@/lib/source-input";
 
+import { SourceChangeNotices, useSourceChanges } from "./SourceChanges";
+import {
+  RemoveSourceDialog,
+  SourceError,
+  SourceFieldError,
+} from "./SourceFeedback";
 import {
   SourceSyncSummary,
   useSourceSync,
   type SourceSyncProps,
 } from "./SourceSync";
+
+const sourceName = (
+  source: Pick<
+    ZoteroSource,
+    "library_type" | "library_id" | "collection_key" | "collection_name"
+  >,
+) =>
+  [
+    `${source.library_type}/${source.library_id}`,
+    source.collection_name || source.collection_key,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
 export default function KbZoteroSourcesSection(props: SourceSyncProps) {
   const { kbName } = props;
@@ -53,22 +81,32 @@ export default function KbZoteroSourcesSection(props: SourceSyncProps) {
   const [collections, setCollections] = useState<ZoteroCollection[]>([]);
   const [loadingCollections, setLoadingCollections] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [libraryIdInvalid, setLibraryIdInvalid] = useState(false);
+  const libraryIdRef = useRef<HTMLInputElement>(null);
 
+  const [removing, setRemoving] = useState<ZoteroSource | null>(null);
+
+  const readSources = useCallback(async () => {
+    const list = await listZoteroSources(kbName);
+    setSources(list);
+    return list;
+  }, [kbName]);
+
+  /** Resolves to null when the list or the account settings could not be read. */
   const refresh = useCallback(async () => {
     try {
-      const [list, cfg] = await Promise.all([
-        listZoteroSources(kbName),
-        getZoteroConfig(),
-      ]);
-      setSources(list);
+      const [list, cfg] = await Promise.all([readSources(), getZoteroConfig()]);
       setConfig(cfg);
       setUserIdInput(cfg.user_id || "");
+      return list;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      return null;
     } finally {
       setLoading(false);
     }
-  }, [kbName]);
+  }, [readSources]);
 
   useEffect(() => {
     void refresh();
@@ -95,9 +133,43 @@ export default function KbZoteroSourcesSection(props: SourceSyncProps) {
     }
   };
 
+  const changes = useSourceChanges(readSources);
+  const { syncing, blocked, handleSync, checkChange, snapshot } = useSourceSync(
+    "zotero",
+    props,
+    sources,
+    refresh,
+    setError,
+    changes,
+  );
+
+  const resetForm = () => {
+    setLibraryType("user");
+    setLibraryIdInput("");
+    setCollectionKeyInput("");
+    setCollectionNameInput("");
+    setCollections([]);
+    setShowAddForm(false);
+  };
+
+  const clearFormErrors = () => {
+    setFormError(null);
+    setLibraryIdInvalid(false);
+  };
+
+  /** An empty ID is left to the server, which may have a default User ID. */
+  const checkLibraryId = () => {
+    clearFormErrors();
+    const id = libraryIdInput.trim();
+    if (!id || isZoteroLibraryId(id)) return true;
+    setLibraryIdInvalid(true);
+    libraryIdRef.current?.focus();
+    return false;
+  };
+
   const handleLoadCollections = async () => {
+    if (!checkLibraryId()) return;
     setLoadingCollections(true);
-    setError(null);
     try {
       const items = await listZoteroCollections(
         libraryType,
@@ -105,52 +177,53 @@ export default function KbZoteroSourcesSection(props: SourceSyncProps) {
       );
       setCollections(items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setFormError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoadingCollections(false);
     }
   };
 
-  const handleAdd = async () => {
+  const canAdd =
+    !!libraryIdInput.trim() || (libraryType === "user" && !!config?.user_id);
+
+  const handleAdd = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!canAdd || blocked || submitting || !checkLibraryId()) return;
+    const payload = {
+      library_type: libraryType,
+      library_id: libraryIdInput.trim(),
+      collection_key: collectionKeyInput.trim(),
+      collection_name: collectionNameInput.trim(),
+    };
+    // The server fills in the saved User ID when the field is empty.
+    const libraryId = payload.library_id || config?.user_id.trim() || "";
+    const change: SourceChange<ZoteroSource> = {
+      action: "add",
+      name: sourceName({ ...payload, library_id: libraryId }),
+      isSame: (source) =>
+        source.library_type === payload.library_type &&
+        source.library_id === libraryId &&
+        source.collection_key === payload.collection_key,
+      hasSettings: () => true,
+    };
     setSubmitting(true);
     setError(null);
+    changes.dismiss(change.name);
     try {
-      await addZoteroSource(kbName, {
-        library_type: libraryType,
-        library_id: libraryIdInput.trim(),
-        collection_key: collectionKeyInput.trim(),
-        collection_name: collectionNameInput.trim(),
-      });
-      setLibraryType("user");
-      setLibraryIdInput("");
-      setCollectionKeyInput("");
-      setCollectionNameInput("");
-      setCollections([]);
-      setShowAddForm(false);
-      await refresh();
+      await addZoteroSource(kbName, payload);
+      resetForm();
+      changes.settleAdd(change, await refresh());
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (err instanceof OutcomeUnknownError) {
+        // Keep what was typed unless the source turns up.
+        if ((await checkChange(change)) === "confirmed") resetForm();
+      } else {
+        setFormError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
       setSubmitting(false);
     }
   };
-
-  const handleRemove = async (sourceId: string) => {
-    setError(null);
-    try {
-      await removeZoteroSource(kbName, sourceId);
-      await refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const { syncing, blocked, handleSync, snapshot } = useSourceSync(
-    "zotero",
-    props,
-    refresh,
-    setError,
-  );
 
   if (loading) {
     return (
@@ -201,7 +274,10 @@ export default function KbZoteroSourcesSection(props: SourceSyncProps) {
           <button
             type="button"
             disabled={blocked}
-            onClick={() => setShowAddForm((v) => !v)}
+            onClick={() => {
+              clearFormErrors();
+              setShowAddForm((v) => !v);
+            }}
             className="inline-flex items-center gap-1.5 rounded-md bg-[var(--primary)] px-2.5 py-1 text-[12px] font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             <Plus className="h-3 w-3" />
@@ -260,7 +336,10 @@ export default function KbZoteroSourcesSection(props: SourceSyncProps) {
             </button>
             <button
               type="button"
-              onClick={() => setShowConfigForm(false)}
+              onClick={() => {
+                setError(null);
+                setShowConfigForm(false);
+              }}
               className="rounded-md px-3 py-1.5 text-[12px] font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
             >
               {t("Cancel")}
@@ -271,15 +350,21 @@ export default function KbZoteroSourcesSection(props: SourceSyncProps) {
 
       <SourceSyncSummary snapshot={snapshot} />
 
-      {error && (
-        <div className="rounded-md border border-red-200 bg-red-50/60 p-2.5 text-[11.5px] text-red-700 dark:border-red-900/60 dark:bg-red-950/20 dark:text-red-300">
-          {error}
-        </div>
-      )}
+      {error && <SourceError message={error} />}
+
+      <SourceChangeNotices
+        notices={changes.notices}
+        onCheck={(change) => void checkChange(change)}
+        onDismiss={changes.dismiss}
+      />
 
       {/* Add source form */}
       {showAddForm && (
-        <div className="space-y-3 rounded-lg border border-[var(--border)] bg-[var(--background)] p-3">
+        <form
+          noValidate
+          onSubmit={(event) => void handleAdd(event)}
+          className="space-y-3 rounded-lg border border-[var(--border)] bg-[var(--background)] p-3"
+        >
           <div className="grid gap-3 sm:grid-cols-2">
             <FormField label={t("Library type")}>
               <select
@@ -287,6 +372,7 @@ export default function KbZoteroSourcesSection(props: SourceSyncProps) {
                 onChange={(e) => {
                   setLibraryType(e.target.value as "user" | "group");
                   setCollections([]);
+                  clearFormErrors();
                 }}
                 className="w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-[12.5px] text-[var(--foreground)] outline-none focus:border-[var(--primary)]"
               >
@@ -296,6 +382,14 @@ export default function KbZoteroSourcesSection(props: SourceSyncProps) {
             </FormField>
             <FormField
               label={t("Library ID")}
+              errorId="zotero-source-library-error"
+              error={
+                libraryIdInvalid
+                  ? t(
+                      "The Library ID can only contain digits. A username or group name does not work here.",
+                    )
+                  : undefined
+              }
               help={
                 libraryType === "user" && config?.user_id
                   ? t("Leave empty to use default User ID ({{id}}).", {
@@ -305,9 +399,18 @@ export default function KbZoteroSourcesSection(props: SourceSyncProps) {
               }
             >
               <input
+                ref={libraryIdRef}
                 type="text"
+                inputMode="numeric"
                 value={libraryIdInput}
-                onChange={(e) => setLibraryIdInput(e.target.value)}
+                onChange={(e) => {
+                  setLibraryIdInput(e.target.value);
+                  clearFormErrors();
+                }}
+                aria-invalid={libraryIdInvalid || undefined}
+                aria-describedby={
+                  libraryIdInvalid ? "zotero-source-library-error" : undefined
+                }
                 placeholder={
                   libraryType === "user" && config?.user_id
                     ? config.user_id
@@ -328,6 +431,7 @@ export default function KbZoteroSourcesSection(props: SourceSyncProps) {
                     onChange={(e) => {
                       setCollectionKeyInput(e.target.value);
                       setCollectionNameInput("");
+                      setFormError(null);
                     }}
                     placeholder="ABCD1234"
                     className="w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-[12.5px] text-[var(--foreground)] outline-none focus:border-[var(--primary)]"
@@ -367,16 +471,11 @@ export default function KbZoteroSourcesSection(props: SourceSyncProps) {
               </div>
             </FormField>
           </div>
+          {formError && <SourceError message={formError} />}
           <div className="flex items-center gap-2">
             <button
-              type="button"
-              onClick={() => void handleAdd()}
-              disabled={
-                blocked ||
-                submitting ||
-                (!libraryIdInput.trim() &&
-                  !(libraryType === "user" && config?.user_id))
-              }
+              type="submit"
+              disabled={blocked || submitting || !canAdd}
               className="inline-flex items-center gap-1.5 rounded-md bg-[var(--primary)] px-3 py-1.5 text-[12px] font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {submitting && <Loader2 className="h-3 w-3 animate-spin" />}
@@ -384,13 +483,16 @@ export default function KbZoteroSourcesSection(props: SourceSyncProps) {
             </button>
             <button
               type="button"
-              onClick={() => setShowAddForm(false)}
+              onClick={() => {
+                clearFormErrors();
+                setShowAddForm(false);
+              }}
               className="rounded-md px-3 py-1.5 text-[12px] font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
             >
               {t("Cancel")}
             </button>
           </div>
-        </div>
+        </form>
       )}
 
       {/* Source list */}
@@ -410,10 +512,34 @@ export default function KbZoteroSourcesSection(props: SourceSyncProps) {
               key={src.id}
               source={src}
               busy={blocked}
-              onRemove={() => void handleRemove(src.id)}
+              onRemove={() => setRemoving(src)}
             />
           ))}
         </div>
+      )}
+
+      {removing && (
+        <RemoveSourceDialog
+          name={sourceName(removing)}
+          onRemove={async () => {
+            setError(null);
+            changes.dismiss(sourceName(removing));
+            await removeZoteroSource(kbName, removing.id);
+            // Gone even if the list cannot be reloaded to show it.
+            setSources((current) =>
+              current.filter((source) => source.id !== removing.id),
+            );
+            await refresh();
+          }}
+          onUnknown={() =>
+            void checkChange({
+              action: "remove",
+              name: sourceName(removing),
+              sourceId: removing.id,
+            })
+          }
+          onClose={() => setRemoving(null)}
+        />
       )}
     </div>
   );
@@ -422,24 +548,31 @@ export default function KbZoteroSourcesSection(props: SourceSyncProps) {
 function FormField({
   label,
   help,
+  error,
+  errorId,
   children,
 }: {
   label: string;
   help?: string;
+  error?: string;
+  errorId?: string;
   children: React.ReactNode;
 }) {
   return (
-    <label className="block space-y-1">
-      <span className="block text-[11.5px] font-medium text-[var(--foreground)]">
-        {label}
-      </span>
-      {children}
-      {help && (
-        <span className="block text-[10.5px] text-[var(--muted-foreground)]">
-          {help}
+    <div>
+      <label className="block space-y-1">
+        <span className="block text-[11.5px] font-medium text-[var(--foreground)]">
+          {label}
         </span>
-      )}
-    </label>
+        {children}
+        {help && (
+          <span className="block text-[10.5px] text-[var(--muted-foreground)]">
+            {help}
+          </span>
+        )}
+      </label>
+      {error && errorId && <SourceFieldError id={errorId} message={error} />}
+    </div>
   );
 }
 
@@ -510,6 +643,7 @@ function SourceCard({
           type="button"
           onClick={onRemove}
           disabled={busy}
+          aria-label={t("Remove source")}
           className="rounded-md p-1.5 text-[var(--muted-foreground)] transition-colors hover:bg-red-500/10 hover:text-red-600 disabled:opacity-40"
         >
           <Trash2 className="h-3.5 w-3.5" />

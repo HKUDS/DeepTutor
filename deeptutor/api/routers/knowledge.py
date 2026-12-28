@@ -54,6 +54,12 @@ from deeptutor.knowledge.add_documents import (
 )
 from deeptutor.knowledge.initializer import KnowledgeBaseInitializer
 from deeptutor.knowledge.kb_types import IMA_KB_TYPE, is_connected_kb, supports_local_raw_files
+from deeptutor.knowledge.linked_folders import (
+    LinkedFolderUnavailableError,
+    find_folder_changes,
+    run_scan,
+    scan_link_target,
+)
 from deeptutor.knowledge.manager import KnowledgeBaseManager
 from deeptutor.knowledge.naming import validate_knowledge_base_name
 from deeptutor.knowledge.progress_tracker import ProgressStage, ProgressTracker
@@ -5802,6 +5808,35 @@ async def websocket_progress(websocket: WebSocket, kb_name: str):
                 logger.warning("Failed to reset user context after progress WS: %s", reset_error)
 
 
+def _kb_dir_identity(kb_dir: Path) -> tuple | None:
+    """Tell a KB's directory from a later one with the same name."""
+    try:
+        info = kb_dir.stat()
+    except FileNotFoundError:
+        return None
+    return info.st_dev, info.st_ino, getattr(info, "st_birthtime", None)
+
+
+def _recheck_kb_after_scan(
+    kb_ref: str, kb_name: str, base_dir: Path, identity: tuple | None
+) -> tuple[KnowledgeBaseManager, dict]:
+    """Resolve ``kb_ref`` again before applying a scan that ran off the event loop.
+
+    Meanwhile the KB may have been deleted, recreated, moved to another
+    workspace or taken away from this user.
+    """
+    manager, current_name, current_base_dir = _writable_kb(kb_ref)
+    entry = _load_kb_entry_or_404(manager, current_name)
+    if (current_name, Path(current_base_dir)) != (kb_name, Path(base_dir)) or (
+        _kb_dir_identity(Path(base_dir) / kb_name) != identity
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Knowledge base '{kb_name}' changed during the folder scan. Try again.",
+        )
+    return manager, entry
+
+
 @router.post("/knowledge-bases/{kb_name}/link-folder", response_model=LinkedFolderInfo)
 async def link_folder(kb_name: str, request: LinkFolderRequest):
     """
@@ -5816,13 +5851,23 @@ async def link_folder(kb_name: str, request: LinkFolderRequest):
     - Relative paths (resolved from server working directory)
     """
     try:
-        manager, resolved_name, _ = _writable_kb(kb_name)
+        manager, resolved_name, base_dir = _writable_kb(kb_name)
         _assert_not_connected_kb(resolved_name, _load_kb_entry_or_404(manager, resolved_name))
-        folder_info = manager.link_folder(resolved_name, request.folder_path)
+        kb_dir = Path(base_dir) / resolved_name
+        identity = _kb_dir_identity(kb_dir)
+
+        folder, file_count = await run_scan(kb_dir, scan_link_target, request.folder_path)
+
+        # Nothing below awaits, so what is checked here still holds when written.
+        manager, kb_entry = _recheck_kb_after_scan(kb_name, resolved_name, base_dir, identity)
+        _assert_not_connected_kb(resolved_name, kb_entry)
+        folder_info = manager.record_linked_folder(resolved_name, folder, file_count)
         logger.info(f"Linked folder '{request.folder_path}' to KB '{kb_name}'")
         return LinkedFolderInfo(**folder_info)
     except (HTTPException, AccessError):
         raise
+    except LinkedFolderUnavailableError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as e:
         error_msg = str(e)
         if "not found" in error_msg.lower():
@@ -5879,6 +5924,7 @@ async def sync_folder(kb_name: str, folder_id: str, background_tasks: Background
     any new files that haven't been added yet.
     """
     lease = None
+    kb_ref = kb_name
     try:
         manager, kb_name, kb_base_dir = _writable_kb(kb_name)
         lease = await _claim_kb_worker(kb_base_dir, kb_name)
@@ -5887,9 +5933,6 @@ async def sync_folder(kb_name: str, folder_id: str, background_tasks: Background
         storage_workspace_id = workspace_id_for_kb_base_dir(kb_base_dir)
         kb_entry = _load_kb_entry_or_404(manager, kb_name)
         _assert_kb_writable_or_409(kb_name, kb_entry)
-        kb_provider = _validate_registered_provider(
-            kb_entry.get("rag_provider") or DEFAULT_PROVIDER
-        )
 
         # Get linked folders and find the one with matching ID
         folders = manager.get_linked_folders(kb_name)
@@ -5900,8 +5943,29 @@ async def sync_folder(kb_name: str, folder_id: str, background_tasks: Background
 
         folder_path = folder_info["path"]
 
-        # Check for changes (new or modified files)
-        changes = manager.detect_folder_changes(kb_name, folder_id)
+        # Check for changes (new or modified files). The scan keeps the KB claimed
+        # until its thread ends, even if this request is cancelled first.
+        kb_dir = Path(kb_base_dir) / kb_name
+        identity = _kb_dir_identity(kb_dir)
+        changes = await run_scan(
+            kb_dir,
+            find_folder_changes,
+            folder_path,
+            folder_info.get("synced_files", {}),
+            retain=lease.retain,
+        )
+
+        # Nothing below awaits, so what is checked here still holds when written.
+        manager, kb_entry = _recheck_kb_after_scan(kb_ref, kb_name, kb_base_dir, identity)
+        _assert_kb_writable_or_409(kb_name, kb_entry)
+        kb_provider = _validate_registered_provider(
+            kb_entry.get("rag_provider") or DEFAULT_PROVIDER
+        )
+        if folder_info not in manager.get_linked_folders(kb_name):
+            raise HTTPException(
+                status_code=409,
+                detail="This linked folder changed or was unlinked during the scan. Try again.",
+            )
         files_to_process = changes["new_files"] + changes["modified_files"]
 
         if not files_to_process:
@@ -5966,6 +6030,8 @@ async def sync_folder(kb_name: str, folder_id: str, background_tasks: Background
         )
     except (HTTPException, AccessError):
         raise
+    except LinkedFolderUnavailableError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except WorkspaceError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError:

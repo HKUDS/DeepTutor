@@ -33,7 +33,9 @@ from deeptutor.knowledge.kb_types import (
     external_root_of,
     is_connected_kb,
 )
+from deeptutor.knowledge.linked_folders import find_folder_changes, scan_link_target
 from deeptutor.knowledge.manifest import iter_kb_documents
+from deeptutor.knowledge.metadata_lock import metadata_update
 from deeptutor.knowledge.naming import validate_knowledge_base_name
 from deeptutor.services.config.knowledge_base_config import KnowledgeBaseConfigService
 from deeptutor.services.file_io import atomic_write_json
@@ -1990,20 +1992,28 @@ class KnowledgeBaseManager:
 
         Raises:
             ValueError: If KB not found or folder doesn't exist
+            LinkedFolderUnavailableError: If the folder can't be read
         """
         if kb_name not in self.list_knowledge_bases():
             raise ValueError(f"Knowledge base not found: {kb_name}")
 
-        # Normalize path (cross-platform: handles ~, relative paths, etc.)
-        folder = Path(folder_path).expanduser().resolve()
+        folder, file_count = scan_link_target(folder_path)
+        return self.record_linked_folder(kb_name, folder, file_count)
 
-        if not folder.exists():
-            raise ValueError(f"Folder does not exist: {folder}")
-        if not folder.is_dir():
-            raise ValueError(f"Path is not a directory: {folder}")
+    @_catalog_writer
+    def record_linked_folder(self, kb_name: str, folder: Path, file_count: int) -> dict:
+        """Save an already scanned folder as linked; a known one is returned as is.
 
-        files = FileTypeRouter.collect_supported_files(folder, recursive=True)
+        Holding the catalog keeps the KB from being deleted between the check
+        and the write, which would otherwise recreate its directory.
+        """
+        if kb_name not in self.list_knowledge_bases():
+            raise ValueError(f"Knowledge base not found: {kb_name}")
 
+        with metadata_update(self.base_dir / kb_name):
+            return self._record_linked_folder(kb_name, folder, file_count)
+
+    def _record_linked_folder(self, kb_name: str, folder: Path, file_count: int) -> dict:
         # Generate folder ID
 
         folder_id = hashlib.md5(  # noqa: S324
@@ -2039,7 +2049,7 @@ class KnowledgeBaseManager:
             "id": folder_id,
             "path": str(folder),
             "added_at": datetime.now().isoformat(),
-            "file_count": len(files),
+            "file_count": file_count,
             "last_sync": None,
         }
         metadata["linked_folders"].append(folder_info)
@@ -2094,23 +2104,24 @@ class KnowledgeBaseManager:
         if not metadata_file.exists():
             return False
 
-        try:
-            with open(metadata_file, encoding="utf-8") as f:
-                metadata = json.load(f)
-        except Exception:
-            return False
+        with metadata_update(kb_dir):
+            try:
+                with open(metadata_file, encoding="utf-8") as f:
+                    metadata = json.load(f)
+            except Exception:
+                return False
 
-        linked = metadata.get("linked_folders", [])
-        new_linked = [f for f in linked if f["id"] != folder_id]
+            linked = metadata.get("linked_folders", [])
+            new_linked = [f for f in linked if f["id"] != folder_id]
 
-        if len(new_linked) == len(linked):
-            return False  # Not found
+            if len(new_linked) == len(linked):
+                return False  # Not found
 
-        metadata["linked_folders"] = new_linked
+            metadata["linked_folders"] = new_linked
 
-        atomic_write_json(metadata_file, metadata)
+            atomic_write_json(metadata_file, metadata)
 
-        return True
+            return True
 
     def scan_linked_folder(self, folder_path: str, provider: str = DEFAULT_PROVIDER) -> list[str]:
         """
@@ -2148,6 +2159,9 @@ class KnowledgeBaseManager:
 
         Returns:
             Dict with 'new_files', 'modified_files', and 'has_changes' keys
+
+        Raises:
+            LinkedFolderUnavailableError: If the folder is gone or can't be read
         """
         if kb_name not in self.list_knowledge_bases():
             raise ValueError(f"Knowledge base not found: {kb_name}")
@@ -2159,37 +2173,9 @@ class KnowledgeBaseManager:
         if not folder_info:
             raise ValueError(f"Linked folder not found: {folder_id}")
 
-        folder_path = Path(folder_info["path"]).expanduser().resolve()
-        synced_files = folder_info.get("synced_files", {})
+        return find_folder_changes(folder_info["path"], folder_info.get("synced_files", {}))
 
-        new_files = []
-        modified_files = []
-
-        for file_path in FileTypeRouter.collect_supported_files(folder_path, recursive=True):
-            file_str = str(file_path)
-            file_mtime = datetime.fromtimestamp(file_path.stat().st_mtime)
-
-            if file_str in synced_files:
-                # Check if modified since last sync
-                prev_mtime_str = synced_files[file_str]
-                try:
-                    prev_mtime = datetime.fromisoformat(prev_mtime_str)
-                    if file_mtime > prev_mtime:
-                        modified_files.append(file_str)
-                except Exception:
-                    modified_files.append(file_str)
-            else:
-                # New file (not in synced files)
-                new_files.append(file_str)
-
-        return {
-            "new_files": sorted(new_files),
-            "modified_files": sorted(modified_files),
-            "has_changes": len(new_files) > 0 or len(modified_files) > 0,
-            "new_count": len(new_files),
-            "modified_count": len(modified_files),
-        }
-
+    @_catalog_writer
     def update_folder_sync_state(
         self,
         kb_name: str,
@@ -2218,44 +2204,45 @@ class KnowledgeBaseManager:
         if not metadata_file.exists():
             return
 
-        try:
-            with open(metadata_file, encoding="utf-8") as f:
-                metadata = json.load(f)
-        except Exception:
-            return
+        with metadata_update(kb_dir):
+            try:
+                with open(metadata_file, encoding="utf-8") as f:
+                    metadata = json.load(f)
+            except Exception:
+                return
 
-        linked = metadata.get("linked_folders", [])
+            linked = metadata.get("linked_folders", [])
 
-        for folder in linked:
-            if folder["id"] == folder_id:
-                # Record sync timestamp
-                folder["last_sync"] = datetime.now().isoformat()
+            for folder in linked:
+                if folder["id"] == folder_id:
+                    # Record sync timestamp
+                    folder["last_sync"] = datetime.now().isoformat()
 
-                # Record file modification times
-                file_states = folder.get("synced_files", {})
-                for file_path in synced_files:
-                    try:
-                        if source_mtimes is not None:
-                            if file_path in source_mtimes:
-                                file_states[file_path] = source_mtimes[file_path]
-                        else:
-                            p = Path(file_path)
-                            if p.exists():
-                                mtime = datetime.fromtimestamp(p.stat().st_mtime)
-                                file_states[file_path] = mtime.isoformat()
-                    except Exception as exc:
-                        # Recording failed: leave the file un-recorded so the
-                        # next scan re-syncs it instead of trusting a missing
-                        # mtime, and make the degradation visible in logs.
-                        logger.warning(
-                            f"Failed to record sync state for '{file_path}' in folder "
-                            f"'{folder_id}' of KB '{kb_name}': {exc}"
-                        )
+                    # Record file modification times
+                    file_states = folder.get("synced_files", {})
+                    for file_path in synced_files:
+                        try:
+                            if source_mtimes is not None:
+                                if file_path in source_mtimes:
+                                    file_states[file_path] = source_mtimes[file_path]
+                            else:
+                                p = Path(file_path)
+                                if p.exists():
+                                    mtime = datetime.fromtimestamp(p.stat().st_mtime)
+                                    file_states[file_path] = mtime.isoformat()
+                        except Exception as exc:
+                            # Recording failed: leave the file un-recorded so the
+                            # next scan re-syncs it instead of trusting a missing
+                            # mtime, and make the degradation visible in logs.
+                            logger.warning(
+                                f"Failed to record sync state for '{file_path}' in folder "
+                                f"'{folder_id}' of KB '{kb_name}': {exc}"
+                            )
 
-                folder["synced_files"] = file_states
-                folder["file_count"] = len(file_states)
-                atomic_write_json(metadata_file, metadata)
-                break
+                    folder["synced_files"] = file_states
+                    folder["file_count"] = len(file_states)
+                    atomic_write_json(metadata_file, metadata)
+                    break
 
     # ------------------------------------------------------------------
     # GitHub source management
@@ -2265,12 +2252,9 @@ class KnowledgeBaseManager:
         """Register a GitHub repo as a document source for a KB."""
         if kb_name not in self.list_knowledge_bases():
             raise ValueError(f"Knowledge base not found: {kb_name}")
-        repo_clean = repo.strip().rstrip("/")
-        if repo_clean.endswith(".git"):
-            repo_clean = repo_clean[:-4]
-        if "github.com/" in repo_clean:
-            repo_clean = repo_clean.split("github.com/", 1)[-1]
-        repo_clean = repo_clean.strip("/")
+        from deeptutor.services.github_source.client import normalize_repo
+
+        repo_clean = normalize_repo(repo)
         source_id = hashlib.md5(  # noqa: S324
             f"{repo_clean}:{branch}:{path}".encode(), usedforsecurity=False
         ).hexdigest()[:8]
@@ -2375,6 +2359,8 @@ class KnowledgeBaseManager:
             raise ValueError(
                 "Zotero library_id is required (or configure a default Zotero User ID in Settings)."
             )
+        if not (lid.isascii() and lid.isdigit()):
+            raise ValueError("Zotero library_id must contain only digits")
         ckey = str(collection_key or "").strip()
         cname = str(collection_name or "").strip()
         source_id = hashlib.md5(  # noqa: S324

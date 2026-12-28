@@ -100,6 +100,8 @@ interface CreateKbModalProps {
   isOpen: boolean;
   onClose: () => void;
   providers: RagProviderSummary[];
+  /** The engine list is still on its way, so `providers` is not final. */
+  providersLoading?: boolean;
   uploadPolicy: KnowledgeUploadPolicy;
   onCreate: (params: {
     name: string;
@@ -159,6 +161,7 @@ export default function CreateKbModal({
   isOpen,
   onClose,
   providers,
+  providersLoading = false,
   uploadPolicy,
   onCreate,
   onConnectLinkedFolder,
@@ -194,9 +197,16 @@ export default function CreateKbModal({
     server_url: string;
     api_key_set: boolean;
   } | null>(null);
-  const [engineDefaultSummary, setEngineDefaultSummary] = useState<string[]>(
-    [],
-  );
+  // Tagged with its engine: until the selected engine's own summary arrives the
+  // form holds that row's place, and a refresh of the same engine keeps it.
+  const [engineDefaults, setEngineDefaults] = useState<{
+    provider: string;
+    summary: string[];
+  } | null>(null);
+  const engineDefaultsLoading = engineDefaults?.provider !== provider;
+  const engineDefaultSummary = engineDefaultsLoading
+    ? []
+    : engineDefaults.summary;
   const [llamaDefaults, setLlamaDefaults] = useState({
     chunkSize: 512,
     chunkOverlap: 50,
@@ -394,6 +404,21 @@ export default function CreateKbModal({
     setParseEngineDraft("");
   }, [isOpen, providers, firstLinkable, initialMode, initialSource]);
 
+  // Opened before the engine list arrived: the defaults above were guesses.
+  // The engine choices are not on screen until now, so no pick is overwritten.
+  const wasLoadingRef = useRef(providersLoading);
+  useEffect(() => {
+    const justLoaded = wasLoadingRef.current && !providersLoading;
+    wasLoadingRef.current = providersLoading;
+    if (!justLoaded) return;
+    const choices = createProviders(providers);
+    setProvider(
+      (choices.find((item) => item.id === initialSource) ?? choices[0])?.id ||
+        "llamaindex",
+    );
+    if (!initialSource) setLinkSource(firstLinkable || OBSIDIAN_SOURCE);
+  }, [providersLoading, providers, firstLinkable, initialSource]);
+
   useEffect(() => {
     if (!isOpen || mode !== "new") return;
     let cancelled = false;
@@ -455,10 +480,10 @@ export default function CreateKbModal({
         } else if (provider === "pageindex-oss") {
           summary = [t("Uses the globally active chat model")];
         }
-        if (!cancelled) setEngineDefaultSummary(summary);
+        if (!cancelled) setEngineDefaults({ provider, summary });
       } catch {
         if (!cancelled) {
-          setEngineDefaultSummary([]);
+          setEngineDefaults({ provider, summary: [] });
           if (provider === "lightrag") {
             setLightRagConfigLoaded(true);
             setLightRagConfigError(true);
@@ -467,7 +492,6 @@ export default function CreateKbModal({
       }
     };
 
-    setEngineDefaultSummary([]);
     if (provider !== LIGHTRAG_SERVER_PROVIDER) setServerDefault(null);
     void load();
     return () => {
@@ -552,6 +576,7 @@ export default function CreateKbModal({
     if (!trimmed) return false;
     if (!isValidKbName(trimmed)) return false;
     if (mode === "new") {
+      if (providersLoading) return false;
       if (llamaOverridesValidation.error) return false;
       if (isLightRagServer) {
         // The connection must pass the test before a KB is bound to it.
@@ -804,7 +829,14 @@ export default function CreateKbModal({
           )}
         </div>
 
-        {mode === "new" ? (
+        {providersLoading && !(mode === "link" && initialSource) ? (
+          // Everything below depends on the engine, so it waits for the list
+          // instead of appearing first and being pushed down by it.
+          <EngineChoicesSkeleton
+            label={mode === "new" ? t("Index engine") : t("Source")}
+            t={t}
+          />
+        ) : mode === "new" ? (
           <NewModeFields
             providers={createProviders(providers)}
             provider={provider}
@@ -815,6 +847,7 @@ export default function CreateKbModal({
             onConfigureProvider={onConfigureProvider}
             activeProvider={activeProvider}
             engineDefaultSummary={visibleEngineDefaultSummary}
+            engineDefaultsLoading={engineDefaultsLoading}
             modeOptions={modeOptions}
             retrievalMode={retrievalMode}
             setRetrievalMode={setRetrievalMode}
@@ -1182,12 +1215,32 @@ function ModeToggle({
   );
 }
 
+/** Holds the place of the engine cards while the server lists them. */
+function EngineChoicesSkeleton({ label, t }: { label: string; t: TFn }) {
+  return (
+    <div role="status" aria-busy="true" aria-label={t("Loading...")}>
+      <div className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
+        {label}
+      </div>
+      <div aria-hidden className="grid gap-2 sm:grid-cols-2">
+        {Array.from({ length: 8 }, (_, index) => (
+          <div
+            key={index}
+            className="h-[118px] animate-pulse rounded-2xl border border-[var(--border)] bg-[var(--muted)]/40"
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function NewModeFields({
   providers,
   provider,
   setProvider,
   activeProvider,
   engineDefaultSummary,
+  engineDefaultsLoading,
   modeOptions,
   retrievalMode,
   setRetrievalMode,
@@ -1211,6 +1264,7 @@ function NewModeFields({
   setProvider: (id: string) => void;
   activeProvider?: RagProviderSummary;
   engineDefaultSummary: string[];
+  engineDefaultsLoading: boolean;
   modeOptions: string[];
   retrievalMode: string;
   setRetrievalMode: (mode: string) => void;
@@ -1345,6 +1399,12 @@ function NewModeFields({
               </button>
             )}
           </div>
+          {engineDefaultsLoading && (
+            <div
+              aria-hidden
+              className="mt-2 h-[26px] w-2/3 animate-pulse rounded-md bg-[var(--muted)]"
+            />
+          )}
           {engineDefaultSummary.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-1.5">
               {engineDefaultSummary.map((item) => (

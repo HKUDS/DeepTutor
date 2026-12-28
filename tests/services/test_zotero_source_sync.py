@@ -688,3 +688,16 @@ async def test_sync_stops_asking_when_zotero_is_unavailable(
     assert len(downloads) == attempts
     assert result.error.startswith("6 PDF(s) could not be downloaded")
     assert indexed == []
+
+
+@pytest.mark.parametrize("library_type", ["user", "group"])
+@pytest.mark.parametrize("library_id", ["abc", "12-3", "\uff11\uff12\uff13"])
+def test_add_zotero_source_rejects_non_numeric_library_id(
+    tmp_path: Path, library_type: str, library_id: str
+) -> None:
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path / "kbs"))
+    (tmp_path / "kbs" / "kb").mkdir(parents=True)
+    manager.register_knowledge_base("kb")
+    with pytest.raises(ValueError, match="only digits"):
+        manager.add_zotero_source("kb", library_type=library_type, library_id=library_id)
+    assert manager.get_zotero_sources("kb") == []

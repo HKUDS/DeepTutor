@@ -1,7 +1,13 @@
 "use client";
 
 import Tooltip from "@/shared/ui/Tooltip";
-import { useCallback, useEffect, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Github, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
 import {
@@ -10,9 +16,21 @@ import {
   removeGitHubSource,
   type GitHubSource,
 } from "@/features/knowledge/api/sources";
+import { OutcomeUnknownError } from "@/features/knowledge/model/outcome";
+import type { SourceChange } from "@/features/knowledge/model/source-change";
 import { formatKnowledgeTimestamp } from "@/lib/knowledge-helpers";
+import { gitHubRepoName, isGitHubRepo } from "@/lib/source-input";
 
+import { SourceChangeNotices, useSourceChanges } from "./SourceChanges";
+import {
+  RemoveSourceDialog,
+  SourceError,
+  SourceFieldError,
+} from "./SourceFeedback";
 import { SourceSyncSummary, useSourceSync, type SourceSyncProps } from "./SourceSync";
+
+const sourceName = (source: Pick<GitHubSource, "repo" | "branch" | "path">) =>
+  [`${source.repo}@${source.branch}`, source.path].filter(Boolean).join(" · ");
 
 export default function KbGitHubSourcesSection(props: SourceSyncProps) {
   const { kbName } = props;
@@ -28,60 +46,93 @@ export default function KbGitHubSourcesSection(props: SourceSyncProps) {
   const [pathInput, setPathInput] = useState("");
   const [globInput, setGlobInput] = useState("*.md");
   const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [repoInvalid, setRepoInvalid] = useState(false);
+  const repoRef = useRef<HTMLInputElement>(null);
 
+  const [removing, setRemoving] = useState<GitHubSource | null>(null);
+
+  const readSources = useCallback(async () => {
+    const list = await listGitHubSources(kbName);
+    setSources(list);
+    return list;
+  }, [kbName]);
+
+  /** Resolves to null when the list could not be read. */
   const refresh = useCallback(async () => {
     try {
-      const list = await listGitHubSources(kbName);
-      setSources(list);
+      return await readSources();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      return null;
     } finally {
       setLoading(false);
     }
-  }, [kbName]);
+  }, [readSources]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
-  const handleAdd = async () => {
+  const changes = useSourceChanges(readSources);
+  const { syncing, blocked, handleSync, checkChange, snapshot } = useSourceSync(
+    "github", props, sources, refresh, setError, changes,
+  );
+
+  const resetForm = () => {
+    setRepoInput("");
+    setBranchInput("main");
+    setPathInput("");
+    setGlobInput("*.md");
+    setShowForm(false);
+  };
+
+  const clearFormErrors = () => {
+    setFormError(null);
+    setRepoInvalid(false);
+  };
+
+  const handleAdd = async (event: FormEvent) => {
+    event.preventDefault();
     const repo = repoInput.trim();
-    if (!repo) return;
+    if (!repo || blocked || submitting) return;
+    clearFormErrors();
+    if (!isGitHubRepo(repo)) {
+      setRepoInvalid(true);
+      repoRef.current?.focus();
+      return;
+    }
+    const branch = branchInput.trim() || "main";
+    const path = pathInput.trim();
+    const glob = globInput.trim() || "*.md";
+    const stored = gitHubRepoName(repo);
+    const change: SourceChange<GitHubSource> = {
+      action: "add",
+      name: sourceName({ repo: stored, branch, path }),
+      isSame: (source) =>
+        source.repo === stored &&
+        source.branch === branch &&
+        source.path === path,
+      hasSettings: (source) => source.glob === glob,
+    };
     setSubmitting(true);
     setError(null);
+    changes.dismiss(change.name);
     try {
-      await addGitHubSource(kbName, {
-        repo,
-        branch: branchInput.trim() || "main",
-        path: pathInput.trim(),
-        glob: globInput.trim() || "*.md",
-      });
-      setRepoInput("");
-      setBranchInput("main");
-      setPathInput("");
-      setGlobInput("*.md");
-      setShowForm(false);
-      await refresh();
+      await addGitHubSource(kbName, { repo, branch, path, glob });
+      resetForm();
+      changes.settleAdd(change, await refresh());
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (err instanceof OutcomeUnknownError) {
+        // Keep what was typed unless the source turns up.
+        if ((await checkChange(change)) === "confirmed") resetForm();
+      } else {
+        setFormError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
       setSubmitting(false);
     }
   };
-
-  const handleRemove = async (sourceId: string) => {
-    setError(null);
-    try {
-      await removeGitHubSource(kbName, sourceId);
-      await refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const { syncing, blocked, handleSync, snapshot } = useSourceSync(
-    "github", props, refresh, setError,
-  );
 
   if (loading) {
     return (
@@ -122,7 +173,10 @@ export default function KbGitHubSourcesSection(props: SourceSyncProps) {
           <button
             type="button"
             disabled={blocked}
-            onClick={() => setShowForm((v) => !v)}
+            onClick={() => {
+              clearFormErrors();
+              setShowForm((v) => !v);
+            }}
             className="inline-flex items-center gap-1.5 rounded-md bg-[var(--primary)] px-2.5 py-1 text-[12px] font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90"
           >
             <Plus className="h-3 w-3" />
@@ -133,21 +187,45 @@ export default function KbGitHubSourcesSection(props: SourceSyncProps) {
 
       <SourceSyncSummary snapshot={snapshot} />
 
-      {error && (
-        <div className="rounded-md border border-red-200 bg-red-50/60 p-2.5 text-[11.5px] text-red-700 dark:border-red-900/60 dark:bg-red-950/20 dark:text-red-300">
-          {error}
-        </div>
-      )}
+      {error && <SourceError message={error} />}
+
+      <SourceChangeNotices
+        notices={changes.notices}
+        onCheck={(change) => void checkChange(change)}
+        onDismiss={changes.dismiss}
+      />
 
       {/* Add form */}
       {showForm && (
-        <div className="space-y-3 rounded-lg border border-[var(--border)] bg-[var(--background)] p-3">
+        <form
+          noValidate
+          onSubmit={(event) => void handleAdd(event)}
+          className="space-y-3 rounded-lg border border-[var(--border)] bg-[var(--background)] p-3"
+        >
           <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label={t("Repo (owner/name)")}>
+            <FormField
+              label={t("Repo (owner/name)")}
+              errorId="github-source-repo-error"
+              error={
+                repoInvalid
+                  ? t(
+                      "Enter a repository as owner/name, such as HKUDS/DeepTutor, or its GitHub URL.",
+                    )
+                  : undefined
+              }
+            >
               <input
+                ref={repoRef}
                 type="text"
                 value={repoInput}
-                onChange={(e) => setRepoInput(e.target.value)}
+                onChange={(e) => {
+                  setRepoInput(e.target.value);
+                  clearFormErrors();
+                }}
+                aria-invalid={repoInvalid || undefined}
+                aria-describedby={
+                  repoInvalid ? "github-source-repo-error" : undefined
+                }
                 placeholder={t("e.g. HKUDS/DeepTutor")}
                 className="w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-[12.5px] text-[var(--foreground)] outline-none focus:border-[var(--primary)]"
               />
@@ -156,7 +234,10 @@ export default function KbGitHubSourcesSection(props: SourceSyncProps) {
               <input
                 type="text"
                 value={branchInput}
-                onChange={(e) => setBranchInput(e.target.value)}
+                onChange={(e) => {
+                  setBranchInput(e.target.value);
+                  setFormError(null);
+                }}
                 placeholder={t("main")}
                 className="w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-[12.5px] text-[var(--foreground)] outline-none focus:border-[var(--primary)]"
               />
@@ -168,7 +249,10 @@ export default function KbGitHubSourcesSection(props: SourceSyncProps) {
               <input
                 type="text"
                 value={pathInput}
-                onChange={(e) => setPathInput(e.target.value)}
+                onChange={(e) => {
+                  setPathInput(e.target.value);
+                  setFormError(null);
+                }}
                 placeholder={t("docs/")}
                 className="w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-[12.5px] text-[var(--foreground)] outline-none focus:border-[var(--primary)]"
               />
@@ -183,7 +267,10 @@ export default function KbGitHubSourcesSection(props: SourceSyncProps) {
                 <input
                   type="text"
                   value={globInput}
-                  onChange={(e) => setGlobInput(e.target.value)}
+                  onChange={(e) => {
+                    setGlobInput(e.target.value);
+                    setFormError(null);
+                  }}
                   placeholder={t("*.md")}
                   className="w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-[12.5px] text-[var(--foreground)] outline-none focus:border-[var(--primary)]"
                 />
@@ -214,10 +301,10 @@ export default function KbGitHubSourcesSection(props: SourceSyncProps) {
               </div>
             </FormField>
           </div>
+          {formError && <SourceError message={formError} />}
           <div className="flex items-center gap-2">
             <button
-              type="button"
-              onClick={() => void handleAdd()}
+              type="submit"
               disabled={blocked || submitting || !repoInput.trim()}
               className="inline-flex items-center gap-1.5 rounded-md bg-[var(--primary)] px-3 py-1.5 text-[12px] font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90 disabled:opacity-50"
             >
@@ -226,13 +313,16 @@ export default function KbGitHubSourcesSection(props: SourceSyncProps) {
             </button>
             <button
               type="button"
-              onClick={() => setShowForm(false)}
+              onClick={() => {
+                clearFormErrors();
+                setShowForm(false);
+              }}
               className="rounded-md px-3 py-1.5 text-[12px] font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
             >
               {t("Cancel")}
             </button>
           </div>
-        </div>
+        </form>
       )}
 
       {/* Source list */}
@@ -250,10 +340,34 @@ export default function KbGitHubSourcesSection(props: SourceSyncProps) {
               key={src.id}
               source={src}
               busy={blocked}
-              onRemove={() => void handleRemove(src.id)}
+              onRemove={() => setRemoving(src)}
             />
           ))}
         </div>
+      )}
+
+      {removing && (
+        <RemoveSourceDialog
+          name={sourceName(removing)}
+          onRemove={async () => {
+            setError(null);
+            changes.dismiss(sourceName(removing));
+            await removeGitHubSource(kbName, removing.id);
+            // Gone even if the list cannot be reloaded to show it.
+            setSources((current) =>
+              current.filter((source) => source.id !== removing.id),
+            );
+            await refresh();
+          }}
+          onUnknown={() =>
+            void checkChange({
+              action: "remove",
+              name: sourceName(removing),
+              sourceId: removing.id,
+            })
+          }
+          onClose={() => setRemoving(null)}
+        />
       )}
     </div>
   );
@@ -341,23 +455,30 @@ function SourceCard({
 function FormField({
   label,
   help,
+  error,
+  errorId,
   children,
 }: {
   label: string;
   help?: string;
+  error?: string;
+  errorId?: string;
   children: React.ReactNode;
 }) {
   return (
-    <label className="block">
-      <span className="mb-1 block text-[11px] font-medium text-[var(--muted-foreground)]">
-        {label}
-      </span>
-      {children}
-      {help && (
-        <span className="mt-0.5 block text-[10px] text-[var(--muted-foreground)]">
-          {help}
+    <div>
+      <label className="block">
+        <span className="mb-1 block text-[11px] font-medium text-[var(--muted-foreground)]">
+          {label}
         </span>
-      )}
-    </label>
+        {children}
+        {help && (
+          <span className="mt-0.5 block text-[10px] text-[var(--muted-foreground)]">
+            {help}
+          </span>
+        )}
+      </label>
+      {error && errorId && <SourceFieldError id={errorId} message={error} />}
+    </div>
   );
 }

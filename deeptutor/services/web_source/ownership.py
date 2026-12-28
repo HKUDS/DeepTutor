@@ -89,7 +89,8 @@ class SyncOwnership:
             self._active = False
             self._release_if_idle()
 
-    async def remove(self, operation, *args):
+    def retain(self):
+        """Keep ownership past close() until the returned function is called once."""
         with self._mutex:
             if not self._active or self._handle is None:
                 raise RuntimeError("Web sync no longer owns this knowledge base")
@@ -99,6 +100,11 @@ class SyncOwnership:
             with self._mutex:
                 self._workers -= 1
                 self._release_if_idle()
+
+        return release
+
+    async def remove(self, operation, *args):
+        release = self.retain()
 
         def work():
             try:

@@ -9,13 +9,19 @@ The atomicity contract of the shared writer lives in
 
 from __future__ import annotations
 
+import errno
 import json
 import logging
+import os
 from pathlib import Path
+
+import pytest
 
 from deeptutor.api.routers.knowledge import LinkedFolderInfo
 from deeptutor.knowledge import manager as manager_module
+from deeptutor.knowledge.linked_folders import LinkedFolderUnavailableError
 from deeptutor.knowledge.manager import KnowledgeBaseManager
+from deeptutor.utils.file_types import FileTypeRouter
 
 
 def _manager_with_linked_folder(tmp_path: Path) -> tuple[KnowledgeBaseManager, Path, str, Path]:
@@ -153,3 +159,108 @@ def test_unlink_removes_only_the_source_registration(tmp_path: Path) -> None:
     assert manager.get_linked_folders("kb") == []
     assert raw_file.read_text(encoding="utf-8") == "imported"
     assert index_marker.read_text(encoding="utf-8") == "index"
+
+
+def _deny_listing(monkeypatch: pytest.MonkeyPatch, denied: Path) -> None:
+    """Refuse to list ``denied`` the way macOS privacy controls do.
+
+    ``stat`` still succeeds, so ``exists()``/``is_dir()`` see a normal folder.
+    """
+    real_scandir = os.scandir
+    denied_path = str(denied.resolve())
+
+    def scandir(path="."):
+        if os.fspath(path) == denied_path:
+            raise PermissionError(errno.EPERM, "Operation not permitted", denied_path)
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+
+
+def test_empty_folder_links_and_reports_no_changes(tmp_path: Path) -> None:
+    manager, _metadata_file, _folder_id, _doc = _manager_with_linked_folder(tmp_path)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+
+    folder = manager.link_folder("kb", str(empty))
+
+    assert folder["file_count"] == 0
+    assert manager.detect_folder_changes("kb", folder["id"])["has_changes"] is False
+
+
+def test_link_refuses_unreadable_folder_and_records_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager, metadata_file, _folder_id, _doc = _manager_with_linked_folder(tmp_path)
+    denied = tmp_path / "denied"
+    denied.mkdir()
+    before = metadata_file.read_bytes()
+    _deny_listing(monkeypatch, denied)
+
+    with pytest.raises(LinkedFolderUnavailableError, match="permission") as excinfo:
+        manager.link_folder("kb", str(denied))
+
+    assert str(denied.resolve()) in str(excinfo.value)
+    assert metadata_file.read_bytes() == before
+
+
+@pytest.mark.parametrize("denied_name", [".", "private"])
+def test_scan_reports_unreadable_folder_instead_of_no_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, denied_name: str
+) -> None:
+    manager, metadata_file, folder_id, doc = _manager_with_linked_folder(tmp_path)
+    denied = doc.parent / denied_name
+    denied.mkdir(exist_ok=True)
+    manager.update_folder_sync_state("kb", folder_id, [str(doc)])
+    before = metadata_file.read_bytes()
+    _deny_listing(monkeypatch, denied)
+
+    with pytest.raises(LinkedFolderUnavailableError) as excinfo:
+        manager.detect_folder_changes("kb", folder_id)
+
+    assert str(denied.resolve()) in str(excinfo.value)
+    assert metadata_file.read_bytes() == before
+
+
+def test_scan_skips_unreadable_hidden_system_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A volume root holds folders like ``.Trashes`` nobody can list."""
+    manager, _metadata_file, folder_id, doc = _manager_with_linked_folder(tmp_path)
+    hidden = doc.parent / ".Trashes"
+    hidden.mkdir()
+    _deny_listing(monkeypatch, hidden)
+
+    with caplog.at_level(logging.WARNING, logger="deeptutor.knowledge.linked_folders"):
+        changes = manager.detect_folder_changes("kb", folder_id)
+
+    assert changes["new_files"] == [str(doc)]
+    assert ".Trashes" in caplog.text
+
+
+def test_scan_reports_folder_removed_after_linking(tmp_path: Path) -> None:
+    manager, _metadata_file, folder_id, doc = _manager_with_linked_folder(tmp_path)
+    doc.unlink()
+    doc.parent.rmdir()
+
+    with pytest.raises(LinkedFolderUnavailableError, match="does not exist"):
+        manager.detect_folder_changes("kb", folder_id)
+
+
+def test_scan_recurses_and_ignores_broken_links_and_unsupported_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(FileTypeRouter, "active_parser_accepts_any_format", lambda: False)
+    manager, _metadata_file, folder_id, doc = _manager_with_linked_folder(tmp_path)
+    nested = doc.parent / "sub" / "deep.MD"
+    nested.parent.mkdir()
+    nested.write_text("deep", encoding="utf-8")
+    (doc.parent / "program.exe").write_bytes(b"\x00")
+    try:
+        (doc.parent / "gone.md").symlink_to(tmp_path / "missing.md")
+    except OSError:
+        pass  # Windows without the symlink privilege
+
+    assert manager.detect_folder_changes("kb", folder_id)["new_files"] == sorted(
+        [str(doc), str(nested)]
+    )

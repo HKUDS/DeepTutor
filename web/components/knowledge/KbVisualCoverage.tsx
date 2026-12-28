@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiFetch, apiUrl } from "@/shared/api/client";
 import { knowledgeBaseFilePath } from "@/features/knowledge/api/files";
+import { isPlainTextFile } from "@/components/chat/preview/previewerFor";
 
 interface Coverage {
   documents: { source_path: string; retained_count: number; page_fallback: boolean; issues: { status: string; reason: string; page?: number; asset?: string }[] }[];
@@ -13,7 +14,20 @@ interface Coverage {
   limit: number;
 }
 
-export default function KbVisualCoverage({ kbName, sourcePath, revision }: { kbName: string; sourcePath: string; revision: number }) {
+interface Props { kbName: string; sourcePath: string; revision: number }
+
+export default function KbVisualCoverage(props: Props) {
+  const { t } = useTranslation();
+  // A figure count of zero with an "unverified" warning reads as lost text.
+  if (isPlainTextFile(props.sourcePath)) {
+    return <p className="shrink-0 border-b border-[var(--border)] p-3 text-xs text-[var(--muted-foreground)]">
+      {t("Plain text files contain no embedded figures, so figure extraction does not apply.")}
+    </p>;
+  }
+  return <FigureCoverage {...props} />;
+}
+
+function FigureCoverage({ kbName, sourcePath, revision }: Props) {
   const { t } = useTranslation();
   const [offset, setOffset] = useState(0);
   const [expanded, setExpanded] = useState(false);

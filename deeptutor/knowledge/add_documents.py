@@ -16,6 +16,7 @@ import shutil
 import sys
 from typing import TYPE_CHECKING, Any, List, Optional
 
+from deeptutor.knowledge.metadata_lock import metadata_update
 from deeptutor.knowledge.source_progress import active_source, report_source
 from deeptutor.knowledge.staging import (
     BASENAME_KEYED_PROVIDERS,
@@ -207,12 +208,13 @@ def _remove_raw_document_locked(kb_dir: Path, file_path: Path) -> RawDocumentRem
             logger.warning("Could not remove visual assets for %s: %s", hash_key, exc)
 
         metadata_file = kb_dir / "metadata.json"
-        metadata = _read_metadata(metadata_file)
-        hashes = metadata.get("file_hashes")
-        was_indexed = isinstance(hashes, dict) and hash_key in hashes
-        if was_indexed:
-            del hashes[hash_key]
-            _write_metadata(metadata_file, metadata)
+        with metadata_update(kb_dir):
+            metadata = _read_metadata(metadata_file)
+            hashes = metadata.get("file_hashes")
+            was_indexed = isinstance(hashes, dict) and hash_key in hashes
+            if was_indexed:
+                del hashes[hash_key]
+                _write_metadata(metadata_file, metadata)
 
         return RawDocumentRemoval(rel_path=hash_key, was_indexed=was_indexed)
 
@@ -296,6 +298,11 @@ def _remap_node_dict(node_data: dict[str, Any], raw_dir: Path, old_rel: str, new
 
 
 def _relocate_file_hashes(kb_dir: Path, old_rel: str, new_rel: str) -> None:
+    with metadata_update(kb_dir):
+        _relocate_file_hashes_locked(kb_dir, old_rel, new_rel)
+
+
+def _relocate_file_hashes_locked(kb_dir: Path, old_rel: str, new_rel: str) -> None:
     metadata_file = kb_dir / "metadata.json"
     if not metadata_file.exists():
         return
@@ -913,10 +920,11 @@ class DocumentAdder:
 
     def _record_successful_hash(self, file_path: Path) -> None:
         file_hash = self._get_file_hash(file_path)
-        metadata = _read_metadata(self.metadata_file)
         hash_key = _raw_hash_key(file_path, self.raw_dir)
-        metadata.setdefault("file_hashes", {})[hash_key] = file_hash
-        _write_metadata(self.metadata_file, metadata)
+        with metadata_update(self.kb_dir):
+            metadata = _read_metadata(self.metadata_file)
+            metadata.setdefault("file_hashes", {})[hash_key] = file_hash
+            _write_metadata(self.metadata_file, metadata)
 
     def update_metadata(self, added_count: int) -> None:
         """Update metadata after incremental add."""

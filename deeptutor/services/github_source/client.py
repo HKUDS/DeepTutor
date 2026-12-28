@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from fnmatch import fnmatchcase
 import logging
 import os
+import re
 from typing import Any
 from urllib.parse import quote
 
@@ -82,6 +83,23 @@ def _headers() -> dict[str, str]:
     if token:
         h["Authorization"] = f"Bearer {token}"
     return h
+
+
+_REPO_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*/(?!\.{1,2}\Z)[A-Za-z0-9._-]+")
+
+
+def normalize_repo(repo: str) -> str:
+    """Reduce ``owner/name`` or a github.com URL to ``owner/name``.
+
+    The add form checks the same rule in ``web/lib/source-input.ts``.
+    """
+    name = repo.strip().rstrip("/").removesuffix(".git")
+    if "github.com/" in name:
+        name = name.split("github.com/", 1)[-1]
+    name = name.strip("/")
+    if not _REPO_RE.fullmatch(name):
+        raise ValueError("GitHub repository must be owner/name or a github.com repository URL")
+    return name
 
 
 def parse_glob_patterns(glob: str) -> tuple[str, ...]:

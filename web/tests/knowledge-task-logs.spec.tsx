@@ -203,3 +203,43 @@ it.each(["github", "web"] as const)("shows one live bar and refreshes %s after s
   expect(lists[kind].mock.calls.length).toBeGreaterThan(calls);
   expect(screen.queryByRole("progressbar")).toBeNull();
 });
+
+const settled = (progress: KnowledgeBase["progress"], error: string | null = null) => (
+  <KnowledgeBaseDetail
+    {...actions}
+    kb={{ ...kb, status: "ready", progress: { stage: "completed", task_id: "up", ...progress } }}
+    task={{ taskId: "up", kind: "upload", label: "Upload", logs: ["Indexed 1 file(s)"], executing: false, error }}
+    history={[]}
+    uploadPolicy={DEFAULT_UPLOAD_POLICY}
+  />
+);
+
+it("announces a finished upload above the folded log and leads to the files", () => {
+  render(settled({ index_changed: true, message: "Successfully processed 1 files!" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add documents" }));
+  const outcome = screen.getByRole("status");
+  expect(outcome).toHaveTextContent("Indexing complete");
+  expect(outcome).toHaveTextContent("Successfully processed 1 files!");
+  expect(screen.getByText("Indexed 1 file(s)").closest("details")).not.toHaveAttribute("open");
+  fireEvent.click(screen.getByRole("button", { name: "View files" }));
+  expect(screen.getByText("File browser")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "View files" })).toBeNull();
+});
+
+it.each([
+  ["nothing new", { index_changed: false, message: "No new files to process" }],
+  ["a failed source", { index_changed: true, message: "Sync finished", results: [{ source_id: "a", source: "a", ok: false }] }],
+  ["another task's snapshot", { task_id: "older", index_changed: true, message: "Old result" }],
+])("does not claim indexing succeeded after %s", (_name, progress) => {
+  render(settled(progress));
+  expect(screen.getByRole("status")).toHaveTextContent("Task finished");
+  expect(screen.queryByText("Indexing complete")).toBeNull();
+  expect(screen.queryByText("Old result")).toBeNull();
+});
+
+it("keeps the log open and shows the error when a task fails", () => {
+  render(settled({ stage: "error", index_changed: true }, "Indexed 1/2 file(s); 1 failed"));
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.getByRole("alert")).toHaveTextContent("1 failed");
+  expect(screen.getByText("Indexed 1 file(s)").closest("details")).toHaveAttribute("open");
+});

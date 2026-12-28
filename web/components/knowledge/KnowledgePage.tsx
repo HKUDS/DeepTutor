@@ -12,6 +12,7 @@ import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { useKnowledgeBases } from "@/hooks/useKnowledgeBases";
 import { updateRagProviderMode } from "@/features/knowledge/api/engines";
+import { OutcomeUnknownError } from "@/features/knowledge/model/outcome";
 import { useCreateRequest } from "@/components/learning/create-request";
 import KnowledgeHome, { type KnowledgeHomeSection } from "./KnowledgeHome";
 import {
@@ -337,16 +338,26 @@ export default function KnowledgePage() {
     [setError, uploadFiles],
   );
 
+  // The folder section reports an unknown result itself; this banner would
+  // present it as a failure.
+  const reportFolderError = useCallback(
+    (err: unknown) => {
+      if (err instanceof OutcomeUnknownError) return;
+      setError(err instanceof Error ? err.message : String(err));
+    },
+    [setError],
+  );
+
   const handleLinkFolder = useCallback(
     async (kbName: string, folderPath: string): Promise<LinkedFolderInfo> => {
       try {
         return await linkFolder(kbName, folderPath);
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        reportFolderError(err);
         throw err;
       }
     },
-    [linkFolder, setError],
+    [linkFolder, reportFolderError],
   );
 
   const handleUnlinkFolder = useCallback(
@@ -354,11 +365,11 @@ export default function KnowledgePage() {
       try {
         await unlinkFolder(kbName, folderId);
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        reportFolderError(err);
         throw err;
       }
     },
-    [setError, unlinkFolder],
+    [reportFolderError, unlinkFolder],
   );
 
   const handleSyncFolder = useCallback(
@@ -366,11 +377,16 @@ export default function KnowledgePage() {
       try {
         return await syncLinkedFolder(kbName, folderId);
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        reportFolderError(err);
         throw err;
       }
     },
-    [setError, syncLinkedFolder],
+    [reportFolderError, syncLinkedFolder],
+  );
+
+  const reloadQuietly = useCallback(
+    () => refresh({ force: true, showSpinner: false }),
+    [refresh],
   );
 
   const handleReindex = useCallback(
@@ -496,6 +512,7 @@ export default function KnowledgePage() {
               onUnlinkFolder={handleUnlinkFolder}
               onSyncSources={syncSources}
               onSyncFolder={handleSyncFolder}
+              onReload={reloadQuietly}
               onReindex={handleReindex}
               onRetry={handleRetry}
               onSetDefault={handleSetDefault}
@@ -516,6 +533,8 @@ export default function KnowledgePage() {
           isOpen
           onClose={() => setCreateOpen(false)}
           providers={providers}
+          // A create link opens this dialog before the catalog has arrived.
+          providersLoading={loading && providers.length === 0}
           uploadPolicy={uploadPolicy}
           onCreate={handleCreate}
           onConnectLinkedFolder={connectLinkedFolder}

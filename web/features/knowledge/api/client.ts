@@ -3,6 +3,7 @@ import { pagePathname } from "@/lib/page-cover";
 import { apiFetch, apiUrl as baseApiUrl } from "@/lib/api";
 import { invalidateClientCache, withClientCache } from "@/lib/client-cache";
 import type { ImaKnowledgeBaseOption } from "@/lib/ima-connection";
+import { OutcomeUnknownError } from "../model/outcome";
 
 function inKnowledgeLibrary(): boolean {
   return (
@@ -815,13 +816,28 @@ export interface KnowledgeTaskResponse {
   import_report?: KnowledgeImportReport;
 }
 
+/** FastAPI sends `detail` as text, an object, or a list of validation errors. */
+function errorDetailText(detail: unknown): string {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail))
+    return detail.map(errorDetailText).filter(Boolean).join("; ");
+  if (!detail || typeof detail !== "object") return "";
+  const { loc, msg, message } = detail as Record<string, unknown>;
+  const text = [msg, message].find((value) => typeof value === "string");
+  if (!text) return "";
+  // `loc` is ["body", "max_depth"]. Alone, "body" names no field.
+  const field = Array.isArray(loc) && loc.length > 1 ? loc.at(-1) : undefined;
+  return typeof field === "string" ? `${field}: ${text}` : String(text);
+}
+
 export async function readErrorDetail(
   res: Response,
   fallback: string,
 ): Promise<string> {
   try {
     const body = await res.json();
-    if (body?.detail) return String(body.detail);
+    const detail = errorDetailText(body?.detail);
+    if (detail) return detail;
   } catch {
     // body wasn't JSON; fall through
   }
@@ -1127,62 +1143,80 @@ export async function listLinkedFolders(
   return (await res.json()) as LinkedFolderInfo[];
 }
 
+/**
+ * Send a change once. A lost connection, or a 5xx without the backend's own
+ * `detail` (the proxy's plain 500), does not say whether the change was made.
+ */
+async function sendFolderChange(
+  path: string,
+  init: RequestInit,
+  failure: string,
+): Promise<Response> {
+  let res: Response;
+  try {
+    res = await apiFetch(apiUrl(path), init);
+  } catch (cause) {
+    invalidateKnowledgeCaches();
+    throw new OutcomeUnknownError({ cause });
+  }
+  if (!res.ok) {
+    const detail = await readErrorDetail(res, "");
+    if (!detail && res.status >= 500) {
+      invalidateKnowledgeCaches();
+      throw new OutcomeUnknownError();
+    }
+    throw new Error(detail || `${failure} (${res.status})`);
+  }
+  invalidateKnowledgeCaches();
+  return res;
+}
+
+/** A success whose body was cut off still needs checking against the list. */
+async function readFolderChange<T>(res: Response): Promise<T> {
+  try {
+    return (await res.json()) as T;
+  } catch (cause) {
+    throw new OutcomeUnknownError({ cause });
+  }
+}
+
 export async function linkFolder(
   kbName: string,
   folderPath: string,
 ): Promise<LinkedFolderInfo> {
-  const res = await apiFetch(
-    apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/link-folder`),
+  const res = await sendFolderChange(
+    `/api/knowledge-bases/${encodeURIComponent(kbName)}/link-folder`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ folder_path: folderPath }),
     },
+    "Failed to link folder",
   );
-  if (!res.ok) {
-    throw new Error(
-      await readErrorDetail(res, `Failed to link folder (${res.status})`),
-    );
-  }
-  invalidateKnowledgeCaches();
-  return (await res.json()) as LinkedFolderInfo;
+  return readFolderChange<LinkedFolderInfo>(res);
 }
 
 export async function unlinkFolder(
   kbName: string,
   folderId: string,
 ): Promise<void> {
-  const res = await apiFetch(
-    apiUrl(
-      `/api/knowledge-bases/${encodeURIComponent(kbName)}/linked-folders/${encodeURIComponent(folderId)}`,
-    ),
+  await sendFolderChange(
+    `/api/knowledge-bases/${encodeURIComponent(kbName)}/linked-folders/${encodeURIComponent(folderId)}`,
     { method: "DELETE" },
+    "Failed to unlink folder",
   );
-  if (!res.ok) {
-    throw new Error(
-      await readErrorDetail(res, `Failed to unlink folder (${res.status})`),
-    );
-  }
-  invalidateKnowledgeCaches();
 }
 
 export async function syncLinkedFolder(
   kbName: string,
   folderId: string,
 ): Promise<SyncFolderResponse> {
-  const res = await apiFetch(
-    apiUrl(
-      `/api/knowledge-bases/${encodeURIComponent(kbName)}/sync-folder/${encodeURIComponent(folderId)}`,
-    ),
+  const res = await sendFolderChange(
+    `/api/knowledge-bases/${encodeURIComponent(kbName)}/sync-folder/${encodeURIComponent(folderId)}`,
     { method: "POST" },
+    "Failed to sync linked folder",
   );
-  if (!res.ok) {
-    throw new Error(
-      await readErrorDetail(res, `Failed to sync linked folder (${res.status})`),
-    );
-  }
-  invalidateKnowledgeCaches();
-  return (await res.json()) as SyncFolderResponse;
+  return readFolderChange<SyncFolderResponse>(res);
 }
 
 export interface LightRagServerProbe {
@@ -1667,6 +1701,34 @@ export interface GitHubSyncResult {
   error: string | null;
 }
 
+/**
+ * Send a source change once. Every 5xx leaves the result open, even with a
+ * `detail`: the source routes answer the same generic 500 when a later step
+ * fails after the source was already saved or removed.
+ */
+async function sendSourceChange(
+  path: string,
+  init: RequestInit,
+  failure: string,
+): Promise<Response> {
+  let res: Response;
+  try {
+    res = await apiFetch(apiUrl(path), init);
+  } catch (cause) {
+    invalidateKnowledgeCaches();
+    throw new OutcomeUnknownError({ cause });
+  }
+  if (res.status >= 500) {
+    invalidateKnowledgeCaches();
+    throw new OutcomeUnknownError();
+  }
+  if (!res.ok) {
+    throw new Error(await readErrorDetail(res, `${failure} (${res.status})`));
+  }
+  invalidateKnowledgeCaches();
+  return res;
+}
+
 export async function listGitHubSources(
   kbName: string,
 ): Promise<GitHubSource[]> {
@@ -1688,8 +1750,8 @@ export async function addGitHubSource(
   kbName: string,
   payload: AddGitHubSourcePayload,
 ): Promise<GitHubSource> {
-  const res = await apiFetch(
-    apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/github-source`),
+  const res = await sendSourceChange(
+    `/api/knowledge-bases/${encodeURIComponent(kbName)}/github-source`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1700,50 +1762,31 @@ export async function addGitHubSource(
         glob: payload.glob ?? "*.md",
       }),
     },
+    "Failed to add GitHub source",
   );
-  if (!res.ok) {
-    throw new Error(
-      await readErrorDetail(res, `Failed to add GitHub source (${res.status})`),
-    );
-  }
-  invalidateKnowledgeCaches();
-  return (await res.json()) as GitHubSource;
+  return readFolderChange<GitHubSource>(res);
 }
 
 export async function removeGitHubSource(
   kbName: string,
   sourceId: string,
 ): Promise<void> {
-  const res = await apiFetch(
-    apiUrl(
-      `/api/knowledge-bases/${encodeURIComponent(kbName)}/github-source/${encodeURIComponent(sourceId)}`,
-    ),
+  await sendSourceChange(
+    `/api/knowledge-bases/${encodeURIComponent(kbName)}/github-source/${encodeURIComponent(sourceId)}`,
     { method: "DELETE" },
+    "Failed to remove GitHub source",
   );
-  if (!res.ok) {
-    throw new Error(
-      await readErrorDetail(
-        res,
-        `Failed to remove GitHub source (${res.status})`,
-      ),
-    );
-  }
-  invalidateKnowledgeCaches();
 }
 
 export async function syncGitHubSources(
   kbName: string,
 ): Promise<SchemaSourceSyncResponse> {
-  const res = await apiFetch(
-    apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/sync-github`),
+  const res = await sendSourceChange(
+    `/api/knowledge-bases/${encodeURIComponent(kbName)}/sync-github`,
     { method: "POST" },
+    "GitHub sync failed",
   );
-  if (!res.ok) {
-    throw new Error(
-      await readErrorDetail(res, `GitHub sync failed (${res.status})`),
-    );
-  }
-  return (await res.json()) as SchemaSourceSyncResponse;
+  return readFolderChange<SchemaSourceSyncResponse>(res);
 }
 
 // ── Zotero sources & account config ──────────────────────────────────
@@ -1856,8 +1899,8 @@ export async function addZoteroSource(
   kbName: string,
   payload: AddZoteroSourcePayload,
 ): Promise<ZoteroSource> {
-  const res = await apiFetch(
-    apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/zotero-source`),
+  const res = await sendSourceChange(
+    `/api/knowledge-bases/${encodeURIComponent(kbName)}/zotero-source`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1868,50 +1911,31 @@ export async function addZoteroSource(
         collection_name: payload.collection_name ?? "",
       }),
     },
+    "Failed to add Zotero source",
   );
-  if (!res.ok) {
-    throw new Error(
-      await readErrorDetail(res, `Failed to add Zotero source (${res.status})`),
-    );
-  }
-  invalidateKnowledgeCaches();
-  return (await res.json()) as ZoteroSource;
+  return readFolderChange<ZoteroSource>(res);
 }
 
 export async function removeZoteroSource(
   kbName: string,
   sourceId: string,
 ): Promise<void> {
-  const res = await apiFetch(
-    apiUrl(
-      `/api/knowledge-bases/${encodeURIComponent(kbName)}/zotero-source/${encodeURIComponent(sourceId)}`,
-    ),
+  await sendSourceChange(
+    `/api/knowledge-bases/${encodeURIComponent(kbName)}/zotero-source/${encodeURIComponent(sourceId)}`,
     { method: "DELETE" },
+    "Failed to remove Zotero source",
   );
-  if (!res.ok) {
-    throw new Error(
-      await readErrorDetail(
-        res,
-        `Failed to remove Zotero source (${res.status})`,
-      ),
-    );
-  }
-  invalidateKnowledgeCaches();
 }
 
 export async function syncZoteroSources(
   kbName: string,
 ): Promise<SchemaSourceSyncResponse> {
-  const res = await apiFetch(
-    apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/sync-zotero`),
+  const res = await sendSourceChange(
+    `/api/knowledge-bases/${encodeURIComponent(kbName)}/sync-zotero`,
     { method: "POST" },
+    "Zotero sync failed",
   );
-  if (!res.ok) {
-    throw new Error(
-      await readErrorDetail(res, `Zotero sync failed (${res.status})`),
-    );
-  }
-  return (await res.json()) as SchemaSourceSyncResponse;
+  return readFolderChange<SchemaSourceSyncResponse>(res);
 }
 
 // ── Web sources ──────────────────────────────────────────────────────
@@ -2027,8 +2051,8 @@ export async function addWebSource(
   kbName: string,
   payload: AddWebSourcePayload,
 ): Promise<WebSource> {
-  const res = await apiFetch(
-    apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/web-source`),
+  const res = await sendSourceChange(
+    `/api/knowledge-bases/${encodeURIComponent(kbName)}/web-source`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -2038,32 +2062,20 @@ export async function addWebSource(
         max_pages: payload.max_pages ?? 200,
       }),
     },
+    "Failed to add web source",
   );
-  if (!res.ok) {
-    throw new Error(
-      await readErrorDetail(res, `Failed to add web source (${res.status})`),
-    );
-  }
-  invalidateKnowledgeCaches();
-  return (await res.json()) as WebSource;
+  return readFolderChange<WebSource>(res);
 }
 
 export async function removeWebSource(
   kbName: string,
   sourceId: string,
 ): Promise<void> {
-  const res = await apiFetch(
-    apiUrl(
-      `/api/knowledge-bases/${encodeURIComponent(kbName)}/web-source/${encodeURIComponent(sourceId)}`,
-    ),
+  await sendSourceChange(
+    `/api/knowledge-bases/${encodeURIComponent(kbName)}/web-source/${encodeURIComponent(sourceId)}`,
     { method: "DELETE" },
+    "Failed to remove web source",
   );
-  if (!res.ok) {
-    throw new Error(
-      await readErrorDetail(res, `Failed to remove web source (${res.status})`),
-    );
-  }
-  invalidateKnowledgeCaches();
 }
 
 export async function listWebSourceSyncJobs(
@@ -2143,18 +2155,12 @@ export async function retryWebSourceSync(
 }
 
 export async function syncWebSources(kbName: string): Promise<SchemaSourceSyncResponse> {
-  const res = await apiFetch(
-    apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/sync-web`),
-    {
-      method: "POST",
-    },
+  const res = await sendSourceChange(
+    `/api/knowledge-bases/${encodeURIComponent(kbName)}/sync-web`,
+    { method: "POST" },
+    "Web sync failed",
   );
-  if (!res.ok) {
-    throw new Error(
-      await readErrorDetail(res, `Web sync failed (${res.status})`),
-    );
-  }
-  return (await res.json()) as SchemaSourceSyncResponse;
+  return readFolderChange<SchemaSourceSyncResponse>(res);
 }
 
 export interface KbIndexingOverrides {

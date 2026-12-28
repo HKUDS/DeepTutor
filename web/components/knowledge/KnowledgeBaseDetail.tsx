@@ -87,6 +87,7 @@ interface KnowledgeBaseDetailProps {
     kbName: string,
     folderId: string,
   ) => Promise<SyncFolderResponse>;
+  onReload?: () => Promise<void>;
   onReindex: (
     kbName: string,
     configFingerprint?: string,
@@ -130,6 +131,7 @@ export default function KnowledgeBaseDetail({
   onUnlinkFolder,
   onSyncSources,
   onSyncFolder,
+  onReload,
   onReindex,
   onRetry,
   onSetDefault,
@@ -336,7 +338,16 @@ export default function KnowledgeBaseDetail({
       </div>
 
       {/* Body */}
-      <KbTaskLogs key={knowledgeBaseRef(kb)} kb={kb} task={task} />
+      <KbTaskLogs
+        key={knowledgeBaseRef(kb)}
+        kb={kb}
+        task={task}
+        onViewFiles={
+          activeSection !== "files" && sections.includes("files")
+            ? () => setSection("files")
+            : undefined
+        }
+      />
       {activeSection === "versions" && (
         <KbIndexingRun
           key={`run-${knowledgeBaseRef(kb)}`}
@@ -380,6 +391,7 @@ export default function KnowledgeBaseDetail({
                   }}
                   onUnlinkFolder={(folderId) => onUnlinkFolder(knowledgeBaseRef(kb), folderId)}
                   onSyncFolder={(folderId) => onSyncFolder(knowledgeBaseRef(kb), folderId)}
+                  onReload={onReload}
                 />
               )}
               {activeSection === "versions" && (
@@ -408,6 +420,7 @@ export default function KnowledgeBaseDetail({
                   task={task}
                   progress={kb.progress}
                   onSyncSources={kb.read_only ? undefined : onSyncSources}
+                  onReload={onReload}
                 />
               )}
               {activeSection === "web" && (
@@ -417,6 +430,7 @@ export default function KnowledgeBaseDetail({
                   task={task}
                   progress={kb.progress}
                   onSyncSources={kb.read_only ? undefined : onSyncSources}
+                  onReload={onReload}
                 />
               )}
               {activeSection === "zotero" && (
@@ -426,6 +440,7 @@ export default function KnowledgeBaseDetail({
                   task={task}
                   progress={kb.progress}
                   onSyncSources={kb.read_only ? undefined : onSyncSources}
+                  onReload={onReload}
                 />
               )}
               {activeSection === "devices" && (
