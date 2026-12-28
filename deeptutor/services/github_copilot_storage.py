@@ -395,9 +395,8 @@ def resolve_copilot_owner_id() -> str:
     """Resolve the distinct human account owner for GitHub Copilot credentials.
 
     CLI runs (no request scope) and partner turns map to ``LOCAL_ADMIN_ID``.
-    Authenticated human accounts — including distinct administrators who share
-    ``admin_scope`` in production — each map to their own ``user.id`` so two
-    admins never share or cancel each other's Copilot login.
+    Authenticated human accounts use their own ``user.id``, including the
+    primary administrator who shares the historical workspace with local-admin.
     """
     from deeptutor.core.identities import is_partner_user_id
     from deeptutor.multi_user.context import get_current_user_or_none
