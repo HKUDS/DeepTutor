@@ -147,11 +147,16 @@ DEFAULT_MAX_QUIZ_ITERATIONS_PER_QUESTION = 5
 # with them: it had been dead since it was written, referenced nowhere.
 FINALIZATION_REPAIR_ATTEMPTS = 2
 # Tool-result summarizer (Phase 1 reflection step). The summarizer runs
-# after every tool_result returned during Explore; its compressed output
-# replaces the raw tool message in the loop's buffer so subsequent
-# iterations — and the exploration_trace passed downstream — see only the
-# distilled version. Cost: one extra main-model LLM call per tool result.
+# after valid, non-empty tool results returned during Explore (skipping
+# error, duplicate, skipped, empty_content, and ambiguous outcomes); its
+# compressed output replaces the raw tool message in the loop's buffer so
+# subsequent iterations — and the exploration_trace passed downstream —
+# see the distilled version. Cost: one extra main-model LLM call per
+# summarized tool result.
 TOOL_SUMMARIZER_TEMPERATURE = 0.2
+_NON_SUMMARIZABLE_TOOL_STATUSES: frozenset[str] = frozenset(
+    {"error", "duplicate", "skipped", "empty_content", "ambiguous"}
+)
 
 
 class QuestionType(StrEnum):
@@ -170,6 +175,7 @@ _VALID_QUESTION_TYPES: frozenset[str] = frozenset(qt.value for qt in QuestionTyp
 _TYPES_WITH_OPTIONS: frozenset[str] = frozenset({QuestionType.CHOICE.value})
 _VALID_DIFFICULTIES = ("easy", "medium", "hard")
 _CHOICE_KEYS = ("A", "B", "C", "D")
+_LABELED_CHOICE_OPTION_RE = re.compile(r"^\s*([A-Da-d])\s*[:：.)\-]\s*(.+?)\s*$")
 _FILL_IN_BLANK_TOKEN = "____"
 _CONCEPT_ANSWERS: frozenset[str] = frozenset({"true", "false"})
 
@@ -330,6 +336,30 @@ def _apply_per_type_counts(
     for index, qtype in zip(surplus, missing):
         adjusted[index] = replace(adjusted[index], question_type=qtype)
     return adjusted
+
+
+def _parse_labeled_choice_options(raw_options: list[Any]) -> dict[str, str]:
+    """Read the canonical A–D object from a labeled option list.
+
+    Some models answer the repair prompt with ``["A: 14", "B: 17", "C: 18",
+    "D: 20"]`` instead of the schema's object. That list is unambiguous only
+    when every entry is a string carrying a distinct A–D label and all four
+    labels are present. Anything else returns an empty mapping so the strict
+    schema check still rejects it.
+    """
+    clean: dict[str, str] = {}
+    for item in raw_options:
+        if not isinstance(item, str):
+            return {}
+        match = _LABELED_CHOICE_OPTION_RE.match(item)
+        if match is None:
+            return {}
+        key = match.group(1).upper()
+        value = match.group(2).strip()
+        if key in clean or not value:
+            return {}
+        clean[key] = value
+    return clean if set(clean) == set(_CHOICE_KEYS) else {}
 
 
 # ---------------------------------------------------------------------------
@@ -1499,6 +1529,8 @@ class QuestionPipeline:
                     v = str(value or "").strip()
                     if k in _CHOICE_KEYS and v:
                         clean[k] = v
+            elif isinstance(raw_options, (list, tuple)):
+                clean = _parse_labeled_choice_options(list(raw_options))
             normalized["options"] = clean or None
             if clean and normalized["correct_answer"]:
                 ans = normalized["correct_answer"].upper().strip()
@@ -2238,9 +2270,11 @@ class _ExploreLoopHost(_BaseLoopHost):
 
     Layers a Tool Summarizer over the base ``dispatch_tools``: after the
     parent dispatch returns, this host fires one main-model LLM call per
-    ``role=tool`` message to compress the raw result into a concise summary,
+    valid ``role=tool`` message (skipping non-summarizable statuses such as
+    ``error``, ``duplicate``, ``skipped``, ``empty_content``, and
+    ``ambiguous``) to compress the raw result into a concise summary,
     streams that summary to a "Reflecting..." trace node, and substitutes it
-    back into the loop's message buffer. Downstream phases see only the
+    back into the loop's message buffer. Downstream phases see the
     summarized version via the exploration_trace.
     """
 
@@ -2257,7 +2291,8 @@ class _ExploreLoopHost(_BaseLoopHost):
         if not self._pipeline.tool_summarizer_enabled or not outcome.tool_messages:
             return outcome
 
-        # Build a tool_call_id → name map so the reflection node carries a
+        # Build a tool_call_id → name map as a fallback when a tool message
+        # omits its ``name`` field so the reflection node carries a
         # human-readable tool label.
         name_by_id: dict[str, str] = {}
         for tc in tool_calls:
@@ -2268,9 +2303,15 @@ class _ExploreLoopHost(_BaseLoopHost):
         summarized: list[dict[str, Any]] = []
         for message in outcome.tool_messages:
             new_message = dict(message)
-            content = str(message.get("content") or "")
             tc_id = str(message.get("tool_call_id") or "")
-            tool_name = name_by_id.get(tc_id, "tool")
+            status = outcome.tool_call_statuses.get(tc_id)
+            if status is None:
+                status = outcome.tool_call_statuses.get(tc_id.strip())
+            if status in _NON_SUMMARIZABLE_TOOL_STATUSES:
+                summarized.append(new_message)
+                continue
+            content = str(message.get("content") or "")
+            tool_name = str(message.get("name") or name_by_id.get(tc_id) or "tool")
             summary = await self._pipeline._summarize_tool_result(
                 tool_name=tool_name,
                 tool_result=content,
@@ -2282,15 +2323,7 @@ class _ExploreLoopHost(_BaseLoopHost):
                 new_message["content"] = summary
             summarized.append(new_message)
 
-        return DispatchOutcome(
-            sources=outcome.sources,
-            tool_messages=summarized,
-            terminate=outcome.terminate,
-            terminate_payload=outcome.terminate_payload,
-            pause=outcome.pause,
-            pause_payload=outcome.pause_payload,
-            pause_tool_call_id=outcome.pause_tool_call_id,
-        )
+        return replace(outcome, tool_messages=summarized)
 
     def build_iteration_trace_meta(self, iteration: int) -> tuple[dict[str, Any], dict[str, Any]]:
         iter_call_id = new_call_id(f"quiz-explore-iter-{iteration}")

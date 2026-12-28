@@ -186,8 +186,12 @@ test.describe("mobile knowledge detail", () => {
     expect(newFolder?.width).toBeGreaterThanOrEqual(32);
     expect(newFolder?.height).toBeGreaterThanOrEqual(32);
 
-    await page.getByRole("button", { name: "Settings", exact: true }).scrollIntoViewIfNeeded();
-    await expect(page.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
+    const sectionPicker = page.getByRole("button", { name: /Section.*Files/ });
+    await expect(sectionPicker).toBeVisible();
+    await sectionPicker.click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByRole("button", { name: "Settings", exact: true }).click();
+    await expect(page.getByRole("button", { name: /Section.*Settings/ })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   });
 });

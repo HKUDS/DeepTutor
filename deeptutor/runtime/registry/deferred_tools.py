@@ -162,10 +162,12 @@ class DeferredToolLoader:
         capability_names: set[str] | None = None,
         guides: dict[str, str] | None = None,
         proxied: set[str] | None = None,
+        prune_missing: bool = True,
     ) -> None:
         self._registry = registry
         self._session_id = session_id
         self._loaded = set(loaded)
+        self._prune_missing = prune_missing
         # ``None`` = every deferred tool is loadable; a set restricts the
         # loadable pool (e.g. a partner's configured MCP tool whitelist).
         # Enforced here, not only at manifest time, so the model cannot load
@@ -284,9 +286,15 @@ class DeferredToolLoader:
         self._loaded -= foreign
         self._retained |= foreign
         if stale:
-            # Server removed/renamed since last turn — drop quietly.
             self._loaded -= stale
-            self._persist()
+            if self._prune_missing:
+                # Server removed/renamed since last turn — drop quietly.
+                self._persist()
+            else:
+                # Missing registry entries can be pruned only when discovery
+                # completed. Otherwise retain them in session state without
+                # exposing them to this turn.
+                self._retained |= stale
         return schemas
 
     def load(self, names: list[str], *, native: bool = False) -> dict[str, Any]:
