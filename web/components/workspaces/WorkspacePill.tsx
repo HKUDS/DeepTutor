@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { useLingerExpand } from "@/hooks/use-linger-expand";
 import { useAuthStatus } from "@/hooks/useAuthStatus";
 import ToolbarLabel from "@/components/chat/home/ToolbarLabel";
+import { useChatWorkspaceList } from "@/hooks/useChatWorkspaceList";
 import { getWorkspaceCatalog, saveWorkspace, type ChatWorkspaceRegistration, type WorkspaceCapabilities } from "@/lib/workspaces-api";
 
 const ServerFolderPicker = dynamic(() => import("./ServerFolderPicker").then(module => module.ServerFolderPicker), { ssr: false });
@@ -48,6 +49,7 @@ export function WorkspacePill({
 }) {
   const { t } = useTranslation();
   const auth = useAuthStatus();
+  const { missingLabel } = useChatWorkspaceList();
   const [capabilities, setCapabilities] = useState<WorkspaceCapabilities | null | undefined>(undefined);
   const [creating, setCreating] = useState(false);
   const [browsing, setBrowsing] = useState(false);
@@ -110,7 +112,7 @@ export function WorkspacePill({
   const label = active
     ? active.display_name
     : workspaceId
-      ? t("Workspace unavailable")
+      ? t(missingLabel)
       : t("Default workspace");
 
   if (readOnly) {

@@ -21,6 +21,9 @@ vi.mock('@/lib/settings-extensions', () => ({ applyExtensionPayload: vi.fn() }))
 vi.mock('@/context/AppShellContext', () => ({
   useAppShell: () => ({ language: 'en', setLanguage: shell.setLanguage }),
 }))
+vi.mock('@/components/feedback/FeedbackDialog', () => ({
+  FeedbackDialog: () => <div role="dialog" />,
+}))
 vi.mock('@/components/layout/AppShell', () => ({
   useSidebarDrawer: () => ({ close: shell.close }),
 }))
@@ -201,6 +204,10 @@ it('keeps an independent reply language and changes layout without a second serv
   await waitFor(() => expect(shell.setLanguage).toHaveBeenCalledWith('zh'))
   expect(applyExtensionPayload).toHaveBeenCalledWith('ui', { language: 'zh' })
   await open()
+  fireEvent.click(item('profileMenu.help'))
+  fireEvent.click(item('Interface layout layout.focus'))
+  fireEvent.click(item('Interface layout'))
+  expect(item('Documentation')).toBeVisible()
   fireEvent.click(item('Interface layout layout.focus'))
   fireEvent.click(screen.getByRole('menuitemradio', { name: 'layout.classic' }))
   expect(localStorage.getItem(UI_LAYOUT_STORAGE_KEY)).toBe('classic')
@@ -224,4 +231,27 @@ it('does not expose browser-local details while auth is unavailable', async () =
   expect(screen.queryByRole('menuitem', { name: 'My profile' })).toBeNull()
   expect(screen.queryByText('Private name')).toBeNull()
   expect(screen.queryByText('Admin')).toBeNull()
+})
+
+it('opens the feedback form, or GitHub for a supervised learner', async () => {
+  const { unmount } = render(<FocusAccountMenu collapsed={false} />)
+  await open()
+  fireEvent.click(item('profileMenu.feedback'))
+  expect(screen.getByRole('dialog')).toBeVisible()
+  expect(screen.queryByRole('menu')).toBeNull()
+  unmount()
+
+  vi.mocked(fetchAuthStatus).mockResolvedValue({
+    enabled: true,
+    authenticated: true,
+    user_id: 'learner-1',
+    username: 'Sam',
+    preset: 'learner',
+  })
+  render(<FocusAccountMenu collapsed={false} />)
+  await open('Sam')
+  expect(item('profileMenu.feedback')).toHaveAttribute(
+    'href',
+    'https://github.com/HKUDS/DeepTutor/issues/new/choose'
+  )
 })

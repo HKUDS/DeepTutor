@@ -8,6 +8,7 @@ export const PERSONALIZATION_ROOTS = [
   '/agents',
   '/space/personas',
   '/space/skills',
+  '/space/html',
   '/space/mcp',
   '/space/cli-apps',
   '/memory',

@@ -162,6 +162,20 @@ it('creates managed folders and registers existing folders from settings', async
   )
 })
 
+it('does not offer to create a saved workspace again when only the reload fails', async () => {
+  render(<WorkspaceSettingsSection />)
+  await screen.findByText('/materials/algebra')
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'New workspace' })) })
+  fireEvent.change(screen.getByPlaceholderText('e.g. Probability'), { target: { value: 'Geometry' } })
+  fixtures.catalog.mockRejectedValueOnce(new Error('offline'))
+  fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('offline')
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Create workspace' })).toBeNull())
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  expect(fixtures.save).toHaveBeenCalledOnce()
+})
+
 it('migrates the root through the explicit location action', async () => {
   render(<WorkspaceSettingsSection />)
   await screen.findByText('/materials/algebra')

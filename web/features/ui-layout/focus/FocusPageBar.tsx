@@ -2,8 +2,8 @@
 
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { useEffect, useRef } from 'react'
-import { ChevronLeft, Menu, SquarePen } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight, Menu, SquarePen } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSidebarDrawer } from '@/components/layout/AppShell'
 import { usePageSlotRef } from '@/components/layout/PageChrome'
@@ -92,6 +92,30 @@ export function FocusPageBar() {
 function PlaceTabs({ section, current }: { section: PageSection; current: string }) {
   const router = useRouter()
   const rowRef = useRef<HTMLElement>(null)
+  const [more, setMore] = useState({ before: false, after: false })
+  // Which side still has tabs out of view: as the row scrolls, as the window
+  // changes, and as the tabs do (a language switch rewrites them).
+  useEffect(() => {
+    const row = rowRef.current
+    if (!row) return
+    const measure = () => {
+      const rest = row.scrollWidth - row.clientWidth - row.scrollLeft
+      const next = { before: row.scrollLeft > 1, after: rest > 1 }
+      setMore(now => (now.before === next.before && now.after === next.after ? now : next))
+    }
+    const sizes = new ResizeObserver(measure)
+    sizes.observe(row)
+    for (const tab of row.children) sizes.observe(tab)
+    row.addEventListener('scroll', measure, { passive: true })
+    return () => {
+      sizes.disconnect()
+      row.removeEventListener('scroll', measure)
+    }
+  }, [section.pages.length])
+  const scrollTabs = (direction: 1 | -1) => {
+    const row = rowRef.current
+    row?.scrollBy({ left: direction * row.clientWidth * 0.7, behavior: 'smooth' })
+  }
   // On a narrow screen the row scrolls; the open page's tab is kept in view.
   useEffect(() => {
     const row = rowRef.current
@@ -99,19 +123,33 @@ function PlaceTabs({ section, current }: { section: PageSection; current: string
     if (row && tab) row.scrollLeft = tab.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2
   }, [current])
   return (
-    <nav ref={rowRef} aria-label={section.label} className="dt-focus-tabs">
-      {section.pages.map(page => (
-        <Link
-          key={page.href}
-          href={page.href}
-          prefetch={false}
-          onPointerEnter={() => router.prefetch(page.href)}
-          aria-current={page.href === current ? 'page' : undefined}
-          className="dt-focus-tab"
-        >
-          {page.label}
-        </Link>
-      ))}
-    </nav>
+    <div className="dt-focus-tabs-frame">
+      <nav ref={rowRef} aria-label={section.label} className="dt-focus-tabs">
+        {section.pages.map(page => (
+          <Link
+            key={page.href}
+            href={page.href}
+            prefetch={false}
+            onPointerEnter={() => router.prefetch(page.href)}
+            aria-current={page.href === current ? 'page' : undefined}
+            className="dt-focus-tab"
+          >
+            {page.label}
+          </Link>
+        ))}
+      </nav>
+      {/* For the pointer only: every tab is already in the Tab order, and
+          focusing one scrolls it clear of these. */}
+      {more.before && (
+        <button type="button" aria-hidden tabIndex={-1} className="dt-focus-tabs-more is-before" onClick={() => scrollTabs(-1)}>
+          <ChevronLeft size={17} strokeWidth={1.8} />
+        </button>
+      )}
+      {more.after && (
+        <button type="button" aria-hidden tabIndex={-1} className="dt-focus-tabs-more is-after" onClick={() => scrollTabs(1)}>
+          <ChevronRight size={17} strokeWidth={1.8} />
+        </button>
+      )}
+    </div>
   )
 }

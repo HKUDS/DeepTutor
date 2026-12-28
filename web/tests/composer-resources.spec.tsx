@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   cleanup,
   fireEvent,
@@ -10,6 +10,7 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 import { Wand2 } from "lucide-react";
 import ComposerResources from "@/components/chat/home/ComposerResources";
+import { TrayList, TrayOption, TraySearch } from "@/components/chat/home/ComposerTrayMenu";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -18,7 +19,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
-function Harness() {
+function Harness({ list }: { list?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -41,7 +42,7 @@ function Harness() {
             icon: Wand2,
             count: picked ? 1 : 0,
             summary: "Workspace default",
-            node: (
+            node: list ?? (
               <button onClick={() => setPicked(!picked)} aria-pressed={picked}>
                 Tutor
               </button>
@@ -89,6 +90,39 @@ it("walks its rows from the keyboard, in and back out", () => {
   expect(rows()).toEqual(["navigation.learning", "Books"]);
   fireEvent.keyDown(card(), { key: "ArrowLeft" });
   expect(rows()).toEqual(["Skills1", "navigation.learning"].map((row) => row.replace("1", "Workspace default")));
+});
+
+it.each([
+  ["isComposing", { isComposing: true }],
+  ["key code 229", { keyCode: 229 }],
+])("leaves a list's search to an open input method (%s)", (_, composing) => {
+  render(
+    <Harness
+      list={
+        <>
+          <TraySearch value="zhong" onChange={() => {}} placeholder="Search" />
+          <TrayList label="Skills">
+            <TrayOption title="Zhong" selected={false} leading={null} onSelect={() => {}} />
+          </TrayList>
+        </>
+      }
+    />,
+  );
+  fireEvent.click(trigger());
+  fireEvent.click(screen.getByRole("button", { name: /Skills/ }));
+  const search = screen.getByRole("searchbox", { name: "Search" });
+  expect(search).toHaveFocus();
+  for (const key of ["ArrowDown", "ArrowUp", "Enter", "Escape"]) {
+    expect(fireEvent.keyDown(search, { key, ...composing })).toBe(true);
+    // Still in the list, not back at the first level.
+    expect(search).toBeInTheDocument();
+    expect(search).toHaveFocus();
+  }
+  fireEvent.keyDown(search, { key: "ArrowDown" });
+  expect(screen.getByRole("option", { name: "Zhong" })).toHaveFocus();
+  fireEvent.keyDown(search, { key: "Escape" });
+  expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+  expect(card()).toBeInTheDocument();
 });
 
 it("closes on an outside click", async () => {

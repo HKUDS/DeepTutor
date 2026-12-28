@@ -71,6 +71,12 @@ import {
   type DeepQuestionFormConfig,
 } from "@/lib/quiz-types";
 import {
+  hasPaperAttachment,
+  isPdfAttachment,
+  quizConfigIssues,
+} from "@/lib/quiz-config-validation";
+import { currentWorkspaceDraftLocation } from "@/lib/workspace-drafts";
+import {
   DEFAULT_VISUALIZE_CONFIG,
   buildVisualizeWSConfig,
   type VisualizeFormConfig,
@@ -155,6 +161,24 @@ const CHAT_ONLY_CAPABILITY = {
   icon: MessageSquare,
   allowedTools: [],
 } satisfies CapabilityDef;
+
+/**
+ * What the server will mimic, in its order: the panel's PDF, the first PDF on
+ * the message, the parsed folder, then every other readable document. Files
+ * are compared by identity, so the same file added again is a new paper.
+ */
+function mimicPaper(
+  config: DeepQuestionFormConfig,
+  panelPdf: File | null,
+  attachments: ReadonlyArray<PendingAttachment>,
+): ReadonlyArray<unknown> {
+  if (config.mode !== "mimic") return [];
+  const pdf = panelPdf ?? attachments.find(isPdfAttachment);
+  if (pdf) return [pdf];
+  const folder = config.paper_path.trim();
+  if (folder) return [folder];
+  return attachments.filter((item) => hasPaperAttachment([item]));
+}
 
 interface StandaloneComposerProps {
   /** Route a send. The composer clears its own transient selections after. */
@@ -321,6 +345,8 @@ function StandaloneComposerImpl({
   );
   const [capabilityConfigConfirmed, setCapabilityConfigConfirmed] =
     useState(false);
+  // The mode and paper the learner had in front of them when they confirmed.
+  const [confirmedFor, setConfirmedFor] = useState<ReadonlyArray<unknown>>([]);
 
   const [ownKnowledgeBases, setOwnKnowledgeBases] = useState<string[]>([]);
   const selectedKnowledgeBases = controlledKnowledgeBases ?? ownKnowledgeBases;
@@ -834,10 +860,28 @@ function StandaloneComposerImpl({
     () => validateResearchConfig(researchConfig),
     [researchConfig],
   );
-  const quizValidationErrors =
-    quizConfig.mode === "mimic" && !quizPdf
-      ? [t("Upload a PDF to mimic its question style.")]
-      : [];
+  const quizPaperAttached = hasPaperAttachment(attachments);
+  const confirmable = [
+    activeCap.value,
+    ...(isQuizMode ? mimicPaper(quizConfig, quizPdf, attachments) : []),
+  ];
+  // Another paper was never confirmed. Dropping the flag, rather than only
+  // comparing, keeps it dropped if the first paper takes its place again.
+  const confirmedSomethingElse =
+    capabilityConfigConfirmed &&
+    (confirmable.length !== confirmedFor.length ||
+      confirmable.some((item, index) => item !== confirmedFor[index]));
+  if (confirmedSomethingElse) setCapabilityConfigConfirmed(false);
+  const confirmConfig = () => {
+    setConfirmedFor(confirmable);
+    setCapabilityConfigConfirmed(true);
+  };
+  const configConfirmed =
+    capabilityConfigConfirmed &&
+    !confirmedSomethingElse &&
+    (!isQuizMode ||
+      quizConfigIssues(quizConfig, Boolean(quizPdf) || quizPaperAttached)
+        .length === 0);
 
   const selectCapability = useCallback(
     (value: string) => {
@@ -866,15 +910,28 @@ function StandaloneComposerImpl({
       if (isQuizMode) {
         config = buildQuizWSConfig(quizConfig);
         if (quizConfig.mode === "mimic" && quizPdf) {
+          const sentFrom = currentWorkspaceDraftLocation();
           const raw = await readFileAsDataUrl(quizPdf);
+          // Reading takes a moment, and the host submits to whichever
+          // conversation is open by then. Keep the draft instead.
+          const now = currentWorkspaceDraftLocation();
+          if (
+            !mountedRef.current ||
+            now.workspaceId !== sentFrom.workspaceId ||
+            now.pathname !== sentFrom.pathname
+          ) {
+            return false;
+          }
+          // The server mimics the first PDF it finds, so the paper chosen in
+          // the form goes ahead of any PDF attached to the message.
           outgoingAttachments = [
-            ...outgoingAttachments,
             {
               type: "pdf",
               filename: quizPdf.name,
               base64: extractBase64FromDataUrl(raw),
               mime_type: "application/pdf",
             },
+            ...outgoingAttachments,
           ];
         }
       } else if (isVisualizeMode) {
@@ -961,10 +1018,9 @@ function StandaloneComposerImpl({
       {isQuizMode ? (
         <CapabilityConfigCard
           capability="deep_question"
-          confirmed={capabilityConfigConfirmed}
-          canConfirm={quizValidationErrors.length === 0}
-          validationErrors={quizValidationErrors}
-          onConfirm={() => setCapabilityConfigConfirmed(true)}
+          confirmed={configConfirmed}
+          canConfirm
+          onConfirm={confirmConfig}
         >
           <QuizConfigPanel
             value={quizConfig}
@@ -977,14 +1033,16 @@ function StandaloneComposerImpl({
               setQuizPdf(file);
               setCapabilityConfigConfirmed(false);
             }}
+            paperAttached={quizPaperAttached}
+            attachedPdfName={attachments.find(isPdfAttachment)?.filename ?? null}
           />
         </CapabilityConfigCard>
       ) : isVisualizeMode ? (
         <CapabilityConfigCard
           capability="visualize"
-          confirmed={capabilityConfigConfirmed}
+          confirmed={configConfirmed}
           canConfirm
-          onConfirm={() => setCapabilityConfigConfirmed(true)}
+          onConfirm={confirmConfig}
         >
           <VisualizeConfigPanel
             value={visualizeConfig}
@@ -997,10 +1055,10 @@ function StandaloneComposerImpl({
       ) : (
         <CapabilityConfigCard
           capability="deep_research"
-          confirmed={capabilityConfigConfirmed}
+          confirmed={configConfirmed}
           canConfirm={researchValidation.valid}
           validationErrors={Object.values(researchValidation.errors)}
-          onConfirm={() => setCapabilityConfigConfirmed(true)}
+          onConfirm={confirmConfig}
         >
           <ResearchConfigPanel
             value={researchConfig}
@@ -1068,7 +1126,7 @@ function StandaloneComposerImpl({
         awaitingUserReply={awaitingUserReply}
         isVisualizeMode={isVisualizeMode}
         capabilityNeedsConfig={capabilityNeedsConfig}
-        capabilityConfigConfirmed={capabilityConfigConfirmed}
+        capabilityConfigConfirmed={configConfirmed}
         onRequestConfigConfirm={() => setCapabilityConfigConfirmed(false)}
         capabilities={resolvedCapabilities}
         onSetCapMenuOpen={setCapMenuOpen}

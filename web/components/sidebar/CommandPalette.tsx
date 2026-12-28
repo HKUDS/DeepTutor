@@ -14,7 +14,9 @@ import {
 import { settingsPageLabel, visibleSettingsPages } from '@/features/settings/navigation/settings-pages'
 import { useCapabilityFilter } from '@/features/capabilities/useCapabilityCatalog'
 import { useLearningIndex } from '@/hooks/useLearningIndex'
+import { moduleRouteAvailable, useModules } from '@/hooks/useModules'
 import { usePartnerNavigation } from '@/hooks/usePartnerNavigation'
+import { RESOURCE_KINDS, RESOURCE_KIND_ORDER, useResourceIndex } from '@/hooks/useResourceIndex'
 import { allLearningActivity } from '@/lib/learning-dashboard'
 import { fetchAuthStatus } from '@/lib/auth'
 import { navigateTask } from '@/lib/workspace-scope'
@@ -35,15 +37,29 @@ interface PaletteItem {
 interface PaletteGroup {
   title: string
   items: PaletteItem[]
+  /** How many match in all, when more do than are listed. */
+  total?: number
 }
+/** One list the search reads, and how far reading it got. */
+interface PaletteSource {
+  label: string
+  pending: boolean
+  failed: boolean
+}
+
+const MATCH_LIMIT = 6
 
 const glyph = (Icon: LucideIcon) => <Icon size={16} strokeWidth={1.6} />
 const includes = (text: string, query: string) => text.toLocaleLowerCase().includes(query)
 
 /**
  * ⌘K: one field that finds anything the sidebar holds — places, conversations,
- * learning, partners — and opens it. It reads the same sources as the sidebar
- * shelves (all client-cached), so opening it costs no extra round trip.
+ * learning, partners, and the workspace's knowledge bases, notes and favorites —
+ * and opens it. Names only, never what is inside them. The lists are those the
+ * sidebar shelves and `/space` read, all of the workspace the tab is in, and are
+ * filtered here: a keystroke sends no request, so no late answer to an earlier
+ * query can replace the current one. What does arrive late is a whole list;
+ * until every one has, an empty result is "loading", not "nothing".
  */
 export function CommandPalette({
   open,
@@ -51,6 +67,9 @@ export function CommandPalette({
   categories,
   allowedSurfaces,
   sessions,
+  sessionsLoading = false,
+  sessionsFailed = false,
+  onRetrySessions,
   onSelectSession,
   onNewChat,
 }: {
@@ -59,17 +78,47 @@ export function CommandPalette({
   categories: readonly { id: string; label: string; icon: LucideIcon; href: string }[]
   allowedSurfaces: string[] | null
   sessions: SessionSummary[]
+  sessionsLoading?: boolean
+  sessionsFailed?: boolean
+  onRetrySessions?: () => void
   onSelectSession?: (sessionId: string) => void | Promise<void>
   onNewChat: () => void
 }) {
   const { t, i18n } = useTranslation()
   const router = useRouter()
   const available = useCapabilityFilter()
-  const { sources } = useLearningIndex(open)
-  const { data: partnerData } = usePartnerNavigation(open)
+  const { modules } = useModules()
+  // Ask only for what this account can open; the rest would answer 403 or 404.
+  const reachable = (href: string) =>
+    navVisibleUnderPolicy(href, allowedSurfaces) && (!modules || moduleRouteAvailable(href, modules))
+  const partnersVisible = reachable('/partners')
+  const spaceVisible = navVisibleUnderPolicy('/space', allowedSurfaces)
+  const resourceKinds = useMemo(
+    () =>
+      RESOURCE_KIND_ORDER.filter(
+        kind => spaceVisible && (!modules || moduleRouteAvailable(RESOURCE_KINDS[kind].href, modules))
+      ),
+    [spaceVisible, modules]
+  )
+  const { sources, failed: learningFailed, settled: learningSettled, retry: retryLearning } = useLearningIndex(open)
+  const {
+    data: partnerData,
+    error: partnersFailed,
+    settled: partnersSettled,
+    retry: retryPartners,
+  } = usePartnerNavigation(open && partnersVisible)
+  const {
+    rows: resourceRows,
+    pending: resourcesPending,
+    failed: resourcesFailed,
+    retry: retryResources,
+  } = useResourceIndex(open && spaceVisible)
   const [query, setQuery] = useState('')
-  const [activeIndex, setActiveIndex] = useState(0)
+  // The row the reader moved to, by id: a list that arrives above it must not
+  // slide another row under Enter. Null is the first row, whichever that is.
+  const [activeId, setActiveId] = useState<string | null>(null)
   const [settingsAccess, setSettingsAccess] = useState(PENDING_SETTINGS_ACCESS)
+  const [settingsSettled, setSettingsSettled] = useState(false)
   useEffect(() => {
     let alive = true
     void fetchAuthStatus()
@@ -78,6 +127,9 @@ export function CommandPalette({
       })
       // Without it only the pages every account has are offered.
       .catch(() => undefined)
+      .finally(() => {
+        if (alive) setSettingsSettled(true)
+      })
     return () => {
       alive = false
     }
@@ -199,7 +251,7 @@ export function CommandPalette({
         run: go(item.href),
       }
     })
-    const partners: PaletteItem[] = [
+    const partners: PaletteItem[] = !partnersVisible ? [] : [
       ...partnerData.partners.map(partner => ({
         id: `partner:${partner.partner_id}`,
         label: partner.name,
@@ -214,26 +266,66 @@ export function CommandPalette({
         run: go(`/partners/groups/${encodeURIComponent(group.group_id)}`),
       })),
     ]
-    const pick = (items: PaletteItem[], idle: number) => {
-      if (!q) return items.slice(0, idle)
+    const kept: PaletteItem[] = resourceRows
+      .filter(row => resourceKinds.includes(row.kind))
+      .map(row => ({
+        id: `kept:${row.kind}:${row.id}`,
+        label: row.title || t('Untitled'),
+        detail: t(RESOURCE_KINDS[row.kind].title),
+        icon: glyph(RESOURCE_KINDS[row.kind].icon),
+        run: go(row.href),
+      }))
+    const pick = (items: PaletteItem[], idle: number): Pick<PaletteGroup, 'items' | 'total'> => {
+      if (!q) return { items: items.slice(0, idle) }
       const byName = items.filter(item => includes(item.label, q))
       const byOther = items.filter(
         item => !byName.includes(item) && includes(`${item.detail ?? ''} ${item.aliases ?? ''}`, q)
       )
-      return [...byName, ...byOther].slice(0, 6)
+      const matches = [...byName, ...byOther]
+      return {
+        items: matches.slice(0, MATCH_LIMIT),
+        total: matches.length > MATCH_LIMIT ? matches.length : undefined,
+      }
     }
     return [
-      { title: t('navigation.jumpTo'), items: pick(places, 1 + categories.length + 2) },
-      { title: t('Settings'), items: pick(settings, 0) },
-      { title: t('Conversations'), items: pick(conversations, 5) },
-      { title: t('Little Tutor'), items: pick(sideChats, q ? 6 : 3) },
-      { title: t('navigation.learning'), items: pick(learning, q ? 6 : 0) },
-      { title: t('navigation.partners'), items: pick(partners, q ? 6 : 0) },
+      { title: t('navigation.jumpTo'), ...pick(places, 1 + categories.length + 2) },
+      { title: t('Settings'), ...pick(settings, 0) },
+      { title: t('Conversations'), ...pick(conversations, 5) },
+      { title: t('Little Tutor'), ...pick(sideChats, 3) },
+      { title: t('navigation.learning'), ...pick(learning, 0) },
+      { title: t('navigation.partners'), ...pick(partners, 0) },
+      { title: t('navigation.resources'), ...pick(kept, 0) },
     ].filter(group => group.items.length > 0)
-  }, [query, categories, allowedSurfaces, available, sessions, sources, partnerData, settingsAccess, onSelectSession, onNewChat, router.push, t, i18n])
+  }, [query, categories, allowedSurfaces, available, sessions, sources, partnerData, partnersVisible, resourceRows, resourceKinds, settingsAccess, onSelectSession, onNewChat, router.push, t, i18n])
 
   const flat = groups.flatMap(group => group.items)
-  const current = Math.min(activeIndex, Math.max(0, flat.length - 1))
+  const current = Math.max(0, flat.findIndex(item => item.id === activeId))
+
+  const lists: PaletteSource[] = [
+    { label: t('navigation.jumpTo'), pending: false, failed: false },
+    { label: t('Settings'), pending: !settingsSettled, failed: false },
+    { label: t('Conversations'), pending: sessionsLoading, failed: sessionsFailed },
+    { label: t('navigation.learning'), pending: !learningSettled, failed: learningFailed.length > 0 },
+    ...(partnersVisible
+      ? [{ label: t('navigation.partners'), pending: !partnersSettled, failed: partnersFailed }]
+      : []),
+    ...resourceKinds.map(kind => ({
+      label: t(RESOURCE_KINDS[kind].title),
+      pending: resourcesPending.includes(kind),
+      failed: resourcesFailed.includes(kind),
+    })),
+  ]
+  const searching = query.trim() !== ''
+  const pending = searching && lists.some(list => list.pending)
+  const unread = searching ? lists.filter(list => list.failed && !list.pending) : []
+  const names = (rows: PaletteSource[]) => rows.map(list => list.label).join(' · ')
+  const retry = () => {
+    if (sessionsFailed) onRetrySessions?.()
+    if (learningFailed.length) retryLearning()
+    if (partnersVisible && partnersFailed) retryPartners()
+    if (resourcesFailed.length) retryResources()
+    inputRef.current?.focus()
+  }
 
   useEffect(() => {
     listRef.current?.querySelector(`[data-index="${current}"]`)?.scrollIntoView({ block: 'nearest' })
@@ -249,7 +341,18 @@ export function CommandPalette({
   let index = -1
   return createPortal(
     <div className="dt-palette-backdrop" onPointerDown={event => event.target === event.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={t('navigation.searchEverything')} className="dt-palette">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('navigation.searchEverything')}
+        className="dt-palette"
+        onKeyDown={event => {
+          // While an input method is composing, these keys belong to it.
+          if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
+          event.preventDefault()
+          onClose()
+        }}
+      >
         <div className="dt-palette-field">
           <Search size={17} strokeWidth={1.7} className="shrink-0 opacity-50" />
           <input
@@ -262,19 +365,17 @@ export function CommandPalette({
             placeholder={t('navigation.searchEverything')}
             onChange={event => {
               setQuery(event.target.value)
-              setActiveIndex(0)
+              setActiveId(null)
             }}
             onKeyDown={event => {
+              if (event.nativeEvent.isComposing) return
               if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 event.preventDefault()
                 const step = event.key === 'ArrowDown' ? 1 : -1
-                setActiveIndex((current + step + flat.length) % Math.max(1, flat.length))
+                setActiveId(flat[(current + step + flat.length) % flat.length]?.id ?? null)
               } else if (event.key === 'Enter') {
                 event.preventDefault()
                 run(flat[current])
-              } else if (event.key === 'Escape') {
-                event.preventDefault()
-                onClose()
               }
             }}
           />
@@ -282,7 +383,10 @@ export function CommandPalette({
         <div ref={listRef} id="dt-palette-results" role="listbox" className="dt-palette-results">
           {groups.map(group => (
             <div key={group.title} role="group" aria-label={group.title}>
-              <div className="dt-palette-group">{group.title}</div>
+              <div className="dt-palette-group">
+                {group.title}
+                {group.total !== undefined && <span className="tabular-nums">{` · ${group.items.length} / ${group.total}`}</span>}
+              </div>
               {group.items.map(item => {
                 index += 1
                 const position = index
@@ -293,7 +397,7 @@ export function CommandPalette({
                     data-index={position}
                     role="option"
                     aria-selected={position === current}
-                    onPointerMove={() => position !== current && setActiveIndex(position)}
+                    onPointerMove={() => position !== current && setActiveId(item.id)}
                     onClick={() => run(item)}
                     className="dt-palette-item"
                   >
@@ -306,7 +410,30 @@ export function CommandPalette({
               })}
             </div>
           ))}
-          {!flat.length && <p className="dt-palette-empty">{t('navigation.noResults')}</p>}
+        </div>
+        <div role="status">
+          {pending ? (
+            <p className="dt-palette-empty">{t('Loading…')}</p>
+          ) : (
+            !flat.length && (
+              <div className="dt-palette-empty">
+                {!unread.length && <p>{t('navigation.noResults')}</p>}
+                <p className="mt-1">
+                  {t('navigation.searchScope', { places: names(lists.filter(list => !list.failed)) })}
+                </p>
+              </div>
+            )
+          )}
+          {unread.length > 0 && (
+            <div className="flex items-center gap-3 border-t border-border px-4 py-2.5 text-[12.5px]">
+              <p className="min-w-0 flex-1">
+                {t('navigation.loadError')} {names(unread)}
+              </p>
+              <button type="button" onClick={retry} className="shrink-0 font-medium underline underline-offset-2">
+                {t('Retry')}
+              </button>
+            </div>
+          )}
         </div>
         <div className="dt-palette-hints" aria-hidden>
           <span><kbd>↑</kbd><kbd>↓</kbd> {t('navigation.paletteSelect')}</span>

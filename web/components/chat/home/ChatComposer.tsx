@@ -66,14 +66,16 @@ import { countSelectedBookPages, type SelectedBookReference } from "@/lib/book-r
 import type { SelectedReadingReference } from "@/lib/reading-references";
 import { usePartnerRoster } from "@/hooks/usePartnerRoster";
 import { usePartnerGroups } from "@/hooks/usePartnerGroups";
-import ContextBudgetChip, { type ContextBudget } from "./ContextBudgetChip";
+import ContextBudgetChip from "./ContextBudgetChip";
+import { createBudgetDraft, estimateAttachments, type ContextBudget } from "@/features/chat/model/context-budget";
+import type { ContextBranch } from "@/features/chat/transport/context-summary";
 import ComposerResources, {
   type ComposerResourceItem,
 } from "./ComposerResources";
 import KnowledgeSelector from "./KnowledgeSelector";
 import ModelSelector from "./ModelSelector";
 import styles from "./ChatComposer.module.css";
-import { ComposerTray, type TrayMode } from "./ComposerTray";
+import { ComposerTray, type TrayCreate, type TrayMode } from "./ComposerTray";
 import { PartnerLinkList, type AnswerModeProps, type PartnerLinkProps } from "./AnswerModeMenu";
 import { ConnectorList, SkillList } from "./ComposerExtensions";
 import type { LeadToken } from "./ComposerLead";
@@ -255,6 +257,8 @@ export default memo(function ChatComposer({
   llmOptionsError,
   onRefreshLLMOptions,
   contextBudget = null,
+  previewDraftBudget = false,
+  contextBranch,
   selectedNotebookRecords,
   selectedBookReferences,
   selectedReadingReferences = [],
@@ -381,12 +385,11 @@ export default memo(function ChatComposer({
   llmOptionsLoading: boolean;
   llmOptionsError: boolean;
   onRefreshLLMOptions?: () => void;
-  /**
-   * Context-window breakdown measured on the last turn that reported one.
-   * Omitted by surfaces that don't track it (quiz follow-up) and null until
-   * the first turn completes — the chip is skipped entirely in both cases.
-   */
+  /** The last measured request, if one is available for this branch. */
   contextBudget?: ContextBudget | null;
+  /** Only main chat opts into a draft-only preview before the first result. */
+  previewDraftBudget?: boolean;
+  contextBranch?: ContextBranch;
   selectedNotebookRecords: SelectedRecord[];
   selectedBookReferences: SelectedBookReference[];
   selectedReadingReferences?: SelectedReadingReference[];
@@ -564,6 +567,7 @@ export default memo(function ChatComposer({
   const CapIcon = activeCap.icon;
 
   const [hasContent, setHasContent] = useState(false);
+  const [budgetDraft] = useState(createBudgetDraft);
   const [requestedResourceKey, setRequestedResourceKey] = useState<string | undefined>(undefined);
   const [focusRingArmed, setFocusRingArmed] = useState(false);
   const [moreCapsOpen, setMoreCapsOpen] = useState(false);
@@ -1009,6 +1013,7 @@ export default memo(function ChatComposer({
   // doesn't get re-rendered just because we observed a content-empty toggle.
   const handleInputChange = useCallback((val: string) => {
     draftTextRef.current = val;
+    budgetDraft.update(val);
     const next = !!val.trim();
     setHasContent((prev) => (prev === next ? prev : next));
     if (!draftPersistence || suppressDraftSaveRef.current) return;
@@ -1020,7 +1025,7 @@ export default memo(function ChatComposer({
     }
     draftLocationRef.current = currentWorkspaceDraftLocation();
     scheduleDraftSave();
-  }, [draftPersistence, scheduleDraftSave]);
+  }, [budgetDraft, draftPersistence, scheduleDraftSave]);
 
   const doSend = useCallback(
     async (content: string) => {
@@ -1218,8 +1223,15 @@ export default memo(function ChatComposer({
   const trayMode: TrayMode | undefined = modeInTray
     ? { capabilities, value: activeCap.value, onChange: handleSelectCapability }
     : undefined;
-  // Create mode is no longer offered. A conversation saved in it still shows
-  // its chip, so the reader can see why turns author a draft and leave it.
+  // Creating works on the plain chat loop, so picking a kind leaves the mode;
+  // picking a mode leaves create in the parent's handler.
+  const trayCreate: TrayCreate | undefined = onCreateTargetChange && {
+    value: createTarget,
+    onChange: (kind) => {
+      if (kind && activeCap.value) handleSelectCapability("");
+      onCreateTargetChange(kind);
+    },
+  };
   const createKindDef = isCreationKind(createTarget) ? CREATE_KINDS[createTarget] : null;
   const createToken: LeadToken[] =
     onCreateTargetChange && createKindDef
@@ -1913,7 +1925,18 @@ export default memo(function ChatComposer({
                   />
                 ) : null}
 
-                {contextBudget ? <ContextBudgetChip budget={contextBudget} /> : null}
+                {contextBudget || contextBranch || previewDraftBudget ? (
+                  <ContextBudgetChip
+                    key={JSON.stringify([contextBranch?.workspaceId, contextBranch?.sessionId, contextBranch?.leafMessageId])}
+                    budget={contextBudget}
+                    draft={budgetDraft}
+                    attachmentTokens={estimateAttachments(attachments)}
+                    model={effortModelOption}
+                    selection={llmSelection}
+                    branch={contextBranch}
+                    busy={isStreaming || inputDisabled}
+                  />
+                ) : null}
 
                 {(controls?.voice !== false || recorder.state !== "idle") && <Tooltip
                   label={recorder.state === "recording" ? t("Stop recording") : t("Record voice")}
@@ -2004,11 +2027,12 @@ export default memo(function ChatComposer({
             </div>
           </div>
         </div>
-        {trayMode || answerMode || trayEnd || modelSelectorInTray ? (
+        {trayMode || trayCreate || answerMode || trayEnd || modelSelectorInTray ? (
           <ComposerTray
             controls={controls}
             placement={conversationLayout || docked ? "up" : "down"}
             mode={trayMode}
+            create={trayCreate}
             answer={answerMode}
             end={trayEndContent}
           />

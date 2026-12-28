@@ -1102,6 +1102,25 @@ button.dt-cal-rail-link {
   justify-content: flex-end;
   gap: 8px;
 }
+.dt-cal-editor-footer.is-confirm {
+  align-items: center;
+}
+.dt-cal-editor-footer.is-confirm span {
+  margin-right: auto;
+  font-weight: 500;
+}
+.dt-cal-confirm-target {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+.dt-cal-confirm-target b {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--foreground);
+}
 .dt-cal-reminders {
   display: flex;
   flex-direction: column;
@@ -1206,6 +1225,10 @@ button.dt-cal-rail-link {
   max-width: calc(100vw - 24px);
   max-height: calc(100dvh - 24px);
   overflow-y: auto;
+}
+/* An editor kept open must not float over Settings. */
+body:has([data-page-covered]) .dt-cal-popover {
+  display: none;
 }
 .dt-cal-calendar-more {
   position: absolute;

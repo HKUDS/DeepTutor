@@ -19,6 +19,7 @@ import { CalendarDays, Check, ChevronLeft, ChevronRight, Plus, type LucideIcon }
 import { useTranslation } from "react-i18next";
 import { LearningShelfIcon, PartnersShelfIcon, ResourcesShelfIcon } from "@/components/sidebar/ShelfIcons";
 import { useOutsideClick } from "@/hooks/use-outside-click";
+import { isImeComposing } from "@/lib/composer-keyboard";
 
 /** The sidebar's places, in its order. Each is one row, opening onto its own. */
 const PLACES = [
@@ -326,6 +327,11 @@ export default function ComposerResources({
   }, [shown, level, positioned, mentioning, panelRef]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // Half-typed pinyin: these keys belong to the input method's candidates.
+    if (isImeComposing(event)) {
+      event.stopPropagation();
+      return;
+    }
     const typing = event.target instanceof HTMLInputElement && event.target.type !== "checkbox";
     if (event.key === "Escape" || (event.key === "ArrowLeft" && level && !typing)) {
       event.preventDefault();

@@ -24,9 +24,11 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { UserAvatar } from '@/components/UserAvatar'
+import { FeedbackDialog } from '@/components/feedback/FeedbackDialog'
 import { useSidebarDrawer } from '@/components/layout/AppShell'
 import type { PageSection } from '@/components/sidebar/page-sections'
 import { useAppShell } from '@/context/AppShellContext'
+import { NEW_ISSUE_URL } from '@/lib/feedback-api'
 import {
   nextLanguagePatch,
   readStoredResponseLanguage,
@@ -102,6 +104,7 @@ export function FocusAccountMenu({
   }, [local])
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(false)
+  const [reporting, setReporting] = useState(false)
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
   const [panel, setPanel] = useState<Panel>('main')
@@ -151,6 +154,7 @@ export function FocusAccountMenu({
     const onKey = (event: KeyboardEvent) => {
       if (
         editing ||
+        reporting ||
         isPageCovered() ||
         event.defaultPrevented ||
         !matchesShortcut(event, SHORTCUTS.settings)
@@ -163,7 +167,7 @@ export function FocusAccountMenu({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [drawer, editing, router])
+  }, [drawer, editing, reporting, router])
 
   async function savePreference(
     patch: { theme: ThemePreference } | ReturnType<typeof nextLanguagePatch>
@@ -251,6 +255,7 @@ export function FocusAccountMenu({
       <ChevronRight className="dt-profile-end" />
     </button>
   )
+  const parent: Panel = panel === 'layout' ? 'help' : 'main'
   const divider = <div role="separator" className="dt-menu-divider" />
   return (
     <div
@@ -315,7 +320,7 @@ export function FocusAccountMenu({
             if (panel !== 'main' && (event.key === 'ArrowLeft' || event.key === 'Escape')) {
               event.preventDefault()
               event.stopPropagation()
-              setPanel('main')
+              setPanel(parent)
             }
           }}
         >
@@ -367,10 +372,25 @@ export function FocusAccountMenu({
                   APP_LANGUAGES.find(item => item.code === language)?.labelKey ?? 'language.english'
                 )
               )}
-              {choice('layout', PanelsTopLeft, t('layout.focus'))}
               {divider}
               {link(Settings, t('Settings'), '/settings')}
               {choice('help', CircleHelp)}
+              {account?.preset === 'learner' ? (
+                external(MessageSquare, t('profileMenu.feedback'), NEW_ISSUE_URL)
+              ) : (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="dt-menu-item"
+                  onClick={() => {
+                    done()
+                    setReporting(true)
+                  }}
+                >
+                  <MessageSquare />
+                  {t('profileMenu.feedback')}
+                </button>
+              )}
               {account && divider}
               {account?.role === 'admin' && link(ShieldCheck, t('Admin'), '/admin/users')}
               {account && (
@@ -395,7 +415,7 @@ export function FocusAccountMenu({
                 type="button"
                 role="menuitem"
                 className="dt-menu-item font-medium"
-                onClick={() => setPanel('main')}
+                onClick={() => setPanel(parent)}
               >
                 <ChevronLeft />
                 {titles[panel]}
@@ -452,11 +472,7 @@ export function FocusAccountMenu({
               {panel === 'help' && (
                 <>
                   {external(CircleHelp, t('Documentation'), 'https://docs.deeptutor.info')}
-                  {external(
-                    MessageSquare,
-                    t('profileMenu.feedback'),
-                    'https://github.com/HKUDS/DeepTutor/issues/new/choose'
-                  )}
+                  {choice('layout', PanelsTopLeft, t('layout.focus'))}
                   {link(Info, t('profileMenu.about'), '/settings/about')}
                 </>
               )}
@@ -470,6 +486,7 @@ export function FocusAccountMenu({
         </div>
       )}
       {editing && local && <FocusProfileEditor profile={profile} close={() => setEditing(false)} />}
+      {reporting && <FeedbackDialog close={() => setReporting(false)} />}
     </div>
   )
 }

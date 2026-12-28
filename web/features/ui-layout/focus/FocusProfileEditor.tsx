@@ -4,6 +4,7 @@ import { createElement, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { GitHubAccountField } from '@/components/feedback/GitHubAccountField'
 import { AVATAR_ICONS } from '@/components/UserAvatar'
 import { AVATAR_COLOR_NAMES, AVATAR_COLORS, AVATAR_ICON_NAMES, parseAvatarMarker } from '@/lib/avatar'
 import { Button } from '@/shared/ui/Button'
@@ -197,6 +198,7 @@ export function FocusProfileEditor({
             onChange={event => setBio(event.target.value)}
           />
         </label>
+        <GitHubAccountField />
         {error && (
           <p role="alert" className="text-sm text-destructive">
             {error}

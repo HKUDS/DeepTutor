@@ -15,6 +15,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
 import { useOutsideClick } from "@/hooks/use-outside-click";
+import { isImeComposing } from "@/lib/composer-keyboard";
 import { Tooltip } from "@/shared/ui/Tooltip";
 import { useResourceReuse } from "./ResourceReuse";
 import type { ResourceKind } from "@/lib/resource-reuse";
@@ -177,6 +178,11 @@ export function TrayMenu({
   }, [open]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // Half-typed pinyin: these keys belong to the input method's candidates.
+    if (isImeComposing(event)) {
+      event.stopPropagation();
+      return;
+    }
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();

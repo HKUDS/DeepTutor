@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useTranslation } from 'react-i18next'
 import { Check, ChevronDown, PenLine, Plus, Search, type LucideIcon } from 'lucide-react'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
+import { isImeComposing } from '@/lib/composer-keyboard'
 import { formatRelativeTime } from '@/lib/relative-time'
 import type { PageEntry, PageSection } from '@/components/sidebar/page-sections'
 
@@ -175,10 +176,6 @@ export function InstanceCrumb({
   const totalRows = allRows?.length ?? 0
   const hasMore = rows !== null && rows.length < totalRows
   const searchable = Boolean(search) || (items?.length ?? 0) > 7
-  // Typing is the fastest way through a long list; arrows still reach rows.
-  useEffect(() => {
-    if (open && searchable) inputRef.current?.focus()
-  }, [open, searchable])
 
   useEffect(() => {
     if (!open) {
@@ -190,6 +187,27 @@ export function InstanceCrumb({
     pendingFocusIndex.current = null
     rowsRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]')[index]?.focus()
   }, [open, rows])
+
+  // Rows answer after the menu opens, and may answer again without the focused
+  // one. Until the reader moves, focus goes where it would have opened with
+  // them: the search of a long list, else the current row, else the first item.
+  const resting = useRef<Element | null>(null)
+  useEffect(() => {
+    if (!open) {
+      resting.current = null
+      return
+    }
+    const focused = document.activeElement
+    if (resting.current && focused !== resting.current && focused !== document.body) return
+    const menu = rootRef.current
+    if (searchable) inputRef.current?.focus()
+    else if (rows)
+      (
+        menu?.querySelector<HTMLElement>('[role="menuitem"][aria-current="page"]') ??
+        menu?.querySelector<HTMLElement>('[role="menuitem"]')
+      )?.focus()
+    resting.current = document.activeElement
+  }, [open, rootRef, rows, searchable])
 
   const choose = useCallback(
     (item: CrumbItem) => {
@@ -387,6 +405,12 @@ export function CrumbRename({
         onChange={event => onChange(event.target.value)}
         onBlur={onCommit}
         onKeyDown={event => {
+          // Half-typed pinyin: Enter and Escape belong to the input method,
+          // and an open side panel must not take that Escape either.
+          if (isImeComposing(event)) {
+            event.stopPropagation()
+            return
+          }
           if (event.key === 'Enter') {
             event.preventDefault()
             onCommit()

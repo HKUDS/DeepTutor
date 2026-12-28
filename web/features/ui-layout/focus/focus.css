@@ -15,12 +15,14 @@
 .dt-focus-rail-head { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 9px 0 4px; }
 .dt-focus-nav, .dt-focus-foot { display: flex; flex-direction: column; gap: 1px; flex-shrink: 0; padding: 2px 8px; }
 .dt-focus-foot { padding: 4px 8px 8px; }
-.dt-focus-gap { height: 12px; }
+.dt-focus-start { display: flex; gap: 2px; }
+.dt-focus-sidebar.is-rail .dt-focus-start { display: contents; }
 .dt-focus-place, .dt-focus-new {
   display: flex; align-items: center; gap: 10px; width: 100%; height: var(--dt-nav-row); padding: 0 10px;
   border-radius: 8px; font-size: var(--dt-nav-text); font-weight: 450; text-align: left; color: var(--dt-nav-ink);
   transition: background-color 120ms, color 120ms;
 }
+.dt-focus-place.dt-focus-find { justify-content: center; width: var(--dt-nav-row); padding: 0; }
 .dt-focus-place > svg, .dt-focus-new > svg { flex-shrink: 0; width: 17px; height: 17px; opacity: .66; }
 .dt-focus-place:is(:hover, [aria-current="page"]), .dt-focus-new:is(:hover, [aria-current="page"]) { background: rgb(var(--dt-ink) / .06); color: var(--foreground); }
 :is(.dt-focus-place, .dt-focus-new):hover > svg { opacity: .9; }
@@ -135,6 +137,17 @@
   position: relative; background: linear-gradient(var(--border), var(--border)) bottom / calc(100% - var(--dt-focus-gutter) * 2) 1px no-repeat;
 }
 .dt-focus-tabs::-webkit-scrollbar { display: none; }
+/* Tabs out of view: the row fades out under an arrow on that side, and a tab
+   reached by keyboard stops clear of it. */
+.dt-focus-tabs-frame { position: relative; }
+.dt-focus-tabs { scroll-padding-inline: 48px; }
+.dt-focus-tabs-more {
+  position: absolute; inset-block: 0 1px; z-index: 1; display: flex; align-items: center; width: 48px; padding: 0 8px;
+  color: var(--muted-foreground); cursor: pointer;
+}
+.dt-focus-tabs-more.is-before { left: 0; justify-content: flex-start; background: linear-gradient(to right, var(--background) 55%, transparent); }
+.dt-focus-tabs-more.is-after { right: 0; justify-content: flex-end; background: linear-gradient(to left, var(--background) 55%, transparent); }
+.dt-focus-tabs-more:hover { color: var(--foreground); }
 .dt-focus-tab {
   position: relative; flex-shrink: 0; padding: 9px 1px 11px; font-size: 14px; line-height: 20px; color: var(--muted-foreground);
   transition: color 120ms;
@@ -340,7 +353,7 @@
   .dt-bar-tab { padding: 0 7px; }
 
   /* The empty chat fits one screen: greeting, box, ways in. */
-  :has(> .dt-focus-resume[data-compact]) > :first-child { padding-bottom: 28px; }
+  :root[data-ui-layout="focus"] :has(> .dt-chat-home-ways) > :first-child { padding-bottom: 28px; }
   :root[data-ui-layout="focus"] .dt-starter-tabs { gap: 6px; }
   :root[data-ui-layout="focus"] .dt-starter-tab { padding: 0 11px; }
   .dt-focus-card-kind { display: none; }

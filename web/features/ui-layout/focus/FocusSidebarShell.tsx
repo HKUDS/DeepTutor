@@ -68,6 +68,8 @@ export function FocusSidebarShell({
   activeSessionId = null,
   liveSessionIds,
   loadingSessions = false,
+  sessionsFailed = false,
+  onRetrySessions,
   showSessions = false,
   onNewChat,
   onSelectSession,
@@ -152,6 +154,7 @@ export function FocusSidebarShell({
       side="right"
       shortcut={SHORTCUTS.newChat}
       as="div"
+      className={collapsed ? undefined : 'min-w-0 flex-1'}
     >
       <Link
         href="/chat"
@@ -193,25 +196,29 @@ export function FocusSidebarShell({
       </div>
 
       <nav className="dt-focus-nav" aria-label={t('navigation.categories')}>
-        {newChat}
-        <Tooltip
-          label={t('navigation.search')}
-          side="right"
-          shortcut={SHORTCUTS.search}
-          as="div"
-        >
-          <button
-            type="button"
-            className="dt-focus-place"
-            aria-label={t('navigation.search')}
-            aria-haspopup="dialog"
-            onClick={() => setPaletteOpen(true)}
+        {/* Search sits at the end of the new chat row; it takes a row of its
+            own on the rail, or where there is no chat to start. */}
+        <div className="dt-focus-start">
+          {newChat}
+          <Tooltip
+            label={t('navigation.search')}
+            side="right"
+            shortcut={SHORTCUTS.search}
+            as="div"
+            className={collapsed || canChat ? undefined : 'min-w-0 flex-1'}
           >
-            <Search size={18} strokeWidth={1.6} />
-            {!collapsed && <span className="truncate">{t('navigation.search')}</span>}
-          </button>
-        </Tooltip>
-        <div aria-hidden className="dt-focus-gap" />
+            <button
+              type="button"
+              className={`dt-focus-place ${canChat ? 'dt-focus-find' : ''}`}
+              aria-label={t('navigation.search')}
+              aria-haspopup="dialog"
+              onClick={() => setPaletteOpen(true)}
+            >
+              <Search size={18} strokeWidth={1.6} />
+              {!collapsed && !canChat && <span className="truncate">{t('navigation.search')}</span>}
+            </button>
+          </Tooltip>
+        </div>
         {main.map((section, index) => place(section, SHORTCUTS.category(index)))}
       </nav>
 
@@ -279,6 +286,9 @@ export function FocusSidebarShell({
           }))}
           allowedSurfaces={learningPolicy?.allowedSurfaces ?? null}
           sessions={steady}
+          sessionsLoading={loadingSessions}
+          sessionsFailed={sessionsFailed}
+          onRetrySessions={onRetrySessions}
           onSelectSession={onSelectSession}
           onNewChat={startNewChat}
         />

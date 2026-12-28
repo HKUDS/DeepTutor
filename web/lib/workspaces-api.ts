@@ -1,12 +1,11 @@
 import { apiFetch, apiUrl } from '@/lib/api'
+import { applySavedChatWorkspace } from '@/lib/chat-workspaces-cache'
 import { invalidateClientCache, withClientCache } from '@/lib/client-cache'
+import { recoveryPrincipal } from '@/lib/recovery-principal'
 import { notifySessionsChanged } from '@/lib/session-events'
+import type { ChatWorkspaceRegistration, WorkspaceResources } from '@/lib/workspace-types'
 
-export interface WorkspaceResources {
-  skills: string[] | null
-  mcp: string[] | null
-  knowledge_bases: string[] | null
-}
+export type { ChatWorkspaceRegistration, WorkspaceResources }
 
 export const inheritedWorkspaceResources = (): WorkspaceResources => ({
   skills: null,
@@ -30,20 +29,6 @@ export function getWorkspaceResources(workspaceId = ''): Promise<WorkspaceResour
   return request(
     `/api/settings/workspace/resources?workspace_id=${encodeURIComponent(workspaceId)}`
   )
-}
-
-export interface ChatWorkspaceRegistration {
-  instructions?: string
-  resources?: WorkspaceResources
-  workspace_id: string
-  kind: 'system' | 'general' | 'workspace'
-  follows_root: boolean
-  display_name: string
-  path: string
-  archived: boolean
-  created_at: string
-  status: 'ready' | 'invalid'
-  error: string
 }
 
 const endpoint = '/api/settings/workspace/registrations'
@@ -86,6 +71,7 @@ export async function saveWorkspace(
   input: { name?: string; path?: string; archived?: boolean; resources?: WorkspaceResources; instructions?: string },
   workspaceId?: string
 ): Promise<ChatWorkspaceRegistration> {
+  const owner = recoveryPrincipal()
   const result = await request<{ workspace: ChatWorkspaceRegistration }>(
     workspaceId ? `${endpoint}/${encodeURIComponent(workspaceId)}` : endpoint,
     {
@@ -96,6 +82,7 @@ export async function saveWorkspace(
   )
   invalidateClientCache('workspaces:')
   invalidateClientCache('knowledge:')
+  if (owner === recoveryPrincipal()) applySavedChatWorkspace(owner, result.workspace)
   notifySessionsChanged()
   return result.workspace
 }

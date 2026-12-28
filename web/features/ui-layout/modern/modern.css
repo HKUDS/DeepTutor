@@ -599,7 +599,7 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
    the box above: the composer gives up some of the room it keeps under
    itself, and with a hover pill's 8px the words sit about 22px below the
    tray. The advice keeps a little air of its own below the ways (~20px). */
-:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) :has(+ .dt-starters) { padding-bottom: 14px; }
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) :has(+ .dt-chat-home-ways) { padding-bottom: 14px; }
 /* Each way is its mark and its word held close, the ways kept well apart:
    the pairs read as five things, not one evenly spaced line. */
 .dt-starter-tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; }

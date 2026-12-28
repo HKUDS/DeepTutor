@@ -39,6 +39,7 @@ export default function UtilitySidebar() {
     ReadingCollectionLabel[]
   >([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
+  const [sessionsFailed, setSessionsFailed] = useState(false);
   const hasLoadedSessionsRef = useRef(false);
   const refreshRequestRef = useRef(0);
 
@@ -60,8 +61,11 @@ export default function UtilitySidebar() {
       setMasteryTopics(nextTopics);
       setReadingCollections(nextCollections);
       hasLoadedSessionsRef.current = true;
+      setSessionsFailed(false);
     } catch (error) {
       console.error("Failed to load sessions", error);
+      if (request === refreshRequestRef.current)
+        setSessionsFailed(!hasLoadedSessionsRef.current);
     } finally {
       if (request === refreshRequestRef.current) setLoadingSessions(false);
     }
@@ -149,6 +153,8 @@ export default function UtilitySidebar() {
       readingCollections={readingCollections}
       activeSessionId={activeSessionId}
       loadingSessions={loadingSessions}
+      sessionsFailed={sessionsFailed}
+      onRetrySessions={refreshSessions}
       onNewChat={() => setActiveSessionId(null)}
       onSelectSession={handleSelectSession}
       onRenameSession={handleRenameSession}
