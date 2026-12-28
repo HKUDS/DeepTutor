@@ -67,6 +67,24 @@ reach the intended API through the frontend proxy. A listening frontend alone
 does not establish provider, module or turn readiness. Use
 `deeptutor doctor --format json` and the original user operation to verify.
 
+## Optional remote reranking for LlamaIndex
+
+Setting `DEEPTUTOR_RAG_REMOTE_RERANK_PROVIDER=jina` sends each unscoped
+LlamaIndex search query and its candidate passage text to Jina AI. This
+applies to every user of the server. Enable it only if you have permission
+to share that data. Selected-document searches stay on their existing path.
+
+Set the provider and `DEEPTUTOR_RAG_JINA_API_KEY` in the server process
+environment and restart the backend. Keep the key in a server-side secret
+store. To choose a different model, set `DEEPTUTOR_RAG_REMOTE_RERANK_MODEL`
+(default `jina-reranker-v3`). A key or model alone never enables remote calls.
+
+Jina takes precedence over the local cross-encoder. The candidate pool uses
+`rerank_top_k` (default 50), enlarged if needed to satisfy the requested result
+count. At most 100 passages are sent. Requests for more than 100 results,
+missing credentials, an eight-second timeout, and invalid or failed responses
+keep the original retrieval order. Unset the provider to restore local settings.
+
 ## Make a change at its owner
 
 1. Reproduce the behavior with a minimal synthetic fixture. Identify whether

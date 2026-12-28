@@ -25,6 +25,7 @@ from .config import (
     RetrievalConfig,
     retrieval_config_from_settings,
 )
+from .jina_rerank import rerank_with_jina
 from .rerank import rerank_nodes
 
 logger = logging.getLogger(__name__)
@@ -347,7 +348,7 @@ def retrieve_nodes(
     *,
     top_k: int = 5,
 ) -> list[Any]:
-    """Run first-stage retrieval and the optional cross-encoder reranker."""
+    """Run first-stage retrieval and optional reranking."""
     config = retrieval_config_from_settings()
     candidate_top_k = config.rerank_candidate_top_k(top_k)
     retriever = build_retriever(
@@ -357,6 +358,10 @@ def retrieve_nodes(
         config=config,
     )
     candidates = retriever.retrieve(query)
+    if config.jina_reranker_model:
+        return rerank_with_jina(
+            query, candidates[:candidate_top_k], top_k=top_k, model=config.jina_reranker_model
+        )
     if not config.reranker_model:
         return candidates[: max(1, int(top_k))]
 
