@@ -14,8 +14,10 @@ _SECOND_PATTERN = re.compile(
     r"|[-\u2011](?:secs?|seconds?)(?![a-z]))",
     re.IGNORECASE,
 )
+# A bare "分" is also a minute in the common compound "1分30秒", but alone it
+# usually means points ("考了3分"), so it only counts when seconds follow.
 _MINUTE_PATTERN = re.compile(
-    r"(?P<value>\d+(?:\.\d+)?)(?:\s*(?:(?:min(?:ute)?s?|m)(?![a-z])|分钟)"
+    r"(?P<value>\d+(?:\.\d+)?)(?:\s*(?:(?:min(?:ute)?s?|m)(?![a-z])|分钟|分(?=\s*\d+(?:\.\d+)?\s*秒))"
     r"|[-\u2011]min(?:ute)?s?(?![a-z]))",
     re.IGNORECASE,
 )
