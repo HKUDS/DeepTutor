@@ -122,6 +122,33 @@ def minimax_reasoning_kwargs(
     https://platform.minimax.io/docs/api-reference/text-anthropic-api.
     """
     name = model.lower()
+    if name == "minimax-m4" or name.endswith("/minimax-m4"):
+        # M4 thinking is always on; "none" is not a wire value (only
+        # low/medium/high/xhigh/max, default max). Reader-facing book
+        # blocks ask for "none" meaning no thinking -> lowest level.
+        # Without this, M4 fell through to reasoning_split=false and
+        # thought at max, eating the whole max_tokens budget and
+        # returning empty output (flash cards / text / callout blocks).
+        mapped = {
+            "none": "low",
+            "minimal": "low",
+            "minimum": "low",
+            "adaptive": "high",  # saved value from the M3 toggle
+        }.get(effort, effort)
+        if mapped not in {"low", "medium", "high", "xhigh", "max"}:
+            # No effort requested: keep the vendor default. The
+            # Anthropic path dereferences minimax["thinking"]["type"],
+            # so it must still receive a thinking key.
+            return {"thinking": {"type": "adaptive"}} if anthropic else {}
+        if anthropic:
+            return {
+                "thinking": {"type": "adaptive"},
+                "output_config": {"effort": mapped},
+            }
+        return {
+            "reasoning_effort": mapped,
+            "extra_body": {"reasoning_split": True},
+        }
     if name not in {"minimax-m3.1-flash", "minimax-m3"}:
         return None
     if name == "minimax-m3":
@@ -220,6 +247,10 @@ def thinking_off_effort_for(provider: str | None, model: str | None) -> str:
     still an obvious prompt to check this one.
     """
     provider_name = (provider or "").strip().lower()
+    model_name = (model or "").strip().lower()
+    if model_name == "minimax-m4" or model_name.endswith("/minimax-m4"):
+        # M4 cannot turn thinking off; "low" is its lowest level.
+        return "low"
     if _minimal_is_off(provider_name, model):
         return "minimal"
     return "none"
@@ -479,6 +510,9 @@ def resolve_reasoning_control(
 
     # 2. Known multi-level model families.
     if resolved_provider in {"minimax", "minimax_anthropic"}:
+        if model_name == "minimax-m4" or model_name.endswith("/minimax-m4"):
+            # Always-on thinking: no "none" level to offer.
+            return {"mode": "levels", "levels": ["low", "medium", "high", "xhigh", "max"]}
         if model_name == "minimax-m3.1-flash":
             return {"mode": "levels", "levels": ["low", "medium", "high", "xhigh", "max"]}
         if model_name == "minimax-m3":
