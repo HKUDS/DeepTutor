@@ -122,12 +122,20 @@ const open = () =>
 const sent = (type: string) =>
   SilentSocket.all.flatMap((socket) => socket.sent).filter((item) => item.type === type);
 // In steps: React commits when an act ends, as a page does between round trips.
+// Step finely through immediate/short transport timers and coarser over long
+// backoff windows so 15s checks do not run 1,500 idle act() loops under load.
 const STEP_MS = 10;
 const advance = async (ms: number) => {
-  for (let spent = 0; spent < ms; spent += STEP_MS) {
+  let spent = 0;
+  while (spent < ms) {
+    const step = Math.min(
+      ms - spent,
+      spent < 200 ? STEP_MS : spent < 1_000 ? 50 : 250,
+    );
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(STEP_MS);
+      await vi.advanceTimersByTimeAsync(step);
     });
+    spent += step;
   }
 };
 const drop = () =>
@@ -629,7 +637,9 @@ it.each([
   const [offer] = sent("user_input");
   expect(offer).toMatchObject({ turn_id: "t9", content: "Next" });
 
-  const frame = { source: "chat", stage: "responding", content: "", session_id: "s1", turn_id: "t9" };
+  const frame = {
+    source: "chat", stage: "responding", content: "", session_id: "s1", turn_id: "t9", timestamp: 1,
+  };
   await act(async () => {
     const socket = SilentSocket.all.at(-1)!;
     if (reading === "reported") socket.receive({

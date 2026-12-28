@@ -228,6 +228,10 @@ vi.mock('@/lib/chat-consult', async (importOriginal) => ({
   getChatConsult: fixture.getChatConsult,
 }))
 
+vi.mock('@/lib/auth', () => ({
+  fetchAuthStatus: vi.fn(async () => null),
+}))
+
 vi.mock('@/lib/tools-settings', () => ({
   getEnabledOptionalTools: vi.fn(async () => []),
   invalidateEnabledOptionalToolsCache: vi.fn(),
@@ -1817,6 +1821,7 @@ describe('ChatWorkspace quiz settings sheet', () => {
 
       it('sends a paper still being read to the draft it was sent from', async () => {
         const view = openDraft('draft_1')
+        await waitFor(() => expect(fixture.composerProps?.inputDisabled).toBe(false))
         choose(pdf('exam.pdf', 'exam'))
         pressConfirm()
         const read = FileReader.prototype.readAsDataURL

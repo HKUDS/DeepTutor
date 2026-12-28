@@ -163,6 +163,7 @@ interface ResearchPrompt {
 }
 
 interface OutgoingAttachment {
+  id?: string;
   type: string;
   url?: string;
   base64?: string;
@@ -2321,6 +2322,18 @@ export function ChatStateAdapterProvider({
   const pendingResearchRef = useRef<Map<string, ResearchStart>>(new Map());
   const sendMessageRef = useRef<ChatContextValue["sendMessage"] | null>(null);
   const researchRunsRef = useRef<ReturnType<typeof createResearchRuns> | null>(null);
+  const unmountedRef = useRef(false);
+  const postDoneTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const pendingSettlesRef = useRef<Array<{ key: string; ids?: { fence?: string; stop?: string } }>>([]);
+  const [settleTick, setSettleTick] = useState(0);
+  const scheduleSettle = useCallback(
+    (key: string, ids?: { fence?: string; stop?: string }) => {
+      if (unmountedRef.current) return;
+      pendingSettlesRef.current.push({ key, ids });
+      setSettleTick((tick) => tick + 1);
+    },
+    [],
+  );
   const principalRef = useRef(recoveryPrincipal());
   const principalResolvedRef = useRef(principalRef.current !== null);
 
@@ -2353,6 +2366,7 @@ export function ChatStateAdapterProvider({
         pendingResendRef.current.clear();
         resolvingResendRef.current.clear();
         pendingResearchRef.current.clear();
+        pendingSettlesRef.current = [];
         dismissResearchPrompt();
         resetResearchHolds();
         resumedParkedTurnsRef.current.clear();
@@ -2365,14 +2379,22 @@ export function ChatStateAdapterProvider({
       // Markers are unreadable until the account is known.
       for (const [key, session] of Object.entries(stateRef.current.sessions)) {
         if (session.sessionId && holdOpenResearch(session.sessionId)) {
-          void researchRunsRef.current?.settle(key);
+          scheduleSettle(key);
         }
       }
     };
     window.addEventListener(RECOVERY_PRINCIPAL_CHANGED, onPrincipalChanged);
     onPrincipalChanged();
     return () => window.removeEventListener(RECOVERY_PRINCIPAL_CHANGED, onPrincipalChanged);
-  }, []);
+  }, [scheduleSettle]);
+
+  useEffect(() => {
+    if (unmountedRef.current) return;
+    const batch = pendingSettlesRef.current.splice(0);
+    for (const item of batch) {
+      void researchRunsRef.current?.settle(item.key, item.ids);
+    }
+  }, [settleTick]);
 
   useLayoutEffect(() => {
     stateRef.current = state;
@@ -2399,19 +2421,28 @@ export function ChatStateAdapterProvider({
   }, [state.selectedKey]);
 
   useEffect(
-    () => () => {
-      runtimeGeneration.current += 1;
-      runnersRef.current.forEach(({ client }) => client.disconnect());
-      runnersRef.current.clear();
-      postDoneRunnersRef.current.forEach((runner) => {
-        runner.postDone = false;
-        runner.client.disconnect();
-      });
-      postDoneRunnersRef.current.clear();
-      retryTimersRef.current.forEach(({ cancel }) => cancel());
-      retryTimersRef.current.clear();
-      traceRequestsRef.current.forEach((controller) => controller.abort());
-      traceRequestsRef.current.clear();
+    () => {
+      unmountedRef.current = false;
+      const postDoneTimers = postDoneTimersRef.current;
+      return () => {
+        unmountedRef.current = true;
+        runtimeGeneration.current += 1;
+        stateRef.current = initialState;
+        pendingSettlesRef.current = [];
+        runnersRef.current.forEach(({ client }) => client.disconnect());
+        runnersRef.current.clear();
+        postDoneRunnersRef.current.forEach((runner) => {
+          runner.postDone = false;
+          runner.client.disconnect();
+        });
+        postDoneRunnersRef.current.clear();
+        postDoneTimers.forEach((timer) => clearTimeout(timer));
+        postDoneTimers.clear();
+        retryTimersRef.current.forEach(({ cancel }) => cancel());
+        retryTimersRef.current.clear();
+        traceRequestsRef.current.forEach((controller) => controller.abort());
+        traceRequestsRef.current.clear();
+      };
     },
     [],
   );
@@ -2660,7 +2691,7 @@ export function ChatStateAdapterProvider({
         if (research && !research.recoverable && status === "completed") {
           removeResearchMarker(research.marker);
         }
-        void researchRunsRef.current?.settle(effectiveKey);
+        scheduleSettle(effectiveKey);
         pendingRegenerateRef.current.delete(effectiveKey);
         pendingResendRef.current.delete(effectiveKey);
         // Hold the WS open briefly so post-turn ``session_meta`` events
@@ -2673,17 +2704,22 @@ export function ChatStateAdapterProvider({
           runnersRef.current.delete(effectiveKey);
           origin.postDone = true;
           postDoneRunnersRef.current.add(origin);
-          window.setTimeout(() => {
+          const disconnectTimer = setTimeout(() => {
+            postDoneTimersRef.current.delete(disconnectTimer);
             if (!postDoneRunnersRef.current.delete(origin)) return;
             origin.postDone = false;
             origin.client.disconnect();
           }, POST_DONE_DISCONNECT_DELAY_MS);
+          postDoneTimersRef.current.add(disconnectTimer);
         }
         // Pick up a title written after this point — see
         // POST_DONE_TITLE_REFRESH_MS.
-        window.setTimeout(() => {
+        const refreshTimer = setTimeout(() => {
+          postDoneTimersRef.current.delete(refreshTimer);
+          if (unmountedRef.current) return;
           dispatch({ type: "BUMP_SIDEBAR_REFRESH" });
         }, POST_DONE_TITLE_REFRESH_MS);
+        postDoneTimersRef.current.add(refreshTimer);
         // Reconcile optimistic client-side message ids with the
         // server's real ids after the turn finishes. Without this the
         // Edit button (which needs a real id to attach the new branch
@@ -2817,13 +2853,13 @@ export function ChatStateAdapterProvider({
           origin.client.disconnect();
         }
         if (refusedResearch) {
-          void researchRunsRef.current?.settle(effectiveKey, {
+          scheduleSettle(effectiveKey, {
             fence: refusedResearch.submissionId,
           });
         }
       }
     },
-    [makeDraftKey, moveRunner],
+    [makeDraftKey, moveRunner, scheduleSettle],
   );
 
   const ensureRunner = useCallback(
@@ -2897,7 +2933,7 @@ export function ChatStateAdapterProvider({
               if (research) {
                 const { sessionId, submissionId } = research.marker;
                 holdOpenResearch(sessionId);
-                void researchRunsRef.current?.settle(record.key,
+                scheduleSettle(record.key,
                   record.stopRequested ? { stop: submissionId } : {});
                 return;
               }
@@ -2917,7 +2953,7 @@ export function ChatStateAdapterProvider({
       record.client.connect();
       return record;
     },
-    [handleRunnerEvent],
+    [handleRunnerEvent, scheduleSettle],
   );
 
   const sendThroughRunner = useCallback(
@@ -3146,6 +3182,7 @@ export function ChatStateAdapterProvider({
       sessionId: string,
       options?: { signal?: AbortSignal; revalidate?: boolean; reconcileFrom?: SessionEntry },
     ) => {
+      if (unmountedRef.current) return;
       const generation = runtimeGeneration.current;
       const reconcileFrom = options?.reconcileFrom;
       const runner = reconcileFrom ? runnersRef.current.get(sessionId) : undefined;
@@ -3153,6 +3190,7 @@ export function ChatStateAdapterProvider({
       const epoch = sessionEpochsRef.current.get(sessionId);
       const session = await getSession(sessionId, options?.signal);
       if (
+        unmountedRef.current ||
         options?.signal?.aborted ||
         generation !== runtimeGeneration.current ||
         epoch !== sessionEpochsRef.current.get(sessionId)
@@ -3393,10 +3431,10 @@ export function ChatStateAdapterProvider({
           });
         }
       }
-      if (researchOpen) void researchRunsRef.current?.settle(key);
+      if (researchOpen) scheduleSettle(key);
       return messages;
     },
-    [ensureRunner, hydrateMessages],
+    [ensureRunner, hydrateMessages, scheduleSettle],
   );
 
   useLayoutEffect(() => {
@@ -3528,6 +3566,7 @@ export function ChatStateAdapterProvider({
     ) => {
       const generation = runtimeGeneration.current;
       const msgAttachments = attachments?.map((a) => ({
+        ...(a.id ? { id: a.id } : {}),
         type: a.type,
         filename: a.filename,
         base64: a.base64,
@@ -3629,6 +3668,7 @@ export function ChatStateAdapterProvider({
         replaySnapshot?.readingReferences ?? options?.readingReferences;
       const effectiveAttachments =
         replaySnapshot?.attachments?.map((a) => ({
+          ...(a.id ? { id: a.id } : {}),
           type: a.type,
           filename: a.filename,
           base64: a.base64,
@@ -4119,11 +4159,11 @@ export function ChatStateAdapterProvider({
       // This tab stopped listening, so only the id can say how it ended.
       pendingResearchRef.current.delete(stoppedKey);
       holdOpenResearch(research.marker.sessionId);
-      void researchRunsRef.current?.settle(stoppedKey, {
+      scheduleSettle(stoppedKey, {
         stop: research.marker.submissionId,
       });
     }
-  }, []);
+  }, [scheduleSettle]);
 
   // Only reads, apart from finishing a Stop the reader already asked for.
   const recoverUnconfirmedStart = useCallback(async (
@@ -4180,7 +4220,7 @@ export function ChatStateAdapterProvider({
     const show = (sessionId: string) =>
       loadSessionRef.current?.(sessionId, { revalidate: true }) ?? Promise.resolve(undefined);
     return {
-      session: (key) => stateRef.current.sessions[key],
+      session: (key) => (unmountedRef.current ? undefined : stateRef.current.sessions[key]),
       look: async (sessionId) => {
         const remote = await getSession(sessionId);
         return {
@@ -4220,7 +4260,7 @@ export function ChatStateAdapterProvider({
       const marker = changedResearchMarker(event);
       const key = marker?.sessionId;
       if (!key || !stateRef.current.sessions[key]) return;
-      if (holdOpenResearch(key)) void researchRunsRef.current?.settle(key);
+      if (holdOpenResearch(key)) scheduleSettle(key);
       else void loadSessionRef.current?.(key, { revalidate: true }).then((rows) => {
         // The other tab learned the outcome. Unlock only once it is on screen.
         if (rows && !holdOpenResearch(key)) holdResearch(key, marker.outlineId, "failed");
@@ -4228,7 +4268,7 @@ export function ChatStateAdapterProvider({
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-  }, []);
+  }, [scheduleSettle]);
 
   const cancelStreamingTurn = useCallback(() => {
     void cancelTurn();

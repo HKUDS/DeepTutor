@@ -496,7 +496,7 @@ describe('research outline after Start Research', () => {
     expect(recheck).toHaveBeenCalledWith('recheck', 's-lost', '2');
     expect(screen.queryByRole('button', { name: 'Withdraw if not started' })).toBeNull();
     stop();
-    resetResearchHolds();
+    act(() => resetResearchHolds());
   });
 
   it('offers to withdraw a start only where the server can', async () => {
@@ -516,7 +516,7 @@ describe('research outline after Start Research', () => {
     act(() => holdResearch('s-doubt', '2', 'failed'));
     expect(screen.getByRole('button', { name: 'Retry Research' })).toBeInTheDocument();
     stop();
-    resetResearchHolds();
+    act(() => resetResearchHolds());
   });
 
   const question = { id: 1, role: 'user' as const, content: 'Research this', capability: 'deep_research',

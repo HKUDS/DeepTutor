@@ -2471,11 +2471,16 @@ export default function ChatWorkspace() {
       const targetKey = state.sessionKey;
       // An existing session saves its selector before the next turn starts.
       // The composer may be used immediately after changing the dropdown.
-      if (!(await waitForReplyLanguageSave(
+      const pendingReplyLanguageSave =
         replyLanguageSaveRef.current?.key === state.sessionKey
           ? replyLanguageSaveRef.current.pending
-          : null,
-      ))) return false;
+          : null;
+      if (
+        pendingReplyLanguageSave &&
+        !(await waitForReplyLanguageSave(pendingReplyLanguageSave))
+      ) {
+        return false;
+      }
       if (newChat && !consultOptions && !consultLoadFailed) {
         notify(t("Loading..."));
         return false;

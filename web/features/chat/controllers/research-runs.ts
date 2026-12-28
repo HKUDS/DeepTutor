@@ -496,7 +496,10 @@ export function createResearchRuns(host: ResearchRunsHost) {
       }
       for (const marker of openResearchMarkers(sessionId)) {
         if (marker.outlineId !== outlineId) continue;
-        const receipt = await retireResearch(marker, workspaceId);
+        const receipt = await (marker.unended ? researchReceipt : retireResearch)(
+          marker,
+          workspaceId,
+        );
         if (!host.session(key)) return false;
         const ran = receipt.state !== "retired";
         const fresh = ran && unseen(marker.submissionId, receipt, seen);
