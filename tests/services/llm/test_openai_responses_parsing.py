@@ -887,6 +887,38 @@ async def test_output_item_done_conflict_preserves_buffered_arguments(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("consumer", ["sse", "sdk"])
+@pytest.mark.parametrize(
+    ("arguments_done", "expected"),
+    [
+        ({}, {"topic": "calculus"}),
+        ({"arguments": ""}, {"topic": "calculus"}),
+        ({"arguments": "   "}, {"topic": "calculus"}),
+        ({"arguments": "{}"}, {}),
+    ],
+)
+async def test_arguments_done_only_replaces_deltas_with_nonblank_payload(
+    consumer: str, arguments_done: dict, expected: dict
+) -> None:
+    item = {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "lookup"}
+    events = [
+        {"type": "response.output_item.added", "item": item},
+        {
+            "type": "response.function_call_arguments.delta",
+            "item_id": "fc_1",
+            "delta": '{"topic":"calculus"}',
+        },
+        {"type": "response.function_call_arguments.done", "item_id": "fc_1", **arguments_done},
+        {"type": "response.output_item.done", "item": item},
+        {"type": "response.completed"},
+    ]
+
+    tool_calls, _ = await _consume_responses_stream(consumer, events)
+
+    assert tool_calls[0].arguments == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("consumer", ["sse", "sdk"])
 async def test_arguments_done_is_not_overwritten_by_conflicting_output_item_done(
     consumer: str,
 ) -> None:

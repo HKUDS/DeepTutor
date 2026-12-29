@@ -193,6 +193,10 @@ class _ToolCallBuffers:
         call_id: str | None = None,
         item_id: str | None = None,
     ) -> None:
+        # A blank arguments.done carries no replacement for the deltas.
+        # An explicit "{}" still replaces them.
+        if isinstance(value, str) and not value.strip():
+            return
         if buffer := self.get(call_id=call_id, item_id=item_id):
             buffer.arguments = value
 
