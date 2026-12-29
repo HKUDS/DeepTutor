@@ -7015,6 +7015,8 @@
   "quickSetup.step2.regionHint": "Las claves son específicas de cada región y no pueden compartirse entre regiones.",
   "quickSetup.region.minimax.cn": "China (api.minimaxi.com)",
   "quickSetup.region.minimax.global": "Internacional (api.minimax.io)",
+  "quickSetup.region.siliconflow.cn": "China (api.siliconflow.cn)",
+  "quickSetup.region.siliconflow.global": "Internacional (api.siliconflow.com)",
   "quickSetup.stage.provider": "Proveedor",
   "quickSetup.stage.connect": "Clave API",
   "quickSetup.stage.models": "Modelos",

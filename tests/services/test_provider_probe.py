@@ -762,6 +762,24 @@ async def test_siliconflow_kinds_come_from_its_filtered_lists(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "base,other_host",
+    [
+        ("https://api.siliconflow.cn/v1", "api.siliconflow.com"),
+        ("https://api.siliconflow.com/v1", "api.siliconflow.cn"),
+    ],
+)
+async def test_siliconflow_401_never_retries_the_other_region(monkeypatch, base, other_host):
+    """The .cn and .com platforms hold separate keys; a rejection stays put."""
+    session = install(monkeypatch, Response(401, {"error": "invalid key"}))
+    result = await provider_probe.probe_provider("siliconflow", base, "key")
+    assert result == {"status": "auth_error", "models": [], "http_status": 401}
+    assert session.requests
+    assert all(url.startswith(base + "/") for url, _ in session.requests)
+    assert all(other_host not in url for url, _ in session.requests)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("old_server", [False, True])
 async def test_lm_studio_states_kinds_and_older_servers_still_list(monkeypatch, old_server):
     native = {
