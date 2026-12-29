@@ -173,7 +173,7 @@ DeepTutor is an **agent-native learning workspace** where tutoring, research, an
 
 ### 📰 News
 
-- **2026-12-29** 🎂 **DeepTutor turns one!** Thank you all for an amazing first year! 🎉
+- **2026-12-29** 🎂 **One year of DeepTutor**, and we're just getting started.
 - **2026-05-22** 🌐 Official docs site live at [**deeptutor.info**](https://deeptutor.info/) — guides, references, and capability tours in one place.
 - **2026-04-10** 📄 Our paper is live on arXiv — read the [preprint](https://arxiv.org/abs/2604.26962) for the design and ideas behind DeepTutor.
 - **2025-12-29** 🎓 DeepTutor is officially released!
