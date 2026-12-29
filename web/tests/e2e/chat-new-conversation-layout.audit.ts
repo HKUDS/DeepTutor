@@ -98,6 +98,14 @@ async function mockHome(page: Page) {
     if (path.includes('capabilities')) return json({ capabilities: [] })
     if (path.includes('knowledge')) return json({ knowledge_bases: [] })
     if (path.includes('partners') || path.includes('partner-groups')) return json([])
+    if (path === '/api/settings/chat-consult')
+      return json({
+        settings: { knowledge_bases: [], consult_partner_id: null, subagent_consult_budget: null },
+        agents: {},
+        partners: {},
+        bounds: [1, 10],
+        system_budget: 3,
+      })
     if (path.includes('settings')) return json({})
     return route.fulfill({ status: 404, json: {} })
   })

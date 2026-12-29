@@ -20,7 +20,8 @@ export const QUICK_PROVIDERS: QuickProviderPreset[] = [
   {
     id: "deeptutor",
     taglineKey: "quickSetup.vendor.deeptutor.tagline",
-    keyUrl: "https://deeptutor.studio/cloud/api-keys",
+    keyUrl:
+      "https://deeptutor.studio/cloud/api-keys?utm_source=deeptutor-oss&utm_medium=app&utm_content=api-key",
     recommendedModels: ["deepseek-v4-1-flash", "qwen3-8-flash", "glm-5-3-flash"],
   },
   {
