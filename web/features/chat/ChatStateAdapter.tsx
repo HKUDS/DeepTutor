@@ -169,9 +169,6 @@ interface OutgoingAttachment {
   base64?: string;
   filename?: string;
   mime_type?: string;
-  /** Client-chosen id, when the request refers to this upload by it (a
-   *  mastery card answer names its photos this way). */
-  id?: string;
 }
 
 interface NotebookReferencePayload {
@@ -3577,7 +3574,6 @@ export function ChatStateAdapterProvider({
         base64: a.base64,
         url: a.url,
         mime_type: a.mime_type,
-        ...(a.id ? { id: a.id } : {}),
       }));
       const currentState = stateRef.current;
       let key = sendTargetKey(currentState, options?.targetKey);
@@ -3680,7 +3676,6 @@ export function ChatStateAdapterProvider({
           base64: a.base64,
           url: a.url,
           mime_type: a.mime_type,
-          ...(a.id ? { id: a.id } : {}),
         })) ?? (exactReplay ? undefined : msgAttachments);
       const effectiveConfig = exactReplay ? replaySnapshot?.config : config ?? replaySnapshot?.config;
       const effectiveNotebookReferences =
