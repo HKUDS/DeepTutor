@@ -82,6 +82,57 @@ it('rejects extra attributes inside KaTeX instead of trusting its outer class', 
   expect(encode(range).custom).toBeNull()
 })
 
+it('only normalizes genuinely empty style, not unrecognized declarations', () => {
+  const root = renderMath(display)
+  const range = document.createRange()
+  range.selectNodeContents(root)
+  root.querySelector('.katex-html')!.setAttribute('style', ' ')
+  expect(encode(range).custom).not.toBeNull()
+  const strut = root.querySelector('.strut')!
+  strut.setAttribute('style', strut.getAttribute('style') + '; unknown-prop: paint')
+  expect(encode(range).custom).toBeNull()
+})
+
+it.each([
+  [String.raw`\sqrt{x}`, true],
+  [String.raw`\widehat{AB}`, true],
+  [String.raw`\overrightarrow{AB}`, true],
+  [multiline, false],
+  ['x^2', false],
+])('copies ReactMarkdown KaTeX %s without changing TeX or adjacent code spaces', (formula, svg) => {
+  const { container } = render(<div className="md-renderer">
+    <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex, rehypeDirAuto]}>
+      {'Inline `a  b`.\n\n$$\n' + formula + '\n$$'}
+    </ReactMarkdown>
+  </div>)
+  const root = container.firstElementChild!
+  expect(Boolean(root.querySelector('svg'))).toBe(svg)
+  const range = document.createRange()
+  range.selectNodeContents(root)
+  const result = encode(range)
+  expect(result.plain).toBe('Inline a  b.\n\n$$' + formula + '$$')
+  expect(result.blocks?.at(-1)).toEqual({ kind: 'displayMath', value: formula })
+})
+
+it.each([
+  ['svg', 'xmlns', 'urn:wrong'],
+  ['svg', 'aria-label', 'Different meaning'],
+  ['path', 'style', 'fill: red'],
+  ['path', 'style', 'not-a-style'],
+])('rejects altered ReactMarkdown SVG %s %s=%s', (selector, attribute, value) => {
+  const { container } = render(<div className="md-renderer">
+    <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex, rehypeDirAuto]}>
+      {String.raw`Inline $\sqrt{x}$.`}
+    </ReactMarkdown>
+  </div>)
+  const root = container.firstElementChild!
+  const range = document.createRange()
+  range.selectNodeContents(root)
+  expect(encode(range).custom).not.toBeNull()
+  root.querySelector(selector)!.setAttribute(attribute, value)
+  expect(encode(range).custom).toBeNull()
+})
+
 afterEach(() => {
   document.getSelection()?.removeAllRanges()
   document.querySelectorAll('[data-clipboard-fixture]').forEach(root => root.remove())

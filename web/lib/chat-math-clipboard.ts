@@ -89,17 +89,27 @@ function renderedTex(node: Element, displayMode: boolean): string | null {
     if (node.getAttribute("dir") === "ltr") expected.setAttribute("dir", "ltr");
     const actual = node.cloneNode(true) as Element;
     for (const root of [actual, expected]) {
-      for (const el of root.querySelectorAll<HTMLElement | SVGElement>("[style]")) {
-        // React emits the browser's serialization of the generated style.
-        el.setAttribute("style", el.style.cssText);
+      for (const el of root.querySelectorAll("[style]")) {
+        if (!el.getAttribute("style")!.trim()) el.removeAttribute("style");
       }
-      for (const el of root.querySelectorAll("math")) {
+      for (const el of root.querySelectorAll("math, svg")) {
         // React and the HTML parser store this declaration in different
         // attribute namespaces. Validate the declaration before omitting it.
+        const expectedNamespace = el.localName === "math"
+          ? "http://www.w3.org/1998/Math/MathML" : "http://www.w3.org/2000/svg";
         const namespace = el.getAttributeNode("xmlns");
-        if (namespace?.value !== "http://www.w3.org/1998/Math/MathML" ||
+        if (el.namespaceURI !== expectedNamespace || namespace?.value !== expectedNamespace ||
             (namespace.namespaceURI !== null && namespace.namespaceURI !== "http://www.w3.org/2000/xmlns/")) return null;
         el.removeAttributeNode(namespace);
+      }
+    }
+    // Accept React's serialization of the reference style without parsing
+    // live declarations, which could discard unknown or invalid additions.
+    const actualChildren = actual.querySelectorAll("*");
+    for (const [index, el] of Array.from(expected.querySelectorAll<HTMLElement | SVGElement>("*")).entries()) {
+      const style = el.getAttribute("style");
+      if (style && el.style.cssText && el.style.cssText === actualChildren[index]?.getAttribute("style")) {
+        el.setAttribute("style", el.style.cssText);
       }
     }
     return actual.isEqualNode(expected) ? clipboardLineEndings(tex) : null;
