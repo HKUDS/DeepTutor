@@ -12,6 +12,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useIsLearner } from "./LockedPersona";
+import { stripCocoPlan } from "@/components/coco/plan/plan";
 import { apiFetch, apiUrl } from "@/lib/api";
 
 export const SHOW_AFTER_MS = 4000;
@@ -46,8 +47,10 @@ export function cardRequest(
   user: ChatMessageLike,
 ): ThinkCardRequest {
   const at = messages.lastIndexOf(user);
-  const previous =
-    at > 0 ? [...messages.slice(0, at)].reverse().find((m) => m.role === "assistant")?.content ?? "" : "";
+  // The tutor's hidden plan holds the answer; the card model must not see it.
+  const previous = stripCocoPlan(
+    at > 0 ? [...messages.slice(0, at)].reverse().find((m) => m.role === "assistant")?.content ?? "" : "",
+  );
   const picture = user.attachments?.find(
     (a) => (a.type === "image" || a.mime_type?.startsWith("image/")) && a.base64,
   );

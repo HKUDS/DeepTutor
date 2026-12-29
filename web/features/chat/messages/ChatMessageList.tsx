@@ -161,6 +161,8 @@ const GeneratedFileCardList = dynamic(() => import("./GeneratedFileCardList"), {
 const CocoThinkCard = dynamic(() => import("@/components/coco/chat/ThinkCard"), {
   ssr: false,
 });
+// CoCo fork: copy / read aloud / think card never get the tutor's hidden plan.
+import { stripCocoPlan } from "@/components/coco/plan/plan";
 const MathAnimatorViewer = dynamic(
   () => import("@/components/math-animator/MathAnimatorViewer"),
   { ssr: false },
@@ -2339,7 +2341,7 @@ export const ChatMessageList = memo(function ChatMessageList({
               <CocoThinkCard
                 messages={visibleMessages}
                 user={pairedUserMessage}
-                answer={msg.content}
+                answer={stripCocoPlan(msg.content)}
                 startedAt={msg.trace?.started_at}
               />
             ) : null}
@@ -2399,7 +2401,7 @@ export const ChatMessageList = memo(function ChatMessageList({
                   <div className="flex shrink-0 items-center gap-1">
                     {showActions && (
                       <CopyActionButton
-                        content={msg.content}
+                        content={stripCocoPlan(msg.content)}
                         onCopy={onCopyAssistantMessage}
                       />
                     )}
@@ -2407,7 +2409,7 @@ export const ChatMessageList = memo(function ChatMessageList({
                       <>
                         <PlayAudioButton
                           playbackRate={voiceRate}
-                          content={msg.content}
+                          content={stripCocoPlan(msg.content)}
                           conversationKey={sessionId ?? undefined}
                           autoPlayFresh={
                             isLastAssistant && freshlyCompletedIndex === i

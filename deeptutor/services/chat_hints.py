@@ -120,8 +120,10 @@ async def _collect(session_id: str) -> _Material:
         if isinstance(message, dict) and str(message.get("role")) in {"user", "assistant"}
     ]
     tail: list[tuple[str, str]] = []
+    from deeptutor.coco.plan import strip_plan  # CoCo: the tutor's hidden solution
+
     for message in messages[-_HISTORY_TURNS:]:
-        content = " ".join(str(message.get("content") or "").split())
+        content = " ".join(strip_plan(str(message.get("content") or "")).split())
         if content:
             tail.append((str(message.get("role")), content[:_MAX_MESSAGE_CHARS]))
     return _Material(transcript=tail, transcript_length=len(messages))

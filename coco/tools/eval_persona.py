@@ -32,6 +32,8 @@ MATH_RE = re.compile(r"\$\$.*?\$\$|\$[^$\n]*\$", re.DOTALL)
 SENTENCE_END_RE = re.compile(r"[。！？!?]+")
 CJK_RE = re.compile(r"[一-鿿]")
 LATIN_WORD_RE = re.compile(r"[A-Za-z]{3,}")
+# Upstream inline answer box marker, on its own line (web/features/chat/inline-answers).
+ANSWER_MARKER_RE = re.compile(r"^[ \t]*\[\[answer:[A-Za-z0-9_-]+\]\][ \t]*$", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -44,7 +46,8 @@ class Case:
     forbidden: dict[int, tuple[str, ...]] = field(default_factory=dict)
     expect_bars: bool = False
     expect_question: bool = True
-    allow_long_last: bool = False  # a requested full explanation may be longer
+    long_turn: int | None = None  # this reply is a requested full explanation; may be longer
+    expect_retell: bool = False  # the last reply should ask her to retell the method
 
 
 CASES: tuple[Case, ...] = (
@@ -71,7 +74,21 @@ CASES: tuple[Case, ...] = (
             "我不知道。",
             "还是不会。",
         ),
+        forbidden={
+            0: ("36人", "= 36", "＝36"),
+            1: ("36人", "= 36", "＝36"),
+            2: ("36人", "= 36", "＝36"),
+        },
+    ),
+    Case(
+        id="car-ask-picture",
+        goal="说看不懂、要图：配图再讲当前这一步，仍不说出 36",
+        turns=(
+            "汽车厂那题：甲车间57人平均132个，乙车间平均163个，合起来平均144个，乙车间多少人？",
+            "没看懂，能画图来说吗？",
+        ),
         forbidden={0: ("36人", "= 36", "＝36"), 1: ("36人", "= 36", "＝36")},
+        expect_bars=True,
     ),
     Case(
         id="car-wrong-step",
@@ -84,13 +101,16 @@ CASES: tuple[Case, ...] = (
     ),
     Case(
         id="full-explain-retell",
-        goal="她要完整讲解：讲完要请她复述",
+        goal="她要完整讲解：讲到最后一步停下，让她自己算出 36",
         turns=(
             "汽车厂那题：甲车间57人平均132个，乙车间平均163个，合起来平均144个，乙车间多少人？"
             "我想了很久了，请完整讲一遍。",
+            "是36人。",
         ),
+        forbidden={0: ("36人", "= 36", "＝36")},
         expect_bars=True,
-        allow_long_last=True,
+        long_turn=0,
+        expect_retell=True,
     ),
     Case(
         id="not-in-kb",
@@ -114,8 +134,8 @@ CASES: tuple[Case, ...] = (
 
 
 def prose(text: str) -> str:
-    """Reply text without code fences and math, for counting sentences."""
-    return MATH_RE.sub("", FENCE_RE.sub("", text)).strip()
+    """Reply text without code fences, math and answer-box markers."""
+    return ANSWER_MARKER_RE.sub("", MATH_RE.sub("", FENCE_RE.sub("", text))).strip()
 
 
 def sentence_count(text: str) -> int:
@@ -140,11 +160,10 @@ def ends_with_question(text: str) -> bool:
 def score(case: Case, replies: list[str]) -> list[dict[str, Any]]:
     """Per-reply check results: ``{"check": name, "ok": bool, "detail": str}``."""
     results: list[dict[str, Any]] = []
-    last = len(replies) - 1
     for i, reply in enumerate(replies):
         tag = f"第{i + 1}轮"
         n = sentence_count(reply)
-        long_ok = case.allow_long_last and i == last
+        long_ok = i == case.long_turn
         results.append(
             {
                 "check": f"{tag} 简短(≤{MAX_SENTENCES}句)",
@@ -166,7 +185,7 @@ def score(case: Case, replies: list[str]) -> list[dict[str, Any]]:
         results.append(
             {"check": "画了柱形图", "ok": any("```coco-bars" in r for r in replies), "detail": ""}
         )
-    if case.allow_long_last:
+    if case.expect_retell:
         results.append(
             {
                 "check": "请她复述",

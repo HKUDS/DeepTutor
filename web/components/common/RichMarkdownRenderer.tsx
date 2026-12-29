@@ -30,6 +30,7 @@ import {
 import MarkdownImage from "@/components/common/MarkdownImage";
 import type { MarkdownRendererProps } from "./markdown-renderer-types";
 import { rehypeDirAuto } from "@/lib/rehype-dir-auto";
+import { isCocoPlanLang } from "@/components/coco/plan/plan";
 import {
   extractMarkdownText as extractText,
   hasRenderableDetailsBody,
@@ -65,6 +66,11 @@ const GeogebraOpenCTA = dynamic(
 // CoCo fork: ```coco-bars step-by-step bar diagrams (web/components/coco/).
 const LazyCocoBarsCard = dynamic(
   () => import("@/components/coco/bars/CocoBarsCard"),
+  { ssr: false, loading: () => null },
+);
+// CoCo fork: the tutor's hidden ```coco-plan solution (web/components/coco/plan/).
+const LazyCocoPlanCard = dynamic(
+  () => import("@/components/coco/plan/CocoPlanCard"),
   { ssr: false, loading: () => null },
 );
 // CoCo fork: ```coco-figure geometry / number-array diagrams.
@@ -448,6 +454,14 @@ export default function RichMarkdownRenderer({
         return (
           <div className="learning-text-excluded" {...lineProps}>
             <LazyCocoBarsCard raw={raw} className={gap} />
+          </div>
+        );
+      }
+
+      if (isCocoPlanLang(lang)) {
+        return (
+          <div className="learning-text-excluded" {...lineProps}>
+            <LazyCocoPlanCard raw={raw} className={gap} />
           </div>
         );
       }
