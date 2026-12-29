@@ -87,7 +87,9 @@ function ThemeChoices({ choose }: { choose: (theme: ThemePreference) => void }) 
   ))
 }
 
-const STUDIO_URL = 'https://deeptutor.studio'
+// The tags are the only sign of where the visit began: a local install has no referrer to send.
+const STUDIO_URL =
+  'https://deeptutor.studio/?utm_source=deeptutor-oss&utm_medium=app&utm_content=account-menu'
 
 export function FocusAccountMenu({
   collapsed,
