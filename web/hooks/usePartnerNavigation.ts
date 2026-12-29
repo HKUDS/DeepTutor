@@ -38,6 +38,8 @@ export function usePartnerNavigation(enabled: boolean) {
   )
   const [loading, setLoading] = useState(() => !readClientCache<PartnerNavigationData>(CACHE_KEY))
   const [error, setError] = useState<'sign-in' | 'forbidden' | 'failed' | null>(null)
+  /** This mount's own request has been answered, not just a cached snapshot drawn. */
+  const [settled, setSettled] = useState(false)
   const retryRequest = useRef<(() => void) | null>(null)
   const retry = useCallback(() => retryRequest.current?.(), [])
   useEffect(() => {
@@ -46,7 +48,10 @@ export function usePartnerNavigation(enabled: boolean) {
     let busy = false
     const refresh = async (isRetry = false) => {
       if (document.visibilityState === 'hidden') return
-      if (isRetry) setLoading(true)
+      if (isRetry) {
+        setLoading(true)
+        setSettled(false)
+      }
       if (busy) return
       busy = true
       try {
@@ -69,7 +74,10 @@ export function usePartnerNavigation(enabled: boolean) {
         }
       } finally {
         busy = false
-        if (alive) setLoading(false)
+        if (alive) {
+          setLoading(false)
+          setSettled(true)
+        }
       }
     }
     retryRequest.current = () => void refresh(true)
@@ -88,5 +96,13 @@ export function usePartnerNavigation(enabled: boolean) {
       document.removeEventListener('visibilitychange', backgroundRefresh)
     }
   }, [enabled, pathname])
-  return { data, loading, error: error !== null, forbidden: error === 'forbidden', signIn: error === 'sign-in', retry }
+  return {
+    data,
+    loading,
+    error: error !== null,
+    forbidden: error === 'forbidden',
+    signIn: error === 'sign-in',
+    settled,
+    retry,
+  }
 }

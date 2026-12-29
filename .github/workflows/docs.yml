@@ -1,6 +1,6 @@
 name: Content Checks
 
-# Validates public documentation, User Manual guides, and EduHub skills
+# Validates public documentation, User Manual guides, EduHub skills, and Projects
 # strictly as static data — no Node.js, no site build, no Cloudflare secrets.
 
 on:
@@ -12,7 +12,10 @@ on:
     paths:
       - "docs/**"
       - "eduhub/**"
+      - "projects/**"
+      - "scripts/validate_projects.py"
       - "scripts/validate_eduhub.py"
+      - "scripts/catalog_summaries.py"
       - "deeptutor/services/skill/spec.py"
       - "scripts/export_docs_surface.py"
       - "deeptutor/modules/manifests/**"
@@ -26,7 +29,10 @@ on:
     paths:
       - "docs/**"
       - "eduhub/**"
+      - "projects/**"
+      - "scripts/validate_projects.py"
       - "scripts/validate_eduhub.py"
+      - "scripts/catalog_summaries.py"
       - "deeptutor/services/skill/spec.py"
       - "scripts/export_docs_surface.py"
       - "deeptutor/modules/manifests/**"
@@ -46,6 +52,8 @@ concurrency:
 jobs:
   content-checks:
     name: content-checks
+    env:
+      CHECK_CATALOG_LANGUAGE: "1"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -61,12 +69,16 @@ jobs:
       - name: Install lightweight validation dependencies
         run: |
           python -m pip install --disable-pip-version-check "PyYAML==6.0.2" pytest pytest-asyncio
+          python -m pip install --disable-pip-version-check "fast-langdetect==0.2.5" "fasttext-predict==0.9.2.4" "numpy==1.26.4"
 
       - name: Validate content contract, security, links, media, and parity
         run: python3 -X utf8 docs/scripts/check_content.py
 
       - name: Validate EduHub skills and catalog cards
         run: python3 -X utf8 scripts/validate_eduhub.py
+
+      - name: Validate project entries
+        run: python3 -X utf8 scripts/validate_projects.py
 
       - name: Run doc contract and content validator tests
         run: pytest -q docs/tests

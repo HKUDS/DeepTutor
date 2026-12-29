@@ -99,6 +99,8 @@ export interface PartnerSessionInfo {
   message_count: number;
   updated_at: string;
   last_message: string;
+  /** Present when the newest reply is a turn that failed. */
+  last_failure?: { kind: string; retryable: boolean };
   archived?: boolean;
   /** The platform conversation this session belongs to, when the channel said. */
   chat_id?: string;

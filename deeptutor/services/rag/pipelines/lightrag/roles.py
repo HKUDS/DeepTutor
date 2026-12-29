@@ -11,6 +11,7 @@ from deeptutor.multi_user.models import CurrentUser
 from deeptutor.services.config.lightrag_roles import LightRagRoleModels
 from deeptutor.services.llm.capabilities import supports_vision
 from deeptutor.services.llm.config import LLMConfig
+from deeptutor.services.llm.thinking_levels import vendor_levels
 from deeptutor.services.model_selection.llm import LLMSelection
 from deeptutor.services.model_selection.reasoning import supported_reasoning_efforts
 from deeptutor.services.model_selection.runtime import resolve_llm_config_for_selection
@@ -61,7 +62,10 @@ def resolve_selection(
     if option is None:
         raise ValueError("The selected model is unavailable.")
     if config.reasoning_effort:
-        if config.reasoning_effort not in option["supported_reasoning_efforts"]:
+        # A listed model gets the nearest level it takes, so an older choice stays valid.
+        if config.reasoning_effort not in option[
+            "supported_reasoning_efforts"
+        ] and not vendor_levels(option["provider"], option["model"]):
             raise ValueError("The selected model does not support this reasoning effort.")
     if vision and not option["supports_vision"]:
         raise ValueError("The selected VLM model does not support image inputs.")

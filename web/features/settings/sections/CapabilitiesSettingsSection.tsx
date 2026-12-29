@@ -7,15 +7,19 @@ import { useTranslation } from "react-i18next";
 import { apiFetch, apiUrl } from "@/lib/api";
 import {
   EXTENSION_ENDPOINTS,
+  contextWindowError,
   normalizeSettingsExtensionPayload,
   repairTimeoutError,
 } from "@/lib/settings-extensions";
+import { NumberRow } from "@/components/settings/NumberRow";
 import {
+  FoldedSection,
+  SettingGroup,
   SettingRow,
   SettingSection,
-  SettingsPageHeader,
   inputClass,
 } from "@/components/settings/shared";
+import { Toggle } from "@/components/settings/Toggle";
 import { useSettings } from "@/features/settings/store/SettingsStore";
 
 // ── Shape mirrors deeptutor/services/config/capabilities_settings.py ──────
@@ -26,6 +30,7 @@ interface SimpleLLMBlock {
 }
 
 interface ChatBlock {
+  context_window?: number | string;
   temperature: number;
   max_rounds: number;
   stage_budgets: {
@@ -90,7 +95,17 @@ function isValidCapabilitiesDTO(
   );
 }
 
-export default function CapabilitiesSettingsPage() {
+/** Set by links that lead to one field here, such as a failed animation's. */
+const focusesRepairTimeout = () =>
+  new URLSearchParams(window.location.search).get("focus") === "repair-timeout";
+
+/**
+ * Chat limits, then the parameters of each feature, folded.
+ *
+ * One form over one endpoint. `children` are the page's other sections: they sit
+ * between the two, and stay usable when these settings cannot be loaded.
+ */
+export default function CapabilitySettings({ children }: { children?: React.ReactNode }) {
   const { t } = useTranslation();
   const { registerExtension, pendingExtensionPayload, draftRevision } =
     useSettings();
@@ -267,47 +282,52 @@ export default function CapabilitiesSettingsPage() {
     });
   }
 
-  if (loadError) {
+  if (loadError)
     return (
-      <div className="grid h-[60vh] place-items-center px-6">
-        <div className="max-w-xl rounded-lg border border-[var(--border)] bg-[var(--background)] p-4 text-[13px] text-[var(--muted-foreground)]">
-          <div className="mb-2 font-medium text-[var(--foreground)]">
+      <>
+        <div
+          role="alert"
+          className="mb-4 rounded-xl border border-[var(--border)] p-4 text-[13px] text-[var(--muted-foreground)]"
+        >
+          <div className="mb-1 font-medium text-[var(--foreground)]">
             {t("Couldn't load capability settings")}
           </div>
           <div>{loadError}</div>
           <button
             type="button"
             onClick={() => void load()}
-            className="mt-3 rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-1 text-[12px] hover:bg-[var(--muted)]"
+            className="mt-3 rounded-lg border border-[var(--border)] px-3 py-1.5 text-[13px] outline-none hover:bg-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
           >
             {t("Retry")}
           </button>
         </div>
-      </div>
+        {children}
+      </>
     );
-  }
 
-  if (!settings) {
+  if (!settings)
     return (
-      <div className="grid h-[60vh] place-items-center text-[13px] text-[var(--muted-foreground)]">
-        <Loader2 className="h-4 w-4 animate-spin" />
-      </div>
+      <>
+        <div
+          aria-busy="true"
+          className="mb-4 grid h-40 place-items-center text-[var(--muted-foreground)]"
+        >
+          <Loader2 className="h-4 w-4 animate-spin" />
+        </div>
+        {children}
+      </>
     );
-  }
 
   return (
-    <div data-tour="tour-capabilities">
-      <SettingsPageHeader
-        title={t("Capabilities")}
-        description={t("Per-capability LLM parameters and runtime knobs.")}
-      />
-
+    <>
       <SettingSection
         title={t("Chat")}
-        description={t(
-          "Exploring agent loop followed by a respond stage. Stage budgets cap max_tokens per LLM round.",
-        )}
+        description={t("settings.modelConfig.chatHint")}
       >
+        <ContextWindowRow
+          value={settings.chat.context_window ?? 131072}
+          onChange={(value) => patchChat("context_window", value)}
+        />
         <NumberRow
           label={t("Temperature")}
           help={t("Sampling temperature shared across every chat stage.")}
@@ -347,235 +367,259 @@ export default function CapabilitiesSettingsPage() {
           step={100}
         />
       </SettingSection>
-
-      <SettingSection
-        title={t("Solve")}
-        description={t(
-          "Deep solve runs as one agent loop with a plan / finish-step / replan spine.",
-        )}
+      {children}
+      <FoldedSection
+        title={t("settings.modelConfig.features")}
+        description={t("settings.modelConfig.featuresHint")}
+        defaultOpen={focusesRepairTimeout()}
       >
-        <NumberRow
-          label={t("Temperature")}
-          value={settings.solve.temperature}
-          onChange={(n) => patchSimple("solve", { temperature: n })}
-          min={0}
-          max={2}
-          step={0.05}
-          isFloat
-        />
-        <NumberRow
-          label={t("Max tokens")}
-          value={settings.solve.max_tokens}
-          onChange={(n) => patchSimple("solve", { max_tokens: n })}
-          min={256}
-          max={200000}
-          step={100}
-        />
-        <NumberRow
-          label={t("Max rounds")}
-          help={t(
-            "Total LLM-round budget for one solve turn (plan, tool calls and finishing all count).",
-          )}
-          value={settings.solve.max_rounds}
-          onChange={(n) => patchSolveExtras({ max_rounds: n })}
-          min={1}
-          max={50}
-        />
-        <NumberRow
-          label={t("Max replans")}
-          help={t(
-            "How many times the planner may revise the plan within one turn.",
-          )}
-          value={settings.solve.max_replans}
-          onChange={(n) => patchSolveExtras({ max_replans: n })}
-          min={0}
-          max={10}
-        />
-      </SettingSection>
-
-      <SettingSection
-        title={t("Question")}
-        description={t("Deep question (quiz) generation pipeline.")}
-      >
-        <NumberRow
-          label={t("Temperature")}
-          value={settings.question.temperature}
-          onChange={(n) => patchQuestion({ temperature: n })}
-          min={0}
-          max={2}
-          step={0.05}
-          isFloat
-        />
-        <NumberRow
-          label={t("Max tokens")}
-          value={settings.question.max_tokens}
-          onChange={(n) => patchQuestion({ max_tokens: n })}
-          min={256}
-          max={200000}
-          step={100}
-        />
-        <NumberRow
-          label={t("Explore max iterations")}
-          help={t("Cap on the explore loop before planning.")}
-          value={settings.question.exploring.max_iterations}
-          onChange={(n) => patchExploring({ max_iterations: n })}
-          min={1}
-          max={50}
-        />
-        <ToggleRow
-          label={t("Tool summarizer enabled")}
-          help={t("Summarize long tool outputs to keep the prompt budget low.")}
-          value={settings.question.exploring.tool_summarizer.enabled}
-          onChange={(v) => patchExploringSummarizer({ enabled: v })}
-        />
-        <NumberRow
-          label={t("Tool summarizer (max tokens)")}
-          value={settings.question.exploring.tool_summarizer.max_tokens}
-          onChange={(n) => patchExploringSummarizer({ max_tokens: n })}
-          min={128}
-          max={200000}
-          step={100}
-        />
-      </SettingSection>
-
-      <SettingSection
-        title={t("Research")}
-        description={t(
-          "Deep research pipeline. Iteration count is controlled per request via the depth selector (quick / standard / deep / manual) in the chat input, not here.",
-        )}
-      >
-        <NumberRow
-          label={t("Temperature")}
-          value={settings.research.temperature}
-          onChange={(n) => patchResearch({ temperature: n })}
-          min={0}
-          max={2}
-          step={0.05}
-          isFloat
-        />
-        <NumberRow
-          label={t("Max tokens")}
-          value={settings.research.max_tokens}
-          onChange={(n) => patchResearch({ max_tokens: n })}
-          min={256}
-          max={200000}
-          step={100}
-        />
-        <NumberRow
-          label={t("Tool timeout (s)")}
-          help={t("Per-tool wall-clock timeout for the researching phase.")}
-          value={settings.research.researching.tool_timeout}
-          onChange={(n) => patchResearching({ tool_timeout: n })}
-          min={1}
-          max={600}
-        />
-        <NumberRow
-          label={t("Tool max retries")}
-          value={settings.research.researching.tool_max_retries}
-          onChange={(n) => patchResearching({ tool_max_retries: n })}
-          min={0}
-          max={10}
-        />
-        <NumberRow
-          label={t("Paper search years limit")}
-          help={t("How far back paper search will scan.")}
-          value={settings.research.researching.paper_search_years_limit}
-          onChange={(n) => patchResearching({ paper_search_years_limit: n })}
-          min={1}
-          max={50}
-        />
-      </SettingSection>
-
-      <SettingSection
-        title={t("Math animator")}
-        description={t("Manim animation / image generation pipeline.")}
-      >
-        <NumberRow
-          label={t("Temperature")}
-          value={settings.math_animator.temperature}
-          onChange={(n) => patchSimple("math_animator", { temperature: n })}
-          min={0}
-          max={2}
-          step={0.05}
-          isFloat
-        />
-        <NumberRow
-          label={t("Max tokens")}
-          value={settings.math_animator.max_tokens}
-          onChange={(n) => patchSimple("math_animator", { max_tokens: n })}
-          min={256}
-          max={200000}
-          step={100}
-        />
-        <RepairTimeoutRow
-          value={settings.math_animator.repair_timeout ?? 180}
-          onChange={(value) => patchSimple("math_animator", { repair_timeout: value })}
-        />
-      </SettingSection>
-
-      <SettingSection
-        title={t("Visualize")}
-        description={t("SVG / chart / diagram generation loop.")}
-      >
-        <NumberRow
-          label={t("Temperature")}
-          value={settings.visualize.temperature}
-          onChange={(n) => patchSimple("visualize", { temperature: n })}
-          min={0}
-          max={2}
-          step={0.05}
-          isFloat
-        />
-        <NumberRow
-          label={t("Max tokens")}
-          help={t(
-            "A reasoning model can spend most of this on internal reasoning; raise it if a canvas comes back empty.",
-          )}
-          value={settings.visualize.max_tokens}
-          onChange={(n) => patchSimple("visualize", { max_tokens: n })}
-          min={256}
-          max={200000}
-          step={100}
-        />
-      </SettingSection>
-
-      <SettingSection
-        title={t("Co-writer")}
-        description={t("Selection edit / inline rewrite agent.")}
-      >
-        <NumberRow
-          label={t("Temperature")}
-          value={settings.co_writer.temperature}
-          onChange={(n) => patchSimple("co_writer", { temperature: n })}
-          min={0}
-          max={2}
-          step={0.05}
-          isFloat
-        />
-        <NumberRow
-          label={t("Max tokens")}
-          value={settings.co_writer.max_tokens}
-          onChange={(n) => patchSimple("co_writer", { max_tokens: n })}
-          min={256}
-          max={200000}
-          step={100}
-        />
-      </SettingSection>
-    </div>
+        <SettingGroup
+          title={t("Solve")}
+          description={t("Deep solve runs as one agent loop with a plan / finish-step / replan spine.")}
+        >
+          <NumberRow
+            label={t("Temperature")}
+            value={settings.solve.temperature}
+            onChange={(n) => patchSimple("solve", { temperature: n })}
+            min={0}
+            max={2}
+            step={0.05}
+            isFloat
+          />
+          <NumberRow
+            label={t("Max tokens")}
+            value={settings.solve.max_tokens}
+            onChange={(n) => patchSimple("solve", { max_tokens: n })}
+            min={256}
+            max={200000}
+            step={100}
+          />
+          <NumberRow
+            label={t("Max rounds")}
+            help={t(
+              "Total LLM-round budget for one solve turn (plan, tool calls and finishing all count).",
+            )}
+            value={settings.solve.max_rounds}
+            onChange={(n) => patchSolveExtras({ max_rounds: n })}
+            min={1}
+            max={50}
+          />
+          <NumberRow
+            label={t("Max replans")}
+            help={t(
+              "How many times the planner may revise the plan within one turn.",
+            )}
+            value={settings.solve.max_replans}
+            onChange={(n) => patchSolveExtras({ max_replans: n })}
+            min={0}
+            max={10}
+          />
+        </SettingGroup>
+        <SettingGroup
+          title={t("Question")}
+          description={t("Deep question (quiz) generation pipeline.")}
+        >
+          <NumberRow
+            label={t("Temperature")}
+            value={settings.question.temperature}
+            onChange={(n) => patchQuestion({ temperature: n })}
+            min={0}
+            max={2}
+            step={0.05}
+            isFloat
+          />
+          <NumberRow
+            label={t("Max tokens")}
+            value={settings.question.max_tokens}
+            onChange={(n) => patchQuestion({ max_tokens: n })}
+            min={256}
+            max={200000}
+            step={100}
+          />
+          <NumberRow
+            label={t("Explore max iterations")}
+            help={t("Cap on the explore loop before planning.")}
+            value={settings.question.exploring.max_iterations}
+            onChange={(n) => patchExploring({ max_iterations: n })}
+            min={1}
+            max={50}
+          />
+          <ToggleRow
+            label={t("Tool summarizer enabled")}
+            help={t("Summarize long tool outputs to keep the prompt budget low.")}
+            value={settings.question.exploring.tool_summarizer.enabled}
+            onChange={(v) => patchExploringSummarizer({ enabled: v })}
+          />
+          <NumberRow
+            label={t("Tool summarizer (max tokens)")}
+            value={settings.question.exploring.tool_summarizer.max_tokens}
+            onChange={(n) => patchExploringSummarizer({ max_tokens: n })}
+            min={128}
+            max={200000}
+            step={100}
+          />
+        </SettingGroup>
+        <SettingGroup
+          title={t("Research")}
+          description={t("Deep research pipeline. Iteration count is controlled per request via the depth selector (quick / standard / deep / manual) in the chat input, not here.")}
+        >
+          <NumberRow
+            label={t("Temperature")}
+            value={settings.research.temperature}
+            onChange={(n) => patchResearch({ temperature: n })}
+            min={0}
+            max={2}
+            step={0.05}
+            isFloat
+          />
+          <NumberRow
+            label={t("Max tokens")}
+            value={settings.research.max_tokens}
+            onChange={(n) => patchResearch({ max_tokens: n })}
+            min={256}
+            max={200000}
+            step={100}
+          />
+          <NumberRow
+            label={t("Tool timeout (s)")}
+            help={t("Per-tool wall-clock timeout for the researching phase.")}
+            value={settings.research.researching.tool_timeout}
+            onChange={(n) => patchResearching({ tool_timeout: n })}
+            min={1}
+            max={600}
+          />
+          <NumberRow
+            label={t("Tool max retries")}
+            value={settings.research.researching.tool_max_retries}
+            onChange={(n) => patchResearching({ tool_max_retries: n })}
+            min={0}
+            max={10}
+          />
+          <NumberRow
+            label={t("Paper search years limit")}
+            help={t("How far back paper search will scan.")}
+            value={settings.research.researching.paper_search_years_limit}
+            onChange={(n) => patchResearching({ paper_search_years_limit: n })}
+            min={1}
+            max={50}
+          />
+        </SettingGroup>
+        <SettingGroup
+          title={t("Math animator")}
+          description={t("Manim animation / image generation pipeline.")}
+        >
+          <NumberRow
+            label={t("Temperature")}
+            value={settings.math_animator.temperature}
+            onChange={(n) => patchSimple("math_animator", { temperature: n })}
+            min={0}
+            max={2}
+            step={0.05}
+            isFloat
+          />
+          <NumberRow
+            label={t("Max tokens")}
+            value={settings.math_animator.max_tokens}
+            onChange={(n) => patchSimple("math_animator", { max_tokens: n })}
+            min={256}
+            max={200000}
+            step={100}
+          />
+          <RepairTimeoutRow
+            value={settings.math_animator.repair_timeout ?? 180}
+            onChange={(value) => patchSimple("math_animator", { repair_timeout: value })}
+          />
+        </SettingGroup>
+        <SettingGroup
+          title={t("Visualize")}
+          description={t("SVG / chart / diagram generation loop.")}
+        >
+          <NumberRow
+            label={t("Temperature")}
+            value={settings.visualize.temperature}
+            onChange={(n) => patchSimple("visualize", { temperature: n })}
+            min={0}
+            max={2}
+            step={0.05}
+            isFloat
+          />
+          <NumberRow
+            label={t("Max tokens")}
+            help={t(
+              "A reasoning model can spend most of this on internal reasoning; raise it if a canvas comes back empty.",
+            )}
+            value={settings.visualize.max_tokens}
+            onChange={(n) => patchSimple("visualize", { max_tokens: n })}
+            min={256}
+            max={200000}
+            step={100}
+          />
+        </SettingGroup>
+        <SettingGroup
+          title={t("Co-writer")}
+          description={t("Selection edit / inline rewrite agent.")}
+        >
+          <NumberRow
+            label={t("Temperature")}
+            value={settings.co_writer.temperature}
+            onChange={(n) => patchSimple("co_writer", { temperature: n })}
+            min={0}
+            max={2}
+            step={0.05}
+            isFloat
+          />
+          <NumberRow
+            label={t("Max tokens")}
+            value={settings.co_writer.max_tokens}
+            onChange={(n) => patchSimple("co_writer", { max_tokens: n })}
+            min={256}
+            max={200000}
+            step={100}
+          />
+        </SettingGroup>
+      </FoldedSection>
+    </>
   );
 }
 
-// ── Field components (mirrors memory page) ─────────────────────────────
+// ── Field components ───────────────────────────────────────────────────
 
-interface NumberRowProps {
-  label: string;
-  help?: string;
-  value: number;
-  onChange: (n: number) => void;
-  min?: number;
-  max?: number;
-  step?: number;
-  isFloat?: boolean;
+function ContextWindowRow({ value, onChange }: {
+  value: number | string;
+  onChange: (value: number | string) => void;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  const error = contextWindowError(value);
+  return (
+    <SettingRow
+      title={t("settings.globalContext.label")}
+      description={t("settings.globalContext.hint")}
+      descriptionId={`${id}-help`}
+      control={
+        <div className="w-36 max-w-full">
+          <input
+            type="text"
+            inputMode="numeric"
+            aria-label={t("settings.globalContext.label")}
+            aria-describedby={`${id}-help${error ? ` ${id}-error` : ""}`}
+            aria-invalid={!!error}
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            onBlur={() => {
+              if (!error && typeof value === "string") onChange(Number(value));
+            }}
+            className={`${inputClass} text-right tabular-nums`}
+          />
+          {error && (
+            <p id={`${id}-error`} role="alert" className="mt-2 text-xs text-[var(--destructive)]">
+              {t(error)}
+            </p>
+          )}
+        </div>
+      }
+    />
+  );
 }
 
 function RepairTimeoutRow({ value, onChange }: {
@@ -586,7 +630,7 @@ function RepairTimeoutRow({ value, onChange }: {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("focus") !== "repair-timeout") return;
+    if (!focusesRepairTimeout()) return;
     input.current?.focus();
     input.current?.scrollIntoView?.({ block: "center" });
   }, []);
@@ -631,44 +675,6 @@ function RepairTimeoutRow({ value, onChange }: {
   );
 }
 
-function NumberRow({
-  label,
-  help,
-  value,
-  onChange,
-  min,
-  max,
-  step = 1,
-  isFloat = false,
-}: NumberRowProps) {
-  const descriptionId = useId();
-  return (
-    <SettingRow
-      title={label}
-      description={help}
-      descriptionId={descriptionId}
-      control={
-        <div className="w-32 max-w-full">
-          <input
-            type="number"
-            aria-label={label}
-            aria-describedby={help ? descriptionId : undefined}
-            value={value}
-            min={min}
-            max={max}
-            step={step}
-            onChange={(e) => {
-              const n = e.target.valueAsNumber;
-              if (Number.isFinite(n)) onChange(isFloat ? n : Math.trunc(n));
-            }}
-            className={`${inputClass} text-right tabular-nums`}
-          />
-        </div>
-      }
-    />
-  );
-}
-
 interface ToggleRowProps {
   label: string;
   help?: string;
@@ -681,25 +687,7 @@ function ToggleRow({ label, help, value, onChange }: ToggleRowProps) {
     <SettingRow
       title={label}
       description={help}
-      control={
-        <button
-          type="button"
-          role="switch"
-          aria-checked={value}
-          onClick={() => onChange(!value)}
-          className={
-            "relative inline-flex h-5 w-9 items-center rounded-full transition " +
-            (value ? "bg-[var(--primary)]" : "bg-[var(--muted)]")
-          }
-        >
-          <span
-            className={
-              "inline-block h-4 w-4 transform rounded-full bg-white shadow transition " +
-              (value ? "translate-x-4" : "translate-x-0.5")
-            }
-          />
-        </button>
-      }
+      control={<Toggle checked={value} onChange={onChange} />}
     />
   );
 }

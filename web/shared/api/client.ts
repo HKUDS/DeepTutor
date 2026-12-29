@@ -1,5 +1,5 @@
 import { ApiError, type AppError, type AppErrorScope } from "./errors";
-import { browserReturnPath, loginHref } from "../auth/return-url";
+import { browserReturnPath, isAuthPage, loginHref } from "../auth/return-url";
 import { scopedUrl } from "@/lib/workspace-scope";
 
 export interface RequestOptions extends RequestInit {
@@ -39,7 +39,8 @@ export async function apiFetch(
     response.status === 401 &&
     runtimeAuthEnabled &&
     !skipAuthRedirect &&
-    typeof window !== "undefined"
+    typeof window !== "undefined" &&
+    !isAuthPage(window.location.pathname)
   ) {
     window.location.href = loginHref(browserReturnPath(window.location));
     return new Promise(() => {});

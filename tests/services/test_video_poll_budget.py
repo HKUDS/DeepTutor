@@ -57,9 +57,7 @@ async def test_poll_timeout_bounds_network_wait_and_interval(
     )
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
         with pytest.raises(GenerationProviderError, match="timed out"):
-            await asyncio.wait_for(
-                adapter_type()._poll(client, config, {}, "task", None), timeout=2
-            )
+            await asyncio.wait_for(adapter_type()._poll(client, config, "task", None), timeout=2)
     assert requests == 1
     assert drained.is_set()
     if stall:
@@ -98,9 +96,7 @@ async def test_poll_timeout_cancels_stalled_transport(
     )
     async with httpx.AsyncClient(transport=StalledTransport()) as client:
         with pytest.raises(GenerationProviderError, match="timed out"):
-            await asyncio.wait_for(
-                adapter_type()._poll(client, config, {}, "task", None), timeout=2
-            )
+            await asyncio.wait_for(adapter_type()._poll(client, config, "task", None), timeout=2)
     assert attempts == 1
     assert cancelled.is_set()
     assert drained.is_set()
@@ -126,7 +122,7 @@ async def test_caller_cancellation_still_propagates_and_drains_request(adapter_t
         model="fixture-model", base_url="https://fixture.invalid", poll_timeout=60
     )
     async with httpx.AsyncClient(transport=httpx.MockTransport(hold)) as client:
-        task = asyncio.create_task(adapter_type()._poll(client, config, {}, "task", None))
+        task = asyncio.create_task(adapter_type()._poll(client, config, "task", None))
         await asyncio.wait_for(started.wait(), timeout=2)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -150,7 +146,7 @@ async def test_callback_timeout_is_not_misclassified_as_poll_budget(adapter_type
     )
     async with httpx.AsyncClient(transport=httpx.MockTransport(pending)) as client:
         with pytest.raises(TimeoutError, match="callback timeout"):
-            await adapter_type()._poll(client, config, {}, "task", progress)
+            await adapter_type()._poll(client, config, "task", progress)
 
 
 @pytest.mark.asyncio
@@ -187,7 +183,7 @@ async def test_real_tcp_cancellation_closes_inflight_poll_request(adapter_type: 
             request_timeout=30,
         )
         async with httpx.AsyncClient(trust_env=False, timeout=30) as client:
-            poll_task = asyncio.create_task(adapter_type()._poll(client, config, {}, "task", None))
+            poll_task = asyncio.create_task(adapter_type()._poll(client, config, "task", None))
             await asyncio.wait_for(request_started.wait(), timeout=10)
             poll_task.cancel()
             with pytest.raises(asyncio.CancelledError):

@@ -1,0 +1,679 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Voting systems &amp; paradoxes · 投票制度与选举悖论</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --cand-a: #185fa5;
+  --cand-b: #b0501e;
+  --cand-c: #0f6e56;
+  --purple: #534ab7;
+  --bar-track: #efede7;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --cand-a: #85b7eb;
+    --cand-b: #d4734b;
+    --cand-c: #5dcaa5;
+    --purple: #a59ee8;
+    --bar-track: #2e2b28;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(18px, 2.4vw, 28px) clamp(14px, 2.6vw, 30px) clamp(20px, 2.4vw, 28px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+  white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.layout {
+  display: grid;
+  grid-template-columns: 1.38fr 1fr;
+  gap: 14px;
+  align-items: stretch;
+}
+.surface, .side-panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 18px 20px;
+  min-width: 0;
+}
+.surface {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.legend span { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 550; }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.methods-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 11px;
+  flex: 1;
+  min-height: 315px;
+}
+.method-card {
+  background: var(--secondary);
+  border-radius: 11px;
+  padding: 14px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.m-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 6px;
+}
+.m-title {
+  font-size: 12.6px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+.m-sub {
+  font-size: 10.8px;
+  color: var(--muted-ink);
+  margin-top: 2px;
+}
+.win-pill {
+  padding: 3px 8px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #ffffff;
+  white-space: nowrap;
+}
+.bar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 6px;
+}
+.bar-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.bar-top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.bar-top strong { font-weight: 650; }
+.bar-track {
+  height: 12px;
+  border-radius: 99px;
+  background: var(--bar-track);
+  overflow: hidden;
+}
+.bar-fill {
+  height: 100%;
+  border-radius: 99px;
+}
+.m-note {
+  margin-top: auto;
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted-ink);
+  line-height: 1.4;
+}
+.pairwise-box {
+  background: var(--secondary);
+  border-radius: 10px;
+  padding: 9px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11.8px;
+}
+.pw-chips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.pw-chip {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 3px 8px;
+  font-weight: 600;
+}
+.side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.bloc-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.bloc-head strong { color: var(--ink); font-weight: 600; }
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 10px;
+  align-items: center;
+}
+.ctrl label {
+  font-size: 12.2px;
+  font-weight: 550;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.ctrl output {
+  font-size: 12.2px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent, var(--cand-a));
+}
+input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent, var(--cand-a));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent, var(--cand-a));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label { font-size: 11px; color: var(--muted-ink); }
+.kpi-val {
+  margin-top: 2px;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.insight {
+  margin-top: auto;
+  font-size: 12.4px;
+  line-height: 1.52;
+  color: var(--muted-ink);
+}
+@media (max-width: 860px) {
+  .layout { grid-template-columns: 1fr; }
+}
+@media (max-width: 600px) {
+  .methods-grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Voting systems &amp; paradoxes</h1>
+      <p class="subtitle" data-i18n="subtitle">Feed identical ranked ballots into Plurality, Ranked-Choice (IRV), and Borda Count to see how counting rules reshape the winner.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Electorate presets">
+        <button type="button" data-preset="split" aria-pressed="true" data-i18n="pSplit">3-Way Split</button>
+        <button type="button" data-preset="spoiler" aria-pressed="false" data-i18n="pSpoiler">Spoiler Effect</button>
+        <button type="button" data-preset="condorcet" aria-pressed="false" data-i18n="pCond">Condorcet Cycle</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="layout">
+    <div class="surface">
+      <div class="stage-head">
+        <div class="legend">
+          <span><i class="dot" style="background:var(--cand-a)"></i><span data-i18n="candA">Candidate A</span></span>
+          <span><i class="dot" style="background:var(--cand-b)"></i><span data-i18n="candB">Candidate B</span></span>
+          <span><i class="dot" style="background:var(--cand-c)"></i><span data-i18n="candC">Candidate C</span></span>
+        </div>
+        <span data-i18n="totalNote">Normalized to 100 voters</span>
+      </div>
+
+      <div class="methods-grid" id="methodsGrid"></div>
+
+      <div class="pairwise-box">
+        <strong id="condStatus">Condorcet Winner: C</strong>
+        <div class="pw-chips" id="pwChips"></div>
+      </div>
+    </div>
+
+    <div class="side-panel">
+      <div class="bloc-head">
+        <strong data-i18n="blocTitle">Voter preference blocs</strong>
+        <span data-i18n="blocSub">Drag sliders to shift electorate</span>
+      </div>
+
+      <div class="ctrl" style="--accent:var(--cand-a)">
+        <label for="b1Range" id="lblB1">Bloc 1 · A &gt; C &gt; B</label>
+        <output id="outB1">40%</output>
+        <input id="b1Range" type="range" min="0" max="70" step="1" value="40">
+      </div>
+      <div class="ctrl" style="--accent:var(--cand-b)">
+        <label for="b2Range" id="lblB2">Bloc 2 · B &gt; C &gt; A</label>
+        <output id="outB2">35%</output>
+        <input id="b2Range" type="range" min="0" max="70" step="1" value="35">
+      </div>
+      <div class="ctrl" style="--accent:var(--cand-c)">
+        <label for="b3Range" id="lblB3">Bloc 3 · C &gt; B &gt; A</label>
+        <output id="outB3">25%</output>
+        <input id="b3Range" type="range" min="0" max="70" step="1" value="25">
+      </div>
+
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label" data-i18n="kPlur">Plurality</div>
+          <div class="kpi-val" id="winPlur">A</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kIRV">Ranked (IRV)</div>
+          <div class="kpi-val" id="winIRV">B</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kBorda">Borda Count</div>
+          <div class="kpi-val" id="winBorda">C</div>
+        </div>
+      </div>
+
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const PRESETS = {
+    // All 3 methods pick different winners! Plurality=A (40), IRV=B (60), Borda=C (125)
+    split: {
+      rankings: [["A", "C", "B"], ["B", "C", "A"], ["C", "B", "A"]],
+      weights: [40, 35, 25]
+    },
+    // Spoiler: B & C split similar voters, letting A win Plurality (42), while IRV & Borda elect C
+    spoiler: {
+      rankings: [["A", "B", "C"], ["C", "B", "A"], ["B", "C", "A"]],
+      weights: [42, 31, 27]
+    },
+    // Condorcet cycle: A > B > C (36), B > C > A (34), C > A > B (30) -> A beats B (66), B beats C (70), C beats A (64)!
+    condorcet: {
+      rankings: [["A", "B", "C"], ["B", "C", "A"], ["C", "A", "B"]],
+      weights: [36, 34, 30]
+    }
+  };
+
+  const I18N = {
+    en: {
+      title: "Voting systems & paradoxes",
+      subtitle: "Feed identical ranked ballots into Plurality, Ranked-Choice (IRV), and Borda Count to see how counting rules reshape the winner.",
+      pSplit: "3-Way Split", pSpoiler: "Spoiler Effect", pCond: "Condorcet Cycle",
+      candA: "Candidate A", candB: "Candidate B", candC: "Candidate C",
+      totalNote: "Normalized to 100 voters",
+      blocTitle: "Voter preference blocs", blocSub: "Shares auto-normalize to 100%",
+      kPlur: "Plurality", kIRV: "Ranked (IRV)", kBorda: "Borda Count",
+      mPlur: "Plurality", mPlurSub: "1st-choice votes only",
+      mIRV: "Ranked-Choice", mIRVSub: "Instant runoff elimination",
+      mBorda: "Borda Count", mBordaSub: "2 pts (1st), 1 pt (2nd)",
+      winPrefix: "Wins",
+      plurNote: (w, s) => `${w} leads 1st-choice votes with ${s}% — ignoring all 2nd-choice preferences.`,
+      irvNote: (elim, w, s) => elim ? `Eliminates ${elim} in Round 1; transferred ballots elect ${w} (${s}%).` : `${w} wins outright with a Round 1 majority (${s}%).`,
+      bordaNote: (w, pts) => `${w} accumulates ${pts} / 200 pts by combining broad 1st- and 2nd-choice appeal.`,
+      condWin: (w) => `Condorcet Winner: ${w}`,
+      condCycle: "Condorcet Paradox: Rock-Paper-Scissors Cycle!",
+      insAllDiff: (p, i, b) => `Same ballots, three different winners: Plurality picks ${p}, IRV picks ${i}, and Borda picks ${b} — proving no single rule is neutral.`,
+      insCycle: () => `A beats B, B beats C, and C beats A in head-to-head matchups — a classic Condorcet cycle with no majority-preferred candidate.`,
+      insSame: (w) => `All three voting systems agree on Candidate ${w}, showing strong consensus across first-choice and ranked preferences.`,
+      insSplit2: (p, i, b) => `Plurality picks ${p} due to vote splitting, whereas ranked rules reward broader consensus (IRV: ${i}, Borda: ${b}).`
+    },
+    zh: {
+      title: "投票制度与选举悖论",
+      subtitle: "把完全相同的选民排序选票输入简单多数制、排序复选制与波达计数法，看规则如何改变最终胜者。",
+      pSplit: "三制异果", pSpoiler: "搅局者效应", pCond: "孔多塞循环",
+      candA: "候选人 A", candB: "候选人 B", candC: "候选人 C",
+      totalNote: "已归一化为 100 位选民",
+      blocTitle: "选民偏好阵营", blocSub: "拖动滑块自动按 100% 归一化",
+      kPlur: "简单多数制", kIRV: "排序复选 (IRV)", kBorda: "波达计数法",
+      mPlur: "简单多数制", mPlurSub: "仅统计第一顺位",
+      mIRV: "排序复选制", mIRVSub: "淘汰末位并转移选票",
+      mBorda: "波达计数法", mBordaSub: "1顺位2分 · 2顺位1分",
+      winPrefix: "胜出",
+      plurNote: (w, s) => `${w} 以 ${s}% 的第一顺位票领先，但完全忽略了选民的第二顺位偏好。`,
+      irvNote: (elim, w, s) => elim ? `首轮淘汰 ${elim}，其选票转移后 ${w} 以 ${s}% 过半胜出。` : `${w} 首轮即以 ${s}% 过半直接当选。`,
+      bordaNote: (w, pts) => `${w} 凭借广泛的一、二顺位支持获得 ${pts} / 200 总分胜出。`,
+      condWin: (w) => `孔多塞胜者（两两对决全胜）：${w}`,
+      condCycle: "孔多塞悖论：两两对决出现循环胜负！",
+      insAllDiff: (p, i, b) => `完全相同的选票竟选出三位不同赢家：简单多数选 ${p}、排序复选选 ${i}、波达计数选 ${b}——规则本身决定结果。`,
+      insCycle: () => `两两对决呈现 A 胜 B、B 胜 C、C 胜 A 的石头剪刀布循环，不存在绝对多数偏好的孔多塞胜者。`,
+      insSame: (w) => `三种计票制度一致选出候选人 ${w}，说明其在首选票与综合排序上均具备稳固共识。`,
+      insSplit2: (p, i, b) => `相似候选人分流选票使 ${p} 凭简单多数胜出，而考虑次选偏好的制度转向共识度更高的候选人（IRV: ${i}，波达: ${b}）。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let preset = "split";
+  let rankings = PRESETS.split.rankings.map(r => [...r]);
+  let rawW = [...PRESETS.split.weights];
+
+  const bRanges = [document.getElementById("b1Range"), document.getElementById("b2Range"), document.getElementById("b3Range")];
+  const bOuts = [document.getElementById("outB1"), document.getElementById("outB2"), document.getElementById("outB3")];
+  const bLbls = [document.getElementById("lblB1"), document.getElementById("lblB2"), document.getElementById("lblB3")];
+  const methodsGrid = document.getElementById("methodsGrid");
+  const condStatus = document.getElementById("condStatus");
+  const pwChips = document.getElementById("pwChips");
+  const winPlur = document.getElementById("winPlur");
+  const winIRV = document.getElementById("winIRV");
+  const winBorda = document.getElementById("winBorda");
+  const insightEl = document.getElementById("insight");
+  const cssVar = (k) => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
+
+  function candColor(c) {
+    return c === "A" ? cssVar("--cand-a") : c === "B" ? cssVar("--cand-b") : cssVar("--cand-c");
+  }
+
+  function tallyAll(shares) {
+    const cands = ["A", "B", "C"];
+    // 1. Plurality
+    const plur = { A: 0, B: 0, C: 0 };
+    rankings.forEach((rk, i) => { plur[rk[0]] += shares[i]; });
+    const plurWin = [...cands].sort((x, y) => plur[y] - plur[x])[0];
+
+    // 2. IRV
+    let irvScores = { ...plur };
+    let elim = null;
+    const sortedR1 = [...cands].sort((x, y) => plur[y] - plur[x]);
+    if (plur[sortedR1[0]] <= 50) {
+      elim = sortedR1[2];
+      irvScores = { A: 0, B: 0, C: 0 };
+      rankings.forEach((rk, i) => {
+        const pick = rk.find(c => c !== elim);
+        irvScores[pick] += shares[i];
+      });
+    }
+    const irvWin = [...cands].filter(c => c !== elim).sort((x, y) => irvScores[y] - irvScores[x])[0];
+
+    // 3. Borda (2 for 1st, 1 for 2nd, 0 for 3rd)
+    const borda = { A: 0, B: 0, C: 0 };
+    rankings.forEach((rk, i) => {
+      borda[rk[0]] += shares[i] * 2;
+      borda[rk[1]] += shares[i] * 1;
+    });
+    const bordaWin = [...cands].sort((x, y) => borda[y] - borda[x])[0];
+
+    // 4. Pairwise (Condorcet)
+    const beat = (x, y) => {
+      let sx = 0, sy = 0;
+      rankings.forEach((rk, i) => {
+        if (rk.indexOf(x) < rk.indexOf(y)) sx += shares[i];
+        else sy += shares[i];
+      });
+      return { x, y, sx: Math.round(sx), sy: Math.round(sy), winner: sx > sy ? x : (sy > sx ? y : null) };
+    };
+    const pairs = [beat("A", "B"), beat("B", "C"), beat("C", "A")];
+    const winsCount = { A: 0, B: 0, C: 0 };
+    pairs.forEach(p => { if (p.winner) winsCount[p.winner]++; });
+    const condWinner = cands.find(c => winsCount[c] === 2) || null;
+
+    return { plur, plurWin, irvScores, irvWin, elim, borda, bordaWin, pairs, condWinner };
+  }
+
+  function render() {
+    const t = I18N[lang];
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    document.querySelectorAll("[data-preset]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.preset === preset)));
+
+    const sum = rawW.reduce((a, b) => a + b, 0) || 1;
+    const shares = rawW.map(w => (w / sum) * 100);
+    // Clean integer display summing to 100
+    const disp = shares.map(s => Math.round(s));
+    const diff = 100 - disp.reduce((a, b) => a + b, 0);
+    disp[0] += diff;
+
+    rankings.forEach((rk, i) => {
+      const blocTxt = lang === "zh" ? `阵营 ${i + 1}` : `Bloc ${i + 1}`;
+      bLbls[i].textContent = `${blocTxt} · ${rk.join(" > ")}`;
+      bOuts[i].textContent = `${disp[i]}%`;
+    });
+
+    const res = tallyAll(disp);
+    const setWin = (el, c) => { el.textContent = `${c}`; el.style.color = candColor(c); };
+    setWin(winPlur, res.plurWin);
+    setWin(winIRV, res.irvWin);
+    setWin(winBorda, res.bordaWin);
+
+    const methods = [
+      {
+        title: t.mPlur, sub: t.mPlurSub, win: res.plurWin, max: 100, unit: "%",
+        scores: res.plur,
+        note: t.plurNote(res.plurWin, Math.round(res.plur[res.plurWin]))
+      },
+      {
+        title: t.mIRV, sub: t.mIRVSub, win: res.irvWin, max: 100, unit: "%",
+        scores: res.irvScores, elim: res.elim,
+        note: t.irvNote(res.elim, res.irvWin, Math.round(res.irvScores[res.irvWin]))
+      },
+      {
+        title: t.mBorda, sub: t.mBordaSub, win: res.bordaWin, max: 200, unit: " pt",
+        scores: res.borda,
+        note: t.bordaNote(res.bordaWin, Math.round(res.borda[res.bordaWin]))
+      }
+    ];
+
+    methodsGrid.replaceChildren();
+    methods.forEach(m => {
+      const card = document.createElement("div");
+      card.className = "method-card";
+
+      const head = document.createElement("div");
+      head.className = "m-head";
+      head.innerHTML = `<div><div class="m-title">${m.title}</div><div class="m-sub">${m.sub}</div></div>` +
+        `<span class="win-pill" style="background:${candColor(m.win)}">${m.win} ${t.winPrefix}</span>`;
+
+      const list = document.createElement("div");
+      list.className = "bar-list";
+      ["A", "B", "C"].forEach(c => {
+        const val = Math.round(m.scores[c]);
+        const pct = Math.min(100, (val / m.max) * 100);
+        const isElim = m.elim === c;
+        const item = document.createElement("div");
+        item.className = "bar-item";
+        item.style.opacity = isElim ? "0.42" : "1";
+        item.innerHTML = `<div class="bar-top"><strong style="color:${candColor(c)}">${c}${isElim ? " ✕" : ""}</strong><span>${val}${m.unit}</span></div>` +
+          `<div class="bar-track"><div class="bar-fill" style="width:${pct.toFixed(1)}%;background:${candColor(c)}"></div></div>`;
+        list.append(item);
+      });
+
+      const note = document.createElement("div");
+      note.className = "m-note";
+      note.textContent = m.note;
+
+      card.append(head, list, note);
+      methodsGrid.append(card);
+    });
+
+    if (res.condWinner) {
+      condStatus.textContent = t.condWin(res.condWinner);
+      condStatus.style.color = candColor(res.condWinner);
+    } else {
+      condStatus.textContent = t.condCycle;
+      condStatus.style.color = cssVar("--purple");
+    }
+
+    pwChips.replaceChildren();
+    res.pairs.forEach(p => {
+      const chip = document.createElement("span");
+      chip.className = "pw-chip";
+      const sym = p.sx > p.sy ? ">" : p.sx < p.sy ? "<" : "=";
+      chip.textContent = `${p.x} ${p.sx} ${sym} ${p.sy} ${p.y}`;
+      pwChips.append(chip);
+    });
+
+    const uniqueWins = new Set([res.plurWin, res.irvWin, res.bordaWin]);
+    if (!res.condWinner) insightEl.textContent = t.insCycle();
+    else if (uniqueWins.size === 3) insightEl.textContent = t.insAllDiff(res.plurWin, res.irvWin, res.bordaWin);
+    else if (uniqueWins.size === 1) insightEl.textContent = t.insSame(res.plurWin);
+    else insightEl.textContent = t.insSplit2(res.plurWin, res.irvWin, res.bordaWin);
+  }
+
+  bRanges.forEach((el, i) => {
+    el.oninput = () => { rawW[i] = Number(el.value); preset = ""; render(); };
+  });
+  document.querySelectorAll("[data-preset]").forEach(btn => {
+    btn.onclick = () => {
+      preset = btn.dataset.preset;
+      const p = PRESETS[preset];
+      rankings = p.rankings.map(r => [...r]);
+      rawW = [...p.weights];
+      bRanges.forEach((el, i) => { el.value = String(rawW[i]); });
+      render();
+    };
+  });
+  document.querySelectorAll("[data-lang]").forEach(btn => {
+    btn.onclick = () => { lang = btn.dataset.lang; render(); };
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

@@ -312,13 +312,24 @@ def test_native_full_endpoint_is_preserved_and_shared_base_is_derived(suffix, se
 
 
 @pytest.mark.asyncio
-async def test_preview_enforces_model_text_limit_before_sending():
-    from deeptutor.services.voice.preview import synthesize_preview
+async def test_preview_splits_text_over_the_model_limit(monkeypatch):
+    from deeptutor.services.voice import preview
 
-    with pytest.raises(ValueError, match="at most 200"):
-        await synthesize_preview(
-            catalog("groq", "canopylabs/orpheus-v1-english"), "p", "m", "x" * 201
-        )
+    spoken = []
+
+    class Adapter:
+        async def synthesize(self, text, config):
+            spoken.append(text)
+            return b"\xff\xfb\x90\x00" + text.encode(), "audio/mpeg"
+
+    monkeypatch.setattr(preview, "get_tts_adapter", lambda name: Adapter())
+    text = "One short sentence. " * 15
+    audio, content_type = await preview.synthesize_preview(
+        catalog("groq", "canopylabs/orpheus-v1-english"), "p", "m", text
+    )
+    assert content_type == "audio/mpeg" and audio
+    assert len(spoken) == 2 and all(len(piece) <= 200 for piece in spoken)
+    assert " ".join(spoken) == text.strip()
 
 
 def test_native_speech_credentials_and_model_options_survive_catalog_save(tmp_path):

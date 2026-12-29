@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { PartnerNavigation } from "@/components/sidebar/PartnerNavigation";
+import { usePartnerNavigation } from "@/hooks/usePartnerNavigation";
 import { initI18n } from "@/i18n/init";
 import { invalidateClientCache, readClientCache } from "@/lib/client-cache";
 
@@ -120,6 +121,29 @@ it("ignores a retry response that arrives after the next route refresh", async (
   expect(readClientCache("navigation:partners")).toMatchObject({
     sessions: [{ title: "Current conversation" }],
   });
+});
+
+it("keeps command palette results unsettled until the shared retry finishes", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockReturnValueOnce(pending.promise);
+  vi.stubGlobal("fetch", fetch);
+  const { result } = renderHook(() => usePartnerNavigation(true));
+
+  expect(result.current.settled).toBe(false);
+  await waitFor(() => expect(result.current).toMatchObject({ settled: true, error: true }));
+
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+    result.current.retry();
+    result.current.retry();
+  });
+  expect(result.current).toMatchObject({ settled: false, loading: true });
+  expect(fetch).toHaveBeenCalledTimes(2);
+
+  await act(async () => pending.resolve(navigationResponse()));
+  expect(result.current).toMatchObject({ settled: true, loading: false, error: false });
 });
 
 it("keeps returned conversations visible and only shows an empty prompt after a complete result", async () => {
