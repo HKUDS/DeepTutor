@@ -116,6 +116,14 @@
       "class_path": "deeptutor.tools.builtin:AskUserTool",
       "order": 23
     },
+    "eduhub_search": {
+      "class_path": "deeptutor.tools.eduhub:EduHubSearchTool",
+      "order": 846
+    },
+    "eduhub_present": {
+      "class_path": "deeptutor.tools.eduhub:EduHubPresentTool",
+      "order": 847
+    },
     "geogebra_analysis": {
       "class_path": "deeptutor.tools.builtin:GeoGebraAnalysisTool",
       "order": 25

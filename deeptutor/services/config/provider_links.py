@@ -117,6 +117,14 @@ def _source_default_url(source: dict, service: str | None) -> str:
     return getattr(spec, "default_api_base", "") or ""
 
 
+def _is_vendor_chat_url(url: str, binding: str) -> bool:
+    """Whether *url* is on the host *binding*'s chat API is served from."""
+    from urllib.parse import urlsplit
+
+    default = _source_default_url({"binding": binding}, "llm")
+    return bool(default) and urlsplit(url).hostname == urlsplit(default).hostname
+
+
 def resolve_profile_provider(
     catalog: dict, service: str, profile: dict, model: dict | None = None
 ) -> dict:
@@ -183,6 +191,16 @@ def resolve_profile_provider(
         if default and source_url.rstrip("/") == default.rstrip("/"):
             result["base_url"] = target_default
             uses_default = True
+    if (
+        service == "search"
+        and source_service != "search"
+        and _is_vendor_chat_url(result["base_url"], binding)
+    ):
+        # Search adapters POST to their Base URL verbatim, so a chat address
+        # borrowed from the vendor's own connection is never a search endpoint.
+        # Blank selects the adapter's default. Other hosts stay as written: a
+        # gateway's key must not be redirected to the official API.
+        result["base_url"] = ""
     if override.get("base_url"):
         result["base_url"] = str(override["base_url"])
         uses_default = False

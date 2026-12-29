@@ -26,4 +26,4 @@ def test_openrouter_prefill_is_a_listed_image_model() -> None:
 
     assert spec.default_model == "google/gemini-3.1-flash-image"
     assert spec.default_model not in RETIRED["openrouter"]
-    assert spec.adapter == "chat_completions"
+    assert spec.adapter == "openrouter"

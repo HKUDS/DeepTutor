@@ -59,7 +59,6 @@ vi.mock("@/components/chat/QuestionBankPicker", () => ({
   default: () => null,
 }));
 vi.mock("@/components/chat/PersonaPicker", () => ({ default: () => null }));
-vi.mock("@/components/chat/MemoryPicker", () => ({ default: () => null }));
 vi.mock("@/components/chat/BookReferencePicker", () => ({
   default: () => null,
 }));

@@ -1,0 +1,71 @@
+{
+  "about": "What the web composers send for a Mimic quiz, and which paper the server must read. Every content is synthetic; file names never decide a case.",
+  "folder": "parsed-exam",
+  "folder_content": "PAPER-FOLDER",
+  "max_questions": 2,
+  "cases": [
+    {
+      "id": "A2 the panel's PDF over the message's",
+      "panel": { "filename": "exam.pdf", "mime_type": "application/pdf", "content": "PAPER-PANEL" },
+      "message": [
+        { "type": "file", "filename": "notes.pdf", "mime_type": "application/pdf", "content": "PAPER-MESSAGE" }
+      ],
+      "paper_path": "",
+      "shown": "Using exam.pdf, chosen here. The PDF attached to your message is not the paper.",
+      "source": "PAPER-PANEL"
+    },
+    {
+      "id": "A3 the first of two PDFs",
+      "panel": null,
+      "message": [
+        { "type": "file", "filename": "b.pdf", "mime_type": "application/pdf", "content": "PAPER-BRAVO" },
+        { "type": "file", "filename": "c.pdf", "mime_type": "application/pdf", "content": "PAPER-CHARLIE" }
+      ],
+      "paper_path": "",
+      "shown": "Using b.pdf, attached to your message, as the paper.",
+      "source": "PAPER-BRAVO"
+    },
+    {
+      "id": "A3 the same two PDFs the other way round",
+      "panel": null,
+      "message": [
+        { "type": "file", "filename": "c.pdf", "mime_type": "application/pdf", "content": "PAPER-CHARLIE" },
+        { "type": "file", "filename": "b.pdf", "mime_type": "application/pdf", "content": "PAPER-BRAVO" }
+      ],
+      "paper_path": "",
+      "shown": "Using c.pdf, attached to your message, as the paper.",
+      "source": "PAPER-CHARLIE"
+    },
+    {
+      "id": "A4 the first of two PDFs with one name",
+      "panel": null,
+      "message": [
+        { "type": "file", "filename": "paper.pdf", "mime_type": "application/pdf", "content": "PAPER-FIRST" },
+        { "type": "file", "filename": "paper.pdf", "mime_type": "application/pdf", "content": "PAPER-SECOND" }
+      ],
+      "paper_path": "",
+      "shown": "Using paper.pdf, attached to your message, as the paper.",
+      "source": "PAPER-FIRST"
+    },
+    {
+      "id": "A5 a PDF over the folder",
+      "panel": null,
+      "message": [
+        { "type": "file", "filename": "b.pdf", "mime_type": "application/pdf", "content": "PAPER-BRAVO" }
+      ],
+      "paper_path": "parsed-exam",
+      "shown": "Using b.pdf, attached to your message. The parsed folder is not used while a PDF is attached.",
+      "source": "PAPER-BRAVO"
+    },
+    {
+      "id": "A6 the folder over another document",
+      "panel": null,
+      "message": [
+        { "type": "file", "filename": "notes.txt", "mime_type": "text/plain", "content": "PAPER-NOTES" }
+      ],
+      "paper_path": "parsed-exam",
+      "shown": "Using the parsed folder as the paper.",
+      "source": "PAPER-FOLDER"
+    }
+  ]
+}
