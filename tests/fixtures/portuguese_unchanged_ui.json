@@ -97,6 +97,7 @@
   "Persona: {{name}}": "Persona: {{name}}",
   "Branch": "Branch",
   "Glob": "Glob",
+  "Zotero": "Zotero",
   "https://docs.deeptutor.info/": "https://docs.deeptutor.info/",
   "L1": "L1",
   "L2": "L2",
@@ -154,5 +155,6 @@
   "quickSetup.vendor.anthropic.name": "Anthropic (Claude)",
   "quickSetup.vendor.gemini.name": "Google Gemini",
   "quickSetup.vendor.openrouter.name": "OpenRouter",
-  "quickSetup.region.minimax.cn": "China (api.minimaxi.com)"
+  "quickSetup.region.minimax.cn": "China (api.minimaxi.com)",
+  "language.spanish": "Español"
 }

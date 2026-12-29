@@ -195,7 +195,7 @@ def rebuild_from_headers_level(layout: dict, unit: str = "课") -> list[Chapter]
                     title=title,
                     page_idx=page["page_idx"],
                     bbox=[],
-                    meta={"printed_page": int(printed) if printed.isdigit() else None},
+                    meta={"printed_page": int(printed) if printed.isdecimal() else None},
                 )
             )
     return assign_page_ranges(chapters, page_count=page_count)

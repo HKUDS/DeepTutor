@@ -779,6 +779,34 @@ it.each(["1", "3600", "1e3"])("normalizes valid raw timeout %s when applying fro
   expect(typeof resources.capabilities.math_animator.repair_timeout).toBe("number");
 });
 
+it("saves the agent context across pages independently of provider settings", async () => {
+  const view = render(<App page="capabilities" />);
+  const window = await screen.findByLabelText("settings.globalContext.label");
+  expect(window).toHaveValue("131072");
+  fireEvent.change(window, { target: { value: "250000" } });
+  await waitFor(() => expect(settings.draftState).toBe("unsaved"));
+  view.rerender(<App />);
+  await screen.findByLabelText("workspace");
+  await act(() => settings.saveDraft());
+  expect(stored.extensions.capabilities.chat.context_window).toBe(250000);
+  expect(resources.capabilities.chat.context_window).toBeUndefined();
+  await act(() => settings.applyCatalog());
+  expect(resources.capabilities.chat.context_window).toBe(250000);
+  expect(writes("/api/capabilities/settings")).toHaveLength(1);
+});
+
+it("blocks invalid agent windows before saving any settings", async () => {
+  render(<App page="capabilities" />);
+  const input = await screen.findByLabelText("settings.globalContext.label");
+  for (const value of ["", "0", "3.5", "1000001", "1e3"]) {
+    fireEvent.change(input, { target: { value } });
+    expect(screen.getByRole("alert")).toHaveTextContent("settings.globalContext.invalid");
+    await act(() => settings.applyCatalog());
+  }
+  expect(writes("/api/settings/draft")).toHaveLength(0);
+  expect(writes("/api/capabilities/settings")).toHaveLength(0);
+});
+
 it("discards an unsaved repair timeout without writing it", async () => {
   render(<App page="capabilities" />);
   const timeout = await screen.findByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" });

@@ -1,0 +1,176 @@
+{
+  "1469181822/llm-learning-coach": {
+    "version": "1.0.0",
+    "sourceHash": "cbf074427be20661bf884dfdc967b9c54a6c7eedc0ab86da1c4ab7d25eb31df7",
+    "locale": "zh",
+    "summary": "Study large language models with tailored explanations, concept maps and question cards based on your own materials or a topic you choose."
+  },
+  "6-H-Z/erjian-mep-coach": {
+    "version": "1.0.0",
+    "sourceHash": "4d9cc4eff90f7fe01e6d0cbbc3bd662cb46352f310d6a1732e2b17e1654c6ec1",
+    "locale": "zh",
+    "summary": "Prepare for China’s Level 2 Constructor exam in mechanical and electrical engineering with a study schedule, past questions and an error log."
+  },
+  "MaoM-Han/readboy-ai-study-room": {
+    "version": "1.0.0",
+    "sourceHash": "d7a085a541ef9190d9921ba16eca7ebab3eb3c87e584b6944dc0262a2bc0acda",
+    "locale": "zh",
+    "summary": "Help primary and middle school learners in the Readboy AI study room review lessons, work through problems and plan their studies."
+  },
+  "The-LiYu/review-coach": {
+    "version": "1.0.0",
+    "sourceHash": "e08d1ccc5edc6d0861f107a7d0f86cfeff03aa393d5095c77e010902b71210cd",
+    "locale": "zh",
+    "summary": "Review a course topic by topic, track coverage and practice with progressively harder exercises."
+  },
+  "hongruilin/s01-san-gui": {
+    "version": "1.0.0",
+    "sourceHash": "df80627ea050c27ff3cbb9bf1a7958fc313822ff5d0fc9a3841ad231853153d6",
+    "locale": "zh",
+    "summary": "Turn recurring experiences into reusable insights by examining patterns, causes and underlying principles."
+  },
+  "hongruilin/s02-control-variable": {
+    "version": "1.0.0",
+    "sourceHash": "ad443e4ae03eb7a1b1b70a2e0e3f24ff345c6898cb04d6ff13c5279586d02e0d",
+    "locale": "zh",
+    "summary": "Separate cause from correlation by identifying confounders and designing controlled comparisons."
+  },
+  "hongruilin/s03-memory": {
+    "version": "1.0.0",
+    "sourceHash": "b7b5189d78653ea603455cca81eae3e3d948f04749cd0e1a8e6e95e8c532686b",
+    "locale": "zh",
+    "summary": "Plan spaced reviews to remember vocabulary, exam material and presentations over time."
+  },
+  "hongruilin/s04-understanding": {
+    "version": "1.0.0",
+    "sourceHash": "929ae35c15ed13052728ae96518a2b28747c3788d88df3e72bd918e962cde3ef",
+    "locale": "zh",
+    "summary": "Find the missing connections that make a passage or new subject difficult to understand."
+  },
+  "hongruilin/s05-review-model": {
+    "version": "1.0.0",
+    "sourceHash": "782c996ca5fa53aaf37367cb31aedcc6f384c8dabab712e14c94b3cd8eb61c0c",
+    "locale": "zh",
+    "summary": "Review successes and setbacks to identify repeatable strategies and decide how to respond to factors outside your control."
+  },
+  "hongruilin/s06-six-step-reading": {
+    "version": "1.0.0",
+    "sourceHash": "cd60617e173b9cba53fe403dbbfebfa0be162958c846b887cb23b2cd0ef638bb",
+    "locale": "zh",
+    "summary": "Turn a nonfiction book into your own framework of ideas with a six-step reading and note-taking process."
+  },
+  "hongruilin/s07-model-definition": {
+    "version": "1.0.0",
+    "sourceHash": "549ac7069eb4427c116827b8e71d547a7b9bad0d85377602491431eb287d1029",
+    "locale": "zh",
+    "summary": "Check whether a rule of thumb explains cause and effect, and identify when it applies."
+  },
+  "hongruilin/s08-knowledge-system": {
+    "version": "1.0.0",
+    "sourceHash": "e41b78292900f9f741dd48dce56ff4493991f20661e9f465dfbc027f03e74afe",
+    "locale": "zh",
+    "summary": "Build a knowledge map for a subject by connecting concepts and ideas across books and notes."
+  },
+  "hongruilin/s09-first-principles": {
+    "version": "1.0.0",
+    "sourceHash": "ffd0e225c264b5bdaaaeb0378b8b2de75e37fa5c6de08f24940426cf5075ef96",
+    "locale": "zh",
+    "summary": "Question assumptions and reason from first principles when exploring a problem or making a decision."
+  },
+  "hongruilin/s10-transfer-create": {
+    "version": "1.0.0",
+    "sourceHash": "f17660d76365cb319176e04a4785cb95c37f4d5fa2f5f548b756705da436421d",
+    "locale": "zh",
+    "summary": "Apply ideas to a new field by identifying their underlying principles and adapting them to a different context."
+  },
+  "hongruilin/s11-model-tree-four-steps": {
+    "version": "1.0.1",
+    "sourceHash": "d0d46bb42bda401116f3865d6b29a8fde72d682e6bf50bd2c8ec64485986281b",
+    "locale": "zh",
+    "summary": "Organize notes, distill key ideas and connect them into a coherent framework for understanding a book."
+  },
+  "hongruilin/s12-prune-model-tree": {
+    "version": "1.0.0",
+    "sourceHash": "2eeb09038ed3233c6fd9c0442e92d738904b519f65fd301652f4a1127cfcd30c",
+    "locale": "zh",
+    "summary": "Review and refine an existing tree of mental models by removing duplication and clarifying connections."
+  },
+  "registry.google.mariahoruzaa986/moya-podruga": {
+    "version": "1.0.0",
+    "sourceHash": "ae25eb62fb0e8327d3888b7e1b12a5f2ad5b21f888a4c16e11cb9bf8f6dca7cc",
+    "locale": "ru",
+    "summary": "Explore languages, literature, economics, psychology, law and criminology with a conversational learning companion."
+  },
+  "registry.google.sunlanglam/evidence-based-k12-math-lesson": {
+    "version": "1.0.0",
+    "sourceHash": "a77d9cb754da69e2c4994690c34efd4623c5dd0f8a605e98e57c5c4a4c605380",
+    "locale": "zh",
+    "summary": "Design an evidence-based math lesson for primary or middle school students, with differentiated activities and teaching strategies."
+  },
+  "registry.google.xier55555/state-gri-ee": {
+    "version": "1.0.0",
+    "sourceHash": "09e4787dc361ece4af670ad7bf0c64b5a6073082670bb503db62ea6cd08d3019",
+    "locale": "zh",
+    "summary": "Prepare for the State Grid electrical engineering exam with practice questions, explanations and reviews across six subjects."
+  },
+  "registry.official.deeptutor/clawhub-acg-rust-teacher": {
+    "version": "1.0.1",
+    "sourceHash": "ad25175fec3851217ae3bc5796a56be37808367ea28c8a740df27816da70a7c9",
+    "locale": "zh",
+    "summary": "Learn how ownership works in Rust through examples drawn from anime and games."
+  },
+  "registry.official.deeptutor/clawhub-calculus-lobster-teacher": {
+    "version": "2.1.2",
+    "sourceHash": "324d8d4cce46df3fa24d1930bd2530def4cdc4af3e08eb639e74e03bc08ac7a3",
+    "locale": "zh",
+    "summary": "Work through chapters 1–12 of the seventh edition of Tongji University’s calculus textbook with a concept map and graded exercises."
+  },
+  "registry.official.deeptutor/clawhub-fenbi": {
+    "version": "1.1.1",
+    "sourceHash": "72fe02d7b63fb3c1be85db8dd46123e705109c0d7d10adcd8f695c3ea2983350",
+    "locale": "zh",
+    "summary": "Plan civil service exam preparation with Fenbi, prioritize practice by topic and compare study resources."
+  },
+  "registry.official.deeptutor/clawhub-football-english": {
+    "version": "1.0.1",
+    "sourceHash": "30021917cf1e09178dabced762728ac817e0b22e29c27e69f71a59d442139a0c",
+    "locale": "ru",
+    "summary": "Test your football knowledge while learning English vocabulary through quizzes."
+  },
+  "registry.official.deeptutor/clawhub-primary-school-homework": {
+    "version": "1.2.1",
+    "sourceHash": "e51408bc7de668dec408fe106a687e89b1289a4741741199393030616c30b6a7",
+    "locale": "zh",
+    "summary": "Help parents of children in grades 1–3 organize homework, track mistakes and plan short daily reviews."
+  },
+  "registry.official.deeptutor/clawhub-socraticmathcoach": {
+    "version": "1.0.1",
+    "sourceHash": "684782a4dccc18f8121c4977290e090301552c2e81b2227902df364040781c6b",
+    "locale": "zh",
+    "summary": "Practice math with step-by-step hints, error checks and short summaries."
+  },
+  "registry.official.deeptutor/clawhub-teacher-kit": {
+    "version": "1.0.1",
+    "sourceHash": "2631786cba4e18a99f404d66b140e732e2553414b008f78aaf1c77b09b5f53aa",
+    "locale": "zh",
+    "summary": "Create lesson plans, quizzes and course outlines for the classroom."
+  },
+  "registry.official.deeptutor/clawhub-teaching-app-builder": {
+    "version": "1.0.1",
+    "sourceHash": "183a21214a27148e870c4e3f8f971d8ed43a812d6e4dc2d160763001c0f28bb7",
+    "locale": "zh",
+    "summary": "Turn a lesson or concept into an interactive, self-contained HTML teaching page with diagrams, charts and formulas."
+  },
+  "registry.official.deeptutor/khazix-leader": {
+    "version": "1.0.1",
+    "sourceHash": "eb0744dd0511cd0ce708add2f78f4cb6142ddd7d4b20e1ed2a1b3be073b5923b",
+    "locale": "zh",
+    "summary": "Turn an idea into a task brief that an AI agent can carry out independently."
+  },
+  "registry.official.deeptutor/khazix-writer": {
+    "version": "1.0.1",
+    "sourceHash": "6b7fbd05e4108a5e6e6036611228c40394ff7d1990bacbff11c0d50dc1e1ec56",
+    "locale": "zh",
+    "summary": "Draft and expand long-form articles for WeChat public accounts using the Khazix writing workflow."
+  }
+}
