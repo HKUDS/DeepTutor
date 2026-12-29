@@ -496,7 +496,22 @@ def test_json5_nan_infinity_duplicate_keys_falsy_and_malformed_metadata(
     asyncio.run(store.transition_turn(turn["id"], "completed"))
 
     huge_int = "9" * 4500
-    deep_json = ("[" * 10_000) + "1" + ("]" * 10_000)
+    # Python 3.14's C _json decoder handles 10,000+ levels of nesting without
+    # raising RecursionError (failing later in copy.deepcopy), so trigger
+    # RecursionError deterministically via a JSON5 sentinel (json_valid() = 0
+    # ensures the SQLite < 3.45 fallback path also exercises it).
+    deep_json = '{"deep_sentinel":1,"nan":NaN}'
+    orig_loads = sqlite_store_module.json.loads
+    recursion_hits = 0
+
+    def _loads_with_recursion_sentinel(s: Any, *args: Any, **kwargs: Any) -> Any:
+        nonlocal recursion_hits
+        if s == deep_json:
+            recursion_hits += 1
+            raise RecursionError("simulated deeply nested JSON")
+        return orig_loads(s, *args, **kwargs)
+
+    monkeypatch.setattr(sqlite_store_module.json, "loads", _loads_with_recursion_sentinel)
 
     # Insert raw metadata strings directly to exercise every edge case deterministically.
     raw_rows: list[tuple[int, str, str | None]] = [
@@ -573,6 +588,7 @@ def test_json5_nan_infinity_duplicate_keys_falsy_and_malformed_metadata(
     assert preview_by_seq[14]["metadata"] == {}
     assert preview_by_seq[16]["metadata"] == {}
     assert preview_by_seq[18]["metadata"] == {}
+    assert recursion_hits >= (1 if json5_mode else 4)
 
     # 4) 201-row NaN displacement regression:
     # seq=1 real ask_user card followed by 200 content rows carrying {"ask_user":NaN}.
