@@ -172,6 +172,10 @@ def _output_types(item: dict[str, Any]) -> set[str]:
     ):
         if isinstance(holder, dict):
             found += _values(holder.get("output_modalities"))
+    modalities = item.get("modalities")
+    if isinstance(modalities, dict):
+        # Gateways also group modalities as {"input": ..., "output": ...}.
+        found += _values(modalities.get("output"))
     metadata = item.get("inference_metadata")
     if isinstance(metadata, dict):
         found += _values(metadata.get("response_modality"))
@@ -218,6 +222,9 @@ def read_statement(item: dict[str, Any]) -> Statement:
     if methods & {"embedContent", "batchEmbedContents", "embedText", "embedding"}:
         stated.add("embedding")
     if methods & {"chat", "completion"}:
+        stated.add("llm")
+    if item.get("tool_call") is True:
+        # Chat routes on gateways can carry a generic type such as "model".
         stated.add("llm")
     if methods & {"generateContent", "generateMessage"}:
         # Gemini's image and speech models answer the same call.

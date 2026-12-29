@@ -388,6 +388,49 @@ async def test_openrouter_requests_all_output_types_and_marks_guessed_names(monk
 
 
 @pytest.mark.asyncio
+async def test_custom_gateway_routing_groups_are_classified_from_chat_metadata(monkeypatch):
+    install(
+        monkeypatch,
+        Response(
+            payload={
+                "object": "list",
+                "data": [
+                    {
+                        "id": "group/deepseek",
+                        "object": "model",
+                        "type": "model",
+                        "tool_call": True,
+                        "modalities": {"input": ["text", "image"], "output": ["text"]},
+                        "supported_parameters": ["tools", "tool_choice", "reasoning"],
+                    },
+                    {
+                        "id": "auto/ultimate",
+                        "object": "model",
+                        "type": "model",
+                        "tool_call": True,
+                        "supported_parameters": ["tools", "tool_choice"],
+                    },
+                    {
+                        "id": "group/embed-helper",
+                        "type": "model",
+                        "tool_call": True,
+                        "modalities": {"output": ["text"]},
+                    },
+                ],
+            }
+        ),
+    )
+    result = await provider_probe.probe_provider("custom", "http://127.0.0.1:3425/v1", None)
+    assert result["status"] == "connected"
+    assert result["models"] == [
+        {"id": "group/deepseek", "services": ["llm"]},
+        {"id": "auto/ultimate", "services": ["llm"]},
+        {"id": "group/embed-helper", "services": ["llm"]},
+    ]
+    assert result["capabilities"] == [{"category": "llm", "evidence": "metadata"}]
+
+
+@pytest.mark.asyncio
 async def test_aliyun_catalog_paginates_on_configured_region_with_explicit_types(monkeypatch):
     session = install(monkeypatch, None)
     pages = [
