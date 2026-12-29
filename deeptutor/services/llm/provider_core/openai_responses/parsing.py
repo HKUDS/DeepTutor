@@ -666,6 +666,31 @@ async def consume_sdk_stream(
         elif event_type == "response.output_item.done":
             item = getattr(event, "item", None)
             item_dict = _dump_model(item) if item is not None else None
+            call_id = getattr(item, "call_id", None)
+            if call_id and getattr(item, "type", None) == "function_call":
+                raw_item_id = getattr(item, "id", None)
+                buf = tool_call_buffers.get(call_id=call_id, item_id=raw_item_id)
+                done_arguments = getattr(item, "arguments", None)
+                arguments = _select_final_tool_arguments(
+                    buf.arguments if buf else "", done_arguments
+                )
+                # Reasoning turns replay the native item instead of the parsed tool call.
+                # Fill blank arguments on a copy, keeping the SDK event intact.
+                if isinstance(item_dict, dict) and (
+                    done_arguments is None
+                    or isinstance(done_arguments, str)
+                    and not done_arguments.strip()
+                ):
+                    item_dict = {**item_dict, "arguments": arguments}
+                tool_calls.append(
+                    _build_tool_call(
+                        call_id=call_id,
+                        item_id=(buf.item_id if buf else raw_item_id)
+                        or _ToolCallBuffers.PLACEHOLDER_ITEM_ID,
+                        name=(buf.name if buf else "") or getattr(item, "name", None) or "",
+                        arguments=arguments,
+                    )
+                )
             if (
                 isinstance(item_dict, dict)
                 and item_dict.get("type") in _REPLAYABLE_OUTPUT_ITEM_TYPES
@@ -677,24 +702,6 @@ async def consume_sdk_stream(
                 if item_id and item_id not in seen_web_search_items:
                     seen_web_search_items.add(item_id)
                 continue
-            if item and getattr(item, "type", None) == "function_call":
-                call_id = getattr(item, "call_id", None)
-                if not call_id:
-                    continue
-                raw_item_id = getattr(item, "id", None)
-                buf = tool_call_buffers.get(call_id=call_id, item_id=raw_item_id)
-                tool_calls.append(
-                    _build_tool_call(
-                        call_id=call_id,
-                        item_id=(buf.item_id if buf else raw_item_id)
-                        or _ToolCallBuffers.PLACEHOLDER_ITEM_ID,
-                        name=(buf.name if buf else "") or getattr(item, "name", None) or "",
-                        arguments=_select_final_tool_arguments(
-                            buf.arguments if buf else "",
-                            getattr(item, "arguments", None),
-                        ),
-                    )
-                )
         elif event_type in {
             "response.reasoning_summary_text.delta",
             "response.reasoning_text.delta",
