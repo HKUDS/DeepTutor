@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
 } from 'react'
 import dynamic from 'next/dynamic'
 import type { FavoriteSnapshot } from '@/lib/favorite-content'
@@ -82,8 +83,11 @@ import {
   MessageSquareText,
 } from 'lucide-react'
 import Tooltip from '@/shared/ui/Tooltip'
+import { isMacPlatform, shortcutKeys } from '@/lib/shortcuts'
 import { subscribeToThemeChanges } from '@/lib/theme'
 import { parseNoteMarkdown } from '../model/markdown'
+import { opensInsertMenu } from '../model/insert-trigger'
+import { noteTableKeys } from '../model/table-keys'
 import { insertNoteClips, type NoteClipInput } from '../model/clip-editing'
 import { listNotes, type NoteBlock, type NotePage, type NoteSuggestion } from '@/lib/notes-api'
 import { readChatMathClipboard } from '@/lib/chat-math-clipboard'
@@ -389,9 +393,30 @@ function Handles({ editor }: { editor: NotesEditor }) {
   const handleRoot = useRef<HTMLDivElement>(null)
   const menu = useExtension(SideMenuExtension)
   const block = useExtensionState(SideMenuExtension, { selector: state => state?.block })
-  const [open, setOpen] = useState(false)
+  const [openByPointer, setOpenByPointer] = useState(false)
   const drag = useNoteBlockDrag(editor)
   const blockId = block?.id
+  const keys = useExtension(noteTableKeys)
+  const openByKeyboard = useExtensionState(noteTableKeys, {
+    selector: id => id !== null && id === blockId,
+  })
+  const open = openByPointer || openByKeyboard
+  const setOpen = useCallback(
+    (next: boolean) => {
+      setOpenByPointer(next)
+      if (!next) keys.store.setState(null)
+    },
+    [keys]
+  )
+  // Opened from the keyboard, the menu takes focus. The first paint is not
+  // positioned yet, so it is brought into view a frame later.
+  useEffect(() => {
+    if (!openByKeyboard) return
+    const first = handleRoot.current?.querySelector<HTMLElement>('[role="menuitem"]')
+    first?.focus({ preventScroll: true })
+    const frame = requestAnimationFrame(() => first?.scrollIntoView?.({ block: 'nearest' }))
+    return () => cancelAnimationFrame(frame)
+  }, [openByKeyboard])
   // Centre the handles on the block's first line of text, whatever its type
   // and font; a card without text keeps them level with its top edge. The
   // side menu sits at the block's top (see SIDE_MENU_FLOATING), so the
@@ -428,8 +453,14 @@ function Handles({ editor }: { editor: NotesEditor }) {
       if (event instanceof KeyboardEvent && event.key !== 'Escape') return
       if (event instanceof PointerEvent && handleRoot.current?.contains(event.target as Node))
         return
+      // Closing takes the handles away with it: focus inside goes back to the text.
+      const focused = handleRoot.current?.contains(document.activeElement)
       setOpen(false)
       menu.unfreezeMenu()
+      if (event instanceof KeyboardEvent && focused) {
+        event.preventDefault()
+        editor.focus()
+      }
     }
     document.addEventListener('pointerdown', close, true)
     document.addEventListener('keydown', close, true)
@@ -437,7 +468,7 @@ function Handles({ editor }: { editor: NotesEditor }) {
       document.removeEventListener('pointerdown', close, true)
       document.removeEventListener('keydown', close, true)
     }
-  }, [menu, open])
+  }, [editor, menu, open, setOpen])
   if (!block) return null
   return (
     <div ref={handleRoot} className="dt-note-handle">
@@ -460,15 +491,20 @@ function Handles({ editor }: { editor: NotesEditor }) {
       <Tooltip label={t('Drag or open block menu')}>
         <button
           aria-label={t('Drag or open block menu')}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-keyshortcuts={block.type === 'table' ? 'Alt+F10' : undefined}
           className="dt-note-drag-handle"
           onPointerDown={event => drag.start(event, block.id)}
           onPointerMove={drag.move}
           onPointerUp={drag.end}
           onPointerCancel={drag.cancel}
-          onClick={() => {
+          onClick={e => {
             if (drag.consumeClick()) return
             if (!open) editor.setTextCursorPosition(block.id, 'start')
-            setOpen(!open)
+            // Pressed with a key or by assistive technology, not a pointer.
+            if (!open && e.detail === 0) keys.store.setState(block.id)
+            else setOpen(!open)
             if (!open) menu.freezeMenu()
             else menu.unfreezeMenu()
           }}
@@ -480,15 +516,45 @@ function Handles({ editor }: { editor: NotesEditor }) {
       {open && (
         <div
           className="dt-note-menu"
+          role="menu"
+          aria-label={t('Drag or open block menu')}
           onMouseLeave={() => {
             setOpen(false)
             menu.unfreezeMenu()
+          }}
+          onKeyDown={e => {
+            if (e.key === 'Tab') {
+              e.preventDefault()
+              setOpen(false)
+              menu.unfreezeMenu()
+              editor.focus()
+              return
+            }
+            const items = [
+              ...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'),
+            ]
+            const index = items.indexOf(document.activeElement as HTMLElement)
+            const moves: Record<string, number | undefined> = {
+              ArrowDown: index + 1,
+              ArrowUp: index < 0 ? -1 : index - 1,
+              Home: 0,
+              End: -1,
+            }
+            const next = moves[e.key]
+            if (next === undefined) return
+            e.preventDefault()
+            items.at(next % items.length)?.focus()
+          }}
+          onClick={e => {
+            // The item chosen by key goes away with the menu; its own action ran first.
+            if (e.detail === 0) editor.focus()
           }}
         >
           {block.type === 'learning' && block.props.kind !== 'task' && (
             // A generated block shows only its material; asking for another
             // version opens a conversation with the old request to edit.
             <button
+              role="menuitem"
               onClick={() => {
                 const props = block.props as { kind: string; prompt: string; data: string }
                 editor.domElement
@@ -515,6 +581,7 @@ function Handles({ editor }: { editor: NotesEditor }) {
           {(['up', 'down'] as const).map(direction => (
             <button
               key={direction}
+              role="menuitem"
               onClick={() => {
                 editor.transact(tr => closeHistory(tr))
                 if (direction === 'up') editor.moveBlocksUp(block.id)
@@ -531,6 +598,7 @@ function Handles({ editor }: { editor: NotesEditor }) {
           {(['nest', 'unnest'] as const).map(action => (
             <button
               key={action}
+              role="menuitem"
               disabled={action === 'nest' ? !editor.canNestBlock() : !editor.canUnnestBlock()}
               onClick={() => {
                 editor.transact(tr => closeHistory(tr))
@@ -547,6 +615,7 @@ function Handles({ editor }: { editor: NotesEditor }) {
             </button>
           ))}
           <button
+            role="menuitem"
             onClick={() => {
               const original = editor.getBlock(block.id)
               if (original) {
@@ -566,6 +635,7 @@ function Handles({ editor }: { editor: NotesEditor }) {
             {t('Duplicate')}
           </button>
           <button
+            role="menuitem"
             onClick={() => {
               editor.removeBlocks([block.id])
               setOpen(false)
@@ -585,6 +655,7 @@ function Handles({ editor }: { editor: NotesEditor }) {
             ].map(action => (
               <button
                 key={action}
+                role="menuitem"
                 onClick={() => {
                   const table = editor.getBlock(block.id)
                   if (table?.type !== 'table') return
@@ -646,6 +717,7 @@ function Handles({ editor }: { editor: NotesEditor }) {
             ))}
           {block.type === 'codeBlock' && (
             <button
+              role="menuitem"
               onClick={() => {
                 const code = editor.getBlock(block.id)
                 const text = Array.isArray(code?.content)
@@ -673,6 +745,7 @@ function Handles({ editor }: { editor: NotesEditor }) {
             (['paragraph', 'heading', 'bulletListItem', 'checkListItem'] as const).map(type => (
               <button
                 key={type}
+                role="menuitem"
                 onClick={() => {
                   editor.updateBlock(block.id, { type })
                   setOpen(false)
@@ -789,20 +862,20 @@ export default function NoteEditor({
     {
       schema,
       tables: { headers: true },
-      extensions: [noteInputRules],
+      extensions: [noteInputRules, noteTableKeys()],
       pasteHandler: ({ event, editor, defaultPasteHandler }) => {
         const selection = readChatMathClipboard(event.clipboardData)
         if (!selection) return defaultPasteHandler()
-        const insideCode = editor.transact(
-          tr => tr.selection.$from.parent.type.spec.code && tr.selection.$to.parent.type.spec.code
+        const intoTopLevelParagraph = editor.transact(({ selection: { $from, $to } }) =>
+          $from.depth === 3 && $from.parent.type.name === 'paragraph' && $from.sameParent($to)
         )
-        if (insideCode) return defaultPasteHandler()
+        if (!intoTopLevelParagraph) return defaultPasteHandler()
         const blocks = selection.map((block): NonNullable<Parameters<typeof editor.blocksToFullHTML>[0]>[number] => {
           switch (block.kind) {
             case 'displayMath':
               return { type: 'math', props: { formula: block.value } }
             case 'codeBlock':
-              return { type: 'codeBlock', content: block.value }
+              return { type: 'codeBlock', props: { language: block.language }, content: block.value }
             case 'paragraph':
               return {
                 type: 'paragraph',
@@ -812,8 +885,14 @@ export default function NoteEditor({
               }
           }
         })
+        let html: string
+        try {
+          html = editor.blocksToFullHTML(blocks)
+        } catch {
+          return defaultPasteHandler()
+        }
         // Keep the literal whitespace in our serialized slice when ProseMirror parses it.
-        editor.pasteHTML(`<div style="white-space: pre-wrap">${editor.blocksToFullHTML(blocks)}</div>`, true)
+        editor.pasteHTML(`<div style="white-space: pre-wrap">${html}</div>`, true)
         return true
       },
       dictionary: (() => {
@@ -1453,6 +1532,13 @@ export default function NoteEditor({
       </div>
     )
   }
+  // Printed under the table being edited (see notes.css). A JSON string is
+  // also a CSS string.
+  const tableHint = JSON.stringify(
+    t('Tab in the last cell adds a row · {{keys}} opens table options', {
+      keys: shortcutKeys({ key: 'F10', alt: true }).join(isMacPlatform() ? '' : '+'),
+    })
+  )
   const activeThreadContent = activeThread
     ? `.dt-note-editor .bn-block-outer[data-id="${CSS.escape(activeThread.blockId)}"] > .bn-block > .bn-block-content`
     : null
@@ -1460,6 +1546,7 @@ export default function NoteEditor({
     <div
       ref={attachContainer}
       className="dt-note-editor"
+      style={{ '--dt-note-table-hint': tableHint } as CSSProperties}
       onPointerDownCapture={e => {
         // Cards (learning blocks, embeds) take no text cursor, so a click on
         // one is the only sign the learner is looking at it.
@@ -1615,14 +1702,7 @@ export default function NoteEditor({
           <SuggestionMenuController
             key={trigger}
             triggerCharacter={trigger}
-            shouldOpen={tr => {
-              const parent = tr.selection.$from.parent
-              return (
-                !parent.type.spec.code &&
-                !parent.type.isInGroup('tableContent') &&
-                (trigger !== '、' || parent.textContent.length === 0)
-              )
-            }}
+            shouldOpen={tr => opensInsertMenu(tr, trigger)}
             getItems={getItems}
             suggestionMenuComponent={NoteInsertMenu}
           />

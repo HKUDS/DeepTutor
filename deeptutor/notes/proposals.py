@@ -61,6 +61,48 @@ def preserves_children(operation, original, blocks):
     )
 
 
+def _cells(table):
+    return [row["cells"] for row in table["content"]["rows"]]
+
+
+def _has_merged_cells(table):
+    return any(
+        isinstance(cell, dict)
+        and any((cell.get("props") or {}).get(span, 1) != 1 for span in ("colspan", "rowspan"))
+        for row in _cells(table)
+        for cell in row
+    )
+
+
+def keep_table_format(original, replacement):
+    """Give a table rewritten in Markdown the formatting Markdown cannot carry.
+
+    Header and column widths belong to the columns, so they stay while the
+    column count does. A cell's colors and alignment stay only when the grid is
+    the same size; otherwise there is no telling which cell became which.
+    """
+    if not original or original["type"] != "table" or replacement["type"] != "table":
+        return
+    if _has_merged_cells(original) or _has_merged_cells(replacement):
+        return
+    old, new = _cells(original), _cells(replacement)
+    columns = {len(row) for row in old + new}
+    if len(columns) != 1:
+        return
+    for key in ("columnWidths", "headerRows", "headerCols"):
+        if key in original["content"]:
+            replacement["content"][key] = copy.deepcopy(original["content"][key])
+    replacement["props"] = {**replacement.get("props", {}), **original.get("props", {})}
+    if len(old) != len(new):
+        return
+    for old_row, new_row in zip(old, new):
+        for index, cell in enumerate(old_row):
+            if isinstance(cell, dict):
+                written = new_row[index]
+                content = written.get("content", []) if isinstance(written, dict) else written
+                new_row[index] = {**copy.deepcopy(cell), "content": content}
+
+
 def propose(
     storage,
     doc_id,
@@ -104,6 +146,16 @@ def propose(
         if expected_original is not _UNSET and not same_block(target, expected_original):
             raise RevisionConflict(
                 "The block changed after it was read. Read it again before suggesting an edit."
+            )
+        if (
+            operation == "replace"
+            and blocks is None
+            and target["type"] == "table"
+            and _has_merged_cells(target)
+        ):
+            raise ValueError(
+                "This table has merged cells, which Markdown cannot keep. Send the whole table "
+                "in blocks with its cell props, or leave a comment instead."
             )
         if operation == "comment" and not (explanation.strip() or markdown.strip()):
             raise ValueError("A comment needs feedback text")
@@ -173,6 +225,8 @@ def review(storage, doc_id, proposal_id, *, accept, blocks=None):
             if proposal["operation"] == "replace" and replacement:
                 # Keep the anchor stable for links and other reviews at this position.
                 replacement[0]["id"] = proposal["block_id"]
+                if not proposal.get("blocks"):
+                    keep_table_format(current, replacement[0])
 
             def apply(items):
                 for index, block in enumerate(items):

@@ -79,16 +79,18 @@ class PageIndexSDKTool(BaseTool):
         provider: str,
         kb_name: str,
         doc_ids: dict[str, str],
+        namespace: str = "",
     ) -> None:
         self._sdk_tool = sdk_tool
         self.provider_id = provider
         self._kb_name = kb_name
         self._doc_ids = doc_ids
+        self._namespace = namespace
 
     def get_definition(self) -> ToolDefinition:
         label = "Cloud" if self.provider_id == CLOUD_PROVIDER else "OSS"
         return ToolDefinition(
-            name=f"{TOOL_PREFIXES[self.provider_id]}{self._sdk_tool.name}",
+            name=f"{TOOL_PREFIXES[self.provider_id]}{self._namespace}{self._sdk_tool.name}",
             description=f"[PageIndex {label}: {self._kb_name}] {self._sdk_tool.description}",
             raw_parameters=dict(self._sdk_tool.params_json_schema),
         )
@@ -191,6 +193,7 @@ async def build_sdk_tool_bundle(
     kb_base_dir: str,
     *,
     provider: str,
+    namespace: str = "",
 ) -> PageIndexSDKToolBundle:
     """Build one KB's read-only SDK tools without exposing their transport."""
 
@@ -212,6 +215,7 @@ async def build_sdk_tool_bundle(
                     provider=provider,
                     kb_name=kb_name,
                     doc_ids=documents,
+                    namespace=namespace,
                 )
                 for tool in sdk_tools
             ),
@@ -226,6 +230,7 @@ async def build_pageindex_tool_context(
     kb_name: str | None,
     *,
     base_registry: ToolLookup,
+    namespace: str = "",
 ) -> PageIndexToolContext | None:
     """Resolve one PageIndex KB into tools for an existing workflow loop."""
     if not kb_name:
@@ -237,7 +242,9 @@ async def build_pageindex_tool_context(
     base_dir = str(resource.base_dir)
     provider = resolve_bound_provider(base_dir, resource.name)
     if provider in {CLOUD_PROVIDER, OSS_PROVIDER}:
-        bundle = await build_sdk_tool_bundle(resource.name, base_dir, provider=provider)
+        bundle = await build_sdk_tool_bundle(
+            resource.name, base_dir, provider=provider, namespace=namespace
+        )
         registry = ScopedToolRegistry(base=base_registry, overlay=bundle.tools)
         return PageIndexToolContext(
             provider=provider,

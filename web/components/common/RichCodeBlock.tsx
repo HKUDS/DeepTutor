@@ -7,6 +7,7 @@ import {
   getCodeBlockThemeBackground,
 } from "./code-block-themes";
 import { useAppShell } from "../../context/AppShellContext";
+import { rememberChatCode } from "@/lib/chat-math-clipboard";
 
 const MONOSPACE =
   'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", var(--font-hangul), monospace';
@@ -53,6 +54,8 @@ export default function RichCodeBlock({
 
   return (
     <div
+      ref={node => rememberChatCode(node, raw, lang || "text")}
+      data-chat-copy-code={lang || "text"}
       className={`md-code-block overflow-hidden rounded-xl border border-[var(--border)] ${
         className || ""
       }`}

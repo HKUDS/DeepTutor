@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hypothesis testing &amp; p-value · 假设检验、p 值与功效</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --primary: #185fa5;
+  --primary-soft: #e6f1fb;
+  --terra: #b0501e;
+  --terra-soft: #faece7;
+  --teal: #0f6e56;
+  --teal-soft: rgba(15, 110, 86, 0.13);
+  --purple: #534ab7;
+  --purple-soft: rgba(83, 74, 183, 0.16);
+  --rose: #993556;
+  --grid: #efede7;
+  --axis: #d8d4ca;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --primary: #85b7eb;
+    --primary-soft: rgba(133, 183, 235, 0.16);
+    --terra: #d4734b;
+    --terra-soft: rgba(212, 115, 75, 0.22);
+    --teal: #5dcaa5;
+    --teal-soft: rgba(93, 202, 165, 0.16);
+    --purple: #afa9ec;
+    --purple-soft: rgba(175, 169, 236, 0.20);
+    --rose: #e383a5;
+    --grid: #2b2825;
+    --axis: #46423d;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(14px, 2vw, 20px) clamp(14px, 2.6vw, 28px) clamp(16px, 2vw, 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle { margin: 3px 0 0; color: var(--muted-ink); font-size: 13px; }
+.toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.5px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+  white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px 11px;
+}
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+.swatch { width: 12px; height: 9px; border-radius: 3px; display: inline-block; }
+.verdict-pill {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 7px;
+}
+.verdict-pill.reject { background: var(--terra-soft); color: var(--terra); }
+.verdict-pill.retain { background: var(--primary-soft); color: var(--primary); }
+svg#chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+}
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.22fr 1fr;
+  gap: 12px;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+.ctrl-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 10px;
+  align-items: center;
+}
+.ctrl-row label { font-size: 12.5px; font-weight: 500; }
+.ctrl-row output {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+}
+input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label { font-size: 11.5px; color: var(--muted-ink); }
+.kpi-val {
+  margin-top: 2px;
+  font-size: clamp(18px, 2vw, 22px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.kpi-val.terra { color: var(--terra); }
+.kpi-val.teal { color: var(--teal); }
+.kpi-val.purple { color: var(--purple); }
+.kpi-val.blue { color: var(--primary); }
+.insight { margin-top: auto; font-size: 12.5px; line-height: 1.5; color: var(--muted-ink); }
+@media (max-width: 780px) {
+  .bottom-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  .kpi-strip { grid-template-columns: 1fr; gap: 6px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Hypothesis testing &amp; p-value</h1>
+      <p class="subtitle" data-i18n="subtitle">Balance sample size, effect size, and significance α to visualize Type I/II errors, power, and observed p-value.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Study preset">
+        <button type="button" data-preset="balanced" aria-pressed="true" data-i18n="pBal">Clinical Trial</button>
+        <button type="button" data-preset="low" aria-pressed="false" data-i18n="pLow">Underpowered</button>
+        <button type="button" data-preset="strict" aria-pressed="false" data-i18n="pStrict">Strict α=0.01</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="surface">
+    <div class="stage-head">
+      <div class="legend">
+        <span class="legend-item"><span class="swatch" style="background:var(--terra);opacity:.55"></span><span data-i18n="legA">Type I error (α)</span></span>
+        <span class="legend-item"><span class="swatch" style="background:var(--purple);opacity:.48"></span><span data-i18n="legB">Type II error (β)</span></span>
+        <span class="legend-item"><span class="swatch" style="background:var(--teal);opacity:.38"></span><span data-i18n="legPow">Power (1 − β)</span></span>
+        <span class="legend-item"><span style="display:inline-block;width:12px;height:2.5px;background:var(--rose)"></span><span data-i18n="legObs">Observed z (drag)</span></span>
+      </div>
+      <span class="verdict-pill reject" id="verdictPill"></span>
+    </div>
+    <svg id="chart" viewBox="0 0 1000 284" role="img" aria-label="Null and alternative hypothesis bell curves with shaded error regions"></svg>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="ctrl-row">
+        <label for="nSlider" data-i18n="lblN">Sample size (n)</label>
+        <output id="outN">44</output>
+        <input id="nSlider" type="range" min="10" max="160" step="2" value="44">
+      </div>
+      <div class="ctrl-row">
+        <label for="dSlider" data-i18n="lblD">Effect size (Cohen's d)</label>
+        <output id="outD">0.42</output>
+        <input id="dSlider" type="range" min="0.10" max="0.90" step="0.02" value="0.42">
+      </div>
+      <div class="ctrl-row">
+        <label for="aSlider" data-i18n="lblA">Significance level (α)</label>
+        <output id="outA">0.050</output>
+        <input id="aSlider" type="range" min="0.005" max="0.150" step="0.005" value="0.050">
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label" data-i18n="kpiP">Observed p-value</div>
+          <div class="kpi-val terra" id="valP">0.018</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiPow">Power (1 − β)</div>
+          <div class="kpi-val teal" id="valPow">87.3%</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiBeta">Type II Error (β)</div>
+          <div class="kpi-val purple" id="valBeta">12.7%</div>
+        </div>
+      </div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const I18N = {
+    en: {
+      title: "Hypothesis testing & p-value",
+      subtitle: "Drag the observed z-marker and tune n, effect size d, and α to see Type I/II errors and power.",
+      pBal: "Clinical Trial", pLow: "Underpowered", pStrict: "Strict α=0.01",
+      legA: "Type I error (α)", legB: "Type II error (β)", legPow: "Power (1 − β)", legObs: "Observed z (drag)",
+      lblN: "Sample size (n)", lblD: "Effect size (Cohen's d)", lblA: "Significance level (α)",
+      kpiP: "Observed p-value", kpiPow: "Power (1 − β)", kpiBeta: "Type II Error (β)",
+      reject: (p, a) => `Reject H₀ · p = ${p} < α (${a})`,
+      retain: (p, a) => `Fail to reject H₀ · p = ${p} ≥ α (${a})`,
+      axisX: "Test statistic z (drag rose marker to change observed z)",
+      insLowPow: (pow, n) => `With n = ${n}, H₀ and H₁ overlap heavily — statistical power is only ${pow}%, meaning a real effect would likely be missed.`,
+      insHighPow: (pow, p, rej) => `Strong separation gives ${pow}% power; ${rej ? `your observed z reaches p = ${p} (< α), rejecting H₀.` : `yet observed p = ${p} stays above α, so this sample does not reject H₀.`}`,
+      insMid: (pow, b) => `Lowering α shrinks false positives but pushes z_crit right, raising Type II error β to ${b}% (Power = ${pow}%). Increasing n fixes both.`
+    },
+    zh: {
+      title: "假设检验、p 值与功效",
+      subtitle: "拖动实测 z 标记并调节样本量 n、效应量 d 与显著性 α，直观对比两类错误与统计功效。",
+      pBal: "标准临床试验", pLow: "低功效样本", pStrict: "严苛 α=0.01",
+      legA: "第一类错误 (α)", legB: "第二类错误 (β)", legPow: "统计功效 (1 − β)", legObs: "实测 z（可拖动）",
+      lblN: "样本量 (n)", lblD: "真实效应量 (Cohen's d)", lblA: "显著性水平 (α)",
+      kpiP: "实测 p 值", kpiPow: "统计功效 (1 − β)", kpiBeta: "第二类错误 (β)",
+      reject: (p, a) => `拒绝原假设 H₀ · p = ${p} < α (${a})`,
+      retain: (p, a) => `无法拒绝 H₀ · p = ${p} ≥ α (${a})`,
+      axisX: "检验统计量 z（左右拖动洋红标线查看实时 p 值）",
+      insLowPow: (pow, n) => `当 n = ${n} 时，H₀ 与 H₁ 分布重叠严重，统计功效仅 ${pow}%，即使真实效应存在也很容易漏检。`,
+      insHighPow: (pow, p, rej) => `双峰充分分离，检验功效高达 ${pow}%；${rej ? `当前实测 p = ${p} < α，足以拒绝 H₀。` : `但当前实测 p = ${p} ≥ α，样本证据尚未越过拒绝域阈值。`}`,
+      insMid: (pow, b) => `收紧 α 虽能减少假阳性，却把临界线右移，导致漏检率 β 升至 ${b}%（功效 ${pow}%）；增大样本量 n 才能双双改善。`
+    }
+  };
+
+  // Standard normal PDF, CDF & inverse CDF (Acklam rational approximation)
+  function normPdf(x, mu = 0) {
+    const z = x - mu;
+    return Math.exp(-0.5 * z * z) / Math.sqrt(2 * Math.PI);
+  }
+  function erf(x) {
+    const s = x < 0 ? -1 : 1;
+    const a = Math.abs(x);
+    const t = 1 / (1 + 0.3275911 * a);
+    const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-a * a);
+    return s * y;
+  }
+  function normCdf(x, mu = 0) { return 0.5 * (1 + erf((x - mu) / Math.SQRT2)); }
+  function normInv(p) {
+    const a1 = -39.6968302866538, a2 = 220.946098424521, a3 = -275.928510446969, a4 = 138.357751867269, a5 = -30.6647980661472, a6 = 2.50662827745924;
+    const b1 = -54.4760987982241, b2 = 161.585836858041, b3 = -155.698979859887, b4 = 66.8013118877197, b5 = -13.2806815528857;
+    const c1 = -0.00778489400243029, c2 = -0.322396458041136, c3 = -2.40075827716184, c4 = -2.54973253934373, c5 = 4.37466414146497, c6 = 2.93816398269878;
+    const d1 = 0.00778469570904146, d2 = 0.32246712907004, d3 = 2.445134137143, d4 = 3.75440866190742;
+    const pLow = 0.02425, pHigh = 1 - pLow;
+    if (p < pLow) {
+      const q = Math.sqrt(-2 * Math.log(p));
+      return (((((c1 * q + c2) * q + c3) * q + c4) * q + c5) * q + c6) / ((((d1 * q + d2) * q + d3) * q + d4) * q + 1);
+    }
+    if (p <= pHigh) {
+      const q = p - 0.5, r = q * q;
+      return (((((a1 * r + a2) * r + a3) * r + a4) * r + a5) * r + a6) * q / (((((b1 * r + b2) * r + b3) * r + b4) * r + b5) * r + 1);
+    }
+    const q = Math.sqrt(-2 * Math.log(1 - p));
+    return -(((((c1 * q + c2) * q + c3) * q + c4) * q + c5) * q + c6) / ((((d1 * q + d2) * q + d3) * q + d4) * q + 1);
+  }
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let nVal = 44;
+  let dVal = 0.42;
+  let alpha = 0.05;
+  let zObs = 2.10;
+  let activePreset = "balanced";
+
+  const svg = document.getElementById("chart");
+  const nEl = document.getElementById("nSlider");
+  const dEl = document.getElementById("dSlider");
+  const aEl = document.getElementById("aSlider");
+  const outN = document.getElementById("outN");
+  const outD = document.getElementById("outD");
+  const outA = document.getElementById("outA");
+  const verdictPill = document.getElementById("verdictPill");
+  const valP = document.getElementById("valP");
+  const valPow = document.getElementById("valPow");
+  const valBeta = document.getElementById("valBeta");
+  const insightEl = document.getElementById("insight");
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  const W = 1000, H = 284;
+  const PAD = { l: 42, r: 28, t: 30, b: 44 };
+  const PW = W - PAD.l - PAD.r, PH = H - PAD.t - PAD.b;
+  const Z_MIN = -3.4, Z_MAX = 8.4;
+  const xOf = (z) => PAD.l + ((z - Z_MIN) / (Z_MAX - Z_MIN)) * PW;
+  const zOfX = (x) => Math.max(Z_MIN + 0.2, Math.min(Z_MAX - 0.2, Z_MIN + ((x - PAD.l) / PW) * (Z_MAX - Z_MIN)));
+  const yOf = (pdf) => PAD.t + (1 - pdf / 0.44) * PH;
+
+  function areaPath(mu, zStart, zEnd) {
+    const steps = 90;
+    const pts = [];
+    for (let i = 0; i <= steps; i++) {
+      const z = zStart + (i / steps) * (zEnd - zStart);
+      pts.push(`${i ? "L" : "M"}${xOf(z).toFixed(1)} ${yOf(normPdf(z, mu)).toFixed(1)}`);
+    }
+    return `${pts.join(" ")} L${xOf(zEnd).toFixed(1)} ${yOf(0).toFixed(1)} L${xOf(zStart).toFixed(1)} ${yOf(0).toFixed(1)} Z`;
+  }
+  function curvePath(mu) {
+    const steps = 160;
+    const pts = [];
+    for (let i = 0; i <= steps; i++) {
+      const z = Z_MIN + (i / steps) * (Z_MAX - Z_MIN);
+      pts.push(`${i ? "L" : "M"}${xOf(z).toFixed(1)} ${yOf(normPdf(z, mu)).toFixed(1)}`);
+    }
+    return pts.join(" ");
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const colPri = cssVar("--primary");
+    const colTer = cssVar("--terra");
+    const colTeal = cssVar("--teal");
+    const colPur = cssVar("--purple");
+    const colRose = cssVar("--rose");
+    const colGrid = cssVar("--grid");
+    const colAxis = cssVar("--axis");
+    const colInk = cssVar("--ink");
+    const colMuted = cssVar("--muted-ink");
+    const colCard = cssVar("--card");
+
+    const delta = Math.min(5.6, dVal * Math.sqrt(nVal));
+    const zCrit = normInv(1 - alpha);
+    const beta = normCdf(zCrit, delta);
+    const power = 1 - beta;
+    const pVal = Math.max(1e-4, 1 - normCdf(zObs, 0));
+    const rejected = pVal < alpha;
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-preset]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.preset === activePreset)));
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+
+    outN.textContent = String(nVal);
+    outD.textContent = dVal.toFixed(2);
+    outA.textContent = alpha.toFixed(3);
+
+    const pStr = pVal < 0.001 ? "<0.001" : pVal.toFixed(3);
+    valP.textContent = pStr;
+    valP.className = "kpi-val " + (rejected ? "terra" : "blue");
+    valPow.textContent = `${(power * 100).toFixed(1)}%`;
+    valBeta.textContent = `${(beta * 100).toFixed(1)}%`;
+
+    verdictPill.className = "verdict-pill " + (rejected ? "reject" : "retain");
+    verdictPill.textContent = rejected ? t.reject(pStr, alpha.toFixed(3)) : t.retain(pStr, alpha.toFixed(3));
+
+    if (power < 0.60) insightEl.textContent = t.insLowPow((power * 100).toFixed(1), nVal);
+    else if (power >= 0.80) insightEl.textContent = t.insHighPow((power * 100).toFixed(1), pStr, rejected);
+    else insightEl.textContent = t.insMid((power * 100).toFixed(1), (beta * 100).toFixed(1));
+
+    svg.replaceChildren();
+
+    // Baseline & grid
+    for (let z = -3; z <= 8; z++) {
+      const x = xOf(z);
+      svg.append(svgEl("line", { x1: x, y1: PAD.t, x2: x, y2: H - PAD.b, stroke: z === 0 ? colAxis : colGrid, "stroke-width": 1 }));
+      svg.append(svgEl("text", { x, y: H - PAD.b + 17, "text-anchor": "middle", fill: colMuted, "font-size": 11 }, String(z)));
+    }
+    svg.append(svgEl("line", { x1: PAD.l, y1: yOf(0), x2: W - PAD.r, y2: yOf(0), stroke: colAxis, "stroke-width": 1.3 }));
+    svg.append(svgEl("text", { x: PAD.l + PW / 2, y: H - 4, "text-anchor": "middle", fill: colMuted, "font-size": 11 }, t.axisX));
+
+    // Shaded regions: Power (H1 right of zCrit), Beta (H1 left of zCrit), Alpha (H0 right of zCrit)
+    svg.append(svgEl("path", { d: areaPath(delta, zCrit, Z_MAX), fill: colTeal, "fill-opacity": 0.22 }));
+    svg.append(svgEl("path", { d: areaPath(delta, Z_MIN, zCrit), fill: colPur, "fill-opacity": 0.24 }));
+    svg.append(svgEl("path", { d: areaPath(0, zCrit, Z_MAX), fill: colTer, "fill-opacity": 0.42 }));
+
+    // Curves
+    svg.append(svgEl("path", { d: curvePath(0), fill: "none", stroke: colPri, "stroke-width": 2.4 }));
+    svg.append(svgEl("path", { d: curvePath(delta), fill: "none", stroke: colTeal, "stroke-width": 2.4 }));
+
+    // Peak labels
+    svg.append(svgEl("text", { x: xOf(0), y: yOf(normPdf(0, 0)) - 9, "text-anchor": "middle", fill: colPri, "font-size": 12, "font-weight": 650 }, "H₀ (μ = 0)"));
+    svg.append(svgEl("text", { x: xOf(delta), y: yOf(normPdf(delta, delta)) - 9, "text-anchor": "middle", fill: colTeal, "font-size": 12, "font-weight": 650 }, `H₁ (δ = ${delta.toFixed(2)})`));
+
+    // Critical value vertical line
+    const xc = xOf(zCrit);
+    svg.append(svgEl("line", { x1: xc, y1: PAD.t - 2, x2: xc, y2: H - PAD.b, stroke: colInk, "stroke-width": 1.6, "stroke-dasharray": "5 4" }));
+    svg.append(svgEl("text", {
+      x: xc - 6, y: PAD.t + 12, "text-anchor": "end",
+      fill: colInk, "font-size": 11, "font-weight": 600
+    }, `z_crit = ${zCrit.toFixed(2)}`));
+
+    // Observed z interactive marker
+    const xo = xOf(zObs);
+    svg.append(svgEl("line", { x1: xo, y1: PAD.t + 20, x2: xo, y2: H - PAD.b, stroke: colRose, "stroke-width": 2.2 }));
+    svg.append(svgEl("circle", { cx: xo, cy: yOf(0), r: 6.5, fill: colRose, stroke: colCard, "stroke-width": 2 }));
+    const labelRight = xo < W - 140;
+    svg.append(svgEl("rect", {
+      x: labelRight ? xo + 7 : xo - 115, y: PAD.t + 22, width: 108, height: 22, rx: 6,
+      fill: colCard, stroke: colRose, "stroke-width": 1.2
+    }));
+    svg.append(svgEl("text", {
+      x: labelRight ? xo + 61 : xo - 61, y: PAD.t + 36.5, "text-anchor": "middle",
+      fill: colRose, "font-size": 11, "font-weight": 650
+    }, `z=${zObs.toFixed(2)} · p=${pStr}`));
+  }
+
+  let dragging = false;
+  function updateObs(e) {
+    const rect = svg.getBoundingClientRect();
+    const sx = ((e.clientX - rect.left) / rect.width) * W;
+    zObs = Math.round(zOfX(sx) * 20) / 20;
+    render();
+  }
+  svg.addEventListener("pointerdown", (e) => { dragging = true; svg.setPointerCapture(e.pointerId); updateObs(e); });
+  svg.addEventListener("pointermove", (e) => { if (dragging) updateObs(e); });
+  svg.addEventListener("pointerup", () => { dragging = false; });
+
+  nEl.oninput = () => { nVal = Number(nEl.value); activePreset = ""; render(); };
+  dEl.oninput = () => { dVal = Number(dEl.value); activePreset = ""; render(); };
+  aEl.oninput = () => { alpha = Number(aEl.value); activePreset = ""; render(); };
+  document.querySelectorAll("[data-preset]").forEach(b => b.onclick = () => {
+    activePreset = b.dataset.preset;
+    if (activePreset === "balanced") { nVal = 44; dVal = 0.42; alpha = 0.05; zObs = 2.10; }
+    if (activePreset === "low") { nVal = 16; dVal = 0.34; alpha = 0.05; zObs = 1.35; }
+    if (activePreset === "strict") { nVal = 72; dVal = 0.42; alpha = 0.01; zObs = 2.65; }
+    nEl.value = String(nVal); dEl.value = String(dVal); aEl.value = String(alpha);
+    render();
+  });
+  document.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => { lang = b.dataset.lang; render(); });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

@@ -8,6 +8,7 @@ import ChatComposer from "@/components/chat/home/ChatComposer";
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
+vi.mock("@/hooks/useAuthStatus", () => ({ useAuthStatus: () => ({ learningPolicy: null }) }));
 vi.mock("@/lib/workspace-drafts", () => ({
   currentWorkspaceDraftLocation: () => ({ workspaceId: "", pathname: "/chat" }),
   readWorkspaceDraft: async () => null,
@@ -35,7 +36,7 @@ function composer(overrides: Partial<ComponentProps<typeof ChatComposer>> = {}) 
     onSetCapMenuOpen: noop, onSetSpaceMenuOpen: noop, onToggleKB: noop,
     onSelectLLM: noop, onSelectNotebookPicker: noop, onSelectBookPicker: noop,
     onSelectHistoryPicker: noop, onSelectAgentsPicker: noop, onSelectQuestionBankPicker: noop,
-    onSelectPersonaPicker: noop, onSelectMemoryPicker: noop, onClearPersona: noop,
+    onSelectPersonaPicker: noop, onClearPersona: noop,
     onToggleMemoryFile: noop, onSend, onRemoveAttachment: noop, onRemoveHistory: noop,
     onRemoveAgent: noop, onRemoveBookReference: noop, onRemoveNotebook: noop,
     onRemoveQuestion: noop, onDragEnter: noop, onDragLeave: noop, onDragOver: noop,

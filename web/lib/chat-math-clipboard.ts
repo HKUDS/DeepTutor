@@ -1,12 +1,16 @@
-import { extractTexAnnotation, MAX_SELECTED_TEXT_LENGTH } from "@/lib/selection-text";
+import katex from "katex";
+import { MAX_SELECTED_TEXT_LENGTH } from "@/lib/selection-text";
 
 export const CHAT_MATH_CLIPBOARD_TYPE = "application/x-deeptutor-chat-math";
 
-const MATH_ROOT = ".katex-display, .katex";
-const PRISM_LINE_NUMBER = ".react-syntax-highlighter-line-number";
-const COPY_DECORATION = "[data-chat-copy-decoration]";
-const UNSUPPORTED_CONTENT = "table,thead,tbody,tfoot,tr,td,th,button,input,img,svg,iframe,canvas,audio,video";
-const CLIPBOARD_VERSION = 2;
+export const CHAT_INLINE_CODE_CLASS = "md-inline-code rounded bg-[var(--muted)] px-1.5 py-0.5 font-mono text-[0.875em] text-[var(--foreground)]";
+const renderedCode = new WeakMap<Element, { html: string; value: string; language: string }>();
+
+/** Record the renderer's own presentation, including theme and gutter markup. */
+export function rememberChatCode(node: Element | null, value: string, language: string): void {
+  if (node) renderedCode.set(node, { html: node.outerHTML, value, language });
+}
+const CLIPBOARD_VERSION = 3;
 const MAX_PAYLOAD_LENGTH = 64_000;
 const MAX_BLOCKS = 256;
 const MAX_PARTS = 512;
@@ -16,114 +20,152 @@ const MAX_FORMULA_LENGTH = 2_048;
 type ClipboardPart = { kind: "text" | "code" | "inlineMath"; value: string };
 type ClipboardBlock =
   | { kind: "paragraph"; parts: ClipboardPart[] }
-  | { kind: "displayMath" | "codeBlock"; value: string };
+  | { kind: "displayMath"; value: string }
+  | { kind: "codeBlock"; value: string; language: string };
 
-/** Use complete math roots even if a selection starts or ends inside their glyphs. */
+/** Only complete, directly rendered Markdown blocks can be reconstructed. */
 export function encodeChatMathSelection(range: Range): { plain: string; custom: string } | null {
   const ancestor = range.commonAncestorContainer;
   const element = ancestor instanceof Element ? ancestor : ancestor.parentElement;
   const renderer = element?.closest(".md-renderer");
-  if (!renderer || element?.closest(UNSUPPORTED_CONTENT)) return null;
-  if ([range.startContainer, range.endContainer].some(node =>
-    (node instanceof Element ? node : node.parentElement)?.closest(`${COPY_DECORATION}, pre ${PRISM_LINE_NUMBER}`)
-  )) return null;
-  const formulas = Array.from(renderer.querySelectorAll(MATH_ROOT)).filter(
-    element => (element.matches(".katex-display") || !element.closest(".katex-display")) &&
-      range.intersectsNode(element),
-  );
-  if (!formulas.length || formulas.length > MAX_FORMULAS) return null;
-  const expanded = range.cloneRange();
-  const first = formulas[0];
-  const last = formulas[formulas.length - 1];
-  if (first.contains(range.startContainer)) expanded.setStartBefore(first);
-  if (last.contains(range.endContainer)) expanded.setEndAfter(last);
-  const projection = projectClipboardBlocks(readSelectionBlocks(expanded.cloneContents()));
+  if (!renderer || range.collapsed) return null;
+  const start = rendererOffset(renderer, range.startContainer, range.startOffset, false);
+  const end = rendererOffset(renderer, range.endContainer, range.endOffset, true);
+  if (start === null || end === null) return null;
+
+  const blocks: ClipboardBlock[] = [];
+  for (const node of Array.from(renderer.childNodes).slice(start, end)) {
+    if (node instanceof Text && !node.data.trim()) continue;
+    const block = readBlock(node);
+    if (!block) return null;
+    blocks.push(block);
+  }
+  const projection = projectClipboardBlocks(blocks);
   if (!projection) return null;
-  const { plain, blocks } = projection;
+  const { plain } = projection;
   const custom = JSON.stringify({ version: CLIPBOARD_VERSION, blocks });
   return custom.length <= MAX_PAYLOAD_LENGTH ? { plain, custom } : null;
+}
+
+function rendererOffset(renderer: Element, node: Node, offset: number, end: boolean): number | null {
+  while (node !== renderer) {
+    const parent = node.parentNode;
+    const length = node instanceof Text ? node.length : node.childNodes.length;
+    if (!parent || offset !== (end ? length : 0)) return null;
+    offset = Array.from(parent.childNodes).indexOf(node as ChildNode) + Number(end);
+    node = parent;
+  }
+  return offset;
 }
 
 function clipboardLineEndings(value: string): string {
   return value.replace(/\r\n?/g, "\n");
 }
 
-function readSelectionBlocks(fragment: DocumentFragment): ClipboardBlock[] | null {
-  const blocks: ClipboardBlock[] = [];
-  let parts: ClipboardPart[] = [];
-  let unsupported = false;
-  const flush = () => {
-    if (parts.some(part => part.kind !== "text" || part.value.trim())) {
-      blocks.push({ kind: "paragraph", parts });
-    }
-    parts = [];
-  };
+type AttrRules = Record<string, string | RegExp>;
 
-  const visit = (node: ChildNode) => {
-    if (node instanceof Text) {
-      if (node.data) parts.push({ kind: "text", value: clipboardLineEndings(node.data) });
-      return;
-    }
-    if (!(node instanceof Element) || node.matches(COPY_DECORATION)) return;
-    if (node.matches(MATH_ROOT)) {
-      const tex = extractTexAnnotation(node);
-      if (!tex) {
-        unsupported = true;
-        return;
+function hasOnlyAttributes(node: Element, rules: AttrRules): boolean {
+  return Array.from(node.attributes).every(({ name, value }) => {
+    const rule = Object.hasOwn(rules, name) ? rules[name] : undefined;
+    return typeof rule === "string" ? rule === value : rule?.test(value) === true;
+  });
+}
+
+const paragraphAttributes = { dir: "auto", "data-source-line": /^\d+$/ };
+const inlineCodeAttributes = { dir: "ltr", class: CHAT_INLINE_CODE_CLASS };
+const codeShellAttributes = {
+  dir: "ltr", class: "learning-text-excluded", "data-chat-copy-code-shell": "true", "data-source-line": /^\d+$/,
+};
+
+/** Verify the entire KaTeX subtree, including MathML and generated styles. */
+function renderedTex(node: Element, displayMode: boolean): string | null {
+  const tex = node.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
+  if (!tex?.trim() || tex.length > MAX_FORMULA_LENGTH) return null;
+  try {
+    const template = node.ownerDocument.createElement("template");
+    template.innerHTML = katex.renderToString(tex, { displayMode, strict: "ignore" });
+    const expected = template.content.firstElementChild;
+    if (!expected) return null;
+    if (node.getAttribute("dir") === "ltr") expected.setAttribute("dir", "ltr");
+    const actual = node.cloneNode(true) as Element;
+    for (const root of [actual, expected]) {
+      for (const el of root.querySelectorAll("[style]")) {
+        if (!el.getAttribute("style")!.trim()) el.removeAttribute("style");
       }
-      const value = clipboardLineEndings(tex);
-      if (node.matches(".katex-display")) {
-        flush();
-        blocks.push({ kind: "displayMath", value });
+      for (const el of root.querySelectorAll("math, svg")) {
+        // React and the HTML parser store this declaration in different
+        // attribute namespaces. Validate the declaration before omitting it.
+        const expectedNamespace = el.localName === "math"
+          ? "http://www.w3.org/1998/Math/MathML" : "http://www.w3.org/2000/svg";
+        const namespace = el.getAttributeNode("xmlns");
+        if (el.namespaceURI !== expectedNamespace || namespace?.value !== expectedNamespace ||
+            (namespace.namespaceURI !== null && namespace.namespaceURI !== "http://www.w3.org/2000/xmlns/")) return null;
+        el.removeAttributeNode(namespace);
+      }
+    }
+    // Accept React's serialization of the reference style without parsing
+    // live declarations, which could discard unknown or invalid additions.
+    const actualChildren = actual.querySelectorAll("*");
+    for (const [index, el] of Array.from(expected.querySelectorAll<HTMLElement | SVGElement>("*")).entries()) {
+      const style = el.getAttribute("style");
+      if (style && el.style.cssText && el.style.cssText === actualChildren[index]?.getAttribute("style")) {
+        el.setAttribute("style", el.style.cssText);
+      }
+    }
+    return actual.isEqualNode(expected) ? clipboardLineEndings(tex) : null;
+  } catch {
+    return null;
+  }
+}
+
+function readBlock(node: ChildNode): ClipboardBlock | null {
+  if (!(node instanceof Element)) return null;
+  if (node.matches("span.katex-display")) {
+    const tex = renderedTex(node, true);
+    return tex ? { kind: "displayMath", value: tex } : null;
+  }
+  if (node.matches("p") && hasOnlyAttributes(node, paragraphAttributes)) {
+    const parts: ClipboardPart[] = [];
+    for (const child of node.childNodes) {
+      if (child instanceof Text && child.data) {
+        parts.push({ kind: "text", value: clipboardLineEndings(child.data) });
+      } else if (child instanceof Element && child.matches("span.katex")) {
+        const tex = renderedTex(child, false);
+        if (!tex) return null;
+        parts.push({ kind: "inlineMath", value: tex });
+      } else if (child instanceof Element && child.matches("code") && hasOnlyAttributes(child, inlineCodeAttributes) &&
+          Array.from(child.childNodes).every(part => part instanceof Text) && child.textContent) {
+        parts.push({ kind: "code", value: clipboardLineEndings(child.textContent) });
       } else {
-        parts.push({ kind: "inlineMath", value });
+        return null;
       }
-      return;
     }
-    if (node.matches("pre")) {
-      flush();
-      const lineNumbers = node.querySelectorAll(PRISM_LINE_NUMBER);
-      if (node.querySelector(":not(code,span)") ||
-          (lineNumbers.length && !node.querySelector("[data-chat-prism-code]"))) {
-        unsupported = true;
-        return;
-      }
-      // The cloned range preserves a partial code selection. Prism's gutter
-      // tokens belong to presentation, including when the range spans lines.
-      lineNumbers.forEach(number => number.remove());
-      if (node.textContent) {
-        blocks.push({ kind: "codeBlock", value: clipboardLineEndings(node.textContent) });
-      }
-      return;
-    }
-    if (node.matches("code,br")) {
-      const value = node.matches("br") ? "\n" : node.textContent;
-      if (value) parts.push({
-        kind: node.matches("code") ? "code" : "text",
-        value: clipboardLineEndings(value),
-      });
-      return;
-    }
-    // Leave rich widgets and tables to the existing copy/paste path.
-    if (node.matches(UNSUPPORTED_CONTENT)) {
-      unsupported = true;
-      return;
-    }
-    const boundary = node.matches("p,div,li,blockquote,h1,h2,h3,h4,h5,h6");
-    if (boundary) flush();
-    node.childNodes.forEach(visit);
-    if (boundary) flush();
-  };
+    return { kind: "paragraph", parts };
+  }
 
-  fragment.childNodes.forEach(visit);
-  flush();
-  return unsupported ? null : blocks;
+  let wrapper = node;
+  while (wrapper.matches("div[data-chat-copy-code-shell]")) {
+    if (!hasOnlyAttributes(wrapper, codeShellAttributes) || wrapper.childNodes.length !== 1 || !wrapper.firstElementChild) return null;
+    wrapper = wrapper.firstElementChild;
+  }
+  const rendered = renderedCode.get(wrapper);
+  if (rendered) {
+    return rendered.html === wrapper.outerHTML
+      ? { kind: "codeBlock", value: clipboardLineEndings(rendered.value), language: rendered.language }
+      : null;
+  }
+  if (!wrapper.matches("pre") || !hasOnlyAttributes(wrapper, { dir: "ltr" })) return null;
+  const code = wrapper.firstChild;
+  if (!(code instanceof Element) || !code.matches("code") || wrapper.childNodes.length !== 1 ||
+      !hasOnlyAttributes(code, { dir: "ltr" })) return null;
+  if (Array.from(code.childNodes).some(child => !(child instanceof Text))) return null;
+  return { kind: "codeBlock", value: clipboardLineEndings(code.textContent ?? ""), language: "text" };
 }
 
 /** A custom MIME is a hint only. Preserve the editor's handling of richer clipboard data. */
 export function readChatMathClipboard(data: DataTransfer | null): ClipboardBlock[] | null {
-  if (!data || data.files.length || !data.types.includes(CHAT_MATH_CLIPBOARD_TYPE) ||
-      data.types.some(type => type !== "text/plain" && type !== CHAT_MATH_CLIPBOARD_TYPE)) {
+  if (!data || data.files.length || data.types.length !== 2 ||
+      !data.types.includes("text/plain") || !data.types.includes(CHAT_MATH_CLIPBOARD_TYPE)) {
     return null;
   }
   const plain = data.getData("text/plain");
@@ -132,7 +174,7 @@ export function readChatMathClipboard(data: DataTransfer | null): ClipboardBlock
       raw.length > MAX_PAYLOAD_LENGTH) return null;
   try {
     const payload: unknown = JSON.parse(raw);
-    if (!isRecord(payload) || payload.version !== CLIPBOARD_VERSION) return null;
+    if (!isRecord(payload) || Object.keys(payload).length !== 2 || payload.version !== CLIPBOARD_VERSION) return null;
     const projection = projectClipboardBlocks(payload.blocks);
     if (projection?.plain === clipboardLineEndings(plain)) return projection.blocks;
   } catch {
@@ -171,19 +213,20 @@ function projectClipboardBlocks(value: unknown): { plain: string; blocks: Clipbo
   };
 
   for (const block of value) {
-    if (!isRecord(block)) return null;
+    if (!isRecord(block) || Object.keys(block).length !== (block.kind === "codeBlock" ? 3 : 2)) return null;
     if (projected.length) projected.push("\n\n");
     switch (block.kind) {
       case "displayMath":
         if (!addFormula(block.value, true)) return null;
         break;
       case "codeBlock":
-        if (!addText(block.value)) return null;
+        if (typeof block.language !== "string" || !/^[\w+#.-]{1,64}$/.test(block.language) ||
+            !addText(block.value)) return null;
         break;
       case "paragraph":
         if (!Array.isArray(block.parts) || !block.parts.length) return null;
         partCount += block.parts.length;
-        if (partCount > MAX_PARTS || !block.parts.every(part => isRecord(part) &&
+        if (partCount > MAX_PARTS || !block.parts.every(part => isRecord(part) && Object.keys(part).length === 2 &&
             (part.kind === "inlineMath" ? addFormula(part.value, false)
               : (part.kind === "text" || part.kind === "code") && addText(part.value)))) return null;
         break;

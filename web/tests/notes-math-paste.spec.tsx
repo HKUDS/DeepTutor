@@ -12,7 +12,7 @@ vi.mock('react-i18next', () => ({
 const matrix = String.raw`\begin{pmatrix}1 & 0 \\ 0 & 1\end{pmatrix}`
 const markdown = 'Use $Q$. Literal: $literal$\n\n$$' + matrix + '$$'
 const payload = JSON.stringify({
-  version: 2,
+  version: 3,
   blocks: [
     { kind: 'paragraph', parts: [
       { kind: 'text', value: 'Use ' },
@@ -133,7 +133,7 @@ it('pastes a second standalone inline formula at the end of the first', async ()
   const clipboard = {
     'text/plain': plain,
     [CHAT_MATH_CLIPBOARD_TYPE]: JSON.stringify({
-      version: 2, blocks: [{ kind: 'paragraph', parts: [{ kind: 'inlineMath', value: 'Q' }] }],
+      version: 3, blocks: [{ kind: 'paragraph', parts: [{ kind: 'inlineMath', value: 'Q' }] }],
     }),
   }
   paste(note.editor, clipboard)
@@ -152,7 +152,7 @@ it('retains significant spaces in a copied inline code literal beside math', asy
   ] }]
   paste(note.editor, {
     'text/plain': code + ' and $Q$',
-    [CHAT_MATH_CLIPBOARD_TYPE]: JSON.stringify({ version: 2, blocks }),
+    [CHAT_MATH_CLIPBOARD_TYPE]: JSON.stringify({ version: 3, blocks }),
   })
   expect(note.editor.querySelector('code')?.textContent).toBe(code)
   expect(note.formulas()).toEqual(['Q'])
@@ -181,7 +181,7 @@ it.each([
 ])('keeps %s on the existing rich paste path', async (_name, type, value, selector, expected) => {
   const note = await mountNote()
   const plain = 'Editor $q$ plain text'
-  const custom = JSON.stringify({ version: 2, blocks: [{ kind: 'paragraph', parts: [
+  const custom = JSON.stringify({ version: 3, blocks: [{ kind: 'paragraph', parts: [
     { kind: 'text', value: 'Editor ' }, { kind: 'inlineMath', value: 'q' }, { kind: 'text', value: ' plain text' },
   ] }] })
   paste(note.editor, { 'text/plain': plain, [CHAT_MATH_CLIPBOARD_TYPE]: custom, [type]: value })

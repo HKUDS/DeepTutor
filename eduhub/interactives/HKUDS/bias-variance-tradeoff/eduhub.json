@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Bias-variance & regularization",
+  "name_zh": "偏差-方差权衡与过拟合",
+  "summary": "Tune polynomial degree, noise, and L2 regularization on sinusoidal data to watch underfitting, sweet spot, and overfitting on the U-shaped MSE curve.",
+  "summary_zh": "在含噪正弦数据上调节多项式阶数、噪声与 L2 正则化强度，直观对比拟合曲线与 U 型训练/测试误差曲线。",
+  "category": "stem",
+  "tags": ["bias-variance", "overfitting", "regularization", "machine-learning", "过拟合", "正则化", "机器学习"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}
