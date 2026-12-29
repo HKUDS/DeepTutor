@@ -348,7 +348,13 @@ async def test_build_inventory_historical_attachment_visible_to_next_turn() -> N
                     "filename": "year1-1.pdf",
                     "extracted_text": "lecture notes",
                     "mime_type": "application/pdf",
-                }
+                },
+                {
+                    "id": "img-1",
+                    "type": "image",
+                    "filename": "shot.png",
+                    "url": "/files/attachments/s1/img-1/shot.png",
+                },
             ],
             "metadata": {"request_snapshot": {}},
         },
@@ -850,6 +856,13 @@ async def test_collect_prior_images_skips_non_images_and_url_less_entries() -> N
             "content": "first",
             "parent_message_id": None,
             "attachments": [
+                {
+                    "type": "image",  # A conflicting type must not override a PDF MIME.
+                    "id": "conflict",
+                    "filename": "handout.pdf",
+                    "mime_type": "application/pdf",
+                    "url": "/files/attachments/s1/conflict/handout.pdf",
+                },
                 {
                     "id": "doc-1",
                     "filename": "notes.pdf",
