@@ -901,6 +901,29 @@ def _sanitize_rel_subdir(rel_path: str | None) -> str:
         raise HTTPException(status_code=400, detail="Invalid folder path") from exc
 
 
+def _normalize_source_rel_path(rel_path: str | None) -> str:
+    """Return a safe POSIX relative source path without altering stored names.
+
+    Unlike ``_sanitize_rel_subdir`` (used when creating destination folders),
+    moving an existing entry must preserve leading/trailing spaces, leading
+    dots, exact Unicode spelling, and full filename length so lookup and
+    journal retries address the exact stored path rather than a sibling.
+    """
+    if not rel_path or not str(rel_path).strip():
+        return ""
+    raw = str(rel_path)
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in raw):
+        raise HTTPException(status_code=400, detail="Invalid source path")
+    parts: list[str] = []
+    for seg in raw.replace("\\", "/").split("/"):
+        if seg in ("", "."):
+            continue
+        if seg.strip() in ("", ".", ".."):
+            raise HTTPException(status_code=400, detail="Invalid source path")
+        parts.append(seg)
+    return "/".join(parts)
+
+
 def _safe_join_raw(raw_dir: Path, rel_path: str) -> Path:
     """Resolve ``rel_path`` under ``raw_dir``, rejecting traversal."""
     target = (raw_dir / rel_path).resolve()
@@ -4077,7 +4100,7 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
 
     raw_dir = kb_dir / "raw"
 
-    source_rel = _sanitize_rel_subdir(payload.source)
+    source_rel = _normalize_source_rel_path(payload.source)
     if not source_rel:
         raise HTTPException(status_code=400, detail="Source path is required")
     requested_dest = _sanitize_rel_subdir(payload.dest_folder)
