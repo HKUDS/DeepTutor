@@ -309,8 +309,20 @@ def test_document_parser_passes_docx_to_current_mineru_cli(
     assert (out / "lesson" / "lesson.md").exists()
 
 
+@pytest.mark.parametrize(
+    ("model_version", "backend", "ocr_options"),
+    [
+        ("pipeline", "pipeline", ["-m", "ocr", "-l", "ch"]),
+        ("vlm", "vlm-engine", []),
+        ("hybrid", "hybrid-engine", ["-m", "ocr"]),
+    ],
+)
 def test_parse_local_forwards_configured_options_to_mineru_3_cli(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    model_version: str,
+    backend: str,
+    ocr_options: list[str],
 ) -> None:
     from deeptutor.services.parsing.engines.mineru import local as local_parser
 
@@ -346,7 +358,7 @@ def test_parse_local_forwards_configured_options_to_mineru_3_cli(
         config=MinerUConfig(
             mode="local",
             local_cli_path=str(cli),
-            model_version="pipeline",
+            model_version=model_version,
             is_ocr=True,
             enable_formula=False,
             enable_table=True,
@@ -357,15 +369,12 @@ def test_parse_local_forwards_configured_options_to_mineru_3_cli(
     assert captured["cmd"][:3] == [str(cli), "-p", str(source.resolve())]
     assert captured["cmd"][5:] == [
         "-b",
-        "pipeline",
+        backend,
         "-f",
         "false",
         "-t",
         "true",
-        "-m",
-        "ocr",
-        "-l",
-        "ch",
+        *ocr_options,
     ]
     assert (workdir / "exam.md").read_text(encoding="utf-8") == "# parsed"
 
@@ -563,8 +572,9 @@ def test_parse_cloud_happy_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     assert (workdir / "images" / "fig.png").exists()
 
 
+@pytest.mark.parametrize("model_version", ["pipeline", "vlm"])
 def test_parse_cloud_preserves_office_filename(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model_version: str
 ) -> None:
     source = tmp_path / "lesson.docx"
     source.write_bytes(b"office")
@@ -597,12 +607,13 @@ def test_parse_cloud_preserves_office_filename(
     workdir = mineru_cloud.parse_cloud(
         source,
         tmp_path / "out",
-        MinerUConfig(mode="cloud", api_token="tok"),
+        MinerUConfig(mode="cloud", api_token="tok", model_version=model_version),
         poll_interval=0,
         timeout=10,
     )
 
     assert submitted["files"][0]["name"] == "lesson.docx"
+    assert submitted["model_version"] == model_version
     assert workdir.name == "lesson"
 
 
@@ -791,15 +802,20 @@ def test_local_cli_options_are_version_and_backend_specific(monkeypatch, tmp_pat
     command = str(executable)
     options = mineru_backend._local_parse_options
     config = MinerUConfig(language="not-a-language", is_ocr=True)
-    for version in ("", "2.6.1", "unrecognized"):
-        mineru_backend._cli_major_version.cache_clear()
+    for version in ("", "unrecognized"):
+        mineru_backend._cached_cli_version.cache_clear()
         monkeypatch.setattr(mineru_backend, "local_cli_version", lambda _cmd, v=version: v)
         assert options(command, config) == []
-    mineru_backend._cli_major_version.cache_clear()
+    for version in ("2.6.1", "3.4.4", "4.0.0", "MinerU 4.1.0"):
+        mineru_backend._cached_cli_version.cache_clear()
+        monkeypatch.setattr(mineru_backend, "local_cli_version", lambda _cmd, v=version: v)
+        with pytest.raises(MinerUError, match="MinerU >=3.4.5,<4"):
+            options(command, config)
+    mineru_backend._cached_cli_version.cache_clear()
     monkeypatch.setattr(mineru_backend, "local_cli_version", lambda _cmd: "3.4.5")
     assert options("magic-pdf", config) == []
     with pytest.raises(MinerUError, match="Unsupported local MinerU OCR language"):
         options(command, config)
     vlm = MinerUConfig(model_version="vlm", language="zh", is_ocr=True)
-    assert options(command, vlm) == ["-b", "vlm-auto-engine", "-f", "true", "-t", "true"]
+    assert options(command, vlm) == ["-b", "vlm-engine", "-f", "true", "-t", "true"]
     assert "-l" not in options(command, MinerUConfig(language="auto"))

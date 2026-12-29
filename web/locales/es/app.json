@@ -2158,6 +2158,8 @@
   "MinerU CLI not found on PATH.": "MinerU CLI no encontrado en PATH.",
   "Check": "Comprobar",
   "The MinerU CLI must be reachable by the DeepTutor server process. Reserve >=20 GB of free disk (official guidance): ~2-4 GB install, ~1-2 GB models lazily downloaded on first parse, plus parsing cache.": "El proceso del servidor DeepTutor debe poder acceder a la CLI de MinerU. Reserva >=20 GB de disco libre (orientación oficial): ~2-4 GB de instalación, ~1-2 GB de modelos descargados de forma diferida en el primer análisis, además de caché de análisis.",
+  "Supported local versions are MinerU >=3.4.5,<4. MinerU 4.x is not yet supported.": "Las versiones locales compatibles son MinerU >=3.4.5,<4. MinerU 4.x todavía no es compatible.",
+  "Install in a Python 3.10–3.13 environment: uv pip install -U \"mineru[all]>=3.4.5,<4\" — then set the CLI path below.": "Instálalo en un entorno con Python 3.10–3.13: uv pip install -U \"mineru[all]>=3.4.5,<4\". Después, indica abajo la ruta de la CLI.",
   "Configured CLI path is not executable.": "La ruta CLI configurada no es ejecutable.",
   "Install into any Python environment: uv pip install -U \"mineru[all]>=3.4.5\" — then set the CLI path below, or install into the server environment for PATH auto-detection.": "Instálalo en cualquier entorno de Python: uv pip install -U \"mineru[all]>=3.4.5\". Después, indica abajo la ruta del CLI o instálalo en el entorno del servidor para detectarlo automáticamente en PATH.",
   "CLI path": "Ruta CLI",

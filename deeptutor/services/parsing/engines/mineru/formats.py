@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import re
 
-from .._versions import version_at_least
+from packaging.specifiers import SpecifierSet
+from packaging.version import InvalidVersion, Version
 
 MIN_MINERU_VERSION = "3.4.5"
+MINERU_VERSION_RANGE = f">={MIN_MINERU_VERSION},<4"
+MINERU_INSTALL_COMMAND = f'uv pip install -U "mineru[all]{MINERU_VERSION_RANGE}"'
+_SUPPORTED_MINERU_VERSIONS = SpecifierSet(MINERU_VERSION_RANGE)
 
 # Keep this list aligned with ``mineru/cli/common.py`` in the official MinerU
 # project. DeepTutor uses dotted, lower-case suffixes throughout its parser
@@ -31,16 +35,33 @@ MINERU_SUPPORTED_FORMATS = frozenset(
 
 
 def mineru_version_is_current(version_text: str) -> bool:
-    """Whether a MinerU CLI ``--version`` result meets the supported floor."""
-    match = re.search(r"\d+(?:\.\d+)+", str(version_text or ""))
-    return bool(match) and version_at_least(match.group(0), MIN_MINERU_VERSION)
+    """Whether a MinerU CLI ``--version`` result is in the supported range."""
+    match = re.search(r"\d+(?:\.\d+)+[a-zA-Z0-9.+-]*", version_text or "")
+    if not match:
+        return False
+    try:
+        version = Version(match.group(0))
+    except InvalidVersion:
+        return False
+    return version in _SUPPORTED_MINERU_VERSIONS
+
+
+def unsupported_mineru_version_message(version: str) -> str:
+    return (
+        f"Local MinerU CLI reported {version or 'an unknown version'}. "
+        f"DeepTutor requires MinerU {MINERU_VERSION_RANGE}. MinerU 4.x is unsupported. "
+        f"In a Python 3.10–3.13 environment, run `{MINERU_INSTALL_COMMAND}`."
+    )
 
 
 __all__ = [
     "MIN_MINERU_VERSION",
+    "MINERU_INSTALL_COMMAND",
     "MINERU_IMAGE_FORMATS",
     "MINERU_OFFICE_FORMATS",
     "MINERU_PDF_FORMATS",
     "MINERU_SUPPORTED_FORMATS",
+    "MINERU_VERSION_RANGE",
     "mineru_version_is_current",
+    "unsupported_mineru_version_message",
 ]
