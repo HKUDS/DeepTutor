@@ -76,6 +76,36 @@ _OUTPUTS_BY_MODE: dict[str, tuple[list[str], list[str]]] = {
 _T = TypeVar("_T")
 
 
+def _completion_runtime_updates(model_config: Any, llm_cfg: Any) -> dict[str, Any]:
+    """Build in-memory credential/endpoint updates for a persisted completion model.
+
+    A GraphRAG ``settings.yaml`` pins the completion model id that built the
+    index. Credentials, endpoint and extra headers rotate in the catalog
+    independently of that pinned identity, so refresh only those fields without
+    rewriting ``model``, ``model_provider`` or the settings file.
+    """
+    updates: dict[str, Any] = {}
+    api_key = getattr(llm_cfg, "api_key", None)
+    if api_key:
+        updates["api_key"] = api_key
+    api_base = getattr(llm_cfg, "effective_url", None) or getattr(llm_cfg, "base_url", None)
+    if api_base:
+        updates["api_base"] = api_base
+    updates["api_version"] = getattr(llm_cfg, "api_version", None) or None
+
+    extra_headers = getattr(llm_cfg, "extra_headers", None)
+    call_args = getattr(model_config, "call_args", None)
+    if isinstance(extra_headers, dict) and extra_headers:
+        merged = dict(call_args) if isinstance(call_args, dict) else {}
+        merged["extra_headers"] = dict(extra_headers)
+        updates["call_args"] = merged
+    elif isinstance(call_args, dict) and "extra_headers" in call_args:
+        merged = dict(call_args)
+        merged.pop("extra_headers", None)
+        updates["call_args"] = merged
+    return updates
+
+
 def _load_config(root_dir: Path):
     from graphrag.config.load_config import load_config
 
@@ -102,10 +132,25 @@ def _load_config(root_dir: Path):
         )
         for name, model_config in config.embedding_models.items():
             config.embedding_models[name] = model_config.model_copy(update=fields)
-    for model_config in config.completion_models.values():
+
+    try:
+        from deeptutor.services.config import resolve_llm_runtime_config
+
+        live_llm = resolve_llm_runtime_config()
+    except Exception:
+        logger.debug(
+            "GraphRAG: live LLM config unavailable; using persisted settings", exc_info=True
+        )
+        live_llm = None
+
+    for name, model_config in config.completion_models.items():
         if model_config.type in {"litellm", COMPLETION_TYPE}:
             model_config.type = COMPLETION_TYPE
             model_config.model_provider = resolve_persisted_completion_provider(model_config)
+            if live_llm is not None:
+                config.completion_models[name] = model_config.model_copy(
+                    update=_completion_runtime_updates(model_config, live_llm)
+                )
     return config
 
 
