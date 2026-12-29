@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import gzip
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import socket
 import threading
-import zlib
 from typing import Any
+import zlib
 
 import pytest
 
@@ -545,15 +545,34 @@ class TestHardened37777Invariants:
 
         # Multiline query echo & User Prompt isolation while preserving text
         echo_text = (
+            "This search used keyword matching.\n"
             'Timeline for query: "Review PRs:\n- #79 Fix parser"\n'
             'No observations found matching "Review PRs:\n- #80 Skip"\n'
             "## User Prompt #77\n- #88 Ignored prompt body\n"
-            "## Timeline\n- #42 Valid item\n"
+            '# Timeline for query: "truncated inside prompt...\n'
+            "## Fake heading should not exit prompt\n"
+            "| ID | Time | T | Title | Tokens |\n"
+            "|----|------|---|-------|--------|\n"
+            "| #89 | 09:45 | 🟣 | Pasted table inside prompt | ~12 |\n\n"
+            "**deeptutor/tools/claude_mem.py**\n"
+            "| ID | Time | T | Title | Tokens |\n"
+            "|----|------|---|-------|--------|\n"
+            "| #42 | 10:00 | 🟣 | Valid item | ~40 |\n"
         )
         state.timeline_response = {"content": [{"type": "text", "text": echo_text}]}
         tl = await client.timeline(project="deeptutor", query="Review PRs:\n- #79 Fix parser")
         assert tl["ids"] == [42]
         assert tl["text"] == echo_text.strip()
+
+        kw_query = "Check\n| ID | Time | T | Title | Tokens |\n|----|------|---|-------|--------|\n| #79 | 09:45 | 🟣 | Pasted | ~12 |"
+        kw_no_match = (
+            "This search used keyword matching.\n"
+            f'No observations found matching "{kw_query}". Try a different search query.'
+        )
+        state.timeline_response = {"content": [{"type": "text", "text": kw_no_match}]}
+        tl_kw = await client.timeline(project="deeptutor", query=kw_query)
+        assert tl_kw["ids"] == []
+        assert tl_kw["text"] == kw_no_match
 
 
     @pytest.mark.asyncio
