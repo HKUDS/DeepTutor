@@ -19,8 +19,10 @@ vi.mock('@/lib/workspaces-api', async importOriginal => ({
 }))
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, values?: Record<string, string>) =>
-      key.replace('{{resource}}', values?.resource ?? ''),
+    t: (key: string, values?: Record<string, string>) => {
+      const translated = { Settings: 'Einstellungen', 'Account library': 'Kontobibliothek' }[key as 'Settings' | 'Account library'] ?? key
+      return translated.replace('{{resource}}', values?.resource ?? '')
+    },
   }),
 }))
 afterEach(cleanup)
@@ -54,11 +56,17 @@ it('preserves inherited access and supports an explicit empty selection per reso
     target: { value: 'inherit' },
   })
   expect(screen.getByTestId('policy')).toHaveTextContent('"skills":null')
+  fireEvent.change(screen.getByRole('combobox', { name: 'Skills assignment mode' }), {
+    target: { value: 'disabled' },
+  })
+  expect(screen.getByTestId('policy')).toHaveTextContent('"skills":[]')
+  expect(screen.queryByRole('checkbox', { name: /Research/ })).toBeNull()
 })
 
 it('keeps stale selections visible and removable instead of silently enabling everything', async () => {
   fixture.catalog.mockResolvedValue({ skills: [], mcp: [], knowledge_bases: [] })
   render(<Picker initial={{ skills: ['deleted'], mcp: [], knowledge_bases: [] }} />)
+  expect(screen.getByRole('combobox', { name: 'MCP services assignment mode' })).toHaveValue('disabled')
   const missing = await screen.findByRole('checkbox', { name: /deleted/ })
   expect(missing).toBeChecked()
   fireEvent.click(missing)
@@ -97,4 +105,19 @@ it('matches equivalent KB spellings in Set and Map lookups on both sides', () =>
   expect(
     knowledgeBaseMapGet({ 'workspace:ws_a:kb:Math': 'Math' }, 'user:kb:Math'),
   ).toBeUndefined()
+})
+
+it('translates fixed source labels but keeps workspace names even when they match translation keys', async () => {
+  fixture.catalog.mockResolvedValue({
+    skills: [], mcp: [], knowledge_bases: [
+      { id: 'workspace:ws_a:kb:Math', name: 'Math', workspace_id: 'ws_a', provenance_label: 'Settings' },
+      { id: 'workspace:ws_b:kb:Math', name: 'Math', workspace_id: 'ws_b', provenance_label: 'Account library' },
+      { id: 'account:kb:Math', name: 'Math', workspace_id: '', provenance_label: 'Account library' },
+    ],
+  })
+  render(<Picker initial={{ skills: null, mcp: null, knowledge_bases: ['workspace:ws_a:kb:Math'] }} />)
+  expect(await screen.findByRole('checkbox', { name: 'Math Settings' })).toBeChecked()
+  expect(screen.getByRole('checkbox', { name: 'Math Account library' })).not.toBeChecked()
+  expect(screen.getByRole('checkbox', { name: 'Math Kontobibliothek' })).not.toBeChecked()
+  expect(screen.queryByText('Einstellungen')).toBeNull()
 })

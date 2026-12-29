@@ -1,7 +1,6 @@
 """RAG pipeline factory.
 
-Selects a KB's index/retrieve engine by provider name. Three pipelines ship
-today:
+Selects a KB's index/retrieve engine by provider name.
 
 * ``llamaindex`` (default) — local vector retrieval with hybrid BM25 fusion.
 * ``pageindex``           — PageIndex Cloud (deployment credential + MCP tools).
@@ -21,6 +20,7 @@ today:
                             self-hosted Tencent WeKnora deployment. No local
                             index or document copy; each KB is a connection
                             pointer queried over WeKnora's REST API.
+* ``mcp``                 — live retrieval through a mounted catalog server.
 * ``kiwix``               — retrieval from one ZIM already served by
                             kiwix-serve. Only matched articles are fetched;
                             no local archive or index copy is made.
@@ -43,6 +43,7 @@ LIGHTRAG_SERVER_PROVIDER = "lightrag-server"
 IMA_PROVIDER = "ima"
 WEKNORA_PROVIDER = "weknora"
 KIWIX_PROVIDER = "kiwix"
+MCP_PROVIDER = "mcp"
 
 # Providers the factory can instantiate. Unknown / legacy strings fall back to
 # the default with a re-index hint upstream.
@@ -57,6 +58,7 @@ KNOWN_PROVIDERS = frozenset(
         IMA_PROVIDER,
         WEKNORA_PROVIDER,
         KIWIX_PROVIDER,
+        MCP_PROVIDER,
     }
 )
 
@@ -102,6 +104,7 @@ def version_matches_provider(entry: dict[str, Any], provider: Optional[str]) -> 
             IMA_PROVIDER,
             WEKNORA_PROVIDER,
             KIWIX_PROVIDER,
+            MCP_PROVIDER,
         }
 
     return entry_provider == resolved or signature == resolved
@@ -175,6 +178,11 @@ def _build_pipeline(provider: str, kb_base_dir: Optional[str], **kwargs: Any):
         if kb_base_dir is not None:
             kwargs.setdefault("kb_base_dir", kb_base_dir)
         return WeKnoraPipeline(**kwargs)
+
+    if provider == MCP_PROVIDER:
+        from .pipelines.mcp.pipeline import MCPPipeline
+
+        return MCPPipeline(kb_base_dir=kb_base_dir, **kwargs)
 
     if provider == KIWIX_PROVIDER:
         from .pipelines.kiwix.pipeline import KiwixPipeline
@@ -357,6 +365,7 @@ __all__ = [
     "LIGHTRAG_SERVER_PROVIDER",
     "IMA_PROVIDER",
     "WEKNORA_PROVIDER",
+    "MCP_PROVIDER",
     "KNOWN_PROVIDERS",
     "get_pipeline",
     "has_ready_provider_index",

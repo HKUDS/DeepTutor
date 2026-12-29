@@ -71,7 +71,7 @@ test("settings visibility is shared by the navigator and independent pages", () 
     "settings",
     "SettingsPageContent.tsx",
   );
-  const layout = readWebFile("app", "(settings)", "settings", "layout.tsx");
+  const layout = readWebFile("components", "settings", "SettingsWindow.tsx");
 
   assert.match(nav, /useSettingsAccess/);
   assert.match(nav, /visibleSettingsPages/);

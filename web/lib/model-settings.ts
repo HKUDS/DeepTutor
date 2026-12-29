@@ -1,4 +1,5 @@
 import { modelProvider } from "./provider-registry";
+import { clearWindow } from "./context-window-settings";
 import { randomUuid } from "./random-uuid";
 import type {
   Catalog,
@@ -140,6 +141,34 @@ export type ModelTestState = {
   dimension?: number;
   supportedDimensions?: number[];
 };
+
+/** Rebase just the tested deployment's capacity, never credentials or defaults. */
+export function withTestedWindow(
+  current: Catalog,
+  profile: CatalogProfile,
+  modelId: string | null | undefined,
+  fingerprint: string,
+  result: NonNullable<ModelTestState["context"]>,
+): Catalog {
+  if (
+    result.source !== "metadata" || !Number.isSafeInteger(result.value) || result.value <= 0 ||
+    modelTestFingerprint(current, "llm", profile.id, modelId) !== fingerprint
+  ) return current;
+  const saved = current.services.llm.profiles.find((item) => item.id === profile.id);
+  const model = saved?.models.find((item) => item.id === modelId);
+  const tested = profile.models.find((item) => item.id === modelId);
+  if (!model || !tested || saved?.read_only || saved?.managed_by || model.managed_by) return current;
+  const fields = ["context_window", "context_window_tokens", "context_window_source", "context_window_detected_at"] as const;
+  if (fields.some((key) => model[key] !== tested[key])) return current;
+  const next = structuredClone(current);
+  const target = next.services.llm.profiles.find((item) => item.id === profile.id)!
+    .models.find((item) => item.id === modelId)!;
+  clearWindow(target);
+  target.context_window = String(result.value);
+  target.context_window_source = "metadata";
+  if (result.detectedAt) target.context_window_detected_at = result.detectedAt;
+  return next;
+}
 
 /** Preserve IDs, names, per-model overrides, and the current default. */
 export function addDiscoveredModels(

@@ -65,7 +65,7 @@ it('copies only known diagnostic values and offers the timeout shortcut and retr
     render(<AnimationDiagnostics failure={failure} onRetry={retry} />)
     expect(screen.getByRole('link')).toHaveAttribute(
       'href',
-      '/settings/capabilities?focus=repair-timeout'
+      '/settings/model-config?focus=repair-timeout'
     )
     expect(screen.queryByText('Reasoning characters')).toBeNull()
     expect(screen.getByText(/Layout check failed \(2\)/)).toBeVisible()
