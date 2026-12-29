@@ -107,6 +107,12 @@ def _replace_fenced_code(text: str, replace: Callable[[str], str]) -> str:
     return _INLINE_FENCE_RE.sub(lambda m: replace(m.group(1)), "\n".join(out))
 
 
+# Underscore emphasis only counts at word boundaries, so names such as
+# ``DB__HOST__NAME`` stay literal. ASCII-only on purpose: CJK text has no spaces.
+_UNDERSCORE_BOLD_RE = re.compile(r"(?<![a-zA-Z0-9_])__(.+?)__(?![a-zA-Z0-9_])")
+_UNDERSCORE_ITALIC_RE = re.compile(r"(?<![a-zA-Z0-9_])_([^_]+)_(?![a-zA-Z0-9_])")
+
+
 def _strip_md_block(text: str) -> str:
     """Strip block-level and inline markdown for readable plain-text preview.
 
@@ -117,8 +123,8 @@ def _strip_md_block(text: str) -> str:
     text = re.sub(r"^#{1,6}\s+(.+)$", r"\1", text, flags=re.MULTILINE)
     text = re.sub(r"^>\s*(.*)$", r"\1", text, flags=re.MULTILINE)
     text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
-    text = re.sub(r"__(.+?)__", r"\1", text)
-    text = re.sub(r"(?<![a-zA-Z0-9])_([^_]+)_(?![a-zA-Z0-9])", r"\1", text)
+    text = _UNDERSCORE_BOLD_RE.sub(r"\1", text)
+    text = _UNDERSCORE_ITALIC_RE.sub(r"\1", text)
     text = re.sub(r"~~(.+?)~~", r"\1", text)
     text = re.sub(r"`([^`]+)`", r"\1", text)
     return text
@@ -127,7 +133,7 @@ def _strip_md_block(text: str) -> str:
 def _strip_md(s: str) -> str:
     """Strip markdown inline formatting from text."""
     s = re.sub(r"\*\*(.+?)\*\*", r"\1", s)
-    s = re.sub(r"__(.+?)__", r"\1", s)
+    s = _UNDERSCORE_BOLD_RE.sub(r"\1", s)
     s = re.sub(r"~~(.+?)~~", r"\1", s)
     s = re.sub(r"`([^`]+)`", r"\1", s)
     return s.strip()
@@ -225,10 +231,10 @@ def _markdown_to_telegram_html(text: str) -> str:
 
     # 7. Bold **text** or __text__
     text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
-    text = re.sub(r"__(.+?)__", r"<b>\1</b>", text)
+    text = _UNDERSCORE_BOLD_RE.sub(r"<b>\1</b>", text)
 
     # 8. Italic _text_ (avoid matching inside words like some_var_name)
-    text = re.sub(r"(?<![a-zA-Z0-9])_([^_]+)_(?![a-zA-Z0-9])", r"<i>\1</i>", text)
+    text = _UNDERSCORE_ITALIC_RE.sub(r"<i>\1</i>", text)
 
     # 9. Strikethrough ~~text~~
     text = re.sub(r"~~(.+?)~~", r"<s>\1</s>", text)
