@@ -10,11 +10,11 @@ It is a capability, not a separate app: everything Chat can do still works in a 
 
 ## Where it is
 
-Open **Learning → Immersive Reading** from the sidebar (or visit `/learning/reading`). Its route opens a **collection** library; open one to place its material beside the reading companion.
+Open **Learning → Immersive Reading** from the sidebar (the **Immersive Reading** top tab under **Learning**, or visit `/learning/reading`). It is a unified library for **PDF, EPUB, web pages, video, and audio** (absorbing standalone watching in navigation); open any collection to place its material beside the reading companion.
 
 ![Reading collections](/screenshots/dev/reading.png)
 
-The companion is Home's chat surface assembled for reading: it reuses the message list, composer, Activity drawer, and conversation outline instead of maintaining a separate chat implementation. Only the open material, selection, linked conversations, and page-aware prompt stay local.
+The companion is Chat's conversation surface assembled for reading: it reuses the message list, composer, Activity drawer, and conversation outline instead of maintaining a separate chat implementation. Only the open material, selection, linked conversations, and page-aware prompt stay local.
 
 Create a **New collection** with one or several materials, or reopen one. Materials appear as tabs; switching tabs moves the reader and the assistant's active source together, and you can add more without leaving.
 
@@ -81,7 +81,7 @@ Export from the reader's toolbar:
 
 - **A reading material is not a knowledge base.** Nothing is chunked, embedded, or indexed. A document lives in a few hundred unit files, and a linear scan of that is milliseconds — with the advantage that every hit keeps its exact source locator, which a vector store does not.
 - **Reach for a knowledge base instead** when you want one question answered across many documents, or when you want the material to stay available to Book, Learning notebook, and Partners. Reach for Immersive Reading when you are reading *this* document and want its current page, chapter, slide, or section preserved — including real physical page numbers for PDFs.
-- **Reading conversations belong to their workspace.** They group under that workspace in the sidebar, and reopening one returns to `/learning/reading/<workspaceId>/sessions/<sessionId>` so the reader, active material, outline, and citations stay attached instead of being dropped on Home.
+- **Reading conversations belong to their workspace.** They appear under **Recent Chats** in the sidebar with their reading icon, and reopening one returns to `/learning/reading/<workspaceId>/sessions/<sessionId>` so the reader, active material, outline, and citations stay attached instead of falling back to plain Chat.
 
 ## CLI
 
@@ -99,7 +99,7 @@ Use Favorites to preserve a useful result, and the Learning notebook to write yo
 
 ## See also
 
-- [Home](/docs/learning-workspace/chat/) — the loop this capability runs on
+- [Chat](/docs/learning-workspace/chat/) — the loop this capability runs on
 - [Knowledge Center](/docs/learning-workspace/knowledge/) — index a corpus instead of reading one document
 - [Resources](/docs/learning-workspace/resources/) — save what you found into a notebook
 - [Server API](/docs/developers/reference/http-api/#immersive-reading) — the `/api/reading` surface

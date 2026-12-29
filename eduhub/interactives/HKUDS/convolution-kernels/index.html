@@ -1,0 +1,715 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>2D convolution &amp; kernels · 卷积核与图像特征提取</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --primary: #b0501e;
+  --primary-soft: #faece7;
+  --blue: #185fa5;
+  --blue-soft: #e6f1fb;
+  --teal: #0f6e56;
+  --purple: #534ab7;
+  --canvas-bg: #fcfbf8;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --primary: #d4734b;
+    --primary-soft: rgba(212, 115, 75, 0.18);
+    --blue: #85b7eb;
+    --blue-soft: rgba(133, 183, 235, 0.16);
+    --teal: #5dcaa5;
+    --purple: #afa9ec;
+    --canvas-bg: #1e1c1a;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(14px, 2vw, 20px) clamp(14px, 2.6vw, 28px) clamp(16px, 2vw, 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle { margin: 3px 0 0; color: var(--muted-ink); font-size: 13px; }
+.toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.5px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+  white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px 14px;
+}
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.conv-flow {
+  display: grid;
+  grid-template-columns: 1.15fr auto 0.92fr auto 1.05fr;
+  gap: 14px;
+  align-items: center;
+}
+.stage-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+}
+.col-label {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.col-sub { font-size: 11px; color: var(--muted-ink); font-weight: 400; }
+.op-sym {
+  font-family: Georgia, serif;
+  font-size: 24px;
+  color: var(--muted-ink);
+  user-select: none;
+  text-align: center;
+}
+svg.grid-svg {
+  display: block;
+  width: 100%;
+  max-width: 286px;
+  height: auto;
+  user-select: none;
+}
+.kernel-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  background: var(--canvas-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  width: 100%;
+  max-width: 230px;
+}
+.kernel-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  width: 100%;
+}
+.k-cell {
+  background: var(--card);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 4px 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.k-cell.pos { border-color: var(--blue); background: var(--blue-soft); }
+.k-cell.neg { border-color: var(--primary); background: var(--primary-soft); }
+.k-val {
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.k-btns { display: flex; gap: 3px; }
+.k-btn {
+  width: 20px;
+  height: 18px;
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 4px;
+  font: 600 12px/1 inherit;
+  cursor: pointer;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.k-btn:hover { background: var(--secondary); }
+.norm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  font-size: 11.5px;
+  color: var(--muted-ink);
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.mini-toggle {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--muted-ink);
+  font: 500 11px/1 inherit;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.mini-toggle[aria-pressed="true"] {
+  background: var(--blue-soft);
+  color: var(--blue);
+  border-color: var(--blue);
+  font-weight: 600;
+}
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.38fr 1fr;
+  gap: 12px;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.panel-head strong { color: var(--ink); font-size: 12.5px; font-weight: 550; }
+.dot-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.term-pill {
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 5px 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+}
+.term-pill.pos { border-color: rgba(24, 95, 165, 0.35); }
+.term-pill.neg { border-color: rgba(176, 80, 30, 0.35); }
+.term-prod { font-weight: 650; }
+.term-prod.pos { color: var(--blue); }
+.term-prod.neg { color: var(--primary); }
+.eq-bar {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.8px;
+  color: var(--ink);
+  background: var(--canvas-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label { font-size: 11.5px; color: var(--muted-ink); }
+.kpi-val {
+  margin-top: 2px;
+  font-size: clamp(18px, 2vw, 22px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.kpi-val.purple { color: var(--purple); }
+.kpi-val.primary { color: var(--primary); }
+.kpi-val.blue { color: var(--blue); }
+.insight { margin-top: auto; font-size: 12.5px; line-height: 1.5; color: var(--muted-ink); }
+@media (max-width: 820px) {
+  .conv-flow { grid-template-columns: 1fr; gap: 10px; }
+  .op-sym { font-size: 18px; }
+  .bottom-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  .dot-grid { grid-template-columns: 1fr; }
+  .kpi-strip { grid-template-columns: 1fr; gap: 6px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">2D convolution &amp; kernels</h1>
+      <p class="subtitle" data-i18n="subtitle">Slide a 3×3 filter over an image grid to extract edges, blur, sharpen, or emboss features.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Kernel preset">
+        <button type="button" data-preset="edge" aria-pressed="true" data-i18n="pEdge">Edge Detect</button>
+        <button type="button" data-preset="sharpen" aria-pressed="false" data-i18n="pSharpen">Sharpen</button>
+        <button type="button" data-preset="blur" aria-pressed="false" data-i18n="pBlur">Box Blur</button>
+        <button type="button" data-preset="emboss" aria-pressed="false" data-i18n="pEmboss">Emboss</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="surface">
+    <div class="stage-head">
+      <span data-i18n="hint">Hover or click any interior pixel (or output cell) to inspect its 3×3 receptive field</span>
+      <div class="seg" role="group" aria-label="Input image">
+        <button type="button" data-img="house" aria-pressed="true" data-i18n="imgHouse">House</button>
+        <button type="button" data-img="diamond" aria-pressed="false" data-i18n="imgDiamond">Diamond</button>
+        <button type="button" data-img="letter" aria-pressed="false" data-i18n="imgLetter">Letter T</button>
+      </div>
+    </div>
+
+    <div class="conv-flow">
+      <div class="stage-col">
+        <div class="col-label"><span data-i18n="inTitle">Input Image</span><span class="col-sub">8×8</span></div>
+        <svg id="inputSvg" class="grid-svg" viewBox="0 0 264 264" role="img" aria-label="8x8 input image pixel grid"></svg>
+      </div>
+
+      <div class="op-sym">∗</div>
+
+      <div class="stage-col">
+        <div class="col-label"><span data-i18n="kerTitle">Editable Kernel K</span><span class="col-sub">3×3</span></div>
+        <div class="kernel-wrap">
+          <div class="kernel-grid" id="kernelGrid"></div>
+          <div class="norm-row">
+            <span id="divNote">Divisor: 1</span>
+            <button type="button" class="mini-toggle" id="normBtn" aria-pressed="false" data-i18n="btnNorm">÷ ΣK</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="op-sym">=</div>
+
+      <div class="stage-col">
+        <div class="col-label"><span data-i18n="outTitle">Feature Map</span><span class="col-sub">6×6</span></div>
+        <svg id="outputSvg" class="grid-svg" viewBox="0 0 240 240" role="img" aria-label="6x6 output feature map"></svg>
+      </div>
+    </div>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="panel-head">
+        <strong data-i18n="arithTitle">Exact 3×3 Dot-Product Arithmetic</strong>
+        <span id="coordBadge" style="font-variant-numeric:tabular-nums"></span>
+      </div>
+      <div class="dot-grid" id="dotGrid"></div>
+      <div class="eq-bar" id="eqBar"></div>
+    </div>
+
+    <div class="panel">
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label" data-i18n="kpiSum">Kernel Sum ΣK</div>
+          <div class="kpi-val purple" id="valSum">0</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiRaw">Raw Dot Product</div>
+          <div class="kpi-val primary" id="valRaw">0</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiOut">Output Pixel</div>
+          <div class="kpi-val blue" id="valOut">0</div>
+        </div>
+      </div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const IMAGES = {
+    house: [
+      [15, 15, 15, 220, 220, 15, 15, 15],
+      [15, 15, 210, 240, 240, 210, 15, 15],
+      [15, 210, 240, 240, 240, 240, 210, 15],
+      [20, 200, 200, 200, 200, 200, 200, 20],
+      [20, 200, 60, 60, 200, 200, 200, 20],
+      [20, 200, 60, 60, 200, 120, 200, 20],
+      [20, 200, 200, 200, 200, 120, 200, 20],
+      [15, 15, 15, 15, 15, 15, 15, 15]
+    ],
+    diamond: [
+      [20, 20, 20, 220, 220, 20, 20, 20],
+      [20, 20, 220, 240, 240, 220, 20, 20],
+      [20, 220, 240, 240, 240, 240, 220, 20],
+      [220, 240, 240, 60, 60, 240, 240, 220],
+      [220, 240, 240, 60, 60, 240, 240, 220],
+      [20, 220, 240, 240, 240, 240, 220, 20],
+      [20, 20, 220, 240, 240, 220, 20, 20],
+      [20, 20, 20, 220, 220, 20, 20, 20]
+    ],
+    letter: [
+      [20, 20, 20, 20, 20, 20, 20, 20],
+      [20, 235, 235, 235, 235, 235, 235, 20],
+      [20, 235, 235, 235, 235, 235, 235, 20],
+      [20, 20, 20, 235, 235, 20, 20, 20],
+      [20, 20, 20, 235, 235, 20, 20, 20],
+      [20, 20, 20, 235, 235, 20, 20, 20],
+      [20, 20, 20, 235, 235, 20, 20, 20],
+      [20, 20, 20, 20, 20, 20, 20, 20]
+    ]
+  };
+
+  const PRESETS = {
+    edge: { k: [-1, -1, -1, -1, 8, -1, -1, -1, -1], norm: false, focus: [2, 2] },
+    sharpen: { k: [0, -1, 0, -1, 5, -1, 0, -1, 0], norm: false, focus: [4, 2] },
+    blur: { k: [1, 1, 1, 1, 1, 1, 1, 1, 1], norm: true, focus: [2, 2] },
+    emboss: { k: [-2, -1, 0, -1, 1, 1, 0, 1, 2], norm: false, focus: [2, 2] }
+  };
+
+  const I18N = {
+    en: {
+      title: "2D convolution & kernels",
+      subtitle: "Edit 3×3 filter weights and inspect any pixel's exact dot product and resulting feature map.",
+      pEdge: "Edge Detect", pSharpen: "Sharpen", pBlur: "Box Blur", pEmboss: "Emboss",
+      imgHouse: "House", imgDiamond: "Diamond", imgLetter: "Letter T",
+      hint: "Hover or click any interior cell to slide the 3×3 receptive window",
+      inTitle: "Input Image", kerTitle: "Editable Kernel K", outTitle: "Feature Map",
+      btnNorm: "Normalize ÷ΣK", arithTitle: "Exact 3×3 Dot-Product Arithmetic",
+      kpiSum: "Kernel Sum ΣK", kpiRaw: "Raw Dot Product", kpiOut: "Clamped Output",
+      divLabel: (d) => `Divisor: ${d}`,
+      coord: (r, c) => `Center I[${r},${c}] → O[${r - 1},${c - 1}]`,
+      insEdge: "Because ΣK = 0, uniform regions cancel to 0 while sharp intensity jumps produce strong positive or negative edge responses.",
+      insBlur: "Uniform positive weights normalized by ÷9 average all 9 neighbors, suppressing noise and softening sharp edges.",
+      insSharp: "A high positive center (+5) minus its 4 neighbors boosts local contrast while ΣK = 1 preserves overall brightness.",
+      insEmboss: "Asymmetric diagonal weights highlight transitions from top-left to bottom-right, creating a 3D directional relief.",
+      insCustom: (s) => `Custom kernel with ΣK = ${s}: ${s === 0 ? "zero-sum filters behave as high-pass edge detectors." : s === 1 ? "unit-sum filters preserve average brightness." : "non-unit sums brighten or darken overall image intensity."}`
+    },
+    zh: {
+      title: "卷积核与图像特征提取",
+      subtitle: "自由编辑 3×3 卷积核权重，悬停或点击像素实时查看局部逐项乘加与输出特征图。",
+      pEdge: "边缘检测", pSharpen: "锐化增强", pBlur: "均值模糊", pEmboss: "浮雕效果",
+      imgHouse: "小屋轮廓", imgDiamond: "菱形环", imgLetter: "字母 T",
+      hint: "悬停或点击图像内部像素，实时移动 3×3 感受野窗口",
+      inTitle: "输入图像", kerTitle: "可编辑卷积核 K", outTitle: "输出特征图",
+      btnNorm: "归一化 ÷ΣK", arithTitle: "当前 3×3 窗口逐项乘加明细",
+      kpiSum: "核权重之和 ΣK", kpiRaw: "原始点积结果", kpiOut: "截断输出像素",
+      divLabel: (d) => `归一化除数：${d}`,
+      coord: (r, c) => `中心 I[${r},${c}] → 输出 O[${r - 1},${c - 1}]`,
+      insEdge: "由于核权重之和 ΣK = 0，平坦纯色区域乘加后恰好抵消为 0，只有明暗突变边界会产生强烈响应。",
+      insBlur: "9 个正权重取均值（÷9）相当于对邻域像素做平均，能平滑噪声并柔化锐利边缘。",
+      insSharp: "中心高正权重（+5）减去上下左右邻域，既强化了局部反差，又因 ΣK = 1 保持整体亮度不变。",
+      insEmboss: "沿对角线反对称的权重专门捕获左上到右下的明暗梯度，从而呈现立体浮雕质感。",
+      insCustom: (s) => `自定义卷积核 ΣK = ${s}：${s === 0 ? "零和卷积核天然充当高通边缘检测器。" : s === 1 ? "单位和卷积核会保持整体亮度守恒。" : "非单位和会整体提亮或压暗特征图。"}`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let presetKey = "edge";
+  let imgKey = "house";
+  let kernel = [...PRESETS.edge.k];
+  let normalize = PRESETS.edge.norm;
+  let focusR = 2, focusC = 2; // 1..6 in 8x8 input
+
+  const inputSvg = document.getElementById("inputSvg");
+  const outputSvg = document.getElementById("outputSvg");
+  const kernelGrid = document.getElementById("kernelGrid");
+  const divNote = document.getElementById("divNote");
+  const normBtn = document.getElementById("normBtn");
+  const dotGrid = document.getElementById("dotGrid");
+  const eqBar = document.getElementById("eqBar");
+  const coordBadge = document.getElementById("coordBadge");
+  const valSum = document.getElementById("valSum");
+  const valRaw = document.getElementById("valRaw");
+  const valOut = document.getElementById("valOut");
+  const insightEl = document.getElementById("insight");
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function kernelSum() { return kernel.reduce((a, b) => a + b, 0); }
+  function divisor() {
+    const s = kernelSum();
+    return normalize && s !== 0 ? Math.abs(s) : 1;
+  }
+
+  function computeCell(img, r, c) {
+    let raw = 0;
+    const terms = [];
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        const px = img[r + dr][c + dc];
+        const w = kernel[(dr + 1) * 3 + (dc + 1)];
+        const prod = px * w;
+        raw += prod;
+        terms.push({ px, w, prod });
+      }
+    }
+    const div = divisor();
+    const scaled = raw / div;
+    const clamped = Math.max(0, Math.min(255, Math.round(scaled)));
+    return { raw, scaled, clamped, terms, div };
+  }
+
+  function grayFill(v) {
+    const c = Math.max(18, Math.min(248, Math.round(v)));
+    return `rgb(${c},${c - 1},${c - 4})`;
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const colPri = cssVar("--primary");
+    const colBlue = cssVar("--blue");
+    const colBorder = cssVar("--border-strong");
+    const img = IMAGES[imgKey];
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-preset]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.preset === presetKey)));
+    document.querySelectorAll("[data-img]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.img === imgKey)));
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    normBtn.setAttribute("aria-pressed", String(normalize));
+
+    const kSum = kernelSum();
+    const div = divisor();
+    divNote.textContent = t.divLabel(div);
+    coordBadge.textContent = t.coord(focusR, focusC);
+
+    // 1. Input 8x8 SVG
+    inputSvg.replaceChildren();
+    const cell8 = 32, pad8 = 4;
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const v = img[r][c];
+        const inWin = Math.abs(r - focusR) <= 1 && Math.abs(c - focusC) <= 1;
+        const g = svgEl("g", { style: "cursor:pointer" });
+        g.append(svgEl("rect", {
+          x: pad8 + c * cell8 + 1, y: pad8 + r * cell8 + 1,
+          width: cell8 - 2, height: cell8 - 2, rx: 4,
+          fill: grayFill(v),
+          stroke: inWin ? colPri : colBorder,
+          "stroke-width": inWin ? 1.4 : 0.7
+        }));
+        g.append(svgEl("text", {
+          x: pad8 + c * cell8 + cell8 / 2, y: pad8 + r * cell8 + cell8 / 2 + 3.5,
+          "text-anchor": "middle",
+          fill: v > 135 ? "#22201d" : "#f5f3ee",
+          "font-size": 9.5, "font-weight": (r === focusR && c === focusC) ? 700 : 500
+        }, String(v)));
+        const select = () => {
+          focusR = Math.max(1, Math.min(6, r));
+          focusC = Math.max(1, Math.min(6, c));
+          render();
+        };
+        g.addEventListener("mouseenter", select);
+        g.addEventListener("click", select);
+        inputSvg.append(g);
+      }
+    }
+    // 3x3 active window frame
+    inputSvg.append(svgEl("rect", {
+      x: pad8 + (focusC - 1) * cell8, y: pad8 + (focusR - 1) * cell8,
+      width: cell8 * 3, height: cell8 * 3, rx: 6,
+      fill: "none", stroke: colPri, "stroke-width": 2.6, "pointer-events": "none"
+    }));
+
+    // 2. Kernel 3x3 editable controls
+    kernelGrid.replaceChildren();
+    kernel.forEach((w, idx) => {
+      const box = document.createElement("div");
+      box.className = "k-cell" + (w > 0 ? " pos" : w < 0 ? " neg" : "");
+      const val = document.createElement("div");
+      val.className = "k-val";
+      val.textContent = w > 0 ? `+${w}` : String(w);
+      const btns = document.createElement("div");
+      btns.className = "k-btns";
+      const minus = document.createElement("button");
+      minus.type = "button"; minus.className = "k-btn"; minus.textContent = "−";
+      minus.setAttribute("aria-label", `Decrease kernel weight ${idx + 1}`);
+      minus.onclick = () => { kernel[idx] = Math.max(-8, kernel[idx] - 1); presetKey = ""; render(); };
+      const plus = document.createElement("button");
+      plus.type = "button"; plus.className = "k-btn"; plus.textContent = "+";
+      plus.setAttribute("aria-label", `Increase kernel weight ${idx + 1}`);
+      plus.onclick = () => { kernel[idx] = Math.min(8, kernel[idx] + 1); presetKey = ""; render(); };
+      btns.append(minus, plus);
+      box.append(val, btns);
+      kernelGrid.append(box);
+    });
+
+    // 3. Output 6x6 SVG
+    outputSvg.replaceChildren();
+    const cell6 = 38.5, pad6 = 4.5;
+    let activeRes = null;
+    for (let r = 1; r <= 6; r++) {
+      for (let c = 1; c <= 6; c++) {
+        const res = computeCell(img, r, c);
+        const isFocus = r === focusR && c === focusC;
+        if (isFocus) activeRes = res;
+        const g = svgEl("g", { style: "cursor:pointer" });
+        g.append(svgEl("rect", {
+          x: pad6 + (c - 1) * cell6 + 1.5, y: pad6 + (r - 1) * cell6 + 1.5,
+          width: cell6 - 3, height: cell6 - 3, rx: 5,
+          fill: grayFill(res.clamped),
+          stroke: isFocus ? colPri : colBorder,
+          "stroke-width": isFocus ? 2.6 : 0.8
+        }));
+        g.append(svgEl("text", {
+          x: pad6 + (c - 1) * cell6 + cell6 / 2, y: pad6 + (r - 1) * cell6 + cell6 / 2 + 4,
+          "text-anchor": "middle",
+          fill: res.clamped > 135 ? "#22201d" : "#f5f3ee",
+          "font-size": 10.5, "font-weight": isFocus ? 700 : 500
+        }, String(res.clamped)));
+        const select = () => { focusR = r; focusC = c; render(); };
+        g.addEventListener("mouseenter", select);
+        g.addEventListener("click", select);
+        outputSvg.append(g);
+      }
+    }
+
+    // 4. Dot-product breakdown
+    dotGrid.replaceChildren();
+    activeRes.terms.forEach(item => {
+      const pill = document.createElement("div");
+      pill.className = "term-pill" + (item.prod > 0 ? " pos" : item.prod < 0 ? " neg" : "");
+      const expr = document.createElement("span");
+      expr.textContent = `${item.px}×(${item.w >= 0 ? item.w : item.w})`;
+      const prod = document.createElement("span");
+      prod.className = "term-prod" + (item.prod > 0 ? " pos" : item.prod < 0 ? " neg" : "");
+      prod.textContent = item.prod > 0 ? `+${item.prod}` : String(item.prod);
+      pill.append(expr, prod);
+      dotGrid.append(pill);
+    });
+
+    const rawStr = activeRes.raw >= 0 ? String(activeRes.raw) : `−${Math.abs(activeRes.raw)}`;
+    eqBar.textContent = div > 1
+      ? `Σ(I·K) = ${rawStr}  →  ÷ ${div} = ${activeRes.scaled.toFixed(1)}  →  clamp[0,255] = ${activeRes.clamped}`
+      : `Σ(I·K) = ${rawStr}  →  clamp[0, 255] = ${activeRes.clamped}`;
+
+    valSum.textContent = String(kSum);
+    valRaw.textContent = String(activeRes.raw);
+    valOut.textContent = String(activeRes.clamped);
+
+    if (presetKey === "edge") insightEl.textContent = t.insEdge;
+    else if (presetKey === "blur") insightEl.textContent = t.insBlur;
+    else if (presetKey === "sharpen") insightEl.textContent = t.insSharp;
+    else if (presetKey === "emboss") insightEl.textContent = t.insEmboss;
+    else insightEl.textContent = t.insCustom(kSum);
+  }
+
+  document.querySelectorAll("[data-preset]").forEach(b => b.onclick = () => {
+    presetKey = b.dataset.preset;
+    const p = PRESETS[presetKey];
+    kernel = [...p.k];
+    normalize = p.norm;
+    focusR = p.focus[0]; focusC = p.focus[1];
+    render();
+  });
+  document.querySelectorAll("[data-img]").forEach(b => b.onclick = () => { imgKey = b.dataset.img; render(); });
+  document.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => { lang = b.dataset.lang; render(); });
+  normBtn.onclick = () => { normalize = !normalize; presetKey = ""; render(); };
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

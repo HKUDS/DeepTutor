@@ -12,6 +12,7 @@ from typing import Any
 import yaml
 
 from deeptutor.services.config.loader import (
+    DEFAULT_CHAT_PARAMS,
     DEFAULT_EXPLORE_CONTEXT_PARAMS,
     DEFAULT_QUESTION_PARAMS,
     DEFAULT_RESEARCH_PARAMS,
@@ -92,6 +93,7 @@ DEFAULT_AGENTS_SETTINGS: dict[str, Any] = {
         # round.
         "book": {"temperature": 0.5, "max_tokens": 12000},
         "chat": {
+            "context_window": DEFAULT_CHAT_PARAMS["context_window"],
             "temperature": 0.2,
             "responding": {"max_tokens": 8000},
         },
