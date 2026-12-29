@@ -1353,15 +1353,26 @@ async def get_partner_workspaces(partner_id: str):
     from deeptutor.services.partners.workspace_binding import workspace_owner
     from deeptutor.services.workspace import WorkspaceError, get_content_workspace_service
     from deeptutor.services.workspace.context import workspace_context
+    from deeptutor.services.workspace.public import public_workspace_error, public_workspace_row
 
     config = get_partner_manager().load_config(partner_id)
     if config is None:
         raise HTTPException(status_code=404, detail=t("api.partner_not_found"))
+    admin = get_current_user().is_admin
     try:
         with user_context(workspace_owner(config.owner_id)), workspace_context(""):
-            return {"workspaces": get_content_workspace_service().list_workspaces()}
+            rows = get_content_workspace_service().list_workspaces()
+            return {
+                "workspaces": [
+                    public_workspace_row(row, admin=admin)
+                    for row in rows
+                    if admin or row["kind"] != "system"
+                ]
+            }
     except WorkspaceError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=400, detail=public_workspace_error(exc, admin=admin)
+        ) from exc
 
 
 @router.get("/{partner_id}/assets", dependencies=_MANAGEABLE)
@@ -2157,8 +2168,8 @@ async def partner_chat_ws(ws: WebSocket, partner_id: str):
                 {get_task, wait_task},
                 return_when=asyncio.FIRST_COMPLETED,
             )
-            for t in pending:
-                t.cancel()
+            for task in pending:
+                task.cancel()
             if get_task not in done:
                 break
             if not await _safe_send(get_task.result()):
@@ -2172,14 +2183,14 @@ async def partner_chat_ws(ws: WebSocket, partner_id: str):
             return_when=asyncio.FIRST_COMPLETED,
         )
         disconnected.set()
-        for t in pending:
-            t.cancel()
-        for t in done:
-            if t.exception() and not isinstance(t.exception(), WebSocketDisconnect):
+        for task in pending:
+            task.cancel()
+        for task in done:
+            if task.exception() and not isinstance(task.exception(), WebSocketDisconnect):
                 logger.exception(
                     "WebSocket task error for partner '%s'",
                     partner_id,
-                    exc_info=t.exception(),
+                    exc_info=task.exception(),
                 )
     except Exception:
         disconnected.set()

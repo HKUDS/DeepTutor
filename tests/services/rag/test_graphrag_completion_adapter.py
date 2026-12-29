@@ -19,6 +19,12 @@ from deeptutor.services.rag.pipelines.graphrag.errors import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _local_cost_map(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The adapter tests use mocked completions and need no live price updates."""
+    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+
+
 class _Cfg:
     def __init__(
         self,
@@ -137,8 +143,8 @@ def test_real_graphrag_completion_falls_back_when_schema_type_is_unavailable(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    litellm = pytest.importorskip("litellm")
     pytest.importorskip("graphrag")
+    litellm = pytest.importorskip("litellm")
     from graphrag.index.operations.summarize_communities.community_reports_extractor import (
         CommunityReportResponse,
     )
@@ -179,8 +185,8 @@ def test_custom_anthropic_endpoint_uses_prompt_only_structured_output(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    litellm = pytest.importorskip("litellm")
     pytest.importorskip("graphrag")
+    litellm = pytest.importorskip("litellm")
     from graphrag.index.operations.summarize_communities.community_reports_extractor import (
         CommunityReportResponse,
     )
@@ -216,8 +222,8 @@ def test_official_anthropic_endpoint_keeps_native_structured_output(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    litellm = pytest.importorskip("litellm")
     pytest.importorskip("graphrag")
+    litellm = pytest.importorskip("litellm")
     from graphrag.index.operations.summarize_communities.community_reports_extractor import (
         CommunityReportResponse,
     )
@@ -253,8 +259,8 @@ def test_unrelated_bad_request_is_not_retried(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    litellm = pytest.importorskip("litellm")
     pytest.importorskip("graphrag")
+    litellm = pytest.importorskip("litellm")
     from graphrag.index.operations.summarize_communities.community_reports_extractor import (
         CommunityReportResponse,
     )
@@ -291,8 +297,8 @@ def test_sync_completion_caches_explicit_json_object_fallback(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    litellm = pytest.importorskip("litellm")
     pytest.importorskip("graphrag")
+    litellm = pytest.importorskip("litellm")
     from graphrag.index.operations.summarize_communities.community_reports_extractor import (
         CommunityReportResponse,
     )
@@ -333,8 +339,8 @@ def test_authentication_failure_is_not_retried(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    litellm = pytest.importorskip("litellm")
     pytest.importorskip("graphrag")
+    litellm = pytest.importorskip("litellm")
     from graphrag.index.operations.summarize_communities.community_reports_extractor import (
         CommunityReportResponse,
     )
@@ -368,8 +374,8 @@ def test_invalid_fallback_json_fails_strict_validation(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    litellm = pytest.importorskip("litellm")
     pytest.importorskip("graphrag")
+    litellm = pytest.importorskip("litellm")
     from graphrag.index.operations.summarize_communities.community_reports_extractor import (
         CommunityReportResponse,
     )
@@ -406,8 +412,8 @@ def test_truncated_fallback_is_unverifiable_instead_of_incompatible(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    litellm = pytest.importorskip("litellm")
     pytest.importorskip("graphrag")
+    litellm = pytest.importorskip("litellm")
     from graphrag.index.operations.summarize_communities.community_reports_extractor import (
         CommunityReportResponse,
     )
@@ -451,8 +457,8 @@ def test_native_validation_failure_retries_once_without_caching(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    litellm = pytest.importorskip("litellm")
     pytest.importorskip("graphrag")
+    litellm = pytest.importorskip("litellm")
     from graphrag.index.operations.summarize_communities.community_reports_extractor import (
         CommunityReportResponse,
     )
@@ -536,8 +542,8 @@ def test_cached_fallback_is_safe_under_concurrent_sync_calls(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    litellm = pytest.importorskip("litellm")
     pytest.importorskip("graphrag")
+    litellm = pytest.importorskip("litellm")
     from graphrag.index.operations.summarize_communities.community_reports_extractor import (
         CommunityReportResponse,
     )

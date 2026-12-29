@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LLM token sampling · 大模型采样解码实验室</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --primary: #b0501e;
+  --primary-soft: #faece7;
+  --blue: #185fa5;
+  --blue-soft: #e6f1fb;
+  --teal: #0f6e56;
+  --purple: #534ab7;
+  --bar-off: #e7e3d8;
+  --grid: #efede7;
+  --axis: #d8d4ca;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --primary: #d4734b;
+    --primary-soft: rgba(212, 115, 75, 0.18);
+    --blue: #85b7eb;
+    --blue-soft: rgba(133, 183, 235, 0.16);
+    --teal: #5dcaa5;
+    --purple: #afa9ec;
+    --bar-off: #35322e;
+    --grid: #2b2825;
+    --axis: #46423d;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(14px, 2vw, 20px) clamp(14px, 2.6vw, 28px) clamp(16px, 2vw, 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle { margin: 3px 0 0; color: var(--muted-ink); font-size: 13px; }
+.toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.5px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+  white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px 11px;
+}
+.prompt-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+}
+.prompt-text {
+  font-family: Georgia, "Noto Serif SC", serif;
+  font-size: 14.5px;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.sampled-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  font-weight: 650;
+  padding: 2px 9px;
+  border-radius: 6px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  border: 1px solid var(--primary);
+}
+.sample-actions { display: flex; align-items: center; gap: 7px; }
+.btn {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--ink);
+  font: 500 12px/1 inherit;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background-color 120ms;
+}
+.btn:hover { background: var(--secondary); }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: #ffffff; }
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+.swatch { width: 12px; height: 8px; border-radius: 3px; display: inline-block; }
+.line-swatch { width: 16px; height: 2px; display: inline-block; }
+svg#chart { display: block; width: 100%; height: auto; }
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.18fr 1fr;
+  gap: 12px;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+.ctrl-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 10px;
+  align-items: center;
+}
+.ctrl-row label { font-size: 12.5px; font-weight: 500; }
+.ctrl-row output {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+}
+input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label { font-size: 11.5px; color: var(--muted-ink); }
+.kpi-val {
+  margin-top: 2px;
+  font-size: clamp(18px, 2vw, 22px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.kpi-val.blue { color: var(--blue); }
+.kpi-val.primary { color: var(--primary); }
+.kpi-val.teal { color: var(--teal); }
+.history-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--muted-ink);
+}
+.hist-chip {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--blue-soft);
+  color: var(--blue);
+  font-weight: 550;
+}
+.hist-chip.latest { background: var(--primary-soft); color: var(--primary); }
+.ghost-btn {
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 11px/1 inherit;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.ghost-btn:hover { background: var(--secondary); color: var(--ink); }
+.insight { margin-top: auto; font-size: 12.5px; line-height: 1.5; color: var(--muted-ink); }
+@media (max-width: 780px) {
+  .bottom-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  .kpi-strip { grid-template-columns: 1fr; gap: 6px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">LLM token sampling</h1>
+      <p class="subtitle" data-i18n="subtitle">Adjust Temperature, Top-k, and Top-p nucleus thresholds to see how an LLM selects its next token.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Decoding preset">
+        <button type="button" data-preset="balanced" aria-pressed="true" data-i18n="pBal">Balanced</button>
+        <button type="button" data-preset="greedy" aria-pressed="false" data-i18n="pGreedy">Greedy</button>
+        <button type="button" data-preset="creative" aria-pressed="false" data-i18n="pCreate">Creative</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="surface">
+    <div class="prompt-bar">
+      <div class="prompt-text">
+        <span>“The researcher opened the notebook and wrote</span>
+        <span class="sampled-pill" id="sampledNow">down</span>
+        <span>…”</span>
+      </div>
+      <div class="sample-actions">
+        <button type="button" class="btn primary" id="sampleBtn" data-i18n="btnSample">Sample Token</button>
+        <button type="button" class="btn" id="sample5Btn" data-i18n="btnSample5">Sample ×5</button>
+      </div>
+    </div>
+
+    <div class="stage-head">
+      <div class="legend">
+        <span class="legend-item"><span class="swatch" style="background:var(--primary)"></span><span data-i18n="legKept">Active candidate (renormalized)</span></span>
+        <span class="legend-item"><span class="swatch" style="background:var(--bar-off)"></span><span data-i18n="legPruned">Pruned by Top-k / Top-p</span></span>
+        <span class="legend-item"><span class="line-swatch" style="background:var(--teal)"></span><span data-i18n="legCum">Cumulative mass Σp</span></span>
+      </div>
+      <span id="cutoffNote" style="font-variant-numeric:tabular-nums"></span>
+    </div>
+
+    <svg id="chart" viewBox="0 0 1000 246" role="img" aria-label="Next-token probability distribution and nucleus cutoff"></svg>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="ctrl-row">
+        <label for="temp" data-i18n="lblTemp">Temperature (T)</label>
+        <output id="outTemp">0.85</output>
+        <input id="temp" type="range" min="0.10" max="2.00" step="0.05" value="0.85">
+      </div>
+      <div class="ctrl-row">
+        <label for="topk" data-i18n="lblTopk">Top-k cutoff</label>
+        <output id="outTopk">6</output>
+        <input id="topk" type="range" min="1" max="12" step="1" value="6">
+      </div>
+      <div class="ctrl-row">
+        <label for="topp" data-i18n="lblTopp">Top-p (nucleus mass)</label>
+        <output id="outTopp">0.85</output>
+        <input id="topp" type="range" min="0.10" max="1.00" step="0.05" value="0.85">
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label" data-i18n="kpiKept">Active Candidates</div>
+          <div class="kpi-val blue" id="valKept">5 / 12</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiTop1">Top-1 Probability</div>
+          <div class="kpi-val primary" id="valTop1">41%</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiEnt">Entropy H</div>
+          <div class="kpi-val teal" id="valEnt">2.04 bits</div>
+        </div>
+      </div>
+      <div class="history-row" id="historyRow"></div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const TOKENS = [
+    { tok: "down", z: 4.35 },
+    { tok: "a", z: 3.92 },
+    { tok: "the", z: 3.55 },
+    { tok: "several", z: 2.95 },
+    { tok: "notes", z: 2.68 },
+    { tok: "her", z: 2.34 },
+    { tok: "equations", z: 2.02 },
+    { tok: "carefully", z: 1.72 },
+    { tok: "three", z: 1.44 },
+    { tok: "rapidly", z: 1.15 },
+    { tok: "nothing", z: 0.85 },
+    { tok: "quantum", z: 0.42 }
+  ];
+
+  const I18N = {
+    en: {
+      title: "LLM token sampling",
+      subtitle: "Adjust Temperature, Top-k, and Top-p nucleus thresholds to inspect next-token decoding.",
+      pBal: "Balanced", pGreedy: "Greedy", pCreate: "Creative",
+      btnSample: "Sample Token", btnSample5: "Sample ×5",
+      legKept: "Kept (renormalized)", legPruned: "Pruned tail", legCum: "Cumulative mass Σp",
+      lblTemp: "Temperature (T)", lblTopk: "Top-k cutoff", lblTopp: "Top-p (nucleus mass)",
+      kpiKept: "Active Candidates", kpiTop1: "Top-1 Probability", kpiEnt: "Entropy H",
+      histLabel: "Sampled", clearBtn: "Clear",
+      cutoffTxt: (k, p, n) => `Top-k=${k} · Top-p=${Math.round(p * 100)}% → ${n} kept`,
+      insGreedy: "Greedy decoding (or very low T) collapses probability onto “down”, making output deterministic but repetitive.",
+      insCreative: (n, h) => `High temperature flattens logits so ${n} tokens compete (H = ${h} bits), unlocking creative leaps like “equations” or “quantum”.`,
+      insBalanced: (n, p, top1) => `Temperature reshapes raw logits first; Top-p (${Math.round(p * 100)}%) & Top-k then keep the core ${n} tokens (“down” = ${top1}%).`
+    },
+    zh: {
+      title: "大模型采样解码实验室",
+      subtitle: "调节温度 T、Top-k 与 Top-p 核采样阈值，实时观察候选词概率重分布与截断边界。",
+      pBal: "均衡采样", pGreedy: "贪心解码", pCreate: "高创意",
+      btnSample: "采样一次", btnSample5: "连采 5 次",
+      legKept: "保留候选（重归一化）", legPruned: "被截断的长尾词", legCum: "累计概率曲线 Σp",
+      lblTemp: "温度系数 (T)", lblTopk: "Top-k 截断数", lblTopp: "Top-p 核采样阈值",
+      kpiKept: "有效候选词数", kpiTop1: "首选词概率", kpiEnt: "分布熵 H",
+      histLabel: "采样记录", clearBtn: "清空",
+      cutoffTxt: (k, p, n) => `Top-k=${k} · Top-p=${Math.round(p * 100)}% → 保留 ${n} 个词`,
+      insGreedy: "极低温度或 Top-k = 1 会把全部概率坍缩到 “down”，输出完全确定但容易单调重复。",
+      insCreative: (n, h) => `高温拉平了 logit 差距，${n} 个候选词共同竞争（熵 H = ${h} bits），更容易采到 “equations” 等出彩词汇。`,
+      insBalanced: (n, p, top1) => `温度 T 先重塑分布陡峭度，随后 Top-p（${Math.round(p * 100)}%）与 Top-k 共同保留核心 ${n} 词（首选 “down” 占 ${top1}%）。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let temp = 0.85;
+  let topK = 6;
+  let topP = 0.85;
+  let activePreset = "balanced";
+  let lastSampled = "down";
+  let history = ["down", "a", "notes", "down"];
+
+  const chartSvg = document.getElementById("chart");
+  const tempEl = document.getElementById("temp");
+  const topkEl = document.getElementById("topk");
+  const toppEl = document.getElementById("topp");
+  const outTemp = document.getElementById("outTemp");
+  const outTopk = document.getElementById("outTopk");
+  const outTopp = document.getElementById("outTopp");
+  const sampledNow = document.getElementById("sampledNow");
+  const cutoffNote = document.getElementById("cutoffNote");
+  const valKept = document.getElementById("valKept");
+  const valTop1 = document.getElementById("valTop1");
+  const valEnt = document.getElementById("valEnt");
+  const historyRow = document.getElementById("historyRow");
+  const insightEl = document.getElementById("insight");
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function computeDistribution() {
+    const scaled = TOKENS.map(t => t.z / temp);
+    const maxS = Math.max(...scaled);
+    const exps = scaled.map(v => Math.exp(v - maxS));
+    const sumExp = exps.reduce((a, b) => a + b, 0);
+    const rawProbs = exps.map(v => v / sumExp);
+
+    // Top-k then Top-p (nucleus)
+    let cum = 0;
+    const keptFlags = rawProbs.map((p, i) => {
+      const withinK = i < topK;
+      const withinP = (cum < topP) || i === 0;
+      cum += p;
+      return withinK && withinP;
+    });
+
+    const keptMass = rawProbs.reduce((acc, p, i) => acc + (keptFlags[i] ? p : 0), 0);
+    let cumRaw = 0;
+    const items = TOKENS.map((t, i) => {
+      cumRaw += rawProbs[i];
+      const kept = keptFlags[i];
+      const finalP = kept ? rawProbs[i] / keptMass : 0;
+      return { tok: t.tok, z: t.z, rawP: rawProbs[i], cumRaw, kept, finalP };
+    });
+    const keptCount = keptFlags.filter(Boolean).length;
+    const entropy = -items.reduce((acc, it) => acc + (it.finalP > 1e-9 ? it.finalP * Math.log2(it.finalP) : 0), 0);
+    return { items, keptCount, entropy };
+  }
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function drawChart(dist) {
+    chartSvg.replaceChildren();
+    const W = 1000, H = 246;
+    const pad = { l: 46, r: 48, t: 22, b: 44 };
+    const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+    const colPri = cssVar("--primary");
+    const colBlue = cssVar("--blue");
+    const colTeal = cssVar("--teal");
+    const colOff = cssVar("--bar-off");
+    const colGrid = cssVar("--grid");
+    const colAxis = cssVar("--axis");
+    const colInk = cssVar("--ink");
+    const colMuted = cssVar("--muted-ink");
+    const colCard = cssVar("--card");
+
+    const maxP = Math.max(0.60, Math.min(1, Math.ceil(Math.max(...dist.items.map(d => Math.max(d.finalP, d.rawP))) * 10) / 10 + 0.12));
+    const yOfP = (p) => pad.t + (1 - p / maxP) * ph;
+    const yOfCum = (c) => pad.t + (1 - c) * ph;
+
+    // Horizontal gridlines (left axis: probability)
+    [0, 0.25, 0.5, 0.75, 1].forEach(frac => {
+      const y = pad.t + (1 - frac) * ph;
+      chartSvg.append(svgEl("line", { x1: pad.l, y1: y, x2: W - pad.r, y2: y, stroke: frac === 0 ? colAxis : colGrid, "stroke-width": 1 }));
+      chartSvg.append(svgEl("text", { x: pad.l - 8, y: y + 4, "text-anchor": "end", fill: colMuted, "font-size": 10.5 }, `${Math.round(frac * maxP * 100)}%`));
+      chartSvg.append(svgEl("text", { x: W - pad.r + 8, y: y + 4, "text-anchor": "start", fill: colTeal, "font-size": 10 }, `${Math.round(frac * 100)}%`));
+    });
+
+    // Top-p horizontal threshold line on cumulative axis
+    const yTopP = yOfCum(topP);
+    chartSvg.append(svgEl("line", {
+      x1: pad.l, y1: yTopP, x2: W - pad.r, y2: yTopP,
+      stroke: colTeal, "stroke-width": 1.3, "stroke-dasharray": "5 4", "stroke-opacity": 0.7
+    }));
+    chartSvg.append(svgEl("text", {
+      x: W - pad.r - 4, y: Math.max(pad.t + 11, yTopP - 5), "text-anchor": "end",
+      fill: colTeal, "font-size": 10.5, "font-weight": 600
+    }, `Top-p = ${Math.round(topP * 100)}%`));
+
+    const slot = pw / dist.items.length;
+    const bw = Math.min(44, slot - 16);
+
+    // Vertical cutoff divider after last kept candidate
+    if (dist.keptCount < dist.items.length) {
+      const cutX = pad.l + dist.keptCount * slot;
+      chartSvg.append(svgEl("line", {
+        x1: cutX, y1: pad.t - 6, x2: cutX, y2: H - pad.b,
+        stroke: colPri, "stroke-width": 1.6, "stroke-dasharray": "4 4", "stroke-opacity": 0.75
+      }));
+      chartSvg.append(svgEl("text", {
+        x: cutX + 6, y: pad.t - 8, "text-anchor": "start",
+        fill: colPri, "font-size": 10.5, "font-weight": 600
+      }, lang === "zh" ? "截断线 →" : "Cutoff →"));
+    }
+
+    // Bars
+    const cumPts = [];
+    dist.items.forEach((it, i) => {
+      const cx = pad.l + (i + 0.5) * slot;
+      const bx = cx - bw / 2;
+      const shownP = it.kept ? it.finalP : it.rawP;
+      const by = yOfP(shownP);
+      const bh = Math.max(2, H - pad.b - by);
+      const isSampled = it.tok === lastSampled && it.kept;
+
+      chartSvg.append(svgEl("rect", {
+        x: bx, y: by, width: bw, height: bh, rx: 5,
+        fill: it.kept ? (isSampled ? colPri : colBlue) : colOff,
+        opacity: it.kept ? (isSampled ? 1 : 0.85) : 0.72
+      }));
+
+      // Probability value label
+      const pctTxt = shownP >= 0.01 ? `${Math.round(shownP * 100)}%` : "<1%";
+      chartSvg.append(svgEl("text", {
+        x: cx, y: Math.max(pad.t + 10, by - 6), "text-anchor": "middle",
+        fill: it.kept ? (isSampled ? colPri : colInk) : colMuted,
+        "font-size": 10.5, "font-weight": it.kept ? 650 : 400
+      }, pctTxt));
+
+      // Token & raw logit labels
+      chartSvg.append(svgEl("text", {
+        x: cx, y: H - pad.b + 17, "text-anchor": "middle",
+        fill: it.kept ? colInk : colMuted,
+        "font-size": 11.5, "font-weight": it.kept ? 600 : 400,
+        "text-decoration": it.kept ? "none" : "line-through"
+      }, it.tok));
+      chartSvg.append(svgEl("text", {
+        x: cx, y: H - pad.b + 32, "text-anchor": "middle",
+        fill: colMuted, "font-size": 9.5
+      }, `z=${it.z.toFixed(1)}`));
+
+      cumPts.push([cx, yOfCum(it.cumRaw)]);
+    });
+
+    // Cumulative curve overlaid
+    const cumPath = cumPts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" ");
+    chartSvg.append(svgEl("path", { d: cumPath, fill: "none", stroke: colTeal, "stroke-width": 2, "stroke-linecap": "round" }));
+    cumPts.forEach(([cx, cy], i) => {
+      chartSvg.append(svgEl("circle", {
+        cx, cy, r: 3.2,
+        fill: dist.items[i].kept ? colTeal : colCard,
+        stroke: colTeal, "stroke-width": 1.5
+      }));
+    });
+  }
+
+  function sampleOnce(dist) {
+    const u = Math.random();
+    let acc = 0;
+    for (const it of dist.items) {
+      if (!it.kept) continue;
+      acc += it.finalP;
+      if (u <= acc) return it.tok;
+    }
+    return dist.items[0].tok;
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const dist = computeDistribution();
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-preset]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.preset === activePreset)));
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+
+    outTemp.textContent = temp.toFixed(2);
+    outTopk.textContent = String(topK);
+    outTopp.textContent = topP.toFixed(2);
+    sampledNow.textContent = lastSampled;
+    cutoffNote.textContent = t.cutoffTxt(topK, topP, dist.keptCount);
+
+    const top1Pct = Math.round(dist.items[0].finalP * 100);
+    valKept.textContent = `${dist.keptCount} / ${TOKENS.length}`;
+    valTop1.textContent = `${top1Pct}%`;
+    valEnt.textContent = `${dist.entropy.toFixed(2)} bits`;
+
+    historyRow.replaceChildren();
+    const hLbl = document.createElement("span");
+    hLbl.textContent = `${t.histLabel}:`;
+    historyRow.append(hLbl);
+    history.slice(-7).forEach((tok, idx, arr) => {
+      const chip = document.createElement("span");
+      chip.className = "hist-chip" + (idx === arr.length - 1 ? " latest" : "");
+      chip.textContent = tok;
+      historyRow.append(chip);
+    });
+    if (history.length > 0) {
+      const clr = document.createElement("button");
+      clr.type = "button"; clr.className = "ghost-btn"; clr.textContent = t.clearBtn;
+      clr.onclick = () => { history = []; render(); };
+      historyRow.append(clr);
+    }
+
+    if (topK === 1 || temp <= 0.25) insightEl.textContent = t.insGreedy;
+    else if (temp >= 1.35) insightEl.textContent = t.insCreative(dist.keptCount, dist.entropy.toFixed(2));
+    else insightEl.textContent = t.insBalanced(dist.keptCount, topP, top1Pct);
+
+    drawChart(dist);
+  }
+
+  document.getElementById("sampleBtn").onclick = () => {
+    const dist = computeDistribution();
+    lastSampled = sampleOnce(dist);
+    history.push(lastSampled);
+    if (history.length > 16) history.shift();
+    render();
+  };
+  document.getElementById("sample5Btn").onclick = () => {
+    const dist = computeDistribution();
+    for (let i = 0; i < 5; i++) {
+      lastSampled = sampleOnce(dist);
+      history.push(lastSampled);
+    }
+    if (history.length > 16) history = history.slice(-16);
+    render();
+  };
+
+  tempEl.oninput = () => { temp = Number(tempEl.value); activePreset = ""; render(); };
+  topkEl.oninput = () => { topK = Number(topkEl.value); activePreset = ""; render(); };
+  toppEl.oninput = () => { topP = Number(toppEl.value); activePreset = ""; render(); };
+
+  document.querySelectorAll("[data-preset]").forEach(b => b.onclick = () => {
+    activePreset = b.dataset.preset;
+    if (activePreset === "balanced") { temp = 0.85; topK = 6; topP = 0.85; }
+    if (activePreset === "greedy") { temp = 0.15; topK = 1; topP = 1.00; }
+    if (activePreset === "creative") { temp = 1.55; topK = 12; topP = 0.95; }
+    tempEl.value = String(temp); topkEl.value = String(topK); toppEl.value = String(topP);
+    render();
+  });
+  document.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => { lang = b.dataset.lang; render(); });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

@@ -13,7 +13,12 @@ from __future__ import annotations
 import time
 
 from deeptutor.co_writer.storage import _atomic_write_json, _read_json
-from deeptutor.notes.blocks import LEAF_BLOCK_TYPES, blocks_to_markdown, walk_blocks
+from deeptutor.notes.blocks import (
+    LEAF_BLOCK_TYPES,
+    blocks_to_markdown,
+    inline_markdown,
+    walk_blocks,
+)
 
 MAX_THREADS = 500
 QUOTE_LIMIT = 600
@@ -102,12 +107,20 @@ def prune_threads(storage, doc_id, live_session_ids: set[str]) -> None:
 
 def block_text(block: dict, limit: int = 400) -> str:
     """The visible text of one block, for telling the model which line this is."""
-    parts: list[str] = []
-    content = block.get("content")
-    if isinstance(content, list):
-        for item in content:
-            if isinstance(item, dict):
-                parts.append(str(item.get("text") or (item.get("props") or {}).get("title") or ""))
+
+    def inline_parts(content: object) -> list[str]:
+        parts: list[str] = []
+        for item in content if isinstance(content, list) else []:
+            if not isinstance(item, dict):
+                continue
+            if item.get("type") in {"inlineMath", "noteDate"}:
+                parts.append(inline_markdown([item]))  # these keep their text in props
+                continue
+            parts.append(str(item.get("text") or (item.get("props") or {}).get("title") or ""))
+            parts.extend(inline_parts(item.get("content")))  # a link nests its text
+        return parts
+
+    parts = inline_parts(block.get("content"))
     props = block.get("props") or {}
     if not parts and block.get("type") == "learning":
         parts.append(f"[{props.get('kind') or 'learning'} block] {props.get('prompt') or ''}")
@@ -150,10 +163,17 @@ def thread_anchor_context(storage, doc_id: str, session_id: str, *, zh: bool) ->
     )
     quote = str(thread.get("quote") or "").strip()
     content = card_content(block) if block is not None else ""
+    table = block is not None and block.get("type") == "table"
     if zh:
         lines = [
             f"这段对话是在页面的块 {thread['block_id']} 处发起的"
-            + ("（该块已被删除）。" if block is None else f"：「{block_text(block)}」。")
+            + (
+                "（该块已被删除）。"
+                if block is None
+                else "，对象是整张表格；用户点的是哪一格并不知道，需要时先问清楚。"
+                if table
+                else f"：「{block_text(block)}」。"
+            )
         ]
         if quote:
             lines.append(f"用户当时选中的文字：「{quote}」。")
@@ -169,6 +189,9 @@ def thread_anchor_context(storage, doc_id: str, session_id: str, *, zh: bool) ->
             + (
                 " (that block has since been deleted)."
                 if block is None
+                else ", a table, and is about the whole table. Which cell the learner clicked "
+                "is not known: ask when it matters."
+                if table
                 else f': "{block_text(block)}".'
             )
         ]

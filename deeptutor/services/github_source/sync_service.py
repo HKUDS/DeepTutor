@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 
@@ -31,6 +32,7 @@ class GitHubSourceSyncService(BaseSourceSyncService):
     async def _sync_one_cycle(self) -> None:
         from deeptutor.knowledge.manager import KnowledgeBaseManager
         from deeptutor.services.github_source.sync import sync_source
+        from deeptutor.services.web_source.ownership import SyncBusyError, SyncOwnership
 
         token = set_current_user(self._owner)
         try:
@@ -45,14 +47,18 @@ class GitHubSourceSyncService(BaseSourceSyncService):
                     continue
                 sid = source.get("id", "?")
                 try:
-                    await sync_source(
-                        kb_name=kb_name,
-                        source=source,
-                        base_dir=base_dir,
-                        client=self._client,
-                    )
+                    async with SyncOwnership(Path(base_dir) / kb_name):
+                        await sync_source(
+                            kb_name=kb_name,
+                            source=source,
+                            base_dir=base_dir,
+                            client=self._client,
+                        )
+                except SyncBusyError:
+                    continue
                 except Exception as exc:
-                    manager.update_github_source_state(
+                    await asyncio.to_thread(
+                        manager.update_github_source_state,
                         kb_name=kb_name,
                         source_id=sid,
                         last_sync_status="error",

@@ -7,6 +7,9 @@ import type { UiLayoutSlots } from "../types";
 export const modernSlots: UiLayoutSlots = {
   SidebarShell,
   PageBar,
+  ResourcesHome: dynamic<object>(() => import("@/components/space/SpaceDashboard")),
+  TabBar: null,
+  ChatResume: null,
   LearningHome: dynamic(() =>
     import("@/components/learning/LearningDashboard").then((module) => module.LearningDashboard),
   ),

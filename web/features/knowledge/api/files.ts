@@ -1,6 +1,7 @@
 export {
   createKbFolder,
   deleteKbFile,
+  getScopedUploadPolicy,
   knowledgeBaseFilePath,
   knowledgeBaseFilePreviewTextPath,
   listKnowledgeBaseFiles,
