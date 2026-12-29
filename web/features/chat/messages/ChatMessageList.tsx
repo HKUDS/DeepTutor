@@ -97,7 +97,7 @@ import type { StreamEvent } from "@/features/chat/model/protocol";
 import { hasVisibleMarkdownContent } from "@/lib/markdown-display";
 import type { SelectedBookReference } from "@/lib/book-references";
 import type { SessionSummary } from "@/lib/session-api";
-import MessageThreadMarker from "./MessageThreadMarker";
+const MessageThreadMarker = lazy(() => import("./MessageThreadMarker"));
 import { buildVisiblePath, type BranchSelections, type MessageId, type SiblingInfo } from "@/lib/message-branches";
 import { hasMessageId, isPersistedMessageId } from "@/lib/optimistic-id";
 import { getModeBadgeLabel } from "./mode-badge";
@@ -2480,13 +2480,15 @@ export const ChatMessageList = memo(function ChatMessageList({
               {(() => {
                 const threads = threadsForMessage(msg.id);
                 return threads?.length && onOpenThread && onDeleteThread ? (
-                  <MessageThreadMarker
-                    threads={threads}
-                    align="right"
-                    onOpen={onOpenThread}
-                    onDelete={onDeleteThread}
-                    onDetach={onDetachThread}
-                  />
+                  <Suspense fallback={null}>
+                    <MessageThreadMarker
+                      threads={threads}
+                      align="right"
+                      onOpen={onOpenThread}
+                      onDelete={onDeleteThread}
+                      onDetach={onDetachThread}
+                    />
+                  </Suspense>
                 ) : null;
               })()}
             </div>
@@ -2737,13 +2739,15 @@ export const ChatMessageList = memo(function ChatMessageList({
             {(() => {
               const threads = threadsForMessage(msg.id);
               return threads?.length && onOpenThread && onDeleteThread ? (
-                <MessageThreadMarker
-                  threads={threads}
-                  align="left"
-                  onOpen={onOpenThread}
-                  onDelete={onDeleteThread}
-                  onDetach={onDetachThread}
-                />
+                <Suspense fallback={null}>
+                  <MessageThreadMarker
+                    threads={threads}
+                    align="left"
+                    onOpen={onOpenThread}
+                    onDelete={onDeleteThread}
+                    onDetach={onDetachThread}
+                  />
+                </Suspense>
               ) : null;
             })()}
           </div>

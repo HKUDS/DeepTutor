@@ -86,7 +86,6 @@ import {
   shouldShowRoutingNotice,
   type CapabilityRouteDecision,
 } from "@/features/chat/routing/capability-route";
-import { readResearchConfirmation } from "@/components/chat/home/background-task-labels";
 import {
   TraceCache,
   compactTracePreview,
@@ -5018,7 +5017,12 @@ export function ChatStateAdapterProvider({
       null;
     const confirmPending =
       route?.outcome === "confirm" ||
-      Boolean(readResearchConfirmation(lastAssistant?.events));
+      Boolean(
+        lastAssistant?.events?.length &&
+          (await import("@/components/chat/home/background-task-labels")).readResearchConfirmation(
+            lastAssistant.events,
+          ),
+      );
     const routedTurnRunning =
       (session.isStreaming || session.status === "running") &&
       (shouldShowRoutingNotice(route) || confirmPending);

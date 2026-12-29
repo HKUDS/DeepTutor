@@ -106,38 +106,17 @@ export default function WorkspaceSidebar() {
       setReadingCollections(nextCollections);
       hasLoadedSessionsRef.current = true;
       setSessionsFailed(false);
-      const candidateParents = nextSessions.filter(
-        (s) => !s.preferences?.archived && !s.preferences?.parent_session_id,
-      );
-      if (candidateParents.length > 0 && typeof getBackgroundTasks === "function") {
-        void (async () => {
-          const batchSize = 10;
-          const nextMap: Record<string, ParallelTaskOverview> = {};
-          for (let i = 0; i < candidateParents.length; i += batchSize) {
-            if (request !== refreshRequestRef.current) return;
-            const batch = candidateParents.slice(i, i + batchSize);
-            const entries = await Promise.all(
-              batch.map(async (parent) => {
-                try {
-                  const overview = await getBackgroundTasks(parent.session_id);
-                  return overview ? ([parent.session_id, overview] as const) : null;
-                } catch {
-                  return null;
-                }
-              }),
-            );
-            for (const entry of entries) {
-              if (entry && entry[1].tasks.length > 0) {
-                nextMap[entry[0]] = entry[1];
-              }
+      void import("./sidebar-background-tasks").then(
+        ({ hydrateParentBackgroundTasks }) =>
+          hydrateParentBackgroundTasks(
+            nextSessions,
+            () => request !== refreshRequestRef.current,
+          ).then((nextMap) => {
+            if (nextMap) {
+              setHydratedTasksBySession((prev) => ({ ...prev, ...nextMap }));
             }
-          }
-          if (request !== refreshRequestRef.current) return;
-          if (Object.keys(nextMap).length > 0) {
-            setHydratedTasksBySession((prev) => ({ ...prev, ...nextMap }));
-          }
-        })();
-      }
+          }),
+      );
     } catch (error) {
       console.error("Failed to load sessions", error);
       if (request === refreshRequestRef.current)
@@ -346,10 +325,6 @@ export default function WorkspaceSidebar() {
   const handleCancelBackgroundTask = useCallback(
     async (parentSessionId: string, childSessionId: string) => {
       await cancelBackgroundTask(childSessionId, parentSessionId);
-      const overview = await getBackgroundTasks(parentSessionId).catch(() => null);
-      if (overview) {
-        setHydratedTasksBySession((prev) => ({ ...prev, [parentSessionId]: overview }));
-      }
     },
     [cancelBackgroundTask],
   );
@@ -357,10 +332,6 @@ export default function WorkspaceSidebar() {
   const handleRetryBackgroundTask = useCallback(
     async (parentSessionId: string, childSessionId: string) => {
       await retryBackgroundTask(childSessionId, parentSessionId);
-      const overview = await getBackgroundTasks(parentSessionId).catch(() => null);
-      if (overview) {
-        setHydratedTasksBySession((prev) => ({ ...prev, [parentSessionId]: overview }));
-      }
     },
     [retryBackgroundTask],
   );

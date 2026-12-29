@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { ChatMessageList } from '@/features/chat/messages'
@@ -470,8 +470,10 @@ describe('unsent message recovery actions', () => {
       />,
     );
 
+    await waitFor(() => {
+      expect(container.querySelectorAll('[data-message-thread-marker]')).toHaveLength(1);
+    });
     const markers = container.querySelectorAll('[data-message-thread-marker]');
-    expect(markers).toHaveLength(1);
     expect(
       markers[0].closest('[data-chat-message-id]')?.getAttribute('data-chat-message-id'),
     ).toBe('2');

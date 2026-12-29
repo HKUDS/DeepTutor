@@ -112,10 +112,10 @@
       "sha256": "ae8f35ce320f227dad18d86882ec1ad954e18e572a652a5ab8da1ea905d5839c"
     },
     "sessions.py": {
-      "sha256": "6cb78392e1d44eb9293e57b476d8247e4936647f70ec0854c555932f344ca1bc"
+      "sha256": "9b49677a55978762793b9d497f4fe075e959e853bef332676675ae59f445ab41"
     },
     "settings.py": {
-      "sha256": "d37f1774d5d489553e23b657a09d6862ecbdd87e992d3044f3894fe0c4be1576"
+      "sha256": "ca2446e48c3a03423c34b67b00005bb777d157dd2e507603971ad5ab8e9310fb"
     },
     "skills.py": {
       "sha256": "e77c9a0b48f83db2f0003ca45b4651ddb5a4a24f70f5d7aadefa828ea99559eb"
@@ -139,7 +139,7 @@
       "sha256": "f00daa8009ed310364715af4574275ab820e1aba9a316ca5c93a27b6a36e61a1"
     },
     "unified_ws.py": {
-      "sha256": "ab4b2b40db802ad6ed21b46abe62bc30e4c8d4cb68ee327ea334cc2c3025f0ab"
+      "sha256": "9047d0c94713d3f72b1c38245900855f13e414786645cf31893c9d94d3220ab6"
     },
     "video_learning.py": {
       "sha256": "17b788db06433c9cc9c92efd3ba0e48114c9d0e32c97952ce09dc78ecfaf180e"
@@ -3663,6 +3663,30 @@
         ]
       },
       {
+        "path": "/{session_id}/background-tasks",
+        "name": "list_background_tasks",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{session_id}/background-tasks/{child_session_id}/cancel",
+        "name": "cancel_background_task",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{session_id}/background-tasks/{child_session_id}/retry",
+        "name": "retry_background_task",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/{session_id}",
         "name": "get_session",
         "kind": "http",
@@ -3721,6 +3745,14 @@
       {
         "path": "/{session_id}",
         "name": "rename_session",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/{session_id}/auto-route",
+        "name": "update_session_auto_route",
         "kind": "http",
         "methods": [
           "PATCH"
@@ -4268,6 +4300,22 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/chat-auto",
+        "name": "get_chat_auto_settings",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/chat-auto",
+        "name": "update_chat_auto_settings",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {
