@@ -257,7 +257,7 @@ it('moves archived workspaces into a collapsed section and restores them to the 
   const archiveSection = archiveToggle.closest('section')!
   const archivedAlgebra = within(archiveSection).getByRole('article', { name: 'Algebra' })
   expect(archivedAlgebra).toHaveTextContent('/materials/algebra')
-  expect(within(archivedAlgebra).getAllByRole('button')).toEqual([within(archivedAlgebra).getByRole('button', { name: 'Restore workspace' })])
+  expect(within(archivedAlgebra).getAllByRole('button')).toEqual([within(archivedAlgebra).getByRole('button', { name: 'Restore workspace' }), within(archivedAlgebra).getByRole('button', { name: 'Delete workspace' })])
   expect(within(archivedAlgebra).queryByRole('link')).toBeNull()
   expect(within(activeSection).queryByRole('article', { name: 'Algebra' })).toBeNull()
   fireEvent.click(archiveToggle)
