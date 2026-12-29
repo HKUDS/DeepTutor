@@ -1,6 +1,7 @@
 """Deferred schemas preserve routing, dependency admission and OpenAPI."""
 
 import json
+import shutil
 import subprocess
 import sys
 from types import ModuleType
@@ -62,7 +63,8 @@ def test_lazy_routes_keep_validation_methods_redirects_url_generation_and_websoc
         assert client.get("/missing").status_code == 404
         assert deferred.loaded is None
         assert client.post("/api/items/7").status_code == 405
-        assert client.head("/api/items/7").status_code == 405
+        # FastAPI 0.169+ answers HEAD on GET routes; older versions return 405.
+        assert client.head("/api/items/7").status_code in {200, 405}
         loaded = deferred.loaded
         assert client.get("/api/items/7?q=value").json() == {"id": 7, "q": "value"}
         assert client.get("/api/items/bad").status_code == 422
@@ -133,16 +135,18 @@ def test_source_change_invalidates_entire_index(fixture_router, change):
     assert ref in loader.records
 
 
-def test_adjacent_router_edits_merge_without_losing_either_digest(tmp_path, monkeypatch):
-    monkeypatch.setattr(router_index, "INDEX_PATH", tmp_path / "index.json")
-    root = tmp_path / "routers"
-    root.mkdir()
+@pytest.mark.skipif(shutil.which("git") is None, reason="requires git merge-file")
+def test_adjacent_router_edits_merge_without_losing_either_digest(fixture_router):
+    _, index_path = fixture_router
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    root = index_path.parent / "routers"
 
     def snapshot(name, left, right):
-        (root / "a.py").write_text(left)
-        (root / "b.py").write_text(right)
-        path = tmp_path / name
-        path.write_text(json.dumps(router_index.source_fingerprint(), indent=2))
+        (root / "fixture.py").write_text(left)
+        (root / "helper.py").write_text(right)
+        index["fingerprint"] = router_index.source_fingerprint()
+        path = index_path.with_name(name)
+        path.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
         return path
 
     base = snapshot("base", "a", "b")
@@ -150,7 +154,7 @@ def test_adjacent_router_edits_merge_without_losing_either_digest(tmp_path, monk
     theirs = snapshot("theirs", "a", "changed b")
     expected = snapshot("both", "changed a", "changed b")
     merged = subprocess.check_output(["git", "merge-file", "-p", ours, base, theirs])
-    assert json.loads(merged) == json.loads(expected.read_text())
+    assert merged == expected.read_bytes()
 
 
 def test_repository_index_matches_router_sources():

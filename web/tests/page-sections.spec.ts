@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { mainPlaces, placeOf } from '@/features/ui-layout/focus/places'
 import { locatePage, pageSections, switchDestination } from '@/components/sidebar/page-sections'
 
 const sections = (allowedSurfaces: string[] | null = null) =>
@@ -66,5 +67,45 @@ describe('page sections', () => {
     // Capability-gated resources stay hidden until the backend registers them.
     const resources = sections().find(section => section.id === 'resources')!
     expect(resources.pages.some(page => page.href === '/whisper')).toBe(false)
+  })
+
+  describe('grouped by place', () => {
+    const places = (allowedSurfaces: string[] | null = null) =>
+      pageSections({ t: key => key, zh: false, allowedSurfaces, isAvailable: () => false, arrangement: 'places' })
+
+    it('puts what is studied, kept and planned under one place each', () => {
+      expect(places().map(place => place.id)).toEqual([
+        'chat',
+        'learning',
+        'resources',
+        'schedule',
+        'partners',
+        'personalization',
+      ])
+      expect(mainPlaces(places()).map(place => place.id)).toEqual(['learning', 'resources', 'schedule', 'partners'])
+      expect(locatePage('/space/questions', places())?.section.id).toBe('learning')
+      expect(locatePage('/space/chat-history', places())?.section.id).toBe('chat')
+      expect(locatePage('/co-writer', places())?.section.id).toBe('resources')
+      expect(locatePage('/kanban', places())?.section.id).toBe('schedule')
+    })
+
+    it('reaches every page the shelves reach', () => {
+      const hrefs = (all: ReturnType<typeof sections>) => new Set(all.flatMap(place => place.pages.map(page => page.href)))
+      const reached = hrefs(places())
+      // Starting something new is a menu on the overview here, not a page.
+      expect([...hrefs(sections())].filter(href => !reached.has(href))).toEqual(['/learning/new'])
+    })
+
+    it('leaves out places an account may not open', () => {
+      expect(places(['chat']).map(place => place.id)).not.toContain('partners')
+      expect(places(['chat']).every(place => place.pages.length > 0)).toBe(true)
+    })
+
+    it('marks the place of readers and notes, which bring their own toolbar', () => {
+      expect(placeOf('/co-writer/doc', places())).toBe('resources')
+      expect(placeOf('/learning/reading/rw_1', places())).toBe('learning')
+      expect(placeOf('/space/questions', places())).toBe('learning')
+      expect(placeOf('/settings', places())).toBeUndefined()
+    })
   })
 })

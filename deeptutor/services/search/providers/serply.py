@@ -2,7 +2,7 @@
 
 API: https://serply.io
 Docs: https://serply.io/docs
-Endpoints: https://api.serply.io/v1/{search,news,scholar}/q=<encoded query>
+Endpoints: https://api.serply.io/v1/{search,scholar}/?q=<query> and /v1/news/q=<query>
 
 Serply serves live Google SERP rows plus the Google News and Google Scholar
 verticals behind one key, so a study session can go from "what is X" to
@@ -21,15 +21,15 @@ from urllib.parse import urlencode
 
 import requests
 
-from ..base import BaseSearchProvider
+from ..base import BaseSearchProvider, clamp
 from ..types import Citation, SearchResult, WebSearchResponse
 from . import register_provider
 
-# mode -> URL path segment
-_MODES: dict[str, str] = {
-    "search": "search",
-    "news": "news",
-    "scholar": "scholar",
+# mode -> (path in front of the encoded query, most rows of one request)
+_MODES: dict[str, tuple[str, int]] = {
+    "search": ("search/?", 10),
+    "news": ("news/", 100),
+    "scholar": ("scholar/?", 200),
 }
 _TAG = re.compile(r"<[^>]+>")
 
@@ -56,20 +56,20 @@ class SerplyProvider(BaseSearchProvider):
             query: Search query.
             mode: ``search`` (Google web), ``news`` (Google News) or ``scholar``
                 (Google Scholar).
-            max_results: Result cap. Serply's own ``num`` accepts 1-100; the
-                news feed ignores it server-side, so rows are also cut here.
+            max_results: Result cap: 10 for the web, 200 for Scholar. The news
+                feed ignores ``num``, so rows are also cut here.
             timeout: Request timeout in seconds.
             **kwargs: Additional options, including ``base_url``, the API root
-                (``/search/q=...`` etc. is appended) for a self-hosted gateway.
+                (``/search/?q=...`` etc. is appended) for a self-hosted gateway.
 
         Returns:
             WebSearchResponse: Standardized search response.
         """
         if mode not in _MODES:
             raise ValueError(f"Serply mode must be one of {sorted(_MODES)}, got {mode!r}.")
-        path = _MODES[mode]
+        path, most = _MODES[mode]
         root = str(kwargs.get("base_url") or self.BASE_URL).rstrip("/")
-        num = max(1, min(int(max_results), 100))
+        num = clamp(max_results, most)
         headers = {
             "X-Api-Key": self.api_key,
             "Accept": "application/json",
@@ -79,10 +79,8 @@ class SerplyProvider(BaseSearchProvider):
         if self.proxy:
             request_kwargs["proxies"] = {"http": self.proxy, "https": self.proxy}
         encoded_query = urlencode({"q": query, "num": num})
-        resp = requests.get(f"{root}/{path}/{encoded_query}", timeout=timeout, **request_kwargs)
-        if resp.status_code != 200:
-            raise Exception(f"Serply API error: {resp.status_code} - {resp.text}")
-        payload = resp.json()
+        resp = requests.get(f"{root}/{path}{encoded_query}", timeout=timeout, **request_kwargs)
+        payload = self._read(resp)
         rows = _result_rows(mode, payload)[:num]
 
         citations: list[Citation] = []

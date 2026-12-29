@@ -13,7 +13,7 @@
       "sha256": "a62c7b0206122e85452216976fa38d4a697e59e18227fba798ccc99ceab1f241"
     },
     "auth.py": {
-      "sha256": "4ea7662026dfcb985da06c808a9e92660a1aceba2a74509d76521f6cde6561f3"
+      "sha256": "3186ef85bbaaa0c029cc6ce89a9a967774ec503a350b25290a99ddec6d993a94"
     },
     "book.py": {
       "sha256": "7fed4ee5ed9ebea244160763556814fb19fbf359b6b3efcae9c23db4172d57af"
@@ -25,16 +25,19 @@
       "sha256": "6c28ce2cf5ed8d4bb0a08ff3889e3ef1a70fa94d7c20ae12b33f0120065d87bd"
     },
     "capabilities_settings.py": {
-      "sha256": "a62027f80af0913e68de1121be5daeb31b6338facd420bab23d989ebc9c1abb9"
+      "sha256": "f1f414bcb1ffa9ee1f939a21d2660e9af4b07c39376b1f6d854066fef70f988e"
     },
     "co_writer.py": {
-      "sha256": "b73303af5bf93c9c8829f3ed7277f560d8e666e60ab5fcffd0ea902b39845129"
+      "sha256": "fa159f1bee983f760d163de7bb0d9a4ab2b474e959faaefaa3b7fedb8dfa28fb"
     },
     "creations.py": {
-      "sha256": "7f3b7e718f282d66da38ea06fea782dc3cae0b1f74b31dcef5b9fb846ce4b8ad"
+      "sha256": "221cd3ca4501066a826401bcd79a6b82c55cc3f413d36958bf9ccc1d4a673be6"
     },
     "dashboard.py": {
       "sha256": "2a8af42596b98dbfcca6a8d2005ca1f36948c7b86520b317d401d81aaf5de64f"
+    },
+    "feedback.py": {
+      "sha256": "8b8c903fe1ad210cd693e84b93de5b1e11ab7a8b274c4b62a7b70245106e6f89"
     },
     "file_library.py": {
       "sha256": "1ece5197bd4d4cb35aaab2a2491c568196313745f499f9a79810a6b9d10a2779"
@@ -46,7 +49,7 @@
       "sha256": "0b391d5fe945b6404f43c00f136314bd9c3473bc349dbe385e023ff0155cd034"
     },
     "knowledge.py": {
-      "sha256": "29978dbe1d10772c0dbf40f21bd15db56b181a4b0f2f9c38adf2f4b4346d5573"
+      "sha256": "584bc436fa1861a5218934195ad680ad426c1f999eeb60168b5904a9649a4662"
     },
     "learning_journal.py": {
       "sha256": "a0f128465812e7e16852757167f8e804fa8c782bd0b5618d0dd91c027bea165f"
@@ -55,7 +58,7 @@
       "sha256": "0bfd755f683d67da9599096b6340068c01bc41a1ab60c252f8045a940e0e4b13"
     },
     "mastery_path.py": {
-      "sha256": "e570eeb0603c7000869abbad0e39039f9a069370443c358da8fc9031e5fb4e97"
+      "sha256": "37a71c4e7bd9c9d605963cd78929d4f0a168a07a3ed28112b3859a06a74ddf35"
     },
     "mcp_settings.py": {
       "sha256": "4787a534650f000b20f15ba7749506c4579901f3ceff1f9a0a680033406d569e"
@@ -67,10 +70,10 @@
       "sha256": "83770b4c55edb92293a8a3e85067906b32cb0f999546fbc8d0c61f7e77b531ae"
     },
     "multi_user.py": {
-      "sha256": "11ffbdfa46fe06ad4689e1f0e0c3f9116d1a877169bce16da2092718cb14ec26"
+      "sha256": "64865ff232927e2e9a027dbd62d95c460857a943f3cbd8303a8d320238932637"
     },
     "notebook.py": {
-      "sha256": "085df208db60297129eae28ed09ec3767501449b5333053cd2426b7bd4dcf1c3"
+      "sha256": "ecfcfcea554f48da3be220d4031d46b4d257ba3bffd384fc236ce241eacd1848"
     },
     "outputs.py": {
       "sha256": "b0880a931f576d27d981184b362cb440d0ff0474db21d36de68621806cd8e0c6"
@@ -79,7 +82,7 @@
       "sha256": "5648a3e67efdd1162e0334f91c868832439b83147599f311d312d6e65393cc22"
     },
     "partners.py": {
-      "sha256": "f88e770c3d647cb41ae93780632e04d7b71fe94f1b966d22d6fc41d95dc32b80"
+      "sha256": "ae0cf796a52e405069636d85a4c82ab0386514848fc0eeb32db22df0afbd69ea"
     },
     "personas.py": {
       "sha256": "02173860034f5eff0f99551169ea9a50031bcd02c955defef02f1ab4a282f041"
@@ -88,7 +91,7 @@
       "sha256": "1b149c069737f01116f35a450be1d5aa79fe0e76bd98fa64b68c8967f3b5dad8"
     },
     "practice.py": {
-      "sha256": "5eb2773bb569364ac10ca04f44dedf7b7fffdd8f7c9f366315ebe59a6d893c22"
+      "sha256": "7793750e19d96dd33349ade99342959e89ab5ae5ca7ad78df396d327c15c7d2e"
     },
     "question.py": {
       "sha256": "005ade831d653dff55fb5a73f8867041c4312b86f1a9ee3c8674a55d92146a82"
@@ -109,13 +112,13 @@
       "sha256": "b91525221c3423e2ee2ce4f9a33487705c806b7a9738d6832f0ad286eda8ca8c"
     },
     "sessions.py": {
-      "sha256": "1cf6ba93144d8ab122e7535b5cba74a7e6c8de2cbc78638bae7238f8f96a4bdd"
+      "sha256": "09473e8891df75ab1418dca1f36a5a00cad6cceb4fc919a57b80ae1400f41798"
     },
     "settings.py": {
-      "sha256": "727b61233606aedb13551bab52d36ddfaa024f661babff31f017de25991be49c"
+      "sha256": "c85f55459ab84f734e1824b3d49380765f58d9e48d1afa7a61f14accf636bae9"
     },
     "skills.py": {
-      "sha256": "0b94119e610662c396c42729ce24dec1d48ec50d015031d962bad7a727beab62"
+      "sha256": "7d96b570abc027d26567fc7a2af0b38fb99676e2e5045913b7cde1ee980f0f90"
     },
     "space_cli_apps.py": {
       "sha256": "7cb7125b80e23cf3a88a447746ba62db6d1389ea5e3270dedf5667fee99228f4"
@@ -136,7 +139,7 @@
       "sha256": "f00daa8009ed310364715af4574275ab820e1aba9a316ca5c93a27b6a36e61a1"
     },
     "unified_ws.py": {
-      "sha256": "91692c7b26d7ec37d374a5e8dbb787cc70ab730f7d9e059f2746a4c4fd94dd58"
+      "sha256": "ab4b2b40db802ad6ed21b46abe62bc30e4c8d4cb68ee327ea334cc2c3025f0ab"
     },
     "video_learning.py": {
       "sha256": "17b788db06433c9cc9c92efd3ba0e48114c9d0e32c97952ce09dc78ecfaf180e"
@@ -148,7 +151,7 @@
       "sha256": "0aec765657d533144a0e9a5c0a2f99e764994234018584374065744b8d223a62"
     },
     "workspace.py": {
-      "sha256": "425650322b44a3d138b0e76c08b17ec64dc65a75a12913eb26d5071e3570f363"
+      "sha256": "9e0a70d29e681444fb7a119274921fcd4046d501ada798f24cbd63bc7affeb2a"
     },
     "workspace_files.py": {
       "sha256": "c321d05f0630c4b0da146df6ee73714ad634e51b705beef19d7c0346bb565736"
@@ -636,6 +639,30 @@
         ]
       },
       {
+        "path": "/knowledge-bases/zotero/config",
+        "name": "get_zotero_config",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/zotero/config",
+        "name": "update_zotero_config",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/zotero/collections",
+        "name": "list_zotero_collections",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
         "path": "/knowledge-bases/rag-pipelines/llamaindex/config",
         "name": "get_llamaindex_pipeline_config",
         "kind": "http",
@@ -780,6 +807,22 @@
         ]
       },
       {
+        "path": "/knowledge-bases/{kb_name}/indexing-params",
+        "name": "get_kb_indexing_params",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/{kb_name}/indexing-params",
+        "name": "update_kb_indexing_params",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
         "path": "/knowledge-bases/configs/sync",
         "name": "sync_configs_from_metadata",
         "kind": "http",
@@ -846,6 +889,30 @@
       {
         "path": "/knowledge-bases/connect-lightrag-server",
         "name": "connect_lightrag_server_route",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/mcp-sources",
+        "name": "list_mcp_sources",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/probe-mcp",
+        "name": "probe_mcp_route",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/connect-mcp",
+        "name": "connect_mcp_route",
         "kind": "http",
         "methods": [
           "POST"
@@ -1198,6 +1265,38 @@
       {
         "path": "/knowledge-bases/{kb_name}/sync-github",
         "name": "sync_github_sources",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/{kb_name}/zotero-source",
+        "name": "add_zotero_source",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/{kb_name}/zotero-sources",
+        "name": "get_zotero_sources",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/{kb_name}/zotero-source/{source_id}",
+        "name": "remove_zotero_source",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/{kb_name}/sync-zotero",
+        "name": "sync_zotero_sources",
         "kind": "http",
         "methods": [
           "POST"
@@ -1574,6 +1673,14 @@
       {
         "path": "/topics/{path_id}/objectives/{kp_id}/defer",
         "name": "defer_learner_objective",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/objectives/{kp_id}/resume",
+        "name": "resume_learner_objective",
         "kind": "http",
         "methods": [
           "POST"
@@ -3468,6 +3575,30 @@
         ]
       },
       {
+        "path": "/{session_id}/submissions",
+        "name": "outline_attempts",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{session_id}/submissions/{submission_id}",
+        "name": "submission_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{session_id}/submissions/{submission_id}/retire",
+        "name": "retire_submission",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/submission-replacement",
         "name": "replace_submission",
         "kind": "http",
@@ -3537,6 +3668,22 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/{session_id}/context-summary",
+        "name": "get_context_summary",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{session_id}/compact",
+        "name": "compact_session_history",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       },
       {
@@ -3792,6 +3939,22 @@
         ]
       },
       {
+        "path": "/questions",
+        "name": "create_question",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/questions/{entry_id}",
+        "name": "edit_question",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
         "path": "/questions/{entry_id}",
         "name": "practice_question",
         "kind": "http",
@@ -3810,6 +3973,14 @@
       {
         "path": "/questions/{entry_id}/review",
         "name": "review",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/export",
+        "name": "export_bank",
         "kind": "http",
         "methods": [
           "POST"
@@ -4014,6 +4185,22 @@
       {
         "path": "/web-fetch",
         "name": "update_web_fetch_settings",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/harness",
+        "name": "get_harness_settings",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/harness",
+        "name": "update_harness_settings",
         "kind": "http",
         "methods": [
           "PUT"
@@ -4393,6 +4580,22 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/user-profile",
+        "name": "read_user_profile",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/user-profile",
+        "name": "update_user_profile",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {
@@ -5034,6 +5237,14 @@
         ]
       },
       {
+        "path": "/hub/lesson",
+        "name": "hub_lesson",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
         "path": "/{name}",
         "name": "get_skill",
         "kind": "http",
@@ -5637,6 +5848,56 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.feedback:router": [
+      {
+        "path": "/github",
+        "name": "github_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/github/connect",
+        "name": "connect_github",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/github/poll",
+        "name": "poll_github",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/github",
+        "name": "disconnect_github",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/preview",
+        "name": "preview_feedback",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/issues",
+        "name": "file_feedback",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       }
     ],
@@ -6419,6 +6680,30 @@
         "kind": "http",
         "methods": [
           "POST"
+        ]
+      },
+      {
+        "path": "/pages",
+        "name": "list_html_pages",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/pages/{name}",
+        "name": "get_html_page",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/pages/{name}",
+        "name": "delete_html_page",
+        "kind": "http",
+        "methods": [
+          "DELETE"
         ]
       }
     ],

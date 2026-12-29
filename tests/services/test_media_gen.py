@@ -575,11 +575,15 @@ def test_videogen_submit_payload_seedance_shape() -> None:
         resolution="720p",
         duration="5",
     )
-    payload = AsyncTaskVideogenAdapter._build_submit_payload("a wave", config)
-    assert payload["model"] == "seedance"
-    text = payload["content"][0]["text"]
-    assert text.startswith("a wave")
-    assert "--ratio 16:9" in text and "--resolution 720p" in text and "--duration 5" in text
+    # Fields rather than ``--ratio`` commands in the prompt: Ark checks fields and
+    # reports a wrong one, while it silently ignores a wrong command.
+    assert AsyncTaskVideogenAdapter._payload("a wave", config) == {
+        "model": "seedance",
+        "content": [{"type": "text", "text": "a wave"}],
+        "ratio": "16:9",
+        "resolution": "720p",
+        "duration": 5,
+    }
 
 
 @pytest.mark.asyncio
@@ -809,7 +813,7 @@ def test_resolve_videogen_request_timeout_override_and_default() -> None:
     assert cfg.request_timeout == 120
 
 
-def test_resolve_imagegen_openrouter_uses_chat_adapter() -> None:
+def test_resolve_imagegen_openrouter_uses_its_own_adapter() -> None:
     catalog = {
         "version": 1,
         "services": {
@@ -830,7 +834,7 @@ def test_resolve_imagegen_openrouter_uses_chat_adapter() -> None:
     }
     cfg = resolve_imagegen_runtime_config(catalog=catalog)
     assert cfg.provider_name == "openrouter"
-    assert cfg.adapter == "chat_completions"
+    assert cfg.adapter == "openrouter"
     assert cfg.base_url == "https://openrouter.ai/api/v1"
 
 

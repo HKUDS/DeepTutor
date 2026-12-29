@@ -104,3 +104,17 @@ def test_hub_detail_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
     assert data["version"] == "1.0.0"
     assert "# Body" in data["content"]
     assert data["web_url"] == "https://eduhub.deeptutor.info/skills/socratic-tutor"
+
+
+def test_hub_lesson_endpoint_returns_json_never_a_document(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from deeptutor.services.skill import eduhub_catalog
+
+    monkeypatch.setattr(eduhub_catalog, "fetch_lesson_html", lambda owner, slug: f"{owner}/{slug}")
+    resp = TestClient(_build_app()).get(
+        "/api/skills/hub/lesson", params={"owner": "HKUDS", "slug": "wave-lab"}
+    )
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "application/json"
+    assert resp.json() == {"html": "HKUDS/wave-lab"}
