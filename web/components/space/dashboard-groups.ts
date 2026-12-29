@@ -5,6 +5,7 @@
  */
 import { capabilityAvailability } from "../../features/capabilities/availability";
 import {
+  AppWindow,
   BookOpen,
   Bookmark,
   Bot,
@@ -12,6 +13,7 @@ import {
   ClipboardList,
   Ear,
   History,
+  Library,
   NotebookPen,
   Plug,
   Terminal,
@@ -25,6 +27,7 @@ import { getCliApps } from "@/lib/cli-apps-api";
 import { listSessions } from "@/lib/session-api";
 import { listNotebooks, listNotebookEntries } from "@/lib/notebook-api";
 import { listPersonas } from "@/lib/personas-api";
+import { listHtmlPages } from "@/lib/html-pages-api";
 import { listKnowledgeBases } from "@/features/knowledge/api/catalog";
 import { listSkills } from "@/lib/skills-api";
 import { listSubagentConnections } from "@/lib/subagents-api";
@@ -36,11 +39,13 @@ export type DashKey =
   | "knowledge"
   | "memory"
   | "chat_history"
+  | "resources"
   | "notebooks"
   | "journal"
   | "question_bank"
   | "personas"
   | "skills"
+  | "html"
   | "mcp"
   | "cli_apps"
   | "whisper";
@@ -96,6 +101,14 @@ export const DASHBOARD_GROUPS: DashboardGroup[] = [
         unit: { zh: "段对话", en: "conversations" },
         tile: "bg-sky-500/10 text-sky-600 dark:text-sky-400",
         load: async () => (await listSessions(200, 0, { force: true })).length,
+      },
+      {
+        key: "resources",
+        href: "/space/resources",
+        icon: Library,
+        title: { zh: "资源", en: "resources.title" },
+        blurb: { zh: "查看跨会话生成的学习成果。", en: "resources.description" },
+        tile: "bg-sky-500/10 text-sky-600 dark:text-sky-400",
       },
       {
         key: "notebooks",
@@ -217,6 +230,19 @@ export const PERSONALIZATION_GROUPS: DashboardGroup[] = [
         unit: { zh: "个技能", en: "skills" },
         tile: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400",
         load: async () => (await listSkills()).length,
+      },
+      {
+        key: "html",
+        href: "/space/html",
+        icon: AppWindow,
+        title: { zh: "HTML 网页", en: "HTML pages" },
+        blurb: {
+          zh: "你在对话里创建的互动网页。",
+          en: "Interactive pages you created in chat.",
+        },
+        unit: { zh: "个网页", en: "pages" },
+        tile: "bg-teal-500/10 text-teal-600 dark:text-teal-400",
+        load: async () => (await listHtmlPages()).length,
       },
       {
         key: "mcp",

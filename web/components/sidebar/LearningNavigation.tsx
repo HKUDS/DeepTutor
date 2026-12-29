@@ -5,7 +5,7 @@ import { RecordGroups, RecordHeader, RecordTime, useRecordView, type RecordView 
 import { useLayoutEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
-import { ChevronDown, ChevronRight, ClipboardList, LayoutGrid, ListFilter, MessageCircle, Plus } from 'lucide-react'
+import { ChevronDown, ChevronRight, ClipboardList, LayoutGrid, MessageCircle, Plus } from 'lucide-react'
 import { learningSurface } from '@/components/learning/surfaces'
 import { allLearningActivity, fileLearningSessions, learningSessionKind, type LearningActivity, type LearningKind } from '@/lib/learning-dashboard'
 import { isNavigationTargetActive } from '@/lib/navigation'
@@ -146,24 +146,20 @@ export function LearningNavigation({
         count={rows.length}
         view={view}
         searchLabel={t('navigation.searchLearning')}
-      />
-      <label className="dt-record-type-filter">
-        <ListFilter size={14} strokeWidth={1.7} aria-hidden />
-        <span className="sr-only">{t('Filter by type')}</span>
-        <select
-          value={kindFilter}
-          onChange={event => {
-            setKindFilter(event.target.value as KindFilter)
+        filter={{
+          label: t('Filter by type'),
+          options: [
+            { value: 'all', label: t('All') },
+            ...FILTER_KINDS.map(kind => ({ value: kind, label: t(learningSurface(kind).title) })),
+          ],
+          value: kindFilter,
+          none: 'all',
+          onChange: (kind: KindFilter) => {
+            setKindFilter(kind)
             view.resetLimit()
-          }}
-        >
-          <option value="all">{t('All')}</option>
-          {FILTER_KINDS.map(kind => (
-            <option key={kind} value={kind}>{t(learningSurface(kind).title)}</option>
-          ))}
-        </select>
-        <ChevronDown size={13} strokeWidth={1.7} aria-hidden />
-      </label>
+          },
+        }}
+      />
       <div
         className="dt-learning-record-list"
         role="region"

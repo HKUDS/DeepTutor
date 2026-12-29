@@ -319,10 +319,17 @@ def decode_token(token: str) -> TokenPayload | None:
         username = payload.get("sub")
         if not username:
             return None
-        user_id = str(payload.get("uid") or "")
-        if not user_id:
-            record = _load_users().get(str(username)) or {}
-            user_id = str(record.get("id") or "")
+        # A signed JWT authenticates its subject, but the stored account is
+        # authoritative for current privileges and scope. In particular, an
+        # old administrator token must stop granting admin access after a role
+        # change, and a removed account cannot be revived by reusing its name.
+        record = _load_users().get(str(username))
+        if not record or record.get("disabled"):
+            return None
+        user_id = str(record.get("id") or "")
+        token_user_id = str(payload.get("uid") or "")
+        if not user_id or token_user_id != user_id:
+            return None
         device_credential_id = str(payload.get("dcid") or "")
         device_session_nonce = str(payload.get("dcs") or "")
         if device_credential_id:
@@ -336,7 +343,7 @@ def decode_token(token: str) -> TokenPayload | None:
                 return None
         return TokenPayload(
             username=username,
-            role=payload.get("role", "user"),
+            role=record.get("role", "user"),
             user_id=user_id,
             device_credential_id=device_credential_id,
             device_session_nonce=device_session_nonce,
@@ -431,7 +438,7 @@ def authenticate(username: str, password: str) -> TokenPayload | None:
         return None
 
     record = users.get(username)
-    if not record:
+    if not record or record.get("disabled"):
         return None
 
     hashed = record.get("hash", "") if isinstance(record, dict) else record

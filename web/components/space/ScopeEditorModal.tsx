@@ -7,6 +7,7 @@ import Modal from "@/components/common/Modal";
 import Button from "@/components/ui/Button";
 import ScopePicker from "@/components/space/ScopePicker";
 import { deleteSession, type SessionSummary } from "@/lib/session-api";
+import { notifySessionEvicted } from "@/lib/session-eviction";
 import { importChatHistory } from "@/lib/imports-api";
 import {
   ensureReadPermission,
@@ -129,9 +130,14 @@ export default function ScopeEditorModal({
           ),
         );
         if (ok) {
-          await Promise.allSettled(
+          const results = await Promise.allSettled(
             orphaned.map((s) => deleteSession(s.session_id || s.id)),
           );
+          results.forEach((result, index) => {
+            if (result.status === "fulfilled") {
+              notifySessionEvicted(orphaned[index].session_id || orphaned[index].id);
+            }
+          });
         }
       }
 

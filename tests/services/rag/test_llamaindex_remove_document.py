@@ -531,3 +531,132 @@ async def test_remove_document_leaves_older_embedding_signature_versions_untouch
     assert set(
         vector_store.load_index(legacy_dir, embed_model=_DeterministicEmbed()).docstore.docs
     ) == {"n-keep", "n-del"}
+
+
+@pytest.mark.parametrize(
+    (
+        "delete_url",
+        "delete_rel",
+        "surviving_rel",
+        "surviving_id",
+        "surviving_query",
+        "deleted_text",
+    ),
+    [
+        (
+            "%20a.md",
+            " a.md",
+            "a.md",
+            "n-plain",
+            "alpha plain filename",
+            "beta leading space filename",
+        ),
+        (
+            "a.md",
+            "a.md",
+            " a.md",
+            "n-space",
+            "beta leading space filename",
+            "alpha plain filename",
+        ),
+    ],
+)
+def test_delete_kb_file_api_preserves_leading_whitespace_in_filenames(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    delete_url: str,
+    delete_rel: str,
+    surviving_rel: str,
+    surviving_id: str,
+    surviving_query: str,
+    deleted_text: str,
+) -> None:
+    app, kb_dir = _seed_api_kb(
+        monkeypatch,
+        tmp_path,
+        {
+            "a.md": ("n-plain", "alpha plain filename"),
+            " a.md": ("n-space", "beta leading space filename"),
+        },
+    )
+    with TestClient(app) as client:
+        res = client.delete(f"/api/knowledge-bases/kb/files/{delete_url}")
+
+    assert res.status_code == 200
+    assert res.json() == {"status": "ok", "path": delete_rel, "was_indexed": False}
+    assert not (kb_dir / "raw" / delete_rel).exists()
+    assert (kb_dir / "raw" / surviving_rel).exists()
+
+    storage_module.clear_index_cache()
+    active = resolve_storage_dir_for_read(kb_dir, _SIG)
+    assert active is not None and active.name == "version-2"
+    reloaded = vector_store.load_index(active, embed_model=_DeterministicEmbed())
+    assert set(reloaded.docstore.docs) == {surviving_id}
+
+    profiles = [VECTOR_PROFILE] + ([HYBRID_PROFILE] if retrievers.bm25_available() else [])
+    for profile in profiles:
+        retriever = retrievers.build_retriever(
+            reloaded, active, top_k=5, config=RetrievalConfig(profile=profile)
+        )
+        kept_hits = retriever.retrieve(surviving_query)
+        assert [h.node.node_id for h in kept_hits] == [surviving_id]
+        deleted_hits = retriever.retrieve(deleted_text)
+        assert all(deleted_text not in h.node.get_content() for h in deleted_hits)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("delete_name", "surviving_id"), [(" a.md", "n-plain"), ("a.md", "n-space")]
+)
+async def test_remove_document_fallback_filename_preserves_leading_whitespace(
+    tmp_path: Path, delete_name: str, surviving_id: str
+) -> None:
+    kb_dir = tmp_path / "kb"
+    nodes = [
+        TextNode(id_="n-plain", text="alpha plain", metadata={"file_name": "a.md"}),
+        TextNode(id_="n-space", text="beta spaced", metadata={"file_name": " a.md"}),
+    ]
+    _seed_kb(tmp_path, "kb", nodes, {"a.md": "alpha plain", " a.md": "beta spaced"})
+
+    assert await _pipeline(tmp_path).remove_document("kb", delete_name) is True
+    active = resolve_storage_dir_for_read(kb_dir, _SIG)
+    assert active is not None and active.name == "version-2"
+    assert set(
+        vector_store.load_index(active, embed_model=_DeterministicEmbed()).docstore.docs
+    ) == {surviving_id}
+
+
+def test_delete_kb_file_api_publish_failure_without_file_hashes_returns_was_indexed_true(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    app, kb_dir = _seed_api_kb(
+        monkeypatch,
+        tmp_path,
+        {"keep.md": ("n-keep", "alpha kept doc"), "delete_me.md": ("n-del", "beta deleted doc")},
+    )
+    # Simulate an indexed KB whose metadata.json has no file_hashes record.
+    (kb_dir / "metadata.json").write_text("{}", encoding="utf-8")
+
+    def _fail_publish(*_args: Any, **_kwargs: Any) -> None:
+        raise OSError("simulated meta.json write failure")
+
+    monkeypatch.setattr(
+        "deeptutor.services.rag.pipelines.llamaindex.pipeline.write_version_meta",
+        _fail_publish,
+    )
+
+    with TestClient(app) as client:
+        first = client.delete("/api/knowledge-bases/kb/files/delete_me.md")
+        retry = client.delete("/api/knowledge-bases/kb/files/delete_me.md")
+
+    assert first.status_code == 200
+    assert first.json() == {"status": "ok", "path": "delete_me.md", "was_indexed": True}
+    assert retry.status_code == 404
+    assert not (kb_dir / "version-2").exists()
+    active = resolve_storage_dir_for_read(kb_dir, _SIG)
+    assert active is not None and active.name == "version-1"
+    reloaded = vector_store.load_index(active, embed_model=_DeterministicEmbed())
+    hits = retrievers.build_retriever(
+        reloaded, active, top_k=1, config=RetrievalConfig(profile=VECTOR_PROFILE)
+    ).retrieve("beta deleted doc")
+    assert [h.node.node_id for h in hits] == ["n-del"]
