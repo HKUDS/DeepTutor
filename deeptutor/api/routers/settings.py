@@ -627,10 +627,15 @@ def _runtime_catalog_write() -> Iterator[None]:
     )
     from deeptutor.services.embedding.client import reset_embedding_client
     from deeptutor.services.llm.client import reset_llm_client
+    from deeptutor.services.llm.failover import REGISTRY as FAILOVER_REGISTRY
 
     clear_llm_config_cache()
     reset_llm_client()
     reset_embedding_client()
+    # A profile whose key failed 401 stays "disabled" in the failover registry
+    # until the process restarts. Now that the catalog changed, let operators
+    # retry the repaired credentials immediately (cooldowns stay throttled).
+    FAILOVER_REGISTRY.clear_disabled()
 
 
 def load_ui_settings() -> dict[str, Any]:
