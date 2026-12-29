@@ -69,6 +69,7 @@ OPENAI_COMPATIBLE_EMBEDDING_BINDINGS = frozenset(
         "openrouter",
         "opper",
         "siliconflow",
+        "telnyx",
         "vllm",
     }
 )
