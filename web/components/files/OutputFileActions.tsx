@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Copy, FolderOpen } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { useAuthStatus } from '@/hooks/useAuthStatus'
 import { apiFetch } from '@/lib/api'
 import { formatBytes } from '@/lib/doc-attachments'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
@@ -25,6 +26,7 @@ async function request(path: string, init?: RequestInit) {
 }
 
 export function OutputFileActions({ url, kind }: { url: string; kind: 'render' | 'generated' }) {
+  const { statusAvailable, enabled, isAdmin } = useAuthStatus()
   const render = kind === 'render'
   const [removed, setRemoved] = useState(false)
   const { t } = useTranslation()
@@ -43,7 +45,7 @@ export function OutputFileActions({ url, kind }: { url: string; kind: 'render' |
   const supported =
     url.startsWith('/files/') &&
     /^\/files\/workspace-items\/ws_[0-9a-f]{32}\/wsi_[0-9a-f]{32}$/.test(path)
-  if (!supported) return null
+  if (!supported || !statusAvailable || (enabled && !isAdmin)) return null
 
   async function load(): Promise<RenderStorage | null> {
     setBusy(true)

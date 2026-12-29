@@ -10,6 +10,15 @@ def test_nvidia_nim_gateway_detection_by_key_and_base() -> None:
     assert find_gateway(api_base="https://integrate.api.nvidia.com/v1") == spec
 
 
+def test_deeptutor_gateway_detection_by_key_and_base() -> None:
+    spec = find_by_name("deeptutor")
+
+    assert spec is not None
+    assert spec.mode == "gateway"
+    assert find_gateway(api_key="sk-dt-test") == spec
+    assert find_gateway(api_base="https://api.deeptutor.studio/v1") == spec
+
+
 def test_modelgo_provider_lookup_and_protocol_endpoints() -> None:
     spec = find_by_name("modelgo")
 

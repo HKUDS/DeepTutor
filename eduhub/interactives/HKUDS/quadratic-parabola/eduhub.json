@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Quadratic parabola explorer",
+  "name_zh": "二次函数与抛物线",
+  "summary": "Drag the vertex or tune a, b, and c to inspect standard and vertex forms, symmetry axis, discriminant, and real roots.",
+  "summary_zh": "直接拖动顶点或调节 a、b、c 系数，实时查看一般式与顶点式、对称轴、判别式 Δ 及实数根变化。",
+  "category": "stem",
+  "tags": ["math", "algebra", "quadratic", "parabola", "二次函数", "抛物线", "代数"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

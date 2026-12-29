@@ -79,7 +79,7 @@ class XaiTTSAdapter(BaseTTSAdapter):
             "output_format": output_format,
         }
         if config.speed is not None:
-            payload["speed"] = max(0.7, min(1.5, float(config.speed)))
+            payload["speed"] = config.speed
 
         headers = {
             "Content-Type": "application/json",
@@ -115,9 +115,10 @@ class XaiSTTAdapter(BaseSTTAdapter):
         model = config.model or "grok-voice-transcribe-2.0"
         multipart: list[tuple[str, tuple[None, str] | tuple[str, bytes, str]]] = [
             ("model", (None, model)),
-            ("format", (None, "true")),
         ]
         if config.language:
+            # xAI only writes out numbers and the like for a stated language.
+            multipart.append(("format", (None, "true")))
             multipart.append(("language", (None, config.language)))
         multipart.append(("file", (filename, audio, content_type)))
 

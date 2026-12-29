@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from deeptutor.agents.loop.pipeline import CONTEXT_WINDOW_GUARD_RATIO, AgenticLoopPipeline
+from deeptutor.agents.loop.request_plan import ContextOverflow
 from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.services.session.context_builder import _count_model_context_tokens, count_tokens
 
@@ -48,11 +49,6 @@ def _exec_round(index: int, *, arguments_tokens: int, result_tokens: int) -> lis
     ]
 
 
-def _snipped(pipeline: AgenticLoopPipeline, messages: list[dict[str, Any]]) -> list[bool]:
-    marker = pipeline._tool_result_snip_marker()
-    return [msg["content"] == marker for msg in messages if msg["role"] == "tool"]
-
-
 @pytest.mark.asyncio
 async def test_guard_counts_tool_call_arguments_and_trims_oldest_results_first() -> None:
     pipeline = _pipeline()
@@ -61,11 +57,14 @@ async def test_guard_counts_tool_call_arguments_and_trims_oldest_results_first()
         messages += _exec_round(index, arguments_tokens=1400, result_tokens=2000)
     arguments_before = [msg["tool_calls"] for msg in messages if msg["role"] == "assistant"]
 
-    await pipeline._guard_context_window(messages, StreamBus())
-
-    assert _snipped(pipeline, messages) == [True, True, False]
-    assert [msg["tool_calls"] for msg in messages if msg["role"] == "assistant"] == arguments_before
-    assert pipeline._estimate_messages_tokens(messages) <= BUDGET
+    recent = copy.deepcopy(messages[-2:])
+    plan = await pipeline._guard_context_window(messages, StreamBus())
+    assert plan.folded == 2 and plan.shortened == 0
+    assert messages[-2:] == recent
+    assert messages[-2]["tool_calls"] == arguments_before[-1]
+    assert [msg["role"] for msg in messages] == ["user", "user", "user", "assistant", "tool"]
+    assert all("task progress" in msg["content"] for msg in messages[1:3])
+    assert plan.input_tokens + plan.reserved_output_tokens <= BUDGET
 
 
 @pytest.mark.asyncio
@@ -86,9 +85,10 @@ async def test_guard_counts_the_tool_schemas_the_request_carries() -> None:
         for index in range(6)
     ]
 
-    await pipeline._guard_context_window(messages, StreamBus(), tool_schemas=schemas)
-
-    assert _snipped(pipeline, messages) == [True, True]
+    plan = await pipeline._guard_context_window(messages, StreamBus(), tool_schemas=schemas)
+    assert plan.folded == 1 and plan.shortened == 1
+    assert messages[-1]["content"].startswith("[Tool output excerpt]")
+    assert plan.input_tokens + plan.reserved_output_tokens <= BUDGET
     fitted = pipeline._estimate_messages_tokens(messages) + _count_model_context_tokens(schemas)
     assert fitted <= BUDGET
 
@@ -104,19 +104,13 @@ def test_estimate_counts_tool_call_arguments_like_history_planning() -> None:
 
 
 @pytest.mark.asyncio
-async def test_guard_warns_and_proceeds_when_nothing_is_left_to_trim(caplog) -> None:
+async def test_guard_rejects_when_nothing_is_left_to_trim() -> None:
     pipeline = _pipeline()
-    messages: list[dict[str, Any]] = [{"role": "user", "content": _text(BUDGET + 1000)}]
+    messages = [{"role": "user", "content": _text(BUDGET + 1000)}]
     before = copy.deepcopy(messages)
-    caplog.clear()
-
-    with caplog.at_level(logging.WARNING, logger="deeptutor.agents.loop.pipeline"):
+    with pytest.raises(ContextOverflow):
         await pipeline._guard_context_window(messages, StreamBus())
-
     assert messages == before
-    assert any(
-        "no tool results are left to trim" in record.getMessage() for record in caplog.records
-    )
 
 
 @pytest.mark.asyncio

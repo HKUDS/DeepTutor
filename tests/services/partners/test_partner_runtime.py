@@ -753,6 +753,70 @@ class TestOutboundThreadRouting:
         }
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("channel", "inbound", "echoed"),
+        [
+            (
+                "slack",
+                {"event": {"ts": "111.333"}, "thread_ts": "111.222", "channel_type": "channel"},
+                {"thread_ts": "111.222", "channel_type": "channel"},
+            ),
+            (
+                "mattermost",
+                {"root_id": "root-7", "channel_type": "O", "post_id": "post-9"},
+                {"root_id": "root-7"},
+            ),
+        ],
+    )
+    async def test_slack_and_mattermost_messages_stay_in_the_thread(
+        self, partners_root, fake_orchestrator, channel, inbound, echoed
+    ):
+        """These adapters nest their thread ids under the channel name."""
+        fake_orchestrator.script = [
+            *narration_round("c1", "exploring…"),
+            event(StreamEventType.TOOL_CALL, content="rag", metadata={"args": {"query": "hello"}}),
+            *finish("done"),
+        ]
+        runner = _runner(partners_root)
+        msg = InboundMessage(
+            channel=channel,
+            sender_id="u1",
+            chat_id="c1",
+            content="hi from a thread",
+            metadata={channel: inbound},
+        )
+
+        await runner._handle_inbound(msg)
+        published = []
+        while not runner.bus.outbound.empty():
+            published.append(await runner.bus.outbound.get())
+
+        assert [out.metadata.get("_tool_hint") for out in published] == [False, True, None]
+        for out in published:
+            assert out.metadata[channel] == echoed
+
+    @pytest.mark.asyncio
+    async def test_mattermost_direct_message_reply_is_not_threaded(
+        self, partners_root, fake_orchestrator
+    ):
+        """The adapter sets a root id for direct messages as well."""
+        fake_orchestrator.script = finish("reply text")
+        runner = _runner(partners_root)
+        msg = InboundMessage(
+            channel="mattermost",
+            sender_id="u1",
+            chat_id="dm-1",
+            content="hi",
+            metadata={
+                "mattermost": {"root_id": "post-9", "channel_type": "D", "post_id": "post-9"}
+            },
+        )
+
+        await runner._handle_inbound(msg)
+        out = await runner.bus.outbound.get()
+        assert "mattermost" not in out.metadata
+
+    @pytest.mark.asyncio
     async def test_progress_hint_echoes_inbound_thread_id(self, partners_root, fake_orchestrator):
         fake_orchestrator.script = narration_round("c1", "exploring…") + finish("done")
         runner = _runner(partners_root)

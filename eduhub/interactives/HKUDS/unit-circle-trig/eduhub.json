@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Unit circle & trigonometric waves",
+  "name_zh": "单位圆与三角函数",
+  "summary": "Drag an angle around the unit circle and watch live projections trace sin, cos, and tan waves in degrees or radians.",
+  "summary_zh": "沿单位圆拖动角度点，实时投射并绘制正弦、余弦与正切函数曲线，支持角度制与弧度制切换。",
+  "category": "stem",
+  "tags": ["math", "trigonometry", "unit-circle", "waves", "三角函数", "单位圆", "数学"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

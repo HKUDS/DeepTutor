@@ -26,6 +26,7 @@ from urllib.parse import quote, unquote, urldefrag, urljoin, urlparse
 
 import httpx
 
+from deeptutor.knowledge.source_progress import report_source
 from deeptutor.services.web_source.markdown import strip_leading_snapshot_provenance
 from deeptutor.services.web_source.robots import CrawlAccess
 
@@ -421,6 +422,7 @@ async def crawl_docs_site(
         if not policy.permits(base_url):
             result.errors.append("robots.txt disallows the configured URL")
             return result
+        report_source("crawl")
         while queue and len(visited) < max_pages:
             # Dequeue a batch of URLs to process concurrently.
             batch: list[tuple[str, int]] = []
@@ -470,6 +472,8 @@ async def crawl_docs_site(
                 for link in outcome["links"]:
                     if link not in visited:
                         queue.append((link, outcome["depth"] + 1))
+
+            report_source("crawl", len(result.pages))
 
     # If no sidebar navigation was found, infer a simple hierarchy from
     # the URL paths of all crawled pages.
@@ -660,6 +664,7 @@ async def crawl_and_diff(
         if dest is None:
             return CrawlDiff(ok=False, error=f"Unsafe page filename: {fname}", url=url)
         changed_paths.append(str(dest))
+        report_source("save", len(changed_paths), len(added) + len(updated))
 
     # 5. Build navigation manifest. Deletions are deliberately left to the
     # caller, which must purge both the raw file and the retrieval index.
