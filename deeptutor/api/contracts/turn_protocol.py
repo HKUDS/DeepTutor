@@ -222,6 +222,22 @@ class ProtocolErrorEvent(WireModel):
     retryable: bool = False
     session_id: str = ""
     turn_id: str = ""
+    # Sent when a start that carried a submission ID is refused.
+    # ``blocking_turn_id`` is another request's turn, which is why it is not
+    # reported as ``turn_id``; it is empty when the owner is unknown.
+    # ``blocking_submission_id`` is only ever an attempt at the same research
+    # outline: its latest one, whether running or finished.
+    submission_id: str = ""
+    rejection_reason: Literal[
+        "",
+        "active_turn_conflict",
+        "research_outline_active",
+        "research_outline_restart_required",
+        "research_outline_unconfirmed",
+        "research_outline_unsupported",
+    ] = ""
+    blocking_turn_id: str = ""
+    blocking_submission_id: str = ""
     protocol_version: Literal["2.0"] = PROTOCOL_VERSION
 
 

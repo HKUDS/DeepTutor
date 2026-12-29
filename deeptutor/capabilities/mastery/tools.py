@@ -1024,6 +1024,15 @@ class MasteryStatusTool(BaseTool):
                 },
                 meta_key="mastery_status",
             )
+        visual_requirements = {}
+        for module in progress.modules:
+            for kp in module.knowledge_points:
+                demonstrated = visual_achievements(progress, kp.id)
+                if kp.required_visual_tasks or demonstrated:
+                    visual_requirements[kp.id] = {
+                        "required": kp.required_visual_tasks,
+                        "demonstrated": demonstrated,
+                    }
         payload = {
             "status": "active",
             "path_revision": progress.version,
@@ -1044,16 +1053,7 @@ class MasteryStatusTool(BaseTool):
             }
             if progress
             else {},
-            "visual_requirements": {
-                kp.id: {
-                    "required": kp.required_visual_tasks,
-                    "demonstrated": visual_achievements(progress, kp.id),
-                }
-                for module in progress.modules
-                for kp in module.knowledge_points
-            }
-            if progress
-            else {},
+            "visual_requirements": visual_requirements,
         }
         from deeptutor.learning.prerequisite_check import (
             prerequisite_candidates,
@@ -1450,7 +1450,15 @@ class MasteryQuizTool(BaseTool):
                         "(Markdown or Mermaid). Do not refer only to a figure or "
                         "example in an earlier message. Write maths inside $...$ — "
                         "the card renders KaTeX; a bare symbol such as F_L prints "
-                        "as source."
+                        "as source. For a multiline Markdown code block, the question "
+                        "must contain real line breaks after the tool-call JSON is parsed: "
+                        "put the opening fence, code lines, and closing fence on separate "
+                        r"lines. Use JSON \n for those breaks, not \\n. Keep intentional "
+                        "literal escapes in code and in questions about escaping. "
+                        "For example, these are valid JSON arguments for the question field:\n"
+                        r'{"question":"What does this print?\n\n```python\nif True:\n    print(\"a\\nb\")\n```"}'
+                        "\n"
+                        r'{"question":"In a Python string, what does `\\n` represent?"}'
                     ),
                 ),
                 ToolParameter(

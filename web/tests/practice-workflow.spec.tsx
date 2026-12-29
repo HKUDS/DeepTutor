@@ -169,6 +169,73 @@ it("previews import errors without committing any rows", async () => {
   expect(api.commitPracticeImport).not.toHaveBeenCalled();
 });
 
+it("requires fresh consent for each partial import and only commits the latest preview", async () => {
+  const preview = {
+    total: 2,
+    valid: 1,
+    errors: [{ row: 3, message: "Missing answer" }],
+    samples: [],
+  };
+  vi.mocked(api.previewPracticeImport)
+    .mockResolvedValueOnce({ ...preview, token: "a".repeat(32) })
+    .mockResolvedValueOnce({ ...preview, token: "b".repeat(32) });
+  vi.mocked(api.commitPracticeImport).mockResolvedValueOnce({
+    created: 1,
+    duplicates: 0,
+    skipped_invalid: 1,
+  });
+  const onImported = vi.fn();
+  render(<PracticeImport onClose={vi.fn()} onImported={onImported} initialTarget="bank" />);
+  const upload = (name: string) =>
+    fireEvent.change(screen.getByLabelText(/Choose a question file/), {
+      target: { files: [new File(["q,a"], name)] },
+    });
+  const confirm = () => screen.getByRole("button", { name: "Confirm import" });
+  upload("first.csv");
+  const consent = await screen.findByRole("checkbox", { name: /Skip invalid entries/ });
+  expect(confirm()).toBeDisabled();
+  fireEvent.click(consent);
+  expect(confirm()).toBeEnabled();
+  upload("second.xlsx");
+  const second = await screen.findByRole("checkbox", { name: /Skip invalid entries/ });
+  expect(second).not.toBeChecked();
+  expect(confirm()).toBeDisabled();
+  expect(api.commitPracticeImport).not.toHaveBeenCalled();
+  fireEvent.click(second);
+  fireEvent.click(confirm());
+  await waitFor(() => expect(onImported).toHaveBeenCalledWith(expect.stringContaining("1 as invalid")));
+  expect(api.commitPracticeImport).toHaveBeenCalledExactlyOnceWith("b".repeat(32));
+});
+
+it("previews exam choices without inventing an answer and clears the preview on target change", async () => {
+  vi.mocked(api.previewPracticeImport).mockResolvedValueOnce({
+    token: "c".repeat(32),
+    total: 1,
+    valid: 1,
+    exam: true,
+    missing_answers: 1,
+    errors: [],
+    samples: [{
+      question: "Which planet?",
+      question_type: "single_choice",
+      options: { A: "Earth", B: "Venus" },
+      correct_answer: "",
+      tags: [],
+    }],
+  });
+  render(<PracticeImport onClose={vi.fn()} onImported={vi.fn()} initialTarget="bank" />);
+  fireEvent.change(screen.getByLabelText(/Choose a question file/), {
+    target: { files: [new File(["1. Which planet?"], "paper.pdf")] },
+  });
+  expect(await screen.findByText("A. Earth")).toBeInTheDocument();
+  expect(screen.getByText(/without an answer key/)).toBeInTheDocument();
+  expect(screen.getByText(/Correct answer · —/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Confirm import" })).toBeEnabled();
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "mistakes" } });
+  expect(screen.queryByText("Which planet?")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Confirm import" })).not.toBeInTheDocument();
+});
+
 it("keeps a successful preview available when import saving fails", async () => {
   vi.mocked(api.previewPracticeImport).mockResolvedValue({
     token: "a".repeat(32),

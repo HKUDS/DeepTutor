@@ -629,6 +629,42 @@ def test_credentials_fall_back_to_a_deepseek_chat_profile(monkeypatch) -> None:
     assert DeepSeekFetchProvider().api_key == "chat-key"
 
 
+_CONNECTION = {"id": "c", "provider": "deepseek", "api_key": "connection-key"}
+_REF = {"connection_id": "c", "binding": "deepseek"}
+
+
+@pytest.mark.parametrize(
+    ("profiles", "connection"),
+    [
+        ([{"id": "p", "provider_ref": _REF, "api_key": "", "models": []}], _CONNECTION),
+        (
+            [
+                {
+                    "id": "p",
+                    "binding": "openai",
+                    "api_key": "openai-key",
+                    "models": [{"id": "m", "provider_ref": _REF}],
+                }
+            ],
+            _CONNECTION,
+        ),
+        ([], _CONNECTION),
+        ([], {**_CONNECTION, "api_key": ["", "connection-key", "second"]}),
+        ([{"id": "gone", "provider_ref": {"connection_id": "deleted"}}], _CONNECTION),
+    ],
+    ids=["profile-ref", "model-ref", "connection-only", "key-list", "dangling-ref"],
+)
+def test_credentials_resolve_provider_connections(monkeypatch, profiles, connection) -> None:
+    class _CatalogService:
+        def load(self):
+            return {"connections": [connection], "services": {"llm": {"profiles": profiles}}}
+
+    monkeypatch.setattr(
+        "deeptutor.services.config.get_model_catalog_service", lambda: _CatalogService()
+    )
+    assert DeepSeekFetchProvider().api_key == "connection-key"
+
+
 def test_masked_or_broken_catalog_keys_are_ignored(monkeypatch) -> None:
     class _MaskedService:
         def load(self):

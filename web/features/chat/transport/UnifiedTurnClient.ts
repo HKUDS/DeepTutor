@@ -98,8 +98,13 @@ export class UnifiedTurnClient {
   private connectionState: RuntimeConnectionState = "idle";
   private closeNotified = false;
 
-  constructor(onEvent: (event: StreamEvent) => void, onClose?: () => void) {
+  constructor(
+    onEvent: (event: StreamEvent) => void,
+    onClose?: () => void,
+    options: { abandonUnconfirmedStarts?: boolean } = {},
+  ) {
     this.runtime = new TurnRuntimeClient({
+      ...options,
       onEvent(event) {
         const streamEvent = toStreamEvent(event);
         if (streamEvent) onEvent(streamEvent);

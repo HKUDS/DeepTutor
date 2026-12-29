@@ -2,29 +2,29 @@
 
 from __future__ import annotations
 
-from contextvars import ContextVar, Token
+from contextvars import Token
 from typing import Any
 
+from deeptutor.services.request_access import _CURRENT, RequestAccess
+from deeptutor.services.request_access import (
+    get_current_user_or_none as get_current_user_or_none,
+)
+
 from .models import CurrentUser, normalize_role
-from .paths import local_admin_user, scope_for_user
-
-_current_user: ContextVar[CurrentUser | None] = ContextVar("deeptutor_current_user", default=None)
-
-
-def set_current_user(user: CurrentUser) -> Token[CurrentUser | None]:
-    return _current_user.set(user)
+from .paths import current_owner_id, local_admin_user, scope_for_user
+from .tool_access import allowed_mcp_tools
 
 
-def reset_current_user(token: Token[CurrentUser | None]) -> None:
-    _current_user.reset(token)
+def set_current_user(user: CurrentUser) -> Token[RequestAccess | None]:
+    return _CURRENT.set(RequestAccess(user, current_owner_id, allowed_mcp_tools))
+
+
+def reset_current_user(token: Token[RequestAccess | None]) -> None:
+    _CURRENT.reset(token)
 
 
 def get_current_user() -> CurrentUser:
-    return _current_user.get() or local_admin_user()
-
-
-def get_current_user_or_none() -> CurrentUser | None:
-    return _current_user.get()
+    return get_current_user_or_none() or local_admin_user()
 
 
 def user_from_token_payload(payload: Any | None) -> CurrentUser:

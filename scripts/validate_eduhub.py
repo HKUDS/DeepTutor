@@ -8,6 +8,9 @@ Each skill is an Agent Skills folder (https://agentskills.io/specification)::
         eduhub.json    # catalog card: owner, category, version, license, ...
         references/ scripts/ assets/ ...   # optional support files
 
+Interactive lessons live under eduhub/interactives/<owner>/<slug>/ with
+index.html, eduhub.json and preview.webp. Validation never runs lesson code.
+
 Requires PyYAML (the frontmatter is YAML).
 
 Modes:
@@ -20,12 +23,15 @@ Modes:
 from __future__ import annotations
 
 import argparse
+from datetime import date
 import hashlib
+from html.parser import HTMLParser
 import importlib.util
 import json
 import os
 from pathlib import Path, PureWindowsPath
 import re
+import runpy
 import stat
 import subprocess
 import sys
@@ -80,6 +86,14 @@ def _load_skill_spec():
 
 
 SKILL_SPEC = _load_skill_spec()
+# The ownership workflow runs with python -I. Load both policy files from
+# the trusted checkout, never from the contributor's catalog directory.
+validate_summary = runpy.run_path(str(TRUSTED_ROOT / "scripts" / "catalog_summaries.py"))[
+    "validate_summary"
+]
+LEGACY_SUMMARIES = json.loads(
+    (TRUSTED_ROOT / "eduhub" / "legacy-summaries.json").read_text(encoding="utf-8")
+)
 
 
 def validate_skill_files(skill_dir: Path, slug: str) -> list[str]:
@@ -202,8 +216,18 @@ def validate_skill_dir(
 
     if not isinstance(name, str) or not name.strip():
         errors.append(f"{rel}: 'name' (the display title) must be a non-empty string")
-    if not isinstance(summary, str) or not summary.strip():
-        errors.append(f"{rel}: 'summary' must be a non-empty string")
+    legacy = LEGACY_SUMMARIES.get(f"{dir_owner}/{slug}")
+    if (
+        legacy
+        and legacy["version"] == version
+        and isinstance(summary, str)
+        and hashlib.sha256(summary.encode()).hexdigest() == legacy["sourceHash"]
+    ):
+        data = {**data, "summary": legacy["summary"]}
+    try:
+        validate_summary(data, "summary_zh")
+    except ValueError as exc:
+        errors.append(f"{rel}: {exc}")
 
     if category not in ALLOWED_CATEGORIES:
         errors.append(
@@ -329,9 +353,124 @@ def validate_registry_release(release: object, namespace: str, slug: str, rel: s
     return []
 
 
+INTERACTIVE_TRACKS = ("stem", "humanities-social", "arts-design", "other")
+
+
+class OfflineLesson(HTMLParser):
+    """Catch common packaging mistakes. Isolation is enforced by the viewer."""
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag in {"base", "iframe", "object", "embed", "form"} or (
+            tag == "meta" and (attrs.get("http-equiv") or "").lower() == "refresh"
+        ):
+            raise ValueError(f"unsupported <{tag}> in an offline lesson")
+        for attr in ("src", "href", "poster", "srcset", "action", "xlink:href"):
+            value = (attrs.get(attr) or "").strip()
+            if value and not value.startswith(("#", "data:")):
+                raise ValueError(f"inline the resource in <{tag} {attr}>")
+
+
+def check_interactive(folder: Path) -> None:
+    limits = {CARD_FILE: 16384, "index.html": 4 * 1024**2, "preview.webp": 512 * 1024}
+    if {p.name for p in folder.iterdir()} != set(limits):
+        raise ValueError("expected exactly eduhub.json, index.html and preview.webp")
+    for file, limit in limits.items():
+        path = folder / file
+        if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= limit:
+            raise ValueError(f"{file} must be a regular file of 1 to {limit} bytes")
+    data = json.loads((folder / CARD_FILE).read_text(encoding="utf8"))
+    if not isinstance(data, dict) or data.get("owner") != folder.parent.name:
+        raise ValueError("owner must match the GitHub namespace")
+    if type(data.get("owner_id")) is not int or data["owner_id"] < 0:
+        raise ValueError("expected a numeric GitHub owner_id")
+    collaborators = data.get("collaborators", [])
+    if not isinstance(collaborators, list) or not all(
+        isinstance(user, str) and OWNER_RE.fullmatch(user) for user in collaborators
+    ):
+        raise ValueError("invalid collaborators")
+    validate_summary(data, "summary_zh")
+    for key in ("name", "license", "version", "updated_at", "name_zh"):
+        if key == "name_zh" and key not in data:
+            continue
+        if not isinstance(data.get(key), str) or not data[key].strip():
+            raise ValueError(f"invalid {key}")
+    if not VERSION_RE.fullmatch(data["version"]):
+        raise ValueError("expected a semantic version")
+    if date.fromisoformat(data["updated_at"]).isoformat() != data["updated_at"]:
+        raise ValueError("use YYYY-MM-DD for updated_at")
+    if data.get("category") not in INTERACTIVE_TRACKS:
+        raise ValueError(f"choose a category from {INTERACTIVE_TRACKS}, put subjects in tags")
+    tags = data.get("tags")
+    if (
+        not isinstance(tags, list)
+        or not 1 <= len(tags) <= 8
+        or not all(isinstance(t, str) and 0 < len(t.strip()) <= 32 for t in tags)
+    ):
+        raise ValueError("provide 1 to 8 short subject tags")
+    html = (folder / "index.html").read_text(encoding="utf8")
+    if not re.match(r"\s*<!doctype html>", html, re.I) or not re.search(r"<html\b", html, re.I):
+        raise ValueError("provide a complete HTML document with <!doctype html>")
+    if re.search(r"@import\s|url\(\s*['\"]?(?!data:|#)[a-z0-9./]", html, re.I):
+        raise ValueError("inline CSS dependencies")
+    parser = OfflineLesson()
+    parser.feed(html)
+    parser.close()
+    preview = (folder / "preview.webp").read_bytes()
+    if (
+        len(preview) < 30
+        or preview[:4] != b"RIFF"
+        or preview[8:12] != b"WEBP"
+        or int.from_bytes(preview[4:8], "little") != len(preview) - 8
+        or preview[12:16] not in (b"VP8 ", b"VP8L", b"VP8X")
+    ):
+        raise ValueError("invalid WebP preview")
+    # Read canvas dimensions without decoding untrusted pixels in CI.
+    if preview[12:16] == b"VP8 ":
+        width = int.from_bytes(preview[26:28], "little") & 0x3FFF
+        height = int.from_bytes(preview[28:30], "little") & 0x3FFF
+    elif preview[12:16] == b"VP8L":
+        bits = int.from_bytes(preview[21:25], "little")
+        width, height = (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+    else:
+        width = int.from_bytes(preview[24:27], "little") + 1
+        height = int.from_bytes(preview[27:30], "little") + 1
+    if (width, height) != (1280, 720):
+        raise ValueError("expected a 1280 × 720 WebP preview")
+
+
+def validate_interactives() -> list[str]:
+    root = EDUHUB_DIR / "interactives"
+    if root.is_symlink() or (root.exists() and not root.is_dir()):
+        return ["eduhub/interactives must be a regular directory"]
+    errors = []
+    seen = set()
+    for owner in sorted(root.iterdir()) if root.exists() else []:
+        if owner.is_symlink() or not owner.is_dir() or not OWNER_RE.fullmatch(owner.name):
+            errors.append(f"{owner.relative_to(ROOT)}: expected a GitHub namespace")
+            continue
+        for folder in sorted(owner.iterdir()):
+            key = folder.relative_to(ROOT).as_posix()
+            try:
+                if (
+                    folder.is_symlink()
+                    or not folder.is_dir()
+                    or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", folder.name)
+                    or len(folder.name) > 64
+                    or key.lower() in seen
+                ):
+                    raise ValueError("expected a unique lowercase lesson slug")
+                seen.add(key.lower())
+                check_interactive(folder)
+            except (ValueError, OSError) as exc:
+                errors.append(f"{key}: {exc}")
+    return errors
+
+
 def validate_all_schemas() -> list[str]:
     errors: list[str] = []
     load_maintainers()
+    errors.extend(validate_interactives())
     seen: set[str] = set()
     seen_references: set[str] = set()
     bundled_paths: set[Path] = set()
@@ -385,6 +524,8 @@ def check_pr_ownership(base_ref: str, author_login: str, author_id: int) -> list
         "eduhub/MAINTAINERS.json",
         ".github/workflows/eduhub-ownership.yml",
         "scripts/validate_eduhub.py",
+        "scripts/catalog_summaries.py",
+        "eduhub/legacy-summaries.json",
         "deeptutor/services/skill/spec.py",
     }
     # Authorize a move as two independent changes. Both the source record and
@@ -416,21 +557,22 @@ def check_pr_ownership(base_ref: str, author_login: str, author_id: int) -> list
         ):
             errors.append(f"{path}: only maintainers may change this protected catalog path.")
             continue
-        if not path.startswith("eduhub/skills/"):
+        if not path.startswith(("eduhub/skills/", "eduhub/interactives/")):
             continue
         parts = path.split("/")
         if len(parts) < 5:
-            errors.append(f"{path}: files must live inside eduhub/skills/<owner>/<skill-name>/.")
+            slug = "<skill-name>" if parts[1] == "skills" else "<slug>"
+            errors.append(f"{path}: files must live inside eduhub/{parts[1]}/<owner>/{slug}/.")
             continue
         records.setdefault("/".join(parts[:4]), []).append(path)
 
-    # Every file in a skill folder is governed by that folder's eduhub.json.
+    # Every file in a resource folder is governed by that folder's eduhub.json.
     for record, paths in sorted(records.items()):
         card = f"{record}/{CARD_FILE}"
         original = git_show_json(base_ref, card)
         proposed = git_show_json("HEAD", card)
         if original is None and proposed is None:
-            errors.append(f"{record}: a skill folder needs an {CARD_FILE} catalog card.")
+            errors.append(f"{record}: a resource folder needs an {CARD_FILE} catalog card.")
             continue
         if original is None:
             if (
@@ -443,7 +585,7 @@ def check_pr_ownership(base_ref: str, author_login: str, author_id: int) -> list
                 or proposed.get("owner_id") != author_id
             ):
                 errors.append(
-                    f"{card}: the new skill must use the PR author's GitHub login and ID."
+                    f"{card}: the new resource must use the PR author's GitHub login and ID."
                 )
             continue
 
@@ -453,11 +595,13 @@ def check_pr_ownership(base_ref: str, author_login: str, author_id: int) -> list
         )
         is_collab = author in {str(c).lower() for c in original.get("collaborators", [])}
         if not is_owner and not is_collab:
-            errors.append(f"{record}: @{author_login} is not this skill's owner or collaborator.")
+            errors.append(
+                f"{record}: @{author_login} is not this resource's owner or collaborator."
+            )
             continue
         if proposed is None:
             if not is_owner:
-                errors.append(f"{record}: only the owner may delete or move this skill.")
+                errors.append(f"{record}: only the owner may delete or move this resource.")
             continue
         if proposed.get("registry_release") != original.get("registry_release") or proposed.get(
             "owner_provider", "github"

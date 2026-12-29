@@ -15,12 +15,12 @@ from typing import Any
 
 import requests
 
-from ..base import BaseSearchProvider
+from ..base import BaseSearchProvider, SearchProviderError, clamp, rows_of
 from ..types import Citation, SearchResult, WebSearchResponse
 from . import register_provider
 
 # Narrow the corpus; `research` and `pdf` are the useful ones for study material.
-_CATEGORIES = ("github", "research", "pdf", "developer")
+_CATEGORIES = ("research", "pdf", "developer", "gov")
 
 
 @register_provider("firecrawl")
@@ -49,8 +49,8 @@ class FirecrawlProvider(BaseSearchProvider):
             scrape: Fetch each result's body as markdown. Off by default -- it
                 bills per page scraped and multiplies latency, so the caller
                 opts in when full text is actually wanted.
-            categories: Restrict the corpus; any of ``github``, ``research``,
-                ``pdf``, ``developer``.
+            categories: Restrict the corpus; any of ``research``, ``pdf``,
+                ``developer``, ``gov``.
             tbs: Time filter in Google syntax (e.g. ``qdr:w`` for the past week).
             timeout: Request timeout in seconds.
             **kwargs: Additional options, including ``base_url``.
@@ -66,7 +66,7 @@ class FirecrawlProvider(BaseSearchProvider):
         endpoint = str(kwargs.get("base_url") or self.BASE_URL)
         payload: dict[str, Any] = {
             "query": query,
-            "limit": max(1, min(int(max_results), 100)),
+            "limit": clamp(max_results, 100),
             "sources": [{"type": "web"}],
             # The API's own timeout is milliseconds and bounded at 300s; keep it
             # just under the transport timeout so it fails on their side first.
@@ -87,13 +87,10 @@ class FirecrawlProvider(BaseSearchProvider):
         if self.proxy:
             request_kwargs["proxies"] = {"http": self.proxy, "https": self.proxy}
         resp = requests.post(endpoint, timeout=timeout, **request_kwargs)
-        if resp.status_code != 200:
-            raise Exception(f"Firecrawl API error: {resp.status_code} - {resp.text}")
-
-        data = resp.json()
-        if not data.get("success", True):
-            raise Exception(f"Firecrawl API error: {data.get('error') or data}")
-        rows = (data.get("data") or {}).get("web") or []
+        data = self._read(resp)
+        if data.get("success") is not True:
+            raise SearchProviderError(f"Firecrawl API error: {self._failure(data)}")
+        rows = rows_of((data.get("data") or {}).get("web"))[: payload["limit"]]
 
         citations: list[Citation] = []
         search_results: list[SearchResult] = []
