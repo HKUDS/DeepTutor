@@ -7,7 +7,11 @@ import type {
   ToolSchema,
 } from "./types.js";
 import { Conversation } from "../context/conversation.js";
-import { complete, type Completion } from "../providers/chat-completions.js";
+import {
+  complete,
+  ContextRejected,
+  type Completion,
+} from "../providers/chat-completions.js";
 import { ThinkFilter } from "../providers/think-filter.js";
 import { AskUserDraft } from "../tools/ask-user-draft.js";
 
@@ -33,7 +37,7 @@ export async function modelRound(
     trace_group: "stage",
     native_runtime: "typescript",
   };
-  const projected = conversation.project(tools);
+  let projected = conversation.project(tools);
   if (projected.snipped)
     await emit({
       type: "progress",
@@ -69,9 +73,15 @@ export async function modelRound(
     } else await emit(event);
   };
   let response: Completion;
-  try {
-    response = await complete(
-      input.provider,
+  const send = () => {
+    const completion = { ...input.provider.completion };
+    const limit =
+      "max_completion_tokens" in completion
+        ? "max_completion_tokens"
+        : "max_tokens";
+    completion[limit] = projected.outputTokens;
+    return complete(
+      { ...input.provider, completion },
       projected.messages,
       tools,
       first ? input.initialToolChoice : null,
@@ -89,6 +99,20 @@ export async function modelRound(
           await piece(type, segment);
       },
     );
+  };
+  try {
+    try {
+      response = await send();
+    } catch (error) {
+      if (
+        !(error instanceof ContextRejected) ||
+        signal.aborted ||
+        !conversation.tightenWindow()
+      )
+        throw error;
+      projected = conversation.project(tools);
+      response = await send();
+    }
   } catch (error) {
     if (!signal.aborted)
       await emit({
@@ -100,6 +124,7 @@ export async function modelRound(
   }
   for (const call of response.calls) await drafts.observe(call, true);
   for (const [kind, text] of filter.feed("", true)) await piece(kind, text);
+  conversation.observe(response.usage);
   const usage = Object.keys(response.usage).length
     ? response.usage
     : {
@@ -116,7 +141,7 @@ export async function modelRound(
     call_role: response.calls.length ? "narration" : "finish",
     answer_visible: true,
     finish_reason: response.finishReason || "stop",
-    requested_max_tokens: input.seed.outputTokens,
+    requested_max_tokens: projected.outputTokens,
     usage_reported: Object.keys(response.usage).length > 0,
     ...usage,
     output_chars: response.text.length + response.reasoning.length,

@@ -12,9 +12,12 @@ own and every capability's prompt pack can override the copy.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Callable
 from urllib.parse import urlparse
 
+from deeptutor.runtime.providers.text import sanitize_provider_text
+from deeptutor.services.fetch.base import redact_fetch_error
 from deeptutor.services.llm.error_mapping import map_error
 from deeptutor.services.llm.exceptions import (
     LLMAPIError,
@@ -23,6 +26,7 @@ from deeptutor.services.llm.exceptions import (
     LLMModelNotFoundError,
     LLMProviderError,
     LLMRateLimitError,
+    ProviderContextWindowError,
 )
 
 #: Capabilities without these keys in their prompt pack fall back to these.
@@ -37,6 +41,17 @@ DEFAULT_RATE_LIMITED = "The model provider is rate-limiting or out of quota ({pr
 DEFAULT_MODEL_MISSING = "The model provider has no such model ({provider} / {model})."
 DEFAULT_SERVER_ERROR = "The model provider returned a server-side error ({provider}); retry later."
 DEFAULT_PROVIDER_ERROR = "The model provider call failed ({provider}): {error}"
+DEFAULT_REQUEST_REJECTED = (
+    "{model} refused this request ({provider}, HTTP {status}): {error} "
+    "Resending it unchanged is unlikely to help. Switch to another model, or "
+    "check this connection in Settings."
+)
+
+#: Machine-readable code for a request the provider will refuse again.
+REQUEST_REJECTED_CODE = "provider_request_rejected"
+_REJECTED_STATUSES = frozenset({400, 402, 403, 404, 422})
+_MAX_REASON_CHARS = 240
+_SAFE_TOKEN_RE = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 
 Translate = Callable[..., str]
 
@@ -114,6 +129,60 @@ def unavailable_message(
     return message.strip()
 
 
+def _is_request_rejected(exc: Exception) -> bool:
+    return (
+        getattr(exc, "status_code", None) in _REJECTED_STATUSES
+        and not isinstance(exc, (LLMModelNotFoundError, ProviderContextWindowError))
+        and isinstance(exc, LLMAPIError)
+    )
+
+
+def _error_body(exc: Exception) -> dict[str, Any]:
+    body = getattr(exc, "body", None)
+    if not isinstance(body, dict):
+        return {}
+    nested = body.get("error")
+    return nested if isinstance(nested, dict) else body
+
+
+def _redact(text: str, api_key: str | list[str] | None) -> str:
+    for secret in api_key if isinstance(api_key, list) else [api_key]:
+        if secret:
+            text = text.replace(str(secret), "***")
+    return redact_fetch_error(text, limit=len(text))
+
+
+def failure_reason(exc: Exception, api_key: str | list[str] | None = None) -> str:
+    """The provider's own sentence, without the SDK's wrapper or credentials."""
+    reason = _error_body(exc).get("message")
+    if not isinstance(reason, str) or not reason.strip():
+        # ``str()`` of our own errors prepends the provider and status again.
+        reason = exc.message if isinstance(exc, LLMError) else str(exc)
+    # Redact before bounding: a cut-off key no longer matches the known value.
+    reason = sanitize_provider_text(_redact(str(reason), api_key), max_chars=_MAX_REASON_CHARS)
+    return reason if not reason or reason[-1] in ".!?…。！？" else f"{reason}."
+
+
+def failure_facts(
+    exc: Exception, *, provider: str, model: str, api_key: str | list[str] | None = None
+) -> dict[str, object]:
+    """What a bug report needs: who refused, how, and the id to look it up by."""
+    facts: dict[str, object] = {"provider": provider, "model": model}
+    status = getattr(exc, "status_code", None)
+    if isinstance(status, int):
+        facts["http_status"] = status
+    code = getattr(exc, "code", None) or _error_body(exc).get("code")
+    for name, value in (("code", code), ("request_id", getattr(exc, "request_id", None))):
+        # Identifiers only; free text belongs in the redacted reason.
+        if (
+            isinstance(value, str)
+            and _SAFE_TOKEN_RE.fullmatch(value)
+            and _redact(value, api_key) == value
+        ):
+            facts[name] = value
+    return facts
+
+
 def failure_message(
     translate: Translate,
     exc: Exception,
@@ -121,6 +190,7 @@ def failure_message(
     provider: str,
     model: str,
     fallbacks: int,
+    reason: str | None = None,
 ) -> str:
     """Copy for a provider failure that is *not* retried.
 
@@ -128,6 +198,8 @@ def failure_message(
     with no provider, no cause and no hint that an alternative is configured.
     """
     status = getattr(exc, "status_code", None)
+    if reason is None:
+        reason = failure_reason(exc)
     if isinstance(exc, LLMRateLimitError):
         message = translate(
             "notices.provider_rate_limited",
@@ -156,13 +228,22 @@ def failure_message(
             provider=provider,
             model=model,
         )
+    elif _is_request_rejected(exc):
+        message = translate(
+            "notices.provider_request_rejected",
+            default=DEFAULT_REQUEST_REJECTED,
+            provider=provider,
+            model=model or provider,
+            status=status,
+            error=reason,
+        )
     else:
         message = translate(
             "notices.provider_error",
             default=DEFAULT_PROVIDER_ERROR,
             provider=provider,
             model=model,
-            error=str(exc),
+            error=reason,
         )
     if fallbacks > 0:
         suffix = translate(
@@ -196,6 +277,7 @@ def annotate_provider_failure(
     provider: str,
     model: str,
     fallbacks: int,
+    api_key: str | list[str] | None = None,
 ) -> Exception:
     """Attach the readable copy to a provider error, keeping its classification.
 
@@ -211,13 +293,20 @@ def annotate_provider_failure(
         return exc
     if not isinstance(typed, _ANNOTATABLE):
         return exc
-    typed.message = failure_message(
+    # Read from *exc*: mapping keeps neither the body nor the request id.
+    reason = failure_reason(exc, api_key)
+    typed.provider_failure = failure_facts(exc, provider=provider, model=model, api_key=api_key)
+    typed.message = typed.user_message = failure_message(
         translate,
         typed,
         provider=provider,
         model=model,
         fallbacks=fallbacks,
+        reason=reason,
     )
+    if _is_request_rejected(typed) and not getattr(typed, "error_code", None):
+        typed.error_code = REQUEST_REJECTED_CODE
+        typed.retryable = False
     return typed
 
 
@@ -227,11 +316,15 @@ __all__ = [
     "DEFAULT_MODEL_MISSING",
     "DEFAULT_PROVIDER_ERROR",
     "DEFAULT_RATE_LIMITED",
+    "DEFAULT_REQUEST_REJECTED",
     "DEFAULT_RETRY",
     "DEFAULT_SERVER_ERROR",
     "DEFAULT_UNAVAILABLE",
+    "REQUEST_REJECTED_CODE",
     "annotate_provider_failure",
+    "failure_facts",
     "failure_message",
+    "failure_reason",
     "provider_label",
     "retry_notice",
     "unavailable_message",

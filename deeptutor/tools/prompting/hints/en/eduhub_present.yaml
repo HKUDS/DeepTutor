@@ -1,0 +1,6 @@
+short_description: "Show chosen EduHub lessons and skills as cards in the conversation."
+when_to_use: "After ``eduhub_search`` returned something that truly fits the request."
+input_format: "{\"ids\": [\"interactive:owner/slug\", \"skill:owner/slug\"]}."
+guideline: "Show at most one lesson and up to three skills. Include a lesson only when it clearly matches the topic; it runs in the conversation once the learner opens its card. Still teach in your reply: say what to try in the lesson or why the skill helps, without repeating the card."
+note: "You cannot install a skill; the learner presses Install on the card. Never claim it is installed. You only know the lesson's summary, so do not describe controls you have not seen."
+phase: "exploration"

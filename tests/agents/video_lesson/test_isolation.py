@@ -99,6 +99,8 @@ window.addEventListener('load', () => setTimeout(() => {
                 "--headless=new",
                 "--disable-gpu",
                 "--no-first-run",
+                # A throwaway profile needs no real keychain; macOS prompts if it is missing.
+                "--use-mock-keychain",
                 f"--user-data-dir={tmp_path / ('profile-' + str(frame))}",
                 "--virtual-time-budget=8000",
                 "--dump-dom",

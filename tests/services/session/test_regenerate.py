@@ -189,6 +189,15 @@ def _seed_session(
 
 
 class TestRegenerateLastTurn:
+    @pytest.fixture(autouse=True)
+    def _isolate_response_language(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Auto resolves the current account setting on regenerate, even when
+        # the session remembers the previous turn's language.
+        monkeypatch.setattr(
+            "deeptutor.services.settings.interface_settings._interface_settings_file",
+            lambda: tmp_path / "interface.json",
+        )
+
     def test_assistant_tail_is_deleted_and_payload_replays_user(
         self, store: SQLiteSessionStore
     ) -> None:
@@ -215,6 +224,30 @@ class TestRegenerateLastTurn:
         remaining = asyncio.run(store.get_messages(sid))
         assert [m["id"] for m in remaining] == [user_id]
         assert assistant_id is not None and assistant_id not in {m["id"] for m in remaining}
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("override", [None, {}, {"mode": "custom", "num_questions": 3}])
+    async def test_regenerate_restores_mimic_source_unless_config_is_explicit(
+        self, store: SQLiteSessionStore, override: dict | None
+    ) -> None:
+        sid = (await store.create_session())["id"]
+        config = {"mode": "mimic", "paper_path": "exam", "max_questions": 2}
+        await store.add_message(
+            sid,
+            role="user",
+            content="Make a quiz",
+            capability="deep_question",
+            metadata={"request_snapshot": {"config": config, "enabledTools": ["web_search"]}},
+        )
+        runtime = TurnRuntimeManager(store=store)
+        recorder = _FakeStartTurnRecorder(store)
+        overrides = {"config": override} if override is not None else {}
+        with patch.object(runtime, "start_turn", new=recorder):
+            await runtime.regenerate_last_turn(sid, overrides=overrides)
+
+        [payload] = recorder.calls
+        assert payload["config"] == (config if override is None else override)
+        assert payload["tools"] == []
 
     @pytest.mark.parametrize("replay_snapshot", [False, True])
     def test_replays_rich_attachment_payload_without_breaking_turn_request(

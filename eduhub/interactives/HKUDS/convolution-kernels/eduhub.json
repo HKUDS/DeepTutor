@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "2D convolution & kernels",
+  "name_zh": "卷积核与图像特征提取",
+  "summary": "Edit 3x3 convolution kernels and hover or click any pixel to inspect the exact dot-product arithmetic and live feature map.",
+  "summary_zh": "编辑 3×3 卷积核权重并悬停或点击图像像素，实时观察局部窗口逐项乘加与输出特征图变化。",
+  "category": "stem",
+  "tags": ["cnn", "convolution", "computer-vision", "image-processing", "卷积神经网络", "计算机视觉", "特征提取"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

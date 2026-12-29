@@ -10,6 +10,7 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+vi.mock("@/hooks/useAuthStatus", () => ({ useAuthStatus: () => ({ learningPolicy: null }) }));
 vi.mock("@/lib/workspace-drafts", () => ({
   currentWorkspaceDraftLocation: () => ({ workspaceId: "", pathname: "/chat" }),
   readWorkspaceDraft: vi.fn().mockResolvedValue(null),
@@ -92,7 +93,6 @@ function Harness({
       onSelectAgentsPicker={() => {}}
       onSelectQuestionBankPicker={() => {}}
       onSelectPersonaPicker={() => {}}
-      onSelectMemoryPicker={() => {}}
       onClearPersona={() => {}}
       onToggleMemoryFile={() => {}}
       onSend={() => {}}
@@ -117,6 +117,7 @@ function Harness({
 it("keeps knowledge base entry available with 'No KB' summary when knowledge bases are empty", async () => {
   render(<Harness knowledgeBases={[]} />);
   fireEvent.click(screen.getByRole("button", { name: "Resources" }));
+  fireEvent.click(screen.getByRole("button", { name: "navigation.resources" }));
 
   const kbButton = await screen.findByRole("button", { name: /Knowledge.*No KB/ });
   expect(kbButton).toBeInTheDocument();
@@ -126,11 +127,12 @@ it("keeps knowledge base entry available with 'No KB' summary when knowledge bas
   expect(screen.getByText("Create your first knowledge base")).toBeInTheDocument();
 });
 
-it("displays 'Default' summary and lists knowledge bases when configured", async () => {
+it("lists knowledge bases when configured", async () => {
   render(<Harness knowledgeBases={[{ name: "Chemistry" }]} />);
   fireEvent.click(screen.getByRole("button", { name: "Resources" }));
+  fireEvent.click(screen.getByRole("button", { name: "navigation.resources" }));
 
-  const kbButton = await screen.findByRole("button", { name: /Knowledge.*Default/ });
+  const kbButton = await screen.findByRole("button", { name: "Knowledge" });
   expect(kbButton).toBeInTheDocument();
 
   fireEvent.click(kbButton);
