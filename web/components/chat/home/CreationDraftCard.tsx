@@ -35,7 +35,8 @@ const CLAMP_CLASS = "max-h-40 overflow-hidden";
 
 function formatBytes(size: number): string {
   if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  // Compare the rounded value, so 1048575 bytes reads 1.0 MB, not 1024.0 KB.
+  if (Number((size / 1024).toFixed(1)) < 1024) return `${(size / 1024).toFixed(1)} KB`;
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 

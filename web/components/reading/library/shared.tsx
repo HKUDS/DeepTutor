@@ -70,7 +70,8 @@ export function formatTag(material: ReadingLibraryMaterial): string {
 export function formatBytes(bytes: number | undefined): string {
   if (!bytes || bytes <= 0) return "";
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  // Compare the rounded value, so 1048575 bytes reads 1.0 MB, not 1024 KB.
+  if (Math.round(bytes / 1024) < 1024) return `${Math.round(bytes / 1024)} KB`;
   const mb = bytes / (1024 * 1024);
   return `${mb >= 100 ? Math.round(mb) : mb.toFixed(1)} MB`;
 }

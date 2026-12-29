@@ -256,7 +256,8 @@ export function isSvgFilename(filename: string): boolean {
 export function formatBytes(n: number): string {
   if (!Number.isFinite(n) || n < 0) return "";
   if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  // Compare the rounded value, so 1048575 bytes reads 1.0 MB, not 1024.0 KB.
+  if (Number((n / 1024).toFixed(1)) < 1024) return `${(n / 1024).toFixed(1)} KB`;
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
