@@ -14,7 +14,12 @@ import secrets
 import string
 from typing import Any
 
-from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse, ToolCallRequest
+from deeptutor.services.llm.provider_core.base import (
+    LLMProvider,
+    LLMResponse,
+    ToolCallRequest,
+    last_cache_breakpoint,
+)
 from deeptutor.services.llm.provider_core.tool_arguments import load_tool_arguments
 from deeptutor.services.llm.reasoning_params import minimax_reasoning_kwargs
 from deeptutor.services.llm.stream_timeout import get_stream_idle_timeout_seconds
@@ -130,8 +135,9 @@ class AnthropicProvider(LLMProvider):
         """
         leading: list[Any] = []
         raw: list[dict[str, Any]] = []
+        breakpoint_at = last_cache_breakpoint(messages)
 
-        for msg in messages:
+        for index, msg in enumerate(messages):
             role = msg.get("role", "")
             content = msg.get("content")
 
@@ -156,12 +162,14 @@ class AnthropicProvider(LLMProvider):
                 continue
 
             if role == "user":
-                raw.append(
-                    {
-                        "role": "user",
-                        "content": self._convert_user_content(content),
-                    }
-                )
+                blocks = self._convert_user_content(content)
+                # Mark it here: merging adjacent user messages below would
+                # otherwise lose where the reusable part of the request ends.
+                if index == breakpoint_at and self._supports_prompt_caching:
+                    if isinstance(blocks, str):
+                        blocks = [{"type": "text", "text": blocks}]
+                    blocks[-1] = {**blocks[-1], "cache_control": {"type": "ephemeral"}}
+                raw.append({"role": "user", "content": blocks})
                 continue
 
         system: str | list[dict[str, Any]] = ""
@@ -414,7 +422,13 @@ class AnthropicProvider(LLMProvider):
         # Budget them across system + message + tools instead of marking each
         # section independently, which could reach 5+ once enough tools are
         # registered (system + message + 3 tool markers at 11-15 tools).
-        budget = 4
+        # A caller's own breakpoint is already on its block by this point.
+        budget = 4 - sum(
+            "cache_control" in block
+            for message in messages
+            if isinstance(message.get("content"), list)
+            for block in message["content"]
+        )
 
         if isinstance(system, str) and system:
             system = [{"type": "text", "text": system, "cache_control": marker}]

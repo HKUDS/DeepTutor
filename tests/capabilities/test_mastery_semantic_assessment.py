@@ -420,10 +420,11 @@ async def test_question_support_retries_a_mismatched_quote(service, monkeypatch)
     source = "alpha is the first letter"
     progress.lesson_evidence["kp1"] = {"sources": [{"ref": {}, "text": source}]}
     monkeypatch.setattr(lesson_evidence, "validate_evidence", lambda *args, **kwargs: None)
-    instructions = []
+    instructions, notes = [], []
 
-    async def request(config, instruction, *args, **kwargs):
+    async def request(config, instruction, *args, trailing=None, **kwargs):
         instructions.append(instruction)
+        notes.append(trailing)
         quote = "alpha comes first" if len(instructions) == 1 else source
         return supported_source_decision(quote)
 
@@ -431,7 +432,9 @@ async def test_question_support_retries_a_mismatched_quote(service, monkeypatch)
     question = leaf()
     await semantic.bind_question(service.store, progress, question)
     assert len(instructions) == 2
-    assert "prior citation did not match" in instructions[1]
+    assert instructions[0] == instructions[1]
+    assert notes[0] is None
+    assert "prior citation did not match" in notes[1]
     assert question.source_evidence["assessment_contract"]["citations"] == [
         {"index": 0, "quote": source}
     ]
@@ -642,9 +645,15 @@ async def test_source_assessment_sends_pixels_with_no_silent_fallback(monkeypatc
 
     async def complete(**kwargs):
         assert kwargs["allow_image_fallback"] is False
-        assert kwargs["messages"][-1]["role"] == "user"
+        # The answer follows the page image, so the image stays reusable.
+        assert [message["role"] for message in kwargs["messages"]] == [
+            "system",
+            "user",
+            "user",
+            "user",
+        ]
         assert [
-            part for part in kwargs["messages"][-1]["content"] if part["type"] == "image_url"
+            part for part in kwargs["messages"][-2]["content"] if part["type"] == "image_url"
         ] == image["content"]
         return '{"verdicts":[{"question_id":"q","result":"correct","confidence":0.99,"feedback":"The visual relationship matches."}]}'
 

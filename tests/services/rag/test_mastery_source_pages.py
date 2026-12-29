@@ -2594,6 +2594,9 @@ async def test_mixed_questions_pin_only_their_cited_originals(
     progress = material.store.load("path")
 
     async def request(config, instruction, payload, sources=None):
+        # Both questions belong to one objective, so its sources travel once.
+        shared_sources = payload["questions"][0]["sources"]
+        assert payload["questions"][1]["sources"] == {"same_as_question_id": "notes"}
         return {
             "contracts": [
                 {
@@ -2601,7 +2604,7 @@ async def test_mixed_questions_pin_only_their_cited_originals(
                     **supported_source_decision(
                         citations=[
                             {"index": source["index"], "quote": quote}
-                            for source in row["sources"]
+                            for source in shared_sources
                             for quote in ["Aquaporins conduct water", "lipids form a bilayer"]
                             if quote in source["text"]
                             and (row["question"]["question_id"] == "notes")
@@ -2676,7 +2679,7 @@ async def test_mixed_lesson_refuses_unsupported_question(material, monkeypatch, 
     _install_mixed_preparation(material, monkeypatch)
     await lessons.prepare_lesson(material.store, "path", "kp", material.config)
 
-    async def request(config, instruction, payload, sources=None):
+    async def request(config, instruction, payload, sources=None, trailing=None):
         index = next(row["index"] for row in payload["sources"] if row["ref"].get("kind") == "text")
         citation = (
             {"visual_observation": "The figure shows a channel."}
