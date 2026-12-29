@@ -439,6 +439,8 @@ export interface ReadingSelectionSnapshot {
 export interface MessageItem extends BranchMessage {
   role: "user" | "assistant" | "system";
   content: string;
+  /** A persisted direct reply was omitted from the transcript tree. */
+  hasPrunedAssistantReply?: boolean;
   /** Original model text accumulated during a live stream. Kept separate from
    * `content`, which may be Markdown-normalized for display. */
   rawContent?: string;
@@ -2500,7 +2502,21 @@ export function ChatStateAdapterProvider({
           parent = hidden.parentMessageId;
         }
       }
-      return rows.filter((row) => isTranscriptMessage(row) || ancestors.has(row));
+      const prunedReplyParents = new Set<string>();
+      const retained = rows.filter((row) => {
+        if (isTranscriptMessage(row) || ancestors.has(row)) return true;
+        if (row.role === "assistant" && row.parentMessageId != null) {
+          prunedReplyParents.add(String(row.parentMessageId));
+        }
+        return false;
+      });
+      // The delete endpoint still sees pruned replies when it pairs a user row
+      // with its first direct assistant child.
+      return retained.map((row) =>
+        row.role === "user" && row.id != null && prunedReplyParents.has(String(row.id))
+          ? { ...row, hasPrunedAssistantReply: true }
+          : row,
+      );
     },
     [],
   );
@@ -5042,6 +5058,7 @@ export function ChatStateAdapterProvider({
       if (
         !target ||
         !isPersistedMessageId(target.id) ||
+        target.hasPrunedAssistantReply ||
         generation !== runtimeGeneration.current
       ) {
         return empty();

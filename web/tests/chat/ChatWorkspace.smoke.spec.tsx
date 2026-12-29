@@ -3,6 +3,7 @@ import type { ComponentProps, ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { notify } from '@/lib/notifications'
+import { downloadChatMarkdown } from '@/lib/chat-export'
 import { MAX_QUOTE_LENGTH, quoteText } from '@/lib/quote-attachments'
 import { updateRecoveryPrincipal } from '@/lib/recovery-principal'
 import { initI18n } from '@/i18n/init'
@@ -393,6 +394,21 @@ describe('ChatWorkspace smoke', () => {
     fixture.drawSettings = false
     fixture.adapter.state = emptyChatState()
     window.localStorage.clear()
+  })
+
+  it('uses the first transcript user as the Markdown download title', async () => {
+    const messages: MessageItem[] = [
+      { id: 1, role: 'user', content: '', hiddenFromTranscript: true, parentMessageId: null },
+      { id: 2, role: 'assistant', content: 'Opening reply', parentMessageId: 1 },
+      { id: 3, role: 'user', content: 'Visible question', parentMessageId: 2 },
+    ]
+    fixture.routeSessionId = 'A'
+    applyState({ sessionId: 'A', sessionKey: 'A', messages })
+    renderWorkspace()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Conversation actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Download Markdown' }))
+    expect(downloadChatMarkdown).toHaveBeenCalledWith(messages, { title: 'Visible question' })
   })
 
   it('waits for the URL session load before reporting a missing resource message', async () => {

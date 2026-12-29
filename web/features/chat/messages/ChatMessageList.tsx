@@ -60,6 +60,7 @@ import {
 } from "@/lib/knowledge-helpers";
 import type {
   MessageAttachment,
+  MessageItem,
   MessageRequestSnapshot,
 } from "@/features/chat/ChatStateAdapter";
 import { apiFetch } from "@/lib/api";
@@ -250,7 +251,7 @@ const VideoLessonViewer = dynamic(
 );
 
 
-interface ChatMessageItem extends BranchMessage {
+interface ChatMessageItem extends BranchMessage, Pick<MessageItem, "hasPrunedAssistantReply"> {
   role: "user" | "assistant" | "system";
   content: string;
   capability?: string;
@@ -2433,6 +2434,7 @@ export const ChatMessageList = memo(function ChatMessageList({
         // Only offer the action when that pair unambiguously owns this row.
         const deletableTurnUserId =
           msgDone && pairedUserMessage?.id != null && onDeleteTurn &&
+          !pairedUserMessage.hasPrunedAssistantReply &&
           String(msg.parentMessageId) === String(pairedUserMessage.id) &&
           assistantCountsByParent.get(String(pairedUserMessage.id)) === 1
             ? pairedUserMessage.id

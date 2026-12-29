@@ -2,7 +2,7 @@
 
 import "@/app/fonts/noto-serif-sc/noto-serif-sc.css";
 import { isPageCovered } from "@/lib/page-cover";
-import { buildVisiblePath, type MessageId, tipMessageId } from "@/lib/message-branches";
+import { buildVisiblePath, isTranscriptMessage, type MessageId, tipMessageId } from "@/lib/message-branches";
 import { isPersistedMessageId } from "@/lib/optimistic-id";
 import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-delivery";
 
@@ -3079,7 +3079,7 @@ export default function ChatWorkspace() {
     if (!state.messages.length) return;
     const title =
       state.messages
-        .find((msg) => msg.role === "user")
+        .find((msg) => msg.role === "user" && isTranscriptMessage(msg))
         ?.content.trim()
         .slice(0, 80) || "Chat Session";
     downloadChatMarkdown(state.messages, { title });
