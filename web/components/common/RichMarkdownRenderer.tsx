@@ -35,6 +35,7 @@ import {
 } from "@/components/common/markdown-math-loader";
 import type { MarkdownRendererProps } from "./markdown-renderer-types";
 import { rehypeDirAuto } from "@/lib/rehype-dir-auto";
+import { CHAT_INLINE_CODE_CLASS, rememberChatCode } from "@/lib/chat-math-clipboard";
 import {
   extractMarkdownText as extractText,
   hasRenderableDetailsBody,
@@ -77,6 +78,7 @@ function CodeBlockFallback({
   const plain = !lang || ["text", "txt", "plain", "plaintext", "none"].includes(lang);
   return (
     <div
+      ref={node => rememberChatCode(node, raw, lang || "text")}
       data-chat-copy-code={lang || "text"}
       className={`md-code-block overflow-hidden rounded-xl border border-[var(--border)] ${
         className || ""
@@ -597,7 +599,7 @@ export default function RichMarkdownRenderer({
       return (
         <code
           dir="ltr"
-          className="md-inline-code rounded bg-[var(--muted)] px-1.5 py-0.5 font-mono text-[0.875em] text-[var(--foreground)]"
+          className={CHAT_INLINE_CODE_CLASS}
           {...props}
         >
           {children}

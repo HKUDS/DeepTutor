@@ -1,9 +1,15 @@
-import { extractTexAnnotation, MAX_SELECTED_TEXT_LENGTH } from "@/lib/selection-text";
+import katex from "katex";
+import { MAX_SELECTED_TEXT_LENGTH } from "@/lib/selection-text";
 
 export const CHAT_MATH_CLIPBOARD_TYPE = "application/x-deeptutor-chat-math";
 
-const PRISM_LINE_NUMBER = ".react-syntax-highlighter-line-number";
-const COPY_DECORATION = "[data-chat-copy-decoration]";
+export const CHAT_INLINE_CODE_CLASS = "md-inline-code rounded bg-[var(--muted)] px-1.5 py-0.5 font-mono text-[0.875em] text-[var(--foreground)]";
+const renderedCode = new WeakMap<Element, { html: string; value: string; language: string }>();
+
+/** Record the renderer's own presentation, including theme and gutter markup. */
+export function rememberChatCode(node: Element | null, value: string, language: string): void {
+  if (node) renderedCode.set(node, { html: node.outerHTML, value, language });
+}
 const CLIPBOARD_VERSION = 3;
 const MAX_PAYLOAD_LENGTH = 64_000;
 const MAX_BLOCKS = 256;
@@ -56,22 +62,68 @@ function clipboardLineEndings(value: string): string {
   return value.replace(/\r\n?/g, "\n");
 }
 
+type AttrRules = Record<string, string | RegExp>;
+
+function hasOnlyAttributes(node: Element, rules: AttrRules): boolean {
+  return Array.from(node.attributes).every(({ name, value }) => {
+    const rule = Object.hasOwn(rules, name) ? rules[name] : undefined;
+    return typeof rule === "string" ? rule === value : rule?.test(value) === true;
+  });
+}
+
+const paragraphAttributes = { dir: "auto", "data-source-line": /^\d+$/ };
+const inlineCodeAttributes = { dir: "ltr", class: CHAT_INLINE_CODE_CLASS };
+const codeShellAttributes = {
+  dir: "ltr", class: "learning-text-excluded", "data-chat-copy-code-shell": "true", "data-source-line": /^\d+$/,
+};
+
+/** Verify the entire KaTeX subtree, including MathML and generated styles. */
+function renderedTex(node: Element, displayMode: boolean): string | null {
+  const tex = node.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
+  if (!tex?.trim() || tex.length > MAX_FORMULA_LENGTH) return null;
+  try {
+    const template = node.ownerDocument.createElement("template");
+    template.innerHTML = katex.renderToString(tex, { displayMode, strict: "ignore" });
+    const expected = template.content.firstElementChild;
+    if (!expected) return null;
+    if (node.getAttribute("dir") === "ltr") expected.setAttribute("dir", "ltr");
+    const actual = node.cloneNode(true) as Element;
+    for (const root of [actual, expected]) {
+      for (const el of root.querySelectorAll<HTMLElement | SVGElement>("[style]")) {
+        // React emits the browser's serialization of the generated style.
+        el.setAttribute("style", el.style.cssText);
+      }
+      for (const el of root.querySelectorAll("math")) {
+        // React and the HTML parser store this declaration in different
+        // attribute namespaces. Validate the declaration before omitting it.
+        const namespace = el.getAttributeNode("xmlns");
+        if (namespace?.value !== "http://www.w3.org/1998/Math/MathML" ||
+            (namespace.namespaceURI !== null && namespace.namespaceURI !== "http://www.w3.org/2000/xmlns/")) return null;
+        el.removeAttributeNode(namespace);
+      }
+    }
+    return actual.isEqualNode(expected) ? clipboardLineEndings(tex) : null;
+  } catch {
+    return null;
+  }
+}
+
 function readBlock(node: ChildNode): ClipboardBlock | null {
   if (!(node instanceof Element)) return null;
   if (node.matches("span.katex-display")) {
-    const tex = extractTexAnnotation(node);
-    return tex ? { kind: "displayMath", value: clipboardLineEndings(tex) } : null;
+    const tex = renderedTex(node, true);
+    return tex ? { kind: "displayMath", value: tex } : null;
   }
-  if (node.matches('p:not([style], [dir]:not([dir="auto"]))')) {
+  if (node.matches("p") && hasOnlyAttributes(node, paragraphAttributes)) {
     const parts: ClipboardPart[] = [];
     for (const child of node.childNodes) {
       if (child instanceof Text && child.data) {
         parts.push({ kind: "text", value: clipboardLineEndings(child.data) });
       } else if (child instanceof Element && child.matches("span.katex")) {
-        const tex = extractTexAnnotation(child);
+        const tex = renderedTex(child, false);
         if (!tex) return null;
-        parts.push({ kind: "inlineMath", value: clipboardLineEndings(tex) });
-      } else if (child instanceof Element && child.matches('code:not([style], [dir]:not([dir="ltr"]))') &&
+        parts.push({ kind: "inlineMath", value: tex });
+      } else if (child instanceof Element && child.matches("code") && hasOnlyAttributes(child, inlineCodeAttributes) &&
           Array.from(child.childNodes).every(part => part instanceof Text) && child.textContent) {
         parts.push({ kind: "code", value: clipboardLineEndings(child.textContent) });
       } else {
@@ -83,25 +135,21 @@ function readBlock(node: ChildNode): ClipboardBlock | null {
 
   let wrapper = node;
   while (wrapper.matches("div[data-chat-copy-code-shell]")) {
-    if (wrapper.childNodes.length !== 1 || !wrapper.firstElementChild) return null;
+    if (!hasOnlyAttributes(wrapper, codeShellAttributes) || wrapper.childNodes.length !== 1 || !wrapper.firstElementChild) return null;
     wrapper = wrapper.firstElementChild;
   }
-  const language = wrapper.getAttribute("data-chat-copy-code") ?? "text";
-  const pre = wrapper.matches("pre") ? wrapper : wrapper.matches("div[data-chat-copy-code]")
-    ? wrapper.querySelector(":scope > pre")
-    : null;
-  if (!pre || (pre !== wrapper && Array.from(wrapper.childNodes).some(child => child !== pre &&
-      !(child instanceof Element && child.matches(COPY_DECORATION))))) return null;
-  const code = pre.firstChild;
-  if (!(code instanceof Element) || !code.matches("code") || pre.childNodes.length !== 1) return null;
-  if (code.matches("[data-chat-prism-code]")) {
-    if (code.querySelector(":not(span)")) return null;
-    const clean = code.cloneNode(true) as Element;
-    clean.querySelectorAll(PRISM_LINE_NUMBER).forEach(number => number.remove());
-    return { kind: "codeBlock", value: clipboardLineEndings(clean.textContent ?? ""), language };
+  const rendered = renderedCode.get(wrapper);
+  if (rendered) {
+    return rendered.html === wrapper.outerHTML
+      ? { kind: "codeBlock", value: clipboardLineEndings(rendered.value), language: rendered.language }
+      : null;
   }
+  if (!wrapper.matches("pre") || !hasOnlyAttributes(wrapper, { dir: "ltr" })) return null;
+  const code = wrapper.firstChild;
+  if (!(code instanceof Element) || !code.matches("code") || wrapper.childNodes.length !== 1 ||
+      !hasOnlyAttributes(code, { dir: "ltr" })) return null;
   if (Array.from(code.childNodes).some(child => !(child instanceof Text))) return null;
-  return { kind: "codeBlock", value: clipboardLineEndings(code.textContent ?? ""), language };
+  return { kind: "codeBlock", value: clipboardLineEndings(code.textContent ?? ""), language: "text" };
 }
 
 /** A custom MIME is a hint only. Preserve the editor's handling of richer clipboard data. */

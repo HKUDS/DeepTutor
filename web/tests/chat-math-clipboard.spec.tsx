@@ -1,5 +1,9 @@
 import { render } from '@testing-library/react'
 import katex from 'katex'
+import ReactMarkdown from 'react-markdown'
+import rehypeKatex from 'rehype-katex'
+import rehypeRaw from 'rehype-raw'
+import remarkMath from 'remark-math'
 import { afterEach, expect, it, vi } from 'vitest'
 import RichCodeBlock from '@/components/common/RichCodeBlock'
 import {
@@ -8,6 +12,7 @@ import {
   readChatMathClipboard,
 } from '@/lib/chat-math-clipboard'
 import { textFromDomSelection } from '@/lib/selection-text'
+import { rehypeDirAuto } from '@/lib/rehype-dir-auto'
 
 const inline = (tex: string) => katex.renderToString(tex)
 const multiline = '\\begin{aligned}a+b &= c \\\\\nc+d &= e\\end{aligned}'
@@ -48,6 +53,34 @@ function decode(plain: string, custom: string | null, extraTypes: string[] = [])
   } as unknown as DataTransfer
   return readChatMathClipboard(transfer)
 }
+
+it.each([
+  ['<p align="right">Right aligned</p>', false],
+  ['<p data-language="fr" lang="fr">Unknown language semantics</p>', false],
+  ['<p class="highlight">Unknown formatting</p>', false],
+  ['<p dir="auto" data-source-line="4">Known renderer metadata</p>', true],
+  ['Markdown paragraph with $x^2$ and `a  b`.', true],
+])('checks attributes in rendered Markdown %s', (paragraph, allowed) => {
+  const { container } = render(<div className="md-renderer">
+    <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeRaw, rehypeKatex, rehypeDirAuto]}>
+      {paragraph + '\n\n$$\n' + multiline + '\n$$'}
+    </ReactMarkdown>
+  </div>)
+  const root = container.firstElementChild!
+  expect(root.querySelector('.katex-display')).not.toBeNull()
+  const range = document.createRange()
+  range.selectNodeContents(root)
+  expect(Boolean(encode(range).custom)).toBe(allowed)
+})
+
+it('rejects extra attributes inside KaTeX instead of trusting its outer class', () => {
+  const root = renderMath(display)
+  const range = document.createRange()
+  range.selectNodeContents(root)
+  expect(encode(range).custom).not.toBeNull()
+  root.querySelector('.katex-html')!.setAttribute('title', 'Added meaning')
+  expect(encode(range).custom).toBeNull()
+})
 
 afterEach(() => {
   document.getSelection()?.removeAllRanges()
@@ -199,6 +232,10 @@ it.each([[false, false], [true, false], [true, true]])(
     expect(full.plain).toBe(raw + '\n\n$q$')
     expect(full.blocks?.[0]).toEqual({ kind: 'codeBlock', value: raw, language: 'python' })
     expect(decode(full.plain.replace(/\n/g, '\r\n'), full.custom)).toEqual(full.blocks)
+
+    code.setAttribute('title', 'Added meaning')
+    expect(encode(range).custom).toBeNull()
+    code.removeAttribute('title')
 
     const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT)
     let text = walker.nextNode()
