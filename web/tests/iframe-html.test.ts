@@ -240,6 +240,8 @@ test("sandboxed file preview strips navigation escapes", () => {
   // A capture-phase guard blocks link/form navigation the markup strip
   // cannot see (e.g. anchors created by the file's own scripts).
   assert.match(prepared, /data-dt-file-preview-guard/);
+});
+
 function bridgeIndex(html: string): number {
   const index = html.indexOf("<script data-dt-bridge>");
   assert.notEqual(index, -1, "prepared iframe HTML should contain the host bridge");
@@ -272,5 +274,4 @@ test("documents that omit both end tags get the bridge appended", () => {
   assert.ok(prepared.includes(script));
   assert.ok(bridgeIndex(prepared) >= prepared.indexOf(script) + script.length);
   assert.ok(prepared.trimEnd().endsWith("</script>"));
-});
 });
