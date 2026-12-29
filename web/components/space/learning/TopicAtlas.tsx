@@ -37,6 +37,9 @@ import {
 import { setPendingPrompt } from '@/lib/pending-prompt'
 
 import { libraryItemKey } from '@/lib/learning-library'
+import { collectionOverview, emptySummary } from '@/lib/mastery-collection'
+import { activeWorkspaceId } from '@/lib/workspace-scope'
+import { CollectionReview, CollectionStats } from './CollectionReview'
 import { ConfirmDialog } from './ConfirmDialog'
 import { topicDisplayName } from './format'
 import { FolderNameDialog, MoveToFolderDialog } from './MasteryFolderDialogs'
@@ -117,12 +120,9 @@ export function TopicAtlas({
     }
   }
   const activeTopics = topics.filter(topic => topic.metadata.status === 'active')
-  const dueCount = activeTopics.reduce(
-    (count, topic) => count + topic.reviews.filter(review => review.due).length,
-    0
-  )
-  const dueTopics = activeTopics.filter(topic => topic.reviews.some(review => review.due))
-  const firstDueTopic = dueTopics[0]
+  const overview = collectionOverview(topics, activeWorkspaceId())
+  const { due: dueCount, queue: dueTopics } = overview.all
+  const firstDueTopic = dueTopics[0]?.topic
   const folderRefs = new Map<string, FolderRef>(
     folders.map(folder => [folder.folder_id, { id: folder.folder_id, name: folder.name }])
   )
@@ -173,6 +173,12 @@ export function TopicAtlas({
         </div>
       }
     >
+      {!loading && !error && folders.length > 0 && (
+        <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span className="text-sm font-medium">{t('collectionReview.all')}</span>
+          <CollectionStats summary={overview.all} />
+        </div>
+      )}
       {dueCount > 0 && (
         <section className="mt-8 flex flex-col gap-3 rounded-lg border border-[var(--border)] bg-[var(--muted-foreground)]/[0.07] px-4 py-3.5 text-sm text-[var(--foreground)] sm:flex-row sm:items-center">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--muted-foreground)]/15 text-[var(--muted-foreground)]">
@@ -198,8 +204,7 @@ export function TopicAtlas({
               onClick={() =>
                 setPendingPrompt(
                   masteryOpeningMessage('review', t, {
-                    dueTitles: firstDueTopic.reviews
-                      .filter(review => review.due)
+                    dueTitles: dueTopics[0].reviews
                       .slice(0, 5)
                       .map(review => review.knowledge_point_name),
                   }),
@@ -229,6 +234,7 @@ export function TopicAtlas({
           {groups.map(group => {
             const key = group.id || UNCATEGORIZED_KEY
             const folder = foldersById.get(group.id)
+            const summary = overview.folders.get(group.id) ?? emptySummary()
             return (
               <FolderSection
                 key={key}
@@ -237,6 +243,12 @@ export function TopicAtlas({
                 open={!collapsed[key]}
                 onToggle={open => toggleFolder(key, open)}
                 renderCard={card}
+                overview={folder && (
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pl-6">
+                    <CollectionStats summary={summary} />
+                    {summary.due > 0 && <CollectionReview folderId={folder.folder_id} name={folder.name} />}
+                  </div>
+                )}
                 menu={
                   folder && (
                     <FolderMenu
@@ -320,6 +332,7 @@ function FolderSection({
   open,
   onToggle,
   renderCard,
+  overview,
   menu,
 }: {
   group: FolderGroup<MasteryTopic>
@@ -327,6 +340,7 @@ function FolderSection({
   open: boolean
   onToggle: (open: boolean) => void
   renderCard: (topic: MasteryTopic) => ReactNode
+  overview?: ReactNode
   menu?: ReactNode
 }) {
   const { t } = useTranslation()
@@ -355,6 +369,7 @@ function FolderSection({
         </h2>
         {menu}
       </div>
+      {overview}
       {open && (
         <div id={contentId}>
           {group.items.length > 0 ? (

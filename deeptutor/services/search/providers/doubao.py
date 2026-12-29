@@ -2,8 +2,8 @@
 
 API: https://ark.cn-beijing.volces.com/api/v3/responses
 
-Ark has no standalone search endpoint -- web search exists only as a built-in
-``web_search`` tool on the Responses API. So a query here runs through a Doubao
+On Ark, web search exists only as a built-in ``web_search`` tool on the Responses
+API; the standalone search product is ``doubao_custom``. So a query here runs through a Doubao
 model that searches, reads, and writes the answer itself, which is why this
 provider reports ``supports_answer`` and skips consolidation.
 
@@ -19,13 +19,13 @@ from typing import Any
 
 import requests
 
-from ..base import BaseSearchProvider
+from ..base import BaseSearchProvider, SearchProviderError, clamp
 from ..types import Citation, SearchResult, WebSearchResponse
 from . import register_provider
 
-_SOURCES = ("search_engine", "toutiao", "douyin", "moji")
+_SOURCES = ("search_engine", "toutiao", "douyin", "moji", "doubao")
 # Ark pins model ids to a dated release; override via the `model` kwarg.
-_DEFAULT_MODEL = "doubao-seed-1-6-251015"
+_DEFAULT_MODEL = "doubao-seed-2-0-lite-260428"
 
 
 @register_provider("doubao")
@@ -54,7 +54,8 @@ class DoubaoProvider(BaseSearchProvider):
             model: Ark model id. Ids carry a dated suffix and are retired over
                 time, so this is overridable.
             sources: Corpora to search; any of ``search_engine``, ``toutiao``,
-                ``douyin``, ``moji``. Defaults to ``["search_engine"]``.
+                ``douyin``, ``moji``, or ``doubao`` on its own. Defaults to
+                ``["search_engine"]``.
             max_keyword: Cap on keywords the model expands the query into.
             timeout: Request timeout in seconds. Higher than the SERP providers
                 because a model reads the pages before answering.
@@ -68,14 +69,16 @@ class DoubaoProvider(BaseSearchProvider):
             if source not in _SOURCES:
                 raise ValueError(f"Doubao source must be one of {list(_SOURCES)}, got {source!r}.")
 
+        if "doubao" in selected and len(selected) > 1:
+            raise ValueError("Doubao source 'doubao' cannot be combined with other sources.")
+
         endpoint = str(kwargs.get("base_url") or self.BASE_URL)
-        tool: dict[str, Any] = {
-            "type": "web_search",
-            "sources": selected,
-            "limit": max(1, int(max_results)),
-        }
-        if max_keyword is not None:
-            tool["max_keyword"] = max(1, int(max_keyword))
+        tool: dict[str, Any] = {"type": "web_search", "sources": selected}
+        # The ``doubao`` corpus decides for itself how much it reads.
+        if selected != ["doubao"]:
+            tool["limit"] = clamp(max_results, 50)
+            if max_keyword is not None:
+                tool["max_keyword"] = clamp(max_keyword, 50)
         payload = {"model": model, "input": query, "tools": [tool]}
 
         headers = {
@@ -90,11 +93,9 @@ class DoubaoProvider(BaseSearchProvider):
         meter = CallMeasurement(model=model, provider="doubao", messages=query)
         try:
             resp = requests.post(endpoint, timeout=timeout, **request_kwargs)
-            if resp.status_code != 200:
-                raise Exception(f"Doubao API error: {resp.status_code} - {resp.text}")
-            data = resp.json()
-            if data.get("error"):
-                raise Exception(f"Doubao API error: {data['error']}")
+            data = self._read(resp)
+            if data.get("error") or data.get("status") == "failed":
+                raise SearchProviderError(f"Doubao API error: {self._failure(data)}")
         except BaseException:
             meter.finish(status="failed")
             raise
@@ -123,6 +124,12 @@ class DoubaoProvider(BaseSearchProvider):
                     if annotation.get("type") == "url_citation":
                         annotations.append(annotation)
 
+        # The model decides whether to search. An answer from its memory is not a
+        # search result, so let the caller try another provider.
+        searched = any(item.get("type") == "web_search_call" for item in data.get("output") or [])
+        if answer_parts and not searched and not annotations:
+            raise SearchProviderError("Doubao answered without searching the web.")
+
         citations: list[Citation] = []
         search_results: list[SearchResult] = []
         seen: set[str] = set()
@@ -144,7 +151,6 @@ class DoubaoProvider(BaseSearchProvider):
                     snippet=summary,
                     date=date,
                     source=site_name or "Doubao",
-                    content=summary,
                 )
             )
             citations.append(
@@ -156,7 +162,6 @@ class DoubaoProvider(BaseSearchProvider):
                     snippet=summary,
                     date=date,
                     source=site_name or "Doubao",
-                    content=summary,
                     icon=str(annotation.get("logo_url", "") or ""),
                     website=site_name,
                 )

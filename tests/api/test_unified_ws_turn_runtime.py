@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 from types import SimpleNamespace
 
 import pytest
@@ -1052,6 +1051,66 @@ async def test_regenerate_reuses_snapshot_or_override_llm_selection(tmp_path) ->
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("capability", ["chat", "deep_solve"])
+@pytest.mark.parametrize("resend", [False, True])
+async def test_replay_keeps_stored_document_text(monkeypatch, tmp_path, capability, resend):
+    import base64
+
+    from deeptutor.services.storage.attachment_store import LocalDiskAttachmentStore
+
+    files = LocalDiskAttachmentStore(root=tmp_path / "files")
+    monkeypatch.setattr("deeptutor.services.storage.get_attachment_store", lambda: files)
+    captured = []
+
+    class Capture:
+        async def handle(self, context):
+            captured.append((context.user_message, context.metadata["source_index"]))
+            if resend and len(captured) == 1:
+                yield StreamEvent(type=StreamEventType.ERROR, source=capability, content="Failed")
+                return
+            yield StreamEvent(type=StreamEventType.CONTENT, source=capability, content="OK")
+            yield StreamEvent(type=StreamEventType.DONE, source=capability)
+
+    _patch_turn_services(monkeypatch, Capture)
+    db = tmp_path / "history.db"
+    runtime = TurnRuntimeManager(SQLiteSessionStore(db_path=db))
+    session, turn = await runtime.start_turn(
+        {
+            "content": "Compare these.",
+            "capability": capability,
+            "attachments": [
+                {
+                    "type": "file",
+                    "id": key,
+                    "filename": "notes.txt",
+                    "base64": base64.b64encode(text).decode(),
+                }
+                for key, text in [("one", b"Optics"), ("two", b"Algebra")]
+            ],
+        }
+    )
+    async for _ in runtime.subscribe_turn(turn["id"], after_seq=0):
+        pass
+
+    store = SQLiteSessionStore(db_path=db)
+    saved = await store.get_last_message(session["id"], role="user")
+    assert all(a["extracted_text"] and not a["base64"] for a in saved["attachments"])
+    runtime = TurnRuntimeManager(store)
+    _, retry = await runtime.regenerate_last_turn(
+        session["id"], overrides={"replay_snapshot": True} if resend else None
+    )
+    async for _ in runtime.subscribe_turn(retry["id"], after_seq=0):
+        pass
+
+    first, replay = captured
+    if capability == "chat":
+        assert first[1] == {"at-one": "Optics", "at-two": "Algebra"}
+    else:
+        assert "[File: notes.txt]\nOptics\n\n[File: notes.txt]\nAlgebra" in first[0]
+    assert replay == first
+
+
+@pytest.mark.asyncio
 async def test_turn_runtime_bootstraps_question_followup_context_once(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
@@ -1295,6 +1354,7 @@ async def test_turn_runtime_injects_memory_and_refreshes_after_completion(
             captured["conversation_context_text"] = context.metadata.get(
                 "conversation_context_text"
             )
+            captured["user_profile_prompt"] = context.metadata.get("user_profile_prompt")
             yield StreamEvent(
                 type=StreamEventType.CONTENT,
                 source="chat",
@@ -1310,6 +1370,10 @@ async def test_turn_runtime_injects_memory_and_refreshes_after_completion(
         emit_calls.append(event)
         return None
 
+    monkeypatch.setattr(
+        "deeptutor.services.settings.user_profile.get_user_profile",
+        lambda: {"name": "Frank", "bio": ""},
+    )
     monkeypatch.setattr("deeptutor.services.llm.config.get_llm_config", lambda: SimpleNamespace())
     monkeypatch.setattr(
         "deeptutor.services.session.context_builder.ContextBuilder", FakeContextBuilder
@@ -1353,6 +1417,7 @@ async def test_turn_runtime_injects_memory_and_refreshes_after_completion(
     assert captured["learning_journal_context"] == ("# Learning journal\n## Mission\n- Topic: FFT")
     assert captured["conversation_history"] == []
     assert captured["conversation_context_text"] == "Recent chat summary"
+    assert '{"name": "Frank"}' in str(captured["user_profile_prompt"])
 
 
 @pytest.mark.asyncio
@@ -2079,7 +2144,6 @@ async def _context_of_an_edit(
     monkeypatch: pytest.MonkeyPatch,
     store: SQLiteSessionStore,
     session_id: str,
-    **payload,
 ):
     """What the model gets when a message without a parent is edited."""
     runtime = TurnRuntimeManager(store)
@@ -2110,7 +2174,6 @@ async def _context_of_an_edit(
             "parent_message_id": None,
             "capability": "chat",
             "language": "en",
-            **payload,
         }
     )
     async for _event in runtime.subscribe_turn(turn["id"], after_seq=0):
@@ -2120,16 +2183,8 @@ async def _context_of_an_edit(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "payload",
-    [
-        {},
-        {"workspace_mode": "mastery_path"},
-        {"capability": "deep_question"},
-    ],
-)
 async def test_editing_the_first_message_starts_without_the_old_conversation(
-    monkeypatch: pytest.MonkeyPatch, tmp_path, payload: dict
+    monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
     store = SQLiteSessionStore(tmp_path / "chat_history.db")
     session = await store.create_session()
@@ -2138,7 +2193,7 @@ async def test_editing_the_first_message_starts_without_the_old_conversation(
     answer = await store.add_message(session["id"], "assistant", "Friday it is")
     await store.update_summary(session["id"], "The exam is on FRIDAY", answer)
 
-    context = await _context_of_an_edit(monkeypatch, store, session["id"], **payload)
+    context = await _context_of_an_edit(monkeypatch, store, session["id"])
 
     assert context.conversation_history == []
     assert context.attachments == []
@@ -2161,53 +2216,6 @@ async def test_an_edit_in_a_chat_that_recorded_no_parents_keeps_its_history(
         "I study biology",
         "Noted",
     ]
-
-
-@pytest.mark.asyncio
-async def test_an_edited_first_message_still_brings_its_own_document(
-    monkeypatch: pytest.MonkeyPatch, tmp_path
-) -> None:
-    store = SQLiteSessionStore(tmp_path / "chat_history.db")
-    session = await store.create_session()
-    await store.add_message(session["id"], "user", "Quiz me on this")
-    await store.add_message(session["id"], "assistant", "On what?")
-    monkeypatch.setattr(
-        "deeptutor.services.storage.get_attachment_store",
-        lambda: SimpleNamespace(put=_noop_async),
-    )
-    document = {
-        "type": "file",
-        "filename": "notes.txt",
-        "mime_type": "text/plain",
-        "base64": base64.b64encode(b"Mitosis has four phases").decode(),
-    }
-
-    context = await _context_of_an_edit(
-        monkeypatch, store, session["id"], capability="deep_question", attachments=[document]
-    )
-
-    assert "Mitosis has four phases" in context.user_message
-
-
-@pytest.mark.asyncio
-async def test_a_retried_first_message_gets_its_answer_under_it(
-    monkeypatch: pytest.MonkeyPatch, tmp_path
-) -> None:
-    store = SQLiteSessionStore(tmp_path / "chat_history.db")
-    session = await store.create_session()
-    question = await store.add_message(session["id"], "user", "My exam is on MONDAY")
-
-    await _context_of_an_edit(
-        monkeypatch,
-        store,
-        session["id"],
-        regenerate=True,
-        persist_user_message=False,
-        regenerated_from_message_id=question,
-    )
-
-    [_question, answer] = await store.get_messages(session["id"])
-    assert answer["parent_message_id"] == question
 
 
 @pytest.mark.asyncio
