@@ -732,11 +732,13 @@ def test_display_presentation_read_keeps_real_auth_and_method_boundary(display_s
     )
     # These methods have no real endpoint. FastAPI returns 405 before a handler
     # dependency runs; the separate guard matrix tests their policy exclusion.
-    for method in ("PUT", "POST", "PATCH", "DELETE", "HEAD", "OPTIONS"):
+    for method in ("PUT", "POST", "PATCH", "DELETE", "OPTIONS"):
         assert (
             client.request(method, "/api/settings/display", headers=headers["bob"]).status_code
             == 405
         )
+    # FastAPI 0.169+ routes HEAD to the GET endpoint, where the guard refuses it.
+    assert client.head("/api/settings/display", headers=headers["bob"]).status_code in {403, 405}
 
 
 @pytest.mark.parametrize(

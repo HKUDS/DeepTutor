@@ -969,6 +969,9 @@ const es = {
   layoutClassic: 'Clásico',
   alwaysOnTop: 'Siempre visible',
   forceReload: 'Forzar recarga',
+  minimizeToTray: 'Minimizar a la bandeja del sistema',
+  closeToTray: 'Minimizar a la bandeja del sistema al cerrar',
+  showWindow: 'Mostrar ventana',
 };
 
 const ru = {
