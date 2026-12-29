@@ -1129,3 +1129,748 @@ async def test_root_edit_and_implicit_append_use_only_the_new_branch(
         assert (await store.get_last_message(sid))["parent_message_id"] == retry
     finally:
         await registry.get(store).close()
+
+
+@pytest.mark.asyncio
+async def test_subscribe_turn_does_not_poll_store_per_live_event(tmp_path, monkeypatch) -> None:
+    store = SQLiteSessionStore(tmp_path / "hotpath.db")
+    coordinator = MemoryCoordinator(lease_ttl_seconds=30)
+    service, _registry = _service(store, coordinator, "worker-a")
+    if hasattr(service, "_monotonic"):
+        monkeypatch.setattr(service, "_monotonic", lambda: 100.0)
+
+    session = await store.ensure_session("hotpath-session")
+    turn_id = "turn-hotpath-single"
+    lease = await coordinator.acquire_turn(turn_id, session["id"], "worker-a")
+    assert lease is not None
+    await store.begin_turn(
+        session["id"],
+        capability="chat",
+        turn_id=turn_id,
+        owner_id=lease.owner_id,
+        fencing_token=lease.fencing_token,
+    )
+
+    wait_reached: dict[int, asyncio.Event] = {seq: asyncio.Event() for seq in range(51)}
+    real_wait = coordinator.wait_for_events
+
+    async def observed_wait(tid: str, after_seq: int, *, timeout: float = 1.0) -> None:
+        if tid == turn_id and after_seq in wait_reached:
+            wait_reached[after_seq].set()
+        await real_wait(tid, after_seq, timeout=timeout)
+
+    get_turn_calls = 0
+    real_get_turn = store.get_turn
+
+    async def counted_get_turn(tid: str):
+        nonlocal get_turn_calls
+        if tid == turn_id:
+            get_turn_calls += 1
+        return await real_get_turn(tid)
+
+    monkeypatch.setattr(coordinator, "wait_for_events", observed_wait)
+    monkeypatch.setattr(store, "get_turn", counted_get_turn)
+
+    async def consume() -> list[dict]:
+        return [event async for event in service.subscribe_turn(turn_id)]
+
+    consumer = asyncio.create_task(consume())
+    try:
+        published: list[dict] = []
+        for idx in range(50):
+            await asyncio.wait_for(wait_reached[idx].wait(), timeout=3)
+            ev = await coordinator.publish_event(
+                turn_id,
+                {"type": "content", "content": f"tok-{idx}", "session_id": session["id"]},
+            )
+            published.append(ev)
+        await asyncio.wait_for(wait_reached[50].wait(), timeout=3)
+        done = await coordinator.publish_event(
+            turn_id,
+            {
+                "type": "done",
+                "content": "",
+                "session_id": session["id"],
+                "metadata": {"status": "completed"},
+            },
+        )
+        published.append(done)
+        await store.append_events(turn_id, published, fencing_token=lease.fencing_token)
+        await coordinator.release_turn(lease)
+
+        received = await asyncio.wait_for(consumer, timeout=3)
+        assert [event["seq"] for event in received] == list(range(1, 52))
+        assert received[-1]["type"] == "done"
+        assert get_turn_calls == 1
+    finally:
+        if not consumer.done():
+            consumer.cancel()
+            await asyncio.gather(consumer, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_subscribe_turn_multi_subscriber_avoids_store_amplification(
+    tmp_path, monkeypatch
+) -> None:
+    store = SQLiteSessionStore(tmp_path / "hotpath_multi.db")
+    coordinator = MemoryCoordinator(lease_ttl_seconds=30)
+    service, _registry = _service(store, coordinator, "worker-a")
+    if hasattr(service, "_monotonic"):
+        monkeypatch.setattr(service, "_monotonic", lambda: 100.0)
+
+    session = await store.ensure_session("hotpath-multi-session")
+    turn_id = "turn-hotpath-multi"
+    lease = await coordinator.acquire_turn(turn_id, session["id"], "worker-a")
+    assert lease is not None
+    await store.begin_turn(
+        session["id"],
+        capability="chat",
+        turn_id=turn_id,
+        owner_id=lease.owner_id,
+        fencing_token=lease.fencing_token,
+    )
+
+    subscribers = 3
+    wait_counts: dict[int, int] = {seq: 0 for seq in range(31)}
+    wait_all_ready: dict[int, asyncio.Event] = {seq: asyncio.Event() for seq in range(31)}
+    real_wait = coordinator.wait_for_events
+
+    async def observed_wait(tid: str, after_seq: int, *, timeout: float = 1.0) -> None:
+        if tid == turn_id and after_seq in wait_counts:
+            wait_counts[after_seq] += 1
+            if wait_counts[after_seq] >= subscribers:
+                wait_all_ready[after_seq].set()
+        await real_wait(tid, after_seq, timeout=timeout)
+
+    get_turn_calls = 0
+    real_get_turn = store.get_turn
+
+    async def counted_get_turn(tid: str):
+        nonlocal get_turn_calls
+        if tid == turn_id:
+            get_turn_calls += 1
+        return await real_get_turn(tid)
+
+    monkeypatch.setattr(coordinator, "wait_for_events", observed_wait)
+    monkeypatch.setattr(store, "get_turn", counted_get_turn)
+
+    async def consume() -> list[dict]:
+        return [event async for event in service.subscribe_turn(turn_id)]
+
+    tasks = [asyncio.create_task(consume()) for _ in range(subscribers)]
+    try:
+        published: list[dict] = []
+        for idx in range(30):
+            await asyncio.wait_for(wait_all_ready[idx].wait(), timeout=3)
+            ev = await coordinator.publish_event(
+                turn_id,
+                {"type": "content", "content": f"tok-{idx}", "session_id": session["id"]},
+            )
+            published.append(ev)
+        await asyncio.wait_for(wait_all_ready[30].wait(), timeout=3)
+        done = await coordinator.publish_event(
+            turn_id,
+            {
+                "type": "done",
+                "content": "",
+                "session_id": session["id"],
+                "metadata": {"status": "completed"},
+            },
+        )
+        published.append(done)
+        await store.append_events(turn_id, published, fencing_token=lease.fencing_token)
+        await coordinator.release_turn(lease)
+
+        results = await asyncio.wait_for(asyncio.gather(*tasks), timeout=3)
+        for received in results:
+            assert [event["seq"] for event in received] == list(range(1, 32))
+            assert received[-1]["type"] == "done"
+        assert get_turn_calls == subscribers
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_subscribe_turn_reconciles_periodically_during_continuous_streaming(
+    tmp_path, monkeypatch
+) -> None:
+    store = SQLiteSessionStore(tmp_path / "continuous_reconcile.db")
+    coordinator = MemoryCoordinator(lease_ttl_seconds=30)
+    service, _registry = _service(store, coordinator, "worker-a")
+    clock = [0.0]
+    monkeypatch.setattr(service, "_monotonic", lambda: clock[0])
+
+    session = await store.ensure_session("continuous-reconcile-session")
+    turn_id = "turn-continuous-reconcile"
+    lease = await coordinator.acquire_turn(turn_id, session["id"], "worker-a")
+    assert lease is not None
+    await store.begin_turn(
+        session["id"],
+        capability="chat",
+        turn_id=turn_id,
+        owner_id=lease.owner_id,
+        fencing_token=lease.fencing_token,
+    )
+
+    get_turn_calls = 0
+    real_get_turn = store.get_turn
+
+    async def counted_get_turn(tid: str):
+        nonlocal get_turn_calls
+        if tid == turn_id:
+            get_turn_calls += 1
+        return await real_get_turn(tid)
+
+    real_read_events = coordinator.read_events
+    batch_index = 0
+
+    async def continuous_read_events(tid: str, after_seq: int = 0):
+        nonlocal batch_index
+        if tid == turn_id:
+            batch_index += 1
+            # Advance fake clock by 1.0s on every non-empty batch so the 2.0s
+            # deadline is crossed twice despite continuous streaming.
+            clock[0] += 1.0
+            if batch_index <= 4:
+                await coordinator.publish_event(
+                    turn_id,
+                    {
+                        "type": "content",
+                        "content": f"chunk-{batch_index}",
+                        "session_id": session["id"],
+                    },
+                )
+            elif batch_index == 5:
+                await coordinator.publish_event(
+                    turn_id,
+                    {
+                        "type": "done",
+                        "content": "",
+                        "session_id": session["id"],
+                        "metadata": {"status": "failed"},
+                    },
+                )
+        return await real_read_events(tid, after_seq)
+
+    monkeypatch.setattr(store, "get_turn", counted_get_turn)
+    monkeypatch.setattr(coordinator, "read_events", continuous_read_events)
+
+    received = await asyncio.wait_for(
+        asyncio.create_task(_collect_turn_events(service, turn_id)),
+        timeout=3,
+    )
+    assert [event["seq"] for event in received] == [1, 2, 3, 4, 5]
+    # Initial check (t=0) + due checks at t=2.0 and t=4.0 despite emitted=True.
+    assert get_turn_calls == 3
+
+
+async def _collect_turn_events(service: TurnApplicationService, turn_id: str) -> list[dict]:
+    return [event async for event in service.subscribe_turn(turn_id)]
+
+
+@pytest.mark.asyncio
+async def test_subscribe_turn_exits_when_turn_deleted_during_continuous_streaming(
+    tmp_path, monkeypatch
+) -> None:
+    store = SQLiteSessionStore(tmp_path / "delete_continuous.db")
+    coordinator = MemoryCoordinator(lease_ttl_seconds=30)
+    service, _registry = _service(store, coordinator, "worker-a")
+    clock = [0.0]
+    monkeypatch.setattr(service, "_monotonic", lambda: clock[0])
+
+    session = await store.ensure_session("delete-continuous-session")
+    turn_id = "turn-delete-continuous"
+    lease = await coordinator.acquire_turn(turn_id, session["id"], "worker-a")
+    assert lease is not None
+    await store.begin_turn(
+        session["id"],
+        capability="chat",
+        turn_id=turn_id,
+        owner_id=lease.owner_id,
+        fencing_token=lease.fencing_token,
+    )
+
+    real_read_events = coordinator.read_events
+    batch_index = 0
+
+    async def continuous_read_events(tid: str, after_seq: int = 0):
+        nonlocal batch_index
+        if tid == turn_id:
+            batch_index += 1
+            if batch_index == 2:
+                assert await store.delete_session(session["id"]) is True
+                clock[0] = service._LEASED_TURN_RECONCILE_SECONDS + 0.1
+            await coordinator.publish_event(
+                turn_id,
+                {"type": "content", "content": f"chunk-{batch_index}", "session_id": session["id"]},
+            )
+        return await real_read_events(tid, after_seq)
+
+    monkeypatch.setattr(coordinator, "read_events", continuous_read_events)
+
+    received = await asyncio.wait_for(_collect_turn_events(service, turn_id), timeout=3)
+    assert [event["seq"] for event in received] == [1, 2]
+    assert await store.get_turn(turn_id) is None
+    assert await coordinator.get_lease(turn_id) is not None
+
+
+@pytest.mark.asyncio
+async def test_subscribe_turn_exits_when_turn_deleted_during_idle_lease(
+    tmp_path, monkeypatch
+) -> None:
+    store = SQLiteSessionStore(tmp_path / "delete_idle.db")
+    coordinator = MemoryCoordinator(lease_ttl_seconds=30)
+    service, _registry = _service(store, coordinator, "worker-a")
+    clock = [0.0]
+    monkeypatch.setattr(service, "_monotonic", lambda: clock[0])
+
+    session = await store.ensure_session("delete-idle-session")
+    turn_id = "turn-delete-idle"
+    lease = await coordinator.acquire_turn(turn_id, session["id"], "worker-a")
+    assert lease is not None
+    await store.begin_turn(
+        session["id"],
+        capability="chat",
+        turn_id=turn_id,
+        owner_id=lease.owner_id,
+        fencing_token=lease.fencing_token,
+    )
+
+    entered_wait = asyncio.Event()
+    release_wait = asyncio.Event()
+
+    async def gated_wait(tid: str, after_seq: int, *, timeout: float = 1.0) -> None:
+        if tid == turn_id:
+            entered_wait.set()
+            await release_wait.wait()
+
+    monkeypatch.setattr(coordinator, "wait_for_events", gated_wait)
+
+    consumer = asyncio.create_task(_collect_turn_events(service, turn_id))
+    try:
+        await asyncio.wait_for(entered_wait.wait(), timeout=3)
+        assert await store.delete_session(session["id"]) is True
+        clock[0] = service._LEASED_TURN_RECONCILE_SECONDS + 0.1
+        release_wait.set()
+        received = await asyncio.wait_for(consumer, timeout=3)
+        assert received == []
+        assert await coordinator.get_lease(turn_id) is not None
+    finally:
+        release_wait.set()
+        if not consumer.done():
+            consumer.cancel()
+            await asyncio.gather(consumer, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_subscribe_turn_synthesizes_terminal_immediately_when_lease_disappears(
+    tmp_path, monkeypatch
+) -> None:
+    store = SQLiteSessionStore(tmp_path / "lease_loss_synth.db")
+    coordinator = MemoryCoordinator(lease_ttl_seconds=30)
+    service, _registry = _service(store, coordinator, "worker-a")
+    # Freeze clock so any accidental reconciliation throttling would stall.
+    monkeypatch.setattr(service, "_monotonic", lambda: 0.0)
+
+    session = await store.ensure_session("lease-loss-synth-session")
+    turn_id = "turn-lease-loss-synth"
+    lease = await coordinator.acquire_turn(turn_id, session["id"], "worker-a")
+    assert lease is not None
+    await store.begin_turn(
+        session["id"],
+        capability="chat",
+        turn_id=turn_id,
+        owner_id=lease.owner_id,
+        fencing_token=lease.fencing_token,
+    )
+    first = await coordinator.publish_event(
+        turn_id,
+        {"type": "content", "content": "partial", "session_id": session["id"]},
+    )
+    await store.append_events(turn_id, [first], fencing_token=lease.fencing_token)
+
+    waiting_after_first = asyncio.Event()
+    real_wait = coordinator.wait_for_events
+
+    async def observed_wait(tid: str, after_seq: int, *, timeout: float = 1.0) -> None:
+        if tid == turn_id and after_seq == 1:
+            waiting_after_first.set()
+        await real_wait(tid, after_seq, timeout=timeout)
+
+    monkeypatch.setattr(coordinator, "wait_for_events", observed_wait)
+
+    consumer = asyncio.create_task(_collect_turn_events(service, turn_id))
+    try:
+        await asyncio.wait_for(waiting_after_first.wait(), timeout=3)
+        # Transition to ordinary failed status (NOT worker_lost, which
+        # auto-appends durable terminal events in SQLiteSessionStore).
+        transitioned = await store.transition_turn(
+            turn_id,
+            "failed",
+            expected_status="running",
+            fencing_token=lease.fencing_token,
+            error="upstream crash",
+            failure_code="upstream_crash",
+            retryable=True,
+        )
+        assert transitioned is True
+        assert [event["seq"] for event in await store.get_events(turn_id)] == [1]
+
+        await coordinator.release_turn(lease)
+        received = await asyncio.wait_for(consumer, timeout=3)
+        assert [(event["seq"], event["type"]) for event in received] == [
+            (1, "content"),
+            (2, "error"),
+            (3, "done"),
+        ]
+        assert received[1]["metadata"]["synthesized"] is True
+        assert received[1]["metadata"]["turn_terminal"] is True
+        assert received[2]["metadata"]["status"] == "failed"
+        assert received[2]["metadata"]["synthesized"] is True
+        assert received[2]["metadata"]["error_code"] == "upstream_crash"
+    finally:
+        if not consumer.done():
+            consumer.cancel()
+            await asyncio.gather(consumer, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_subscribe_turn_does_not_synthesize_while_owned_across_reconcile_deadline(
+    tmp_path, monkeypatch
+) -> None:
+    store = SQLiteSessionStore(tmp_path / "owned_terminal_deadline.db")
+    coordinator = MemoryCoordinator(lease_ttl_seconds=30)
+    service, _registry = _service(store, coordinator, "worker-a")
+    clock = [0.0]
+    monkeypatch.setattr(service, "_monotonic", lambda: clock[0])
+
+    session = await store.ensure_session("owned-terminal-deadline-session")
+    turn_id = "turn-owned-terminal-deadline"
+    lease = await coordinator.acquire_turn(turn_id, session["id"], "worker-a")
+    assert lease is not None
+    await store.begin_turn(
+        session["id"],
+        capability="chat",
+        turn_id=turn_id,
+        owner_id=lease.owner_id,
+        fencing_token=lease.fencing_token,
+    )
+    await store.transition_turn(
+        turn_id,
+        "completed",
+        expected_status="running",
+        fencing_token=lease.fencing_token,
+    )
+
+    reconciled_terminal = asyncio.Event()
+    real_get_turn = store.get_turn
+    get_turn_calls = 0
+
+    async def observed_get_turn(tid: str):
+        nonlocal get_turn_calls
+        row = await real_get_turn(tid)
+        if tid == turn_id:
+            get_turn_calls += 1
+            if get_turn_calls >= 2:
+                reconciled_terminal.set()
+        return row
+
+    entered_wait = asyncio.Event()
+    release_wait = asyncio.Event()
+
+    async def gated_wait(tid: str, after_seq: int, *, timeout: float = 1.0) -> None:
+        if tid == turn_id:
+            entered_wait.set()
+            await release_wait.wait()
+
+    monkeypatch.setattr(store, "get_turn", observed_get_turn)
+    monkeypatch.setattr(coordinator, "wait_for_events", gated_wait)
+
+    stream = service.subscribe_turn(turn_id)
+    first_event = asyncio.create_task(anext(stream))
+    try:
+        await asyncio.wait_for(entered_wait.wait(), timeout=3)
+        clock[0] = service._LEASED_TURN_RECONCILE_SECONDS + 0.1
+        release_wait.set()
+        await asyncio.wait_for(reconciled_terminal.wait(), timeout=3)
+        await asyncio.sleep(0.05)
+        assert not first_event.done(), "must not synthesize DONE while owner lease is active"
+
+        done = await coordinator.publish_event(
+            turn_id,
+            {
+                "type": "done",
+                "metadata": {"status": "completed", "assistant_message_id": "real-msg-1"},
+            },
+        )
+        await store.append_events(turn_id, [done], fencing_token=lease.fencing_token)
+        await coordinator.release_turn(lease)
+
+        received = await asyncio.wait_for(first_event, timeout=3)
+        assert received["type"] == "done"
+        assert received["metadata"]["assistant_message_id"] == "real-msg-1"
+        assert not received["metadata"].get("synthesized")
+    finally:
+        release_wait.set()
+        first_event.cancel()
+        await asyncio.gather(first_event, return_exceptions=True)
+        await stream.aclose()
+
+
+@pytest.mark.asyncio
+async def test_subscribe_turn_replays_durable_done_after_release_and_eviction_during_yield(
+    tmp_path, monkeypatch
+) -> None:
+    store = SQLiteSessionStore(tmp_path / "evict_during_yield.db")
+    coordinator = MemoryCoordinator(lease_ttl_seconds=30)
+    service, _registry = _service(store, coordinator, "worker-a")
+    monkeypatch.setattr(service, "_monotonic", lambda: 0.0)
+
+    session = await store.ensure_session("evict-during-yield-session")
+    turn_id = "turn-evict-during-yield"
+    lease = await coordinator.acquire_turn(turn_id, session["id"], "worker-a")
+    assert lease is not None
+    await store.begin_turn(
+        session["id"],
+        capability="chat",
+        turn_id=turn_id,
+        owner_id=lease.owner_id,
+        fencing_token=lease.fencing_token,
+    )
+    first = await coordinator.publish_event(
+        turn_id,
+        {"type": "content", "content": "chunk-1", "session_id": session["id"]},
+    )
+
+    wait_calls = 0
+    real_wait = service._wait_for_turn_events
+
+    async def spied_wait(tid: str, after_seq: int) -> None:
+        nonlocal wait_calls
+        wait_calls += 1
+        await real_wait(tid, after_seq)
+
+    monkeypatch.setattr(service, "_wait_for_turn_events", spied_wait)
+
+    stream = service.subscribe_turn(turn_id)
+    try:
+        received_first = await asyncio.wait_for(anext(stream), timeout=3)
+        assert received_first["seq"] == 1
+
+        # While the subscriber is paused inside consumer yield, the owner
+        # publishes DONE, persists both events, releases the lease, and
+        # recovery evicts the in-memory stream.
+        done = await coordinator.publish_event(
+            turn_id,
+            {
+                "type": "done",
+                "metadata": {"status": "completed", "assistant_message_id": "msg-evicted"},
+            },
+        )
+        await store.append_events(turn_id, [first, done], fencing_token=lease.fencing_token)
+        await coordinator.release_turn(lease)
+        await coordinator.acknowledge_expired_turn(turn_id)
+
+        remaining = [event async for event in stream]
+        assert len(remaining) == 1
+        assert remaining[0]["type"] == "done"
+        assert remaining[0]["metadata"]["assistant_message_id"] == "msg-evicted"
+        assert wait_calls == 0
+    finally:
+        await stream.aclose()
+
+
+@pytest.mark.asyncio
+async def test_subscribe_turn_recovers_when_lease_released_before_wait_registration(
+    tmp_path, monkeypatch
+) -> None:
+    store = SQLiteSessionStore(tmp_path / "release_before_wait.db")
+    coordinator = MemoryCoordinator(lease_ttl_seconds=30)
+    service, _registry = _service(store, coordinator, "worker-a")
+    monkeypatch.setattr(service, "_monotonic", lambda: 0.0)
+
+    session = await store.ensure_session("release-before-wait-session")
+    turn_id = "turn-release-before-wait"
+    lease = await coordinator.acquire_turn(turn_id, session["id"], "worker-a")
+    assert lease is not None
+    await store.begin_turn(
+        session["id"],
+        capability="chat",
+        turn_id=turn_id,
+        owner_id=lease.owner_id,
+        fencing_token=lease.fencing_token,
+    )
+
+    real_get_lease = coordinator.get_lease
+    raced = False
+
+    async def racing_get_lease(tid: str):
+        nonlocal raced
+        current = await real_get_lease(tid)
+        if tid == turn_id and not raced and current is not None:
+            raced = True
+            # Release ownership right after get_lease() returns active, before
+            # subscribe_turn registers a waiter in wait_for_events().
+            await store.transition_turn(
+                turn_id,
+                "cancelled",
+                expected_status="running",
+                fencing_token=lease.fencing_token,
+            )
+            await coordinator.release_turn(lease)
+        return current
+
+    monkeypatch.setattr(coordinator, "get_lease", racing_get_lease)
+
+    # Exercises MemoryCoordinator.wait_for_events' real 0.5s timeout recovery.
+    received = await asyncio.wait_for(_collect_turn_events(service, turn_id), timeout=3)
+    assert raced is True
+    assert len(received) == 1
+    assert received[0]["type"] == "done"
+    assert received[0]["metadata"]["status"] == "cancelled"
+    assert received[0]["metadata"]["synthesized"] is True
+
+
+@pytest.mark.asyncio
+async def test_subscribe_turn_backs_off_when_closed_coordinator_retains_lease(
+    tmp_path, monkeypatch
+) -> None:
+    import deeptutor.app.service as service_module
+
+    store = SQLiteSessionStore(tmp_path / "closed_coordinator.db")
+    coordinator = MemoryCoordinator(lease_ttl_seconds=30)
+    service, _registry = _service(store, coordinator, "worker-a")
+    monkeypatch.setattr(service, "_monotonic", lambda: 0.0)
+
+    session = await store.ensure_session("closed-coordinator-session")
+    turn_id = "turn-closed-coordinator"
+    lease = await coordinator.acquire_turn(turn_id, session["id"], "worker-a")
+    assert lease is not None
+    await store.begin_turn(
+        session["id"],
+        capability="chat",
+        turn_id=turn_id,
+        owner_id=lease.owner_id,
+        fencing_token=lease.fencing_token,
+    )
+    # close() marks _closed=True without clearing active leases, causing
+    # wait_for_events() to return immediately.
+    await coordinator.close()
+
+    wait_calls = 0
+    backoff_sleeps = 0
+    backoff_fired = asyncio.Event()
+    real_wait = service._wait_for_turn_events
+    real_sleep = service_module.asyncio.sleep
+
+    async def bounded_wait(tid: str, after_seq: int) -> None:
+        nonlocal wait_calls
+        wait_calls += 1
+        assert wait_calls <= 10, "closed coordinator spun without fast-wait backoff"
+        await real_wait(tid, after_seq)
+
+    async def observed_sleep(delay: float, *args, **kwargs):
+        nonlocal backoff_sleeps
+        if delay == service._FAST_WAIT_BACKOFF_SECONDS:
+            backoff_sleeps += 1
+            backoff_fired.set()
+        return await real_sleep(delay, *args, **kwargs)
+
+    monkeypatch.setattr(service, "_wait_for_turn_events", bounded_wait)
+    monkeypatch.setattr(service_module.asyncio, "sleep", observed_sleep)
+
+    heartbeat_ticks = 0
+
+    async def heartbeat() -> None:
+        nonlocal heartbeat_ticks
+        while not backoff_fired.is_set():
+            heartbeat_ticks += 1
+            await real_sleep(0)
+
+    consumer = asyncio.create_task(_collect_turn_events(service, turn_id))
+    hb_task = asyncio.create_task(heartbeat())
+    try:
+        await asyncio.wait_for(backoff_fired.wait(), timeout=2)
+        await asyncio.wait_for(hb_task, timeout=1)
+        assert backoff_sleeps >= 1
+        assert heartbeat_ticks >= 1
+    finally:
+        consumer.cancel()
+        hb_task.cancel()
+        await asyncio.gather(consumer, hb_task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_subscribe_turn_handles_stale_only_coordinator_events_without_spinning(
+    tmp_path, monkeypatch
+) -> None:
+    store = SQLiteSessionStore(tmp_path / "stale_events.db")
+    coordinator = MemoryCoordinator(lease_ttl_seconds=30)
+    service, _registry = _service(store, coordinator, "worker-a")
+    monkeypatch.setattr(service, "_monotonic", lambda: 0.0)
+
+    session = await store.ensure_session("stale-events-session")
+    turn_id = "turn-stale-events"
+    lease = await coordinator.acquire_turn(turn_id, session["id"], "worker-a")
+    assert lease is not None
+    await store.begin_turn(
+        session["id"],
+        capability="chat",
+        turn_id=turn_id,
+        owner_id=lease.owner_id,
+        fencing_token=lease.fencing_token,
+    )
+    first = await coordinator.publish_event(
+        turn_id,
+        {"type": "content", "content": "already-seen", "session_id": session["id"]},
+    )
+    await store.append_events(turn_id, [first], fencing_token=lease.fencing_token)
+
+    get_lease_calls = 0
+    real_get_lease = coordinator.get_lease
+
+    async def observed_get_lease(tid: str):
+        nonlocal get_lease_calls
+        if tid == turn_id:
+            get_lease_calls += 1
+        return await real_get_lease(tid)
+
+    stale_returned = False
+    ready_done = False
+
+    async def stale_then_done_read(tid: str, after_seq: int = 0):
+        nonlocal stale_returned
+        if tid == turn_id and not ready_done:
+            stale_returned = True
+            # Non-empty response containing only seq <= last_seq.
+            return [dict(first)]
+        return [
+            {
+                "type": "done",
+                "seq": 2,
+                "turn_id": turn_id,
+                "session_id": session["id"],
+                "metadata": {"status": "failed"},
+            }
+        ]
+
+    wait_calls = 0
+
+    async def advancing_wait(tid: str, after_seq: int) -> None:
+        nonlocal wait_calls, ready_done
+        wait_calls += 1
+        assert wait_calls <= 2, "stale-only coordinator events spun"
+        ready_done = True
+
+    monkeypatch.setattr(coordinator, "get_lease", observed_get_lease)
+    monkeypatch.setattr(coordinator, "read_events", stale_then_done_read)
+    monkeypatch.setattr(service, "_wait_for_turn_events", advancing_wait)
+
+    received = await asyncio.wait_for(_collect_turn_events(service, turn_id), timeout=3)
+    assert stale_returned is True
+    assert get_lease_calls >= 1
+    assert wait_calls == 1
+    assert [(event["seq"], event["type"]) for event in received] == [(1, "content"), (2, "done")]

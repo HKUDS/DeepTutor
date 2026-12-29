@@ -354,7 +354,12 @@ class TurnApplicationService:
     #
     # The cap below exists only for a leaked lease; it is not the normal path.
     _POST_DONE_MAX_SECONDS = 30.0
+    _LEASED_TURN_RECONCILE_SECONDS = 2.0
+    _FAST_WAIT_BACKOFF_SECONDS = 0.05
     _CANCEL_WAIT_INTERVAL_SECONDS = 0.05
+
+    def _monotonic(self) -> float:
+        return time.monotonic()
 
     @staticmethod
     def _done_has_tail(event: dict[str, Any]) -> bool:
@@ -370,6 +375,7 @@ class TurnApplicationService:
         store, _runtime = self._resolve()
         if await store.get_turn(turn_id) is None:
             return
+        last_turn_check = self._monotonic()
         last_seq = max(0, int(after_seq))
         done = False
         tail_possible = False
@@ -391,13 +397,19 @@ class TurnApplicationService:
         # including durable events committed after the initial replay (#1971).
 
         first_done_at: float | None = time.monotonic() if done else None
+        last_wait_fast = False
         while True:
             emitted = False
+            lease_checked = False
+            has_lease = False
             events = await self.coordinator.read_events(turn_id, last_seq)
-            if not events and await self.coordinator.get_lease(turn_id) is None:
-                # The completed in-memory stream may have been reclaimed
-                # while this subscriber was paused. Its durable tail remains.
-                events = await store.get_events(turn_id, last_seq)
+            if not events:
+                lease_checked = True
+                has_lease = await self.coordinator.get_lease(turn_id) is not None
+                if not has_lease:
+                    # The completed in-memory stream may have been reclaimed
+                    # while this subscriber was paused. Its durable tail remains.
+                    events = await store.get_events(turn_id, last_seq)
             for event in events:
                 seq = int(event.get("seq") or 0)
                 if seq <= last_seq:
@@ -425,7 +437,32 @@ class TurnApplicationService:
                 if not emitted:
                     await self._wait_for_turn_events(turn_id, last_seq)
                 continue
+            # While the turn still has a live owner lease, a terminal row cannot
+            # trigger synthesis (#1971). Reconcile turn existence/visibility on a
+            # bounded interval (even during continuous streaming) rather than
+            # querying the store on every streamed event.
+            reconcile_due = (
+                self._monotonic() - last_turn_check >= self._LEASED_TURN_RECONCILE_SECONDS
+            )
+            if emitted and not reconcile_due:
+                last_wait_fast = False
+                continue
+            if not emitted:
+                if not lease_checked:
+                    has_lease = await self.coordinator.get_lease(turn_id) is not None
+                if has_lease and not reconcile_due:
+                    # Prevent event-loop starvation if a closed coordinator or
+                    # custom adapter returns immediately from wait_for_events().
+                    wait_started = time.monotonic()
+                    await self._wait_for_turn_events(turn_id, last_seq)
+                    wait_fast = (time.monotonic() - wait_started) < 0.01
+                    if last_wait_fast and wait_fast:
+                        await asyncio.sleep(self._FAST_WAIT_BACKOFF_SECONDS)
+                    last_wait_fast = wait_fast
+                    continue
+            last_wait_fast = False
             turn = await store.get_turn(turn_id)
+            last_turn_check = self._monotonic()
             if turn is None:
                 return
             status = str(turn.get("status") or "")
