@@ -866,16 +866,16 @@ export default function NoteEditor({
       pasteHandler: ({ event, editor, defaultPasteHandler }) => {
         const selection = readChatMathClipboard(event.clipboardData)
         if (!selection) return defaultPasteHandler()
-        const insideCode = editor.transact(
-          tr => tr.selection.$from.parent.type.spec.code && tr.selection.$to.parent.type.spec.code
+        const intoTopLevelParagraph = editor.transact(({ selection: { $from, $to } }) =>
+          $from.depth === 3 && $from.parent.type.name === 'paragraph' && $from.sameParent($to)
         )
-        if (insideCode) return defaultPasteHandler()
+        if (!intoTopLevelParagraph) return defaultPasteHandler()
         const blocks = selection.map((block): NonNullable<Parameters<typeof editor.blocksToFullHTML>[0]>[number] => {
           switch (block.kind) {
             case 'displayMath':
               return { type: 'math', props: { formula: block.value } }
             case 'codeBlock':
-              return { type: 'codeBlock', content: block.value }
+              return { type: 'codeBlock', props: { language: block.language }, content: block.value }
             case 'paragraph':
               return {
                 type: 'paragraph',
@@ -885,8 +885,14 @@ export default function NoteEditor({
               }
           }
         })
+        let html: string
+        try {
+          html = editor.blocksToFullHTML(blocks)
+        } catch {
+          return defaultPasteHandler()
+        }
         // Keep the literal whitespace in our serialized slice when ProseMirror parses it.
-        editor.pasteHTML(`<div style="white-space: pre-wrap">${editor.blocksToFullHTML(blocks)}</div>`, true)
+        editor.pasteHTML(`<div style="white-space: pre-wrap">${html}</div>`, true)
         return true
       },
       dictionary: (() => {

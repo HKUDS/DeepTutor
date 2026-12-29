@@ -72,24 +72,35 @@ it('distinguishes literal dollar text and code from KaTeX and keeps adjoining bl
   ])
 })
 
-it('expands just the two touched edge formulas and keeps the intervening text', () => {
-  const root = renderMath(`${inline('a^2')} between ${inline('b^3')} after ${inline('c^4')}`)
-  const glyphs = root.querySelectorAll('.katex-html .mord.mathnormal')
+it('rejects cutting into paragraph text or a rendered formula', () => {
+  const root = renderMath(`<p>Before ${inline('q')} after</p>`)
+  const paragraph = root.firstElementChild!
   const range = document.createRange()
-  range.setStart(glyphs[0].firstChild!, 0)
-  range.setEnd(glyphs[1].firstChild!, 1)
-  const { plain, blocks } = encode(range)
-  expect(plain).toBe('$a^2$ between $b^3$')
-  expect(blocks).toEqual([{ kind: 'paragraph', parts: [
-    { kind: 'inlineMath', value: 'a^2' },
-    { kind: 'text', value: ' between ' },
-    { kind: 'inlineMath', value: 'b^3' },
-  ] }])
-  range.setStart(glyphs[1].firstChild!, 0)
-  expect(encode(range).plain).toBe('$b^3$')
-  expect(encode(range).blocks).toEqual([
-    { kind: 'paragraph', parts: [{ kind: 'inlineMath', value: 'b^3' }] },
-  ])
+  range.setStart(paragraph.firstChild!, 1)
+  range.setEnd(paragraph.lastChild!, paragraph.lastChild!.textContent!.length)
+  expect(encode(range).custom).toBeNull()
+  range.selectNodeContents(paragraph.querySelector('.katex-html')!)
+  expect(encode(range).custom).toBeNull()
+  range.setStart(paragraph.firstChild!, 0)
+  range.setEnd(paragraph.lastChild!, paragraph.lastChild!.textContent!.length)
+  expect(encode(range).blocks).toHaveLength(1)
+})
+
+it.each([
+  ['list', '<ul><li><p>Container FORMULA</p></li></ul>'],
+  ['quote', '<blockquote><p>Container FORMULA</p></blockquote>'],
+  ['table', '<table><tr><td><p>Container FORMULA</p></td></tr></table>'],
+  ['styled paragraph', '<p><strong>Container FORMULA</strong></p>'],
+  ['explicit paragraph formatting', '<p style="text-align:right">Container FORMULA</p>'],
+])('leaves %s selections and mixed ranges on the ordinary path', (_, fixture) => {
+  const root = renderMath(`<p>Top ${inline('q')}</p>${fixture.replace('FORMULA', inline('r'))}`)
+  const range = document.createRange()
+  range.selectNodeContents(root.firstElementChild!)
+  expect(encode(range).custom).not.toBeNull()
+  range.selectNodeContents(root.lastElementChild!)
+  expect(encode(range).custom).toBeNull()
+  range.selectNodeContents(root)
+  expect(encode(range).custom).toBeNull()
 })
 
 it('keeps a selected multiline display formula whole', () => {
@@ -113,17 +124,17 @@ it('keeps plain and cross-message selections on the ordinary clipboard path', ()
 })
 
 it('retains selected code blocks as code and omits custom data for a truncated selection', () => {
-  const root = renderMath(`<pre><code>$code$\nsecond line</code></pre>${inline('q')}`)
+  const root = renderMath(`<pre><code>$code$\nsecond line</code></pre><p>${inline('q')}</p>`)
   const range = document.createRange()
   range.selectNodeContents(root)
-  expect(encode(range).blocks?.[0]).toEqual({ kind: 'codeBlock', value: '$code$\nsecond line' })
+  expect(encode(range).blocks?.[0]).toEqual({ kind: 'codeBlock', value: '$code$\nsecond line', language: 'text' })
   root.append(document.createTextNode('x'.repeat(12_000)))
   range.selectNodeContents(root)
   expect(encode(range).custom).toBeNull()
 })
 
 it('rejects unsupported, oversize and unrelated data before building editor blocks', () => {
-  const root = renderMath(inline('q'))
+  const root = renderMath(`<p>${inline('q')}</p>`)
   const range = document.createRange()
   range.selectNodeContents(root)
   const { plain, custom } = encode(range)
@@ -132,18 +143,18 @@ it('rejects unsupported, oversize and unrelated data before building editor bloc
   expect(decode(plain, custom, ['Files'])).toBeNull()
   expect(decode('$r$', custom)).toBeNull()
   expect(decode(plain, custom!.replace('"value":"q"', '"value":"different"'))).toBeNull()
-  expect(decode(plain, custom!.replace('"version":2', '"version":1'))).toBeNull()
+  expect(decode(plain, custom!.replace('"version":3', '"version":1'))).toBeNull()
   expect(decode(plain, '{')).toBeNull()
   expect(decode(plain, custom!.padEnd(64_001))).toBeNull()
   const tooMany = '$q$'.repeat(65)
   expect(decode(tooMany, JSON.stringify({
-    version: 2,
+    version: 3,
     blocks: [{ kind: 'paragraph', parts: Array.from({ length: 65 }, () => ({ kind: 'inlineMath', value: 'q' })) }],
   }))).toBeNull()
   const oversizedFormula = 'q'.repeat(2_049)
   const oversizedPlain = '$' + oversizedFormula + '$'
   expect(decode(oversizedPlain, JSON.stringify({
-    version: 2,
+    version: 3,
     blocks: [{ kind: 'paragraph', parts: [{ kind: 'inlineMath', value: oversizedFormula }] }],
   }))).toBeNull()
 })
@@ -163,18 +174,20 @@ it.each([
       { kind: visible.startsWith('print') ? 'code' : 'text', value: changed },
       { kind: 'inlineMath', value: 'q' },
     ] }]
-  expect(decode(visible + separator + '$q$', JSON.stringify({ version: 2, blocks }))).toBeNull()
+  expect(decode(visible + separator + '$q$', JSON.stringify({ version: 3, blocks }))).toBeNull()
 })
 
 it.each([[false, false], [true, false], [true, true]])(
-  'copies complete and partial real Prism code (line numbers=%s, wrap=%s)',
+  'copies complete real Prism code and rejects partial code (line numbers=%s, wrap=%s)',
   (lineNumbers, wrap) => {
     prismSettings.lineNumbers = lineNumbers
     prismSettings.wrap = wrap
     const raw = 'if True:\n    print("a  b")\n\tprint("x y")'
     const { container } = render(<div className="md-renderer">
-      <RichCodeBlock raw={raw} lang="python" />
-      <span dangerouslySetInnerHTML={{ __html: inline('q') }} />
+      <div data-chat-copy-code-shell><div data-chat-copy-code-shell>
+        <RichCodeBlock raw={raw} lang="python" />
+      </div></div>
+      <p dangerouslySetInnerHTML={{ __html: inline('q') }} />
     </div>)
     const root = container.firstElementChild!
     const pre = root.querySelector('pre')!
@@ -184,7 +197,7 @@ it.each([[false, false], [true, false], [true, true]])(
     range.selectNodeContents(root)
     const full = encode(range)
     expect(full.plain).toBe(raw + '\n\n$q$')
-    expect(full.blocks?.[0]).toEqual({ kind: 'codeBlock', value: raw })
+    expect(full.blocks?.[0]).toEqual({ kind: 'codeBlock', value: raw, language: 'python' })
     expect(decode(full.plain.replace(/\n/g, '\r\n'), full.custom)).toEqual(full.blocks)
 
     const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT)
@@ -192,8 +205,7 @@ it.each([[false, false], [true, false], [true, true]])(
     while (text && !text.textContent?.includes('a  b')) text = walker.nextNode()
     range.setStart(text!, text!.textContent!.indexOf('a  b') + 1)
     const partial = encode(range)
-    expect(partial.plain).toBe('  b")\n\tprint("x y")\n\n$q$')
-    expect(partial.blocks?.[0]).toEqual({ kind: 'codeBlock', value: '  b")\n\tprint("x y")' })
+    expect(partial.custom).toBeNull()
     const gutter = pre.querySelector('.react-syntax-highlighter-line-number')
     if (gutter) {
       range.setStart(gutter.firstChild!, 0)

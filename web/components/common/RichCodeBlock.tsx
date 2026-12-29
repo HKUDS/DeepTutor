@@ -53,6 +53,7 @@ export default function RichCodeBlock({
 
   return (
     <div
+      data-chat-copy-code={lang || "text"}
       className={`md-code-block overflow-hidden rounded-xl border border-[var(--border)] ${
         className || ""
       }`}

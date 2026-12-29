@@ -77,6 +77,7 @@ function CodeBlockFallback({
   const plain = !lang || ["text", "txt", "plain", "plaintext", "none"].includes(lang);
   return (
     <div
+      data-chat-copy-code={lang || "text"}
       className={`md-code-block overflow-hidden rounded-xl border border-[var(--border)] ${
         className || ""
       }`}
@@ -491,7 +492,7 @@ export default function RichMarkdownRenderer({
     tr: ({ node, ...props }: any) => (
       <tr className="transition-colors hover:bg-[var(--muted)]/60" {...props} />
     ),
-    pre: ({ children }: any) => <div dir="ltr">{children}</div>,
+    pre: ({ children }: any) => <div dir="ltr" data-chat-copy-code-shell>{children}</div>,
     code: ({ node, className: blockClassName, children, ...props }: any) => {
       const raw = String(children).replace(/\n$/, "");
       const langMatch = /language-([A-Za-z0-9_+#.-]+)/.exec(
@@ -557,7 +558,7 @@ export default function RichMarkdownRenderer({
       // theme instead of the washed-out fallback panel.
       if (isMultiline && enableCode) {
         return (
-          <div className="learning-text-excluded" {...lineProps}>
+          <div className="learning-text-excluded" data-chat-copy-code-shell {...lineProps}>
             <React.Suspense
               fallback={<CodeBlockFallback raw={raw} lang={lang || "text"} className={gap} />}
             >
