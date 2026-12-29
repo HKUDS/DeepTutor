@@ -4,8 +4,8 @@ import type { MouseEvent } from 'react'
 import Link from 'next/link'
 import { useTranslation } from 'react-i18next'
 import { Pin } from 'lucide-react'
-import { FeatureCrumb, InstanceCrumb } from '@/components/layout/LocationCrumbs'
-import type { useShelfFeature } from '@/components/sidebar/PageBar'
+import { InstanceCrumb } from '@/components/layout/LocationCrumbs'
+import { FeatureCrumb, type useShelfFeature } from '@/components/sidebar/PageBar'
 import type { NotePage, NoteSummary } from '@/lib/notes-api'
 
 function Crumb({

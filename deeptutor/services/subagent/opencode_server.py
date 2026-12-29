@@ -32,8 +32,8 @@ import time
 
 import httpx
 
-from deeptutor.runtime.process import kill_process_tree
 from deeptutor.services.subagent.process import resolve_cli_command
+from deeptutor.utils.process import kill_process_tree
 
 logger = logging.getLogger(__name__)
 

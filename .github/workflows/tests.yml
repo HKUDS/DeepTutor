@@ -9,6 +9,7 @@ on:
       - main
       - dev
       - preview
+      - sprint
     paths:
       - "deeptutor/**"
       - "deeptutor_cli/**"
@@ -26,6 +27,7 @@ on:
       - main
       - dev
       - preview
+      - sprint
     paths:
       - "deeptutor/**"
       - "deeptutor_cli/**"
@@ -264,6 +266,26 @@ jobs:
         run: |
           lint-imports
           python scripts/check_architecture.py
+
+      - name: Enforce architecture baseline only shrinks
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          ALLOW_BASELINE_GROWTH: ${{ contains(github.event.pull_request.labels.*.name, 'architecture-baseline-growth') }}
+        run: |
+          base_baseline="$(mktemp)"
+          trap 'rm -f "$base_baseline"' EXIT
+          git fetch --no-tags --depth=1 origin "refs/heads/${BASE_REF}"
+          if git cat-file -e "FETCH_HEAD:scripts/architecture_baseline.json" 2>/dev/null; then
+            git show "FETCH_HEAD:scripts/architecture_baseline.json" > "$base_baseline"
+            if [ "${ALLOW_BASELINE_GROWTH}" = "true" ]; then
+              python scripts/check_architecture.py --compare-baseline "$base_baseline" --allow-growth
+            else
+              python scripts/check_architecture.py --compare-baseline "$base_baseline"
+            fi
+          else
+            echo "Architecture baseline does not exist on ${BASE_REF} yet; skipping growth check."
+          fi
 
   web-tests:
     name: Web Node Tests

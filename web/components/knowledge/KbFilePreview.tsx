@@ -27,12 +27,20 @@ import {
 // `loading` keeps chunk-load suspension *inside* the preview pane. Without it,
 // the suspension bubbles up to the route-level <Suspense> wrapping the whole
 // page, so first-preview / file-type-switch flashed the entire page to a
-// spinner.
-const PreviewLoading = () => (
-  <div className="flex h-full w-full items-center justify-center bg-[var(--background)]">
-    <Loader2 className="h-4 w-4 animate-spin text-[var(--muted-foreground)]" />
-  </div>
-);
+// spinner. Matches TextPreview's own loading state, which follows it while the
+// file is read, so the two waits look like one.
+function PreviewLoading() {
+  const { t } = useTranslation();
+  return (
+    <div
+      role="status"
+      className="flex h-full w-full items-center justify-center gap-2 bg-[var(--background)] text-[13px] text-[var(--foreground)]"
+    >
+      <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+      <span>{t("Loading preview…")}</span>
+    </div>
+  );
+}
 
 // Reuse the chat renderers — they're pure presentation given (url, filename)
 // and don't carry chat-specific state. next/dynamic's compiler requires the

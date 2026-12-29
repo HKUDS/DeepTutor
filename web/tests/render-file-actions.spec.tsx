@@ -3,7 +3,10 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { RenderFileActions } from '@/components/math-animator/RenderFileActions'
 
-const mocks = vi.hoisted(() => ({ fetch: vi.fn() }))
+const mocks = vi.hoisted(() => ({ fetch: vi.fn(), admin: true }))
+vi.mock('@/hooks/useAuthStatus', () => ({
+  useAuthStatus: () => ({ statusAvailable: true, enabled: true, isAdmin: mocks.admin }),
+}))
 vi.mock('@/lib/api', () => ({ apiFetch: (...args: unknown[]) => mocks.fetch(...args) }))
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
