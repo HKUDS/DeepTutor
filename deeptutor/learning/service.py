@@ -3697,22 +3697,33 @@ class LearningService:
         # the earlier explanation in this session; grading it alone would
         # mark a full answer partial.
         pending = ""
+        pending_turns: list[str] = []
         pending_binding: tuple[str, str] | None = None
         if session_id:
-            _, pending_context = self._store.mutate(
+            _, (pending_context, pending_turns) = self._store.mutate(
                 book_id,
-                lambda tx: tx.pending_explanation_context(
-                    kp_id, session_id=session_id, turn_id=turn_id
+                lambda tx: (
+                    tx.pending_explanation_context(kp_id, session_id=session_id, turn_id=turn_id),
+                    tx.pending_explanation_turns(kp_id, session_id=session_id, turn_id=turn_id),
                 ),
             )
             pending, pending_binding = pending_context
+        turns = [answer]
         if pending and len(pending) + len(answer) + 2 <= 10000:
+            turns = [*pending_turns, answer]
             answer = f"{pending}\n\n{answer}"
             if prerequisite_binding and pending_binding != prerequisite_binding[:2]:
                 prerequisite_binding = None
         else:
             pending = ""
             pending_binding = None
+        # Ordered turns let a later correction supersede an earlier claim; a
+        # flat string made a withdrawn claim an open contradiction (#3539).
+        learner_answer_field = (
+            {"learner_turns": [{"turn": i, "text": text} for i, text in enumerate(turns, 1)]}
+            if len(turns) > 1
+            else {"answer": answer}
+        )
         from deeptutor.learning.prerequisite_check import (
             prerequisite_binding as current_prerequisite_binding,
         )
@@ -3734,6 +3745,7 @@ class LearningService:
                 turn_id=turn_id,
                 prerequisite_binding=confirmed,
                 base_binding=pending_binding,
+                turns=turns,
             )
 
         evidence = assessment_evidence(progress, kp_id)
@@ -3776,7 +3788,7 @@ class LearningService:
                         "out_of_scope": out_of_scope,
                         "objective": kp.model_dump(),
                         "module_id": module_id,
-                        "answer": answer,
+                        **learner_answer_field,
                         "source_evidence": evidence,
                     }
                 ],
