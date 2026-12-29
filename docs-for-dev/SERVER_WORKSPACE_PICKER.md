@@ -1,5 +1,10 @@
 # Choose a server folder as a workspace
 
+The server folder picker is available in single-user mode and to administrators.
+Administrators with a private account root may only choose directories in their
+own permitted storage. Other users can create named workspaces with automatic
+storage and manage their own content without seeing server paths.
+
 In a new conversation, open the workspace menu next to the composer and choose
 **Choose a server folder**. Open folders until the desired project is displayed,
 then choose **Select this folder**. New registrations use the folder name;

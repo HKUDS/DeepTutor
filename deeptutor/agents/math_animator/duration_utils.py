@@ -7,14 +7,18 @@ import re
 # An English unit must end at a word boundary, so the first letter of an
 # ordinary word after a number ("3 main ideas", "5 sides") is not read as "m" or
 # "s". The same check keeps "ms" (milliseconds) from matching "m".
+# A hyphen joins the number to a spelled-out unit only ("30-second", "2-min"):
+# "a 10-m tower" and "the 1-s orbital" are not durations.
 _SECOND_PATTERN = re.compile(
-    r"(?P<value>\d+(?:\.\d+)?)\s*(?:(?:s|sec|secs|second|seconds)(?![a-z])|秒(?:钟)?)",
+    r"(?P<value>\d+(?:\.\d+)?)(?:\s*(?:(?:s|sec|secs|second|seconds)(?![a-z])|秒(?:钟)?)"
+    r"|[-\u2011](?:secs?|seconds?)(?![a-z]))",
     re.IGNORECASE,
 )
 # A bare "分" is also a minute in the common compound "1分30秒", but alone it
 # usually means points ("考了3分"), so it only counts when seconds follow.
 _MINUTE_PATTERN = re.compile(
-    r"(?P<value>\d+(?:\.\d+)?)\s*(?:(?:min(?:ute)?s?|m)(?![a-z])|分钟|分(?=\s*\d+(?:\.\d+)?\s*秒))",
+    r"(?P<value>\d+(?:\.\d+)?)(?:\s*(?:(?:min(?:ute)?s?|m)(?![a-z])|分钟|分(?=\s*\d+(?:\.\d+)?\s*秒))"
+    r"|[-\u2011]min(?:ute)?s?(?![a-z]))",
     re.IGNORECASE,
 )
 

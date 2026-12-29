@@ -183,3 +183,18 @@ def test_bibtex_preserves_escaped_braces_in_math() -> None:
 
     assert r"## 1. Counting Finite Sets $\{1, 2\}$" in result
     assert r"**Abstract:** Let $S = \{x \mid x > 0\}$.\\Example" in result
+
+
+def test_bibtex_keeps_one_sided_math_delimiters_and_following_entries() -> None:
+    text = r"""
+    @article{left, title={Cases $\left\{ x \right.$}, year=2025}
+    @article(right, title={Cases $\left. x \right\}$}, year=2026)
+    @article{next, title={Next paper}}
+    """
+
+    result = bibtex_to_markdown(text)
+
+    assert "Total entries: 3" in result
+    assert r"## 1. Cases $\left\{ x \right.$" in result
+    assert r"## 2. Cases $\left. x \right\}$" in result
+    assert "## 3. Next paper" in result

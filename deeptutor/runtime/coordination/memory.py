@@ -9,6 +9,8 @@ from dataclasses import replace
 import time
 from typing import Any
 
+from deeptutor.core.coordination import RecoverableMemoryCoordinator
+
 from .types import BackgroundCommand, LeaderLease, TurnCommand, TurnLease
 
 
@@ -16,7 +18,7 @@ def _seq(row: dict[str, Any]) -> int:
     return int(row["seq"])
 
 
-class MemoryCoordinator:
+class MemoryCoordinator(RecoverableMemoryCoordinator):
     """Leases, live event tails and command queues for one process.
 
     The live tail is only the bridge between a running turn and its

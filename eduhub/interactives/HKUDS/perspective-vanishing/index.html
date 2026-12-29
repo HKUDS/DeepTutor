@@ -1,0 +1,761 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>One &amp; two-point perspective studio · 透视画法与灭点工坊</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --vp1: #b0501e;
+  --vp2: #185fa5;
+  --teal: #0f6e56;
+  --purple: #534ab7;
+  --sky-top: #f7f4ec;
+  --ground-bot: #eeeae0;
+  --face-l: #e7dfd1;
+  --face-r: #d6ccba;
+  --face-top: #f5f1e8;
+  --face-front: #efe9dd;
+  --edge: #302c28;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --vp1: #d4734b;
+    --vp2: #85b7eb;
+    --teal: #5dcaa5;
+    --purple: #afa9ec;
+    --sky-top: #211f1d;
+    --ground-bot: #181614;
+    --face-l: #3a3631;
+    --face-r: #2d2a26;
+    --face-top: #4a453e;
+    --face-front: #36322d;
+    --edge: #e2dcd4;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(16px, 2.1vw, 22px) clamp(16px, 2.8vw, 32px) clamp(18px, 2.1vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.2px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.layout {
+  display: grid;
+  grid-template-columns: 1.44fr 1fr;
+  gap: 14px;
+  align-items: stretch;
+}
+.surface, .side-panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 14px 18px;
+  min-width: 0;
+}
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink);
+  font-weight: 450;
+}
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.svg-wrap { touch-action: none; user-select: none; }
+svg#stage {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+.drag-pt { cursor: grab; }
+.drag-pt:active { cursor: grabbing; }
+.side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 10px;
+  align-items: center;
+}
+.ctrl label { font-size: 12.5px; font-weight: 500; }
+.ctrl output {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-col, var(--vp1));
+}
+.ctrl input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+.ctrl input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--vp1));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--vp1));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl.c-hor { --accent-col: var(--teal); }
+.ctrl.c-vp { --accent-col: var(--vp1); }
+.ctrl.c-hgt { --accent-col: var(--vp2); }
+.toggles {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.chip-btn {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--muted-ink);
+  font: 500 12px/1 inherit;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.chip-btn[aria-pressed="true"] {
+  background: var(--secondary);
+  color: var(--ink);
+  border-color: var(--ink);
+  font-weight: 600;
+}
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px 14px;
+  padding: 11px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.stat-label { font-size: 11.5px; color: var(--muted-ink); }
+.stat-val {
+  margin-top: 2px;
+  font-size: 16.5px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+.insight {
+  margin-top: auto;
+  font-size: 12.4px;
+  line-height: 1.54;
+  color: var(--muted-ink);
+}
+@media (max-width: 820px) {
+  .layout { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">One &amp; two-point perspective studio</h1>
+      <p class="subtitle" data-i18n="subtitle">Drag vanishing points and horizon height on the canvas to watch architectural forms and sightlines reconstruct live.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Perspective mode">
+        <button type="button" data-mode="1pt" aria-pressed="false" data-i18n="m1pt">1-Point</button>
+        <button type="button" data-mode="2pt" aria-pressed="true" data-i18n="m2pt">2-Point</button>
+      </div>
+      <div class="seg" role="group" aria-label="Camera angle">
+        <button type="button" data-view="bird" aria-pressed="false" data-i18n="vBird">Bird's-Eye</button>
+        <button type="button" data-view="eye" aria-pressed="true" data-i18n="vEye">Eye-Level</button>
+        <button type="button" data-view="worm" aria-pressed="false" data-i18n="vWorm">Worm's-Eye</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="layout">
+    <div class="surface">
+      <div class="stage-head">
+        <div class="legend">
+          <span><i class="dot" style="background:var(--vp1)"></i><span data-i18n="legVp1">VP₁ rays</span></span>
+          <span id="legVp2Wrap"><i class="dot" style="background:var(--vp2)"></i><span data-i18n="legVp2">VP₂ rays</span></span>
+          <span><i class="dot" style="background:var(--teal)"></i><span data-i18n="legHl">Horizon line</span></span>
+        </div>
+        <span data-i18n="dragHint">Drag VP handles horizontally or vertically</span>
+      </div>
+      <div class="svg-wrap">
+        <svg id="stage" viewBox="0 0 640 418" role="img" aria-label="Interactive perspective drawing canvas"></svg>
+      </div>
+    </div>
+
+    <div class="side-panel">
+      <div class="ctrl c-hor">
+        <label for="horEl" data-i18n="lblHor">Horizon line height</label>
+        <output id="outHor">40%</output>
+        <input id="horEl" type="range" min="16" max="82" step="1" value="40">
+      </div>
+      <div class="ctrl c-vp">
+        <label for="vpEl" id="lblVp">Vanishing point spread</label>
+        <output id="outVp">480 px</output>
+        <input id="vpEl" type="range" min="260" max="580" step="4" value="480">
+      </div>
+      <div class="ctrl c-hgt">
+        <label for="hgtEl" data-i18n="lblHgt">Building height</label>
+        <output id="outHgt">1.00×</output>
+        <input id="hgtEl" type="range" min="0.65" max="1.35" step="0.05" value="1.00">
+      </div>
+
+      <div class="toggles">
+        <button type="button" class="chip-btn" id="raysBtn" aria-pressed="true" data-i18n="btnRays">Sightlines</button>
+        <button type="button" class="chip-btn" id="shadeBtn" aria-pressed="true" data-i18n="btnShade">Shaded faces</button>
+        <button type="button" class="chip-btn" id="resetBtn" data-i18n="btnReset">Reset</button>
+      </div>
+
+      <div class="stats-grid">
+        <div>
+          <div class="stat-label" data-i18n="kView">Camera viewpoint</div>
+          <div class="stat-val" style="color:var(--teal)" id="valView">Eye-level</div>
+        </div>
+        <div>
+          <div class="stat-label" data-i18n="kRoof">Roof visibility</div>
+          <div class="stat-val" style="color:var(--vp2)" id="valRoof">Hidden (above HL)</div>
+        </div>
+        <div>
+          <div class="stat-label" data-i18n="kDist">Lens distortion</div>
+          <div class="stat-val" style="color:var(--vp1)" id="valDist">Natural</div>
+        </div>
+        <div>
+          <div class="stat-label" data-i18n="kVerts">Vertical edges</div>
+          <div class="stat-val" id="valVerts">Strictly parallel</div>
+        </div>
+      </div>
+
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const W = 640, H = 418;
+  const I18N = {
+    en: {
+      title: "One & two-point perspective studio",
+      subtitle: "Drag vanishing points and horizon height on the canvas to watch architectural forms and sightlines reconstruct live.",
+      m1pt: "1-Point", m2pt: "2-Point",
+      vBird: "Bird's-Eye", vEye: "Eye-Level", vWorm: "Worm's-Eye",
+      legVp1: "VP₁ rays", legVp2: "VP₂ rays", legHl: "Horizon line",
+      dragHint: "Drag VP dots anywhere on canvas",
+      lblHor: "Horizon line (eye height)", lblVp2: "VP₁ – VP₂ spread", lblVp1: "VP horizontal position",
+      lblHgt: "Building height", btnRays: "Sightlines", btnShade: "Shaded faces", btnReset: "Reset",
+      kView: "Camera viewpoint", kRoof: "Roof planes", kDist: "Perspective angle", kVerts: "Vertical lines",
+      vwBird: "Bird's-eye (high)", vwEye: "Eye-level", vwWorm: "Worm's-eye (low)",
+      rfVis: "Top roofs visible", rfHid: "Above horizon",
+      dWide: "Dramatic wide-angle", dNat: "Natural focal length",
+      vertsVal: "Strictly parallel",
+      hlTag: "HL",
+      ins1pt: "In 1-point perspective, front faces stay flat and parallel to the frame while every depth edge converges to a single vanishing point.",
+      insBird: "Raising the horizon line above the roofline puts the viewer overhead (bird's-eye), revealing every rooftop plane receding toward both VPs.",
+      insWorm: "Dropping the horizon line low makes every building tower upward—edges tilt sharply down toward the horizon for monumental drama.",
+      ins2pt: "In 2-point perspective, viewing a building corner sends left and right walls to two horizon VPs while verticals remain straight."
+    },
+    zh: {
+      title: "透视画法与灭点工坊",
+      subtitle: "切换一点与两点透视，直接拖动视平线高度与灭点位置，实时观察建筑体块与辅助透视线的重构规律。",
+      m1pt: "一点透视", m2pt: "两点透视",
+      vBird: "俯视鸟瞰", vEye: "平视人眼", vWorm: "仰视低机位",
+      legVp1: "左灭点射线", legVp2: "右灭点射线", legHl: "视平线 (HL)",
+      dragHint: "可直接拖拽画布上的灭点圆点",
+      lblHor: "视平线高度（眼高）", lblVp2: "双灭点间距", lblVp1: "单灭点水平位置",
+      lblHgt: "建筑高度比例", btnRays: "辅助视线", btnShade: "明暗体块", btnReset: "重置",
+      kView: "机位视角", kRoof: "顶面可见性", kDist: "镜头透视感", kVerts: "垂直轮廓线",
+      vwBird: "高机位俯视", vwEye: "标准平视", vwWorm: "低机位仰视",
+      rfVis: "可见建筑屋顶", rfHid: "高于视平线（不可见）",
+      dWide: "强广角张力", dNat: "自然标准视角",
+      vertsVal: "严格垂直平行",
+      hlTag: "视平线 HL",
+      ins1pt: "一点透视中，建筑正面与画幅严格平行，所有纵深边线汇聚于唯一的视平线灭点，常用于走廊与街道纵深。",
+      insBird: "将视平线抬高至屋顶上方即形成鸟瞰俯视，建筑顶面全部显露，并沿两条灭点射线向远处收窄。",
+      insWorm: "压低视平线进入低机位仰视，所有屋檐线剧烈向下俯冲至视平线，赋予建筑巍峨压迫的纪念碑气势。",
+      ins2pt: "两点透视从转角切入：建筑左右立面分别收敛至 VP₁ 与 VP₂，而所有垂直棱线依然保持严格竖直。"
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let mode = "2pt";
+  let horPct = 40;
+  let vp1X = 76, vp2X = 564;
+  let vpSingleX = 320;
+  let bScale = 1.0;
+  let showRays = true;
+  let shaded = true;
+  let dragging = null;
+
+  const svg = document.getElementById("stage");
+  const horEl = document.getElementById("horEl");
+  const vpEl = document.getElementById("vpEl");
+  const hgtEl = document.getElementById("hgtEl");
+  const outHor = document.getElementById("outHor");
+  const outVp = document.getElementById("outVp");
+  const outHgt = document.getElementById("outHgt");
+  const lblVp = document.getElementById("lblVp");
+  const legVp2Wrap = document.getElementById("legVp2Wrap");
+  const raysBtn = document.getElementById("raysBtn");
+  const shadeBtn = document.getElementById("shadeBtn");
+  const valView = document.getElementById("valView");
+  const valRoof = document.getElementById("valRoof");
+  const valDist = document.getElementById("valDist");
+  const valVerts = document.getElementById("valVerts");
+  const insightEl = document.getElementById("insight");
+
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function intersect(p1, p2, p3, p4) {
+    const d = (p1.x - p2.x) * (p3.y - p4.y) - (p1.y - p2.y) * (p3.x - p4.x);
+    if (Math.abs(d) < 1e-6) return { x: (p2.x + p4.x) / 2, y: (p2.y + p4.y) / 2 };
+    const a = p1.x * p2.y - p1.y * p2.x;
+    const b = p3.x * p4.y - p3.y * p4.x;
+    return {
+      x: (a * (p3.x - p4.x) - (p1.x - p2.x) * b) / d,
+      y: (a * (p3.y - p4.y) - (p1.y - p2.y) * b) / d
+    };
+  }
+
+  function polyPts(arr) {
+    return arr.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+  }
+
+  function draw2PtBox(gRays, gBox, opts, vp1, vp2, cols) {
+    // Front vertical edge at x = opts.cx, bottom y = opts.botY, top y = opts.topY
+    const Fb = { x: opts.cx, y: opts.botY };
+    const Ft = { x: opts.cx, y: opts.topY };
+    // Left edge fraction tL toward vp1, right edge fraction tR toward vp2
+    const Lb = { x: lerp(Fb.x, vp1.x, opts.tL), y: lerp(Fb.y, vp1.y, opts.tL) };
+    const Lt = { x: lerp(Ft.x, vp1.x, opts.tL), y: lerp(Ft.y, vp1.y, opts.tL) };
+    const Rb = { x: lerp(Fb.x, vp2.x, opts.tR), y: lerp(Fb.y, vp2.y, opts.tR) };
+    const Rt = { x: lerp(Ft.x, vp2.x, opts.tR), y: lerp(Ft.y, vp2.y, opts.tR) };
+    // Back corner intersections
+    const Bt = intersect(Lt, vp2, Rt, vp1);
+    const Bb = intersect(Lb, vp2, Rb, vp1);
+
+    if (showRays) {
+      [[Ft, vp1, cols.vp1], [Fb, vp1, cols.vp1], [Ft, vp2, cols.vp2], [Fb, vp2, cols.vp2]].forEach(([a, b, c]) => {
+        gRays.append(svgEl("line", {
+          x1: a.x, y1: a.y, x2: b.x, y2: b.y,
+          stroke: c, "stroke-width": 1, "stroke-opacity": 0.34, "stroke-dasharray": "4 4"
+        }));
+      });
+    }
+
+    const strokeW = shaded ? 1.5 : 1.7;
+    if (!shaded) {
+      // Wireframe back edges
+      [[Lt, Bt], [Rt, Bt], [Lb, Bb], [Rb, Bb], [Bt, Bb]].forEach(([a, b]) => {
+        gBox.append(svgEl("line", {
+          x1: a.x, y1: a.y, x2: b.x, y2: b.y,
+          stroke: cols.edge, "stroke-width": 1, "stroke-opacity": 0.35, "stroke-dasharray": "3 3"
+        }));
+      });
+    }
+
+    // Top roof if visible (horY above top edge)
+    if (vp1.y < Ft.y - 2) {
+      gBox.append(svgEl("polygon", {
+        points: polyPts([Ft, Lt, Bt, Rt]),
+        fill: shaded ? cols.top : "none", stroke: cols.edge, "stroke-width": strokeW, "stroke-linejoin": "round"
+      }));
+    }
+    // Bottom plane if worm's eye floating (buildings sit on ground, so only roof matters unless botY < horY)
+    if (vp1.y > Fb.y + 2) {
+      gBox.append(svgEl("polygon", {
+        points: polyPts([Fb, Lb, Bb, Rb]),
+        fill: shaded ? cols.right : "none", stroke: cols.edge, "stroke-width": strokeW, "stroke-linejoin": "round"
+      }));
+    }
+
+    // Left wall & Right wall
+    gBox.append(svgEl("polygon", {
+      points: polyPts([Fb, Ft, Lt, Lb]),
+      fill: shaded ? cols.left : "none", stroke: cols.edge, "stroke-width": strokeW, "stroke-linejoin": "round"
+    }));
+    gBox.append(svgEl("polygon", {
+      points: polyPts([Fb, Ft, Rt, Rb]),
+      fill: shaded ? cols.right : "none", stroke: cols.edge, "stroke-width": strokeW, "stroke-linejoin": "round"
+    }));
+
+    // Subtle perspective window bands on hero buildings
+    if (shaded && opts.floors) {
+      for (let f = 1; f < opts.floors; f++) {
+        const u = f / opts.floors;
+        const fy = lerp(Ft.y, Fb.y, u);
+        const ly = lerp(Lt.y, Lb.y, u);
+        const ry = lerp(Rt.y, Rb.y, u);
+        gBox.append(svgEl("line", { x1: Fb.x, y1: fy, x2: Lb.x, y2: ly, stroke: cols.edge, "stroke-opacity": 0.22, "stroke-width": 1 }));
+        gBox.append(svgEl("line", { x1: Fb.x, y1: fy, x2: Rb.x, y2: ry, stroke: cols.edge, "stroke-opacity": 0.22, "stroke-width": 1 }));
+      }
+    }
+  }
+
+  function draw1PtBox(gRays, gBox, rect, depth, vp, cols) {
+    // Front face: x, y, w, h; receding toward vp by factor depth
+    const p1 = { x: rect.x, y: rect.y };
+    const p2 = { x: rect.x + rect.w, y: rect.y };
+    const p3 = { x: rect.x + rect.w, y: rect.y + rect.h };
+    const p4 = { x: rect.x, y: rect.y + rect.h };
+
+    const b1 = { x: lerp(p1.x, vp.x, depth), y: lerp(p1.y, vp.y, depth) };
+    const b2 = { x: lerp(p2.x, vp.x, depth), y: lerp(p2.y, vp.y, depth) };
+    const b3 = { x: lerp(p3.x, vp.x, depth), y: lerp(p3.y, vp.y, depth) };
+    const b4 = { x: lerp(p4.x, vp.x, depth), y: lerp(p4.y, vp.y, depth) };
+
+    if (showRays) {
+      [p1, p2, p3, p4].forEach(p => {
+        gRays.append(svgEl("line", {
+          x1: p.x, y1: p.y, x2: vp.x, y2: vp.y,
+          stroke: cols.vp1, "stroke-width": 1, "stroke-opacity": 0.30, "stroke-dasharray": "4 4"
+        }));
+      });
+    }
+
+    const strokeW = shaded ? 1.5 : 1.7;
+    if (!shaded) {
+      gBox.append(svgEl("polygon", {
+        points: polyPts([b1, b2, b3, b4]), fill: "none", stroke: cols.edge, "stroke-width": 1, "stroke-opacity": 0.35, "stroke-dasharray": "3 3"
+      }));
+    }
+
+    // Side faces visible depending on VP relative to box
+    if (vp.x > p2.x) {
+      gBox.append(svgEl("polygon", { points: polyPts([p2, p3, b3, b2]), fill: shaded ? cols.right : "none", stroke: cols.edge, "stroke-width": strokeW, "stroke-linejoin": "round" }));
+    }
+    if (vp.x < p1.x) {
+      gBox.append(svgEl("polygon", { points: polyPts([p1, p4, b4, b1]), fill: shaded ? cols.left : "none", stroke: cols.edge, "stroke-width": strokeW, "stroke-linejoin": "round" }));
+    }
+    if (vp.y < p1.y) {
+      gBox.append(svgEl("polygon", { points: polyPts([p1, p2, b2, b1]), fill: shaded ? cols.top : "none", stroke: cols.edge, "stroke-width": strokeW, "stroke-linejoin": "round" }));
+    }
+    if (vp.y > p4.y) {
+      gBox.append(svgEl("polygon", { points: polyPts([p4, p3, b3, b4]), fill: shaded ? cols.right : "none", stroke: cols.edge, "stroke-width": strokeW, "stroke-linejoin": "round" }));
+    }
+
+    // Front face (always parallel to picture plane)
+    gBox.append(svgEl("polygon", {
+      points: polyPts([p1, p2, p3, p4]),
+      fill: shaded ? cols.front : "none", stroke: cols.edge, "stroke-width": strokeW, "stroke-linejoin": "round"
+    }));
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const cols = {
+      vp1: cssVar("--vp1"),
+      vp2: cssVar("--vp2"),
+      teal: cssVar("--teal"),
+      sky: cssVar("--sky-top"),
+      ground: cssVar("--ground-bot"),
+      left: cssVar("--face-l"),
+      right: cssVar("--face-r"),
+      top: cssVar("--face-top"),
+      front: cssVar("--face-front"),
+      edge: cssVar("--edge"),
+      card: cssVar("--card"),
+      muted: cssVar("--muted-ink")
+    };
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+    document.querySelectorAll("[data-view]").forEach(b => {
+      const isBird = horPct >= 66, isWorm = horPct <= 34;
+      const v = isBird ? "bird" : (isWorm ? "worm" : "eye");
+      b.setAttribute("aria-pressed", String(b.dataset.view === v));
+    });
+    raysBtn.setAttribute("aria-pressed", String(showRays));
+    shadeBtn.setAttribute("aria-pressed", String(shaded));
+    legVp2Wrap.style.display = mode === "2pt" ? "inline-flex" : "none";
+
+    const horY = Math.round(H * (1 - horPct / 100));
+    outHor.textContent = `${horPct}%`;
+    outHgt.textContent = `${bScale.toFixed(2)}×`;
+
+    if (mode === "2pt") {
+      lblVp.textContent = t.lblVp2;
+      vpEl.min = "240"; vpEl.max = "580";
+      const spread = Math.round(vp2X - vp1X);
+      vpEl.value = String(spread);
+      outVp.textContent = `${spread} px`;
+    } else {
+      lblVp.textContent = t.lblVp1;
+      vpEl.min = "100"; vpEl.max = "540";
+      vpEl.value = String(Math.round(vpSingleX));
+      outVp.textContent = `${Math.round(vpSingleX)} px`;
+    }
+
+    const heroTopY = 356 - 165 * bScale;
+    const isBird = horPct >= 66;
+    const isWorm = horPct <= 34;
+    valView.textContent = isBird ? t.vwBird : (isWorm ? t.vwWorm : t.vwEye);
+    valRoof.textContent = horY < heroTopY ? t.rfVis : t.rfHid;
+    valDist.textContent = (mode === "2pt" && (vp2X - vp1X) < 340) ? t.dWide : t.dNat;
+    valVerts.textContent = t.vertsVal;
+
+    if (mode === "1pt") insightEl.textContent = t.ins1pt;
+    else if (isBird) insightEl.textContent = t.insBird;
+    else if (isWorm) insightEl.textContent = t.insWorm;
+    else insightEl.textContent = t.ins2pt;
+
+    svg.replaceChildren();
+
+    // Sky & Ground split cleanly at horizon line
+    svg.append(svgEl("rect", { x: 0, y: 0, width: W, height: horY, fill: cols.sky }));
+    svg.append(svgEl("rect", { x: 0, y: horY, width: W, height: H - horY, fill: cols.ground }));
+
+    const gRays = svgEl("g");
+    const gBox = svgEl("g");
+    svg.append(gRays, gBox);
+
+    // Horizon Line
+    svg.append(svgEl("line", {
+      x1: 0, y1: horY, x2: W, y2: horY,
+      stroke: cols.teal, "stroke-width": 1.6, "stroke-dasharray": "7 5"
+    }));
+    svg.append(svgEl("text", {
+      x: W - 10, y: horY - 7, "text-anchor": "end",
+      fill: cols.teal, "font-size": 10.5, "font-weight": 650
+    }, t.hlTag));
+
+    if (mode === "2pt") {
+      const vp1 = { x: vp1X, y: horY };
+      const vp2 = { x: vp2X, y: horY };
+      // Flanking secondary blocks (drawn first for natural painter's order)
+      draw2PtBox(gRays, gBox, { cx: 196, botY: 334, topY: 334 - 112 * bScale, tL: 0.34, tR: 0.24, floors: 4 }, vp1, vp2, cols);
+      draw2PtBox(gRays, gBox, { cx: 454, botY: 336, topY: 336 - 126 * bScale, tL: 0.22, tR: 0.34, floors: 5 }, vp1, vp2, cols);
+      // Hero center-corner building
+      draw2PtBox(gRays, gBox, { cx: 320, botY: 364, topY: 364 - 172 * bScale, tL: 0.36, tR: 0.36, floors: 6 }, vp1, vp2, cols);
+
+      // Draggable VP1 & VP2 handles
+      [[vp1, "VP₁", cols.vp1, "vp1"], [vp2, "VP₂", cols.vp2, "vp2"]].forEach(([pt, label, c, id]) => {
+        const g = svgEl("g", { class: "drag-pt" });
+        g.append(svgEl("circle", { cx: pt.x, cy: pt.y, r: 18, fill: "transparent" }));
+        g.append(svgEl("circle", { cx: pt.x, cy: pt.y, r: 7.5, fill: c, stroke: cols.card, "stroke-width": 2.4 }));
+        g.append(svgEl("text", {
+          x: pt.x, y: pt.y - 13, "text-anchor": "middle",
+          fill: c, stroke: cols.card, "stroke-width": 3, "paint-order": "stroke",
+          "font-size": 11.5, "font-weight": 700
+        }, label));
+        g.addEventListener("pointerdown", (e) => { dragging = id; svg.setPointerCapture(e.pointerId); });
+        svg.append(g);
+      });
+    } else {
+      const vp = { x: vpSingleX, y: horY };
+      // Avenue road lines converging to VP
+      gRays.append(svgEl("polygon", {
+        points: `190,${H} 450,${H} ${vp.x},${vp.y}`,
+        fill: cols.edge, opacity: 0.06
+      }));
+      gRays.append(svgEl("line", { x1: 190, y1: H, x2: vp.x, y2: vp.y, stroke: cols.edge, "stroke-opacity": 0.28, "stroke-width": 1.3 }));
+      gRays.append(svgEl("line", { x1: 450, y1: H, x2: vp.x, y2: vp.y, stroke: cols.edge, "stroke-opacity": 0.28, "stroke-width": 1.3 }));
+
+      // Left & right corridor architectural blocks
+      const hL = 160 * bScale, hR = 140 * bScale, hLow = 105 * bScale;
+      draw1PtBox(gRays, gBox, { x: 56, y: 368 - hL, w: 122, h: hL }, 0.44, vp, cols);
+      draw1PtBox(gRays, gBox, { x: 462, y: 368 - hR, w: 122, h: hR }, 0.44, vp, cols);
+      draw1PtBox(gRays, gBox, { x: 186, y: 374 - hLow * 0.65, w: 68, h: hLow * 0.65 }, 0.34, vp, cols);
+
+      // Draggable VP handle
+      const g = svgEl("g", { class: "drag-pt" });
+      g.append(svgEl("circle", { cx: vp.x, cy: vp.y, r: 20, fill: "transparent" }));
+      g.append(svgEl("circle", { cx: vp.x, cy: vp.y, r: 8, fill: cols.vp1, stroke: cols.card, "stroke-width": 2.4 }));
+      g.append(svgEl("text", {
+        x: vp.x, y: vp.y - 13, "text-anchor": "middle",
+        fill: cols.vp1, stroke: cols.card, "stroke-width": 3, "paint-order": "stroke",
+        "font-size": 12, "font-weight": 700
+      }, "VP"));
+      g.addEventListener("pointerdown", (e) => { dragging = "vp1pt"; svg.setPointerCapture(e.pointerId); });
+      svg.append(g);
+    }
+  }
+
+  svg.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const rect = svg.getBoundingClientRect();
+    const sx = ((e.clientX - rect.left) / rect.width) * W;
+    const sy = ((e.clientY - rect.top) / rect.height) * H;
+    horPct = Math.round(clamp((1 - sy / H) * 100, 16, 82));
+    horEl.value = String(horPct);
+    if (dragging === "vp1") vp1X = clamp(sx, 28, Math.min(260, vp2X - 220));
+    else if (dragging === "vp2") vp2X = clamp(sx, Math.max(380, vp1X + 220), W - 28);
+    else if (dragging === "vp1pt") vpSingleX = clamp(sx, 100, W - 100);
+    render();
+  });
+  svg.addEventListener("pointerup", () => { dragging = null; });
+
+  horEl.oninput = () => { horPct = Number(horEl.value); render(); };
+  vpEl.oninput = () => {
+    const v = Number(vpEl.value);
+    if (mode === "2pt") {
+      vp1X = clamp(320 - v / 2, 28, 250);
+      vp2X = clamp(320 + v / 2, 390, W - 28);
+    } else {
+      vpSingleX = v;
+    }
+    render();
+  };
+  hgtEl.oninput = () => { bScale = Number(hgtEl.value); render(); };
+
+  raysBtn.onclick = () => { showRays = !showRays; render(); };
+  shadeBtn.onclick = () => { shaded = !shaded; render(); };
+  document.getElementById("resetBtn").onclick = () => {
+    horPct = 40; vp1X = 76; vp2X = 564; vpSingleX = 320; bScale = 1.0; showRays = true; shaded = true;
+    horEl.value = "40"; hgtEl.value = "1.00";
+    render();
+  };
+
+  document.querySelectorAll("[data-mode]").forEach(b => { b.onclick = () => { mode = b.dataset.mode; render(); }; });
+  document.querySelectorAll("[data-view]").forEach(b => {
+    b.onclick = () => {
+      horPct = b.dataset.view === "bird" ? 76 : (b.dataset.view === "worm" ? 22 : 40);
+      horEl.value = String(horPct);
+      render();
+    };
+  });
+  document.querySelectorAll("[data-lang]").forEach(b => { b.onclick = () => { lang = b.dataset.lang; render(); }; });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

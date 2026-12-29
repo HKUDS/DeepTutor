@@ -117,6 +117,8 @@ class _MCPCallOutcome:
     content: str
     success: bool = True
     is_error: bool = False
+    #: The server's ``structuredContent``, kept apart from the display text.
+    data: Any = None
 
 
 def _coerce_call_outcome(raw: "_MCPCallOutcome | str") -> _MCPCallOutcome:
@@ -211,6 +213,10 @@ class MCPToolAdapter(BaseTool):
         self._description = description or original_name
         self._input_schema = input_schema or {"type": "object", "properties": {}}
         self._tool_timeout = tool_timeout
+
+    @property
+    def original_name(self) -> str:
+        return self._original_name
 
     @property
     def owner(self) -> str:
@@ -544,6 +550,7 @@ class MCPConnectionManager:
         *,
         timeout: int,
         on_progress: "ProgressCallback | None" = None,
+        expected_url: str | None = None,
     ) -> _MCPCallOutcome:
         """Invoke a tool on a connected server and preserve success/error semantics."""
         conn = self._connections.get((owner, server_name))
@@ -552,6 +559,8 @@ class MCPConnectionManager:
                 content=f"(MCP server {server_name!r} is not connected)",
                 success=False,
             )
+        if expected_url is not None and conn.config.url != expected_url:
+            return _MCPCallOutcome(content="(MCP server configuration changed)", success=False)
         if not conn.config.tool_allowed(tool_name, wrapped_tool_name(server_name, tool_name)):
             return _MCPCallOutcome(
                 content="(MCP tool is no longer enabled; no tool was invoked)",
@@ -727,6 +736,7 @@ class MCPConnectionManager:
             content=text or "(no output)",
             success=not is_error,
             is_error=is_error,
+            data=structured,
         )
 
     # ── connection internals ───────────────────────────────────────────

@@ -11,12 +11,14 @@ import {
   settingsPageFamily,
   SETTINGS_PAGE_GROUPS,
 } from "../features/settings/navigation/settings-pages";
+import { settingsAccessFromAuthStatus } from "../features/settings/navigation/settings-access";
 
 const admin = {
   resolved: true,
   hideAdminOnly: false,
   showLearnerOnly: false,
   showGuardianOnly: false,
+  showDataMigration: true,
 };
 
 test("legacy settings bookmarks resolve to independent pages, preserving profile links", () => {
@@ -72,13 +74,30 @@ test("restricted pages stay hidden, including when searched or linked directly",
   assert.ok(!keys.includes("agent-codex"));
 });
 
+test("unrestricted accounts can migrate learning data but learner policies cannot", () => {
+  const account = { enabled: true, authenticated: true, is_admin: false };
+  const canMigrate = (access: ReturnType<typeof settingsAccessFromAuthStatus>) =>
+    visibleSettingsPages(access).some(page => page.key === "data-migration");
+  assert.ok(canMigrate(settingsAccessFromAuthStatus({ ...account, preset: "standard" })));
+  assert.ok(canMigrate(settingsAccessFromAuthStatus({ ...account, enabled: false })));
+  assert.ok(!canMigrate(settingsAccessFromAuthStatus({ ...account, preset: "learner" })));
+  assert.ok(!canMigrate(settingsAccessFromAuthStatus({
+    ...account,
+    preset: "custom",
+    learning_policy: {
+      age_band: "teen", locked_persona: "tutor", allowed_capabilities: [], default_capability: "chat",
+    },
+  })));
+  assert.ok(!canMigrate(settingsAccessFromAuthStatus(null)));
+});
+
 test("settings routes expose their configuration storage destinations", () => {
   assert.equal(storagePathFor("/settings/workspace"), "data/user/.runtime/workspaces.sqlite3");
   for (const [key, file] of Object.entries({
     network: "system.json",
     connections: "model_catalog.json",
     llm: "model_catalog.json",
-    "task-models": "model_catalog.json",
+    "model-config": "model_catalog.json · system.json · agents.yaml · main.yaml",
     embedding: "model_catalog.json",
     knowledge: "document_parsing.json",
     general: "interface.json",

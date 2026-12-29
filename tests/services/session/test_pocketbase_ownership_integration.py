@@ -358,13 +358,16 @@ async def test_protected_runtime_rejects_admission_without_memory_coordinator(
 ):
     from types import SimpleNamespace
 
+    from deeptutor.runtime.coordination.memory import MemoryCoordinator
     from deeptutor.services.session.pocketbase_ownership_runtime import PocketBaseOwnershipError
     from deeptutor.services.session.turn_runtime import TurnRuntimeManager
 
     http, _ = protected_pocketbase
     store = pocketbase_store.PocketBaseSessionStore()
     session_id = (await store.create_session())["id"] if existing else None
-    for coordinator in (None, SimpleNamespace(mode="memory")):
+    closed = MemoryCoordinator()
+    await closed.close()
+    for coordinator in (None, SimpleNamespace(mode="memory"), closed):
         runtime = TurnRuntimeManager(store, coordinator=coordinator)
         with pytest.raises(PocketBaseOwnershipError, match="memory_coordinator_required"):
             await runtime.start_turn({"content": "Explain this", "session_id": session_id})
@@ -545,5 +548,102 @@ async def test_refused_session_delete_does_not_stop_a_streaming_reply(
         assert await store.get_session(sid) is not None
     finally:
         continue_reply.set()
+        await runtime.close()
+        await coordinator.close()
+
+
+@pytest.mark.asyncio
+async def test_protected_explicit_root_keeps_history_and_sources_on_its_branch(
+    protected_pocketbase,
+):
+    """Preserve the new explicit-null root semantics through the trusted writer."""
+    from deeptutor.services.session.pocketbase_ownership_runtime import pocketbase_turn_writes
+    from deeptutor.services.session.source_inventory import load_source_user_messages
+
+    store = pocketbase_store.PocketBaseSessionStore()
+    sid = (await store.create_session(title="Branch isolation"))["id"]
+    owner = new_worker_id()
+    first = (await store.begin_turn(sid, "chat", owner_id=owner, fencing_token=1))["id"]
+    with pocketbase_turn_writes(first, owner, 1):
+        old_root = await store.add_message(sid, "user", "Old branch question")
+        old_answer = await store.add_message(
+            sid, "assistant", "Old answer", parent_message_id=old_root
+        )
+        assert await store.link_turn_message(first, old_answer)
+        assert await store.transition_turn(first, "completed", fencing_token=1)
+    second = (await store.begin_turn(sid, "chat", owner_id=owner, fencing_token=2))["id"]
+    with pocketbase_turn_writes(second, owner, 2):
+        root = await store.add_message(sid, "user", "Independent new root", parent_message_id=None)
+        answer = await store.add_message(sid, "assistant", "New answer", parent_message_id=root)
+        assert await store.link_turn_message(second, answer)
+        assert await store.transition_turn(second, "completed", fencing_token=2)
+    assert [row["id"] for row in await store.get_messages_for_context(sid, answer)] == [
+        root,
+        answer,
+    ]
+    assert [row["id"] for row in await load_source_user_messages(store, sid, answer)] == [root]
+    assert [row["id"] for row in await store.get_messages_for_context(sid, old_answer)] == [
+        old_root,
+        old_answer,
+    ]
+    by_id = {row["id"]: row for row in await store.get_messages(sid)}
+    assert by_id[root]["parent_message_id"] is None
+    assert set(by_id) == {old_root, old_answer, root, answer}
+
+
+@pytest.mark.asyncio
+async def test_protected_failed_turn_is_terminal_before_done(protected_pocketbase, monkeypatch):
+    """Job failure commits before a subscriber sees DONE, including protected PocketBase."""
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from deeptutor.core.stream import StreamEvent, StreamEventType
+    from deeptutor.runtime.coordination.memory import MemoryCoordinator
+    from deeptutor.services.session.turn_runtime import TurnRuntimeManager
+    from tests.api.test_unified_ws_turn_runtime import _fake_skill_service, _patch_turn_services
+
+    store = pocketbase_store.PocketBaseSessionStore()
+    coordinator = MemoryCoordinator()
+    runtime = TurnRuntimeManager(store, coordinator=coordinator)
+
+    class FakeOrchestrator:
+        async def handle(self, context):
+            yield StreamEvent(type=StreamEventType.CONTENT, source="chat", content="Partial reply")
+            raise RuntimeError("Synthetic generation failure")
+
+    _patch_turn_services(monkeypatch, FakeOrchestrator)
+    monkeypatch.setattr(
+        "deeptutor.services.skill.runtime.skill_sources",
+        lambda **kwargs: [(_fake_skill_service(), None, "account")],
+    )
+    monkeypatch.setattr(runtime, "_maybe_generate_session_title", AsyncMock())
+    original_publish = runtime._publish_live_event
+    status_at_done = []
+
+    async def capture_done(execution, event, **kwargs):
+        if event.type == StreamEventType.DONE:
+            status_at_done.append((await store.get_turn(execution.turn_id))["status"])
+        return await original_publish(execution, event, **kwargs)
+
+    monkeypatch.setattr(runtime, "_publish_live_event", capture_done)
+
+    async def replay(turn_id):
+        return [event async for event in runtime.subscribe_turn(turn_id, after_seq=0)]
+
+    try:
+        _, turn = await runtime.start_turn({"content": "Explain this", "auto_route": False})
+        tid = turn["id"]
+        events = await asyncio.wait_for(replay(tid), timeout=10)
+        assert status_at_done == ["failed"]
+        assert (await store.get_turn(tid))["status"] == "failed"
+        [done] = [row for row in events if row["type"] == "done"]
+        assert done["metadata"]["status"] == "failed"
+        persisted = await store.get_turn_events(tid)
+        assert any(row["type"] == "error" for row in persisted)
+        assert any(
+            row["type"] == "content" and row["content"] == "Partial reply" for row in persisted
+        )
+        assert [row for row in persisted if row["type"] == "done"] == [done]
+    finally:
         await runtime.close()
         await coordinator.close()

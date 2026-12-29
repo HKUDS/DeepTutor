@@ -45,6 +45,7 @@ from deeptutor.services.config.runtime_settings import (
     CHAT_ATTACHMENT_CHARS_RANGE,
     CHAT_ATTACHMENT_MAX_FILE_MB_RANGE,
     CHAT_ATTACHMENT_MAX_TOTAL_MB_RANGE,
+    HARNESS_LIMIT_RANGES,
     compute_ws_max_size,
 )
 from deeptutor.services.config.settings_draft import (
@@ -89,6 +90,12 @@ from deeptutor.services.settings.page_customization import (
 )
 from deeptutor.services.settings.starter_settings import (
     TRACE_COUNT_RANGE as STARTER_TRACE_COUNT_RANGE,
+)
+from deeptutor.services.settings.user_profile import (
+    BIO_MAX,
+    NAME_MAX,
+    get_user_profile,
+    save_user_profile,
 )
 from deeptutor.tools.builtin import USER_TOGGLEABLE_TOOL_NAMES
 
@@ -183,6 +190,17 @@ CHAT_RESPONSE_TIMEOUT_MAX = 1800
 class SidebarNavOrder(BaseModel):
     start: List[str]
     learnResearch: List[str]
+
+
+class UserProfile(BaseModel):
+    """What the reader says about themselves; reaches the system prompt."""
+
+    name: str = Field(default="", max_length=NAME_MAX)
+    bio: str = Field(default="", max_length=BIO_MAX)
+
+
+class UserProfileResponse(BaseModel):
+    profile: UserProfile | None = None
 
 
 class DisplaySettings(BaseModel):
@@ -314,8 +332,14 @@ class RegistryEditPayload(BaseModel):
     profile_id: str | None = None
     model_id: str | None = None
     model: dict[str, Any] | None = None
+    # Several models for one profile, and which of them (or which search
+    # configuration) becomes the default. Without it the default stays put.
+    models: list[dict[str, Any]] | None = None
+    default_id: str | None = None
     config: dict[str, Any] | None = None
     delete: bool = False
+    # Deleting a provider only: also remove the models that use it.
+    cascade: bool = False
 
 
 class CatalogServicePayload(BaseModel):
@@ -387,6 +411,8 @@ class ProviderProbePayload(BaseModel):
     )
     profile_id: str | None = None
     connection_id: str | None = None
+    # Whose stored key a masked one stands for, when that is another provider's.
+    credentials_from: dict[str, Any] | None = None
 
 
 class NetworkSettingsUpdate(BaseModel):
@@ -434,6 +460,29 @@ class ChatStarterSettingsUpdate(BaseModel):
 
     trace_count: int = Field(ge=STARTER_TRACE_COUNT_RANGE[0], le=STARTER_TRACE_COUNT_RANGE[1])
     ask_hint_enabled: Optional[bool] = None
+
+
+def _harness_limit_field(name: str) -> Any:
+    low, high = HARNESS_LIMIT_RANGES[name]
+    return Field(default=None, ge=low, le=high)
+
+
+class HarnessSettingsUpdate(BaseModel):
+    """Waits, retries and result counts that hold for every vendor.
+
+    One field per ``HARNESS_LIMIT_RANGES`` entry; one left out keeps its value.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    llm_stream_idle_timeout_seconds: Optional[int] = _harness_limit_field(
+        "llm_stream_idle_timeout_seconds"
+    )
+    llm_chat_max_retries: Optional[int] = _harness_limit_field("llm_chat_max_retries")
+    llm_task_max_retries: Optional[int] = _harness_limit_field("llm_task_max_retries")
+    imagegen_timeout_seconds: Optional[int] = _harness_limit_field("imagegen_timeout_seconds")
+    videogen_timeout_seconds: Optional[int] = _harness_limit_field("videogen_timeout_seconds")
+    web_search_max_results: Optional[int] = _harness_limit_field("web_search_max_results")
 
 
 class WebFetchSettingsUpdate(BaseModel):
@@ -675,6 +724,16 @@ def _codex_http_exception(error: CodexAuthError) -> HTTPException:
     )
 
 
+def _suggested_models(spec: Any) -> list[str]:
+    """Model IDs to offer when a vendor's listing omits this service, default first."""
+    return list(dict.fromkeys(m for m in (spec.default_model, *spec.models) if m))
+
+
+def _requires_api_key(spec: Any) -> bool:
+    """Whether setup should ask for a key. Local servers and sign-ins need none."""
+    return not (spec.is_local or getattr(spec, "is_oauth", False))
+
+
 def _provider_choices() -> dict[str, list[dict[str, Any]]]:
     """Build dropdown options for provider selection, keyed by service type."""
     from deeptutor.services.config.provider_runtime import (
@@ -701,6 +760,7 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
                 ),
                 "base_url": s.default_api_base,
                 "auth_mode": s.auth_mode,
+                "requires_api_key": _requires_api_key(s),
                 "supports_wire_api_selection": s.supports_wire_api_selection,
                 # Which protocols a profile on this vendor may pick, and the
                 # vendor endpoint each one lives at when that differs.
@@ -727,6 +787,8 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
                 "label": spec.label,
                 "base_url": spec.default_api_base,
                 "default_dim": str(spec.default_dim) if spec.default_dim else "",
+                "models": _suggested_models(spec),
+                "requires_api_key": _requires_api_key(spec),
             }
             for name, spec in EMBEDDING_PROVIDERS.items()
             if name != "custom_openai_sdk"
@@ -773,6 +835,8 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
                 "label": spec.label,
                 "base_url": spec.default_api_base,
                 "default_model": spec.default_model,
+                "models": _suggested_models(spec),
+                "requires_api_key": _requires_api_key(spec),
                 "default_voice": spec.default_voice,
                 "voice_options": voice_options(name, "tts"),
             }
@@ -787,6 +851,8 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
                 "label": spec.label,
                 "base_url": spec.default_api_base,
                 "default_model": spec.default_model,
+                "models": _suggested_models(spec),
+                "requires_api_key": _requires_api_key(spec),
                 "voice_options": voice_options(name, "stt"),
             }
             for name, spec in STT_PROVIDERS.items()
@@ -800,6 +866,8 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
                 "label": spec.label,
                 "base_url": spec.default_api_base,
                 "default_model": spec.default_model,
+                "models": _suggested_models(spec),
+                "requires_api_key": _requires_api_key(spec),
             }
             for name, spec in IMAGEGEN_PROVIDERS.items()
         ],
@@ -812,6 +880,8 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
                 "label": spec.label,
                 "base_url": spec.default_api_base,
                 "default_model": spec.default_model,
+                "models": _suggested_models(spec),
+                "requires_api_key": _requires_api_key(spec),
             }
             for name, spec in VIDEOGEN_PROVIDERS.items()
         ],
@@ -1320,6 +1390,45 @@ async def update_web_fetch_settings(payload: WebFetchSettingsUpdate):
     current = service.load_system(include_process_overrides=False)
     service.save_system({**current, "web_fetch_backend": backend})
     return _web_fetch_settings_payload()
+
+
+def _harness_settings_payload() -> dict[str, Any]:
+    from deeptutor.services.config.provider_runtime import resolve_search_max_results
+
+    service = get_runtime_settings_service()
+    stored = service.load_system(include_process_overrides=False)
+    effective = service.load_system(include_process_overrides=True)
+    values = {name: effective[name] for name in HARNESS_LIMIT_RANGES}
+    values["web_search_max_results"] = resolve_search_max_results(
+        get_model_catalog_service().load()
+    )
+    return {
+        "settings": values,
+        "bounds": {name: list(bounds) for name, bounds in HARNESS_LIMIT_RANGES.items()},
+        # Set by the deployment's environment, so saving here would not change them.
+        "locked": [name for name in HARNESS_LIMIT_RANGES if stored[name] != effective[name]],
+    }
+
+
+@router.get("/harness")
+async def get_harness_settings():
+    _require_settings_admin()
+    return _harness_settings_payload()
+
+
+@router.put("/harness")
+async def update_harness_settings(payload: HarnessSettingsUpdate):
+    _require_settings_admin()
+    service = get_runtime_settings_service()
+    current = service.load_system(include_process_overrides=False)
+    locked = _harness_settings_payload()["locked"]
+    changes = {
+        name: value
+        for name, value in payload.model_dump(exclude_none=True).items()
+        if name not in locked
+    }
+    service.save_system({**current, **changes})
+    return _harness_settings_payload()
 
 
 def _chat_attachments_payload() -> dict[str, Any]:
@@ -2385,6 +2494,7 @@ async def resolve_model_capabilities(payload: ModelCapabilitiesQuery):
     per-model override, so a user can see what they are overriding.
     """
     _require_settings_admin()
+    from deeptutor.runtime.agentic.client import native_tools_by_default
     from deeptutor.services.llm.capabilities import effective_capabilities
 
     binding = (payload.binding or "").strip().lower() or "openai"
@@ -2392,7 +2502,11 @@ async def resolve_model_capabilities(payload: ModelCapabilitiesQuery):
     return {
         "binding": binding,
         "model": model,
-        "defaults": effective_capabilities(binding, model),
+        "defaults": {
+            **effective_capabilities(binding, model),
+            # Chat decides this by more than the tables: a cloud vendor is taken to have tools.
+            "tools": native_tools_by_default(binding=binding, model=model),
+        },
     }
 
 
@@ -2501,6 +2615,19 @@ async def update_learning_page_customization(update: LearningPageCustomization):
 async def get_display_settings() -> DisplaySettings:
     """Read learning typography through the authenticated, request-scoped router."""
     return DisplaySettings(**resolve_display_settings(load_ui_settings()))
+
+
+# Private: a name and bio must never enter the public /ui payload.
+@router.get("/user-profile", response_model=UserProfileResponse)
+async def read_user_profile() -> UserProfileResponse:
+    return UserProfileResponse.model_validate({"profile": get_user_profile()})
+
+
+@router.put("/user-profile", response_model=UserProfileResponse)
+async def update_user_profile(update: UserProfile) -> UserProfileResponse:
+    return UserProfileResponse.model_validate(
+        {"profile": save_user_profile(update.name, update.bio)}
+    )
 
 
 @router.put("/ui")

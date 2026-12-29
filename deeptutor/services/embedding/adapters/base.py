@@ -156,6 +156,8 @@ class BaseEmbeddingAdapter(ABC):
                   sends, ``None`` lets the adapter decide based on the
                   model family (default).
                 - request_timeout: Request timeout in seconds
+                - binding: Provider name, for the rules that belong to a
+                  vendor rather than to its protocol
         """
         raw_api_key = config.get("api_key")
         keys = raw_api_key if isinstance(raw_api_key, list) else [raw_api_key]
@@ -169,6 +171,7 @@ class BaseEmbeddingAdapter(ABC):
         self.send_dimensions: Optional[bool] = config.get("send_dimensions")
         self.request_timeout = config.get("request_timeout", 60)
         self.extra_headers = config.get("extra_headers") or {}
+        self.binding: Optional[str] = config.get("binding")
 
     @abstractmethod
     async def embed(self, request: EmbeddingRequest) -> EmbeddingResponse:

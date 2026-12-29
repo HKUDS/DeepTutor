@@ -5,7 +5,7 @@ import re
 import time
 from typing import TYPE_CHECKING, Any
 
-from deeptutor.multi_user.context import get_current_user_or_none
+from deeptutor.services.request_access import get_current_user_or_none
 from deeptutor.services.workspace.context import get_workspace_scope
 
 if TYPE_CHECKING:
