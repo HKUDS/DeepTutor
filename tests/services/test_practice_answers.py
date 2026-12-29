@@ -66,6 +66,19 @@ def test_numeric_text_answers_are_graded(kind, answer, correct):
     assert check_answer(entry, answer) is correct
 
 
+def test_option_text_matching_another_label_does_not_award_extra_credit():
+    # Issue #4110: B's text ("C") collided with the stored key C, so choosing
+    # B passed too. Only the option whose label is the key may win.
+    entry = {
+        "question_type": "single_choice",
+        "options": {"A": "H", "B": "C", "C": "O", "D": "N"},
+        "correct_answer": "C",
+    }
+    assert [key for key in entry["options"] if check_answer(entry, key)] == ["C"]
+    assert check_answer(entry, "carbon") is False
+    assert check_answer(entry, "O") is True  # legacy text answer stays graded
+
+
 @pytest.mark.parametrize(
     ("kind", "expected", "answer"),
     [
