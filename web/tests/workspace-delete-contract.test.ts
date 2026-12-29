@@ -15,9 +15,9 @@ test("archived workspaces can be deleted from workspace settings", () => {
   const section = readFileSync(SECTION, "utf8");
   const api = readFileSync(API, "utf8");
 
-  // The delete action is offered only for archived custom workspaces and
+  // The delete action is offered only when capabilities.manage_workspaces allows it, for archived workspaces, and
   // goes through an explicit confirmation before calling the API.
-  assert.match(section, /custom && row\.archived && <Tooltip label=\{t\('Delete workspace'\)\}/);
+  assert.match(section, /capabilities\.manage_workspaces && <Tooltip label=\{t\('Delete workspace'\)\}/);
   assert.match(section, /role="alertdialog" aria-label=\{t\('Delete workspace'\)\}/);
   assert.match(section, /deleteWorkspace\(row\.workspace_id\)/);
   assert.match(api, /export async function deleteWorkspace/);

@@ -6,6 +6,7 @@ import {
   type MessageRequestSnapshot,
   useChatStateAdapter,
 } from "@/features/chat/ChatStateAdapter";
+import type { MessageId } from "@/lib/message-branches";
 import type { OutlineItem } from "@/lib/research-types";
 
 /** Resume Deep Research after its editable outline, on any chat surface. */
@@ -17,6 +18,7 @@ export function useResearchOutlineContinuation() {
       topic: string,
       originalConfig?: Record<string, unknown> | null,
       originalSnapshot?: MessageRequestSnapshot | null,
+      researchOutlineId?: MessageId,
     ) => {
       const config: Record<string, unknown> = {
         ...(originalConfig ?? {}),
@@ -40,6 +42,7 @@ export function useResearchOutlineContinuation() {
           displayUserMessage: false,
           persistUserMessage: false,
           requestSnapshotOverride,
+          researchOutlineId,
           bookReferences: originalSnapshot?.bookReferences,
         },
         originalSnapshot?.questionNotebookReferences,

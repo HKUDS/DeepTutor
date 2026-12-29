@@ -224,7 +224,7 @@ def _unwrap_emphasis_for_speech(text: str) -> str:
 
 
 def strip_markdown_for_speech(
-    text: str, *, max_chars: int = 0, math_speak: bool = True, language: str | None = None
+    text: str, *, math_speak: bool = True, language: str | None = None
 ) -> str:
     """Reduce Markdown to plain prose suitable for TTS.
 
@@ -259,13 +259,7 @@ def strip_markdown_for_speech(
     if math_speak:
         out = _unwrap_emphasis_for_speech(out)
     out = _WHITESPACE.sub(" ", out)
-    out = _BLANK_LINES.sub("\n\n", out).strip()
-    if max_chars and len(out) > max_chars:
-        # Cut on a sentence/space boundary near the cap so speech ends cleanly.
-        window = out[:max_chars]
-        cut = max(window.rfind("."), window.rfind("\n"), window.rfind(" "))
-        out = window[: cut + 1].strip() if cut > max_chars // 2 else window.strip()
-    return out
+    return _BLANK_LINES.sub("\n\n", out).strip()
 
 
 __all__ = [

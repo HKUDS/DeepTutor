@@ -334,7 +334,7 @@ def test_delete_archived_workspace_registration(workspace_api):
     assert client.patch(url, json={"archived": True}).status_code == 200
     deleted = client.delete(url)
     assert deleted.status_code == 200
-    assert deleted.json()["deleted"]["workspace_id"] == row["workspace_id"]
+    assert deleted.json()["workspace_id"] == row["workspace_id"]
     listed = client.get(endpoint).json()["workspaces"]
     assert row["workspace_id"] not in {item["workspace_id"] for item in listed}
     assert client.delete(url).status_code == 400

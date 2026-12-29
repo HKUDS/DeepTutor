@@ -1,4 +1,9 @@
 export {
+  listMcpSources,
+  probeMcp,
+  connectMcp,
+  type McpMount,
+  type McpKnowledgeSource,
   connectImaKnowledgeBase,
   connectKiwix,
   connectLinkedFolder,
@@ -7,6 +12,7 @@ export {
   connectWeKnora,
   createKnowledgeBase,
   deleteKnowledgeBase,
+  getKbIndexingParams,
   getKnowledgeUploadPolicy,
   invalidateKnowledgeCaches,
   listImaKnowledgeBases,
@@ -25,6 +31,7 @@ export {
   importKiwixArticle,
   listKiwixArchives,
   setDefaultKnowledgeBase,
+  updateKbIndexingParams,
 } from "./client";
 
 export type {
@@ -32,6 +39,9 @@ export type {
   LightRagIndexingSelection,
   ImaKnowledgeBasePage,
   ImaProbe,
+  KbIndexingOverrides,
+  KbIndexingParamsStatus,
+  KbIndexingParamsValues,
   KnowledgeBaseSummary,
   KnowledgeTaskResponse,
   KnowledgeUploadPolicy,
