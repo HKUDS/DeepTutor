@@ -14,8 +14,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from deeptutor.modules.catalog import module_enabled
 from deeptutor.multi_user.context import get_current_user
 from deeptutor.services.companion.agreements import AgreementNotFound, normalize_content
+from deeptutor.services.companion.channels import Channels
 from deeptutor.services.companion.companions import server_timezone
 from deeptutor.services.companion.contracts import (
+    COMPANION_SESSION_KEY,
     Agreement,
     AgreementSchedule,
     AgreementSource,
@@ -121,6 +123,7 @@ def receipt(agreement: Agreement) -> dict:
 
     return dict(
         agreement_id=agreement.agreement_id,
+        topic=agreement.topic,
         revision=agreement.revision,
         content=agreement.spec.content,
         frequency=schedule.kind,
@@ -147,7 +150,7 @@ def _today(agreement: Agreement, received_ms: int) -> datetime | None:
     return None
 
 
-def _legacy_conflict(user_id: str, pid: str, spec: AgreementSpec) -> str | None:
+def _legacy_conflict(user_id: str, pid: str, spec: AgreementSpec, topic: str) -> str | None:
     """旧任务沿用原调度器。仅对可确定归属和时间的重复安排提示切换。"""
     if not module_enabled("calendar"):
         return None
@@ -168,6 +171,14 @@ def _legacy_conflict(user_id: str, pid: str, spec: AgreementSpec) -> str | None:
                 if owner.user_id != user_id or not owner.session_id:
                     continue
             elif owner.kind != "partner" or owner.partner_id != pid or not owner.session_key:
+                continue
+            if owner.kind == "chat" and topic != COMPANION_SESSION_KEY:
+                continue
+            if (
+                owner.kind == "partner"
+                and owner.session_key != topic
+                and (owner.session_key.startswith("companion:") or topic != COMPANION_SESSION_KEY)
+            ):
                 continue
             old = job.schedule
             if old.kind == "at" and schedule.kind == "once" and old.at_ms == schedule.at_ms:
@@ -210,6 +221,7 @@ def manage_agreement(
     session: str = "",
     turn_id: str = "",
     partner_id: str = "",
+    topic: str = COMPANION_SESSION_KEY,
     user_inputs: Sequence[QueuedEvent] = (),
 ) -> dict:
     actor = get_current_user()
@@ -218,11 +230,15 @@ def manage_agreement(
     service = scheduler.agreements
     if partner_id and (not identity or identity.partner_id != partner_id):
         raise PermissionError("Companion owner mismatch.")
+    if topic != COMPANION_SESSION_KEY:
+        if not identity:
+            raise PermissionError("Companion unavailable")
+        Channels(scheduler.store, actor.id, identity.partner_id).require(topic)
     received_ms = user_inputs[-1].scheduled_at_ms if user_inputs else scheduler.now_ms()
     if request.action == "list":
         items = []
         for item in service.list_for_user(actor.id, include_done=True):
-            if not identity or item.companion_id != identity.partner_id:
+            if not identity or item.companion_id != identity.partner_id or item.topic != topic:
                 continue
             due = _today(item, received_ms)
             if due or item.status != "done":
@@ -238,7 +254,7 @@ def manage_agreement(
         if not identity:
             raise AgreementNotFound(request.agreement_id)
         item = service.get(actor.id, request.agreement_id)
-        if item.companion_id != identity.partner_id:
+        if item.companion_id != identity.partner_id or item.topic != topic:
             raise AgreementNotFound(request.agreement_id)
         if request.action == "skip_once":
             due = _today(item, received_ms)
@@ -252,6 +268,7 @@ def manage_agreement(
                 if user_inputs and (
                     user_inputs[0].user_id != actor.id
                     or user_inputs[0].companion_id != identity.partner_id
+                    or user_inputs[0].topic != topic
                     or not scheduler.queue.owns_current(conn, user_inputs[0])
                 ):
                     raise PermissionError("The companion turn lost its lease.")
@@ -268,7 +285,7 @@ def manage_agreement(
             if request.action == "resume"
             else request.spec("", item.spec, now_ms=scheduler.now_ms())
         )
-    duplicate = _legacy_conflict(actor.id, identity.partner_id, spec)
+    duplicate = _legacy_conflict(actor.id, identity.partner_id, spec, topic)
     if duplicate:
         return {
             "status": "legacy_conflict",
@@ -282,7 +299,7 @@ def manage_agreement(
     key = hashlib.sha256(request.model_dump_json().encode()).hexdigest()[:24]
     origin = f"{source}:{session}:{turn_id or uuid.uuid4().hex}:{key}"
     result = service.create(
-        actor.id, spec, source, companion_id=identity.partner_id, origin_ref=origin
+        actor.id, spec, source, companion_id=identity.partner_id, origin_ref=origin, topic=topic
     )
     if not result.agreement:
         raise ValueError(result.error)

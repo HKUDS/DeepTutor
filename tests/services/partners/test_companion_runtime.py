@@ -996,7 +996,7 @@ async def test_only_new_persisted_input_acknowledges_unread(owner, runner, model
     model([{"content": "收到", "finish_reason": "stop"}])
     for _ in range(2):
         await runner.process_message(web(owner, "same", "继续"))
-    sync.assert_called_once_with(runner.partner_id, owner, source="web")
+    sync.assert_called_once_with(runner.partner_id, owner, source="web", topic="companion:main")
 
 
 @pytest.mark.asyncio

@@ -131,6 +131,7 @@ class PartnerDeliveryAdapter:
                     trigger_type,
                     timezone_name or "UTC",
                     now,
+                    topic=event.topic,
                     source_message_id=event.payload.get("source_message_id")
                     if trigger_type == "follow_up_due"
                     else None,

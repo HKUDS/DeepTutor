@@ -101,6 +101,19 @@ class PartnerCommandHandler:
 
         command = parts[0].lower().split("@", 1)[0]
         args = parts[1:]
+        if getattr(self.config, "is_companion", False) and command in {
+            "/new",
+            "/clear",
+            "/branch",
+            "/resume",
+            "/delete",
+            "/sessions",
+        }:
+            return PartnerCommandResult(
+                "请在学伴页面管理频道。"
+                if str(self.config.language).startswith("zh")
+                else "Manage channels on the study companion page."
+            )
         if command == "/help":
             return PartnerCommandResult(build_partner_help_text())
         if command in {"/new", "/clear"}:

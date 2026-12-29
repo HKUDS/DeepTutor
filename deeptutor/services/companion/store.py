@@ -9,6 +9,15 @@ import sqlite3
 import threading
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS companion_channels (
+    user_id TEXT NOT NULL,
+    companion_id TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    name TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    archived INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, companion_id, topic)
+);
 CREATE TABLE IF NOT EXISTS timers (
     timer_id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,

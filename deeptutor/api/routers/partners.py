@@ -37,6 +37,7 @@ from deeptutor.multi_user.partner_access import (
 from deeptutor.partners.config.paths import get_partner_media_dir
 from deeptutor.partners.helpers import safe_filename
 from deeptutor.runtime.coordination import BackgroundCommandKind
+from deeptutor.services.companion.channels import Channels, is_channel_key
 from deeptutor.services.companion.identities import CompanionError, require_companion_owner
 from deeptutor.services.companion.personas import is_companion_config
 from deeptutor.services.i18n import t
@@ -730,6 +731,8 @@ async def partner_navigation():
     """
     from deeptutor.services.partner_groups import get_partner_group_manager
 
+    visible = visible_partners()
+    companions = {r["partner_id"] for r in visible if r.get("is_companion")}
     partners = [
         {
             key: row.get(key)
@@ -744,7 +747,7 @@ async def partner_navigation():
                 "running",
             )
         }
-        for row in visible_partners()
+        for row in visible
     ]
     group_manager = get_partner_group_manager()
     groups = group_manager.list_groups()
@@ -761,6 +764,12 @@ async def partner_navigation():
                     else group_manager.list_sessions(owner_id)
                 )
                 for row in rows:
+                    if (
+                        kind == "partner"
+                        and owner_id in companions
+                        and is_channel_key(row.get("session_key", ""))
+                    ):
+                        continue
                     if row.get("archived"):
                         continue
                     sessions.append(
@@ -1707,6 +1716,39 @@ async def delete_partner_link(partner_id: str, key: str):
 # ── History ────────────────────────────────────────────────────
 
 
+def _history_key(partner_id: str, key: str | None) -> str | None:
+    """旧入口省略频道时只读默认频道，保留单独访问旧渠道历史的能力。"""
+    from deeptutor.services.companion.identities import get_companion
+    from deeptutor.services.companion.module_service import get_scheduler
+
+    manager = get_partner_manager()
+    if not is_companion_config(manager.load_config(partner_id)):
+        return key
+    if not key:
+        return COMPANION_SESSION_KEY
+    if is_channel_key(key):
+        actor = get_current_user()
+        identity = get_companion(actor)
+        if not identity or identity.partner_id != partner_id:
+            raise HTTPException(404, "Channel unavailable")
+        canonical = key.replace("companion_", "companion:", 1)
+        try:
+            Channels(get_scheduler().store, actor.id, partner_id).require(
+                canonical, include_archived=True
+            )
+        except PermissionError:
+            raise HTTPException(404, "Channel unavailable") from None
+        return canonical
+    return key
+
+
+def _guard_channel_change(partner_id: str, *keys: str) -> None:
+    if any(is_channel_key(key) for key in keys) and is_companion_config(
+        get_partner_manager().load_config(partner_id)
+    ):
+        raise HTTPException(409, "Manage this channel in the study companion.")
+
+
 @router.get("/{partner_id}/history", dependencies=_USABLE)
 async def get_partner_history(
     partner_id: str,
@@ -1720,6 +1762,7 @@ async def get_partner_history(
     mgr = get_partner_manager()
     if session_id and not session_key:
         session_key = mgr.web_session_key(partner_id, session_id=session_id)
+    session_key = _history_key(partner_id, session_key)
     return mgr.get_history(
         partner_id,
         session_key=session_key,
@@ -1829,6 +1872,7 @@ async def get_partner_history_page(
     """Read older turns of one actor-scoped conversation in bounded pages."""
     from deeptutor.multi_user.context import get_current_user_or_none
 
+    session_key = _history_key(partner_id, session_key) or session_key
     page = (
         get_partner_manager()
         .session_store(partner_id)
@@ -2043,12 +2087,16 @@ async def put_partner_web_continuity(partner_id: str, payload: WebContinuityBody
 @router.get("/{partner_id}/sessions", dependencies=_USABLE)
 async def get_partner_sessions(partner_id: str):
     mgr = get_partner_manager()
-    return mgr.session_store(partner_id).list_sessions()
+    rows = mgr.session_store(partner_id).list_sessions()
+    if is_companion_config(mgr.load_config(partner_id)):
+        return [row for row in rows if not is_channel_key(row["session_key"])]
+    return rows
 
 
 @router.post("/{partner_id}/sessions/archive", dependencies=_USABLE)
 async def archive_partner_session(partner_id: str, payload: SessionKeyBody):
     """Soft-archive a session (web /new) — it stays resumable, file untouched."""
+    _guard_channel_change(partner_id, payload.session_key)
     mgr = get_partner_manager()
     try:
         with mgr.web_session_idle_lock(partner_id, payload.session_key):
@@ -2073,6 +2121,7 @@ async def archive_partner_session(partner_id: str, payload: SessionKeyBody):
 @router.post("/{partner_id}/sessions/resume", dependencies=_USABLE)
 async def resume_partner_session(partner_id: str, payload: SessionKeyBody):
     """Clear a session's archived flag so the web app can continue it."""
+    _guard_channel_change(partner_id, payload.session_key)
     mgr = get_partner_manager()
     try:
         session_key = validate_session_key(payload.session_key)
@@ -2103,6 +2152,7 @@ async def resume_partner_session(partner_id: str, payload: SessionKeyBody):
 
 @router.post("/{partner_id}/sessions/delete", dependencies=_USABLE)
 async def delete_partner_session(partner_id: str, payload: SessionKeyBody):
+    _guard_channel_change(partner_id, payload.session_key)
     mgr = get_partner_manager()
     try:
         with mgr.web_session_idle_lock(partner_id, payload.session_key):
@@ -2128,6 +2178,7 @@ async def delete_partner_session(partner_id: str, payload: SessionKeyBody):
 @router.post("/{partner_id}/sessions/branch", dependencies=_USABLE)
 async def branch_partner_session(partner_id: str, payload: SessionBranchBody):
     """Copy a session's full history into a new key and archive the source."""
+    _guard_channel_change(partner_id, payload.source_key, payload.new_key)
     mgr = get_partner_manager()
     try:
         target_key = validate_session_key(payload.new_key)
@@ -2189,7 +2240,7 @@ def _resolve_http_session(payload: ChatMessageRequest, *, private: bool = False)
 
 
 def _assert_selected_web_session(partner_id: str, account_id: str, session_key: str) -> None:
-    if get_partner_manager().is_companion_main(partner_id, session_key):
+    if get_partner_manager().is_companion_channel(partner_id, session_key):
         return
     state = get_web_continuity(partner_id, account_id)
     if state["enabled"] and state["session_key"] != validate_session_key(session_key):
