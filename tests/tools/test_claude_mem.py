@@ -509,7 +509,6 @@ class TestLoopbackWorkerProtocol:
         assert r4.metadata["observations"] == []
 
 
-
 class TestHardened37777Invariants:
     @pytest.mark.asyncio
     async def test_hardened_url_project_health_obs_type_and_query_echo(self, mock_worker) -> None:
@@ -529,7 +528,12 @@ class TestHardened37777Invariants:
         assert "tok-secret" not in repr(client)
 
         # obs_type skips semantic fallback and sets params["obs_type"]
-        state.search_response = {"observations": [], "sessions": [], "prompts": [], "totalResults": 0}
+        state.search_response = {
+            "observations": [],
+            "sessions": [],
+            "prompts": [],
+            "totalResults": 0,
+        }
         state.semantic_response = {"context": "- #42 Should skip", "count": 1}
         obs_res = await client.recall("x" * 24, project="deeptutor", obs_type="decision")
         assert obs_res["semantic_context"] == ""
@@ -574,9 +578,10 @@ class TestHardened37777Invariants:
         assert tl_kw["ids"] == []
         assert tl_kw["text"] == kw_no_match
 
-
     @pytest.mark.asyncio
-    async def test_multimember_gzip_deflate_eos_content_length_mismatch_and_timeline_refusal(self) -> None:
+    async def test_multimember_gzip_deflate_eos_content_length_mismatch_and_timeline_refusal(
+        self,
+    ) -> None:
         import http.server
         import socketserver
 
@@ -591,6 +596,7 @@ class TestHardened37777Invariants:
         class Handler(http.server.BaseHTTPRequestHandler):
             def log_message(self, *a: Any) -> None:
                 return
+
             def do_GET(self) -> None:
                 c = mode["case"]
                 if c == "gzip":
@@ -627,7 +633,9 @@ class TestHardened37777Invariants:
         t = threading.Thread(target=srv.serve_forever, daemon=True)
         t.start()
         try:
-            client = ClaudeMemClient(ClaudeMemConfig(base_url=f"http://127.0.0.1:{srv.server_address[1]}"))
+            client = ClaudeMemClient(
+                ClaudeMemConfig(base_url=f"http://127.0.0.1:{srv.server_address[1]}")
+            )
             mode["case"] = "gzip"
             gz_res = await client.search("gzip test", project="deeptutor")
             assert gz_res["offline"] is False
