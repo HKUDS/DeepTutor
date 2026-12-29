@@ -106,6 +106,15 @@ class ChainClient:
                     pass
 
 
+def resolve_chain_candidates(template: LLMClientConfig, owner_id: str) -> list[failover.Candidate]:
+    primary = failover.Candidate(
+        str(getattr(template, "binding", "") or "primary"),
+        str(getattr(template, "model", "") or "model"),
+        template,  # type: ignore[arg-type]
+    )
+    return [primary, *failover.declared_candidates(owner_id)]
+
+
 def build_chain_client(
     template: LLMClientConfig,
     *,
@@ -119,15 +128,11 @@ def build_chain_client(
     active model instead would silently run the turn on a different model.
     """
     resolved_owner = owner_id or failover.current_owner()
-    if candidates is None:
-        primary = failover.Candidate(
-            str(getattr(template, "binding", "") or "primary"),
-            str(getattr(template, "model", "") or "model"),
-            template,  # type: ignore[arg-type]
-        )
-        chain = [primary, *failover.declared_candidates(resolved_owner)]
-    else:
-        chain = list(candidates)
+    chain = (
+        resolve_chain_candidates(template, resolved_owner)
+        if candidates is None
+        else list(candidates)
+    )
     healthy = [item for item in chain if failover.REGISTRY.is_available(resolved_owner, item)]
     if not healthy:
         # Everything is cooling down: give the primary one more chance rather
@@ -141,4 +146,4 @@ def build_chain_client(
     return ChainClient(healthy, clients, owner_id=resolved_owner, starts_on_backup=starts_on_backup)
 
 
-__all__ = ["ChainClient", "build_chain_client"]
+__all__ = ["ChainClient", "build_chain_client", "resolve_chain_candidates"]

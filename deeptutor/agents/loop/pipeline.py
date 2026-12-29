@@ -28,7 +28,7 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from deeptutor.agents._shared.tool_composition import (
     ToolMountFlags,
@@ -98,6 +98,9 @@ from deeptutor.services.llm import (
 from deeptutor.services.prompt import get_prompt_manager, normalize_language
 from deeptutor.services.prompt.lookup import prompt_text as _prompt_text
 from deeptutor.tools.builtin import PARTNER_BUILTIN_TOOL_NAMES
+
+if TYPE_CHECKING:
+    from deeptutor.services.llm.failover import Candidate
 
 logger = logging.getLogger(__name__)
 
@@ -308,6 +311,7 @@ class AgenticLoopPipeline:
         self._deferred_pool: list[Any] = []
         self._exec_enabled = False
         self._rag_kb_snapshot: tuple[list[str], list[str]] | None = None
+        self._client_candidates: list[Candidate] | None = None
         self._kb_manifests: list[KbManifest] = []
         # A selected capability may require one specific tool on the first
         # internal loop round. Later rounds return to model-directed selection.
@@ -490,12 +494,22 @@ class AgenticLoopPipeline:
             return self.last_result
 
         from deeptutor.agents.loop.agent_loop import AgentLoop
+        from deeptutor.runtime.agentic.chain_client import resolve_chain_candidates
 
+        # Catalog reads may wait for a settings writer. Client construction
+        # itself stays on this loop so it can reuse the loop-local pool.
+        self._client_candidates = await asyncio.to_thread(
+            resolve_chain_candidates, self._client_config, self._current_user_id()
+        )
+        try:
+            client = self._build_openai_client()
+        finally:
+            self._client_candidates = None
         loop = AgentLoop(
             pipeline=self,
             context=context,
             stream=stream,
-            client=self._build_openai_client(),
+            client=client,
             enabled_tools=enabled_tools if use_native_tools else [],
             tool_schemas=tool_schemas,
         )
@@ -2398,7 +2412,11 @@ class AgenticLoopPipeline:
         # the loop advances on a pre-output failure (issue #2693 P1).
         from deeptutor.runtime.agentic.chain_client import build_chain_client
 
-        return build_chain_client(self._client_config, owner_id=self._current_user_id())
+        return build_chain_client(
+            self._client_config,
+            owner_id=self._current_user_id(),
+            candidates=self._client_candidates,
+        )
 
     def _completion_kwargs(self, max_tokens: int) -> dict[str, Any]:
         return build_completion_kwargs(
