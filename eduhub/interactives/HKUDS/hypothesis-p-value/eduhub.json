@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Hypothesis testing & p-value",
+  "name_zh": "假设检验、p 值与功效",
+  "summary": "Explore Type I error (alpha), Type II error (beta), statistical power, and observed p-values across dual H0 and H1 distributions.",
+  "summary_zh": "调节样本量、效应量与显著性水平，在双正态分布上直观探索一类错误 α、二类错误 β、统计功效与实测 p 值。",
+  "category": "stem",
+  "tags": ["statistics", "hypothesis-testing", "p-value", "statistical-power", "假设检验", "统计功效", "p值"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

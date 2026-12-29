@@ -170,7 +170,7 @@ it("edits the global choice without naming a task, and can hand it back to the c
   expect(mocks.save).not.toHaveBeenCalled();
 });
 
-it("parks a pointer at a deleted model on the default instead of showing a blank select", () => {
+it("keeps a pointer at a deleted model selected as unavailable and states it follows the chat model", () => {
   live.services.task.overrides = {
     chat_starters: {
       mode: "profiles",
@@ -180,7 +180,8 @@ it("parks a pointer at a deleted model on the default instead of showing a blank
   };
   show();
   const select = screen.getByLabelText("Starter suggestions");
-  expect(select).toHaveValue("global");
+  expect(select).toHaveValue("task:cheap:deleted");
+  expect(select).toHaveAccessibleDescription("Follow the chat model");
   expect(
     screen.getByRole("option", {
       name: "Selected model is unavailable — choose another",

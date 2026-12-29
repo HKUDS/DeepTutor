@@ -15,7 +15,7 @@
  * page.tsx), restoring the Confirm button.
  */
 
-import { memo, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import {
   BarChart3,
   Check,
@@ -25,6 +25,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { ConfigConfirmGate } from "@/components/chat/home/config-confirm-gate";
 
 export type ConfigurableCapability =
   | "deep_question"
@@ -48,6 +49,7 @@ interface CapabilityConfigCardProps {
   capability: ConfigurableCapability;
   confirmed: boolean;
   canConfirm: boolean;
+  /** i18n keys; text that is already translated is shown as it is. */
   validationErrors?: string[];
   onConfirm: () => void;
   children: ReactNode;
@@ -55,7 +57,7 @@ interface CapabilityConfigCardProps {
 
 function CapabilityConfigCardInner({
   capability,
-  confirmed,
+  confirmed: confirmedByUser,
   canConfirm,
   validationErrors,
   onConfirm,
@@ -64,6 +66,10 @@ function CapabilityConfigCardInner({
   const { t } = useTranslation();
   const { icon: Icon, label } = CAPABILITY_CHROME[capability];
   const hasErrors = !!validationErrors?.length;
+  // The form knows its own invalid fields; settings restored from an earlier
+  // visit can be marked confirmed and still be invalid.
+  const [blocked, setBlocked] = useState(false);
+  const confirmed = confirmedByUser && !blocked;
 
   return (
     <section className="overflow-hidden rounded-xl border border-[var(--border)]/55 bg-[var(--card)] shadow-[0_1px_2px_color-mix(in_srgb,var(--foreground)_5%,transparent),0_4px_14px_color-mix(in_srgb,var(--foreground)_5%,transparent)]">
@@ -88,11 +94,13 @@ function CapabilityConfigCardInner({
         )}
       </header>
       {/* The form body provided by the parent (a bare ConfigPanel). */}
-      <div>{children}</div>
+      <ConfigConfirmGate.Provider value={setBlocked}>
+        <div>{children}</div>
+      </ConfigConfirmGate.Provider>
       {hasErrors ? (
         <ul className="space-y-0.5 border-t border-[var(--border)]/30 bg-[color-mix(in_srgb,var(--destructive)_8%,transparent)] px-3.5 py-2 text-[11px] text-[var(--destructive)]">
           {validationErrors!.map((err, i) => (
-            <li key={i}>• {err}</li>
+            <li key={i}>• {t(err)}</li>
           ))}
         </ul>
       ) : null}
@@ -105,7 +113,7 @@ function CapabilityConfigCardInner({
         <button
           type="button"
           onClick={onConfirm}
-          disabled={confirmed || !canConfirm}
+          disabled={confirmed || !canConfirm || blocked}
           className={`shrink-0 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-[background-color,box-shadow,opacity] disabled:cursor-not-allowed ${
             confirmed
               ? "bg-transparent text-[var(--muted-foreground)]/45"
