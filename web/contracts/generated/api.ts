@@ -13414,7 +13414,7 @@ export interface components {
        * Format
        * @enum {string}
        */
-      readonly format: "csv" | "json" | "anki";
+      readonly format: "csv" | "xlsx" | "json" | "md" | "anki";
       /** Is Correct */
       readonly is_correct?: boolean | null;
       /**

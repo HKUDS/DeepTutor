@@ -13,10 +13,12 @@ from typing import Literal
 
 from deeptutor.services.anki import ANKI_HEADERS, anki_row
 
-ExportFormat = Literal["csv", "json", "anki"]
+ExportFormat = Literal["csv", "xlsx", "json", "md", "anki"]
 EXPORT_TYPES = {
     "csv": ("text/csv", "csv"),
+    "xlsx": ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"),
     "json": ("application/json", "json"),
+    "md": ("text/markdown", "md"),
     "anki": ("text/plain", "txt"),
 }
 _LETTERS = "ABCDEFGHIJ"
@@ -39,9 +41,11 @@ _COLUMNS = (
     "answer_pending",
     "escaped_fields",
 )
+# Cells in a workbook are typed as text, so nothing needs a formula guard.
+_SHEET_COLUMNS = _COLUMNS[:-1]
 
 
-def _csv_row(item: dict) -> dict:
+def _table_row(item: dict) -> dict:
     # Keep ordinary A-J choices editable in the existing spreadsheet template.
     row = dict(item)
     options = row.pop("options")
@@ -55,6 +59,11 @@ def _csv_row(item: dict) -> dict:
         if any(re.search(r"[,;，；]", tag) for tag in tags)
         else ",".join(tags)
     )
+    return row
+
+
+def _csv_row(item: dict) -> dict:
+    row = _table_row(item)
     # Excel may interpret even a quoted field as a formula. Mark exactly the
     # fields we guarded so re-import also restores negative numbers and math.
     guarded = []
@@ -66,6 +75,46 @@ def _csv_row(item: dict) -> dict:
             guarded.append(key.lower())
     row["escaped_fields"] = " ".join(guarded)
     return row
+
+
+def _new_sheet():
+    from openpyxl import Workbook
+
+    sheet = Workbook(write_only=True).create_sheet("Question Bank")
+    sheet.append(_SHEET_COLUMNS)
+    return sheet
+
+
+def _sheet_row(sheet, item: dict) -> list:
+    from openpyxl.cell import WriteOnlyCell
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+
+    row = _table_row(item)
+    cells = []
+    for value in map(row.get, _SHEET_COLUMNS):
+        if isinstance(value, str):
+            # Workbooks can't hold control characters, such as the form feed
+            # that an unescaped "\frac" leaves in generated text.
+            value = WriteOnlyCell(sheet, ILLEGAL_CHARACTERS_RE.sub("", value))
+            # openpyxl reads "=..." as a formula and "#N/A" as an error.
+            value.data_type = "s"
+        cells.append(value)
+    return cells
+
+
+def _markdown(number: int, item: dict) -> str:
+    """One question in the numbered layout that the exam importer reads."""
+    options, answer = item["options"], item["correct_answer"]
+    if options.keys() == {"T", "F"}:
+        options, answer = {}, options.get(answer, answer)
+    parts = [f"**{number}.** {item['question']}"]
+    if options:
+        parts.append("\n".join(f"- {key}. {value}" for key, value in options.items()))
+    if answer:
+        parts.append(f"**Answer:** {answer}")
+    if item["explanation"]:
+        parts.append(f"**Explanation:** {item['explanation']}")
+    return "\n\n".join(parts) + "\n\n"
 
 
 def _card(entry_id: int, item: dict) -> dict:
@@ -92,12 +141,13 @@ def export_questions(rows: Iterable[dict], format: ExportFormat) -> SpooledTempo
     try:
         buffer = io.StringIO(newline="")
         writer = csv.DictWriter(buffer, fieldnames=_COLUMNS)
+        sheet = None
         if format == "csv":
             writer.writeheader()
             stream.write(buffer.getvalue().encode("utf-8-sig"))
         elif format == "json":
             stream.write(b"[")
-        else:
+        elif format == "anki":
             stream.write(("\n".join(ANKI_HEADERS) + "\n").encode())
         count = 0
         for entry in rows:
@@ -109,10 +159,15 @@ def export_questions(rows: Iterable[dict], format: ExportFormat) -> SpooledTempo
                 buffer.truncate()
                 writer.writerow(_csv_row(item))
                 stream.write(buffer.getvalue().encode())
+            elif format == "xlsx":
+                sheet = sheet or _new_sheet()
+                sheet.append(_sheet_row(sheet, item))
             elif format == "json":
                 if count:
                     stream.write(b",")
                 stream.write(json.dumps(item, ensure_ascii=False).encode())
+            elif format == "md":
+                stream.write(_markdown(count + 1, item).encode())
             else:
                 stream.write((anki_row(_card(entry_id, item)) + "\n").encode())
             count += 1
@@ -120,6 +175,8 @@ def export_questions(rows: Iterable[dict], format: ExportFormat) -> SpooledTempo
             raise LookupError("No matching questions to export")
         if format == "json":
             stream.write(b"]\n")
+        elif sheet is not None:
+            sheet.parent.save(stream)
         stream.seek(0)
         return stream
     except Exception:

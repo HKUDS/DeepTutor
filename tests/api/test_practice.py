@@ -9,7 +9,7 @@ import sqlite3
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.chart import BarChart, Reference
 import pytest
 
@@ -1074,12 +1074,85 @@ def test_exported_quiz_aliases_can_be_reimported(
     store, _, client = bank
     options = {"A": "Sun", "B": "Earth"} if "choice" in kind else {}
     seed(store, question_type=kind, options=options, correct_answer=answer)
-    for fmt in ("json", "csv"):
+    for fmt in ("json", "csv", "xlsx"):
         export = client.post("/practice/export", json={"format": fmt})
         result = preview(export.content, f"bank.{fmt}")
         assert not result["errors"]
         (row,) = result["questions"]
         assert (row["question_type"], row["correct_answer"]) == (expected_type, expected_answer)
+
+
+def test_export_xlsx_keeps_every_value_as_text_and_roundtrips(bank):
+    store, _, client = bank
+    assert client.post("/practice/export", json={"format": "xlsx"}).status_code == 404
+    entry = seed(
+        store,
+        question="=1+1",
+        question_type="multi_choice",
+        options={"A": "-5", "B": "#N/A", "C": "007"},
+        correct_answer="A,C",
+        explanation="A stray form feed: \x0crac{1}{2}",
+    )
+    cat_id = client.post("/bank/categories", json={"name": "alpha, beta"}).json()["id"]
+    client.post(f"/bank/entries/{entry['id']}/categories", json={"category_id": cat_id})
+
+    response = client.post("/practice/export", json={"format": "xlsx"})
+    assert response.status_code == 200
+    assert response.headers["content-type"].endswith("spreadsheetml.sheet")
+    assert 'filename="question-bank.xlsx"' in response.headers["content-disposition"]
+    header, row = load_workbook(io.BytesIO(response.content)).active.iter_rows()
+    cells = dict(zip([cell.value for cell in header], row, strict=True))
+    for column, value in {"question": "=1+1", "A": "-5", "B": "#N/A", "C": "007"}.items():
+        assert (cells[column].value, cells[column].data_type) == (value, "s")
+
+    result = preview(response.content, "question-bank.xlsx")
+    assert result["errors"] == []
+    (question,) = result["questions"]
+    assert question["question"] == "=1+1"
+    assert question["options"] == {"A": "-5", "B": "#N/A", "C": "007"}
+    assert question["correct_answer"] == "A,C"
+    assert question["explanation"] == "A stray form feed: rac{1}{2}"
+    assert question["user_answer"] == "A"
+    assert question["tags"] == ["alpha, beta"]
+
+
+def test_export_markdown_reads_as_an_exam_and_can_be_reimported(bank):
+    store, _, client = bank
+    assert client.post("/practice/export", json={"format": "md"}).status_code == 404
+    questions = [
+        ("Which number is prime?", "single_choice", {"A": "9", "B": "11"}, "B", "11 = 1 × 11"),
+        ("Which are even?", "multi_choice", {"A": "2", "B": "3", "C": "4"}, "A,C", ""),
+        ("The Earth is flat.", "true_false", {"T": "True", "F": "False"}, "F", ""),
+        ("Solve $x^2 = 81$\nfor $x > 0$.", "short_answer", {}, "9", "Take the root."),
+        ("Why is the sky blue?", "short_answer", {}, "", ""),
+    ]
+    for n, (question, kind, options, answer, explanation) in enumerate(questions):
+        seed(
+            store,
+            question_id=f"q{n}",
+            question=question,
+            question_type=kind,
+            options=options,
+            correct_answer=answer,
+            explanation=explanation,
+        )
+
+    response = client.post("/practice/export", json={"format": "md", "sort": "oldest"})
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/markdown")
+    assert 'filename="question-bank.md"' in response.headers["content-disposition"]
+    assert response.text.startswith(
+        "**1.** Which number is prime?\n\n- A. 9\n- B. 11\n\n"
+        "**Answer:** B\n\n**Explanation:** 11 = 1 × 11\n\n**2.** Which are even?\n"
+    )
+
+    # A question without an answer gets no empty "Answer:" line.
+    assert response.text.endswith("**5.** Why is the sky blue?\n\n")
+
+    result = preview(response.content, "question-bank.md")
+    assert result["errors"] == []
+    keys = ("question", "question_type", "options", "correct_answer", "explanation")
+    assert [tuple(row[key] for key in keys) for row in result["questions"]] == questions
 
 
 def test_import_rejects_conflicting_or_ambiguous_choice_text():
