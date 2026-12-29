@@ -74,5 +74,8 @@ class ReviewAgent(BaseAgent):
         response = "".join(chunks)
         result = ReviewResult.model_validate(extract_json_object(response))
         if analysis.render_type in ("mermaid", "mindmap") and result.optimized_code:
-            result.optimized_code = sanitize_mermaid_mindmap(result.optimized_code)
+            sanitized = sanitize_mermaid_mindmap(result.optimized_code)
+            if sanitized != result.optimized_code:
+                result.optimized_code = sanitized
+                result.changed = True
         return result

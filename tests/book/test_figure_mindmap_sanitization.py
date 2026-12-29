@@ -55,6 +55,7 @@ async def _run_figure(
     chart_type: str,
     generated_code: str,
     monkeypatch: pytest.MonkeyPatch,
+    render_type: str = "mermaid",
     repair_result: ReviewResult | None = None,
     variant: str = "mindmap",
 ) -> tuple[Block, MagicMock]:
@@ -64,7 +65,7 @@ async def _run_figure(
     pipeline = MagicMock()
     pipeline.run_analysis = AsyncMock(
         return_value=VisualizationAnalysis(
-            render_type="mermaid",
+            render_type=render_type,
             description="Concept overview.",
             chart_type=chart_type,
         )
@@ -156,4 +157,22 @@ async def test_figure_generator_preserves_educational_css_labels_in_mindmap(
 
     assert block.status == BlockStatus.READY
     assert block.payload["code"]["content"] == educational_mindmap
+    pipeline.run_repair.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_figure_generator_sanitizes_explicit_mindmap_render_type_and_sets_mermaid_lang(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    block, pipeline = await _run_figure(
+        chart_type="mindmap",
+        generated_code=_DIRTY_MINDMAP,
+        monkeypatch=monkeypatch,
+        render_type="mindmap",
+    )
+
+    assert block.status == BlockStatus.READY
+    assert block.payload["render_type"] == "mindmap"
+    assert block.payload["code"]["language"] == "mermaid"
+    assert block.payload["code"]["content"] == _CLEAN_MINDMAP
     pipeline.run_repair.assert_not_awaited()

@@ -169,6 +169,7 @@ mindmap
         "    nodeA[Add]\n"
         "    nodeB[Subtract]\n"
         "    Plain label\n"
+        "      :::highlight\n"
     )
     assert validate_visualization(cleaned, "mermaid") == (True, "")
 
@@ -438,6 +439,8 @@ classDef hl fill:#1f77b4,color:#fff
     [
         "mindmap\n  Root A\n    Child\n  style guide\n",
         "mindmap\n  Root A\n    Child\n  class object model\n",
+        "mindmap\n  root((Python))\n    object[Object]\n  class object model\n",
+        "mindmap\n  root((Python))\n    object\n  class object model\n",
     ],
 )
 def test_sanitize_mermaid_mindmap_does_not_silently_delete_duplicate_keyword_roots(
@@ -484,9 +487,343 @@ style 拆项 fill:#eee,color:#111
     [
         "mindmap\n  :::orphan\n  root((Topic))\n    Child",
         "mindmap\n  ::icon(fa fa-book)\n  root((Topic))\n    Child",
+        "mindmap\n  ::ICON(fa fa-book)\n  root((Topic))\n    Child",
     ],
 )
 def test_mindmap_validation_rejects_decorator_before_root(broken: str) -> None:
     ok, error = validate_visualization(broken, "mermaid")
     assert ok is False
     assert "must appear after a node" in error
+
+
+@pytest.mark.parametrize(
+    "valid",
+    [
+        "mindmap\n  root((Topic))\n    id[Line 1\nclassDef CSS fill:red\nLine 2]\n",
+        "mindmap\n  root((Topic))\n    id[Line 1\nstyle Node color: red\nLine 2]\n",
+        "mindmap\n  root((Topic))\n    id[Example:\nclassDef CSS fill:red]\n",
+        "mindmap\n  root((Topic))\n::ICON(fa fa-book)\n    Child\n",
+        "mindmap\n  root((Topic))\n    Child\n      ::icon()\n",
+        '%%{init:\n  {"theme": "dark"}\n}%%\nmindmap\n  root((Topic))\n    Child\n',
+        "mindmap\n  root((Topic))\n    mindmap_basics\n",
+    ],
+)
+def test_sanitize_and_validate_preserve_parser_valid_multiline_and_preamble_mindmaps(
+    valid: str,
+) -> None:
+    assert sanitize_mermaid_mindmap(valid) == valid
+    assert validate_visualization(valid, "mermaid") == (True, "")
+
+
+def test_sanitize_mermaid_mindmap_handles_unquoted_multiline_inline_class_and_preserves_inner_text() -> (
+    None
+):
+    dirty = (
+        "mindmap\n"
+        "  root((Topic))\n"
+        "    id[Line 1\n"
+        "classDef hl fill:#f00\n"
+        "Line 2]\n"
+        "    m[Multi\n"
+        "    Close]:::hl\n"
+        "classDef hl fill:#f00\n"
+    )
+    ok_raw, error_raw = validate_visualization(dirty, "mermaid")
+    assert ok_raw is False
+    assert "flowchart styling" in error_raw
+
+    cleaned = sanitize_mermaid_mindmap(dirty)
+    assert cleaned == (
+        "mindmap\n"
+        "  root((Topic))\n"
+        "    id[Line 1\n"
+        "classDef hl fill:#f00\n"
+        "Line 2]\n"
+        "    m[Multi\n"
+        "    Close]\n"
+    )
+    assert validate_visualization(cleaned, "mermaid") == (True, "")
+    assert validate_visualization(cleaned, "mindmap") == (True, "")
+
+
+def test_sanitize_mermaid_mindmap_cleans_preroot_blank_lines_and_header_trailing_spaces() -> None:
+    dirty_preroot_blank = "mindmap\nclassDef hl fill:#f00\n\n  root((Topic))\n    x[X]:::hl\n"
+    cleaned = sanitize_mermaid_mindmap(dirty_preroot_blank)
+    assert cleaned == "mindmap\n  root((Topic))\n    x[X]\n"
+    assert validate_visualization(cleaned, "mermaid") == (True, "")
+
+    dirty_same_indent_blank = "mindmap\n  classDef hl fill:#f00\n\n  root((Topic))\n    Child\n"
+    cleaned_same = sanitize_mermaid_mindmap(dirty_same_indent_blank)
+    assert cleaned_same == "mindmap\n  root((Topic))\n    Child\n"
+    assert validate_visualization(cleaned_same, "mermaid") == (True, "")
+
+    dirty_header_spaces = "mindmap   \n  root((Topic))\n    x[X]:::hl\nclassDef hl fill:#f00\n"
+    cleaned_spaces = sanitize_mermaid_mindmap(dirty_header_spaces)
+    assert cleaned_spaces == "mindmap\n  root((Topic))\n    x[X]\n"
+    assert validate_visualization(cleaned_spaces, "mermaid") == (True, "")
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        "mindmap   \n  root((Topic))\n    Child\n",
+        "mindmap\n\n  root((Topic))\n    Child\n",
+        "mindmap\n  %% comment\n\n  root((Topic))\n    Child\n",
+    ],
+)
+def test_mindmap_validation_rejects_header_trailing_spaces_or_blank_line_before_root(
+    broken: str,
+) -> None:
+    ok, error = validate_visualization(broken, "mermaid")
+    assert ok is False
+    assert "header" in error
+
+
+def test_sanitize_mermaid_mindmap_preserves_root_when_stripping_would_create_sibling_roots() -> (
+    None
+):
+    diagram = "mindmap\n  classDef hl fill:#f00\n    Child\n      Leaf\n    Other[X]:::hl\n"
+    cleaned = sanitize_mermaid_mindmap(diagram)
+    assert cleaned == ("mindmap\n  classDef hl fill:#f00\n    Child\n      Leaf\n    Other[X]\n")
+    assert validate_visualization(cleaned, "mermaid") == (True, "")
+
+
+def test_sanitize_mermaid_mindmap_handles_multiline_init_directive_and_stacked_preroot() -> None:
+    dirty = (
+        "---\n"
+        "title: T\n"
+        "---\n"
+        "%%{init:\n"
+        '  {"theme": "dark"}\n'
+        "}%%\n"
+        "mindmap\n"
+        "classDef a fill:#f00\n"
+        "classDef b fill:#0f0\n"
+        "  root((Topic))\n"
+        "    x[X]:::a\n"
+    )
+    ok_raw, error_raw = validate_visualization(dirty, "mermaid")
+    assert ok_raw is False
+    assert "flowchart styling" in error_raw
+
+    cleaned = sanitize_mermaid_mindmap(dirty)
+    assert cleaned == (
+        "---\n"
+        "title: T\n"
+        "---\n"
+        "%%{init:\n"
+        '  {"theme": "dark"}\n'
+        "}%%\n"
+        "mindmap\n"
+        "  root((Topic))\n"
+        "    x[X]\n"
+    )
+    assert validate_visualization(cleaned, "mermaid") == (True, "")
+
+
+def test_sanitize_mermaid_mindmap_preserves_plain_prose_comments_native_classes_and_quoted_blanks() -> (
+    None
+):
+    dirty = (
+        "mindmap\n"
+        "  root((Mermaid Guide))\n"
+        '    q["Line 1\n'
+        "\n"
+        "\n"
+        'Line 2"]\n'
+        "    nodeA[Styled]:::hl\n"
+        "      :::hl\n"
+        "    A:::hl\n"
+        "    How to apply :::hl\n"
+        "    Note:::hl %% literal text\n"
+        "    class NonExistent hl\n"
+        "classDef hl fill:#f00\n"
+    )
+    cleaned = sanitize_mermaid_mindmap(dirty)
+    assert cleaned == (
+        "mindmap\n"
+        "  root((Mermaid Guide))\n"
+        '    q["Line 1\n'
+        "\n"
+        "\n"
+        'Line 2"]\n'
+        "    nodeA[Styled]\n"
+        "      :::hl\n"
+        "    A\n"
+        "    How to apply :::hl\n"
+        "    Note:::hl %% literal text\n"
+        "    class NonExistent hl\n"
+    )
+    assert validate_visualization(cleaned, "mermaid") == (True, "")
+
+
+def test_sanitize_mermaid_mindmap_handles_unicode_digit_classes_multiword_css_and_trailing_decorators() -> (
+    None
+):
+    dirty = (
+        "mindmap\n"
+        "  root((Topic))\n"
+        "    nodeA[A]\n"
+        "class nodeA 重点;\n"
+        "class nodeA 1style;\n"
+        "class nodeA hl ;\n"
+        "classDef hl border: solid red\n"
+        "style nodeA text-decoration: underline dotted red\n"
+        "classDef trailing fill:#f00\n"
+        "  ::icon(fa fa-star)\n"
+    )
+    cleaned = sanitize_mermaid_mindmap(dirty)
+    assert cleaned == ("mindmap\n  root((Topic))\n    nodeA[A]\n  ::icon(fa fa-star)\n")
+    assert validate_visualization(cleaned, "mermaid") == (True, "")
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        'mindmap\n  root((Topic))\n    id[""]:::hl\n',
+        'mindmap\n  root((Topic))\n    id["`Use `code` here`"]\n',
+        "mindmap\n  root((Topic))\n    nodeA[A]::::hl\n",
+        "mindmap\n  root((Topic))\n    nodeA[A];\n",
+        "mindmap\n  root((Topic))\n    nodeA[Formula f(x)]\n",
+        "mindmap\n  root((Topic))\n    Set {1, 2, 3}\n",
+        "mindmap\n  root((Topic))\n    mindmap basics\n",
+        "mindmap\n  root((Topic))\n    Child\n      ::icon(fa fa-book\n",
+        "mindmap\n  root((Topic))\n    Child\n      ::icon(fa fa-book) extra\n",
+    ],
+)
+def test_mindmap_validation_rejects_invalid_node_syntax(broken: str) -> None:
+    ok, error = validate_visualization(broken, "mermaid")
+    assert ok is False
+    assert error
+
+
+def test_sanitize_mermaid_mindmap_is_idempotent_when_directive_root_loses_children() -> None:
+    dirty = (
+        "mindmap\n  classDef CSS fill:red\n    classDef hl fill:#f00,color:#fff\nclass root hl;\n"
+    )
+    cleaned = sanitize_mermaid_mindmap(dirty)
+    assert cleaned == "mindmap\n"
+    assert sanitize_mermaid_mindmap(cleaned) == cleaned
+    ok, error = validate_visualization(cleaned, "mermaid")
+    assert ok is False
+    assert "exactly one non-empty root" in error
+
+
+def test_sanitize_mermaid_mindmap_drops_orphan_decorators_attached_to_stripped_preroot() -> None:
+    dirty_icon = (
+        "mindmap\n"
+        "  classDef hl fill:#f00\n"
+        "  ::icon(fa\n"
+        "fa-book)\n"
+        "    root((Topic))\n"
+        "      Child[X]:::hl\n"
+    )
+    cleaned_icon = sanitize_mermaid_mindmap(dirty_icon)
+    assert cleaned_icon == "mindmap\n    root((Topic))\n      Child[X]\n"
+    assert sanitize_mermaid_mindmap(cleaned_icon) == cleaned_icon
+    assert validate_visualization(cleaned_icon, "mermaid") == (True, "")
+
+    dirty_class_deco = (
+        "mindmap\n  classDef hl fill:#f00\n  :::hl\n    root((Topic))\n      Child[X]:::hl\n"
+    )
+    cleaned_class = sanitize_mermaid_mindmap(dirty_class_deco)
+    assert cleaned_class == "mindmap\n    root((Topic))\n      Child[X]\n"
+    assert validate_visualization(cleaned_class, "mermaid") == (True, "")
+
+    dirty_emptied_root = (
+        "mindmap\n"
+        "  classDef CSS fill:red\n"
+        "    classDef hl fill:#f00\n"
+        "  ::icon(fa fa-star)\n"
+        "class root hl;\n"
+    )
+    cleaned_empty = sanitize_mermaid_mindmap(dirty_emptied_root)
+    assert cleaned_empty == "mindmap\n"
+    assert sanitize_mermaid_mindmap(cleaned_empty) == cleaned_empty
+
+
+def test_sanitize_mermaid_mindmap_is_idempotent_on_nested_syntax_error_directives() -> None:
+    dirty = (
+        "---\n"
+        "title: T\n"
+        "---\n"
+        "mindmap\n"
+        "  linkStyle default interpolate basis stroke:#999\n"
+        "style a fill:rgba(0,0,0,0.5),stroke:#333\n"
+        "    classDef hl fill:rgba(0, 0, 0, 0.5),stroke:#333\n"
+        "  b(Beta):::c1,c2\n"
+        "    class a hl\n"
+    )
+    cleaned = sanitize_mermaid_mindmap(dirty)
+    assert cleaned == "---\ntitle: T\n---\nmindmap\n  b(Beta)\n    class a hl\n"
+    assert sanitize_mermaid_mindmap(cleaned) == cleaned
+    assert validate_visualization(cleaned, "mermaid") == (True, "")
+
+
+@pytest.mark.parametrize(
+    "valid",
+    [
+        'mindmap\n  root((Topic))\n    id["Line 1\n%% "]:::hl\nLine 2"]\n',
+        'mindmap\n  root((Topic))\n    id["Line 1\n%% comment with " quote\nLine 2"]\n',
+        'mindmap\n  root((Topic))\n    id["`Line 1\n%% comment with ` backtick\nLine 2`"]\n',
+        "mindmap\n  root((Topic))\n    id[Line 1\n%% comment with ] bracket\nLine 2]\n",
+        "mindmap\n  root((Topic))\n    Child\n      ::icon(fa\nfa-book)\n",
+        "mindmap\n  root((Topic))\n    Child\n      ::icon(fa\n%% comment )\nfa-book)\n",
+        "mindmap %% title\n\n  root((Topic))\n    Child\n",
+        "mindmap\n\n  %% comment absorbs leading blank\n  root((Topic))\n    Child\n",
+        'mindmap\n  root((Topic))\n    Child1\n%%{init:\n  {"theme": "dark"}\n}%%\n    Child2\n',
+        "mindmap\n  root((Topic))\n    id[a-)\n    id2[a(-\n    id3[a((\n",
+        "mindmap\n  root((Topic))\n    Child\n      :::   \n    Other\n",
+        "mindmap\n  root((Topic))\n    Child\n      :::\n\n    Other\n",
+    ],
+)
+def test_sanitize_and_validate_preserve_mermaid_11_comment_icon_and_delimiter_quirks(
+    valid: str,
+) -> None:
+    assert sanitize_mermaid_mindmap(valid) == valid
+    assert validate_visualization(valid, "mermaid") == (True, "")
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        "mindmap\n  root((Topic))\n    id[-)\n",
+        "mindmap\n  root((Topic))\n    id[(-\n",
+        "mindmap\n  root((Topic))\n    id[foo] %% note\n\n    bar\n",
+        "mindmap\n  root((Topic))\n    id[foo] %% note\n  %% c\n\n    bar\n",
+        "mindmap\n  root((Topic))\n    Child\n      ::icon(fa fa-book) %% note\n\n    Other\n",
+        "mindmap\n  root((Topic))\n    Child\n      :::\n    Other\n",
+        "mindmap\n  root((Topic))\n    Child\n      :::\n  %% c\n    Other\n",
+        "  ---\ntitle: T\n  ---\nmindmap\n  root((Topic))\n    Child\n",
+        "---\ntitle: T\nmindmap\n  root((Topic))\n    Child\n",
+        "---\n---\nmindmap\n  root((Topic))\n    Child\n",
+        'mindmap\n%%{init: {"theme": "dark"}}%%\n  root((Topic))\n    Child\n',
+    ],
+)
+def test_mindmap_validation_rejects_mermaid_11_grammar_edge_errors(broken: str) -> None:
+    ok, error = validate_visualization(broken, "mermaid")
+    assert ok is False
+    assert error
+
+
+def test_sanitize_mermaid_mindmap_handles_plain_class_companion_comma_interpolate_named_colors_and_inline_comment_blanks() -> (
+    None
+):
+    dirty = (
+        "mindmap\n"
+        "  root((Topic))\n"
+        "    Plain:::hl\n"
+        "    class Plain hl\n"
+        "    a[A]:::hl %% note\n"
+        "  %% comment\n"
+        "\n"
+        "    b[B]\n"
+        "classDef hl border: solid steelblue\n"
+        "linkStyle 0 interpolate basis, stroke:#f00\n"
+    )
+    cleaned = sanitize_mermaid_mindmap(dirty)
+    assert cleaned == (
+        "mindmap\n  root((Topic))\n    Plain\n    a[A] %% note\n  %% comment\n    b[B]\n"
+    )
+    assert sanitize_mermaid_mindmap(cleaned) == cleaned
+    assert validate_visualization(cleaned, "mermaid") == (True, "")
