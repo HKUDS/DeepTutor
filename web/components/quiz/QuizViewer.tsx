@@ -42,7 +42,7 @@ import {
   startQuizJudge,
   type QuizJudgeHandle,
 } from "@/lib/quiz-judge";
-import { numericEquivalent } from "@/lib/numeric-answer";
+import { numericEquivalent, sameAnswerText } from "@/lib/numeric-answer";
 import { QUIZ_TYPE_LABEL_KEYS, type QuizQuestion } from "@/lib/quiz-types";
 import {
   parseQuizVerdict,
@@ -204,7 +204,7 @@ function isAnswerCorrect(question: QuizQuestion, answer: AnswerState): boolean {
   }
   // Numeric keys also accept other notations ("1.250,50" for "1250.50").
   return (
-    userAnswer.toLowerCase() === correct.toLowerCase() ||
+    sameAnswerText(userAnswer, correct) ||
     numericEquivalent(userAnswer, correct).correct
   );
 }
