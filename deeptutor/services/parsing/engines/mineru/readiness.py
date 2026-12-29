@@ -99,7 +99,7 @@ def mineru_readiness(config: MinerUConfig) -> ReadinessReport:
         return ReadinessReport(ready=True)
 
     # Local mode.
-    from .backend import check_local_cli_version, local_cli_probe
+    from .backend import _local_parse_options, local_cli_compatibility, local_cli_probe
 
     cli = local_cli_probe(config.local_cli_path)
     if not cli["found"]:
@@ -114,12 +114,16 @@ def mineru_readiness(config: MinerUConfig) -> ReadinessReport:
         )
 
     try:
-        check_local_cli_version(cli["path"], model_version=config.model_version)
+        _local_parse_options(cli["path"], config)
     except MinerUError as exc:
-        return ReadinessReport(ready=False, reason="update_required", message=str(exc))
+        return ReadinessReport(
+            ready=False, reason=exc.code or "unsupported_backend", message=str(exc)
+        )
+
+    _version, _backends, warning = local_cli_compatibility(cli["path"])
 
     if config.allow_local_model_download or mineru_models_ready(config.model_download_source):
-        return ReadinessReport(ready=True)
+        return ReadinessReport(ready=True, message=warning)
 
     return ReadinessReport(
         ready=False,

@@ -446,8 +446,9 @@ it("offers only the MinerU choices supported by the selected mode", async () => 
 
   const local = await screen.findByRole("combobox", { name: "Model version" });
   expect(within(local).getAllByRole("option").map(option => option.textContent))
-    .toEqual(["pipeline", "vlm-engine", "hybrid-engine"]);
-  expect(local).toHaveValue("hybrid");
+    .toEqual(["pipeline", "vlm-engine", "hybrid-engine", "vlm-http-client (Coming soon)", "hybrid-http-client (Coming soon)"]);
+  expect(local).toHaveValue("hybrid-engine");
+  expect(within(local).getByRole("option", { name: /vlm-http-client/ })).toBeDisabled();
 
   await user.click(screen.getByRole("button", { name: "Cloud API" }));
 
@@ -455,6 +456,24 @@ it("offers only the MinerU choices supported by the selected mode", async () => 
   expect(within(cloud).getAllByRole("option").map(option => option.textContent))
     .toEqual(["pipeline", "vlm"]);
   expect(cloud).toHaveValue("pipeline");
+});
+
+it("disables backends that the checked MinerU CLI cannot use", async () => {
+  resources.mineru = {
+    settings: { mode: "local", model_version: "hybrid-engine" },
+    api_token_set: false,
+  };
+  resources.test = {
+    ok: true,
+    message: "Legacy CLI detected; upgrade for all backends.",
+    supported_backends: ["hybrid-engine"],
+  };
+  const user = userEvent.setup();
+  render(<App page="mineru" />);
+  await user.click(await screen.findByRole("button", { name: "Check" }));
+  const select = screen.getByRole("combobox", { name: "Model version" });
+  await waitFor(() => expect(within(select).getByRole("option", { name: "vlm-engine" })).toBeDisabled());
+  expect(within(select).getByRole("option", { name: "hybrid-engine" })).not.toBeDisabled();
 });
 
 it("shows the MinerU CLI failure in its own row below Check", async () => {

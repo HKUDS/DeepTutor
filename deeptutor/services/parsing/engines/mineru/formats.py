@@ -36,11 +36,13 @@ MINERU_SUPPORTED_FORMATS = frozenset(
 
 def mineru_version_is_current(version_text: str) -> bool:
     """Whether a MinerU CLI ``--version`` result is in the supported range."""
-    match = re.search(r"\d+(?:\.\d+)+[a-zA-Z0-9.+-]*", version_text or "")
+    text = str(version_text or "")
+    match = re.search(r"\d+(?:\.\d+)+", text)
     if not match:
         return False
     try:
-        version = Version(match.group(0))
+        suffix = re.match(r"[a-zA-Z0-9.+-]+", text[match.end() :])
+        version = Version(match.group(0) + (suffix.group(0) if suffix else ""))
     except InvalidVersion:
         return False
     return version in _SUPPORTED_MINERU_VERSIONS
@@ -49,8 +51,9 @@ def mineru_version_is_current(version_text: str) -> bool:
 def unsupported_mineru_version_message(version: str) -> str:
     return (
         f"Local MinerU CLI reported {version or 'an unknown version'}. "
-        f"DeepTutor requires MinerU {MINERU_VERSION_RANGE}. MinerU 4.x is unsupported. "
-        f"In a Python 3.10–3.13 environment, run `{MINERU_INSTALL_COMMAND}`."
+        f"MinerU {MINERU_VERSION_RANGE} is recommended for all local backends; "
+        "this version may only support legacy parsing options. "
+        f"To upgrade in a Python 3.10–3.13 environment, run `{MINERU_INSTALL_COMMAND}`."
     )
 
 

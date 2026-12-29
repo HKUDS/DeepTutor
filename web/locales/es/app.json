@@ -2161,7 +2161,6 @@
   "Supported local versions are MinerU >=3.4.5,<4. MinerU 4.x is not yet supported.": "Las versiones locales compatibles son MinerU >=3.4.5,<4. MinerU 4.x todavía no es compatible.",
   "Install in a Python 3.10–3.13 environment: uv pip install -U \"mineru[all]>=3.4.5,<4\" — then set the CLI path below.": "Instálalo en un entorno con Python 3.10–3.13: uv pip install -U \"mineru[all]>=3.4.5,<4\". Después, indica abajo la ruta de la CLI.",
   "Configured CLI path is not executable.": "La ruta CLI configurada no es ejecutable.",
-  "Install into any Python environment: uv pip install -U \"mineru[all]>=3.4.5\" — then set the CLI path below, or install into the server environment for PATH auto-detection.": "Instálalo en cualquier entorno de Python: uv pip install -U \"mineru[all]>=3.4.5\". Después, indica abajo la ruta del CLI o instálalo en el entorno del servidor para detectarlo automáticamente en PATH.",
   "CLI path": "Ruta CLI",
   "Optional. Point to a mineru executable in an isolated environment (uv tool, pipx, conda) to avoid dependency conflicts. Leave blank to auto-detect from PATH.": "Opcional. Indica a un ejecutable de mineru en un entorno aislado (herramienta uv, pipx, conda) para evitar conflictos de dependencia. Déjelo en blanco para detectar automáticamente desde PATH.",
   "Auto-detect from PATH": "Detectar automáticamente desde PATH",

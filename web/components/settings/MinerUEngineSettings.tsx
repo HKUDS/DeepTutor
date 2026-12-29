@@ -17,7 +17,7 @@ import { Toggle } from "@/components/settings/Toggle";
 import { apiFetch, apiUrl } from "@/lib/api";
 
 type MinerUMode = "local" | "cloud";
-type MinerUModelVersion = "pipeline" | "vlm" | "hybrid";
+type MinerUModelVersion = "pipeline" | "vlm" | "vlm-engine" | "hybrid-engine";
 type MinerUDownloadSource = "huggingface" | "modelscope";
 type MinerUDownloadType = "pipeline" | "vlm" | "all";
 
@@ -26,12 +26,35 @@ const DEFAULT_HF_ENDPOINT = "https://huggingface.co";
 const LANGUAGE_AUTO = "auto";
 const TOKEN_MASK = "••••••••••••";
 const CLOUD_MODEL_VERSIONS: MinerUModelVersion[] = ["pipeline", "vlm"];
-const LOCAL_MODEL_VERSIONS: MinerUModelVersion[] = [...CLOUD_MODEL_VERSIONS, "hybrid"];
-const LOCAL_BACKENDS: Record<MinerUModelVersion, string> = {
-  pipeline: "pipeline",
+const LOCAL_MODEL_VERSIONS: MinerUModelVersion[] = [
+  "pipeline",
+  "vlm-engine",
+  "hybrid-engine",
+];
+const UNSUPPORTED_LOCAL_BACKENDS = ["vlm-http-client", "hybrid-http-client"];
+const DEFAULT_BACKENDS: Record<MinerUMode, MinerUModelVersion> = {
+  local: "hybrid-engine",
+  cloud: "pipeline",
+};
+const LEGACY_LOCAL_BACKENDS: Record<string, MinerUModelVersion> = {
   vlm: "vlm-engine",
   hybrid: "hybrid-engine",
 };
+const MODEL_DOWNLOAD_TYPES: Record<string, MinerUDownloadType> = {
+  pipeline: "pipeline",
+  "vlm-engine": "vlm",
+  "hybrid-engine": "all",
+};
+
+function normalizeBackend(mode: MinerUMode, value: string): MinerUModelVersion {
+  const allowed =
+    mode === "cloud" ? CLOUD_MODEL_VERSIONS : LOCAL_MODEL_VERSIONS;
+  const canonical =
+    mode === "local" ? (LEGACY_LOCAL_BACKENDS[value] ?? value) : value;
+  return allowed.includes(canonical as MinerUModelVersion)
+    ? (canonical as MinerUModelVersion)
+    : DEFAULT_BACKENDS[mode];
+}
 const DOWNLOAD_SOURCES: MinerUDownloadSource[] = ["huggingface", "modelscope"];
 const DOWNLOAD_SOURCE_LABELS: Record<MinerUDownloadSource, string> = {
   huggingface: "HuggingFace",
@@ -63,6 +86,11 @@ type DownloadStatus = {
 type MinerUPayload = {
   settings: MinerUSettings & { version?: number };
   api_token_set: boolean;
+  backend_options?: {
+    local: MinerUModelVersion[];
+    cloud: MinerUModelVersion[];
+    unsupported_local: string[];
+  };
   local_cli?: {
     found: boolean;
     command: string;
@@ -79,12 +107,14 @@ function normalizeDraft(payload: MinerUPayload): MinerUSettings {
     local_cli_path: s.local_cli_path || "",
     model_download_source:
       s.model_download_source === "modelscope" ? "modelscope" : "huggingface",
-    model_download_endpoint: (s.model_download_endpoint || "").replace(/\/+$/, ""),
-    model_version:
-      s.model_version === "vlm" ||
-      (s.mode !== "cloud" && s.model_version === "hybrid")
-        ? s.model_version
-        : "pipeline",
+    model_download_endpoint: (s.model_download_endpoint || "").replace(
+      /\/+$/,
+      "",
+    ),
+    model_version: normalizeBackend(
+      s.mode === "cloud" ? "cloud" : "local",
+      s.model_version,
+    ),
     language: s.language || "auto",
     enable_formula: Boolean(s.enable_formula),
     enable_table: Boolean(s.enable_table),
@@ -98,7 +128,11 @@ export function MinerUEngineSettings() {
   const { draftRevision } = useSettings();
   const [payload, setPayload] = useState<MinerUPayload | null>(null);
   const [liveDraft, setLiveDraft] = useState<MinerUSettings | null>(null);
-  const [draft, setDraft] = useStagedSettings("mineru", liveDraft, setLiveDraft);
+  const [draft, setDraft] = useStagedSettings(
+    "mineru",
+    liveDraft,
+    setLiveDraft,
+  );
   const tokenDraft = draft?.api_token ?? "";
   const tokenTouched = draft?.api_token !== undefined;
   const [showToken, setShowToken] = useState(false);
@@ -108,14 +142,17 @@ export function MinerUEngineSettings() {
     mode: MinerUMode;
     ok: boolean;
     message: string;
+    supportedBackends: string[] | null;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [download, setDownload] = useState<DownloadStatus | null>(null);
-  const [downloadType, setDownloadType] =
-    useState<MinerUDownloadType | null>(null);
+  const [downloadType, setDownloadType] = useState<MinerUDownloadType | null>(
+    null,
+  );
   const selectedDownloadType =
     downloadType ??
-    (draft?.model_version === "hybrid" ? "all" : draft?.model_version ?? "pipeline");
+    MODEL_DOWNLOAD_TYPES[draft?.model_version ?? "hybrid-engine"] ??
+    "all";
   const [startingDownload, setStartingDownload] = useState(false);
   const downloadCursor = useRef(0);
 
@@ -127,8 +164,7 @@ export function MinerUEngineSettings() {
       try {
         const response = await apiFetch(apiUrl("/api/settings/mineru"));
         const data = (await response.json().catch(() => ({}))) as
-          | MinerUPayload
-          | { detail?: string };
+          MinerUPayload | { detail?: string };
         if (!response.ok) {
           throw new Error(
             "detail" in data && data.detail
@@ -155,6 +191,7 @@ export function MinerUEngineSettings() {
 
   function patch(next: Partial<MinerUSettings>) {
     setDraft((current) => (current ? { ...current, ...next } : current));
+    setTestResult(null);
   }
 
   async function testConnection() {
@@ -176,6 +213,7 @@ export function MinerUEngineSettings() {
         ok?: boolean;
         message?: string;
         detail?: string;
+        supported_backends?: string[];
       };
       if (!response.ok) {
         throw new Error(data.detail || t("Connection test failed."));
@@ -185,12 +223,14 @@ export function MinerUEngineSettings() {
         ok: Boolean(data.ok),
         message:
           data.message || (data.ok ? t("OK") : t("Connection test failed.")),
+        supportedBackends: data.supported_backends ?? null,
       });
     } catch (err) {
       setTestResult({
         mode: draft.mode,
         ok: false,
         message: err instanceof Error ? err.message : String(err),
+        supportedBackends: null,
       });
     } finally {
       setTesting(false);
@@ -282,7 +322,11 @@ export function MinerUEngineSettings() {
   const tokenSet = payload?.api_token_set ?? false;
   const isCloud = draft?.mode === "cloud";
   const localCli = payload?.local_cli;
-  const modelVersions = isCloud ? CLOUD_MODEL_VERSIONS : LOCAL_MODEL_VERSIONS;
+  const modelVersions = isCloud
+    ? (payload?.backend_options?.cloud ?? CLOUD_MODEL_VERSIONS)
+    : (payload?.backend_options?.local ?? LOCAL_MODEL_VERSIONS);
+  const unavailableLocalBackends =
+    payload?.backend_options?.unsupported_local ?? UNSUPPORTED_LOCAL_BACKENDS;
 
   function renderTestControl(label: string) {
     return (
@@ -368,12 +412,10 @@ export function MinerUEngineSettings() {
                   key={m}
                   type="button"
                   onClick={() => {
-                    patch(
-                      m === "cloud" && draft.model_version === "hybrid"
-                        ? { mode: m, model_version: "pipeline" }
-                        : { mode: m },
-                    );
-                    setTestResult(null);
+                    patch({
+                      mode: m,
+                      model_version: normalizeBackend(m, draft.model_version),
+                    });
                   }}
                   className={`rounded-md px-3 py-1 text-[12px] font-medium transition-colors ${
                     draft.mode === m
@@ -618,7 +660,9 @@ export function MinerUEngineSettings() {
                 <button
                   type="button"
                   onClick={() => setShowToken((v) => !v)}
-                  aria-label={showToken ? t("Hide API token") : t("Show API token")}
+                  aria-label={
+                    showToken ? t("Hide API token") : t("Show API token")
+                  }
                   className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
                 >
                   {showToken ? (
@@ -648,7 +692,9 @@ export function MinerUEngineSettings() {
         <SettingRow
           title={t("Model version")}
           description={
-            isCloud ? t("pipeline is faster; vlm is the vision-language model.") : undefined
+            isCloud
+              ? t("pipeline is faster; vlm is the vision-language model.")
+              : undefined
           }
           control={
             <select
@@ -660,10 +706,29 @@ export function MinerUEngineSettings() {
               }
             >
               {modelVersions.map((v) => (
-                <option key={v} className={selectOptionClass} value={v}>
-                  {isCloud ? v : LOCAL_BACKENDS[v]}
+                <option
+                  key={v}
+                  className={selectOptionClass}
+                  value={v}
+                  disabled={Boolean(
+                    testResult?.supportedBackends &&
+                    !testResult.supportedBackends.includes(v),
+                  )}
+                >
+                  {v}
                 </option>
               ))}
+              {!isCloud &&
+                unavailableLocalBackends.map((v) => (
+                  <option
+                    key={v}
+                    className={selectOptionClass}
+                    value={v}
+                    disabled
+                  >
+                    {v} ({t("Coming soon")})
+                  </option>
+                ))}
             </select>
           }
         />
@@ -712,8 +777,6 @@ export function MinerUEngineSettings() {
           }
         />
       </SettingSection>
-
-
     </>
   );
 }

@@ -801,7 +801,7 @@ def test_local_cli_options_are_version_and_backend_specific(monkeypatch, tmp_pat
     executable.touch()
     command = str(executable)
     options = mineru_backend._local_parse_options
-    config = MinerUConfig(language="not-a-language", is_ocr=True)
+    config = MinerUConfig()
     for version in ("", "unrecognized"):
         mineru_backend._cached_cli_version.cache_clear()
         monkeypatch.setattr(mineru_backend, "local_cli_version", lambda _cmd, v=version: v)
@@ -809,13 +809,43 @@ def test_local_cli_options_are_version_and_backend_specific(monkeypatch, tmp_pat
     for version in ("2.6.1", "3.4.4", "4.0.0", "MinerU 4.1.0"):
         mineru_backend._cached_cli_version.cache_clear()
         monkeypatch.setattr(mineru_backend, "local_cli_version", lambda _cmd, v=version: v)
-        with pytest.raises(MinerUError, match="MinerU >=3.4.5,<4"):
-            options(command, config)
+        assert options(command, config) == []
+    with pytest.raises(MinerUError, match="does not support the selected backend"):
+        options(command, MinerUConfig(model_version="vlm-engine"))
+    with pytest.raises(MinerUError, match="cannot apply the selected parsing options"):
+        options(command, MinerUConfig(is_ocr=True))
+    mineru_backend._cached_cli_version.cache_clear()
+    monkeypatch.setattr(mineru_backend, "local_cli_version", lambda _cmd: "3.4.4")
+    assert options(command, MinerUConfig(model_version="pipeline"))[:2] == ["-b", "pipeline"]
     mineru_backend._cached_cli_version.cache_clear()
     monkeypatch.setattr(mineru_backend, "local_cli_version", lambda _cmd: "3.4.5")
     assert options("magic-pdf", config) == []
     with pytest.raises(MinerUError, match="Unsupported local MinerU OCR language"):
-        options(command, config)
+        options(command, MinerUConfig(model_version="pipeline", language="not-a-language"))
     vlm = MinerUConfig(model_version="vlm", language="zh", is_ocr=True)
     assert options(command, vlm) == ["-b", "vlm-engine", "-f", "true", "-t", "true"]
-    assert "-l" not in options(command, MinerUConfig(language="auto"))
+    assert "-l" not in options(command, MinerUConfig(model_version="pipeline", language="auto"))
+
+
+def test_legacy_cli_reports_unsupported_backend_before_parse(monkeypatch, tmp_path):
+    cli = tmp_path / "mineru"
+    cli.touch(mode=0o700)
+    source = tmp_path / "source.pdf"
+    source.write_bytes(b"%PDF-1.4")
+    mineru_backend._cached_cli_version.cache_clear()
+    monkeypatch.setattr(
+        mineru_backend, "local_cli_version", lambda _command: "mineru, version 2.6.1"
+    )
+    monkeypatch.setattr(
+        mineru_backend,
+        "parse_document_with_mineru_result",
+        lambda *_args, **_kwargs: pytest.fail("unsupported configuration reached the CLI"),
+    )
+
+    with pytest.raises(MinerUError, match="does not support the selected backend") as exc:
+        mineru_backend.parse_document_to_workdir(
+            source,
+            tmp_path / "out",
+            config=MinerUConfig(local_cli_path=str(cli), model_version="vlm-engine"),
+        )
+    assert exc.value.code == "unsupported_backend"

@@ -40,6 +40,13 @@ from deeptutor.services.config import (
     restore_catalog_secrets,
 )
 from deeptutor.services.config.image_description import ImageDescriptionModelSelection
+from deeptutor.services.config.mineru_backends import (
+    MINERU_CLOUD_BACKENDS,
+    MINERU_LOCAL_BACKENDS,
+    MINERU_UNSUPPORTED_LOCAL_BACKENDS,
+    canonical_mineru_backend,
+    default_mineru_backend,
+)
 from deeptutor.services.config.origins import normalize_origins
 from deeptutor.services.config.runtime_settings import (
     CHAT_ATTACHMENT_CHARS_RANGE,
@@ -511,7 +518,7 @@ class MinerUSettingsUpdate(BaseModel):
     local_cli_path: str = ""
     model_download_source: Literal["huggingface", "modelscope"] = "huggingface"
     model_download_endpoint: str = ""
-    model_version: Literal["pipeline", "vlm", "hybrid"] = "pipeline"
+    model_version: str = ""
     language: str = "auto"
     enable_formula: bool = True
     enable_table: bool = True
@@ -522,8 +529,9 @@ class MinerUSettingsUpdate(BaseModel):
 
     @model_validator(mode="after")
     def validate_model_version(self) -> MinerUSettingsUpdate:
-        if self.mode == "cloud" and self.model_version == "hybrid":
-            raise ValueError("MinerU Cloud API supports pipeline and vlm for documents.")
+        self.model_version = canonical_mineru_backend(
+            self.mode, self.model_version or default_mineru_backend(self.mode)
+        )
         return self
 
 
@@ -1571,6 +1579,11 @@ def _mineru_settings_payload() -> dict[str, Any]:
         "settings": public,
         "api_token_set": bool(settings.get("api_token")),
         "local_cli": local_cli_probe(str(settings.get("local_cli_path") or "")),
+        "backend_options": {
+            "local": list(MINERU_LOCAL_BACKENDS),
+            "cloud": list(MINERU_CLOUD_BACKENDS),
+            "unsupported_local": list(MINERU_UNSUPPORTED_LOCAL_BACKENDS),
+        },
     }
 
 
@@ -2029,13 +2042,12 @@ async def test_mineru_connection(payload: MinerUSettingsUpdate):
 
     if payload.mode == "local":
         from deeptutor.services.parsing.engines.mineru.backend import (
+            _local_parse_options,
+            local_cli_compatibility,
             local_cli_probe,
-            local_cli_version,
         )
         from deeptutor.services.parsing.engines.mineru.formats import (
             MINERU_INSTALL_COMMAND,
-            mineru_version_is_current,
-            unsupported_mineru_version_message,
         )
 
         probe = local_cli_probe(payload.local_cli_path)
@@ -2047,6 +2059,7 @@ async def test_mineru_connection(payload: MinerUSettingsUpdate):
                         f"Configured CLI path is not an executable file: {probe['path']}. "
                         "Fix the path or clear it to auto-detect from PATH."
                     ),
+                    "supported_backends": [],
                 }
             return {
                 "ok": False,
@@ -2055,18 +2068,40 @@ async def test_mineru_connection(payload: MinerUSettingsUpdate):
                     f"(`{MINERU_INSTALL_COMMAND}`), set an explicit CLI path, "
                     "or switch to cloud mode."
                 ),
+                "supported_backends": [],
             }
-        # For a configured path, run --version against the path itself (the
-        # bare command name may not be on this process's PATH).
-        version_target = (
-            probe["path"] if probe.get("source") == "configured" else str(probe["command"])
+        # Use the resolved executable for the same compatibility decision as
+        # readiness and parsing, including isolated installs.
+        version_target = str(probe["path"])
+        version, supported, warning = await asyncio.to_thread(
+            local_cli_compatibility, version_target
         )
-        version = await asyncio.to_thread(local_cli_version, version_target)
-        if not mineru_version_is_current(version):
-            return {"ok": False, "message": unsupported_mineru_version_message(version)}
+        try:
+            await asyncio.to_thread(
+                _local_parse_options,
+                version_target,
+                MinerUConfig(
+                    mode="local",
+                    model_version=payload.model_version,
+                    language=payload.language,
+                    enable_formula=payload.enable_formula,
+                    enable_table=payload.enable_table,
+                    is_ocr=payload.is_ocr,
+                ),
+            )
+        except MinerUError as exc:
+            return {
+                "ok": False,
+                "message": str(exc),
+                "supported_backends": list(supported),
+                "version": version,
+            }
         return {
             "ok": True,
-            "message": f"Local MinerU CLI detected: {probe['command']} ({version})",
+            "message": f"Local MinerU CLI detected: {probe['command']} ({version or 'unknown'})."
+            + (f" {warning}" if warning else ""),
+            "supported_backends": list(supported),
+            "version": version,
         }
 
     service = get_runtime_settings_service()
@@ -2091,11 +2126,19 @@ async def test_mineru_connection(payload: MinerUSettingsUpdate):
     try:
         await asyncio.to_thread(verify_credentials, config)
     except MinerUError as exc:
-        return {"ok": False, "message": str(exc)}
+        return {"ok": False, "message": str(exc), "supported_backends": list(MINERU_CLOUD_BACKENDS)}
     except Exception as exc:  # noqa: BLE001 — report any provider error to the UI
         logger.exception("MinerU connectivity test failed")
-        return {"ok": False, "message": f"Unexpected error: {exc}"}
-    return {"ok": True, "message": "MinerU API token is valid."}
+        return {
+            "ok": False,
+            "message": f"Unexpected error: {exc}",
+            "supported_backends": list(MINERU_CLOUD_BACKENDS),
+        }
+    return {
+        "ok": True,
+        "message": "MinerU API token is valid.",
+        "supported_backends": list(MINERU_CLOUD_BACKENDS),
+    }
 
 
 @router.get("/llm-options")

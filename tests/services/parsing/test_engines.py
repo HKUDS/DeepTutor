@@ -697,7 +697,7 @@ def test_mineru_local_model_download_gate(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 @pytest.mark.parametrize("allow_local_model_download", [False, True])
-def test_mineru_readiness_rejects_installed_unsupported_cli(
+def test_mineru_readiness_warns_for_installed_legacy_cli(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, allow_local_model_download: bool
 ) -> None:
     from deeptutor.services.parsing.engines.mineru import backend
@@ -713,10 +713,30 @@ def test_mineru_readiness_rejects_installed_unsupported_cli(
         MinerUConfig(local_cli_path=str(cli), allow_local_model_download=allow_local_model_download)
     )
 
-    assert report.ready is False
-    assert report.reason == "update_required"
+    assert report.ready is True
+    assert report.reason == "ready"
     assert "4.0.0" in report.message
     assert "MinerU >=3.4.5,<4" in report.message
+
+    incompatible = rd.mineru_readiness(
+        MinerUConfig(
+            local_cli_path=str(cli),
+            model_version="vlm-engine",
+            allow_local_model_download=allow_local_model_download,
+        )
+    )
+    assert incompatible.ready is False
+    assert incompatible.reason == "unsupported_backend"
+
+    unsupported_options = rd.mineru_readiness(
+        MinerUConfig(
+            local_cli_path=str(cli),
+            is_ocr=True,
+            allow_local_model_download=allow_local_model_download,
+        )
+    )
+    assert unsupported_options.ready is False
+    assert unsupported_options.reason == "unsupported_parse_options"
 
 
 def test_pymupdf4llm_signature_tracks_image_knobs() -> None:

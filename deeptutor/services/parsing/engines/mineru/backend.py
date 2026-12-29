@@ -19,6 +19,12 @@ import shutil
 import subprocess
 from typing import Any
 
+from deeptutor.services.config.mineru_backends import (
+    MINERU_DEFAULT_LOCAL_BACKEND,
+    MINERU_LOCAL_BACKENDS,
+    canonical_mineru_backend,
+)
+
 from .config import (
     MinerUConfig,
     MinerUError,
@@ -201,8 +207,7 @@ def local_cli_version(command: str, timeout: float = 60.0) -> str:
 
 
 _VERSION_LINE = re.compile(
-    r"(?:mineru(?:\.exe)?(?:,\s*|\s+)(?:version\s*:?\s*)?)?"
-    r"v?\d+\.\d+(?:\.\d+)?[a-z0-9.+-]*",
+    r"(?:mineru(?:\.exe)?(?:,\s*|\s+)version\s*:?\s*)?v?(\d+)\.\d+(?:\.\d+)?[a-z0-9.+-]*",
     re.IGNORECASE,
 )
 # Public OCR language keys and aliases supported by the MinerU 3.4.5 CLI.
@@ -220,7 +225,6 @@ _OCR_ALIASES = {
     "latin": "ch",
     "ko": "korean",
 }
-_LOCAL_BACKENDS = {"pipeline": "pipeline", "vlm": "vlm-engine", "hybrid": "hybrid-engine"}
 
 
 @lru_cache(maxsize=8)
@@ -233,27 +237,58 @@ def _cached_cli_version(command: str, modified_ns: int) -> str:
     return version
 
 
-def check_local_cli_version(command: str, *, model_version: str) -> str | None:
-    """Return the supported CLI version, or None for legacy argument compatibility."""
+def local_cli_compatibility(command: str) -> tuple[str, tuple[str, ...], str]:
+    """Version, selectable backends, and any non-blocking version warning."""
     version = ""
     if Path(command).name.lower() not in {"magic-pdf", "magic-pdf.exe"}:
         try:
             version = _cached_cli_version(command, Path(command).stat().st_mtime_ns)
         except (OSError, ValueError):
             pass
-    if not version and model_version != "hybrid":
-        return None
-    if not mineru_version_is_current(version):
+    if mineru_version_is_current(version):
+        return version, MINERU_LOCAL_BACKENDS, ""
+    match = _VERSION_LINE.fullmatch(version)
+    # Older 3.x CLIs accepted pipeline flags; other legacy CLIs keep their
+    # original no-argument default, which is the Hybrid backend.
+    backends = (
+        ("pipeline", MINERU_DEFAULT_LOCAL_BACKEND)
+        if match and match.group(1) == "3"
+        else (MINERU_DEFAULT_LOCAL_BACKEND,)
+    )
+    return version, backends, unsupported_mineru_version_message(version)
+
+
+def check_local_cli_version(command: str, *, model_version: str) -> str:
+    """Reject only choices the installed CLI cannot honor."""
+    backend = canonical_mineru_backend("local", model_version)
+    version, supported, _warning = local_cli_compatibility(command)
+    if backend not in supported:
         raise MinerUError(
-            unsupported_mineru_version_message(version), code="unsupported_cli_version"
+            f"Local MinerU CLI {version or 'with an unknown version'} does not support "
+            f"the selected backend {backend}. Supported backends: {', '.join(supported)}.",
+            code="unsupported_backend",
         )
     return version
 
 
 def _local_parse_options(command: str | None, config: MinerUConfig) -> list[str]:
-    if not command or check_local_cli_version(command, model_version=config.model_version) is None:
+    if not command:
         return []
-    backend = _LOCAL_BACKENDS[config.model_version]
+    version = check_local_cli_version(command, model_version=config.model_version)
+    backend = canonical_mineru_backend("local", config.model_version)
+    if not mineru_version_is_current(version) and backend == MINERU_DEFAULT_LOCAL_BACKEND:
+        if (
+            not config.enable_formula
+            or not config.enable_table
+            or config.is_ocr
+            or config.language.strip().lower() != "auto"
+        ):
+            raise MinerUError(
+                "This MinerU CLI cannot apply the selected parsing options with its "
+                "legacy default backend. Update MinerU or restore the default options.",
+                code="unsupported_parse_options",
+            )
+        return []
     options = [
         "-b",
         backend,
