@@ -17,6 +17,7 @@ const editors: BlockNoteEditor[] = [];
 
 afterEach(() => {
   editors.splice(0).forEach((editor) => editor._tiptapEditor.destroy());
+  setNotePrismLineNumbers(false);
   setNotePrismStylesheet(null);
 });
 

@@ -7,7 +7,7 @@
  * numbers are printed for the record.
  */
 
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { BlockNoteEditor, BlockNoteSchema, defaultBlockSpecs } from "@blocknote/core";
 import { refractor } from "refractor/core";
 import cpp from "refractor/cpp";
@@ -99,5 +99,29 @@ describe("notes code block highlighting cost", () => {
     expect(warm).toBeLessThan(cold * 2 + 5);
 
     editor._tiptapEditor.destroy();
+  });
+
+  it("reuses cached spans when edits before a code block shift its position", () => {
+    const code = sampleCode(30);
+    const editor = BlockNoteEditor.create({
+      schema,
+      extensions: [notePrismHighlight],
+      initialContent: [
+        { type: "paragraph", content: "intro" },
+        { type: "codeBlock", props: { language: "javascript" }, content: code },
+      ],
+    });
+    editor.mount(document.createElement("div"));
+    const view = editor.prosemirrorView;
+    if (!view) throw new Error("editor did not mount");
+
+    const spy = vi.spyOn(refractor, "highlight");
+    try {
+      view.dispatch(view.state.tr.insertText("hello ", 2));
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+      editor._tiptapEditor.destroy();
+    }
   });
 });

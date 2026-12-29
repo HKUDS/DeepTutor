@@ -13,6 +13,7 @@ import dynamic from 'next/dynamic'
 import type { FavoriteSnapshot } from '@/lib/favorite-content'
 import {
   CODE_BLOCK_SETTINGS_EVENT,
+  normalizeCodeBlockTheme,
   readStoredCodeBlockShowLineNumbers,
   readStoredCodeBlockTheme,
   readStoredCodeBlockWrapLongLines,
@@ -838,17 +839,51 @@ export default function NoteEditor({
     () => 'light'
   )
   // The appearance settings live in the app shell; read them from storage and
-  // follow the change event so notes code blocks track the chat renderer.
+  // follow the change event (including partial event.detail payloads) so notes
+  // code blocks track the chat renderer.
   const [codeBlockSettings, setCodeBlockSettings] = useState(readNoteCodeBlockSettings)
   useEffect(() => {
-    const sync = () => setCodeBlockSettings(readNoteCodeBlockSettings())
-    window.addEventListener(CODE_BLOCK_SETTINGS_EVENT, sync)
-    window.addEventListener('storage', sync)
+    const syncStorage = () => setCodeBlockSettings(readNoteCodeBlockSettings())
+    const syncEvent = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          codeBlockTheme?: string
+          codeBlockShowLineNumbers?: boolean
+          codeBlockWrapLongLines?: boolean
+        }>
+      ).detail
+      if (!detail) {
+        setCodeBlockSettings(readNoteCodeBlockSettings())
+        return
+      }
+      setCodeBlockSettings(prev => ({
+        theme:
+          detail.codeBlockTheme !== undefined
+            ? normalizeCodeBlockTheme(detail.codeBlockTheme)
+            : prev.theme,
+        lineNumbers:
+          detail.codeBlockShowLineNumbers !== undefined
+            ? Boolean(detail.codeBlockShowLineNumbers)
+            : prev.lineNumbers,
+        wrap:
+          detail.codeBlockWrapLongLines !== undefined
+            ? Boolean(detail.codeBlockWrapLongLines)
+            : prev.wrap,
+      }))
+    }
+    window.addEventListener(CODE_BLOCK_SETTINGS_EVENT, syncEvent)
+    window.addEventListener('storage', syncStorage)
     return () => {
-      window.removeEventListener(CODE_BLOCK_SETTINGS_EVENT, sync)
-      window.removeEventListener('storage', sync)
+      window.removeEventListener(CODE_BLOCK_SETTINGS_EVENT, syncEvent)
+      window.removeEventListener('storage', syncStorage)
     }
   }, [])
+  // `::before` line numbers only map 1:1 to visual lines when lines do not
+  // soft-wrap, so omit the gutter under soft wrap to prevent drifted numbers.
+  const showCodeLineNumbers = codeBlockSettings.lineNumbers && !codeBlockSettings.wrap
+  useEffect(() => {
+    setNotePrismLineNumbers(showCodeLineNumbers)
+  }, [showCodeLineNumbers])
   const ready = useRef(false)
   const container = useRef<HTMLDivElement>(null)
   const [containerEl, setContainerEl] = useState<HTMLDivElement | null>(null)
@@ -860,8 +895,7 @@ export default function NoteEditor({
   // renderer does: the stylesheet drives token colours, while the card surface
   // and base text colour come from the appearance theme catalog in notes.css
   // (`--dt-note-code-background` / `--dt-note-code-foreground`, published on
-  // :root by AppShellProvider). Only wrapping and the line-number gutter are
-  // ours to publish here.
+  // :root by AppShellProvider).
   useEffect(() => {
     let cancelled = false
     // Keep this import dynamic: `code-block-themes` carries all ~40 Prism
@@ -872,27 +906,11 @@ export default function NoteEditor({
       if (cancelled) return
       const stylesheet = getCodeBlockTheme(codeBlockSettings.theme) as unknown as PrismStylesheet
       setNotePrismStylesheet(stylesheet)
-      setNotePrismLineNumbers(codeBlockSettings.lineNumbers)
-      const element = containerEl
-      if (!element) return
-      element.style.setProperty(
-        '--dt-note-code-white-space',
-        codeBlockSettings.wrap ? 'pre-wrap' : 'pre'
-      )
-      element.style.setProperty(
-        '--dt-note-code-overflow-x',
-        codeBlockSettings.wrap ? 'hidden' : 'auto'
-      )
-      element.style.setProperty(
-        '--dt-note-code-overflow-wrap',
-        codeBlockSettings.wrap ? 'break-word' : 'normal'
-      )
-      element.classList.toggle('dt-code-numbers', codeBlockSettings.lineNumbers)
     })
     return () => {
       cancelled = true
     }
-  }, [codeBlockSettings, containerEl])
+  }, [codeBlockSettings.theme])
   // BlockNote hides the block handles whenever the page scrolls and shows
   // them again only on the next mouse move; once the scroll settles, show
   // them for the block under a pointer that has not moved.
@@ -1589,8 +1607,15 @@ export default function NoteEditor({
   return (
     <div
       ref={attachContainer}
-      className="dt-note-editor"
-      style={{ '--dt-note-table-hint': tableHint } as CSSProperties}
+      className={showCodeLineNumbers ? 'dt-note-editor dt-code-numbers' : 'dt-note-editor'}
+      style={
+        {
+          '--dt-note-table-hint': tableHint,
+          '--dt-note-code-white-space': codeBlockSettings.wrap ? 'pre-wrap' : 'pre',
+          '--dt-note-code-overflow-x': codeBlockSettings.wrap ? 'hidden' : 'auto',
+          '--dt-note-code-overflow-wrap': codeBlockSettings.wrap ? 'break-word' : 'normal',
+        } as CSSProperties
+      }
       onPointerDownCapture={e => {
         // Cards (learning blocks, embeds) take no text cursor, so a click on
         // one is the only sign the learner is looking at it.

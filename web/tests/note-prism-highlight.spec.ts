@@ -90,11 +90,14 @@ describe("notes code block syntax highlighting", () => {
     expect(paintedSpans(editor)).toHaveLength(0);
   });
 
-  it("maps refractor aliases onto their grammar", () => {
+  it("maps refractor and chat aliases onto their grammar", () => {
     expect(resolveNotePrismLanguage("yml")).toBe("yaml");
     expect(resolveNotePrismLanguage("objc")).toBe("objectivec");
     expect(resolveNotePrismLanguage("cpp")).toBe("cpp");
-    expect(resolveNotePrismLanguage("c++")).toBe("c++");
+    expect(resolveNotePrismLanguage("c++")).toBe("cpp");
+    expect(resolveNotePrismLanguage("zsh")).toBe("bash");
+    expect(resolveNotePrismLanguage("mjs")).toBe("javascript");
+    expect(resolveNotePrismLanguage("cjs")).toBe("javascript");
     expect(resolveNotePrismLanguage("")).toBeNull();
   });
 
@@ -241,6 +244,7 @@ describe("notes code block language fences", () => {
     expect(isNotePrismLanguagePlain("notalanguage")).toBe(true);
     expect(isNotePrismLanguagePlain("nope-not-a-language")).toBe(true);
     expect(isNotePrismLanguagePlain("cpp")).toBe(false);
+    expect(isNotePrismLanguagePlain("c++")).toBe(false);
     expect(isNotePrismLanguagePlain("py")).toBe(false);
     expect(isNotePrismLanguagePlain("javascript")).toBe(false);
   });
@@ -262,6 +266,28 @@ describe("notes code block language fences", () => {
     expect(firstBlock(editor).props.language).toBe("cpp");
     expect(editor.document[0].content).toEqual([
       { type: "text", text: 'printf("hi");', styles: {} },
+    ]);
+  });
+
+  it("does not consume a fence typed inside a non-plain code block", () => {
+    setNotePrismStylesheet(oneLight);
+    const editor = mountCodeBlock("markdown", "");
+    typeIntoFirstCodeBlock(editor, "```py\nprint(1)");
+    const block = firstBlock(editor);
+    expect(block.props.language).toBe("markdown");
+    expect(block.content).toEqual([
+      { type: "text", text: "```py\nprint(1)", styles: {} },
+    ]);
+  });
+
+  it("normalises plain fence aliases to text", () => {
+    setNotePrismStylesheet(oneLight);
+    const editor = mountCodeBlock("text", "");
+    typeIntoFirstCodeBlock(editor, "```plain\nhello");
+    const block = firstBlock(editor);
+    expect(block.props.language).toBe("text");
+    expect(block.content).toEqual([
+      { type: "text", text: "hello", styles: {} },
     ]);
   });
 });

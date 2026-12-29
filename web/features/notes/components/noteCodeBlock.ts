@@ -83,9 +83,8 @@ const renderNoteCodeBlock: SpecRender = function (
   input.value = currentLanguage();
   input.spellcheck = false;
   input.autocomplete = "off";
-  // Deliberately not translated: the label only names the field for screen
-  // readers, and the app ships 13 locales that `npm run i18n:parity` requires to
-  // stay key-identical. Revisit if the band ever grows visible copy.
+  // Screen-reader label for the plain language input. Revisit with `t()` if
+  // the band ever grows visible UI copy.
   input.setAttribute("aria-label", "Code language");
   input.placeholder = "text";
   if (!editor.isEditable) input.readOnly = true;

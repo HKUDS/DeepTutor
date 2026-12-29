@@ -65,5 +65,9 @@ describe("notes Prism language tables", () => {
       expect(resolveNotePrismLanguage(language)).toBe(language);
     }
     expect(resolveNotePrismLanguage("Java")).toBe("java");
+    expect(resolveNotePrismLanguage("c++")).toBe("cpp");
+    expect(resolveNotePrismLanguage("zsh")).toBe("bash");
+    expect(resolveNotePrismLanguage("mjs")).toBe("javascript");
+    expect(resolveNotePrismLanguage("cjs")).toBe("javascript");
   });
 });

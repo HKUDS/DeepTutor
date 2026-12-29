@@ -100,15 +100,37 @@ function replaceBlock(source, start, end, block) {
   return source.slice(0, from) + block + source.slice(to + end.length);
 }
 
+function normalizeEol(source) {
+  return source.replaceAll("\r\n", "\n");
+}
+
 function main() {
   const check = process.argv.includes("--check");
   const tables = readTables();
   const next = new Map([
-    [languagesFile, replaceBlock(fs.readFileSync(languagesFile, "utf8"), GRAMMARS_START, GRAMMARS_END, renderGrammarBlock(tables))],
-    [highlightFile, replaceBlock(fs.readFileSync(highlightFile, "utf8"), ALIASES_START, ALIASES_END, renderAliasBlock(tables))],
+    [
+      languagesFile,
+      replaceBlock(
+        normalizeEol(fs.readFileSync(languagesFile, "utf8")),
+        GRAMMARS_START,
+        GRAMMARS_END,
+        renderGrammarBlock(tables),
+      ),
+    ],
+    [
+      highlightFile,
+      replaceBlock(
+        normalizeEol(fs.readFileSync(highlightFile, "utf8")),
+        ALIASES_START,
+        ALIASES_END,
+        renderAliasBlock(tables),
+      ),
+    ],
   ]);
 
-  const stale = [...next].filter(([file, source]) => fs.readFileSync(file, "utf8") !== source);
+  const stale = [...next].filter(
+    ([file, source]) => normalizeEol(fs.readFileSync(file, "utf8")) !== source,
+  );
 
   if (check) {
     if (stale.length > 0) {

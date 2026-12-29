@@ -481,6 +481,9 @@
 }
 .dt-note-editor .bn-block-content[data-content-type='codeBlock'] > pre > code {
   color: inherit;
+  font-family:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',
+    var(--font-hangul), monospace;
 }
 .dt-note-editor .bn-block-content[data-content-type='codeBlock']:has(.bn-preview-with-source-popup) {
   background-color: transparent;
@@ -547,10 +550,16 @@
   content: attr(data-dt-numbers);
   position: absolute;
   top: 2.0625rem;
+  bottom: 0;
   left: 0;
   box-sizing: border-box;
   width: 3rem;
   padding: 1rem 0.75rem 1rem 0;
+  background-color: var(--dt-note-code-background);
+  font-family:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',
+    var(--font-hangul), monospace;
+  font-variant-numeric: tabular-nums;
   font-size: 0.875rem;
   line-height: 1.7;
   text-align: right;
@@ -560,7 +569,8 @@
   user-select: none;
 }
 .dt-note-editor.dt-code-numbers .bn-block-content[data-content-type='codeBlock'][data-dt-numbers] > pre {
-  padding-left: 3rem;
+  margin-left: 3rem;
+  padding-left: 0.75rem;
 }
 
 .dt-note-editor .bn-side-menu {

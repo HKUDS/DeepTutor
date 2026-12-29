@@ -12,7 +12,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Prism } from "react-syntax-highlighter";
+import { PrismLight } from "@/components/common/rich-code-languages";
 import { BlockNoteEditor, BlockNoteSchema, defaultBlockSpecs } from "@blocknote/core";
 import { refractor } from "refractor/core";
 import cpp from "refractor/cpp";
@@ -74,7 +74,7 @@ function normalizeColor(value: string): string {
 function chatColors(language: string, code: string, themeId: string): { colors: string[]; text: string } {
   const theme = getCodeBlockTheme(themeId);
   const markup = renderToStaticMarkup(
-    createElement(Prism, {
+    createElement(PrismLight, {
       language,
       style: theme,
       PreTag: "pre",

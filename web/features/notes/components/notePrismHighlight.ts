@@ -19,6 +19,7 @@ import { Decoration, DecorationSet } from "prosemirror-view";
 import { refractor } from "refractor/core";
 import { createExtension } from "@blocknote/core";
 
+import { normaliseCodeBlockLanguage } from "./noteCodeBlock";
 import { hasNotePrismGrammar, loadNotePrismGrammar } from "./notePrismLanguages";
 import {
   collectTokenSpans,
@@ -87,6 +88,14 @@ const LANGUAGE_ALIASES: Record<string, string> = Object.fromEntries(
     .map((entry) => entry.split(":") as [string, string]),
 );
 
+/** Extra fence aliases Chat's `rich-code-languages.ts` registers beyond refractor's `.aliases`. */
+const CHAT_LANGUAGE_ALIASES: Record<string, string> = {
+  "c++": "cpp",
+  cjs: "javascript",
+  mjs: "javascript",
+  zsh: "bash",
+};
+
 type StylesheetListener = () => void;
 
 let stylesheet: PrismStylesheet | null = null;
@@ -147,9 +156,11 @@ async function loadGrammar(language: string): Promise<void> {
     const loaded = (await grammarLoader(language)) as { default?: unknown };
     refractor.register((loaded.default ?? loaded) as Parameters<typeof refractor.register>[0]);
   } catch {
-    // A language the fence names but refractor has no grammar for: keep the
-    // block plain instead of failing the render.
-    unsupportedGrammars.add(language);
+    // Only mark languages that are genuinely absent from this build as
+    // unsupported; transient chunk-load failures remain retryable.
+    if (!hasNotePrismGrammar(language)) {
+      unsupportedGrammars.add(language);
+    }
   }
 }
 
@@ -174,7 +185,7 @@ export function resolveNotePrismLanguage(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const language = raw.trim().toLowerCase();
   if (!language || PLAIN_LANGUAGES.has(language)) return null;
-  const resolved = LANGUAGE_ALIASES[language] ?? language;
+  const resolved = LANGUAGE_ALIASES[language] ?? CHAT_LANGUAGE_ALIASES[language] ?? language;
   if (refractor.registered(resolved)) return resolved;
   if (refractor.registered(language)) return language;
   return resolved;
@@ -215,7 +226,6 @@ function cssOf(style: TokenStyle): string {
 }
 
 type SpanCacheEntry = {
-  node: ProseMirrorNode;
   spans: TokenSpan[];
   version: number;
   grammar: number;
@@ -224,7 +234,8 @@ type SpanCacheEntry = {
 export type NotePrismHighlightState = {
   decorations: DecorationSet;
   version: number;
-  cache: Map<number, SpanCacheEntry>;
+  grammar: number;
+  cache: WeakMap<ProseMirrorNode, SpanCacheEntry>;
 };
 
 export const notePrismHighlightKey = new PluginKey<NotePrismHighlightState>(
@@ -241,9 +252,9 @@ function lineNumbers(text: string): string {
 
 function buildDecorations(
   doc: ProseMirrorNode,
-  previous?: Map<number, SpanCacheEntry>,
+  previous?: WeakMap<ProseMirrorNode, SpanCacheEntry>,
 ): NotePrismHighlightState {
-  const cache = new Map<number, SpanCacheEntry>();
+  const cache = new WeakMap<ProseMirrorNode, SpanCacheEntry>();
   const decorations: Decoration[] = [];
   const version = stylesheetVersion;
   const grammar = grammarVersion;
@@ -251,15 +262,15 @@ function buildDecorations(
   doc.descendants((node, pos) => {
     if (node.type.name !== CODE_BLOCK || !node.isTextblock) return;
     const plain = isNotePrismLanguagePlain(node.attrs.language);
-    const cached = previous?.get(pos);
+    const cached = previous?.get(node);
     let spans: TokenSpan[];
-    if (cached && cached.version === version && cached.grammar === grammar && cached.node.eq(node)) {
+    if (cached && cached.version === version && cached.grammar === grammar) {
       spans = cached.spans;
     } else {
       const language = plain ? null : resolveNotePrismLanguage(node.attrs.language);
       spans = language ? tokeniseNoteCode(node.textContent, language) : [];
     }
-    cache.set(pos, { node, spans, version, grammar });
+    cache.set(node, { spans, version, grammar });
     if (showLineNumbers) {
       decorations.push(
         Decoration.node(pos, pos + node.nodeSize, {
@@ -277,7 +288,7 @@ function buildDecorations(
     return false;
   });
 
-  return { decorations: DecorationSet.create(doc, decorations), version, cache };
+  return { decorations: DecorationSet.create(doc, decorations), version, grammar, cache };
 }
 
 export const notePrismHighlightPlugin = new Plugin<NotePrismHighlightState>({
@@ -286,7 +297,12 @@ export const notePrismHighlightPlugin = new Plugin<NotePrismHighlightState>({
     init: (_config, state) => buildDecorations(state.doc),
     apply: (tr, value) => {
       const refresh = tr.getMeta(notePrismHighlightKey) === REFRESH;
-      if (!tr.docChanged && !refresh && value.version === stylesheetVersion) {
+      if (
+        !tr.docChanged &&
+        !refresh &&
+        value.version === stylesheetVersion &&
+        value.grammar === grammarVersion
+      ) {
         return value;
       }
       return buildDecorations(tr.doc, value.cache);
@@ -318,12 +334,13 @@ export const noteCodeBlockFencePlugin = new Plugin({
     const fences: { pos: number; length: number; language: string }[] = [];
     newState.doc.descendants((node, pos) => {
       if (node.type.name !== CODE_BLOCK || !node.isTextblock) return;
+      if (normaliseCodeBlockLanguage(String(node.attrs.language ?? "")) !== "text") return;
       const match = FENCE_IN_BLOCK.exec(node.textContent);
       if (!match) return;
       fences.push({
         pos,
         length: match[0].length,
-        language: match[1].toLowerCase() || "text",
+        language: normaliseCodeBlockLanguage(match[1]),
       });
     });
     if (!fences.length) return null;
