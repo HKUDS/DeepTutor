@@ -172,23 +172,22 @@ function QuizQuestionCard({
     previous && !hasOptions ? previous.is_correct : null,
   );
 
-  const reportedRef = useRef<string | null>(
-    previous
-      ? `${questionId}:${
-          isMultipleSelect
-            ? parseOptionKeys(previous.user_answer || "").join(",")
-            : previous.user_answer || ""
-        }`
-      : null,
-  );
+  // One graded attempt per reveal: changing the selection while the answer
+  // is showing must not silently record another attempt. Hiding the answer
+  // and revealing again is the explicit retry that records a new one. A
+  // restored previous attempt starts out already reported.
+  const reportedRef = useRef<boolean>(!!previous);
 
   // Option questions grade themselves the moment the answer is revealed;
   // multiple-select by exact set match, with no partial credit.
   useEffect(() => {
-    if (!hasOptions || !revealed || !selected || !onAttempt) return;
-    const reportKey = `${questionId}:${selected}`;
-    if (reportedRef.current === reportKey) return;
-    reportedRef.current = reportKey;
+    if (!revealed) {
+      reportedRef.current = false;
+      return;
+    }
+    if (!hasOptions || !selected || !onAttempt) return;
+    if (reportedRef.current) return;
+    reportedRef.current = true;
     onAttempt({
       questionId,
       userAnswer: selected,

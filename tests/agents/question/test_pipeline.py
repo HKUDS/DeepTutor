@@ -581,6 +581,30 @@ def test_normalize_labeled_option_list_hyphen_numeric(
     ("template_factory", "correct_answer"),
     [(_choice_template, "A"), (_multiple_select_template, "A,C")],
 )
+def test_normalize_labeled_text_option_list_hyphen_space(template_factory, correct_answer) -> None:
+    """``["A- Paris", ...]`` is accepted on dev and must stay accepted for
+    both option types, not just the numeric ``A-14`` form."""
+    payload = {
+        "question": "Which are capitals?",
+        "options": ["A- Paris", "B- London", "C- Rome", "D- Berlin"],
+        "correct_answer": correct_answer,
+        "explanation": "Paris and Rome are capitals.",
+    }
+    template = template_factory()
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert normalized["options"] == {
+        "A": "Paris",
+        "B": "London",
+        "C": "Rome",
+        "D": "Berlin",
+    }
+    assert QuestionPipeline._collect_quiz_issues(template, normalized) == []
+
+
+@pytest.mark.parametrize(
+    ("template_factory", "correct_answer"),
+    [(_choice_template, "A"), (_multiple_select_template, "A,C")],
+)
 @pytest.mark.parametrize(
     "raw",
     [
@@ -627,6 +651,23 @@ def test_parse_clean_json_has_no_duplicate_flag() -> None:
     assert QuestionPipeline._collect_quiz_issues(template, normalized) == []
 
 
+def test_echoed_duplicate_marker_does_not_invalidate_clean_payload() -> None:
+    """The internal duplicate-key marker is diagnostics, not model payload:
+    a reply that merely echoes the field name (no actual duplicate keys)
+    must not be flagged."""
+    raw = (
+        '{"question": "Which apply?", "options": {"A": "2", "B": "4", '
+        '"C": "5", "D": "6"}, "correct_answer": "A,C", '
+        '"explanation": "2 and 5 are prime.", '
+        '"__duplicate_json_keys__": ["A"]}'
+    )
+    template = _multiple_select_template()
+    payload = QuestionPipeline._parse_quiz_payload(raw)
+    assert "__duplicate_json_keys__" not in payload
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert QuestionPipeline._collect_quiz_issues(template, normalized) == []
+
+
 @pytest.mark.parametrize(
     "options",
     [
@@ -637,6 +678,12 @@ def test_parse_clean_json_has_no_duplicate_flag() -> None:
         pytest.param(["A: 14", "B: 17", "C: 18", "D: 20", "E: 21"], id="extra-option"),
         pytest.param(["A: 14", "B: 17", "C: 18", "D: "], id="empty-value"),
         pytest.param(["A: 14", "B: 17", "C: 18", 20], id="non-string-entry"),
+        pytest.param(["A- Paris", "A- Lyon", "B- London", "C- Rome"], id="duplicate-text-label"),
+        pytest.param(["A- Paris", "B- London", "C- Rome"], id="incomplete-text-list"),
+        pytest.param(
+            ["A- Paris", "B- London", "C- Rome", "D- Berlin", "E- Madrid"],
+            id="extra-text-option",
+        ),
     ],
 )
 @pytest.mark.parametrize(
@@ -2208,12 +2255,17 @@ _MALFORMED_CHOICE_FINISH = (
 )
 
 
-def _quiz_one_with_repair(repair_text: str) -> tuple[QuizPair, list[dict[str, Any]]]:
-    """Replay the malformed FINISH fixture from #3810 and a scripted repair."""
+def _quiz_one_with_repair(
+    repair_text: str,
+    *,
+    template: QuizTemplate | None = None,
+    finish_text: str = _MALFORMED_CHOICE_FINISH,
+) -> tuple[QuizPair, list[dict[str, Any]]]:
+    """Replay a scripted FINISH (default: the #3810 fixture) plus repair."""
     from deeptutor.core.context import UnifiedContext
 
     pipeline = _make_pipeline()
-    template = _choice_template()
+    template = template or _choice_template()
     repair_calls: list[dict[str, Any]] = []
 
     async def _fake_repair_step(**kwargs: Any) -> LabeledStepResult:
@@ -2221,9 +2273,7 @@ def _quiz_one_with_repair(repair_text: str) -> tuple[QuizPair, list[dict[str, An
         return LabeledStepResult(label="FINISH", text=repair_text)
 
     loop = AsyncMock(
-        return_value=LoopOutcome(
-            final_label="FINISH", final_text=_MALFORMED_CHOICE_FINISH, iterations=1
-        )
+        return_value=LoopOutcome(final_label="FINISH", final_text=finish_text, iterations=1)
     )
     with (
         patch("deeptutor.agents.question.pipeline.run_agentic_loop", loop),
@@ -2286,6 +2336,139 @@ def test_quiz_one_keeps_an_unlabeled_options_array_failed_after_repair() -> None
     assert "choice_options_must_be_a_to_d" in qa.metadata["issues"]
 
 
+# Duplicate ``"A"`` option key: the decoder keeps the last value (``8``), so
+# publishing this item would grade ``8 + 5`` correct against ``A,C``.
+_DUPLICATE_KEY_FINISH = (
+    '{"question": "Which are prime?", "options": {"A": "2", "A": "8", '
+    '"B": "4", "C": "5", "D": "6"}, "correct_answer": "A,C", '
+    '"explanation": "2 and 5 are prime."}'
+)
+
+
+def test_quiz_one_successful_repair_of_duplicate_keys_is_gradable() -> None:
+    """A clean repair (even echoing the internal marker) yields a valid,
+    gradable item; the marker never reaches the repair model."""
+    repair_text = json.dumps(
+        {
+            "question_type": "multiple_select",
+            "question": "Which are prime?",
+            "options": {"A": "2", "B": "4", "C": "5", "D": "6"},
+            "correct_answer": "A,C",
+            "explanation": "2 and 5 are prime.",
+            "__duplicate_json_keys__": ["A"],
+        }
+    )
+
+    qa, repair_calls = _quiz_one_with_repair(
+        repair_text,
+        template=_multiple_select_template(),
+        finish_text=_DUPLICATE_KEY_FINISH,
+    )
+
+    assert len(repair_calls) == 1
+    repair_prompt = repair_calls[0]["messages"][1]["content"]
+    assert "__duplicate_json_keys__" not in repair_prompt
+    assert qa.options == {"A": "2", "B": "4", "C": "5", "D": "6"}
+    assert qa.correct_answer == "A,C"
+    assert qa.metadata == {}
+
+
+def test_quiz_one_unsuccessful_repair_is_not_gradable() -> None:
+    """Repair returning the same duplicate key leaves the item failed and
+    stripped of everything gradable."""
+    qa, repair_calls = _quiz_one_with_repair(
+        _DUPLICATE_KEY_FINISH,
+        template=_multiple_select_template(),
+        finish_text=_DUPLICATE_KEY_FINISH,
+    )
+
+    assert len(repair_calls) == 1
+    assert "duplicate_json_keys" in qa.metadata["issues"]
+    assert qa.options is None
+    assert qa.correct_answer == "N/A"
+    assert qa.explanation == "N/A"
+
+
+def test_mixed_batch_publishes_only_valid_and_counts_failed(monkeypatch) -> None:
+    """One unresolved failure + one valid question: the failure reaches
+    neither the streamed cards nor the final results, the valid question
+    is retained, and the summary counts stay accurate."""
+    from contextlib import asynccontextmanager
+
+    from deeptutor.core.context import UnifiedContext
+
+    pipeline = _make_pipeline()
+    bus = _StubStreamBus()
+
+    @asynccontextmanager
+    async def _fake_stage(*args: Any, **kwargs: Any):
+        yield None
+
+    async def _fake_result(payload: dict[str, Any], **kwargs: Any) -> None:
+        bus.contents.append({"text": "result", "metadata": payload})
+
+    bus.stage = _fake_stage  # type: ignore[attr-defined]
+    bus.result = _fake_result  # type: ignore[attr-defined]
+
+    finishes = [
+        _DUPLICATE_KEY_FINISH,
+        json.dumps(
+            {
+                "question": "Capital of France?",
+                "options": {"A": "Paris", "B": "London", "C": "Rome", "D": "Berlin"},
+                "correct_answer": "A",
+                "explanation": "Paris is the capital of France.",
+            }
+        ),
+    ]
+
+    async def _fake_loop(**kwargs: Any) -> LoopOutcome:
+        return LoopOutcome(final_label="FINISH", final_text=finishes.pop(0), iterations=1)
+
+    async def _fake_repair_step(**kwargs: Any) -> LabeledStepResult:
+        return LabeledStepResult(label="FINISH", text=_DUPLICATE_KEY_FINISH)
+
+    monkeypatch.setattr(
+        "deeptutor.agents.question.pipeline.build_openai_client",
+        lambda config: object(),
+    )
+    templates = [
+        QuizTemplate(
+            question_id="q_1", topic="primes", question_type="multiple_select", difficulty="easy"
+        ),
+        QuizTemplate(
+            question_id="q_2", topic="capitals", question_type="choice", difficulty="easy"
+        ),
+    ]
+    with (
+        patch("deeptutor.agents.question.pipeline.run_agentic_loop", side_effect=_fake_loop),
+        patch.object(QuestionPipeline, "_run_labeled_step", side_effect=_fake_repair_step),
+    ):
+        payload = asyncio.run(
+            pipeline.run(
+                context=UnifiedContext(user_message="quiz me"),
+                user_message="quiz me",
+                num_questions=2,
+                templates_override=templates,
+                stream=bus,
+            )
+        )
+
+    streamed = [
+        event["metadata"]["qa_pair"]
+        for event in bus.contents
+        if event["metadata"].get("call_kind") == CALL_KIND_QUIZ_QUESTION
+    ]
+    assert [qa["question_id"] for qa in streamed] == ["q_2"]
+
+    summary = payload["summary"]
+    assert summary["completed"] == 1
+    assert summary["failed"] == 1
+    assert summary["success"] is False
+    assert [item["qa_pair"]["question_id"] for item in summary["results"]] == ["q_2"]
+    assert "Which are prime?" not in payload["response"]
+
+
 def _quiz_pair(question: str, *, issues: list[str]) -> QuizPair:
     return QuizPair(
         question_id="q1",
@@ -2323,6 +2506,8 @@ def test_unrepaired_question_is_counted_as_failed_in_the_envelope() -> None:
     assert summary["completed"] == 1
     assert summary["failed"] == 1
     assert summary["success"] is False
+    # The failed item is counted, not published as a gradable result.
+    assert [item["qa_pair"]["question"] for item in summary["results"]] == ["What is 2+2?"]
 
 
 def test_a_clean_quiz_is_still_reported_successful() -> None:

@@ -51,6 +51,28 @@ it("lets readers answer a book multiple_select question by exact set", async () 
   await waitFor(() => expect(onAttempt).toHaveBeenCalledWith(block, expect.objectContaining({ questionId: "q1", userAnswer: "A,C", isCorrect: true })));
 });
 
+it("records one attempt per reveal, not per post-reveal selection change", async () => {
+  const user = userEvent.setup();
+  const onAttempt = vi.fn();
+  const block = multipleSelectBlock();
+  render(<QuizBlock block={block} onAttempt={onAttempt} />);
+  await user.click(screen.getByRole("button", { name: /2/ }));
+  await user.click(screen.getByRole("button", { name: /5/ }));
+  await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+  await waitFor(() => expect(onAttempt).toHaveBeenCalledTimes(1));
+  expect(onAttempt).toHaveBeenLastCalledWith(block, expect.objectContaining({ questionId: "q1", userAnswer: "A,C", isCorrect: true }));
+  // Deselect/reselect while the answer is showing: no new graded attempt.
+  await user.click(screen.getByRole("button", { name: /5/ }));
+  await user.click(screen.getByRole("button", { name: /5/ }));
+  await user.click(screen.getByRole("button", { name: /2/ }));
+  expect(onAttempt).toHaveBeenCalledTimes(1);
+  // Explicit retry: hide, then reveal again records a fresh attempt.
+  await user.click(screen.getByRole("button", { name: "Hide answer" }));
+  await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+  await waitFor(() => expect(onAttempt).toHaveBeenCalledTimes(2));
+  expect(onAttempt).toHaveBeenLastCalledWith(block, expect.objectContaining({ questionId: "q1", userAnswer: "C", isCorrect: false }));
+});
+
 it("grades a partial book multiple_select answer incorrect", async () => {
   const user = userEvent.setup();
   const onAttempt = vi.fn();
