@@ -1770,6 +1770,8 @@ async def test_graded_review_reaches_the_learner(
         ]
     )
     pipeline = AgenticChatPipeline(language="zh")
+    # The mastery prompt nearly fills the small fallback window on a cold tokenizer.
+    pipeline.llm_config.context_window = 128_000
     pipeline.registry = registry
     monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["mastery_grade"])
     monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
