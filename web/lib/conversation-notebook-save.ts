@@ -1,7 +1,7 @@
 /** Build the shared notebook payload for transcript-based workspaces. */
 
 import type { MessageItem } from "@/features/chat/ChatStateAdapter";
-import { buildVisiblePath, type BranchSelections } from "@/lib/message-branches";
+import { buildVisiblePath, isTranscriptMessage, type BranchSelections } from "@/lib/message-branches";
 import { isPersistedMessageId } from "@/lib/optimistic-id";
 
 /** Why a message is not an ordinary, settled part of the conversation. */
@@ -83,7 +83,7 @@ export function buildConversationNotebookSave(
     options.isStreaming && tail?.role === "assistant" ? tail : undefined;
   const shown = options.selectedBranches
     ? buildVisiblePath(messages, options.selectedBranches).messages
-    : messages;
+    : messages.filter(isTranscriptMessage);
   const modalMessages = shown.map((message) => {
     const status = messageStatus(message, messages, live);
     return {
