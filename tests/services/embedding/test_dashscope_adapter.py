@@ -187,14 +187,56 @@ def test_get_model_info_reports_multimodal_capability() -> None:
     assert 2560 in info["supported_dimensions"]
 
 
+@pytest.mark.asyncio
+async def test_tongyi_vision_model_uses_multimodal_surface_and_reports_multimodal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    response = _FakeResponse(
+        output={"embeddings": [{"index": 0, "embedding": [0.1, 0.2, 0.3], "type": "text"}]},
+    )
+    captured = _install_fake_sdk(monkeypatch, response)
+
+    model = "tongyi-embedding-vision-flash-2026-03-06"
+    adapter = DashScopeMultiModalEmbeddingAdapter(
+        {
+            "api_key": "sk-dashscope",
+            "base_url": "https://dashscope.aliyuncs.com/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding",
+            "model": model,
+            "dimensions": 768,
+            "request_timeout": 5,
+        }
+    )
+    resp = await adapter.embed(EmbeddingRequest(texts=["hello"], model=model))
+
+    assert captured["surface"] == "multimodal"
+    assert captured["input"] == [{"text": "hello"}]
+    assert captured["model"] == model
+    assert resp.embeddings == [[0.1, 0.2, 0.3]]
+    assert adapter.get_model_info()["multimodal"] is True
+
+
 @pytest.mark.parametrize(
     ("model", "multimodal", "endpoint_tail"),
     [
         ("text-embedding-v4", False, "/text-embedding/text-embedding"),
         ("text-embedding-v3", False, "/text-embedding/text-embedding"),
+        ("qwen3.7-text-embedding", False, "/text-embedding/text-embedding"),
         ("some-unknown-model", False, "/text-embedding/text-embedding"),
         ("qwen3-vl-embedding", True, "/multimodal-embedding/multimodal-embedding"),
+        ("qwen2.5-vl-embedding", True, "/multimodal-embedding/multimodal-embedding"),
         ("multimodal-embedding-v1", True, "/multimodal-embedding/multimodal-embedding"),
+        ("tongyi-embedding-vision-flash", True, "/multimodal-embedding/multimodal-embedding"),
+        (
+            "tongyi-embedding-vision-flash-2026-03-06",
+            True,
+            "/multimodal-embedding/multimodal-embedding",
+        ),
+        ("tongyi-embedding-vision-plus", True, "/multimodal-embedding/multimodal-embedding"),
+        (
+            "tongyi-embedding-vision-plus-2026-03-06",
+            True,
+            "/multimodal-embedding/multimodal-embedding",
+        ),
     ],
 )
 def test_dashscope_endpoint_routing(model: str, multimodal: bool, endpoint_tail: str) -> None:

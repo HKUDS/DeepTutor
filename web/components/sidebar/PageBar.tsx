@@ -8,6 +8,7 @@ import { useAuthStatus } from '@/hooks/useAuthStatus'
 import { useDevice } from '@/hooks/useDevice'
 import { useCapabilityFilter } from '@/features/capabilities/useCapabilityCatalog'
 import { usePageSlotRef } from '@/components/layout/PageChrome'
+import { usePageArrangement } from '@/features/ui-layout/tokens'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
 import { locatePage, pageSections, type PageEntry, type PageSection } from './page-sections'
 
@@ -50,15 +51,17 @@ export function FeatureCrumb({ section, page }: { section: PageSection; page: Pa
   )
 }
 
-function useShelves() {
+export function useShelves() {
   const { t, i18n } = useTranslation()
   const { learningPolicy } = useAuthStatus()
   const isAvailable = useCapabilityFilter()
+  const arrangement = usePageArrangement()
   return pageSections({
     t,
     zh: (i18n?.language ?? '').startsWith('zh'),
     allowedSurfaces: learningPolicy?.allowedSurfaces ?? null,
     isAvailable,
+    arrangement,
   })
 }
 

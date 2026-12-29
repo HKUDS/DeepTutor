@@ -80,6 +80,8 @@ _ALWAYS_ON_TOOLS: tuple[str, ...] = (
     "learning_update",
     "web_fetch",
     "github",
+    "eduhub_search",
+    "eduhub_present",
     "ask_user",
     "cron",
 )
@@ -227,7 +229,7 @@ def compose_enabled_tools(
     3. Active loop capabilities' *owned* tools (``capability_owned``) — the
        capability's own tools, added on top.
     4. Always-on auto-mounts (``write_memory`` / ``learning_status`` / ``learning_update`` / ``web_fetch`` / ``github`` /
-       ``ask_user`` / ``cron``).
+       ``eduhub_search`` / ``eduhub_present`` / ``ask_user`` / ``cron``).
 
     A loop capability (solve, mastery) reuses the *full* chat surface and only
     *adds* its owned tools — it never curates or suppresses the reused
