@@ -27,6 +27,10 @@
   <a href="https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink"><img alt="WeChat" title="WeChat" src="assets/figs/badges/social-wechat.png" height="32"></a>
 </p>
 
+<p align="center">
+  <a href="https://deeptutor.studio"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/figs/badges/studio-banner-dark.svg"><img alt="We are also actively testing our first product. Try it out at deeptutor.studio" src="assets/figs/badges/studio-banner-light.svg" height="42"></picture></a>
+</p>
+
 ---
 
 <p align="center">
