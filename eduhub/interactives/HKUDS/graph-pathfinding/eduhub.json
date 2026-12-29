@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "BFS, Dijkstra & A* pathfinding",
+  "name_zh": "图搜索与最短路径",
+  "summary": "Draw walls and weighted terrain on an interactive grid to compare how BFS, Dijkstra, and A* expand frontiers and find shortest paths.",
+  "summary_zh": "在交互网格上绘制障碍与高权重地形，直观对比 BFS、Dijkstra 与 A* 的搜索波前、访问节点数与最短路径代价。",
+  "category": "stem",
+  "tags": ["algorithms", "graph", "pathfinding", "dijkstra", "a-star", "图论", "最短路径", "算法"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

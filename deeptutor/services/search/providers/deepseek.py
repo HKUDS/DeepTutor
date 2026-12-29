@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 
 import requests
 
-from ..base import BaseSearchProvider
+from ..base import BaseSearchProvider, rows_of
 from ..types import Citation, SearchResult, WebSearchResponse
 from . import register_provider
 
@@ -42,7 +42,7 @@ class DeepSeekProvider(BaseSearchProvider):
         """Search DeepSeek.
 
         Args:
-            query: Search query (1-128 chars; supports ``site:``, ``lang:``,
+            query: Search query (1-10000 chars; supports ``site:``, ``lang:``,
                 ``after:``/``before:`` and quoted-phrase operators verbatim).
             max_results: Result cap. DeepSeek's own ``count`` accepts 1-50.
             need_content: Ask for each page's body as Markdown in
@@ -72,10 +72,7 @@ class DeepSeekProvider(BaseSearchProvider):
         if self.proxy:
             request_kwargs["proxies"] = {"http": self.proxy, "https": self.proxy}
         resp = requests.post(endpoint, timeout=timeout, **request_kwargs)
-        if resp.status_code != 200:
-            raise Exception(f"DeepSeek API error: {resp.status_code} - {resp.text}")
-        rows = [row for row in resp.json().get("results") or [] if isinstance(row, dict)]
-        rows = rows[:count]
+        rows = rows_of(self._read(resp).get("results"))[:count]
 
         citations: list[Citation] = []
         search_results: list[SearchResult] = []
@@ -114,8 +111,8 @@ def _parse_row(row: dict[str, Any]) -> SearchResult:
 
     ``summary`` (600-800 chars) is written to be read by a model, so it wins
     over the UI-facing ``snippet``; ``content`` carries the page body when
-    ``need_content`` was set. ``authority`` (0-4) and ``rerank_score`` (0-3)
-    have no slot on ``SearchResult`` and travel in ``attributes``.
+    ``need_content`` was set. ``authority`` (0-4, or -1 when unrated) has no slot
+    on ``SearchResult`` and travels in ``attributes``.
     """
     url = str(row.get("url", ""))
     site_name = str(row.get("site_name") or "")
@@ -132,5 +129,6 @@ def _parse_row(row: dict[str, Any]) -> SearchResult:
         date=str(row.get("date") or ""),
         source=site_name or host or "DeepSeek",
         content=str(row.get("content") or ""),
+        score=float(row.get("rerank_score") or 0.0),
         attributes=attributes,
     )

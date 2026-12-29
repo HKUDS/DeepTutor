@@ -25,6 +25,37 @@
 .dt-note-editor .bn-block-content[data-content-type='heading'] {
   margin-top: 20px;
 }
+/* The keys of the table being edited, in the 22px BlockNote keeps free under
+   every table: nothing moves when it shows, and no cell is covered. */
+.dt-note-editor .bn-block-content.dt-note-table-active {
+  position: relative;
+}
+.dt-note-editor
+  .bn-editor.ProseMirror-focused[contenteditable='true']
+  .bn-block-content.dt-note-table-active::after {
+  content: var(--dt-note-table-hint);
+  position: absolute;
+  inset: auto 0 3px 9px;
+  height: 22px;
+  margin: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-style: normal;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--foreground) 75%, var(--background));
+  opacity: 1;
+  pointer-events: none;
+}
+/* A touch screen has neither key. */
+@media (hover: none) and (pointer: coarse) {
+  .dt-note-editor
+    .bn-editor.ProseMirror-focused[contenteditable='true']
+    .bn-block-content.dt-note-table-active::after {
+    display: none;
+  }
+}
 .dt-note-editor .bn-container {
   font-family: inherit;
 }

@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Callable
 import contextlib
-import hashlib
 import inspect
 import json
 import logging
@@ -14,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from deeptutor.core.stream import StreamEvent, StreamEventType
 from deeptutor.services.session.protocol import SessionStoreProtocol
-from deeptutor.services.session.scope import store_scope
+from deeptutor.services.session.scope import coordination_scope
 
 from .._turn_runtime_shared import (
     _coerce_bool,
@@ -52,10 +51,7 @@ class TurnLifecycle:
 
             turn_engine = get_turn_engine()
         self.turn_engine = turn_engine
-        scope_digest = hashlib.sha256(
-            store_scope(self.store).cache_key.encode("utf-8")
-        ).hexdigest()[:16]
-        self._coordination_scope = scope_digest
+        self._coordination_scope = coordination_scope(self.store)
         self._lock = asyncio.Lock()
         self._executions: dict[str, _TurnExecution] = {}
         self._accepting_turns = True
