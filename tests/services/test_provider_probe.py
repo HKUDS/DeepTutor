@@ -544,6 +544,21 @@ async def test_deeptutor_models_without_a_line_are_not_offered(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_paused_model_is_not_offered(monkeypatch):
+    listing = [
+        {"id": "clip", "type": "video", "available": True},
+        {"id": "paused", "type": "video", "available": False},
+        {"id": "picture", "type": "image", "available": True},
+    ]
+    install(monkeypatch, Response(payload={"data": listing}))
+    result = await provider_probe.probe_provider("loopling", "https://loopling.ai/v1", "key")
+    assert result["models"] == [
+        {"id": "clip", "services": ["videogen"]},
+        {"id": "picture", "services": ["imagegen"]},
+    ]
+
+
+@pytest.mark.asyncio
 async def test_probe_preserves_unambiguous_total_windows_and_no_private_metadata(monkeypatch):
     install(
         monkeypatch,

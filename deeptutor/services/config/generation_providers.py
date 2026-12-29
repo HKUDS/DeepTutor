@@ -190,6 +190,12 @@ VIDEOGEN_PROVIDERS: dict[str, GenerationProviderSpec] = {
         auth_style=AUTH_GOOGLE,
         default_model="gemini-omni-1.2-flash",
     ),
+    "loopling": GenerationProviderSpec(
+        label="loopling",
+        default_api_base="https://loopling.ai/v1",
+        adapter="loopling",
+        default_model="seedance-2.0-mini",
+    ),
     "minimax": GenerationProviderSpec(
         label="MiniMax",
         default_api_base="https://api.minimax.io/v1",
