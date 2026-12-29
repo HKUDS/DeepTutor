@@ -475,7 +475,7 @@ async def test_context_guard_is_told_which_tool_schemas_each_request_carries(mon
 
     async def recording_guard(messages, stream, **kwargs):
         guarded_tools.append(kwargs.get("tool_schemas") or None)
-        await guard(messages, stream, **kwargs)
+        return await guard(messages, stream, **kwargs)
 
     monkeypatch.setattr(pipeline, "_guard_context_window", recording_guard)
     context = UnifiedContext(session_id="s", user_message="Search")
@@ -1949,6 +1949,9 @@ async def test_mastery_card_promise_repair_uses_real_question_tool(
     client = _ScriptedChatClient(script)
     registry = RealQuizRegistry()
     pipeline = MasteryLoopPipeline(language="zh")
+    # The real tutor prompt and quiz schema can fill an unknown model's
+    # fallback window before the repair rounds, especially on a cold tokenizer.
+    pipeline.llm_config.context_window = 128_000
     if repair == "selected_budget":
         pipeline._max_rounds = 1
     pipeline.registry = registry
@@ -3255,6 +3258,34 @@ async def test_cold_start_stalled_provider_settles_with_bounded_retries(monkeypa
         await bus.close()
         await consumer
     assert sum(event.metadata.get("error_code") == "provider_transport" for event in events) >= 1
+
+
+@pytest.mark.asyncio
+async def test_sdk_rate_limit_is_replayed_before_giving_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    attempts = []
+    request = httpx.Request("POST", "https://example.invalid/v1/chat/completions")
+
+    async def create(**_kwargs):
+        attempts.append(True)
+        raise openai.RateLimitError(
+            "Error code: 429", response=httpx.Response(429, request=request), body=None
+        )
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.registry = _Registry()
+    monkeypatch.setattr(agent_loop_mod, "_RATE_LIMIT_RETRY_DELAYS", (0, 0))
+    monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _: ["web_search"])
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
+
+    bus = StreamBus()
+    _events, consumer = await _collect_bus_events(bus)
+    with pytest.raises(Exception, match="(?i)429|rate"):
+        await pipeline.run(UnifiedContext(session_id="s1", user_message="Hello"), bus)
+    await bus.close()
+    await consumer
+
+    assert len(attempts) == 3
 
 
 @pytest.mark.asyncio
@@ -4959,17 +4990,20 @@ async def test_request_guard_budgets_projected_images_and_preserves_tool_history
     monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
     monkeypatch.setattr(pipeline, "_build_loop_messages", lambda *_args, **_kwargs: messages)
 
-    await _run(pipeline, UnifiedContext(session_id="s", user_message="again"))
+    if distinct:
+        # Images alone exceed the window. Deleting tiny receipts cannot help.
+        from deeptutor.agents.loop.request_plan import ContextOverflow
 
-    wire_tools = [
-        message["content"] for message in client.calls[0]["messages"] if message["role"] == "tool"
-    ]
-    expected = (
-        [pipeline._tool_result_snip_marker()] * 4
-        if distinct
-        else [f"evidence {turn}" for turn in range(4)]
-    )
-    assert wire_tools == expected
+        with pytest.raises(ContextOverflow):
+            await _run(pipeline, UnifiedContext(session_id="s", user_message="again"))
+        assert not client.calls
+    else:
+        await _run(pipeline, UnifiedContext(session_id="s", user_message="again"))
+        assert [
+            message["content"]
+            for message in client.calls[0]["messages"]
+            if message["role"] == "tool"
+        ] == [f"evidence {turn}" for turn in range(4)]
     assert messages[: len(original)] == original
 
 
@@ -5294,3 +5328,35 @@ async def test_kb_seed_denial_is_visible_without_citable_content(monkeypatch):
         e.type == StreamEventType.OBSERVATION and e.metadata.get("call_state") == "error"
         for e in events
     )
+
+
+@pytest.mark.asyncio
+async def test_context_rejection_replans_once_and_records_final_observation(monkeypatch):
+    client = _ScriptedChatClient(
+        [[_llm_chunk(content="done"), _usage_only_chunk(prompt=900, completion=10, total=910)]]
+    )
+    attempts = []
+    send = client.chat.completions.create
+
+    async def reject_initial(**kwargs):
+        attempts.append(kwargs)
+        if len(attempts) == 1:
+            raise ValueError("context_length_exceeded")
+        return await send(**kwargs)
+
+    monkeypatch.setattr(client.chat.completions, "create", reject_initial)
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.registry = _Registry()
+    monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: [])
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
+    context = UnifiedContext(session_id="s1", user_message="explain")
+    events = await _run(pipeline, context)
+    assert len(attempts) == 2 and _answer_text(events) == "done"
+    assert attempts[1]["messages"] == attempts[0]["messages"]
+
+    def limit(attempt):
+        return attempt.get("max_tokens") or attempt["max_completion_tokens"]
+
+    assert limit(attempts[1]) < limit(attempts[0])
+    observation = context.runtime.model_turn["context_calibration"]
+    assert observation["observed"] == 900 and observation["estimated"] > 0

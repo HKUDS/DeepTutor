@@ -481,7 +481,7 @@ class ReaderGotoTool(_ReadingToolBase):
         return _goto_result(
             material_id,
             target,
-            quote=quote,
+            quote=check.quote,
             manifest=manifest,
             stamps=stamps,
             corrected_from=locator if target != locator else None,
@@ -554,6 +554,7 @@ class ReaderAnnotateTool(_ReadingToolBase):
                 "Read the passage first and copy it exactly."
             )
         target = check.found_locator or locator
+        quote = check.quote
 
         colour = str(kwargs.get("color") or "").strip().lower()
         annotation = Annotation(

@@ -38,6 +38,9 @@ export interface ContextSeed {
   snapshots: Record<string, string>;
   user: Message;
   contextWindow: number;
+  windowSource?: string;
+  goal?: string;
+  calibration?: JsonRecord | null;
   outputTokens: number;
   model: string;
   route: JsonRecord;
