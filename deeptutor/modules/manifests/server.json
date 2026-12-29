@@ -309,6 +309,17 @@
       "order": 772
     },
     {
+      "reference": "deeptutor.api.routers.feedback:router",
+      "options": {
+        "prefix": "/api/feedback",
+        "tags": [
+          "feedback"
+        ]
+      },
+      "auth": "learning",
+      "order": 780
+    },
+    {
       "reference": "deeptutor.api.routers.agent_config:router",
       "options": {
         "prefix": "/api/agent-config",

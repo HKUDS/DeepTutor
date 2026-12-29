@@ -178,7 +178,7 @@ export const EXPLAINED_DETAIL_CODES: ReadonlySet<string> = new Set([
 
 const CATALOG_ANCHORS: Record<string, string> = {
   llm: "llm",
-  task: "task-models",
+  task: "model-config",
   embedding: "embedding",
   search: "search",
   tts: "tts",

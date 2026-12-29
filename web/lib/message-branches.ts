@@ -243,7 +243,7 @@ export function selectMessageBranch<T extends BranchMessage>(
   ) ? selection : null
 }
 
-/** The conversation on screen, for saving or exporting it. The flat list also
+/** The conversation on screen, for downloading it. The flat list also
  *  holds edited-away branches. Rows without any parent ids (legacy sessions)
  *  form no tree to choose from, so all of them are kept, as resend does. */
 export function onScreenMessages<T extends BranchMessage>(

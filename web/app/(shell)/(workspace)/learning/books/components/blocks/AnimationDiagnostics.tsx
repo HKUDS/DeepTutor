@@ -101,7 +101,7 @@ export default function AnimationDiagnostics({ progress, failure, onRetry }: Pro
           {timeout && (
             <Link
               className="underline underline-offset-4"
-              href="/settings/capabilities?focus=repair-timeout"
+              href="/settings/model-config?focus=repair-timeout"
             >
               {t('Adjust repair timeout')}
             </Link>

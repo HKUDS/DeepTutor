@@ -62,6 +62,7 @@ import {
 } from "@/components/reading/reading-actions-context";
 import { ReadingActionCards } from "./ReadingActionCards";
 import { ReadingComposer } from "./ReadingComposer";
+import { useModelMenuEscape } from "./useModelMenuEscape";
 import { CompanionWelcome } from "./WorkspaceChrome";
 import {
   useWorkspaceMenuSection,
@@ -183,6 +184,7 @@ export function ReadingCompanion({
      viewport sat still and the answer looked like it had stopped. */
   const { ref: composerBoxRef, height: composerHeight } =
     useMeasuredHeight<HTMLDivElement>();
+  useModelMenuEscape(composerBoxRef);
   const lastMessage = state.messages[state.messages.length - 1];
   const {
     containerRef: messagesContainerRef,
@@ -273,16 +275,19 @@ export function ReadingCompanion({
   const { modalMessages: chatSaveMessages, payload: chatSavePayload } =
     useMemo(
       () =>
-        buildConversationNotebookSave(onScreenMessages(state.messages, state.selectedBranches), {
+        buildConversationNotebookSave(state.messages, {
           source: "immersive_reading",
           fallbackTitle: material?.title || "Reading conversation",
           activeCapability: state.activeCapability,
           language: state.language,
           sessionId: state.sessionId,
+          selectedBranches: state.selectedBranches,
+          isStreaming: state.isStreaming,
         }),
       [
         material?.title,
         state.activeCapability,
+        state.isStreaming,
         state.language,
         state.messages,
         state.selectedBranches,

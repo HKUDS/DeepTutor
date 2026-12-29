@@ -4,7 +4,6 @@ import path from 'node:path'
 import test from 'node:test'
 
 import type { MessageItem } from '@/features/chat/ChatStateAdapter'
-import { buildConversationNotebookSave } from '@/lib/conversation-notebook-save'
 import { onScreenMessages } from '@/lib/message-branches'
 
 // The learner asked, then edited the question: two branches at the root.
@@ -34,27 +33,14 @@ test('legacy rows without parent ids are all kept', () => {
   assert.deepEqual(onScreenMessages(legacy, {}), legacy)
 })
 
-test('the notebook title comes from the branch on screen', () => {
-  const save = buildConversationNotebookSave(onScreenMessages(edited, {}), {
-    source: 'chat',
-    fallbackTitle: 'Chat Session',
-    activeCapability: null,
-    language: 'en',
-    sessionId: 'session-1',
-  })
-  assert.equal(save.payload?.title, 'Edited wording')
-  assert.equal(save.payload?.metadata.total_message_count, 2)
-})
-
-test('workspaces never save or download the flat message list', () => {
+test('workspaces never download the flat message list', () => {
   for (const file of [
     'features/chat/components/ChatWorkspace.tsx',
     'components/reading/workspace/ReadingCompanion.tsx',
-    'components/space/learning/MasteryStudy.tsx',
   ]) {
     assert.doesNotMatch(
       readFileSync(path.join(process.cwd(), file), 'utf8'),
-      /(buildConversationNotebookSave|downloadChatMarkdown)\(\s*state\.messages\b/,
+      /downloadChatMarkdown\(\s*state\.messages\b/,
       file
     )
   }

@@ -1,1 +1,11 @@
 blank_issues_enabled: false
+contact_links:
+  - name: Ask the community
+    url: https://github.com/HKUDS/DeepTutor/discussions
+    about: Setup help and open-ended questions usually get a faster answer here.
+  - name: Report a security vulnerability
+    url: https://github.com/HKUDS/DeepTutor/security/advisories/new
+    about: Please report vulnerabilities privately, never in a public issue.
+  - name: Roadmap
+    url: https://github.com/HKUDS/DeepTutor/issues/498
+    about: See what is planned and find something to work on.

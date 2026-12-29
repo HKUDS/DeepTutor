@@ -1,4 +1,4 @@
-"""Tool that publishes a reviewable Skill/Persona draft from the chat loop."""
+"""Tool that publishes a reviewable Skill, Persona or HTML page draft from the chat loop."""
 
 from __future__ import annotations
 
@@ -16,9 +16,9 @@ class ProposeCreationTool(BaseTool):
         return ToolDefinition(
             name="propose_creation",
             description=(
-                "Publish a complete, editable draft of the Skill or Persona being authored in "
+                "Publish a complete, editable draft of the Skill, Persona or HTML page being authored in "
                 "this conversation, shown to the user as a review card. This never writes the "
-                "Skill/Persona itself — only the user's Approve does that. Call it again with the "
+                "artifact itself — only the user's Approve does that. Call it again with the "
                 "full revised package (same name) after each round of changes the user asks for."
             ),
             raw_parameters={
@@ -35,12 +35,15 @@ class ProposeCreationTool(BaseTool):
                     },
                     "content": {
                         "type": "string",
-                        "description": "Complete Markdown body. Do not include frontmatter.",
+                        "description": (
+                            "Complete Markdown body without frontmatter. For an HTML page, the "
+                            "complete HTML document."
+                        ),
                     },
                     "tags": {
                         "type": "array",
                         "items": {"type": "string"},
-                        "description": "Up to 6 short tags. Skills only; ignored for personas.",
+                        "description": "Up to 6 short tags. Skills only; ignored for other kinds.",
                     },
                     "references": {
                         "type": "array",
@@ -58,7 +61,7 @@ class ProposeCreationTool(BaseTool):
                         },
                         "description": (
                             "Up to 12 supporting files under references/. Skills only; ignored "
-                            "for personas."
+                            "for other kinds."
                         ),
                     },
                 },

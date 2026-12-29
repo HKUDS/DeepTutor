@@ -40,8 +40,14 @@ export type RegistryEdit = {
   profile_id?: string;
   model_id?: string;
   model?: CatalogModel;
+  /** Several models for one profile, saved together. */
+  models?: CatalogModel[];
+  /** The new model (or search profile) to switch to; without it the default stays. */
+  default_id?: string;
   config?: Partial<CatalogProfile>;
   delete?: boolean;
+  /** Provider deletion only: also remove the models that use it. */
+  cascade?: boolean;
 };
 export const REGISTRY_SERVICES: ServiceName[] = [
   "llm",
@@ -151,18 +157,20 @@ export function flattenModels(
     }
   return result;
 }
-export function providerUsage(
+export function providerModels(
   catalog: Catalog,
-  source: ProviderSource,
-): number {
+  sourceId: string,
+): RegistryModelRow[] {
   return flattenModels(catalog, REGISTRY_SERVICES).filter(
     (item) =>
       providerIdentity(
         modelProviderRef(item.service, item.profile, item.model),
-      ) === source.id,
-  ).length;
+      ) === sourceId,
+  );
 }
 export const PROVIDER_SERVICES: ServiceName[] = ["llm", "embedding", "tts", "stt", "imagegen", "videogen", "search"];
+
+const RELAY_SERVICES: ServiceName[] = ["embedding", "tts", "stt", "imagegen"];
 
 export function providerServiceSupport(
   source: ProviderSource, service: ServiceName,
@@ -171,7 +179,13 @@ export function providerServiceSupport(
   const kind = service === "task" ? "llm" : service;
   const override = source.source.service_overrides?.[kind];
   if (override) return { enabled: override.enabled, evidence: "manual" };
-  const detected = source.source.discovery?.status === "connected" && source.source.discovery.capabilities?.some(c => c.category === kind && c.evidence === "metadata");
+  const discovery = source.source.discovery;
+  const detected = discovery?.status === "connected" && (
+    discovery.capabilities?.some(c => c.category === kind && c.evidence === "metadata") ||
+    // A relay that lists such a model serves it over the shared OpenAI-style API.
+    // Video has no shared API, so a listed name alone promises nothing there.
+    (RELAY_SERVICES.includes(kind) && discovery.models.some(m => m.services?.includes(kind)))
+  );
   const known = Boolean((source.provider !== "custom" && targets.find(t => t.provider === source.provider)?.services[kind]) ||
     providers[kind]?.some(p => p.value === source.provider && (source.provider !== "custom" || kind === "llm") && p.value !== "none" && p.status !== "deprecated") || (source.service === "task" ? "llm" : source.service) === kind);
   // Search has no general-purpose compatibility protocol.
@@ -186,9 +200,8 @@ export function providerAdapter(
 ) {
   const kind = service === "task" ? "llm" : service;
   const override = source.source.service_overrides?.[kind];
-  const target = targets.find((t) => t.provider === source.provider)?.services[
-    service === "task" ? "llm" : service
-  ];
+  const vendor = targets.find((t) => t.provider === source.provider);
+  const target = vendor?.services[kind];
   const exact = providers[service]?.find((p) => p.value === source.provider);
   // `custom` is the generic OpenAI-compatible binding; every service but search
   // has one, so an unrecognized vendor still resolves through it. Search has no
@@ -204,28 +217,18 @@ export function providerAdapter(
     source.service === service
       ? source.provider
       : "custom");
+  // Served through the shared API, so it lives beside the vendor's chat endpoint.
+  const root = binding === "custom" ? (vendor?.default_base_url ?? "").replace(/\/+$/, "") : "";
   return {
     ...source.ref,
     binding,
-    default_base_url: (override?.enabled && override.base_url) || target?.base_url || exact?.base_url || "",
+    default_base_url:
+      (override?.enabled && override.base_url) ||
+      target?.base_url ||
+      exact?.base_url ||
+      (root && kind === "embedding" ? `${root}/embeddings` : root),
   };
 }
-/** The model ID a brand-new entry should start with, if the provider names one. */
-export function defaultModelFor(
-  source: ProviderSource,
-  service: ServiceName,
-  targets: ConnectionTarget[],
-  providers: Record<ServiceName, ProviderOption[]>,
-): string {
-  const binding = providerAdapter(source, service, targets, providers).binding;
-  const kind = service === "task" ? "llm" : service;
-  const target = targets.find((t) => t.provider === source.provider)?.services[kind];
-  const option =
-    providers[service]?.find((p) => p.value === binding) ??
-    providers[service]?.find((p) => p.value === source.provider);
-  return String(option?.default_model || target?.default_model || "").trim();
-}
-
 export function providerProbeInput(source: ProviderSource, fallbackUrl = "") {
   const s = source.source;
   return {
@@ -238,6 +241,7 @@ export function providerProbeInput(source: ProviderSource, fallbackUrl = "") {
     extra_headers: s.extra_headers,
     proxy: s.proxy || "",
     service: source.service || (s as CatalogConnection).source_service || "llm",
+    ...("credentials_from" in s ? { credentials_from: s.credentials_from } : {}),
   };
 }
 export function updateProvider(
@@ -265,25 +269,29 @@ export function reconcileRegistrySave(
   const next = structuredClone(current);
   const same = (a: unknown, b: unknown) =>
     JSON.stringify(a) === JSON.stringify(b);
+  /** Take the saved value of each key the user has not edited since submitting. */
+  const adopt = (service: "llm" | "task", fields: (keyof CatalogService)[]) => {
+    const bucket = next.services[service];
+    for (const field of fields) {
+      if (!same(bucket[field], submitted.services[service][field])) continue;
+      const applied = live.services[service][field];
+      // The whole key disappears when the last pin is cleared; copying the
+      // `undefined` instead would leave a key that no longer exists upstream.
+      if (applied === undefined) Reflect.deleteProperty(bucket, field);
+      else Reflect.set(bucket, field, structuredClone(applied));
+    }
+  };
   if (edit.kind === "task_choice") {
     // `overrides` rides along: a per-task pin is not visible in any of the four
     // pointer fields, so without it the row would snap back to whatever the
     // draft still held until the next full settings load.
-    for (const field of [
+    adopt("task", [
       "mode",
       "selection",
       "active_profile_id",
       "active_model_id",
       "overrides",
-    ] as const) {
-      if (!same(next.services.task[field], submitted.services.task[field]))
-        continue;
-      const applied = live.services.task[field];
-      // The whole key disappears when the last pin is cleared; copying the
-      // `undefined` instead would leave a key that no longer exists upstream.
-      if (applied === undefined) Reflect.deleteProperty(next.services.task, field);
-      else Reflect.set(next.services.task, field, structuredClone(applied));
-    }
+    ]);
   } else if (edit.kind === "provider" && edit.ref) {
     const id = providerIdentity(edit.ref);
     const before = providerRegistry(submitted).find((p) => p.id === id)?.source;
@@ -293,15 +301,15 @@ export function reconcileRegistrySave(
       for (const key of Object.keys(edit.fields ?? {}))
         if (same(Reflect.get(now, key), Reflect.get(before, key)))
           Reflect.set(now, key, structuredClone(Reflect.get(saved, key)));
+    } else if (!now && !before && saved && edit.ref.connection_id) {
+      // Created by this save, so the draft has never seen it.
+      (next.connections ??= []).push(structuredClone(saved) as CatalogConnection);
     } else if (now && !saved && edit.delete) {
-      if (edit.ref.connection_id)
-        next.connections = next.connections?.filter(
-          (c) => c.id !== edit.ref!.connection_id,
-        );
-      else if (edit.ref.service)
-        next.services[edit.ref.service].profiles = next.services[
-          edit.ref.service
-        ].profiles.filter((p) => p.id !== edit.ref!.profile_id);
+      stageRegistryAction(next, edit);
+      if (edit.cascade) {
+        adopt("task", ["mode", "selection", "overrides"]);
+        adopt("llm", ["fallbacks"]);
+      }
     }
   } else if (edit.service) {
     const service = edit.service;
@@ -313,6 +321,7 @@ export function reconcileRegistrySave(
     const saved = live.services[service].profiles.find(
       (p) => p.id === edit.profile_id,
     );
+    if (!now && !before && saved) bucket.profiles.push(structuredClone(saved));
     if (now && before && edit.kind === "model") {
       if (service === "search") {
         if (same(now, before)) {
@@ -320,16 +329,17 @@ export function reconcileRegistrySave(
           else bucket.profiles = bucket.profiles.filter((p) => p.id !== now.id);
         }
       } else {
-        const id = edit.model_id || edit.model?.id;
-        const previousModel = before.models.find((m) => m.id === id);
-        const currentModel = now.models.find((m) => m.id === id);
-        const savedModel = saved?.models.find((m) => m.id === id);
-        if (same(currentModel, previousModel)) {
+        const ids = edit.models?.map((m) => m.id) ?? [edit.model_id || edit.model?.id];
+        for (const id of ids) {
+          const previousModel = before.models.find((m) => m.id === id);
+          const currentModel = now.models.find((m) => m.id === id);
+          const savedModel = saved?.models.find((m) => m.id === id);
+          if (!same(currentModel, previousModel)) continue;
           now.models = now.models.filter((m) => m.id !== id);
           if (savedModel) {
             const index = before.models.findIndex((m) => m.id === id);
             now.models.splice(
-              Math.max(index, 0),
+              index < 0 ? now.models.length : index,
               0,
               structuredClone(savedModel),
             );
@@ -371,31 +381,77 @@ export function stageRegistryAction(catalog: Catalog, edit: RegistryEdit): void 
     return;
   }
   if (edit.kind === "provider" && edit.delete && edit.ref) {
+    if (edit.cascade)
+      for (const row of providerModels(catalog, providerIdentity(edit.ref)))
+        stageRegistryAction(catalog, {
+          kind: "model",
+          service: row.service,
+          profile_id: row.profile.id,
+          model_id: row.model?.id,
+          delete: true,
+        });
     if (edit.ref.connection_id) {
       catalog.connections = catalog.connections?.filter((p) => p.id !== edit.ref!.connection_id);
     } else if (edit.ref.service) {
       const bucket = catalog.services[edit.ref.service];
-      bucket.profiles = bucket.profiles.filter((p) => p.id !== edit.ref!.profile_id);
+      // A profile can also hold models that use other providers; those stay.
+      bucket.profiles = bucket.profiles.filter(
+        (p) => p.id !== edit.ref!.profile_id || p.models.length > 0,
+      );
     }
     return;
   }
   if (!edit.service) return;
-  const bucket = catalog.services[edit.service];
-  const profile = bucket.profiles.find((p) => p.id === edit.profile_id);
+  const { service } = edit;
+  const bucket = catalog.services[service];
+  let profile = bucket.profiles.find((p) => p.id === edit.profile_id);
+  if (edit.kind === "model" && !edit.delete && edit.profile_id) {
+    const ref = edit.config?.provider_ref ?? edit.models?.[0]?.provider_ref;
+    if (!profile) {
+      if (!ref) return;
+      const owner = providerRegistry(catalog).find((p) => p.id === providerIdentity(ref));
+      profile = {
+        id: edit.profile_id,
+        name: owner?.name ?? "",
+        binding: ref.binding,
+        ...(service === "search" ? { provider: ref.binding } : {}),
+        provider_ref: ref,
+        api_key: "",
+        base_url: "",
+        api_version: "",
+        models: [],
+      };
+      bucket.profiles.push(profile);
+    }
+    Object.assign(profile, edit.config);
+    delete profile.provider_only;
+    profile.models.push(...(edit.models ?? []));
+    if (edit.default_id || !bucket.active_profile_id) {
+      bucket.active_profile_id = profile.id;
+      if (service !== "search")
+        bucket.active_model_id = edit.default_id ?? edit.models?.[0]?.id ?? null;
+      if (service === "task") bucket.mode = "profiles";
+    }
+    return;
+  }
   if (!profile) return;
   if (edit.kind === "default") {
     bucket.active_profile_id = profile.id;
     bucket.active_model_id = edit.model_id ?? null;
     if (edit.service === "task") bucket.mode = "profiles";
   } else if (edit.delete) {
-    if (edit.service === "search") {
-      if (profile.provider_ref) bucket.profiles = bucket.profiles.filter((p) => p !== profile);
-      else profile.provider_only = true;
-    } else {
-      profile.models = profile.models.filter((m) => m.id !== edit.model_id);
-      if (!profile.models.length && profile.provider_ref) bucket.profiles = bucket.profiles.filter((p) => p !== profile);
-    }
-    const candidates = bucket.profiles.filter((p) => !p.provider_only && (edit.service === "search" || p.models.length));
+    const model = profile.models.find((m) => m.id === edit.model_id);
+    const key = modelProvider(catalog, service, profile, model);
+    if (service === "search") profile.provider_only = true;
+    else profile.models = profile.models.filter((m) => m !== model);
+    // A key entered for this entry goes with it, unless something else uses it.
+    // Saved accounts are connections and stay.
+    const spent = new Set([profile, key?.service ? key.source : profile]);
+    for (const [name, item] of Object.entries(catalog.services))
+      item.profiles = item.profiles.filter(
+        (p) => !spent.has(p) || p.models.length || providerModels(catalog, `${name}:${p.id}`).length,
+      );
+    const candidates = bucket.profiles.filter((p) => !p.provider_only && (service === "search" || p.models.length));
     const active = candidates.find((p) => p.id === bucket.active_profile_id) ?? candidates[0];
     bucket.active_profile_id = active?.id ?? null;
     if (!active?.models.some((m) => m.id === bucket.active_model_id)) bucket.active_model_id = active?.models[0]?.id ?? null;
