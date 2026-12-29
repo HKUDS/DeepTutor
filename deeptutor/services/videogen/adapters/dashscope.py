@@ -1,24 +1,21 @@
-"""Aliyun DashScope native text-to-video adapter."""
+"""Aliyun DashScope native text-to-video adapter.
+
+Every model uses one submit route and one task route. Wan up to 2.6 takes exact
+pixels in ``size``; Wan 2.7 and later, HappyHorse and HappyWan take a
+``resolution`` tier next to a ``ratio``.
+"""
 
 from __future__ import annotations
 
-import asyncio
-import logging
-import time
 from typing import Any
 
 import httpx
 
-from deeptutor.services.generation_http import (
-    GenerationProviderError,
-    build_auth_headers,
-    join_api_path,
-    raise_for_provider,
-)
-from deeptutor.services.videogen.base import BaseVideogenAdapter, ProgressFn, video_poll_budget
+from deeptutor.services.generation_http import GenerationProviderError, json_object
+from deeptutor.services.generation_shapes import VideoLimits, read_video_ask
+from deeptutor.services.generation_vendors import raise_for_dashscope
+from deeptutor.services.videogen.adapters.async_task import AsyncTaskVideogenAdapter
 from deeptutor.services.videogen.config import VideogenConfig
-
-logger = logging.getLogger(__name__)
 
 # Same shape as the image adapter: the submit route is
 # ``video-generation/video-synthesis``. Without the trailing segment the
@@ -43,88 +40,92 @@ _SIZES_BY_TIER = {
     },
 }
 
+_WAN_21_TURBO = ("720p", {"480p", "720p"})
+_WAN_21_PLUS = ("720p", {"720p"})
 _MODEL_TIERS = {
-    "wanx2.1-t2v-turbo": ("720p", {"480p", "720p"}),
-    "wanx2.1-t2v-plus": ("720p", {"720p"}),
+    "wanx2.1-t2v-turbo": _WAN_21_TURBO,
+    "wan2.1-t2v-turbo": _WAN_21_TURBO,
+    "wanx2.1-t2v-plus": _WAN_21_PLUS,
+    "wan2.1-t2v-plus": _WAN_21_PLUS,
     "wan2.2-t2v-plus": ("1080p", {"480p", "1080p"}),
     "wan2.5-t2v-preview": ("1080p", {"480p", "720p", "1080p"}),
     "wan2.6-t2v": ("1080p", {"720p", "1080p"}),
 }
-_FIXED_FIVE_SECOND_MODELS = {"wanx2.1-t2v-turbo", "wanx2.1-t2v-plus", "wan2.2-t2v-plus"}
+_FIXED_FIVE_SECOND_MODELS = {
+    "wanx2.1-t2v-turbo",
+    "wan2.1-t2v-turbo",
+    "wanx2.1-t2v-plus",
+    "wan2.1-t2v-plus",
+    "wan2.2-t2v-plus",
+}
+
+#: Families that take ``resolution`` and ``ratio``. Matched by prefix, so a later
+#: release of the same family works before its limits are listed below.
+_TIER_AND_RATIO_PREFIXES = ("wan2.7", "wan3", "happyhorse", "happywan")
+_RATIOS = ("16:9", "9:16", "1:1", "4:3", "3:4")
+_WIDE_RATIOS = (*_RATIOS, "21:9", "adaptive")
+_HORSE_RATIOS = (*_RATIOS, "4:5", "5:4", "9:21", "21:9")
+_ALL_TIERS = ("480P", "720P", "1080P")
+
+_WAN_3 = VideoLimits(_ALL_TIERS, _WIDE_RATIOS, range(2, 31), auto_length=True)
+_HORSE = VideoLimits(_ALL_TIERS, _HORSE_RATIOS, range(3, 16))
+_HAPPYWAN = VideoLimits(_ALL_TIERS, _WIDE_RATIOS, range(2, 46), auto_length=True)
+_HAPPYWAN_PRIME = VideoLimits(
+    (*_ALL_TIERS, "4K"), (*_WIDE_RATIOS, "UHD", "DCI"), range(2, 46), auto_length=True
+)
 
 
-class DashScopeVideogenAdapter(BaseVideogenAdapter):
+def _takes_ratio(model: str) -> bool:
+    return model.strip().lower().startswith(_TIER_AND_RATIO_PREFIXES)
+
+
+class DashScopeVideogenAdapter(AsyncTaskVideogenAdapter):
     """Run a DashScope video-generation task and download the rendered file."""
 
-    async def submit_task(self, prompt: str, config: VideogenConfig) -> str:
-        if not config.base_url:
-            raise GenerationProviderError("No endpoint URL configured for video generation.")
-        submit_url = join_api_path(config.base_url, _SUBMIT_PATH)
-        logger.debug("DashScope video submit url=%s model=%s", submit_url, config.model)
-        try:
-            async with httpx.AsyncClient(timeout=config.request_timeout) as client:
-                resp = await client.post(
-                    submit_url, headers=self._headers(config), json=self._payload(prompt, config)
-                )
-                raise_for_provider(resp, "DashScope video task submission")
-                return self._task_id(resp)
-        except httpx.HTTPError as exc:
-            raise GenerationProviderError(f"DashScope video submission error: {exc}") from exc
+    label = "DashScope video"
+    limits = {
+        "wan2.5-t2v-preview": VideoLimits(seconds=(5, 10)),
+        "wan2.6-t2v": VideoLimits(seconds=range(2, 16)),
+        "wan2.7-t2v": VideoLimits(("720P", "1080P"), _RATIOS, range(2, 16)),
+        "wan3.0-video": _WAN_3,
+        "wan3.0-video-prime": _WAN_3,
+        "happyhorse-1.0-t2v": _HORSE,
+        "happyhorse-1.1-t2v": _HORSE,
+        "happywan": _HAPPYWAN,
+        "happywan-prime": _HAPPYWAN_PRIME,
+        "happywan-prime-us": _HAPPYWAN_PRIME,
+    }
+    # The gateway answers UNKNOWN for a task that does not exist or has expired.
+    failure_states = AsyncTaskVideogenAdapter.failure_states | {"unknown"}
 
-    async def generate(
-        self,
-        prompt: str,
-        config: VideogenConfig,
-        *,
-        progress: ProgressFn | None = None,
-    ) -> tuple[bytes, str]:
-        task_id = await self.submit_task(prompt, config)
-        await self._notify(progress, f"Submitted DashScope video task (id={task_id}).")
-        headers = self._headers(config)
-        try:
-            async with httpx.AsyncClient(timeout=config.request_timeout) as client:
-                video_url = await self._poll(client, config, headers, task_id, progress)
-                await self._notify(progress, "Downloading rendered DashScope video...")
-                resp = await client.get(video_url)
-                raise_for_provider(resp, "DashScope video download")
-        except httpx.HTTPError as exc:
-            raise GenerationProviderError(f"DashScope video request error: {exc}") from exc
-        if not resp.content:
-            raise GenerationProviderError("DashScope video download returned empty data.")
-        content_type = resp.headers.get("content-type") or "video/mp4"
-        if not content_type.startswith("video/"):
-            content_type = "video/mp4"
-        return resp.content, content_type
+    def _submit_path(self, config: VideogenConfig) -> str:
+        return _SUBMIT_PATH
 
-    @staticmethod
-    def _headers(config: VideogenConfig) -> dict[str, str]:
-        return {
-            "Content-Type": "application/json",
-            "X-DashScope-Async": "enable",
-            **build_auth_headers(config.auth_style, config.api_key),
-            **(config.extra_headers or {}),
-        }
+    def _status_path(self, config: VideogenConfig, task_id: str) -> str:
+        return f"tasks/{task_id}"
 
-    @staticmethod
-    def _payload(prompt: str, config: VideogenConfig) -> dict[str, Any]:
+    def _submit_headers(self, config: VideogenConfig) -> dict[str, str]:
+        # Submitting only: some keys are refused when a status check carries it.
+        return {"X-DashScope-Async": "enable", **self._headers(config)}
+
+    @classmethod
+    def _payload(cls, prompt: str, config: VideogenConfig) -> dict[str, Any]:
         parameters: dict[str, Any] = {}
-        size = DashScopeVideogenAdapter._size(config)
-        if size:
-            parameters["size"] = size
-        if config.duration:
-            try:
-                duration = int(config.duration)
-            except ValueError as exc:
-                raise GenerationProviderError(
-                    f"Invalid DashScope video duration: {config.duration!r}"
-                ) from exc
+        if _takes_ratio(config.model):
+            ask = cls._ask(config)
+            fields = {"resolution": ask.tier.upper(), "ratio": ask.ratio, "duration": ask.seconds}
+            parameters = {name: value for name, value in fields.items() if value}
+        else:
+            if size := cls._size(config):
+                parameters["size"] = size
+            asked = read_video_ask("", config.duration, "")
             if config.model in _FIXED_FIVE_SECOND_MODELS:
-                if duration != 5:
+                if asked.seconds not in (None, 5):
                     raise GenerationProviderError(
                         f"DashScope model {config.model} only supports a 5-second video."
                     )
-            else:
-                parameters["duration"] = duration
+            elif asked.seconds is not None:
+                parameters["duration"] = cls._limits(config).check(asked, config.model).seconds
         return {
             "model": config.model,
             "input": {"prompt": prompt},
@@ -137,11 +138,11 @@ class DashScopeVideogenAdapter(BaseVideogenAdapter):
             return ""
 
         model_sizes = _MODEL_TIERS.get(config.model)
-        resolution = config.resolution.strip().lower()
+        resolution = config.resolution.strip().lower().replace("x", "*")
         ratio = config.aspect_ratio.strip() or "16:9"
 
         # Settings has a shared resolution field: accept either its usual tier
-        # ("720p") or DashScope's exact width*height form.
+        # ("720p") or an exact width*height.
         for tier, sizes in _SIZES_BY_TIER.items():
             if resolution in sizes.values():
                 if config.aspect_ratio and sizes.get(ratio) != resolution:
@@ -172,80 +173,29 @@ class DashScopeVideogenAdapter(BaseVideogenAdapter):
         return selected_size
 
     @staticmethod
-    def _raise_dashscope_error(data: dict[str, Any], action: str) -> None:
-        if data.get("code") not in (None, "", 0, "0") or data.get("success") is False:
-            code = data.get("code") or "unknown"
-            message = data.get("message") or "no detail provided"
-            raise GenerationProviderError(f"{action} failed ({code}): {message}")
-
-    @staticmethod
-    def _task_id(resp: httpx.Response) -> str:
-        data = resp.json()
-        if not isinstance(data, dict):
-            raise GenerationProviderError("Malformed DashScope video submission response.")
-        DashScopeVideogenAdapter._raise_dashscope_error(data, "DashScope video task submission")
+    def _extract_task_id(resp: httpx.Response) -> str:
+        action = "DashScope video task submission"
+        data = json_object(resp, action)
+        raise_for_dashscope(data, action)
         output = data.get("output")
         if isinstance(output, dict) and isinstance(output.get("task_id"), str):
             return output["task_id"]
         raise GenerationProviderError("DashScope video submission returned no task id.")
 
-    async def _poll(
-        self,
-        client: httpx.AsyncClient,
-        config: VideogenConfig,
-        headers: dict[str, str],
-        task_id: str,
-        progress: ProgressFn | None,
-    ) -> str:
-        async with video_poll_budget(config.poll_timeout, task_id):
-            return await self._poll_until_complete(client, config, headers, task_id, progress)
-
-    async def _poll_until_complete(
-        self,
-        client: httpx.AsyncClient,
-        config: VideogenConfig,
-        headers: dict[str, str],
-        task_id: str,
-        progress: ProgressFn | None,
-    ) -> str:
-        poll_url = join_api_path(config.base_url, f"tasks/{task_id}")
-        deadline = time.monotonic() + config.poll_timeout
-        polls = 0
-        while True:
-            resp = await client.get(poll_url, headers=headers)
-            raise_for_provider(resp, "DashScope video task status")
-            data = resp.json()
-            if not isinstance(data, dict):
-                raise GenerationProviderError("Malformed DashScope video task response.")
-            self._raise_dashscope_error(data, "DashScope video task status")
-            output = data.get("output")
-            if not isinstance(output, dict):
-                raise GenerationProviderError("Malformed DashScope video task response.")
-            status = str(output.get("task_status") or "").lower()
-            video_url = output.get("video_url")
-            if status in {"succeeded", "success"}:
-                if not isinstance(video_url, str) or not video_url:
-                    raise GenerationProviderError("Successful DashScope video task had no URL.")
-                return video_url
-            if status in {"failed", "canceled", "cancelled", "expired", "unknown"}:
-                message = output.get("message") or "no detail provided"
-                raise GenerationProviderError(f"DashScope video task {status}: {message}")
-            if time.monotonic() >= deadline:
-                raise GenerationProviderError(
-                    f"DashScope video task {task_id} timed out after {config.poll_timeout}s "
-                    f"(last status: {status or 'unknown'})."
-                )
-            polls += 1
-            if polls % 3 == 0:
-                await self._notify(
-                    progress, f"Still rendering video... (status: {status or 'pending'})"
-                )
-            await asyncio.sleep(config.poll_interval)
-
     @staticmethod
-    async def _notify(progress: ProgressFn | None, message: str) -> None:
-        if progress is not None:
-            await progress(message)
+    def _extract_status(resp: httpx.Response) -> tuple[str, str, str]:
+        action = "DashScope video task status"
+        data = json_object(resp, action)
+        raise_for_dashscope(data, action)
+        output = data.get("output")
+        if not isinstance(output, dict):
+            raise GenerationProviderError("Malformed DashScope video task response.")
+        url = output.get("video_url")
+        return (
+            str(output.get("task_status") or "").lower(),
+            url if isinstance(url, str) else "",
+            str(output.get("message") or output.get("code") or ""),
+        )
 
 
 __all__ = ["DashScopeVideogenAdapter"]

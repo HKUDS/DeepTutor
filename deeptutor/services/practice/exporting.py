@@ -1,130 +1,127 @@
-"""Question bank export: CSV and XLSX the importer reads back, and Markdown."""
+"""Portable question content, with no session IDs, attachment URLs or review receipts."""
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 import csv
-from datetime import datetime, timezone
+import hashlib
 import io
+import json
 import re
-from typing import Any
+from tempfile import SpooledTemporaryFile
+from typing import Literal
 
-from deeptutor.services.practice.importing import TYPES
+from deeptutor.services.anki import ANKI_HEADERS, anki_row
 
-OPTION_LETTERS = "ABCDEFGHIJ"
-LEADING = ["question", "question_type"]
-TRAILING = ["correct_answer", "explanation", "difficulty", "tags", "user_answer"]
-# Review state for the learner's own records; the importer ignores these columns.
-REVIEW = ["is_correct", "resolved", "created_at"]
-# The question generator's own types, mapped to the importer's.
-GENERATOR_TYPES = {
-    "concept": "true_false",
-    "fill_in_blank": "fill_blank",
+ExportFormat = Literal["csv", "json", "anki"]
+EXPORT_TYPES = {
+    "csv": ("text/csv", "csv"),
+    "json": ("application/json", "json"),
+    "anki": ("text/plain", "txt"),
 }
+_LETTERS = "ABCDEFGHIJ"
+_COLUMNS = (
+    "question",
+    "question_type",
+    *_LETTERS,
+    "correct_answer",
+    "explanation",
+    "difficulty",
+    "tags",
+    "user_answer",
+    "options",
+    "source",
+    "material_title",
+    "is_correct",
+    "result",
+    "resolved",
+    "created_at",
+    "answer_pending",
+    "escaped_fields",
+)
 
 
-def import_type(entry: dict[str, Any]) -> str:
-    """The importer's type for an entry, so a re-import accepts it."""
-    raw = str(entry.get("question_type") or "").strip().lower()
-    if raw in GENERATOR_TYPES:
-        return GENERATOR_TYPES[raw]
-    options = entry.get("options") or {}
-    if raw == "choice" or (raw not in TYPES and options):
-        keys = [k for k in re.split(r"[,;，；\s]+", str(entry.get("correct_answer") or "")) if k]
-        return "multi_choice" if len(keys) > 1 else "single_choice"
-    return TYPES.get(raw, "short_answer")
+def _csv_row(item: dict) -> dict:
+    # Keep ordinary A-J choices editable in the existing spreadsheet template.
+    row = dict(item)
+    options = row.pop("options")
+    if options.keys() <= set(_LETTERS):
+        row.update(options)
+    else:
+        row["options"] = json.dumps(options, ensure_ascii=False)
+    tags = row["tags"]
+    row["tags"] = (
+        json.dumps(tags, ensure_ascii=False)
+        if any(re.search(r"[,;，；]", tag) for tag in tags)
+        else ",".join(tags)
+    )
+    # Excel may interpret even a quoted field as a formula. Mark exactly the
+    # fields we guarded so re-import also restores negative numbers and math.
+    guarded = []
+    for key, value in row.items():
+        if isinstance(value, str) and (
+            value.lstrip().startswith(("=", "+", "-", "@")) or value.startswith(("\t", "\r", "\n"))
+        ):
+            row[key] = "'" + value
+            guarded.append(key.lower())
+    row["escaped_fields"] = " ".join(guarded)
+    return row
 
 
-def _tags(entry: dict[str, Any]) -> str:
-    return ",".join(c["name"] for c in entry.get("categories") or [] if c.get("name"))
+def _card(entry_id: int, item: dict) -> dict:
+    options = [f"{key}. {value}" for key, value in item["options"].items()]
+    answer = item["correct_answer"]
+    keys = [key.strip() for key in answer.split(",")]
+    if all(key in item["options"] for key in keys):
+        answer = "\n".join(f"{key}. {item['options'][key]}" for key in keys)
+    # A later edit updates the same Anki note, even when the bank entry's
+    # content hash has changed. Local row numbers alone collide across stores.
+    identity = f"question:{item['created_at']}:{entry_id}"
+    return {
+        "front": "\n".join([item["question"], *options]),
+        "back": "\n\n".join(filter(None, [answer, item["explanation"]])),
+        "page_title": "Question Bank",
+        "card_id": hashlib.sha256(identity.encode()).hexdigest()[:20],
+        "tags": item["tags"],
+    }
 
 
-def _timestamp(value: float | None) -> str:
-    if not value:
-        return ""
-    return datetime.fromtimestamp(value, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def table(entries: list[dict[str, Any]]) -> list[list[str]]:
-    """Header plus one row per entry, in the import template's columns."""
-    letters = [
-        letter
-        for letter in OPTION_LETTERS
-        if any(letter in (entry.get("options") or {}) for entry in entries)
-    ]
-    rows = [LEADING + letters + TRAILING + REVIEW]
-    for entry in entries:
-        options = entry.get("options") or {}
-        rows.append(
-            [
-                str(entry.get("question") or ""),
-                import_type(entry),
-                *(str(options.get(letter, "")) for letter in letters),
-                # As stored: the importer reads every true/false spelling it
-                # accepts, and rejects (rather than guesses) anything else.
-                str(entry.get("correct_answer") or ""),
-                str(entry.get("explanation") or ""),
-                str(entry.get("difficulty") or ""),
-                _tags(entry),
-                str(entry.get("user_answer") or ""),
-                "true" if entry.get("is_correct") else "false",
-                "true" if entry.get("resolved") else "false",
-                _timestamp(entry.get("created_at")),
-            ]
-        )
-    return rows
-
-
-def to_csv(entries: list[dict[str, Any]]) -> bytes:
-    output = io.StringIO(newline="")
-    csv.writer(output).writerows(table(entries))
-    return output.getvalue().encode("utf-8-sig")
-
-
-def to_xlsx(entries: list[dict[str, Any]]) -> bytes:
-    from openpyxl import Workbook
-
-    book = Workbook()
-    sheet = book.active
-    for row in table(entries):
-        sheet.append(row)
-    # openpyxl stores a string starting with "=" as a formula. Keep every cell
-    # as text: the importer rejects formulas, and exported question text must
-    # never run as one in a spreadsheet.
-    for cells in sheet.iter_rows():
-        for cell in cells:
-            if cell.data_type == "f":
-                cell.data_type = "s"
-    output = io.BytesIO()
-    book.save(output)
-    book.close()
-    return output.getvalue()
-
-
-def to_markdown(entries: list[dict[str, Any]]) -> bytes:
-    if not entries:
-        return "# Question bank\n\nNo questions to export.\n".encode()
-    parts = ["# Question bank\n"]
-    for number, entry in enumerate(entries, 1):
-        lines = [f"## {number}. {entry.get('question') or ''}", ""]
-        if options := entry.get("options"):
-            lines += [f"- **{key}.** {text}" for key, text in options.items()]
-            lines.append("")
-        lines.append(f"**Answer:** {entry.get('correct_answer') or ''}")
-        if entry.get("explanation"):
-            lines += ["", f"**Explanation:** {entry['explanation']}"]
-        if entry.get("user_answer"):
-            lines += ["", f"**My answer:** {entry['user_answer']}"]
-        if tags := _tags(entry):
-            lines += ["", f"**Tags:** {tags}"]
-        parts.append("\n".join(lines) + "\n")
-    return "\n".join(parts).encode()
-
-
-FORMATS = {
-    "csv": (to_csv, "text/csv; charset=utf-8"),
-    "xlsx": (
-        to_xlsx,
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    ),
-    "md": (to_markdown, "text/markdown; charset=utf-8"),
-}
+def export_questions(rows: Iterable[dict], format: ExportFormat) -> SpooledTemporaryFile[bytes]:
+    """Finish the database read before waiting on a slow client, spilling large banks to disk."""
+    stream = SpooledTemporaryFile(max_size=2 * 1024 * 1024, mode="w+b")
+    try:
+        buffer = io.StringIO(newline="")
+        writer = csv.DictWriter(buffer, fieldnames=_COLUMNS)
+        if format == "csv":
+            writer.writeheader()
+            stream.write(buffer.getvalue().encode("utf-8-sig"))
+        elif format == "json":
+            stream.write(b"[")
+        else:
+            stream.write(("\n".join(ANKI_HEADERS) + "\n").encode())
+        count = 0
+        for entry in rows:
+            item = dict(entry)
+            entry_id = item.pop("id")
+            item["answer_pending"] = not bool(item["correct_answer"])
+            if format == "csv":
+                buffer.seek(0)
+                buffer.truncate()
+                writer.writerow(_csv_row(item))
+                stream.write(buffer.getvalue().encode())
+            elif format == "json":
+                if count:
+                    stream.write(b",")
+                stream.write(json.dumps(item, ensure_ascii=False).encode())
+            else:
+                stream.write((anki_row(_card(entry_id, item)) + "\n").encode())
+            count += 1
+        if not count:
+            raise LookupError("No matching questions to export")
+        if format == "json":
+            stream.write(b"]\n")
+        stream.seek(0)
+        return stream
+    except Exception:
+        stream.close()
+        raise

@@ -8,7 +8,7 @@ sidebar:
 
 ## Start with a living book
 
-1. In **Knowledge Center**, create a knowledge base and add introductory material for the field.
+1. In **Resources → Knowledge Center**, create a knowledge base and add introductory material for the field.
 2. Open **Learning → Books**, choose **New book**, enter the topic, and pick that knowledge base as the source.
 3. Review the chapter outline before compiling and drop chapters you don't need yet. Read page by page, and ask about anything unclear in the **Page Chat** beside it.
 

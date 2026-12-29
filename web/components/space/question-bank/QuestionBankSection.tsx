@@ -2,15 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, ClipboardList, Download, Inbox, Loader2, Search } from "lucide-react";
+import { AlertTriangle, ClipboardList, Inbox, Loader2, Search } from "lucide-react";
 import SpaceSectionHeader from "@/components/space/SpaceSectionHeader";
 import BankScopeRail from "./BankScopeRail";
+import BankExport from "./BankExport";
 import BankSelectionBar from "./BankSelectionBar";
 import BankToolbar from "./BankToolbar";
 import CategoryManager from "./CategoryManager";
 import QuestionCard from "./QuestionCard";
-import { buildQuestionBankFilter, useQuestionBank } from "./useQuestionBank";
-import { exportNotebookEntries, type QuestionBankExportFormat } from "@/lib/notebook-api";
+import { useQuestionBank } from "./useQuestionBank";
 
 function EmptyState({
   icon: Icon,
@@ -58,38 +58,9 @@ export default function QuestionBankSection({
     onChanged?.();
   }, [bank.stats, onChanged]);
   const [managerOpen, setManagerOpen] = useState(false);
-  const [exportFormat, setExportFormat] = useState<QuestionBankExportFormat>("csv");
-  const [exporting, setExporting] = useState(false);
-  const [exportError, setExportError] = useState("");
 
   const selectedIds = Array.from(bank.selectedIds);
   const searching = bank.searchInput.trim().length > 0;
-
-  // Exports the selection when there is one, otherwise everything the current
-  // view and filters match (not just this page).
-  async function exportBank() {
-    setExporting(true);
-    setExportError("");
-    try {
-      await exportNotebookEntries(
-        exportFormat,
-        {
-          ...buildQuestionBankFilter(
-            bank.scope,
-            bank.reviewFilters,
-            bank.searchInput.trim(),
-            bank.sort,
-          ),
-          mistakes_only: mistakesOnly,
-        },
-        selectedIds,
-      );
-    } catch (err) {
-      setExportError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setExporting(false);
-    }
-  }
 
   return (
     <div className="space-y-3">
@@ -109,15 +80,14 @@ export default function QuestionBankSection({
         />
       )}
 
-      {onPractice && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-[var(--muted-foreground)]">
-            {mistakesOnly
-              ? t(
-                  "Mistakes stay here after review. Mark a question resolved to pause its daily reviews.",
-                )
-              : t("Questions from every source, together with your own imports.")}
-          </p>
+      {mistakesOnly && (
+        <p className="text-sm text-muted-foreground">
+          {t("Mistakes stay here after review. Mark a question resolved to pause its daily reviews.")}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <BankExport bank={bank} mistakesOnly={mistakesOnly} />
+        {onPractice && (
           <button
             type="button"
             disabled={bank.loading || bank.refreshing || !bank.items.length}
@@ -130,38 +100,6 @@ export default function QuestionBankSection({
               ? t("Practice selected ({{count}})", { count: selectedIds.length })
               : t("Practice this page")}
           </button>
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <label className="sr-only" htmlFor="question-bank-export-format">
-          {t("Export format")}
-        </label>
-        <select
-          id="question-bank-export-format"
-          value={exportFormat}
-          onChange={event => setExportFormat(event.target.value as QuestionBankExportFormat)}
-          className="rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 py-2 text-sm"
-        >
-          <option value="csv">{t("CSV")}</option>
-          <option value="xlsx">{t("Excel (XLSX)")}</option>
-          <option value="md">{t("Markdown")}</option>
-        </select>
-        <button
-          type="button"
-          disabled={exporting || bank.loading || (!selectedIds.length && !bank.stats.total)}
-          onClick={() => void exportBank()}
-          className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm font-medium hover:bg-[var(--muted)] disabled:opacity-40"
-        >
-          {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-          {selectedIds.length
-            ? t("Export selected ({{count}})", { count: selectedIds.length })
-            : t("Export")}
-        </button>
-        {exportError && (
-          <p role="alert" className="w-full text-right text-xs text-red-600">
-            {exportError}
-          </p>
         )}
       </div>
 
@@ -255,6 +193,7 @@ export default function QuestionBankSection({
                 key={entry.id}
                 entry={entry}
                 mistakesOnly={mistakesOnly}
+                listQuery={bank.listQuery}
                 collapseAnswers={embedded}
                 categories={bank.categories}
                 selected={bank.selectedIds.has(entry.id)}

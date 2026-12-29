@@ -151,6 +151,15 @@ describe('groupByFolder', () => {
 })
 
 describe('the atlas folders', () => {
+  it('shows folder and global progress without treating an empty folder as complete', () => {
+    atlas()
+    expect(within(section('Math')).getByText('0/1 topics complete')).toBeVisible()
+    expect(within(section('Math')).getByText('1/2 points mastered')).toBeVisible()
+    expect(within(section('Art')).getByText('0/0 topics complete')).toBeVisible()
+    expect(screen.getByText('3/6 points mastered')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Review this folder' })).toBeNull()
+  })
+
   it('groups paths under their folders, shows empty folders, and puts Uncategorized last', () => {
     atlas()
     const sections = within(screen.getByRole('region', { name: 'Active learning topics' })).getAllByRole(
@@ -306,7 +315,8 @@ describe('the path page menu', () => {
     api.fetchMasteryFolders.mockResolvedValue(folders)
     api.moveMasteryTopicToFolder.mockResolvedValue({ ...detailTopic, metadata: { ...detailTopic.metadata, folder_id: 'f-art' } })
     render(<MasteryTopicPage />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Move to…' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move to…' }))
     const dialog = screen.getByRole('dialog', { name: 'Move to' })
     fireEvent.click(await within(dialog).findByRole('radio', { name: 'Art' }))
     expect(within(dialog).getByRole('radio', { name: 'Math' })).toHaveAttribute('aria-checked', 'false')

@@ -31,5 +31,11 @@ jobs:
       - name: Run repository hygiene check
         run: python3 scripts/check_workspace_hygiene.py
 
+      - name: Test the issue and PR automation scripts
+        run: |
+          node .github/scripts/state-sync.mjs --self-test
+          node .github/scripts/maintainer-commands.mjs --self-test
+          node .github/scripts/pr-labeler.mjs --self-test
+
       - name: Compare the router index with its sources
         run: python3 -m deeptutor.api.router_index

@@ -51,6 +51,11 @@ def _handoff_client(
         )
         bearer = "pb-bearer-token-that-must-not-persist"
     else:
+        monkeypatch.setattr(
+            auth_service,
+            "_load_users",
+            lambda: {"alice": {"id": "u-alice", "role": "user"}},
+        )
         bearer = auth_service.create_token("alice", "user", "u-alice")
 
     app = FastAPI()

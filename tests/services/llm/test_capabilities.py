@@ -1,5 +1,7 @@
 """Tests for LLM capability helpers."""
 
+import pytest
+
 from deeptutor.services.llm.capabilities import (
     effective_capabilities,
     get_capability,
@@ -211,3 +213,28 @@ def test_deepseek_vision_override_keeps_sibling_capabilities() -> None:
     """Vision-only overrides still fall through to the broader ``deepseek`` entry."""
     assert has_thinking_tags("deepseek", "deepseek-v4.1-flash-1017") is True
     assert supports_response_format("deepseek", "deepseek-v4.1-flash-1017") is False
+
+
+@pytest.mark.parametrize(
+    "binding,model",
+    [
+        ("dashscope", "qwen3.7-plus"),
+        ("dashscope", "qwen4-max"),
+        ("dashscope", "qwen3.8-flash"),
+        ("zhipu", "glm-5.4"),
+        ("zhipu", "glm-5.3-flash"),
+        ("moonshot", "kimi-k3.1-pro"),
+        ("siliconflow", "deepseek-ai/DeepSeek-V4.1-Flash"),
+        ("siliconflow", "Qwen/Qwen3.5-9B"),
+    ],
+)
+def test_current_multimodal_models_take_images(binding: str, model: str) -> None:
+    assert supports_vision(binding, model) is True
+
+
+@pytest.mark.parametrize(
+    "binding,model",
+    [("zhipu", "glm-4.7-flash"), ("siliconflow", "zai-org/GLM-5.3"), ("dashscope", "qwen3-max")],
+)
+def test_text_models_beside_them_do_not(binding: str, model: str) -> None:
+    assert supports_vision(binding, model) is False

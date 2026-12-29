@@ -267,10 +267,11 @@ export type AssessmentSource =
   | "immersive_reading"
   | "book"
   | "partner_chat"
+  | "manual"
   | "import";
 
 export type QuestionOriginType =
-  "conversation" | "external_import" | "document_analysis";
+  "conversation" | "external_import" | "document_analysis" | "manual";
 
 export type AssessmentType = "quiz" | "focus_check" | "qualitative" | "review";
 
@@ -331,7 +332,9 @@ export interface NotebookEntryFilter {
   offset?: number;
 }
 
-function notebookEntryParams(filter: NotebookEntryFilter): URLSearchParams {
+export async function listNotebookEntries(
+  filter: NotebookEntryFilter = {},
+): Promise<NotebookEntryListResponse> {
   const params = new URLSearchParams();
   if (filter.mistakes_only) params.set("mistakes_only", "true");
   if (filter.category_id !== undefined)
@@ -358,48 +361,12 @@ function notebookEntryParams(filter: NotebookEntryFilter): URLSearchParams {
   if (filter.sort) params.set("sort", filter.sort);
   if (filter.limit !== undefined) params.set("limit", String(filter.limit));
   if (filter.offset !== undefined) params.set("offset", String(filter.offset));
-  return params;
-}
-
-export async function listNotebookEntries(
-  filter: NotebookEntryFilter = {},
-): Promise<NotebookEntryListResponse> {
-  const query = notebookEntryParams(filter).toString();
+  const query = params.toString();
   const response = await apiFetch(
     apiUrl(`/api/question-notebook/entries${query ? `?${query}` : ""}`),
     { cache: "no-store" },
   );
   return expectJson<NotebookEntryListResponse>(response);
-}
-
-export type QuestionBankExportFormat = "csv" | "xlsx" | "md";
-
-/**
- * Download the question bank as a file: the given entries when `ids` is
- * non-empty, otherwise everything matching `filter` (paging is ignored).
- * CSV and XLSX use the import template's columns, so they import back.
- */
-export async function exportNotebookEntries(
-  format: QuestionBankExportFormat,
-  filter: NotebookEntryFilter = {},
-  ids: number[] = [],
-): Promise<void> {
-  const params = ids.length
-    ? new URLSearchParams()
-    : notebookEntryParams({ ...filter, limit: undefined, offset: undefined });
-  params.set("format", format);
-  if (ids.length) params.set("ids", ids.join(","));
-  const response = await apiFetch(
-    apiUrl(`/api/question-notebook/entries/export?${params.toString()}`),
-    { cache: "no-store" },
-  );
-  if (!response.ok) throw new Error(`Request failed: ${response.status}`);
-  const url = URL.createObjectURL(await response.blob());
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = `question-bank.${format}`;
-  anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export async function getNotebookEntry(
