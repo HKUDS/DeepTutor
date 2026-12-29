@@ -51,7 +51,8 @@ class _Entry:
 
 
 def _clean_value(value: str) -> str:
-    cleaned = value.replace("{", "").replace("}", "")
+    # Keep each TeX escape (including \\) together and strip only grouping braces.
+    cleaned = re.sub(r"(\\.)|[{}]", r"\1", value)
     return _WHITESPACE_RE.sub(" ", cleaned).strip()
 
 
@@ -240,16 +241,15 @@ def _scan_entry(
     top_level_depth = brace_depth
     quoted = False
     quoted_depth = 0
-    escaped = False
 
     while index < len(text):
         char = text[index]
+        # Match _read_braced and _read_quoted: a TeX escape cannot change entry depth.
+        if char == "\\" and (quoted or brace_depth > top_level_depth):
+            index += 2
+            continue
         if quoted:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == "{":
+            if char == "{":
                 quoted_depth += 1
             elif char == "}" and quoted_depth > 0:
                 quoted_depth -= 1

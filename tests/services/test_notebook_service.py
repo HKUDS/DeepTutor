@@ -282,3 +282,22 @@ def test_save_notebook_uses_managed_id_not_content_id(tmp_path) -> None:
     assert target.is_relative_to(tmp_path.resolve())
     persisted = json.loads(target.read_text(encoding="utf-8"))
     assert persisted["id"] == "../../../../../system/auth/users"
+
+
+def test_add_record_saves_once_per_distinct_notebook(tmp_path) -> None:
+    manager = NotebookManager(base_dir=str(tmp_path))
+    first = manager.create_notebook("First")["id"]
+    second = manager.create_notebook("Second")["id"]
+
+    result = manager.add_record(
+        notebook_ids=[second, first, second, "missing", first],
+        record_type=RecordType.CHAT,
+        title="Shared note",
+        user_query="q",
+        output="answer",
+    )
+
+    assert result["added_to_notebooks"] == [second, first]
+    for notebook_id in (first, second):
+        assert manager.get_records(notebook_id) == [result["record"]]
+    assert {row["record_count"] for row in manager.list_notebooks()} == {1}

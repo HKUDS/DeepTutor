@@ -50,13 +50,24 @@ export interface AnswerModeProps {
   /** DeepTutor's own register for this conversation; "" is its usual voice. */
   persona?: { value: string; onChange: (persona: string) => void };
   answerers?: Answerers;
-  /** Controlled open state, so `/persona` can open this list. */
+  /** The language of the replies in this conversation; "" follows the account. */
+  language?: {
+    value: string;
+    options: readonly { value: string; label: string }[];
+    defaultLabel: string;
+    disabled?: boolean;
+    onChange: (value: string) => void;
+  };
+  /** Controlled open state, so the page can open this list. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }
 
 export interface PartnerLinkProps {
-  partners?: Choice<PartnerInfo>;
+  partners?: Choice<PartnerInfo> & {
+    budget?: number | null;
+    onBudgetChange?: (budget: number) => void;
+  };
   groups?: Choice<PartnerGroup>;
   agents?: Choice<Agent> & {
     /** Most times DeepTutor may ask the agent in one turn. */
@@ -91,12 +102,13 @@ function AgentFace({ kind, size }: { kind?: string; size: number }) {
  * at all. Choosing a partner or a connected agent hands the turn to them
  * whole: they get the message as written, their reply is the answer, and their
  * work shows in the conversation the way DeepTutor's own does. Asking them
- * something on DeepTutor's behalf is a different thing and lives in the
- * partner menu beside this one.
+ * something on DeepTutor's behalf is a different thing and lives in the +
+ * panel.
  */
 export default function AnswerModeMenu({
   persona,
   answerers,
+  language,
   open,
   onOpenChange,
   placement,
@@ -122,13 +134,13 @@ export default function AnswerModeMenu({
       icon={icon}
       label={t("Preferences")}
       value={value}
-      active={Boolean(chosen || persona?.value)}
+      active={Boolean(chosen || persona?.value || language?.value)}
       placement={placement}
       align="end"
       open={onOpenChange ? open : undefined}
       onOpenChange={onOpenChange}
     >
-      {(close) => <AnswerList persona={persona} answerers={answerers} close={close} />}
+      {(close) => <AnswerList persona={persona} answerers={answerers} language={language} close={close} />}
     </TrayMenu>
   );
 }
@@ -136,8 +148,9 @@ export default function AnswerModeMenu({
 function AnswerList({
   persona,
   answerers,
+  language,
   close,
-}: Pick<AnswerModeProps, "persona" | "answerers"> & { close: () => void }) {
+}: Pick<AnswerModeProps, "persona" | "answerers" | "language"> & { close: () => void }) {
   const { t } = useTranslation();
   const [personas, setPersonas] = useState<PersonaInfo[]>([]);
   const [query, setQuery] = useState("");
@@ -249,6 +262,23 @@ function AnswerList({
           <p className="dt-tray-empty">{t("navigation.noResults")}</p>
         )}
       </TrayList>
+      {language && (
+        <label className="dt-tray-language">
+          <span>{t("Reply language")}</span>
+          <select
+            value={language.value}
+            disabled={language.disabled}
+            onChange={(event) => language.onChange(event.target.value)}
+          >
+            <option value="">{`${t("Account default")} (${language.defaultLabel})`}</option>
+            {language.options.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <TrayFoot>
         {reuse.length > 0 && <TrayReuse kinds={reuse} />}
         <Link href="/personalization" prefetch={false} onClick={close}>
@@ -261,49 +291,14 @@ function AnswerList({
 }
 
 /**
- * DeepTutor working with partners — the tray's partner menu.
+ * DeepTutor working with partners, listed in the + panel.
  *
  * Here DeepTutor still answers: it asks one partner, convenes a partner
  * group, or puts questions to a connected agent, and writes the reply from
  * what they said. One of these at a time, and none while the turn is handed
  * to someone outright.
  */
-export function PartnerLinkMenu({
-  partners,
-  groups,
-  agents,
-  placement,
-}: PartnerLinkProps & { placement: TrayPlacement }) {
-  const { t } = useTranslation();
-  const partner = partners?.options.find((item) => item.partner_id === partners.selected);
-  const group = groups?.options.find((item) => item.group_id === groups.selected);
-  const agent = agents?.options.find((item) => item.name === agents.selected);
-  let icon: ReactNode = <Users size={14} strokeWidth={1.7} className="shrink-0" />;
-  let value = "";
-  if (partners?.selected) {
-    icon = partner ? <PartnerFace partner={partner} size={16} /> : icon;
-    value = partner?.name ?? partners.selected;
-  } else if (groups?.selected) {
-    value = group?.name ?? groups.selected;
-  } else if (agents?.selected) {
-    icon = <AgentFace kind={agent?.kind} size={14} />;
-    value = agents.selected;
-  }
-  return (
-    <TrayMenu
-      icon={icon}
-      label={t("Partners")}
-      value={value}
-      active={Boolean(value)}
-      placement={placement}
-      align="end"
-    >
-      {(close) => <PartnerLinkList partners={partners} groups={groups} agents={agents} close={close} />}
-    </TrayMenu>
-  );
-}
-
-function PartnerLinkList({
+export function PartnerLinkList({
   partners,
   groups,
   agents,
@@ -326,17 +321,21 @@ function PartnerLinkList({
             {partners.options.map((item) => {
               const chosen = partners.selected === item.partner_id;
               return (
-                <TrayOption
-                  key={item.partner_id}
-                  selected={chosen}
-                  onSelect={() => {
-                    partners.onSelect(chosen ? null : item.partner_id);
-                    close();
-                  }}
-                  leading={<PartnerFace partner={item} size={24} />}
-                  title={item.name}
-                  meta={item.description || undefined}
-                />
+                <div key={item.partner_id}>
+                  <TrayOption
+                    selected={chosen}
+                    onSelect={() => {
+                      partners.onSelect(chosen ? null : item.partner_id);
+                      if (chosen || !partners.onBudgetChange) close();
+                    }}
+                    leading={<PartnerFace partner={item} size={24} />}
+                    title={item.name}
+                    meta={item.description || undefined}
+                  />
+                  {chosen && partners.onBudgetChange && (
+                    <Budget value={partners.budget ?? null} onChange={partners.onBudgetChange} />
+                  )}
+                </div>
               );
             })}
           </TraySection>

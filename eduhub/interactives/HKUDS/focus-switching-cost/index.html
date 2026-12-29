@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deep work &amp; attention switching cost · 专注节律与切换成本</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --deep: #0f6e56;
+  --deep-soft: rgba(15, 110, 86, 0.18);
+  --res: #b0501e;
+  --res-soft: rgba(176, 80, 30, 0.22);
+  --ping: #993556;
+  --blue: #185fa5;
+  --grid: #f1efe9;
+  --axis: #d8d4ca;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --deep: #5dcaa5;
+    --deep-soft: rgba(93, 202, 165, 0.22);
+    --res: #e0825b;
+    --res-soft: rgba(224, 130, 91, 0.25);
+    --ping: #ed93b1;
+    --blue: #85b7eb;
+    --grid: #2b2825;
+    --axis: #46423d;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(16px, 2.1vw, 22px) clamp(16px, 2.8vw, 32px) clamp(18px, 2.1vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.2px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 14px 18px 12px;
+}
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-weight: 450;
+}
+.box { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+svg#dayChart { display: block; width: 100%; height: auto; }
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.24fr 1fr;
+  gap: 13px;
+  align-items: stretch;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 15px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 10px;
+  align-items: center;
+}
+.ctrl label { font-size: 12.5px; font-weight: 500; }
+.ctrl output {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-col, var(--deep));
+}
+.ctrl input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+.ctrl input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--deep));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--deep));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl.c-int { --accent-col: var(--blue); }
+.ctrl.c-rec { --accent-col: var(--res); }
+.ctrl.c-dur { --accent-col: var(--ping); }
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label { font-size: 11.2px; color: var(--muted-ink); }
+.kpi-val {
+  margin-top: 3px;
+  font-size: clamp(18px, 1.9vw, 23px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.insight {
+  margin-top: auto;
+  font-size: 12.6px;
+  line-height: 1.55;
+  color: var(--muted-ink);
+}
+@media (max-width: 820px) {
+  .bottom-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 500px) {
+  .kpi-strip { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Deep work &amp; attention switching cost</h1>
+      <p class="subtitle" data-i18n="subtitle">Simulate an 8-hour workday to see how notification intervals and attention residue erode deep focus output.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Workday presets">
+        <button type="button" data-preset="deep" aria-pressed="false" data-i18n="pDeep">90m Deep Blocks</button>
+        <button type="button" data-preset="chat" aria-pressed="true" data-i18n="pChat">Chat Every 28m</button>
+        <button type="button" data-preset="pings" aria-pressed="false" data-i18n="pPings">Constant Pings</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="surface">
+    <div class="stage-head">
+      <div class="legend">
+        <span><i class="box" style="background:var(--deep)"></i><span data-i18n="legDeep">Deep flow output</span></span>
+        <span><i class="box" style="background:var(--res-soft);border:1.2px solid var(--res)"></i><span data-i18n="legRes">Attention residue ramp</span></span>
+        <span><i class="box" style="background:var(--ping)"></i><span data-i18n="legPing">Interruption</span></span>
+      </div>
+      <span data-i18n="dayTag">8-hour workday (09:00 – 17:00)</span>
+    </div>
+    <svg id="dayChart" viewBox="0 0 1000 286" role="img" aria-label="8-hour deep focus vs interrupted workday timeline"></svg>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="ctrl c-int">
+        <label for="intEl" data-i18n="lblInt">Interruption interval</label>
+        <output id="outInt">28 min</output>
+        <input id="intEl" type="range" min="8" max="90" step="2" value="28">
+      </div>
+      <div class="ctrl c-rec">
+        <label for="recEl" data-i18n="lblRec">Attention residue recovery lag</label>
+        <output id="outRec">18 min</output>
+        <input id="recEl" type="range" min="4" max="30" step="1" value="18">
+      </div>
+      <div class="ctrl c-dur">
+        <label for="durEl" data-i18n="lblDur">Notification check duration</label>
+        <output id="outDur">3 min</output>
+        <input id="durEl" type="range" min="1" max="8" step="1" value="3">
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label" data-i18n="kDeep">Effective deep output</div>
+          <div class="kpi-val" style="color:var(--deep)" id="valDeep">24%</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kRes">Lost to residue</div>
+          <div class="kpi-val" style="color:var(--res)" id="valRes">4.8 h</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kPings">Interruptions / day</div>
+          <div class="kpi-val" style="color:var(--ping)" id="valPings">17</div>
+        </div>
+      </div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const TOTAL_MIN = 480; // 8 hours (09:00..17:00)
+  const W = 1000, H = 286;
+  const PAD = { l: 128, r: 22, t: 20, b: 32 };
+  const PW = W - PAD.l - PAD.r;
+
+  const I18N = {
+    en: {
+      title: "Deep work & attention switching cost",
+      subtitle: "Simulate an 8-hour workday to see how notification intervals and attention residue erode deep focus output.",
+      pDeep: "90m Blocks", pChat: "Chat Every 28m", pPings: "Constant Pings",
+      legDeep: "Deep flow output", legRes: "Attention residue ramp", legPing: "Interruption",
+      dayTag: "8-hour workday (09:00 – 17:00)",
+      lblInt: "Interruption interval", lblRec: "Attention residue recovery lag", lblDur: "Notification check duration",
+      kDeep: "Effective deep output", kRes: "Lost to residue", kPings: "Interruptions / day",
+      rowRef: "Protected Blocks", rowRefSub: "4 × 90m focus",
+      rowLive: "Interrupted Day", rowLiveSub: (n) => `${n} switches`,
+      minUnit: "min", hrsUnit: "h",
+      insZero: (iv, rec) => `With pings every ${iv} min and ${rec} min of recovery lag, your brain never finishes climbing back into deep flow—0% deep work all day.`,
+      insLow: (pct, hrs, refPct) => `Even brief checks leave ${hrs} h lost in attention residue, slashing effective deep output to ${pct}% (vs ${refPct}% with batched blocks).`,
+      insHigh: (pct, hrs) => `Protecting long uninterrupted stretches yields ${pct}% deep output (${hrs} h of true flow), letting cognitive depth stay near peak.`
+    },
+    zh: {
+      title: "专注节律与切换成本",
+      subtitle: "模拟 8 小时工作日，直观对比受保护的深度专注时段与高频消息打断下的注意力残留损耗。",
+      pDeep: "90分深度块", pChat: "每28分看消息", pPings: "高频弹窗",
+      legDeep: "有效深度产出", legRes: "注意力残留爬坡期", legPing: "打断与处理",
+      dayTag: "8 小时工作日（09:00 – 17:00）",
+      lblInt: "消息打断间隔", lblRec: "注意力残留恢复耗时", lblDur: "单次回复消息耗时",
+      kDeep: "有效深度产出占比", kRes: "注意力残留损耗", kPings: "全天打断次数",
+      rowRef: "保护式深度块", rowRefSub: "4 段 × 90分钟",
+      rowLive: "高频打断模拟", rowLiveSub: (n) => `全天 ${n} 次切换`,
+      minUnit: "分钟", hrsUnit: "小时",
+      insZero: (iv, rec) => `每 ${iv} 分钟被打断一次，加上 ${rec} 分钟注意力残留恢复，大脑始终在浅层徘徊——全天有效深度产出跌至 0%。`,
+      insLow: (pct, hrs, refPct) => `看似只回了几分钟消息，却有 ${hrs} 小时消耗在注意力残留爬坡中，深度产出降至 ${pct}%（保护式专注可达 ${refPct}%）。`,
+      insHigh: (pct, hrs) => `批量关闭通知、拉长专注间隔后，有效深度产出达到 ${pct}%（${hrs} 小时心流），认知深度稳定保持在高位。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let activePreset = "chat";
+  let intervalMin = 28;
+  let recoveryMin = 18;
+  let checkMin = 3;
+
+  const svg = document.getElementById("dayChart");
+  const intEl = document.getElementById("intEl");
+  const recEl = document.getElementById("recEl");
+  const durEl = document.getElementById("durEl");
+  const outInt = document.getElementById("outInt");
+  const outRec = document.getElementById("outRec");
+  const outDur = document.getElementById("outDur");
+  const valDeep = document.getElementById("valDeep");
+  const valRes = document.getElementById("valRes");
+  const valPings = document.getElementById("valPings");
+  const insightEl = document.getElementById("insight");
+
+  const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const xOf = (m) => PAD.l + (m / TOTAL_MIN) * PW;
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function simulateDay(iv, rec, dur) {
+    // Minute-by-minute simulation across 480 min
+    const states = []; // { m, depth: 0..1, kind: 'ping'|'res'|'deep' }
+    let sinceEnd = 0;
+    let pings = 0;
+    let deepMin = 0, resMin = 0, pingMin = 0;
+    let nextPing = iv;
+    let inPingLeft = 0;
+
+    for (let m = 0; m < TOTAL_MIN; m++) {
+      if (m === nextPing) {
+        pings++;
+        inPingLeft = dur;
+        nextPing += iv;
+      }
+      if (inPingLeft > 0) {
+        inPingLeft--;
+        sinceEnd = 0;
+        pingMin++;
+        states.push({ m, depth: 0, kind: "ping" });
+      } else {
+        sinceEnd++;
+        if (sinceEnd <= rec) {
+          const d = Math.min(1, sinceEnd / Math.max(1, rec));
+          resMin++;
+          states.push({ m, depth: d * 0.85, kind: "res" });
+        } else {
+          deepMin++;
+          states.push({ m, depth: 1, kind: "deep" });
+        }
+      }
+    }
+    return { states, pings, deepMin, resMin, pingMin };
+  }
+
+  function drawTrack(yTop, hBar, sim, cols, label, sub) {
+    // Row labels on left
+    svg.append(svgEl("text", { x: PAD.l - 14, y: yTop + hBar * 0.44, "text-anchor": "end", fill: cols.ink, "font-size": 12.5, "font-weight": 600 }, label));
+    svg.append(svgEl("text", { x: PAD.l - 14, y: yTop + hBar * 0.72, "text-anchor": "end", fill: cols.muted, "font-size": 11 }, sub));
+
+    // Track background
+    svg.append(svgEl("rect", { x: PAD.l, y: yTop, width: PW, height: hBar, rx: 8, fill: cols.mutedBg }));
+
+    // Merge contiguous spans for crisp SVG blocks
+    let i = 0;
+    const st = sim.states;
+    while (i < st.length) {
+      const kind = st[i].kind;
+      let j = i;
+      while (j < st.length && st[j].kind === kind) j++;
+      const x1 = xOf(i), x2 = xOf(j);
+      const fill = kind === "deep" ? cols.deep : (kind === "res" ? cols.resSoft : cols.ping);
+      svg.append(svgEl("rect", {
+        x: x1.toFixed(1), y: yTop + 3, width: Math.max(1, x2 - x1).toFixed(1), height: hBar - 6,
+        fill, rx: 2
+      }));
+      i = j;
+    }
+
+    // Cognitive depth curve overlaid cleanly inside the track
+    const pts = [];
+    for (let m = 0; m < st.length; m += 2) {
+      const y = yTop + hBar - 5 - st[m].depth * (hBar - 14);
+      pts.push(`${m === 0 ? "M" : "L"}${xOf(m).toFixed(1)} ${y.toFixed(1)}`);
+    }
+    svg.append(svgEl("path", {
+      d: pts.join(" "), fill: "none", stroke: cols.ink,
+      "stroke-width": 1.6, "stroke-opacity": 0.62, "stroke-linejoin": "round"
+    }));
+
+    // Right-side summary badge inside track
+    const pct = Math.round((sim.deepMin / TOTAL_MIN) * 100);
+    svg.append(svgEl("rect", { x: W - PAD.r - 68, y: yTop + 6, width: 62, height: 22, rx: 6, fill: cols.card, opacity: 0.92 }));
+    svg.append(svgEl("text", {
+      x: W - PAD.r - 37, y: yTop + 21, "text-anchor": "middle",
+      fill: pct >= 55 ? cols.deep : (pct >= 20 ? cols.res : cols.ping),
+      "font-size": 12, "font-weight": 700
+    }, `${pct}%`));
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const cols = {
+      deep: cssVar("--deep"),
+      res: cssVar("--res"),
+      resSoft: cssVar("--res-soft"),
+      ping: cssVar("--ping"),
+      ink: cssVar("--ink"),
+      muted: cssVar("--muted-ink"),
+      mutedBg: cssVar("--secondary"),
+      grid: cssVar("--grid"),
+      axis: cssVar("--axis"),
+      card: cssVar("--card")
+    };
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    document.querySelectorAll("[data-preset]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.preset === activePreset)));
+
+    outInt.textContent = `${intervalMin} ${t.minUnit}`;
+    outRec.textContent = `${recoveryMin} ${t.minUnit}`;
+    outDur.textContent = `${checkMin} ${t.minUnit}`;
+
+    const refSim = simulateDay(120, 12, 10); // 4 protected deep blocks with scheduled breaks
+    const liveSim = simulateDay(intervalMin, recoveryMin, checkMin);
+
+    const deepPct = Math.round((liveSim.deepMin / TOTAL_MIN) * 100);
+    const refPct = Math.round((refSim.deepMin / TOTAL_MIN) * 100);
+    const deepHrs = (liveSim.deepMin / 60).toFixed(1);
+    const resHrs = (liveSim.resMin / 60).toFixed(1);
+
+    valDeep.textContent = `${deepPct}% (${deepHrs}h)`;
+    valRes.textContent = `${resHrs} ${t.hrsUnit}`;
+    valPings.textContent = String(liveSim.pings);
+
+    if (deepPct === 0) insightEl.textContent = t.insZero(intervalMin, recoveryMin);
+    else if (deepPct < 50) insightEl.textContent = t.insLow(deepPct, resHrs, refPct);
+    else insightEl.textContent = t.insHigh(deepPct, deepHrs);
+
+    svg.replaceChildren();
+
+    // Vertical hourly gridlines (09:00..17:00)
+    for (let h = 0; h <= 8; h++) {
+      const x = xOf(h * 60);
+      svg.append(svgEl("line", { x1: x, y1: PAD.t, x2: x, y2: H - PAD.b, stroke: h === 0 ? cols.axis : cols.grid, "stroke-width": 1 }));
+      svg.append(svgEl("text", { x, y: H - PAD.b + 18, "text-anchor": "middle", fill: cols.muted, "font-size": 11 }, `${String(9 + h).padStart(2, "0")}:00`));
+    }
+
+    drawTrack(28, 90, refSim, cols, t.rowRef, t.rowRefSub);
+    drawTrack(144, 96, liveSim, cols, t.rowLive, t.rowLiveSub(liveSim.pings));
+  }
+
+  intEl.oninput = () => { intervalMin = Number(intEl.value); activePreset = ""; render(); };
+  recEl.oninput = () => { recoveryMin = Number(recEl.value); activePreset = ""; render(); };
+  durEl.oninput = () => { checkMin = Number(durEl.value); activePreset = ""; render(); };
+
+  document.querySelectorAll("[data-preset]").forEach(btn => {
+    btn.onclick = () => {
+      activePreset = btn.dataset.preset;
+      if (activePreset === "deep") { intervalMin = 90; recoveryMin = 12; checkMin = 4; }
+      if (activePreset === "chat") { intervalMin = 28; recoveryMin = 18; checkMin = 3; }
+      if (activePreset === "pings") { intervalMin = 12; recoveryMin = 18; checkMin = 2; }
+      intEl.value = String(intervalMin); recEl.value = String(recoveryMin); durEl.value = String(checkMin);
+      render();
+    };
+  });
+  document.querySelectorAll("[data-lang]").forEach(b => { b.onclick = () => { lang = b.dataset.lang; render(); }; });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

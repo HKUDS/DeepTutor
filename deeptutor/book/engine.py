@@ -52,8 +52,10 @@ from deeptutor.services.workspace.activity import workspace_writer
 
 from . import progress as progress_ops
 from .agents.ideation_agent import IdeationAgent
+from .agents.page_planner import deduplicate_planned_quizzes
 from .agents.source_explorer import SourceExplorer
 from .agents.spine_synthesizer import SpineSynthesizer
+from .blocks.base import ANIMATION_REPAIR_TIMEOUT, block_failure_kind, generation_error_category
 from .compiler import BookCompiler, CompilerOptions, systemic_failure_reason
 from .errors import BookPausedError
 from .event_hub import close_book_bus, get_book_bus
@@ -215,37 +217,6 @@ def _source_quality_summary(
         "chunk_count": chunk_count,
         "warnings": warnings,
     }
-
-
-def _generation_error_category(message: str) -> str:
-    text = (message or "").lower()
-    if any(token in text for token in ("quota", "insufficient", "credit", "billing")):
-        return "quota"
-    if any(token in text for token in ("unauthorized", "forbidden", "api key", "credential")):
-        return "authentication"
-    if any(token in text for token in ("rate limit", "too many requests", "429")):
-        return "rate_limit"
-    # A block type whose generator needs an optional extra that is not
-    # installed. Distinct from a provider fault: nothing will fix itself on a
-    # retry, and the answer is either to install the extra or to leave that
-    # block type out of the book — so it must not land in "unknown", which is
-    # what the whole animation family was doing.
-    if any(
-        token in text
-        for token in (
-            "requires the optional",
-            "pip install",
-            "modulenotfounderror",
-            "no module named",
-            "not installed",
-        )
-    ):
-        return "missing_dependency"
-    if any(token in text for token in ("timeout", "timed out", "connection", "provider")):
-        return "provider"
-    if any(token in text for token in ("parse", "invalid json", "validation")):
-        return "content"
-    return "unknown"
 
 
 def _is_auto_overview(chapter: Chapter) -> bool:
@@ -523,8 +494,11 @@ class BookEngine:
             preserved_metadata = {
                 key: value
                 for key, value in (block.metadata or {}).items()
-                if key in {"transition_in", "deep_dive_page_id"}
+                if key in {"transition_in", "deep_dive_page_id", "origin", "quiz_was_ready"}
             }
+            if block.type == BlockType.QUIZ and block.status == BlockStatus.READY:
+                # Keep the quiz ID on resume even if force compilation is interrupted.
+                preserved_metadata["quiz_was_ready"] = True
             block.status = BlockStatus.PENDING
             block.payload = {}
             block.error = ""
@@ -1455,6 +1429,8 @@ class BookEngine:
             await self._maybe_finalize_book(book_id)
             return page
 
+        # Inspect saved quiz states before force clears generated quiz payloads.
+        page.blocks = deduplicate_planned_quizzes(page.blocks)
         if force:
             self._reset_page_for_force_compile(page)
             self.storage.save_page(page)
@@ -1799,6 +1775,7 @@ class BookEngine:
             block=block,
             language=book.language,
             knowledge_bases=book.knowledge_bases,
+            stream=bstream,
         )
         # Resolve previous block by planning order so the bridge text can be
         # refreshed alongside the block itself.
@@ -1810,6 +1787,7 @@ class BookEngine:
 
         async with bstream.stage(STAGE_COMPILATION):
             await generator.generate(ctx)
+            block.updated_at = time.time()
             # The content is machine-written again, so the reader's edit is
             # gone; leaving the flag set would make force-regenerate skip this
             # block for the rest of the book's life.
@@ -1826,6 +1804,12 @@ class BookEngine:
             self.compiler._finalize_page_status(page)
             self.storage.save_page(page)
             await self._maybe_finalize_book(book_id)
+            if block.type == BlockType.ANIMATION:
+                await bstream.book_event(
+                    "animation_regenerated",
+                    {"page_id": page_id, "block_id": block_id, "block_type": block.type.value},
+                    stage="block",
+                )
         return block
 
     # ── Maintenance / health (Phase 4) ─────────────────────────────────
@@ -1948,14 +1932,15 @@ class BookEngine:
         categories: dict[str, int] = {}
         for page in pages:
             page_counts[page.status.value] += 1
-            errors = [page.error] if page.error else []
+            causes = [generation_error_category(page.error)] if page.error else []
             for block in page.blocks:
                 if block.status == BlockStatus.ERROR:
                     failed_blocks += 1
-                    if block.error:
-                        errors.append(block.error)
-            for error in errors:
-                category = _generation_error_category(error)
+                    if block_failure_kind(block) == ANIMATION_REPAIR_TIMEOUT:
+                        causes.append(ANIMATION_REPAIR_TIMEOUT)
+                    elif block.error:
+                        causes.append(generation_error_category(block.error))
+            for category in causes:
                 categories[category] = categories.get(category, 0) + 1
 
         overview = self.generation_overview(book)
@@ -2019,7 +2004,12 @@ class BookEngine:
             "objectives": chapter.learning_objectives,
             **(params or {}),
         }
-        block = Block(type=block_type, status=BlockStatus.PENDING, params=merged_params)
+        block = Block(
+            type=block_type,
+            status=BlockStatus.PENDING,
+            params=merged_params,
+            metadata={"origin": "manual"} if block_type == BlockType.QUIZ else {},
+        )
         if position is None or position >= len(page.blocks) or position < 0:
             page.blocks.append(block)
         else:
@@ -2031,7 +2021,9 @@ class BookEngine:
 
             generator = get_block_registry().get(block_type)
             if generator is not None:
+                bstream = BookStream(stream or get_book_bus(book_id))
                 ctx = BlockContext(
+                    stream=bstream,
                     book_id=book_id,
                     chapter=chapter,
                     page=page,
@@ -2039,8 +2031,6 @@ class BookEngine:
                     language=book.language,
                     knowledge_bases=book.knowledge_bases,
                 )
-                bus = stream or get_book_bus(book_id)
-                bstream = BookStream(bus)
                 async with bstream.stage(STAGE_COMPILATION):
                     await generator.generate(ctx)
                 self.compiler._finalize_page_status(page)
@@ -2162,6 +2152,8 @@ class BookEngine:
         block = page.block_by_id(block_id)
         if block is None:
             return None
+        if new_type == BlockType.QUIZ:
+            block.metadata["origin"] = "manual"
         block.type = new_type
         block.status = BlockStatus.PENDING
         block.payload = {}

@@ -293,6 +293,7 @@ deeptutor kb sync physics
 ```
 
 Immediately syncs every enabled GitHub and web source, showing its status and available change counts.
+If any source fails, the command tries the remaining sources and exits with status 1.
 
 ### Re-indexing
 
@@ -317,7 +318,7 @@ Hub references use `<hub>:<slug>[@version]` or the owner-qualified `<hub>:<owner
 
 `install` flags: `--name` installs under a different local name, `--force` replaces an existing skill, `--allow-unverified` proceeds past a suspicious verdict.
 
-EduHub is a read-only catalog: new skills and updates arrive as pull requests that add an Agent Skills folder under `eduhub/skills/<github-username>/<skill-name>/` (see [EduHub](/docs/customize/eduhub/)).
+EduHub is a read-only catalog: new skills and updates arrive as pull requests that add an Agent Skills folder under `eduhub/skills/<github-username>/<skill-name>/` (see [Skills & EduHub](/docs/customize/skills/#eduhub)).
 
 Additional registries — or overriding a built-in, e.g. pointing `eduhub` at a self-hosted mirror — are declared in `settings/skill_hubs.json`: `type: "clawhub"` points at any compatible HTTP API, `type: "command"` wraps a fetch CLI that drops the package into `{dest}`, and `"default"` chooses the hub used for bare slugs. In a multi-user deployment this host CLI operates the admin workspace: an installed skill stays invisible to other users until a grant assigns it. By contrast, an authenticated user's Web **Install** action writes to that caller's private skill library; admin-assigned skills remain grant-scoped and read-only.
 
@@ -431,13 +432,15 @@ curl -X POST http://localhost:8001/api/memory/runs/start \
 
 ## `deeptutor partner` — Partner lifecycle
 
+The `-m` option overrides the model on the default provider. This example assumes a default OpenAI profile using the OpenAI Responses format.
+
 ```bash
 deeptutor partner list
 
 deeptutor partner create math-tutor \
   -n "Math Mentor" \
   -s "Socratic tutor specializing in algebra and calculus" \
-  -m gpt-4o
+  -m gpt-6-luna
 
 deeptutor partner stop math-tutor
 deeptutor partner start math-tutor
@@ -465,7 +468,7 @@ Sample output:
     "binding_hint": "openai",
     "provider": "openai",
     "provider_mode": "standard",
-    "model": "gpt-4o",
+    "model": "gpt-6-luna",
     "base_url": "https://api.openai.com/v1",
     "api_version": null,
     "extra_headers": {},

@@ -29,6 +29,10 @@ def _parse_language(language: str | None) -> str:
         return "it"
     if raw.replace("_", "-").split("-", 1)[0] == "hu" or raw in {"hungarian", "magyar"}:
         return "hu"
+    if raw.replace("_", "-").split("-", 1)[0] == "ru" or raw in {"russian", "русский"}:
+        return "ru"
+    if raw.replace("_", "-").split("-", 1)[0] == "es" or raw in {"spanish", "español", "espanol"}:
+        return "es"
     return "en"
 
 
@@ -426,6 +430,121 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "sandbox.command_blocked": "Hiba: a parancsot a biztonsági őr blokkolta (veszélyes minta).",
         "sandbox.disabled_for_account": "A kódvégrehajtás ki van kapcsolva az Ön fiókjában.",
         "sandbox.no_backend": "nincs elérhető sandbox-háttér",
+    },
+    "ru": {
+        "api.content_required": "Содержимое обязательно",
+        "api.invalid_channels_config": "Недопустимая конфигурация каналов",
+        "api.partner_already_exists": "Партнёр «{name}» уже существует",
+        "api.partner_not_found": "Партнёр не найден",
+        "api.partner_not_found_or_not_running": "Партнёр не найден или не запущен",
+        "api.partner_not_running": "Партнёр не запущен",
+        "api.partner_stopped_start_required": "Партнёр остановлен. Запустите его, чтобы начать чат.",
+        "api.persona_already_exists": "Персона уже существует: {name}",
+        "api.persona_name_required": "Укажите имя персоны",
+        "api.persona_not_found": "Персона не найдена: {name}",
+        "api.soul_already_exists": "Характер «{name}» уже существует",
+        "api.soul_content_empty": "Текст пользовательского характера пуст",
+        "api.soul_library_not_found": "Характер «{name}» не найден в библиотеке",
+        "api.soul_not_found": "Характер не найден",
+        "api.tool_not_found": "Инструмент «{name}» не найден",
+        "cli_apps.abi_mismatch": (
+            "CLI-приложение {app!r} установлено для {installed}, а эта среда выполнения — "
+            "{current}. Администратору нужно переустановить его."
+        ),
+        "cli_apps.args_required": (
+            "{tool} ожидает массив 'args' — по одному аргументу командной строки на элемент."
+        ),
+        "cli_apps.entry_admin_only": (
+            "CLI-приложения устанавливает администратор; попросите его добавить это приложение."
+        ),
+        "cli_apps.install_in_progress": "Это приложение уже устанавливается.",
+        "cli_apps.not_in_catalog": "В каталоге нет CLI-приложения {id!r}.",
+        "cli_apps.not_installed": "CLI-приложение {app!r} больше не установлено в этом развёртывании.",
+        "cli_apps.still_running": "{app} всё ещё выполняется ({seconds} с)",
+        "mcp.configure_command_or_url": "Сервер {name!r}: укажите команду (stdio) или URL.",
+        "mcp.configure_before_testing": "Перед проверкой укажите команду (stdio) или URL.",
+        "mcp.server_error": "Сервер {name!r}: {error}",
+        "mcp.server_missing": "В вашем списке нет сервера {name!r}.",
+        "mcp.not_oauth": "Этот сервер не использует OAuth; укажите для него учётные данные.",
+        "mcp.oauth_callback_incomplete": "Ответ авторизации неполный.",
+        "mcp.oauth_callback_unknown": "Срок этой авторизации истёк, или она уже завершена. Начните заново.",
+        "mcp.oauth_done": "Авторизация выполнена. Эту вкладку можно закрыть.",
+        "mcp.oauth_failed": "Не удалось выполнить авторизацию.",
+        "mcp.catalog_entry_missing": "В каталоге нет MCP-сервиса {id!r}.",
+        "mcp.entry_admin_only": (
+            "Этот сервис запускается как локальная команда, и добавить его может только администратор."
+        ),
+        "mcp.tool_not_available": (
+            "Этот инструмент недоступен в этом разговоре. Вызывать можно только инструменты, "
+            "перечисленные в промпте."
+        ),
+        "sandbox.command_blocked": "Ошибка: команда заблокирована защитой (опасный шаблон).",
+        "sandbox.disabled_for_account": "Выполнение кода отключено для вашей учётной записи.",
+        "sandbox.no_backend": "нет доступного бэкенда песочницы",
+    },
+    "es": {
+        "api.content_required": "el contenido es obligatorio",
+        "api.invalid_channels_config": "La configuración de canales no es válida",
+        "api.partner_already_exists": "El compañero '{name}' ya existe",
+        "api.partner_not_found": "No se ha encontrado el compañero",
+        "api.partner_not_found_or_not_running": (
+            "No se ha encontrado el compañero o no está en ejecución"
+        ),
+        "api.partner_not_running": "El compañero no está en ejecución",
+        "api.partner_stopped_start_required": (
+            "El compañero está detenido. Inícialo antes de chatear."
+        ),
+        "api.persona_already_exists": "La persona ya existe: {name}",
+        "api.persona_name_required": "El nombre de la persona es obligatorio",
+        "api.persona_not_found": "No se ha encontrado la persona: {name}",
+        "api.soul_already_exists": "El perfil '{name}' ya existe",
+        "api.soul_content_empty": "El contenido del perfil personalizado está vacío",
+        "api.soul_library_not_found": "No se ha encontrado el perfil '{name}' en la biblioteca",
+        "api.soul_not_found": "No se ha encontrado el perfil",
+        "api.tool_not_found": "No se ha encontrado la herramienta '{name}'",
+        "cli_apps.abi_mismatch": (
+            "La aplicación CLI {app!r} se instaló para {installed}, pero este entorno "
+            "usa {current}. Un administrador debe reinstalarla."
+        ),
+        "cli_apps.args_required": (
+            "{tool} necesita un array 'args', con un argumento de la línea de comandos "
+            "por elemento."
+        ),
+        "cli_apps.entry_admin_only": (
+            "Las aplicaciones CLI las instala un administrador; pídele que añada esta."
+        ),
+        "cli_apps.install_in_progress": "Esa aplicación ya se está instalando.",
+        "cli_apps.not_in_catalog": "No hay ninguna aplicación CLI llamada {id!r} en el catálogo.",
+        "cli_apps.not_installed": (
+            "La aplicación CLI {app!r} ya no está instalada en este despliegue."
+        ),
+        "cli_apps.still_running": "{app} sigue en ejecución ({seconds} s)",
+        "mcp.configure_command_or_url": (
+            "Servidor {name!r}: configura un comando (stdio) o una URL."
+        ),
+        "mcp.configure_before_testing": "Configura un comando (stdio) o una URL antes de probar.",
+        "mcp.server_error": "Servidor {name!r}: {error}",
+        "mcp.server_missing": "No hay ningún servidor llamado {name!r} en tu lista.",
+        "mcp.not_oauth": "Este servidor no usa OAuth; proporciona una credencial.",
+        "mcp.oauth_callback_incomplete": "La respuesta de autorización estaba incompleta.",
+        "mcp.oauth_callback_unknown": (
+            "Esa autorización ha caducado o ya se ha completado. Iníciala de nuevo."
+        ),
+        "mcp.oauth_done": "Autorización completada. Ya puedes cerrar esta pestaña.",
+        "mcp.oauth_failed": "La autorización ha fallado.",
+        "mcp.catalog_entry_missing": "No hay ningún servicio MCP llamado {id!r} en el catálogo.",
+        "mcp.entry_admin_only": (
+            "Este servicio se ejecuta como un comando local y solo puede añadirlo un administrador."
+        ),
+        "mcp.tool_not_available": (
+            "Esta herramienta no está disponible en esta conversación. "
+            "Solo se pueden usar las herramientas incluidas en el prompt."
+        ),
+        "sandbox.command_blocked": (
+            "Error: el comando ha sido bloqueado por la protección de seguridad."
+        ),
+        "sandbox.disabled_for_account": "La ejecución de código está desactivada para tu cuenta.",
+        "sandbox.no_backend": "no hay ningún entorno aislado disponible",
     },
 }
 

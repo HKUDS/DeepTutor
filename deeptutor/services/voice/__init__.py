@@ -17,10 +17,14 @@ from deeptutor.services.voice.base import (
     TranscriptCue,
     VoiceProviderError,
     strip_markdown_for_speech,
-    synthesize_with_timeout,
 )
 from deeptutor.services.voice.config import STTConfig, TTSConfig
 from deeptutor.services.voice.replay import read_aloud_cache, replay_key
+from deeptutor.services.voice.segments import (
+    split_for_speech,
+    stream_segments,
+    synthesize_segments,
+)
 
 
 def _math_speak_from_settings() -> bool:
@@ -51,9 +55,7 @@ def _prepare_speech(
         config.response_format = response_format
     speak_math = _math_speak_from_settings() if math_speak is None else math_speak
     prepared = (
-        strip_markdown_for_speech(
-            text, max_chars=config.max_input_chars, math_speak=speak_math, language=config.language
-        )
+        strip_markdown_for_speech(text, math_speak=speak_math, language=config.language)
         if strip_markdown
         else text.strip()
     )
@@ -84,7 +86,7 @@ async def synthesize_speech(
     key = replay_key(replay_for_user, prepared, config) if replay_for_user is not None else None
     if key is not None and (cached := read_aloud_cache.get(key)) is not None:
         return cached
-    audio = await synthesize_with_timeout(adapter, prepared, config)
+    audio = await synthesize_segments(adapter, split_for_speech(prepared, config), config)
     if key is not None:
         read_aloud_cache.put(key, audio)
     return audio
@@ -108,9 +110,10 @@ async def synthesize_for_playback(
         key = b"playback:" + replay_key(replay_for_user, prepared, config)
         if (cached := read_aloud_cache.get(key)) is not None:
             return cached
-    stream = adapter.stream_pcm(prepared, config)
+    pieces = split_for_speech(prepared, config)
+    stream = stream_segments(adapter, pieces, config)
     if stream is None:
-        result = await synthesize_with_timeout(adapter, prepared, config)
+        result = await synthesize_segments(adapter, pieces, config)
         if key is not None:
             read_aloud_cache.put(key, result)
         return result

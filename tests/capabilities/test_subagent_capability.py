@@ -9,6 +9,9 @@ authoritative consult-budget + session continuity + event streaming.
 
 from __future__ import annotations
 
+import asyncio
+import json
+
 import pytest
 
 from deeptutor.agents._shared.tool_composition import ToolMountFlags, compose_enabled_tools
@@ -20,7 +23,11 @@ from deeptutor.capabilities.subagent import (
     connection_for_turn,
 )
 from deeptutor.capabilities.subagent import binding as subagent_binding
-from deeptutor.core.context import TurnRuntimeContext, UnifiedContext
+from deeptutor.core.context import (
+    TurnRuntimeContext,
+    UnifiedContext,
+    WorkspaceRuntimeContext,
+)
 from deeptutor.runtime.registry.tool_registry import get_tool_registry
 from deeptutor.services.subagent.config import BackendConfig
 from deeptutor.services.subagent.types import ConsultResult, SubagentEvent
@@ -94,6 +101,83 @@ def test_consult_budget_override_from_runtime_context(monkeypatch) -> None:
         cap.augment_kwargs("consult_subagent", {"question": "q"}, ctx_hi)["_subagent"]["budget"]
         == 12
     )
+
+
+def _ctx_with_turn(tmp_path, turn: str) -> UnifiedContext:
+    output_dir = tmp_path / "outputs" / "subagent" / "chat-1" / turn
+    return UnifiedContext(
+        user_message="hi",
+        knowledge_bases=["myagent"],
+        runtime=TurnRuntimeContext(
+            workspace=WorkspaceRuntimeContext(
+                output_dir=str(output_dir),
+                logical_output_dir=f"outputs/subagent/chat-1/{turn}",
+            )
+        ),
+    )
+
+
+def test_empty_cwd_defaults_to_stable_session_dir(monkeypatch, tmp_path) -> None:
+    # Issue #3626: a connection without a configured cwd must not start the
+    # agent in the DeepTutor server process directory — relative-path files
+    # would land there and the chat could not find them. Default to the chat
+    # session's workspace directory (parent of the turn output directory),
+    # with this turn's output folder passed separately.
+    _bind(monkeypatch, kind="hermes", cwd="")
+    cap = SubagentCapability()
+    spec = cap.augment_kwargs(
+        "consult_subagent", {"question": "q"}, _ctx_with_turn(tmp_path, "turn-1")
+    )["_subagent"]
+    session_dir = tmp_path / "outputs" / "subagent" / "chat-1"
+    assert spec["cwd"] == str(session_dir)
+    assert spec["output_subdir"] == "turn-1"
+    assert session_dir.is_dir()
+    assert (session_dir / "turn-1").is_dir()
+
+
+def test_default_cwd_stable_across_turns_and_keeps_relative_files(monkeypatch, tmp_path) -> None:
+    # Backend sessions resume across turns, so the default cwd must not move
+    # with the turn: a relative-path file written in turn 1 must still be
+    # reachable by the same relative path in turn 2, while each turn keeps
+    # its own output subdirectory for deliverables.
+    _bind(monkeypatch, kind="opencode", cwd="")
+    cap = SubagentCapability()
+    spec1 = cap.augment_kwargs(
+        "consult_subagent", {"question": "q"}, _ctx_with_turn(tmp_path, "turn-1")
+    )["_subagent"]
+    from pathlib import Path
+
+    (Path(spec1["cwd"]) / "notes.md").write_text("from turn 1", encoding="utf-8")
+    spec2 = cap.augment_kwargs(
+        "consult_subagent", {"question": "q"}, _ctx_with_turn(tmp_path, "turn-2")
+    )["_subagent"]
+    assert spec2["cwd"] == spec1["cwd"]
+    assert spec2["output_subdir"] == "turn-2"
+    assert (Path(spec2["cwd"]) / "notes.md").read_text(encoding="utf-8") == "from turn 1"
+    assert (Path(spec2["cwd"]) / spec2["output_subdir"]).is_dir()
+
+
+def test_configured_cwd_wins_over_turn_output_dir(monkeypatch, tmp_path) -> None:
+    _bind(monkeypatch, kind="hermes", cwd="/tmp/proj")
+    cap = SubagentCapability()
+    ctx = UnifiedContext(
+        user_message="hi",
+        knowledge_bases=["myagent"],
+        runtime=TurnRuntimeContext(workspace=WorkspaceRuntimeContext(output_dir=str(tmp_path))),
+    )
+    spec = cap.augment_kwargs("consult_subagent", {"question": "q"}, ctx)["_subagent"]
+    assert spec["cwd"] == "/tmp/proj"
+    assert spec["output_subdir"] == ""
+
+
+def test_empty_cwd_without_workspace_stays_empty(monkeypatch) -> None:
+    # Direct calls without a runtime workspace keep the previous behavior.
+    _bind(monkeypatch, kind="hermes", cwd="")
+    cap = SubagentCapability()
+    ctx = UnifiedContext(user_message="hi", knowledge_bases=["myagent"])
+    spec = cap.augment_kwargs("consult_subagent", {"question": "q"}, ctx)["_subagent"]
+    assert spec["cwd"] == ""
+    assert spec["output_subdir"] == ""
 
 
 def test_binding_cached(monkeypatch) -> None:
@@ -187,12 +271,14 @@ class _FakeBackend:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, str | None]] = []
+        self.cwds: list[str | None] = []
         self.last_images: list[str] | None = None
 
     async def consult(
         self, question, *, on_event, cwd, session_id, config, images=None, partner_id=None
     ):
         self.calls.append((question, session_id))
+        self.cwds.append(cwd)
         self.last_images = images
         await on_event(SubagentEvent(kind="tool", text="$ ls"))
         await on_event(SubagentEvent(kind="result", text=f"answer:{question}"))
@@ -239,6 +325,28 @@ async def test_consult_streams_events_and_threads_session(monkeypatch) -> None:
     # Second consult resumes the same backend session.
     await tool.execute(question="Q2", _subagent=_spec(state), event_sink=sink)
     assert backend.calls[1] == ("Q2", "sess-1")
+
+
+@pytest.mark.asyncio
+async def test_consult_points_deliverables_at_turn_output_subdir(monkeypatch) -> None:
+    # With a defaulted (stable session) cwd, the agent is told where this
+    # turn's deliverables go; without an output subdir the question is
+    # passed through untouched.
+    backend = _FakeBackend()
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda kind: backend)
+    tool = ConsultSubagentTool()
+    state: dict = {"count": 0, "session_id": None, "name": "myagent"}
+
+    async def sink(*_a, **_k):
+        return None
+
+    spec = _spec(state)
+    spec["cwd"] = "/tmp/session-dir"
+    spec["output_subdir"] = "turn-2"
+    await tool.execute(question="make a file", _subagent=spec, event_sink=sink)
+    assert backend.cwds == ["/tmp/session-dir"]
+    assert "./turn-2/" in backend.calls[0][0]
+    assert backend.calls[0][0].startswith("make a file")
 
 
 @pytest.mark.asyncio
@@ -342,3 +450,640 @@ def test_legacy_partner_kb_is_not_a_subagent_selection(monkeypatch):
     _bind(monkeypatch, kind="partner")
     context = UnifiedContext(user_message="hi", knowledge_bases=["myagent"])
     assert not SubagentCapability().is_active(context)
+
+
+# ---- session serialization & concurrency -------------------------------------
+
+
+class _SignalingLock(asyncio.Lock):
+    def __init__(self, on_wait: asyncio.Event) -> None:
+        super().__init__()
+        self._on_wait = on_wait
+
+    async def acquire(self) -> bool:
+        if self.locked():
+            self._on_wait.set()
+        return await super().acquire()
+
+
+def _watch_session_lock(monkeypatch, sess_mod) -> asyncio.Event:
+    """Signal an event the moment a second caller blocks on ``session_lock``."""
+    waiter_queued = asyncio.Event()
+    entry_cls = getattr(sess_mod, "_LockEntry", None)
+    if entry_cls is not None:
+
+        def _make_entry(_lock=None, refs: int = 0):
+            return entry_cls(_SignalingLock(waiter_queued), refs)
+
+        monkeypatch.setattr(sess_mod, "_LockEntry", _make_entry)
+    return waiter_queued
+
+
+async def _wait_for_contention(
+    waiter_queued: asyncio.Event, second_entered: asyncio.Event, *, timeout: float = 2.0
+) -> None:
+    """Wait until the second caller either queues on the lock or overlaps in the backend."""
+    t_wait = asyncio.create_task(waiter_queued.wait())
+    t_overlap = asyncio.create_task(second_entered.wait())
+    try:
+        done, pending = await asyncio.wait(
+            (t_wait, t_overlap), timeout=timeout, return_when=asyncio.FIRST_COMPLETED
+        )
+        for p in pending:
+            p.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        assert done, "timed out waiting for second consultation to contend"
+    finally:
+        for t in (t_wait, t_overlap):
+            if not t.done():
+                t.cancel()
+
+
+class _ControlledBackend:
+    """Driver-controlled async backend using asyncio.Event (no sleeps)."""
+
+    kind = "claude_code"
+
+    def __init__(self, *, fail_on: set[str] | None = None) -> None:
+        self.in_flight = 0
+        self.max_in_flight = 0
+        self.calls: list[tuple[str, str | None]] = []
+        self.entered: dict[str, asyncio.Event] = {}
+        self.release: dict[str, asyncio.Event] = {}
+        self.second_entered = asyncio.Event()
+        self.fail_on = set(fail_on or ())
+        self._next_id = 0
+
+    def gate(self, question: str) -> tuple[asyncio.Event, asyncio.Event]:
+        ent, rel = asyncio.Event(), asyncio.Event()
+        self.entered[question] = ent
+        self.release[question] = rel
+        return ent, rel
+
+    async def consult(
+        self,
+        question: str,
+        *,
+        on_event,
+        cwd=None,
+        session_id=None,
+        config=None,
+        images=None,
+        partner_id=None,
+    ) -> ConsultResult:
+        self.in_flight += 1
+        self.max_in_flight = max(self.max_in_flight, self.in_flight)
+        if self.in_flight >= 2:
+            self.second_entered.set()
+        self.calls.append((question, session_id))
+        if question in self.entered:
+            self.entered[question].set()
+        try:
+            if question in self.release:
+                await asyncio.wait_for(self.release[question].wait(), timeout=2.0)
+            if question in self.fail_on:
+                raise RuntimeError(f"boom:{question}")
+            if not session_id:
+                self._next_id += 1
+                sid = f"sess-{self._next_id}"
+            else:
+                sid = session_id
+            await on_event(SubagentEvent(kind="result", text=f"answer:{question}"))
+            return ConsultResult(
+                final_text=f"answer:{question}",
+                session_id=sid,
+                success=True,
+                event_count=1,
+            )
+        finally:
+            self.in_flight -= 1
+
+
+async def _dispatch_consults(
+    ctx: UnifiedContext,
+    tool_calls: list[dict],
+    *,
+    cap: SubagentCapability | None = None,
+    extra_tools: tuple = (),
+):
+    from deeptutor.runtime.agentic.tool_dispatch import dispatch_tool_calls
+    from deeptutor.runtime.registry.tool_registry import ToolRegistry
+    from deeptutor.runtime.stream_bus import StreamBus
+
+    reg = ToolRegistry()
+    reg.register(ConsultSubagentTool())
+    for extra in extra_tools:
+        reg.register(extra)
+    capability = cap or SubagentCapability()
+    return await dispatch_tool_calls(
+        tool_calls=tool_calls,
+        context=ctx,
+        stream=StreamBus(),
+        source="chat",
+        stage="responding",
+        iteration_index=0,
+        registry=reg,
+        kwarg_augmenter=capability.augment_kwargs,
+        rebinding_tools=frozenset(getattr(capability, "rebinding_tools", ())),
+    )
+
+
+def _consult_calls(*questions: str) -> list[dict]:
+    return [
+        {"id": f"tc{i}", "name": "consult_subagent", "arguments": json.dumps({"question": q})}
+        for i, q in enumerate(questions, start=1)
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("existing_sid", "expected_calls"),
+    [
+        (None, [("Q1", None), ("Q2", "sess-1")]),
+        ("sess-0", [("Q1", "sess-0"), ("Q2", "sess-0")]),
+    ],
+    ids=["fresh_session", "existing_session"],
+)
+async def test_parallel_consults_serialize_on_same_session(
+    monkeypatch, tmp_path, existing_sid, expected_calls
+) -> None:
+    from deeptutor.services.subagent import sessions as sess
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "subagent_sessions.json")
+    waiter_queued = _watch_session_lock(monkeypatch, sess)
+    skey = sess.session_key("chat-serial", "myagent")
+    if existing_sid:
+        sess.remember_session(skey, existing_sid, kind="claude_code")
+    _bind(monkeypatch)
+    backend = _ControlledBackend()
+    q1_entered, q1_release = backend.gate("Q1")
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda kind: backend)
+
+    ctx = UnifiedContext(
+        user_message="hi",
+        knowledge_bases=["myagent"],
+        session_id="chat-serial",
+        runtime=TurnRuntimeContext(subagent_consult_budget=2),
+    )
+    task = asyncio.create_task(_dispatch_consults(ctx, _consult_calls("Q1", "Q2")))
+    await asyncio.wait_for(q1_entered.wait(), timeout=2.0)
+    await _wait_for_contention(waiter_queued, backend.second_entered)
+    assert waiter_queued.is_set() and backend.in_flight == 1
+    q1_release.set()
+    outcome = await asyncio.wait_for(task, timeout=2.0)
+
+    expected_sid = existing_sid or "sess-1"
+    assert backend.max_in_flight == 1
+    assert backend.calls == expected_calls
+    assert sess.get_session(skey) == expected_sid
+    assert ctx.extension("subagent")["session"]["session_id"] == expected_sid
+    assert "[1 consult(s) left" in outcome.tool_messages[0]["content"]
+    assert "[No consults left" in outcome.tool_messages[1]["content"]
+    assert getattr(sess, "_session_locks", {}) == {}
+
+
+@pytest.mark.asyncio
+async def test_waiting_consult_reads_latest_session(monkeypatch, tmp_path) -> None:
+    """Two independent state dicts sharing one persisted session_key: the waiter
+    must re-read the registry inside the lock rather than using its stale seed."""
+    from deeptutor.services.subagent import sessions as sess
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "subagent_sessions.json")
+    waiter_queued = _watch_session_lock(monkeypatch, sess)
+    backend = _ControlledBackend()
+    q1_entered, q1_release = backend.gate("Q1")
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda kind: backend)
+
+    tool = ConsultSubagentTool()
+    skey = sess.session_key("chat-wait", "myagent")
+    state_a: dict = {"count": 0, "session_id": None, "name": "myagent", "_seeded": True}
+    state_b: dict = {"count": 0, "session_id": None, "name": "myagent", "_seeded": True}
+
+    t1 = asyncio.create_task(
+        tool.execute(question="Q1", _subagent={**_spec(state_a), "session_key": skey})
+    )
+    await asyncio.wait_for(q1_entered.wait(), timeout=2.0)
+    t2 = asyncio.create_task(
+        tool.execute(question="Q2", _subagent={**_spec(state_b), "session_key": skey})
+    )
+    await _wait_for_contention(waiter_queued, backend.second_entered)
+    assert waiter_queued.is_set() and backend.in_flight == 1
+    q1_release.set()
+    await asyncio.wait_for(asyncio.gather(t1, t2), timeout=2.0)
+
+    assert backend.calls == [("Q1", None), ("Q2", "sess-1")]
+    assert state_b["session_id"] == "sess-1"
+    assert getattr(sess, "_session_locks", {}) == {}
+
+
+@pytest.mark.asyncio
+async def test_missing_registry_entry_does_not_resume_stale_seed(monkeypatch, tmp_path) -> None:
+    """When a persisted session_key has been cleared from the registry, the tool
+    must not fall back to a stale in-memory session_id."""
+    from deeptutor.services.subagent import sessions as sess
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "subagent_sessions.json")
+    skey = sess.session_key("chat-cleared", "myagent")
+    sess.remember_session(skey, "sess-old", kind="claude_code")
+    _bind(monkeypatch)
+    backend = _ControlledBackend()
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda kind: backend)
+
+    ctx = UnifiedContext(user_message="hi", knowledge_bases=["myagent"], session_id="chat-cleared")
+    spec = SubagentCapability().augment_kwargs("consult_subagent", {"question": "Q1"}, ctx)[
+        "_subagent"
+    ]
+    assert spec["state"]["session_id"] == "sess-old"
+
+    sess.forget_connection("myagent")
+    assert sess.get_session(skey) is None
+
+    await ConsultSubagentTool().execute(question="Q1", _subagent=spec)
+    assert backend.calls == [("Q1", None)]
+    assert getattr(sess, "_session_locks", {}) == {}
+
+
+@pytest.mark.asyncio
+async def test_sessionless_turn_consults_are_serialized(monkeypatch) -> None:
+    from deeptutor.services.subagent import sessions as sess
+
+    waiter_queued = _watch_session_lock(monkeypatch, sess)
+    _bind(monkeypatch)
+    backend = _ControlledBackend()
+    q1_entered, q1_release = backend.gate("Q1")
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda kind: backend)
+
+    ctx = UnifiedContext(
+        user_message="hi",
+        knowledge_bases=["myagent"],
+        session_id="",
+        runtime=TurnRuntimeContext(subagent_consult_budget=2),
+    )
+    task = asyncio.create_task(_dispatch_consults(ctx, _consult_calls("Q1", "Q2")))
+    await asyncio.wait_for(q1_entered.wait(), timeout=2.0)
+    await _wait_for_contention(waiter_queued, backend.second_entered)
+    assert waiter_queued.is_set() and backend.in_flight == 1
+    q1_release.set()
+    await asyncio.wait_for(task, timeout=2.0)
+
+    assert backend.max_in_flight == 1
+    assert backend.calls == [("Q1", None), ("Q2", "sess-1")]
+    assert getattr(sess, "_session_locks", {}) == {}
+
+
+@pytest.mark.asyncio
+async def test_cancellation_during_question_event_cleans_staged_images(
+    monkeypatch, tmp_path
+) -> None:
+    from deeptutor.capabilities.subagent import tools as subagent_tools
+    from deeptutor.services.subagent import sessions as sess
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "subagent_sessions.json")
+    staged_dir = tmp_path / "staged-img-dir"
+    staged_dir.mkdir()
+    staged_file = staged_dir / "pic.png"
+    staged_file.write_bytes(b"png")
+
+    monkeypatch.setattr(
+        subagent_tools, "_stage_images", lambda _imgs: (str(staged_dir), [str(staged_file)])
+    )
+    backend = _ControlledBackend()
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda kind: backend)
+
+    skey = sess.session_key("chat-cancel-img", "myagent")
+    state: dict = {"count": 0, "session_id": None, "name": "myagent"}
+    spec = {**_spec(state, budget=2), "session_key": skey, "images": ["img"]}
+
+    async def cancel_on_question(_event_type, _msg, metadata=None):
+        if (metadata or {}).get("subagent_channel") == "question":
+            raise asyncio.CancelledError
+
+    tool = ConsultSubagentTool()
+    with pytest.raises(asyncio.CancelledError):
+        await tool.execute(question="Q1", _subagent=spec, event_sink=cancel_on_question)
+
+    assert not staged_dir.exists()
+    assert backend.calls == []
+    assert getattr(sess, "_session_locks", {}) == {}
+
+    monkeypatch.setattr(subagent_tools, "_stage_images", lambda _imgs: (None, []))
+    res = await tool.execute(question="Q2", _subagent=spec)
+    assert res.success is True
+    assert backend.calls == [("Q2", None)]
+
+
+@pytest.mark.asyncio
+async def test_cancelled_waiter_does_not_block_next_consult(monkeypatch, tmp_path) -> None:
+    from deeptutor.services.subagent import sessions as sess
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "subagent_sessions.json")
+    waiter_queued = _watch_session_lock(monkeypatch, sess)
+    backend = _ControlledBackend()
+    q1_entered, q1_release = backend.gate("Q1")
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda kind: backend)
+
+    tool = ConsultSubagentTool()
+    skey = sess.session_key("chat-waiter-cancel", "myagent")
+    state: dict = {"count": 0, "session_id": None, "name": "myagent"}
+    spec = {**_spec(state, budget=2), "session_key": skey}
+
+    t1 = asyncio.create_task(tool.execute(question="Q1", _subagent=spec))
+    await asyncio.wait_for(q1_entered.wait(), timeout=2.0)
+
+    t2 = asyncio.create_task(tool.execute(question="Q2", _subagent=spec))
+    await _wait_for_contention(waiter_queued, backend.second_entered)
+    assert waiter_queued.is_set() and backend.in_flight == 1
+    t2.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await t2
+
+    assert state["count"] == 1
+    q1_release.set()
+    assert (await asyncio.wait_for(t1, timeout=2.0)).success is True
+
+    res3 = await tool.execute(question="Q3", _subagent=spec)
+    assert res3.success is True
+    assert backend.calls == [("Q1", None), ("Q3", "sess-1")]
+    assert state["count"] == 2
+    assert getattr(sess, "_session_locks", {}) == {}
+
+
+@pytest.mark.asyncio
+async def test_cancelled_lock_holder_releases_next_consult(monkeypatch, tmp_path) -> None:
+    from deeptutor.services.subagent import sessions as sess
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "subagent_sessions.json")
+    waiter_queued = _watch_session_lock(monkeypatch, sess)
+    backend = _ControlledBackend()
+    q1_entered, _q1_release = backend.gate("Q1")
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda kind: backend)
+
+    tool = ConsultSubagentTool()
+    skey = sess.session_key("chat-holder-cancel", "myagent")
+    state: dict = {"count": 0, "session_id": None, "name": "myagent"}
+    spec = {**_spec(state, budget=2), "session_key": skey}
+
+    t1 = asyncio.create_task(tool.execute(question="Q1", _subagent=spec))
+    await asyncio.wait_for(q1_entered.wait(), timeout=2.0)
+    t2 = asyncio.create_task(tool.execute(question="Q2", _subagent=spec))
+    await _wait_for_contention(waiter_queued, backend.second_entered)
+    assert waiter_queued.is_set() and backend.in_flight == 1
+    assert backend.calls == [("Q1", None)]
+
+    t1.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await t1
+
+    res2 = await asyncio.wait_for(t2, timeout=2.0)
+    assert res2.success is True
+    assert backend.max_in_flight == 1
+    assert backend.calls == [("Q1", None), ("Q2", None)]
+    assert getattr(sess, "_session_locks", {}) == {}
+
+
+@pytest.mark.asyncio
+async def test_different_sessions_and_user_scopes_remain_concurrent(monkeypatch, tmp_path) -> None:
+    from contextvars import ContextVar
+
+    from deeptutor.services.subagent import sessions as sess
+
+    scope_path: ContextVar[str] = ContextVar("scope_path", default="user-a")
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / scope_path.get() / "sessions.json")
+    backend = _ControlledBackend()
+    q1_entered, q1_release = backend.gate("Q1")
+    q2_entered, q2_release = backend.gate("Q2")
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda kind: backend)
+    tool = ConsultSubagentTool()
+
+    # Different chat sessions under the same user scope stay concurrent.
+    t1 = asyncio.create_task(
+        tool.execute(
+            question="Q1",
+            _subagent={
+                **_spec({"count": 0, "session_id": None, "name": "myagent"}),
+                "session_key": sess.session_key("chat-A", "myagent"),
+            },
+        )
+    )
+    t2 = asyncio.create_task(
+        tool.execute(
+            question="Q2",
+            _subagent={
+                **_spec({"count": 0, "session_id": None, "name": "myagent"}),
+                "session_key": sess.session_key("chat-B", "myagent"),
+            },
+        )
+    )
+    await asyncio.wait_for(asyncio.gather(q1_entered.wait(), q2_entered.wait()), timeout=2.0)
+    assert backend.max_in_flight == 2
+    q1_release.set()
+    q2_release.set()
+    await asyncio.wait_for(asyncio.gather(t1, t2), timeout=2.0)
+
+    # Same session_key under different user scopes also stays concurrent.
+    backend2 = _ControlledBackend()
+    u1_entered, u1_release = backend2.gate("U1")
+    u2_entered, u2_release = backend2.gate("U2")
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda kind: backend2)
+    shared_key = sess.session_key("same-chat", "myagent")
+
+    async def run_for(user_dir: str, question: str) -> None:
+        scope_path.set(user_dir)
+        await tool.execute(
+            question=question,
+            _subagent={
+                **_spec({"count": 0, "session_id": None, "name": "myagent"}),
+                "session_key": shared_key,
+            },
+        )
+
+    ut1 = asyncio.create_task(run_for("user-a", "U1"))
+    ut2 = asyncio.create_task(run_for("user-b", "U2"))
+    await asyncio.wait_for(asyncio.gather(u1_entered.wait(), u2_entered.wait()), timeout=2.0)
+    assert backend2.max_in_flight == 2
+    u1_release.set()
+    u2_release.set()
+    await asyncio.wait_for(asyncio.gather(ut1, ut2), timeout=2.0)
+    assert getattr(sess, "_session_locks", {}) == {}
+
+
+@pytest.mark.asyncio
+async def test_unrelated_tools_remain_concurrent(monkeypatch, tmp_path) -> None:
+    from deeptutor.core.tool_protocol import BaseTool, ToolDefinition, ToolParameter, ToolResult
+    from deeptutor.services.subagent import sessions as sess
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "subagent_sessions.json")
+    _bind(monkeypatch)
+    backend = _ControlledBackend()
+    q1_entered, q1_release = backend.gate("Q1")
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda kind: backend)
+    search_finished = asyncio.Event()
+
+    class _FastSearchTool(BaseTool):
+        def get_definition(self) -> ToolDefinition:
+            return ToolDefinition(
+                name="web_search",
+                description="fast search",
+                parameters=[ToolParameter(name="query", type="string", description="q")],
+            )
+
+        async def execute(self, **kwargs) -> ToolResult:
+            search_finished.set()
+            return ToolResult(content=f"found:{kwargs.get('query')}")
+
+    ctx = UnifiedContext(
+        user_message="hi",
+        knowledge_bases=["myagent"],
+        session_id="chat-coexist",
+        runtime=TurnRuntimeContext(subagent_consult_budget=2),
+    )
+    calls = [
+        *_consult_calls("Q1"),
+        {"id": "tc2", "name": "web_search", "arguments": json.dumps({"query": "docs"})},
+    ]
+    task = asyncio.create_task(_dispatch_consults(ctx, calls, extra_tools=(_FastSearchTool(),)))
+    await asyncio.wait_for(q1_entered.wait(), timeout=2.0)
+    await asyncio.wait_for(search_finished.wait(), timeout=2.0)
+    q1_release.set()
+    outcome = await asyncio.wait_for(task, timeout=2.0)
+    assert outcome.tool_call_statuses == {"tc1": "ok", "tc2": "ok"}
+
+
+@pytest.mark.asyncio
+async def test_backend_failure_and_persistence_failure_release_session_lock(
+    monkeypatch, tmp_path
+) -> None:
+    from deeptutor.services.subagent import sessions as sess
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "subagent_sessions.json")
+    backend = _ControlledBackend(fail_on={"Q1"})
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda kind: backend)
+
+    tool = ConsultSubagentTool()
+    skey = sess.session_key("chat-errors", "myagent")
+    spec = {
+        **_spec({"count": 0, "session_id": None, "name": "myagent"}, budget=4),
+        "session_key": skey,
+    }
+
+    assert (await tool.execute(question="Q1", _subagent=spec)).success is False
+    assert getattr(sess, "_session_locks", {}) == {}
+
+    orig_remember = sess.remember_session
+    monkeypatch.setattr(
+        sess, "remember_session", lambda *_a, **_k: (_ for _ in ()).throw(OSError("disk full"))
+    )
+    with pytest.raises(OSError, match="disk full"):
+        await tool.execute(question="Q2", _subagent=spec)
+    assert getattr(sess, "_session_locks", {}) == {}
+
+    monkeypatch.setattr(sess, "remember_session", orig_remember)
+    assert (await tool.execute(question="Q3", _subagent=spec)).success is True
+    assert getattr(sess, "_session_locks", {}) == {}
+
+
+@pytest.mark.asyncio
+async def test_consult_budget_remains_authoritative_under_concurrency(
+    monkeypatch, tmp_path
+) -> None:
+    from deeptutor.services.subagent import sessions as sess
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "subagent_sessions.json")
+    _bind(monkeypatch)
+    backend = _ControlledBackend()
+    q1_entered, q1_release = backend.gate("Q1")
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda kind: backend)
+
+    ctx = UnifiedContext(
+        user_message="hi",
+        knowledge_bases=["myagent"],
+        session_id="chat-budget",
+        runtime=TurnRuntimeContext(subagent_consult_budget=2),
+    )
+    task = asyncio.create_task(_dispatch_consults(ctx, _consult_calls("Q1", "Q2", "Q3")))
+    await asyncio.wait_for(q1_entered.wait(), timeout=2.0)
+    q1_release.set()
+    outcome = await asyncio.wait_for(task, timeout=2.0)
+
+    assert len(backend.calls) == 2
+    assert ctx.extension("subagent")["session"]["count"] == 2
+    assert outcome.tool_call_statuses == {"tc1": "ok", "tc2": "ok", "tc3": "error"}
+    assert "budget" in outcome.tool_messages[2]["content"].lower()
+
+
+@pytest.mark.asyncio
+async def test_partner_consults_reuse_initial_session(monkeypatch, tmp_path) -> None:
+    from types import SimpleNamespace
+
+    from deeptutor.services.subagent import sessions as sess
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "subagent_sessions.json")
+    waiter_queued = _watch_session_lock(monkeypatch, sess)
+    monkeypatch.setattr(
+        "deeptutor.multi_user.partner_access.assert_partner_allowed", lambda _p: None
+    )
+    monkeypatch.setattr(
+        "deeptutor.multi_user.partner_access.visible_partner_cards",
+        lambda: [{"partner_id": "panda", "name": "Panda"}],
+    )
+
+    seen_keys: list[str] = []
+    p1_entered, p1_release, second_entered = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    in_flight = max_in_flight = 0
+
+    class _FakeLive:
+        def __init__(self, reply: str, *, gate: bool) -> None:
+            self.task = None
+            self.subscribers: set[asyncio.Queue] = set()
+            self._reply, self._gate = reply, gate
+
+        def subscribe(self) -> asyncio.Queue:
+            q: asyncio.Queue = asyncio.Queue()
+            self.subscribers.add(q)
+
+            async def _produce() -> None:
+                nonlocal in_flight, max_in_flight
+                in_flight += 1
+                max_in_flight = max(max_in_flight, in_flight)
+                if in_flight >= 2:
+                    second_entered.set()
+                try:
+                    if self._gate:
+                        p1_entered.set()
+                        await asyncio.wait_for(p1_release.wait(), timeout=2.0)
+                    await q.put({"type": "content", "content": self._reply})
+                    await q.put({"type": "done"})
+                finally:
+                    in_flight -= 1
+
+            self.task = asyncio.create_task(_produce())
+            return q
+
+    class _FakePartnerManager:
+        partner_exists = staticmethod(lambda pid: pid == "panda")
+        get_partner = staticmethod(lambda pid: SimpleNamespace(running=True))
+        subscribe_web_turn = staticmethod(lambda pid, key: None)
+
+        def start_web_turn(self, pid: str, key: str, content: str, media=None):
+            seen_keys.append(key)
+            return _FakeLive(f"reply:{content}", gate=content == "P1")
+
+    monkeypatch.setattr(
+        "deeptutor.services.partners.get_partner_manager", lambda: _FakePartnerManager()
+    )
+    ctx = UnifiedContext(
+        user_message="hi",
+        session_id="chat-partner",
+        runtime=TurnRuntimeContext(consult_partner_id="panda", subagent_consult_budget=2),
+    )
+    task = asyncio.create_task(_dispatch_consults(ctx, _consult_calls("P1", "P2")))
+    await asyncio.wait_for(p1_entered.wait(), timeout=2.0)
+    await _wait_for_contention(waiter_queued, second_entered)
+    assert waiter_queued.is_set() and in_flight == 1
+    p1_release.set()
+    outcome = await asyncio.wait_for(task, timeout=2.0)
+
+    assert outcome.tool_call_statuses == {"tc1": "ok", "tc2": "ok"}
+    assert max_in_flight == 1
+    assert len(seen_keys) == 2 and seen_keys[0] == seen_keys[1]
+    assert getattr(sess, "_session_locks", {}) == {}

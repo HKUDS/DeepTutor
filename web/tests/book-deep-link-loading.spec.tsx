@@ -60,19 +60,19 @@ vi.mock("@/lib/use-book-stream", async (importOriginal) => ({
   useBookStream: fixture.listen,
 }));
 
-vi.mock("@/app/(workspace)/learning/books/components/BookLibrary", () => ({
+vi.mock("@/app/(shell)/(workspace)/learning/books/components/BookLibrary", () => ({
   default: () => <div data-testid="book-library" />,
 }));
-vi.mock("@/app/(workspace)/learning/books/components/BookCreator", () => ({
+vi.mock("@/app/(shell)/(workspace)/learning/books/components/BookCreator", () => ({
   default: () => <div data-testid="book-creator" />,
 }));
-vi.mock("@/app/(workspace)/learning/books/components/SpineEditor", () => ({
+vi.mock("@/app/(shell)/(workspace)/learning/books/components/SpineEditor", () => ({
   default: () => <div data-testid="spine-editor" />,
 }));
-vi.mock("@/app/(workspace)/learning/books/components/BookSidebar", () => ({
+vi.mock("@/app/(shell)/(workspace)/learning/books/components/BookSidebar", () => ({
   default: () => <div data-testid="book-sidebar" />,
 }));
-vi.mock("@/app/(workspace)/learning/books/components/BookGenerationActivity", () => ({
+vi.mock("@/app/(shell)/(workspace)/learning/books/components/BookGenerationActivity", () => ({
   default: ({ generation }: { generation?: { started_at?: number; working?: boolean } }) => (
     <div
       data-testid="book-generation"
@@ -81,25 +81,27 @@ vi.mock("@/app/(workspace)/learning/books/components/BookGenerationActivity", ()
     />
   ),
 }));
-vi.mock("@/app/(workspace)/learning/books/components/BookPausedBanner", () => ({
+vi.mock("@/app/(shell)/(workspace)/learning/books/components/BookPausedBanner", () => ({
   default: () => null,
 }));
-vi.mock("@/app/(workspace)/learning/books/components/BookHealthBanner", () => ({
+vi.mock("@/app/(shell)/(workspace)/learning/books/components/BookHealthBanner", () => ({
   default: () => null,
 }));
-vi.mock("@/app/(workspace)/learning/books/components/BookChatPanel", () => ({
+vi.mock("@/app/(shell)/(workspace)/learning/books/components/BookChatPanel", () => ({
   default: () => null,
 }));
-vi.mock("@/app/(workspace)/learning/books/components/LearningCapturePanel", () => ({
+vi.mock("@/app/(shell)/(workspace)/learning/books/components/LearningCapturePanel", () => ({
   default: () => null,
 }));
-vi.mock("@/app/(workspace)/learning/books/components/PageReader", () => ({
-  default: ({ page, bookId }: { page?: { id: string } | null; bookId?: string }) => (
-    <div data-testid="page-reader" data-book-id={bookId}>{page?.id || "no-page"}</div>
+vi.mock("@/app/(shell)/(workspace)/learning/books/components/PageReader", () => ({
+  default: ({ page, bookId }: { page?: { id: string; status: string } | null; bookId?: string }) => (
+    <div data-testid="page-reader" data-book-id={bookId} data-status={page?.status}>
+      {page?.id || "no-page"}
+    </div>
   ),
 }));
 
-import BookPage from "@/app/(workspace)/learning/books/BooksRoute";
+import BookPage from "@/app/(shell)/(workspace)/learning/books/BooksRoute";
 
 function readyDetail() {
   const progress = {
@@ -123,6 +125,7 @@ function readyDetail() {
         book_id: "book-1",
         title: "Chapter one",
         status: "ready",
+        updated_at: 100,
         blocks: [],
         block_count: 0,
       },
@@ -226,6 +229,50 @@ describe("book deep-link loading", () => {
     await waitFor(() => {
       expect(screen.getByTestId("book-generation")).toHaveAttribute("data-working", "false");
     });
+  });
+
+  it("keeps a partial chapter when an earlier generating response arrives last", async () => {
+    fixture.params = { bookId: "book-1" };
+    const detail = readyDetail();
+    const page = { ...detail.pages[0], status: "generating" };
+    const blocks = [{ status: "ready" }, { status: "generating" }];
+    const generation = { started_at: 90, working: true, interrupted: false };
+    fixture.get.mockResolvedValue({
+      ...detail,
+      pages: [{ ...page, block_count: blocks.length }],
+      generation,
+    });
+    let resolveInitial!: () => void;
+    fixture.getPage
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveInitial = () => resolve({ page: { ...page, blocks }, generation });
+        }),
+      )
+      .mockResolvedValueOnce({
+        page: {
+          ...page,
+          status: "partial",
+          updated_at: 110,
+          blocks: [blocks[0], { status: "error" }],
+        },
+        generation: { ...generation, working: false },
+      });
+
+    render(<BookPage />);
+    await waitFor(() => expect(fixture.getPage).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      fixture.listen.mock.lastCall?.[1]?.({
+        type: "progress",
+        metadata: { kind: "page_compiled", page_id: page.id },
+      });
+    });
+    const reader = screen.getByTestId("page-reader");
+    await waitFor(() => expect(reader).toHaveAttribute("data-status", "partial"));
+
+    await act(async () => resolveInitial());
+    expect(reader).toHaveAttribute("data-status", "partial");
+    expect(screen.getByTestId("book-generation")).toHaveAttribute("data-working", "false");
   });
 
   it("hides the previous book while a client route opens a different book", async () => {

@@ -99,16 +99,12 @@ export function CategoryTabs({
   const router = useRouter()
   const id = useId()
   const reduced = useReducedMotion()
-  const [peek, setPeek] = useState(false)
   const select = (category: (typeof CATEGORIES)[number]) => {
     nav.select(category.id)
     if (collapsed) navigateTask(category.href, router.push)
   }
   const workspace = nav.categories.filter(item => !item.account)
   const account = nav.categories.filter(item => item.account)
-  // The account's shelves fold into a small pair while the workspace is in
-  // use, and open under the pointer, under focus, or once one is selected.
-  const tucked = !collapsed && !peek && !account.some(item => item.id === nav.category)
   const tab = (item: (typeof CATEGORIES)[number]) => {
     const index = nav.categories.indexOf(item)
     const active = nav.category === item.id
@@ -178,19 +174,7 @@ export function CategoryTabs({
         {account.length > 0 && (
           <>
             {workspace.length > 0 && <span aria-hidden className="dt-category-divider" />}
-            <div
-              className={`dt-account-tabs ${tucked ? 'is-tucked' : ''}`}
-              onPointerEnter={event => {
-                if (event.pointerType !== 'touch') setPeek(true)
-              }}
-              onPointerLeave={() => setPeek(false)}
-              onFocus={() => setPeek(true)}
-              onBlur={event => {
-                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPeek(false)
-              }}
-            >
-              {account.map(tab)}
-            </div>
+            <div className="dt-account-tabs">{account.map(tab)}</div>
           </>
         )}
       </div>

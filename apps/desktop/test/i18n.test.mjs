@@ -54,3 +54,26 @@ test('Traditional Chinese shell preserves zh-tw variants instead of collapsing t
     assert.deepEqual(placeholders(MESSAGES['zh-tw'][key]), placeholders(value), key);
   }
 });
+
+test('Russian shell follows regional interface codes and keeps placeholders', () => {
+  for (const raw of ['ru', 'ru-RU', 'ru_RU']) assert.equal(resolveLanguage(raw), 'ru', raw);
+  assert.equal(translate('ru', 'retry'), MESSAGES.ru.retry);
+  assert.notEqual(MESSAGES.ru.retry, MESSAGES.en.retry);
+  for (const [key, value] of Object.entries(MESSAGES.en)) {
+    const placeholders = (text) => [...text.matchAll(/\{[^}]+\}/g)].map(([token]) => token).sort();
+    assert.deepEqual(placeholders(MESSAGES.ru[key]), placeholders(value), key);
+  }
+});
+
+test('Spanish shell follows regional interface codes and retains formatted values', () => {
+  assert.equal(resolveLanguage('es'), 'es');
+  assert.equal(resolveLanguage('es-ES'), 'es');
+  assert.equal(resolveLanguage('es_ES'), 'es');
+  assert.equal(resolveLanguage('es-MX'), 'es');
+  assert.equal(translate('es', 'retry'), 'Reintentar');
+  assert.match(translate('es', 'workerExited', { code: 3 }), /\(3\)/);
+  for (const [key, value] of Object.entries(MESSAGES.en)) {
+    const placeholders = (text) => [...text.matchAll(/\{[^}]+\}/g)].map(([token]) => token).sort();
+    assert.deepEqual(placeholders(MESSAGES.es[key]), placeholders(value), key);
+  }
+});

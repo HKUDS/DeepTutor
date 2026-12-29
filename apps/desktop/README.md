@@ -80,9 +80,9 @@ and macOS protections intact and use an independently maintained renderer.
   theme in `data/user/settings/interface.json`, including live changes. On
   Windows, Preferences also changes these settings: it updates the Web page's
   localStorage and sends `/api/settings/ui`, falling back to the settings file
-  while the backend is unavailable. The Web interface supports 13 languages;
+  while the backend is unavailable. The Web interface supports 15 languages;
   shell copy in `src/i18n.mjs` currently covers English, Chinese, German, French,
-  Polish, Ukrainian, Vietnamese, Portuguese and Turkish. Japanese, Korean,
+  Polish, Ukrainian, Vietnamese, Portuguese, Turkish and Russian. Japanese, Korean,
   Italian and Hungarian remain valid Web preferences but shell copy falls back
   to English. Selecting one does not change the saved language to English.
 
@@ -118,15 +118,28 @@ Every build file of a target goes to `.local/<target>/`; downloads go to `out/`.
 | Window   | the shell's own title bar under the traffic lights     | overlay title bar with shell buttons and native popup menus             |
 | Shutdown | SIGTERM to each service's process group, then SIGKILL  | `taskkill /T /F` on each service's tree   |
 
-On Windows, **Open DeepTutor**, **Preferences**, **View**, and **Core** are
-in the title bar. Preferences changes language, theme and Modern/Classic layout;
-**View** also offers always-on-top and force reload. Use the window caption to
-minimize and the focused editor's shortcuts for cut, copy, paste, undo, redo and
-select all. macOS keeps its existing menu structure.
+On Windows, the title bar includes **Open DeepTutor**, **Preferences**, **View**,
+and **Core**. Preferences changes the language, theme and Modern/Classic layout.
+**View** offers always-on-top and force reload. Use the focused editor's shortcuts
+for cut, copy, paste, undo, redo and select all. macOS keeps its existing menus.
 
-Quitting stops the services this app started. It does not stop a separately
-running `deeptutor start`. Web content has no preload, Node integration or
-desktop IPC privileges; only the private shell page owns the native bridge.
+![Windows title bar with the tray button highlighted just left of Minimize](assets/windows-tray.png)
+
+Click **Minimize to System Tray** to hide the window and keep the current page
+and local services running. The regular minimize button still uses the taskbar.
+Click the tray icon, choose **Show Window** from its menu, or launch the app
+again to return to the same window.
+
+By default, **×** and **Alt+F4** quit the app. Turn on **Preferences → Minimize
+to System Tray on Close** to hide the window instead. The title-bar tray button
+leaves this preference unchanged. With the preference off, the tray icon goes
+away when the window returns. If the tray is unavailable, the tray button
+minimizes to the taskbar and closing the window quits normally.
+
+**Quit Open DeepTutor** in the app or tray menu stops the services this app
+started. A separately running `deeptutor start` keeps running. Only the private
+shell page owns the native bridge. Web content has no preload, Node integration
+or desktop IPC privileges.
 
 In Windows conversations, click a file to preview it. The right-click menu
 also lets you save the conversation copy or copy readable text. If the
@@ -267,10 +280,27 @@ and launches a second Electron process to verify cold-start restoration. The
 fixture replaces bundle installation only; it does not launch Python or Next.js
 or modify the installed app's data. It covers rapid minimize/quit, maximized
 and fullscreen state, display-change recovery, and invalid saved configuration.
-Non-Windows hosts skip these native cases.
+The Windows tray test (`node --test test/window-tray-native.test.mjs`) uses
+the same isolated shell to check the title-bar button, the saved close preference,
+tray failure, restore on relaunch and shutdown. It simulates tray clicks and
+Windows session-end events. Non-Windows hosts skip these native cases.
 
-Display removal and work-area events in this suite are synthetic, not physical
-monitor disconnection. Physical multi-monitor dragging, mixed-DPI transitions,
-and unplug/replug still need hardware verification. For each, check ordinary,
-minimized, maximized and fullscreen windows, return to normal, and confirm the
-title bar is reachable and the normal bounds survive closing and reopening.
+On Windows, `npm test` also runs `test/editing-shortcuts-native.test.mjs` and
+`test/display-scaling-native.test.mjs` against `src/main.mjs`. The shortcut
+suite checks that the Windows title bar exposes four menus with no `Edit` menu,
+keeps menu button presses from taking focus away from the embedded page, and
+delivers `Ctrl+A`, `Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+Z`, `Ctrl+Y`,
+`Ctrl+Shift+Z`, `Ctrl+=`, and `Ctrl+0` through Win32 `SendInput` across
+`<input>`, `<textarea>`, and `contenteditable` editors. The scaling suite
+checks `100%`, `125%`, and `150%` scale factors in light and dark themes,
+`WebContentsView` bounds and content zoom composition, normal bounds stability
+across three cold restarts, and synthetic mixed-DPI display removal across
+normal, minimized, maximized, and fullscreen windows.
+
+Display removal and work-area events in these suites are synthetic, not physical
+monitor disconnection, and non-native scale factors use Chromium DPI flags when
+the host desktop runs at a single OS scale. Physical multi-monitor dragging,
+per-monitor OS DPI changes, and cable unplug/replug still need hardware
+verification. For each, check ordinary, minimized, maximized and fullscreen
+windows, return to normal, and confirm the title bar is reachable and the normal
+bounds survive closing and reopening.
