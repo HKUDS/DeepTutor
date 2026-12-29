@@ -188,7 +188,8 @@ for (const viewport of [{ width: 770, height: 640 }, { width: 570, height: 640 }
     }
     await expect.poll(uncovered).toBe(true)
     await title.click()
-    await page.keyboard.press('End')
+    // The title may wrap, where End stops at the end of the visual line.
+    await title.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length))
     await page.keyboard.type('（二）')
     await expect(title).toHaveValue(`${TITLE}（二）`)
     await expect.poll(uncovered).toBe(true)
