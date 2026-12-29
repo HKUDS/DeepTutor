@@ -163,14 +163,12 @@ def test_linked_siliconflow_embedding_follows_the_connection_region() -> None:
             },
             "models": [{"id": "emb-model-1", "model": "BAAI/bge-m3"}],
         }
-        return resolve_profile_provider(
-            catalog, "embedding", profile, profile["models"][0]
-        )["base_url"]
+        return resolve_profile_provider(catalog, "embedding", profile, profile["models"][0])[
+            "base_url"
+        ]
 
     assert resolved("https://api.siliconflow.com/v1") == (
         "https://api.siliconflow.com/v1/embeddings"
     )
     assert resolved("") == "https://api.siliconflow.cn/v1/embeddings"
-    assert resolved("https://api.siliconflow.cn/v1") == (
-        "https://api.siliconflow.cn/v1/embeddings"
-    )
+    assert resolved("https://api.siliconflow.cn/v1") == ("https://api.siliconflow.cn/v1/embeddings")
