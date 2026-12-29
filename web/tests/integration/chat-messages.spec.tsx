@@ -66,7 +66,7 @@ describe('chat message feature', () => {
 
   it('deletes the hidden question for A2 and hides Retry when its prompt is empty', async () => {
     const user = userEvent.setup()
-    const deleteTurn = vi.fn()
+    const deleteTurn = vi.fn(async () => ({ detachedThreadIds: [], deletedMessageIds: [3, 4] }))
     const retry = vi.fn()
     const { container } = render(
       <ChatMessageList
@@ -91,6 +91,38 @@ describe('chat message feature', () => {
     expect(deleteTurn).toHaveBeenCalledExactlyOnceWith(3)
     expect(reply.queryByRole('button', { name: /^(Retry|Regenerate|Resend)$/ })).toBeNull()
     expect(retry).not.toHaveBeenCalled()
+  })
+
+  it('keeps a failed delete confirmation focused and allows one retry', async () => {
+    const user = userEvent.setup()
+    const empty = { detachedThreadIds: [], deletedMessageIds: [] }
+    let finish!: (result: typeof empty) => void
+    const deleteTurn = vi.fn()
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      .mockResolvedValueOnce({ detachedThreadIds: [], deletedMessageIds: [1, 2] })
+    render(<ChatMessageList
+      messages={[
+        { id: 1, role: 'user', content: 'Question', parentMessageId: null },
+        { id: 2, role: 'assistant', content: 'Answer', parentMessageId: 1 },
+      ]}
+      isStreaming={false}
+      onDeleteTurn={deleteTurn}
+      onCopyAssistantMessage={vi.fn()}
+      onRegenerateMessage={vi.fn()}
+    />)
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    const confirm = screen.getByRole('button', { name: 'Delete' })
+    await user.dblClick(confirm)
+    expect(deleteTurn).toHaveBeenCalledTimes(1)
+    expect(confirm).toHaveFocus()
+    await act(async () => finish(empty))
+    const retry = screen.getByRole('button', { name: 'Try again' })
+    expect(retry).toHaveFocus()
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't confirm the deletion")
+    expect(screen.getByText('Answer')).toBeVisible()
+    await user.click(retry)
+    expect(deleteTurn).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it.each([
@@ -409,7 +441,7 @@ describe('empty reply outcomes', () => {
       isStreaming={false}
       onCopyAssistantMessage={async () => undefined}
       onRegenerateMessage={() => undefined}
-      onDeleteTurn={() => undefined}
+      onDeleteTurn={async () => ({ detachedThreadIds: [], deletedMessageIds: [] })}
     />);
     expect(screen.getByText(expected)).toBeVisible();
     if (status === 'cancelled') expect(screen.queryByRole('alert')).toBeNull();

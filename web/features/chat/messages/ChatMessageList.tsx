@@ -95,7 +95,7 @@ import { extractVisualizeResult } from "@/lib/visualize-types";
 import type { StreamEvent } from "@/features/chat/model/protocol";
 import { hasVisibleMarkdownContent } from "@/lib/markdown-display";
 import type { SelectedBookReference } from "@/lib/book-references";
-import type { SessionSummary } from "@/lib/session-api";
+import type { DeleteMessageResult, SessionSummary } from "@/lib/session-api";
 import MessageThreadMarker from "./MessageThreadMarker";
 import { buildVisiblePath, isTranscriptMessage, type BranchMessage, type BranchSelections, type MessageId, type SiblingInfo } from "@/lib/message-branches";
 import { hasMessageId, isPersistedMessageId } from "@/lib/optimistic-id";
@@ -1418,9 +1418,12 @@ function BranchNavigator({
   );
 }
 
-function DeleteTurnButton({ onDelete }: { onDelete: () => void }) {
+function DeleteTurnButton({ onDelete }: { onDelete: () => Promise<DeleteMessageResult> }) {
   const { t } = useTranslation();
   const [confirm, setConfirm] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const inFlight = useRef(false);
   if (!confirm) {
     return (
       <RoughActionButton
@@ -1437,21 +1440,46 @@ function DeleteTurnButton({ onDelete }: { onDelete: () => void }) {
       </span>
       <button
         type="button"
-        onClick={() => {
-          onDelete();
-          setConfirm(false);
+        aria-disabled={pending}
+        onClick={async () => {
+          if (inFlight.current) return;
+          inFlight.current = true;
+          setPending(true);
+          try {
+            const result = await onDelete();
+            if (result.deletedMessageIds.length) {
+              setConfirm(false);
+              setFailed(false);
+            } else {
+              setFailed(true);
+            }
+          } catch {
+            setFailed(true);
+          } finally {
+            inFlight.current = false;
+            setPending(false);
+          }
         }}
         className="rounded-md px-1.5 py-0.5 font-medium text-[var(--destructive)] hover:bg-[var(--destructive)]/10"
       >
-        {t("Delete")}
+        {failed ? t("Try again") : t("Delete")}
       </button>
       <button
         type="button"
-        onClick={() => setConfirm(false)}
+        disabled={pending}
+        onClick={() => {
+          setFailed(false);
+          setConfirm(false);
+        }}
         className="rounded-md px-1.5 py-0.5 font-medium text-[var(--muted-foreground)] hover:bg-[var(--muted)]/40"
       >
         {t("Cancel")}
       </button>
+      {failed && (
+        <span role="alert" className="max-w-36 whitespace-normal text-[var(--destructive)]">
+          {t("Couldn't confirm the deletion. Try again.")}
+        </span>
+      )}
     </div>
   );
 }
@@ -1995,7 +2023,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   ) => void;
   onPreviewAttachment?: (attachment: MessageAttachment) => void;
   onOpenConsultation?: (events: StreamEvent[]) => void;
-  onDeleteTurn?: (messageId: number | string) => void;
+  onDeleteTurn?: (messageId: number | string) => Promise<DeleteMessageResult>;
   onDiscardFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   onRetryFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   /** Edit-branching: selected sibling at each branch point. */
@@ -2603,9 +2631,10 @@ export const ChatMessageList = memo(function ChatMessageList({
                       />
                     ) : null}
                     {showActions && assistantActions?.(msg)}
-                    {showDelete && !compactActions && (
+                    {deletableTurnUserId != null && onDeleteTurn && !compactActions && (
                       <DeleteTurnButton
-                        onDelete={() => onDeleteTurn?.(deletableTurnUserId)}
+                        key={deletableTurnUserId}
+                        onDelete={() => onDeleteTurn(deletableTurnUserId)}
                       />
                     )}
                   </div>

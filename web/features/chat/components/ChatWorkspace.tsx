@@ -1199,7 +1199,8 @@ export default function ChatWorkspace() {
   /** Delete a turn and release any side-chat tab the server detached from it. */
   const handleDeleteTurn = useCallback(
     async (messageId: number | string) => {
-      const { detachedThreadIds, deletedMessageIds } = await deleteTurn(messageId);
+      const result = await deleteTurn(messageId);
+      const { detachedThreadIds, deletedMessageIds } = result;
       for (const threadSessionId of detachedThreadIds) {
         // A turn delete removes a user row and its assistant row. Only forget
         // a tab still filed under one of those rows: a learner may already
@@ -1211,6 +1212,7 @@ export default function ChatWorkspace() {
           );
         }
       }
+      return result;
     },
     [deleteTurn],
   );

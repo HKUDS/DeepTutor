@@ -403,7 +403,7 @@ describe('ChatWorkspace smoke', () => {
       { id: 3, role: 'user', content: 'Visible question', parentMessageId: 2 },
     ]
     fixture.routeSessionId = 'A'
-    applyState({ sessionId: 'A', sessionKey: 'A', messages })
+    applyState({ sessionId: 'A', sessionKey: 'A', sessionTitle: 'Renamed conversation', messages })
     renderWorkspace()
 
     fireEvent.click(await screen.findByRole('button', { name: 'Conversation actions' }))

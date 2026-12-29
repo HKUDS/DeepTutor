@@ -5069,7 +5069,7 @@ export function ChatStateAdapterProvider({
           generation !== runtimeGeneration.current)) return empty();
       try {
         const result = await deleteMessage(session.sessionId, effectiveId);
-        if (generation !== runtimeGeneration.current) return empty();
+        if (generation !== runtimeGeneration.current || !result.deletedMessageIds.length) return empty();
         dispatch({
           type: "DELETE_TURN",
           key,
@@ -5080,8 +5080,7 @@ export function ChatStateAdapterProvider({
         // to this bus, so marker/popover/context state refresh together.
         notifySessionsChanged();
         return result;
-      } catch (err) {
-        console.error("Failed to delete turn:", err);
+      } catch {
         return empty();
       }
     },

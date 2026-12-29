@@ -551,6 +551,7 @@ export async function deleteMessage(
     detached_thread_ids?: string[];
     deleted_message_ids?: Array<number | string>;
   }>(response);
+  if (payload.deleted === false) return { detachedThreadIds: [], deletedMessageIds: [] };
   // Older servers omit both lists. Keep the caller's own id as the only known
   // deleted row; never invent thread ids for a response that has none.
   return {
