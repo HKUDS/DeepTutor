@@ -9,7 +9,14 @@ import {
   type MasteryMode,
 } from "@/lib/mastery-mode";
 
-/** Keep the opening pending until the route's session can accept a turn. */
+/**
+ * Keep the opening pending until the route's session can accept a turn.
+ *
+ * ``openingMode`` is the mode the route was explicitly opened in. Only that
+ * route hand-off (or a stored hand-off prompt for the current mode) may send
+ * an opening on the learner's behalf; switching modes by hand only changes
+ * what the next turn will be, and must not submit one.
+ */
 export function useMasteryOpening({
   pathId,
   topicReady,
@@ -17,6 +24,7 @@ export function useMasteryOpening({
   sessionLoading,
   sessionError,
   sessionMode,
+  openingMode,
   isStreaming,
   submit,
 }: {
@@ -26,6 +34,7 @@ export function useMasteryOpening({
   sessionLoading: boolean;
   sessionError: string | null;
   sessionMode: MasteryMode;
+  openingMode: MasteryMode | null;
   isStreaming: boolean;
   submit: (content: string) => boolean;
 }) {
@@ -39,7 +48,9 @@ export function useMasteryOpening({
     const pending = consumePendingPrompt(scope);
     const opening =
       pending.trim() ||
-      masteryOpeningMessage(sessionMode, t);
+      (openingMode === sessionMode
+        ? masteryOpeningMessage(sessionMode, t)
+        : "");
     // Study mode has no automatic opening. Latch only after submitting.
     if (opening && submit(opening)) {
       openingSentRef.current = scope;
@@ -48,6 +59,7 @@ export function useMasteryOpening({
     }
   }, [
     hasMessages,
+    openingMode,
     pathId,
     sessionError,
     sessionLoading,

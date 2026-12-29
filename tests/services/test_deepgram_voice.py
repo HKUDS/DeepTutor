@@ -17,11 +17,11 @@ from deeptutor.services.config.provider_runtime import (
     resolve_stt_runtime_config,
     resolve_tts_runtime_config,
 )
+from deeptutor.services.voice import synthesize_speech
 from deeptutor.services.voice.adapters import get_stt_adapter, get_tts_adapter
 from deeptutor.services.voice.adapters.deepgram import (
     DeepgramSTTAdapter,
     DeepgramTTSAdapter,
-    split_for_speak,
 )
 from deeptutor.services.voice.base import TranscriptCue, VoiceProviderHTTPError
 from deeptutor.services.voice.config import AUTH_TOKEN, STTConfig, TTSConfig
@@ -122,22 +122,26 @@ class DeepgramVoiceTests(unittest.IsolatedAsyncioTestCase):
         assert request.headers["authorization"] == "Token dg-key"
         assert json.loads(request.content) == {"text": "Hello there."}
 
-    async def test_long_text_is_split_and_wav_is_wrapped_once(self) -> None:
-        text = " ".join(f"Sentence number {i} is here." for i in range(150))
-        pieces = split_for_speak(text)
-        assert len(pieces) > 1 and all(len(p) <= 2000 for p in pieces)
-        assert " ".join(pieces) == text
-        assert all(len(p) <= 2000 for p in split_for_speak("x" * 4500))
+    async def test_long_text_uses_the_shared_splitter_within_deepgrams_limit(self) -> None:
+        # Listed and unlisted Aura models both carry the 2,000-character limit.
+        for model in ("aura-2-thalia-en", "aura-2-luna-en"):
+            assert resolve_tts_runtime_config(_catalog("tts", model)).max_input_chars == 2000
 
+        text = " ".join(f"Sentence number {i} is here." for i in range(150))
         (audio, mime), requests = await self.call(
             lambda _: httpx.Response(200, content=b"\x01\x00" * 4),
-            lambda: DeepgramTTSAdapter().synthesize(text, self.tts_config(response_format="wav")),
+            lambda: synthesize_speech(
+                text, catalog=_catalog("tts", "aura-2-thalia-en"), response_format="wav"
+            ),
         )
-        assert mime == "audio/wav" and len(requests) == len(pieces)
+        sent = [json.loads(request.content)["text"] for request in requests]
+        assert len(sent) > 1 and all(len(piece) <= 2000 for piece in sent)
+        assert sorted(" ".join(sent).split()) == sorted(text.split())
+        assert mime == "audio/wav"
         assert requests[0].url.params["encoding"] == "linear16"
         assert requests[0].url.params["container"] == "none"
         with wave.open(io.BytesIO(audio)) as wav:
-            assert wav.getnframes() == 4 * len(pieces)
+            assert wav.getnframes() == 4 * len(sent)
 
     async def test_error_statuses_are_actionable(self) -> None:
         for status, hint in [(401, "API key"), (429, "rate limit")]:

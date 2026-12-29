@@ -14,8 +14,10 @@ from typing import TYPE_CHECKING, Optional
 
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 import typer
 
+from deeptutor.knowledge import zotero_sync
 from deeptutor.knowledge.manager import KnowledgeBaseManager
 from deeptutor.knowledge.naming import validate_knowledge_base_name
 from deeptutor.services.path_service import get_path_service
@@ -101,10 +103,18 @@ def _build_eval_progress(top_k: int, fmt: str) -> ProgressFn:
         if fmt == "json":
             return
         if item.failed:
-            console.print(f"  {index}/{total} [red]failed[/] {item.case_id}: {item.error}")
+            console.print(
+                Text.assemble(
+                    f"  {index}/{total} ", ("failed", "red"), f" {item.case_id}: {item.error}"
+                )
+            )
             return
         value = format_metric(item.metrics.values()[recall_key])
-        console.print(f"  {index}/{total} [green]ok[/] {item.case_id} {recall_key}={value}")
+        console.print(
+            Text.assemble(
+                f"  {index}/{total} ", ("ok", "green"), f" {item.case_id} {recall_key}={value}"
+            )
+        )
 
     return _report
 
@@ -124,7 +134,7 @@ def _save_eval_report(save: str, payload: str) -> None:
 def _render_eval_report(report: EvalReport, name: str, provider: str) -> None:
     """Print the per-case metric table followed by the aggregate summary lines."""
     columns = report.metric_columns()
-    table = Table(title=f"Retrieval evaluation - {name} ({provider})")
+    table = Table(title=Text(f"Retrieval evaluation - {name} ({provider})"))
     table.add_column("Case", style="bold")
     table.add_column("Status")
     table.add_column("Query", overflow="fold", max_width=48)
@@ -133,14 +143,14 @@ def _render_eval_report(report: EvalReport, name: str, provider: str) -> None:
     for item in report.evaluations:
         cells = report.format_metrics(item)
         table.add_row(
-            item.case_id,
+            Text(item.case_id),
             "[red]failed[/]" if item.failed else "[green]ok[/]",
-            item.query,
+            Text(item.query),
             *(cells[column] for column in columns),
         )
     console.print(table)
     for line in report.summary_lines():
-        console.print(line)
+        console.print(Text(line))
 
 
 def _parse_rewrite_flag(value: Optional[str]) -> Optional[bool]:
@@ -469,8 +479,8 @@ def register(app: typer.Typer) -> None:
 
         answer = result.get("answer") or result.get("content", "")
         provider = str(result.get("provider", DEFAULT_PROVIDER))
-        console.print(f"[bold]Provider:[/] {provider}")
-        console.print(f"[bold]Answer:[/]\n{answer}")
+        console.print(Text.assemble(("Provider:", "bold"), f" {provider}"))
+        console.print(Text.assemble(("Answer:", "bold"), f"\n{answer}"))
 
     @app.command("eval")
     def kb_eval(
@@ -530,8 +540,10 @@ def register(app: typer.Typer) -> None:
             elif rewrite_flag is False:
                 suffix = ", rewrite=off"
             console.print(
-                f"[bold]Evaluating[/] '{name}' ({provider}) on {len(cases)} case(s), "
-                f"k={top_k}{suffix} ..."
+                Text.assemble(
+                    ("Evaluating", "bold"),
+                    f" '{name}' ({provider}) on {len(cases)} case(s), k={top_k}{suffix} ...",
+                )
             )
 
         progress = _build_eval_progress(top_k, fmt)
@@ -580,10 +592,9 @@ def register(app: typer.Typer) -> None:
 
         if fmt == "json":
             console.print_json(data=diff.to_dict())
-            return
-
-        for line in diff.summary_lines():
-            console.print(line)
+        else:
+            for line in diff.summary_lines():
+                console.print(line)
 
         if diff.has_regression:
             raise typer.Exit(code=2)
@@ -596,9 +607,14 @@ def register(app: typer.Typer) -> None:
         repo: str = typer.Option(..., "--repo", "-r", help="GitHub repo as owner/name or URL."),
         branch: str = typer.Option("main", "--branch", "-b", help="Branch to track."),
         path: str = typer.Option("", "--path", "-p", help="Subdirectory prefix (e.g. docs/)."),
-        glob: str = typer.Option("*.md", "--glob", "-g", help="File glob pattern."),
+        glob: str = typer.Option(
+            "*.md",
+            "--glob",
+            "-g",
+            help="File glob pattern(s), comma-separated (default: *.md; use * for all supported non-image files).",
+        ),
     ) -> None:
-        """Add a GitHub repo as a Markdown document source for a KB."""
+        """Add a GitHub repo as a document/code source for a KB."""
         mgr = _get_kb_manager()
         if name not in mgr.list_knowledge_bases():
             console.print(f"[red]Knowledge base '{name}' not found.[/]")
@@ -657,6 +673,52 @@ def register(app: typer.Typer) -> None:
         else:
             console.print(f"[yellow]Source '{source_id}' not found.[/]")
 
+    @app.command("add-zotero-source")
+    def kb_add_zotero_source(
+        name: str = typer.Argument(..., help="KB name."),
+        library_type: str = typer.Option("user", "--library-type", "-t", help="user or group."),
+        library_id: str = typer.Option(
+            "", "--library-id", "-l", help="Zotero user/group ID (defaults to Zotero settings)."
+        ),
+        collection_key: str = typer.Option(
+            "", "--collection", "-c", help="Optional Zotero collection key."
+        ),
+        collection_name: str = typer.Option(
+            "", "--collection-name", help="Optional display name for the collection."
+        ),
+    ) -> None:
+        """Add a Zotero library or collection as a PDF source for a KB."""
+        mgr = _get_kb_manager()
+        if name not in mgr.list_knowledge_bases():
+            console.print(f"[red]Knowledge base '{name}' not found.[/]")
+            raise typer.Exit(code=1)
+        try:
+            info = mgr.add_zotero_source(
+                name,
+                library_type=library_type,
+                library_id=library_id,
+                collection_key=collection_key,
+                collection_name=collection_name,
+            )
+        except Exception as exc:
+            console.print(f"[red]Failed: {exc}[/]")
+            raise typer.Exit(code=1) from exc
+        console.print("[green]Zotero source added:[/]")
+        console.print_json(json.dumps(info, ensure_ascii=False))
+
+    @app.command("remove-zotero-source")
+    def kb_remove_zotero_source(
+        name: str = typer.Argument(..., help="KB name."),
+        source_id: str = typer.Option(..., "--source-id", "-s", help="Source ID to remove."),
+    ) -> None:
+        """Remove a Zotero source from a KB."""
+        mgr = _get_kb_manager()
+        ok = mgr.remove_zotero_source(name, source_id)
+        if ok:
+            console.print(f"[green]Removed '{source_id}'.[/]")
+        else:
+            console.print(f"[yellow]Source '{source_id}' not found.[/]")
+
     @app.command("list-sources")
     def kb_list_sources(
         name: str = typer.Argument(..., help="KB name."),
@@ -669,8 +731,9 @@ def register(app: typer.Typer) -> None:
 
         gh_sources = mgr.get_github_sources(name)
         web_sources = mgr.get_web_sources(name)
+        zotero_sources = mgr.get_zotero_sources(name)
 
-        if not gh_sources and not web_sources:
+        if not gh_sources and not web_sources and not zotero_sources:
             console.print("[dim]No sources for this KB.[/]")
             return
 
@@ -706,9 +769,26 @@ def register(app: typer.Typer) -> None:
                 )
             console.print(table)
 
+        if zotero_sources:
+            table = Table(title=f"Zotero Sources - {name}")
+            table.add_column("ID", style="dim")
+            table.add_column("Library")
+            table.add_column("Collection")
+            table.add_column("Status")
+            table.add_column("PDFs", justify="right")
+            for source in zotero_sources:
+                table.add_row(
+                    source.get("id", ""),
+                    f"{source.get('library_type', 'user')}/{source.get('library_id', '')}",
+                    source.get("collection_name") or source.get("collection_key") or "-",
+                    source.get("last_sync_status", "pending"),
+                    str(source.get("files_synced", 0)),
+                )
+            console.print(table)
+
     @app.command("sync")
     def kb_sync(name: str = typer.Argument(..., help="KB name.")) -> None:
-        """Immediately sync all GitHub and web sources for a KB."""
+        """Immediately sync all GitHub, Zotero and web sources for a KB."""
         mgr = _get_kb_manager()
         if name not in mgr.list_knowledge_bases():
             console.print(f"[red]Knowledge base '{name}' not found.[/]")
@@ -716,13 +796,15 @@ def register(app: typer.Typer) -> None:
 
         gh_sources = mgr.get_github_sources(name)
         web_sources = mgr.get_web_sources(name)
-        if not gh_sources and not web_sources:
+        zotero_sources = mgr.get_zotero_sources(name)
+        if not gh_sources and not web_sources and not zotero_sources:
             console.print("[yellow]No sources to sync.[/]")
             raise typer.Exit(code=0)
 
         from deeptutor.services.github_source.sync import sync_source as gh_sync
         from deeptutor.services.web_source.sync import sync_source as web_sync
 
+        failed = False
         for src in gh_sources:
             if not src.get("enabled", True):
                 continue
@@ -730,14 +812,43 @@ def register(app: typer.Typer) -> None:
             try:
                 r = asyncio.run(gh_sync(kb_name=name, source=src, base_dir=str(mgr.base_dir)))
             except Exception as exc:
-                console.print(f"  [red]Error: {exc}[/]")
+                failed = True
+                console.print(Text(f"  Error: {exc}", style="red"))
                 continue
             if r.skipped:
                 console.print("  [dim]Up to date.[/]")
             elif r.ok:
                 console.print(f"  [green]+{r.files_added} ~{r.files_updated} -{r.files_removed}[/]")
+                if r.warning:
+                    console.print(f"  [yellow]Warning: {r.warning}[/]")
             else:
-                console.print(f"  [red]Failed: {r.error}[/]")
+                failed = True
+                console.print(Text(f"  Failed: {r.error}", style="red"))
+
+        for src in zotero_sources:
+            if not src.get("enabled", True):
+                continue
+            label = f"{src.get('library_type', 'user')}/{src.get('library_id', '')}"
+            console.print(f"Syncing Zotero [bold]{label}[/] ...")
+            try:
+                zr = asyncio.run(
+                    zotero_sync.sync_source(kb_name=name, source=src, base_dir=str(mgr.base_dir))
+                )
+            except Exception as exc:
+                failed = True
+                console.print(Text(f"  Error: {exc}", style="red"))
+                continue
+            if zr.skipped:
+                console.print("  [dim]Up to date.[/]")
+            elif zr.ok:
+                console.print(
+                    f"  [green]+{zr.files_added} ~{zr.files_updated} -{zr.files_removed}[/]"
+                )
+                if zr.warning:
+                    console.print(f"  [yellow]Warning: {zr.warning}[/]")
+            else:
+                failed = True
+                console.print(Text(f"  Failed: {zr.error}", style="red"))
 
         for source in web_sources:
             if not source.get("enabled", True):
@@ -748,7 +859,8 @@ def register(app: typer.Typer) -> None:
                     web_sync(kb_name=name, source=source, base_dir=str(mgr.base_dir))
                 )
             except Exception as exc:
-                console.print(f"  [red]Error: {exc}[/]")
+                failed = True
+                console.print(Text(f"  Error: {exc}", style="red"))
                 continue
             if result.ok:
                 console.print(
@@ -756,4 +868,8 @@ def register(app: typer.Typer) -> None:
                     f"-{result.pages_removed} ({result.pages_unchanged} unchanged)[/]"
                 )
             else:
-                console.print(f"  [red]Failed: {result.error}[/]")
+                failed = True
+                console.print(Text(f"  Failed: {result.error}", style="red"))
+
+        if failed:
+            raise typer.Exit(code=1)

@@ -91,6 +91,7 @@ class TestActivation:
         cap = CreatorCapability()
         assert cap.is_active(_context(create_target="skill")) is True
         assert cap.is_active(_context(create_target="persona")) is True
+        assert cap.is_active(_context(create_target="html")) is True
 
     def test_inactive_on_partner_turns_even_with_a_known_kind(self, isolated) -> None:
         cap = CreatorCapability()

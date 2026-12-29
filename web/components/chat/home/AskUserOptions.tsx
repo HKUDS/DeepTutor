@@ -1,5 +1,6 @@
 "use client";
 
+import { isPageCovered } from "@/lib/page-cover";
 import { ChevronDown, ChevronLeft, ChevronRight, Pencil } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -1226,6 +1227,7 @@ const InteractiveAskUserCard = memo(function InteractiveAskUserCard({
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isPageCovered()) return;
       const target = event.target as HTMLElement | null;
       if (
         target &&

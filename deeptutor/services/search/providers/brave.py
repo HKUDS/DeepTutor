@@ -1,14 +1,16 @@
-"""Brave search provider."""
+"""Brave search provider.
+
+API: https://api-dashboard.search.brave.com/documentation/services/web-search
+"""
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any
 
 import requests
 
-from ..base import BaseSearchProvider
-from ..types import Citation, SearchResult, WebSearchResponse
+from ..base import BaseSearchProvider, clamp, rows_of, text
+from ..types import SearchResult, WebSearchResponse
 from . import register_provider
 
 
@@ -31,47 +33,24 @@ class BraveProvider(BaseSearchProvider):
             "Accept": "application/json",
             "X-Subscription-Token": self.api_key,
         }
-        params = {"q": query, "count": max(1, min(int(max_results), 10))}
-        request_kwargs: dict[str, Any] = {"headers": headers, "params": params}
-        if self.proxy:
-            request_kwargs["proxies"] = {"http": self.proxy, "https": self.proxy}
-        resp = requests.get(self.BASE_URL, timeout=timeout, **request_kwargs)
-        if resp.status_code != 200:
-            raise Exception(f"Brave API error: {resp.status_code} - {resp.text}")
-        payload = resp.json()
-        rows = payload.get("web", {}).get("results", [])
-        citations: list[Citation] = []
-        search_results: list[SearchResult] = []
-        for idx, row in enumerate(rows, 1):
-            title = str(row.get("title", ""))
-            url = str(row.get("url", ""))
-            snippet = str(row.get("description", ""))
-            search_results.append(
-                SearchResult(
-                    title=title,
-                    url=url,
-                    snippet=snippet,
-                    source="Brave",
-                    date=str(row.get("age", "")),
-                )
-            )
-            citations.append(
-                Citation(
-                    id=idx,
-                    reference=f"[{idx}]",
-                    url=url,
-                    title=title,
-                    snippet=snippet,
-                    source="Brave",
-                )
-            )
-        return WebSearchResponse(
-            query=query,
-            answer="",
-            provider="brave",
-            timestamp=datetime.now().isoformat(),
-            model="brave-search",
-            citations=citations,
-            search_results=search_results,
-            metadata={"finish_reason": "stop"},
+        count = clamp(max_results, 20)
+        response = requests.get(
+            self.BASE_URL,
+            headers=headers,
+            params={"q": query, "count": count},
+            timeout=timeout,
+            **self._transport(),
         )
+        payload = self._read(response)
+        results = [
+            SearchResult(
+                title=text(row.get("title")),
+                url=text(row.get("url")),
+                snippet=text(row.get("description")),
+                source="Brave",
+                # ``page_age`` is a date, ``age`` is "3 weeks ago".
+                date=text(row.get("page_age") or row.get("age")),
+            )
+            for row in rows_of((payload.get("web") or {}).get("results"))[:count]
+        ]
+        return self._respond(query, results, model="brave-search")

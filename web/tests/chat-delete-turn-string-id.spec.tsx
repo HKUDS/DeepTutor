@@ -74,6 +74,9 @@ function Harness() {
     <div>
       <button
         type="button"
+        disabled={
+          !chat.state.messages.some((message) => message.id === "pb_user")
+        }
         onClick={async () => {
           const result = await chat.deleteTurn("pb_user");
           setDeletedIds(result.deletedMessageIds.join(","));
@@ -102,15 +105,17 @@ it("deletes a PocketBase turn by its opaque string id", async () => {
     </ChatStateAdapterProvider>,
   );
 
-  await waitFor(() => expect(mocks.getSession.mock.calls[0]?.[0]).toBe("session-pb"));
+  const deleteTurnButton = screen.getByRole("button", { name: "Delete turn" });
+  await waitFor(() => expect(deleteTurnButton).toBeEnabled());
+  expect(mocks.getSession.mock.calls[0]?.[0]).toBe("session-pb");
   await act(async () => {
-    screen.getByRole("button", { name: "Delete turn" }).click();
+    deleteTurnButton.click();
   });
 
   await waitFor(() =>
-    expect(mocks.deleteMessage).toHaveBeenCalledWith("session-pb", "pb_user"),
+    expect(screen.getByTestId("deleted-ids")).toHaveTextContent(
+      "pb_user,pb_assistant",
+    ),
   );
-  expect(screen.getByTestId("deleted-ids")).toHaveTextContent(
-    "pb_user,pb_assistant",
-  );
+  expect(mocks.deleteMessage).toHaveBeenCalledWith("session-pb", "pb_user");
 });

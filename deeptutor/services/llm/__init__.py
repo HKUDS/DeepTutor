@@ -89,7 +89,6 @@ from .exceptions import (
 from .factory import (
     API_PROVIDER_PRESETS,
     DEFAULT_EXPONENTIAL_BACKOFF,
-    DEFAULT_MAX_RETRIES,
     DEFAULT_RETRY_DELAY,
     LOCAL_PROVIDER_PRESETS,
     complete,
@@ -158,7 +157,6 @@ __all__ = [
     "API_PROVIDER_PRESETS",
     "LOCAL_PROVIDER_PRESETS",
     # Retry configuration
-    "DEFAULT_MAX_RETRIES",
     "DEFAULT_RETRY_DELAY",
     "DEFAULT_EXPONENTIAL_BACKOFF",
     # Providers (lazy loaded)

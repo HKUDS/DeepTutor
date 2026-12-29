@@ -37,6 +37,7 @@ DEEPGRAM_AURA_VOICES = choices(
         "aura-2-nestor-es",
     ]
 )
+OPENROUTER_FORMATS = ["mp3", "wav", "opus", "flac", "pcm"]
 
 
 def preset(model: str, *, languages=None, formats=None, **kwargs) -> dict:
@@ -85,6 +86,8 @@ def _tts_models(provider: str) -> tuple[list[dict], str]:
             formats=OPENAI_FORMATS,
             speed={"min": 0.25, "max": 4, "step": 0.05},
             instructions=True,
+            # The limit is 2,000 tokens, which Chinese text reaches sooner.
+            wide_char_cost=2,
         ),
         *[
             preset(
@@ -95,13 +98,44 @@ def _tts_models(provider: str) -> tuple[list[dict], str]:
             for m in ["tts-1", "tts-1-hd"]
         ],
     ]
-    if provider in {"openai", "azure_openai"}:
-        return openai, "https://developers.openai.com/api/docs/guides/text-to-speech"
+    openai_docs = "https://developers.openai.com/api/docs/guides/text-to-speech"
+    if provider == "openai":
+        for model in openai:
+            model["configuration_note"] = (
+                "OpenAI shuts this speech model down on January 6, 2027. "
+                "Switch to gpt-realtime-2.1-mini before then."
+            )
+        return [
+            *[
+                preset(
+                    m,
+                    formats=["wav", "pcm"],
+                    speed={"min": 0.25, "max": 1.5, "step": 0.05},
+                    instructions=True,
+                    # An answer holds a few minutes of audio, whatever the script.
+                    max_input_chars=1800,
+                    wide_char_cost=4,
+                    configuration_note=(
+                        "OpenAI's Realtime models read text aloud as part of a conversation. "
+                        "A reading may occasionally differ from the text. Voices: marin, cedar, "
+                        "alloy, ash, ballad, coral, echo, sage, shimmer and verse."
+                    ),
+                )
+                for m in ["gpt-realtime-2.1-mini", "gpt-realtime-2.1"]
+            ],
+            *openai,
+        ], openai_docs
+    if provider == "azure_openai":
+        return openai, openai_docs
     if provider == "openrouter":
         for model in openai:
             model["id"] = model["label"] = "openai/" + model["id"]
+            model["formats"] = OPENROUTER_FORMATS
         # Additional gateway model IDs can still be entered manually.
-        return openai + [
+        return [
+            preset(m, formats=OPENROUTER_FORMATS)
+            for m in ["elevenlabs/eleven-v3", "mistralai/voxtral-mini-tts-2603"]
+        ] + openai + [
             preset(m, formats=["wav", "mp3", "pcm"])
             for m in [
                 "google/gemini-2.5-flash-preview-tts",
@@ -129,21 +163,27 @@ def _tts_models(provider: str) -> tuple[list[dict], str]:
                     "Auto Chinese English German Italian Portuguese Spanish Japanese Korean French Russian".split()
                 ),
                 formats=["wav"],
+                max_input_chars=600,
                 instructions="instruct" in m,
                 configuration_note="Qwen3 TTS outputs WAV audio. Match the API key region to the provider URL.",
             )
             for m in ["qwen3-tts-flash", "qwen3-tts-instruct-flash", "qwen3-tts-flash-2025-09-18"]
         ]
-        audio_models = ["qwen-audio-3.0-tts-plus", "qwen-audio-3.0-tts-flash"]
+        audio_models = [
+            "qwen-audio-3.1-tts-flash",
+            "qwen-audio-3.1-tts-plus",
+            "qwen-audio-3.0-tts-plus",
+            "qwen-audio-3.0-tts-flash",
+        ]
         return qwen_models + [
             preset(
                 m,
                 languages=choices(["zh", "en"]),
                 formats=["mp3", "wav", "opus", "pcm"],
-                sample_rates=[8000, 12000, 16000, 24000, 48000],
+                sample_rates=[8000, 12000, 16000, 22050, 24000, 44100, 48000],
                 speed={"min": 0.5, "max": 2, "step": 0.05},
                 instructions=True,
-                configuration_note="Qwen-Audio TTS requires a Beijing API key. You can set a Beijing workspace URL in the provider connection; the speech endpoint is selected automatically.",
+                configuration_note="Qwen-Audio TTS is available in Beijing and Singapore. The API key and provider URL must belong to the same region; the speech endpoint is selected automatically.",
                 docs_url="https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list",
             )
             for m in audio_models
@@ -155,6 +195,7 @@ def _tts_models(provider: str) -> tuple[list[dict], str]:
                 formats=["wav", "pcm"],
                 voices=choices(["stella", "tide"]),
                 max_input_chars=10000,
+                wide_char_cost=2,
                 configuration_note=(
                     "DeepSeek TTS has two fixed voices (stella, tide) and no speed "
                     "control; the language is detected from the text. Audio is "
@@ -168,9 +209,10 @@ def _tts_models(provider: str) -> tuple[list[dict], str]:
                 model,
                 formats=["mp3", "wav"],
                 voices=DEEPGRAM_AURA_VOICES,
+                max_input_chars=2000,
                 configuration_note=(
                     "Each Aura voice is its own model id (aura-2-<name>-<language>); a voice "
-                    "set here overrides the model. Long text is sent in 2,000-character pieces."
+                    "set here overrides the model."
                 ),
             )
             for model in ["aura-2-thalia-en", "aura-2-andromeda-en", "aura-2-apollo-en"]
@@ -181,6 +223,8 @@ def _tts_models(provider: str) -> tuple[list[dict], str]:
                 model,
                 formats=["wav", "pcm"],
                 instructions=True,
+                # One answer holds about ten minutes of audio.
+                wide_char_cost=2,
                 configuration_note=(
                     "Gemini TTS outputs PCM audio served as WAV. Voices are Google "
                     "prebuilt names such as Kore or Puck."
@@ -227,30 +271,55 @@ def _tts_models(provider: str) -> tuple[list[dict], str]:
             preset(
                 siliconflow_model,
                 formats=["mp3", "wav", "opus", "pcm"],
+                speed={"min": 0.25, "max": 4, "step": 0.05},
                 language_note="Language follows the text and selected voice. Custom speech: voice IDs are accepted.",
             )
         ], "https://docs.siliconflow.cn/cn/userguide/capabilities/text-to-speech"
     if provider == "mistral":
         return [
             preset(
-                "voxtral-mini-tts-2603",
+                m,
                 languages=ISO_LANGUAGES,
                 formats=["mp3", "wav", "pcm", "flac", "opus"],
                 language_note="Language follows the text; a reference voice can be supplied as voice_id.",
             )
-        ], "https://docs.mistral.ai/capabilities/audio/"
+            for m in ["voxtral-mini-tts-3-0", "voxtral-mini-tts-latest"]
+        ], "https://docs.mistral.ai/studio/audio/text-to-speech/generate-speech"
     if provider == "xai":
         return [
             preset(
                 "grok-tts",
                 languages=choices(
-                    ["auto", "fr", "en", "de", "es", "it", "pt", "nl", "pl", "ru", "tr"]
+                    ["auto", "zh", "fr", "en", "de", "es", "it", "pt", "nl", "pl", "ru", "tr"]
                 ),
                 formats=["mp3", "wav", "pcm"],
+                speed={"min": 0.7, "max": 1.5, "step": 0.05},
                 voices=choices(["eve", "ara", "leo", "rex", "sal"]),
                 language_note="xAI auto-detects the language when set to auto.",
             )
         ], "https://docs.x.ai/developers/model-capabilities/audio/text-to-speech"
+    if provider == "zhipu":
+        return [
+            preset(
+                "glm-tts",
+                formats=["wav", "pcm"],
+                voices=choices(
+                    ["tongtong", "chuichui", "xiaochen", "jam", "kazi", "douji", "luodo"]
+                ),
+                speed={"min": 0.5, "max": 2, "step": 0.05},
+                max_input_chars=1024,
+            )
+        ], "https://docs.bigmodel.cn/cn/guide/models/sound-and-video/glm-tts"
+    if provider == "stepfun":
+        return [
+            preset(
+                m,
+                formats=["mp3", "wav", "flac", "opus", "pcm"],
+                speed={"min": 0.5, "max": 2, "step": 0.05},
+                max_input_chars=1000,
+            )
+            for m in ["stepaudio-3-tts", "stepaudio-2.5-tts", "step-tts-2", "step-tts-mini"]
+        ], "https://platform.stepfun.com/docs/zh/api-reference/audio/create-audio"
     return [], ""
 
 
@@ -271,12 +340,16 @@ def voice_options(provider: str, service: str) -> dict:
             fallback.pop("configuration_note", None)
         elif provider == "deepseek":
             fallback = {**deepcopy(models[0]), "id": ""}
+        elif provider in {"zhipu", "stepfun", "siliconflow"}:
+            fallback = {**deepcopy(models[0]), "id": ""}
+        elif provider == "openrouter":
+            fallback = preset("", formats=OPENROUTER_FORMATS)
         elif provider == "groq":
-            fallback = preset("", formats=["wav"])
+            fallback = preset("", formats=["wav"], max_input_chars=200)
         elif provider == "xiaomi_mimo":
             fallback = preset("", formats=["wav", "pcm16"], instructions=True)
         elif provider == "gemini":
-            fallback = preset("", formats=["wav", "pcm"], instructions=True)
+            fallback = preset("", formats=["wav", "pcm"], instructions=True, wide_char_cost=2)
         elif provider == "edge":
             fallback = {**deepcopy(models[0]), "id": ""}
         elif provider == "xai":
@@ -291,14 +364,19 @@ def voice_options(provider: str, service: str) -> dict:
             fallback = {**deepcopy(models[0]), "id": ""}
     else:
         ids = {
-            "openai": ["gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1"],
+            "openai": ["gpt-transcribe"],
             "azure_openai": ["whisper-1", "gpt-4o-mini-transcribe"],
             "openrouter": ["openai/whisper-large-v3"],
             "groq": ["whisper-large-v3-turbo", "whisper-large-v3"],
-            "siliconflow": ["FunAudioLLM/SenseVoiceSmall"],
+            "siliconflow": ["FunAudioLLM/SenseVoiceSmall", "TeleAI/TeleSpeechASR"],
             "dashscope": ["paraformer-realtime-v2"],
             "volcengine_speech": ["bigmodel"],
-            "mistral": ["voxtral-mini-latest", "voxtral-small-latest"],
+            "mistral": [
+                "voxtral-mini-transcribe-3-0",
+                "voxtral-small-transcribe-3-1",
+                "voxtral-mini-transcribe-latest",
+                "voxtral-small-transcribe-latest",
+            ],
             "xai": ["grok-voice-transcribe-2.0"],
             "deepgram": ["nova-3", "nova-2"],
         }.get(provider, [])

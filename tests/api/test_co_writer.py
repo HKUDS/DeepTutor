@@ -698,5 +698,21 @@ def test_fenced_code_blocks_round_trip_as_fences_not_inline_code():
     assert docx_to_markdown(markdown_to_docx(markdown)) == markdown
 
 
+@pytest.mark.parametrize(
+    ("opening", "code", "closing"),
+    [
+        ("````markdown", ["```python", "print(1)", "```"], "````"),
+        ("```text", ["```not a closer", "  indented"], "`````  "),
+    ],
+)
+def test_docx_export_keeps_literal_fences_inside_code(opening, code, closing):
+    markdown = "\n".join([opening, *code, closing, "# After"])
+    paragraphs = DocxDocument(BytesIO(markdown_to_docx(markdown))).paragraphs
+
+    assert [p.text for p in paragraphs] == [*code, "After"]
+    assert all(p.runs[0].font.name == "Consolas" for p in paragraphs[:-1])
+    assert paragraphs[-1].style.name == "Heading 1"
+
+
 def test_a_lone_monospaced_paragraph_stays_inline_code():
     assert docx_to_markdown(markdown_to_docx("`solo()`")) == "`solo()`"

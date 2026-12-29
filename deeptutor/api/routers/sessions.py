@@ -9,20 +9,35 @@ import logging
 import re
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Path, Query, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
 from deeptutor.core.assessment import AssessmentResult
-from deeptutor.core.turn_request import TurnRequest
+from deeptutor.core.turn_request import LLMSelection, TurnRequest
 from deeptutor.modules.catalog import module_enabled
 from deeptutor.response_languages import validate_reply_language_override
-from deeptutor.services.session import get_session_store, get_sqlite_session_store
+from deeptutor.services.session import (
+    SQLiteSessionStore,
+    get_session_store,
+    get_sqlite_session_store,
+)
 from deeptutor.services.session.organization import (
     list_all_sessions_snapshot,
     validate_parent_assignment,
 )
+from deeptutor.services.session.protocol import SubmissionNotFound
 from deeptutor.services.session.provider_response_state import (
     redact_private_message_metadata as _redact_provider_state_metadata,
+)
+from deeptutor.services.session.resources import (
+    MEDIA_TYPES,
+    Resource,
+    ResourceKind,
+    collect_resources,
+    first_video_lesson_page,
+    resource_page,
+    resource_session,
 )
 from deeptutor.services.session.search import MAX_SEARCH_QUERY_CHARS
 from deeptutor.services.session.thread_attribution import (
@@ -45,14 +60,113 @@ def _turn_application_service():
 
 class SessionStoreCapabilities(BaseModel):
     submission_replacement: bool
+    submission_recovery: bool = False
+    research_outline_guard: bool = False
 
 
 @router.get("/capabilities", response_model=SessionStoreCapabilities)
 async def session_store_capabilities():
     """Expose operations the configured store can perform atomically."""
+    store = get_session_store()
     return SessionStoreCapabilities(
-        submission_replacement=callable(getattr(get_session_store(), "replace_submission", None))
+        submission_replacement=callable(getattr(store, "replace_submission", None)),
+        submission_recovery=callable(getattr(store, "submission_status", None))
+        and callable(getattr(store, "retire_submission", None)),
+        research_outline_guard=callable(getattr(store, "outline_attempts", None)),
     )
+
+
+class SubmissionTurn(BaseModel):
+    id: str
+    status: str
+    failure_code: str = ""
+    # Null when the turn ended before writing any answer row.
+    assistant_message_id: int | str | None = None
+
+
+class SubmissionStatusResponse(BaseModel):
+    """What the server knows about one request that writes no user row.
+
+    ``unknown`` and ``reserved`` do not mean that it will not start: it can
+    still arrive. ``retired`` can no longer start. ``turn_deleted`` did run, and
+    its record was deleted afterwards.
+    """
+
+    state: Literal["unknown", "reserved", "bound", "retired", "turn_deleted"]
+    turn: SubmissionTurn | None = None
+    # True once the execution recorded its own end. False while it runs, and
+    # after its worker was lost: it may still be running. Null if never admitted.
+    execution_ended: bool | None = None
+
+
+class OutlineAttempt(SubmissionStatusResponse):
+    submission_id: str
+
+
+class OutlineAttemptsResponse(BaseModel):
+    """Admitted runs of one outline, newest first.
+
+    An empty list is not proof that none ran. Requests still on their way and
+    clients that do not name an outline are not in it.
+    """
+
+    attempts: list[OutlineAttempt]
+
+
+async def _submission_recovery(operation) -> Any:
+    try:
+        return await operation
+    except NotImplementedError as exc:
+        raise HTTPException(status_code=501, detail=str(exc)) from exc
+    except SubmissionNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+def _submission_fields(result: dict[str, Any]) -> dict[str, Any]:
+    turn = result["turn"]
+    return {
+        **result,
+        "turn": {key: turn.get(key) for key in SubmissionTurn.model_fields} if turn else None,
+    }
+
+
+@router.get("/{session_id}/submissions", response_model=OutlineAttemptsResponse)
+async def outline_attempts(session_id: str, outline_message_id: int = Query(ge=1)):
+    """Read-only: lets a device without a local record find an outline's runs."""
+    rows = await _submission_recovery(
+        _turn_application_service().outline_attempts(session_id, outline_message_id)
+    )
+    return OutlineAttemptsResponse(
+        attempts=[OutlineAttempt.model_validate(_submission_fields(row)) for row in rows]
+    )
+
+
+@router.get(
+    "/{session_id}/submissions/{submission_id}",
+    response_model=SubmissionStatusResponse,
+)
+async def submission_status(
+    session_id: str, submission_id: str = Path(min_length=1, max_length=100)
+):
+    """Read-only: never starts, fences or cancels the request."""
+    result = await _submission_recovery(
+        _turn_application_service().submission_status(session_id, submission_id)
+    )
+    return SubmissionStatusResponse.model_validate(_submission_fields(result))
+
+
+@router.post(
+    "/{session_id}/submissions/{submission_id}/retire",
+    response_model=SubmissionStatusResponse,
+)
+async def retire_submission(
+    session_id: str, submission_id: str = Path(min_length=1, max_length=100)
+):
+    """Fence a request that has no turn. One that has a turn is left running."""
+    result = await _submission_recovery(
+        _turn_application_service().retire_submission(session_id, submission_id)
+    )
+    return SubmissionStatusResponse.model_validate(_submission_fields(result))
 
 
 class SubmissionReplacementRequest(BaseModel):
@@ -93,6 +207,22 @@ class BranchSelectionRequest(BaseModel):
 
     # SQLite message ids are integers; PocketBase record ids are strings.
     selected_branches: dict[str, int | str] = Field(default_factory=dict)
+
+
+class CompactHistoryRequest(BaseModel):
+    leaf_message_id: int | str | None = None
+    language: str | None = Field(default=None, max_length=32)
+    llm_selection: LLMSelection | None = None
+
+
+class ContextSummaryResponse(BaseModel):
+    summary: str
+    summary_up_to_msg_id: int | str | None
+    compacted: bool
+    retained_messages: int
+    summarized_messages: int
+    previous_history_tokens: int
+    history_tokens: int
 
 
 class SessionOrganizationRequest(BaseModel):
@@ -307,6 +437,185 @@ async def search_sessions(
     }
 
 
+async def _resource_candidates(store: Any, session_id: str | None = None) -> list[dict[str, Any]]:
+    if not isinstance(store, SQLiteSessionStore):
+        # Do not fall back to another store's history. PocketBase support
+        # requires separate ownership and migration work.
+        raise HTTPException(status_code=503, detail="Resource history unavailable for this backend")
+    try:
+        return await store.resource_candidates(session_id)
+    except Exception as exc:
+        logger.warning("Session resource history unavailable (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Resource history unavailable") from exc
+
+
+@router.get("/resources")
+async def list_chat_resources(
+    kind: ResourceKind = "all",
+    q: str = Query(default="", max_length=MAX_SEARCH_QUERY_CHARS),
+    limit: int = Query(default=30, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+):
+    store = get_session_store()
+    rows = await _resource_candidates(store)
+    return await asyncio.to_thread(resource_page, rows, kind=kind, q=q, limit=limit, offset=offset)
+
+
+async def _find_chat_resource(resource_id: str) -> Resource:
+    session_id = resource_session(resource_id)
+    if session_id is None:
+        raise HTTPException(status_code=404, detail="Resource not found")
+    rows = await _resource_candidates(get_session_store(), session_id)
+    resources = await asyncio.to_thread(collect_resources, rows, include_content=True)
+    resource = resources.get(resource_id)
+    if resource is None:
+        raise HTTPException(status_code=404, detail="Resource not found")
+    return resource
+
+
+def _resolve_resource_file(resource: Resource):
+    from deeptutor.api.routers.outputs import _request_path_service
+    from deeptutor.services.workspace import get_content_workspace_service
+    from deeptutor.services.workspace.models import WorkspaceError
+
+    if not resource.file_path or not resource.turn_id:
+        return None
+    if resource.file_path.startswith("/files/outputs/"):
+        relative = resource.file_path.removeprefix("/files/outputs/")
+        service = _request_path_service()
+        path = service.resolve_public_output_path(relative)
+        if (
+            path is None
+            or path.relative_to(service.get_public_outputs_root().resolve()).as_posix() != relative
+        ):
+            return None
+        filename = path.name
+    else:
+        parts = resource.file_path.removeprefix("/files/workspace-items/").split("/")
+        if len(parts) != 2:
+            return None
+        try:
+            path, item = get_content_workspace_service().resolve_published_item(*parts)
+        except (OSError, WorkspaceError):
+            return None
+        logical = item.relative_path.split("/")
+        if (
+            not item.generated
+            or len(logical) < 5
+            or logical[0] != "outputs"
+            or logical[2] != resource.session_id
+            or logical[3] != resource.turn_id
+        ):
+            return None
+        filename = item.filename
+    if filename.rpartition(".")[2].lower() != resource.subtype:
+        return None
+    return path
+
+
+def _preview_resource_file(resource: Resource):
+    path = _resolve_resource_file(resource)
+    if path is None:
+        return {"type": "unavailable", "reason": "missing"}
+    if resource.preview_type == "source":
+        try:
+            with path.open("rb", buffering=0) as stream:
+                if not stream.read(1):
+                    return {"type": "unavailable", "reason": "invalid"}
+        except OSError:
+            return {"type": "unavailable", "reason": "missing"}
+        return {"type": "source", "reason": "video_lesson"}
+    if resource.preview_type in {"audio", "video"}:
+        return {
+            "type": resource.preview_type,
+            "url": f"/api/sessions/resources/{resource.resource_id}/content",
+        }
+    try:
+        with path.open("rb") as stream:
+            body = stream.read(1024 * 1024 + 1)
+        if len(body) <= 1024 * 1024:
+            preview_type = "html" if resource.subtype in {"html", "htm"} else "text"
+            return {"type": preview_type, "content": body.decode("utf-8")}
+    except OSError:
+        return {"type": "unavailable", "reason": "missing"}
+    except UnicodeError:
+        pass
+    return {"type": "unavailable", "reason": "invalid"}
+
+
+@router.get("/resources/{resource_id}")
+async def preview_chat_resource(resource_id: str):
+    resource = await _find_chat_resource(resource_id)
+    if resource.preview_type == "source":
+        unsupported = {"type": "unavailable", "reason": "unsupported"}
+        store = get_session_store()
+        # Only SQLite history is supported in this catalog.
+        if not isinstance(store, SQLiteSessionStore):
+            return unsupported
+        try:
+            session = await store.get_session_with_messages(resource.session_id)
+        except Exception as exc:
+            logger.warning("Video lesson source unavailable (%s)", type(exc).__name__)
+            return unsupported
+        message = next(
+            (
+                message
+                for message in (session or {}).get("messages", [])
+                if message.get("role") == "assistant"
+                and str(message.get("id")) == resource.message_id
+            ),
+            {},
+        )
+        capability = message.get("capability")
+        # Other modes can take precedence over the video player in the message body.
+        if capability not in (None, "", "chat", "video_lesson"):
+            return unsupported
+        for event in reversed(message.get("events", [])):
+            if event.get("type") != "result" or not (
+                event.get("source") == "video_lesson" or capability == "video_lesson"
+            ):
+                continue
+            artifact = first_video_lesson_page(event.get("metadata"))
+            if artifact is None:
+                continue
+            if (
+                event.get("source") == "video_lesson"
+                and event.get("turn_id") == resource.turn_id
+                and event.get("seq") == resource.source_seq
+                and artifact.get("url") == resource.file_path
+            ):
+                preview = await asyncio.to_thread(_preview_resource_file, resource)
+                # Chat history also reads recycled sessions; recheck catalog visibility last.
+                if preview["type"] == "source":
+                    current_resource = await _find_chat_resource(resource_id)
+                    if current_resource != resource:
+                        return unsupported
+                return preview
+            break
+        return unsupported
+    if resource.preview_type in {"audio", "video", "file_text"}:
+        return await asyncio.to_thread(_preview_resource_file, resource)
+    return resource.preview()
+
+
+@router.get("/resources/{resource_id}/content")
+async def read_chat_resource_content(resource_id: str):
+    resource = await _find_chat_resource(resource_id)
+    media_type = MEDIA_TYPES.get(resource.subtype, "")
+    if resource.preview_type not in {"audio", "video"} or not media_type.startswith(
+        f"{resource.preview_type}/"
+    ):
+        raise HTTPException(status_code=404, detail="Resource not found")
+    path = await asyncio.to_thread(_resolve_resource_file, resource)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Resource not found")
+    return FileResponse(
+        path,
+        media_type=media_type,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
 # Cap (in characters) for a single event payload returned to the UI. RAG
 # tools can attach whole KB documents to ``tool_result``/``observation``
 # events; the frontend TraceSurface only needs a preview, and the LLM context
@@ -476,6 +785,51 @@ async def get_session(session_id: str):
     _redact_private_message_metadata(session.get("messages", []))
     _truncate_oversized_events(session.get("messages", []))
     return session
+
+
+async def _history_response(operation):
+    from deeptutor.services.session.compaction import HistoryChanged, SummaryUnavailable
+    from deeptutor.services.session.protocol import NoLlmAccess
+
+    try:
+        return await operation
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Conversation or branch not found") from exc
+    except HistoryChanged as exc:
+        raise HTTPException(status_code=409, detail="Conversation busy or changed") from exc
+    except SummaryUnavailable as exc:
+        raise HTTPException(status_code=502, detail="Could not generate a summary") from exc
+    except (NoLlmAccess, PermissionError) as exc:
+        raise HTTPException(status_code=403, detail="Model access denied") from exc
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail="Cannot use the selected model") from exc
+
+
+@router.get("/{session_id}/context-summary", response_model=ContextSummaryResponse)
+async def get_context_summary(session_id: str, leaf_message_id: str | None = None):
+    """Inspect the selected branch without running a model or modifying history."""
+    from deeptutor.services.session.compaction import inspect_summary
+
+    return await _history_response(
+        inspect_summary(get_session_store(), session_id, leaf_message_id)
+    )
+
+
+@router.post("/{session_id}/compact", response_model=ContextSummaryResponse)
+async def compact_session_history(session_id: str, payload: CompactHistoryRequest):
+    """Summarize older turns, leaving the newest exchange and all source rows intact."""
+    from deeptutor.services.session.compaction import compact_history
+
+    return await _history_response(
+        compact_history(
+            get_session_store(),
+            session_id,
+            payload.leaf_message_id,
+            _turn_application_service().coordinator,
+            language=payload.language,
+            llm_selection=payload.llm_selection.model_dump() if payload.llm_selection else None,
+        )
+    )
 
 
 @router.get("/{session_id}/organization")

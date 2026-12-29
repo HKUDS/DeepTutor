@@ -90,6 +90,20 @@ def test_timed_event_uses_tzid_wall_time_and_vtimezone(store):
     assert block["DTSTAMP"][0].endswith("Z")
 
 
+def test_timezone_preserves_historical_offset_seconds(store):
+    create(
+        store,
+        tzid="Africa/Monrovia",
+        start="1971-06-01T12:00:00Z",
+        end="1971-06-01T13:00:00Z",
+    )
+    lines = unfold(ics(store))
+    assert "DTSTART;TZID=Africa/Monrovia:19710601T111530" in lines
+    assert "TZOFFSETFROM:-004430" in lines
+    assert "TZOFFSETTO:-004430" in lines
+    assert "TZOFFSETTO:+0000" in lines
+
+
 def test_all_day_multi_day_uses_exclusive_date_end(store):
     create(store, all_day=True, start="2026-03-22", end="2026-03-24", title="Trip")
     block = vevents(ics(store))[0]

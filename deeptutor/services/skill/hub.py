@@ -71,6 +71,9 @@ logger = logging.getLogger(__name__)
 DEFAULT_HUB = "eduhub"
 _CLAWHUB_BASE_URL = "https://clawhub.ai/api/v1"
 _EDUHUB_BASE_URL = "https://deeptutor.info/eduhub/api/v1"
+# The registry EduHub ran on before it moved to deeptutor.info. Settings files
+# written back then still name it; the current catalog supersedes it.
+_RETIRED_EDUHUB_BASE_URL = "https://eduhub.deeptutor.info/api/v1"
 _HUBS_SETTINGS_FILE = "skill_hubs"
 
 # Hubs available out of the box, no settings file required. Both speak the
@@ -207,11 +210,13 @@ def _owner_handle_from_row(row: dict[str, Any]) -> str:
 def _extract_skill_zip(zip_path: Path, dest: Path) -> None:
     """Extract a package zip preserving subdirectories, defensively.
 
-    The KB upload extractor (:func:`safe_extract_zip`) flattens paths, which
-    would destroy a skill's ``references/`` layout — so this sibling keeps
-    relative paths and instead rejects traversal segments outright. Bomb
-    guards mirror the extractor's posture. Members are streamed through
-    ``ZipFile.open``, so no permission bits or links materialise.
+    Unlike the KB upload extractor (:func:`safe_extract_zip`), which sanitises
+    names, filters by document extension and skips bad members so the rest of
+    a course download still lands, a skill package is installed verbatim or
+    not at all: any file type is kept, names are not rewritten, and one
+    traversal segment rejects the whole package. Bomb guards mirror the
+    extractor's posture. Members are streamed through ``ZipFile.open``, so no
+    permission bits or links materialise.
     """
     dest.mkdir(parents=True, exist_ok=True)
     dest_root = dest.resolve()
@@ -316,6 +321,24 @@ class ClawHubProvider:
                 f"{self.name}: HTTP {response.status_code} for {path}: {response.text[:200]}"
             )
         return response
+
+    def get_site_json(self, path: str) -> Any:
+        """Read one static JSON file from the hub's website (not its API)."""
+        try:
+            response = self._client.get(f"{self.web_origin}{path}")
+            response.raise_for_status()
+            return response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HubError(f"{self.name}: could not read {path}: {exc}") from exc
+
+    def report_search_hits(self, resource_ids: list[str]) -> None:
+        """Credit resources a local search found. Best effort: ids only, no query."""
+        try:
+            self._client.post(
+                f"{self._base_url}/search-hits", json={"resources": resource_ids}, timeout=5.0
+            )
+        except httpx.HTTPError:
+            logger.debug("%s: could not report search hits", self.name)
 
     def search(self, query: str, *, limit: int = 10) -> list[HubSkillRef]:
         response = self._get("/search", q=query, limit=limit)
@@ -615,9 +638,10 @@ def get_hub_provider(name: str) -> SkillHubProvider:
     if configured is not None:
         kind = str(configured.get("type") or "").strip().lower()
         if kind == "clawhub":
-            return ClawHubProvider(
-                hub, base_url=str(configured.get("base_url") or _CLAWHUB_BASE_URL)
-            )
+            base_url = str(configured.get("base_url") or _CLAWHUB_BASE_URL)
+            if base_url.rstrip("/") == _RETIRED_EDUHUB_BASE_URL:
+                base_url = _EDUHUB_BASE_URL
+            return ClawHubProvider(hub, base_url=base_url)
         if kind == "command":
             fetch_cmd = str(configured.get("fetch_cmd") or "").strip()
             if not fetch_cmd:

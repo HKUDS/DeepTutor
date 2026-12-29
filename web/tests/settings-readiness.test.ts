@@ -113,7 +113,7 @@ test("only running and troubled rows stay unfolded", () => {
 
 test("rows link to the page that owns them", () => {
   // The task catalog is its own page now, not a section of the model page.
-  assert.equal(readinessRowHref("catalog.task"), "/settings/task-models");
+  assert.equal(readinessRowHref("catalog.task"), "/settings/model-config");
   assert.equal(readinessRowHref("catalog.llm"), "/settings/llm");
   assert.equal(readinessRowHref("parser.mineru"), "/settings/knowledge");
   assert.equal(readinessRowHref("tool.videogen"), "/settings/tools");

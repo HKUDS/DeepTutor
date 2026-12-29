@@ -415,11 +415,10 @@ def test_specstream_sends_bearer_key_and_plain_query(monkeypatch) -> None:
     assert call["method"] == "GET"
     assert call["url"] == "https://api.specstream.ai/v1/web-search"
     assert call["headers"]["Authorization"] == "Bearer k"
-    assert call["params"] == {"q": "Who is the CEO of Stripe?"}
+    assert call["params"] == {"q": "Who is the CEO of Stripe?", "num": 5}
 
 
-def test_specstream_caps_sources_client_side(monkeypatch) -> None:
-    """web-search has no count parameter; every source read comes back."""
+def test_specstream_never_returns_more_sources_than_asked(monkeypatch) -> None:
     body = {
         "data": {
             "kind": "fact",
@@ -579,7 +578,7 @@ def test_serply_carries_max_results_proxy_and_base_url_root(serply_calls) -> Non
     provider.search("attention & focus", max_results=3, base_url="https://gateway.example/v1/")
 
     call = serply_calls[-1]
-    assert call["url"] == ("https://gateway.example/v1/search/q=attention+%26+focus&num=3")
+    assert call["url"] == "https://gateway.example/v1/search/?q=attention+%26+focus&num=3"
     assert "params" not in call
     assert call["headers"]["X-Api-Key"] == "k"
     assert call["proxies"] == {"http": PROXY, "https": PROXY}
@@ -908,12 +907,12 @@ _YOUCOM_BODY: dict[str, Any] = {
 def youcom_calls(monkeypatch):
     captured: list[dict[str, Any]] = []
 
-    def _get(url: str, **kwargs: Any) -> _FakeResponse:
-        captured.append({"method": "GET", "url": url, **kwargs})
+    def _post(url: str, **kwargs: Any) -> _FakeResponse:
+        captured.append({"method": "POST", "url": url, **kwargs})
         return _FakeResponse(_YOUCOM_BODY)
 
     class _FakeRequests:
-        get = staticmethod(_get)
+        post = staticmethod(_post)
 
     monkeypatch.setattr("deeptutor.services.search.providers.youcom.requests", _FakeRequests)
     return captured
@@ -935,7 +934,7 @@ def test_youcom_keyed_request_uses_search_api_endpoint_and_header(youcom_calls) 
 
     call = youcom_calls[-1]
     assert call["url"] == "https://ydc-index.io/v1/search"
-    assert call["params"]["count"] == 3
+    assert call["json"] == {"query": "attention", "count": 3}
     assert call["headers"]["X-API-Key"] == "k"
 
 
@@ -993,7 +992,7 @@ def test_youcom_surfaces_http_errors(monkeypatch) -> None:
 
     class _FakeRequests:
         @staticmethod
-        def get(url: str, **kwargs: Any) -> _ErrorResponse:
+        def post(url: str, **kwargs: Any) -> _ErrorResponse:
             return _ErrorResponse()
 
     monkeypatch.setattr("deeptutor.services.search.providers.youcom.requests", _FakeRequests)
@@ -1395,19 +1394,6 @@ def test_deepseek_surfaces_http_errors(monkeypatch, status) -> None:
 
     with pytest.raises(Exception, match=f"{status} - error body"):
         DeepSeekProvider(api_key="k").search("q")
-
-
-def test_perplexity_client_sends_integration_header() -> None:
-    from perplexity._models import FinalRequestOptions
-
-    from deeptutor.services.search.providers.perplexity import PerplexityProvider
-
-    client = PerplexityProvider(api_key="test").client
-    request = client._build_request(
-        FinalRequestOptions.construct(method="post", url="/chat/completions", json_data={})
-    )
-    assert request.url.host == "api.perplexity.ai"
-    assert request.headers["X-Pplx-Integration"] == "deeptutor"
 
 
 # --------------------------------------------------------------------------

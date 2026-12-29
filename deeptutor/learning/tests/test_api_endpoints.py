@@ -4,7 +4,7 @@ import json
 import time
 from unittest.mock import AsyncMock, patch
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.testclient import TestClient
 import pytest
 
@@ -18,7 +18,7 @@ from deeptutor.learning.models import (
     QuizAttempt,
 )
 from deeptutor.learning.scheduler import SpacedRepetitionScheduler
-from deeptutor.learning.service import LearningService
+from deeptutor.learning.service import LearningService, NoPendingInteractionError
 from deeptutor.learning.storage import LearningStore
 
 
@@ -1326,6 +1326,477 @@ class TestObjectiveReport:
 
 
 # -- POST /progress/{book_id}/skip-question -------------------------------
+
+
+class TestManualObjectiveActions:
+    def _path(self, client, app, *, pending=False, group=False):
+        modules = [_module_payload("m1", "kp1"), _module_payload("m2", "kp2")]
+        response = client.post(
+            "/api/mastery-paths/progress/manual/init-modules", json={"modules": modules}
+        )
+        assert response.status_code == 200
+        store = LearningStore(root=app.state.learning_root)
+        if pending:
+            question = PendingQuestion(
+                question_id="manual-question",
+                knowledge_point_id="kp2" if group else "kp1",
+                module_id="m2" if group else "m1",
+                prompt="Explain the missing diagram",
+                expected_answer="" if group else "A diagram is required",
+                question_type="group" if group else "short_answer",
+                questions=[
+                    PendingQuestion(
+                        question_id="leaf-question",
+                        knowledge_point_id="kp1",
+                        module_id="m1",
+                        prompt="Explain the missing diagram",
+                        expected_answer="A diagram is required",
+                    ),
+                    PendingQuestion(
+                        question_id="other-leaf",
+                        knowledge_point_id="kp2",
+                        module_id="m2",
+                        prompt="Explain the second diagram",
+                        expected_answer="A second diagram is required",
+                    ),
+                ]
+                if group
+                else [],
+            )
+            LearningService(store).register_question("manual", question, session_id="session")
+        return store
+
+    def test_pending_map_does_not_link_a_replaced_group_to_the_new_session(
+        self, client, app, monkeypatch
+    ):
+        store = self._path(client, app, pending=True, group=True)
+        service = LearningService(store)
+        old = store.load("manual").pending_question
+        get_active = LearningStore.get_active_interaction
+        replacement = old.model_copy(update={"question_id": "new-group"})
+
+        def read_after_replacement(current, path_id):
+            monkeypatch.setattr(LearningStore, "get_active_interaction", get_active)
+            service.register_question(
+                path_id,
+                replacement,
+                pending_action="replace",
+                replace_question_id=old.question_id,
+                session_id="new-session",
+            )
+            return get_active(current, path_id)
+
+        monkeypatch.setattr(LearningStore, "get_active_interaction", read_after_replacement)
+        response = client.get("/api/mastery-paths/progress/manual/map")
+
+        assert response.status_code == 200, response.text
+        step = response.json()["next"]
+        assert step["pending_question"]["question_id"] == old.question_id
+        assert step["session_id"] == ""
+        assert "active_group" not in step
+        refreshed = client.get("/api/mastery-paths/progress/manual/map").json()["next"]
+        assert refreshed["pending_question"]["question_id"] == "new-group"
+        assert refreshed["session_id"] == "new-session"
+
+    @pytest.mark.parametrize("group", [False, True])
+    def test_confirm_mastery_releases_matching_question_and_preserves_evidence(
+        self, client, app, group
+    ):
+        store = self._path(client, app, pending=True, group=group)
+        progress = store.load("manual")
+        progress.quiz_attempts.append(
+            QuizAttempt(
+                question_id="earlier-answer",
+                knowledge_point_id="kp1",
+                is_correct=False,
+                user_answer="An equivalent explanation",
+            )
+        )
+        progress.mastery_levels["kp1"] = 0.2
+        progress.qualitative_mastery["kp1"] = False
+        store.save(progress)
+        before = store.load("manual")
+        response = client.post(
+            "/api/mastery-paths/topics/manual/objectives/kp1/override",
+            json={"mastered": True, "note": "My equivalent answer was marked wrong"},
+        )
+        assert response.status_code == 200
+        progress = store.load("manual")
+        if group:
+            assert progress.pending_question.question_id == "manual-question"
+            assert store.get_active_interaction("manual").skipped_group_results.keys() == {
+                "leaf-question"
+            }
+        else:
+            assert progress.pending_question is None
+            assert store.get_active_interaction("manual") is None
+            assert store.get_interaction("manual", "manual-question").status.value == "abandoned"
+        assert progress.quiz_attempts == before.quiz_attempts
+        assert progress.mastery_levels == before.mastery_levels
+        assert progress.qualitative_mastery == before.qualitative_mastery
+        assert progress.learning_evidence == before.learning_evidence
+        assert progress.review_queue == before.review_queue
+        summary = client.get("/api/mastery-paths/progress/manual/map").json()
+        assert summary["next"]["knowledge_point_id"] == "kp2"
+        assert (summary["next"]["action"] == "answer_pending") == group
+        assert summary["map"]["counts"]["mastered"] == 1
+        assert summary["map"]["modules"][0]["knowledge_points"][0]["mastery_source"] == "learner"
+
+        undone = client.post(
+            "/api/mastery-paths/topics/manual/objectives/kp1/override",
+            json={"mastered": False},
+        )
+        assert undone.status_code == 200
+        assert undone.json()["map"]["counts"]["mastered"] == 0
+        assert bool(store.load("manual").pending_question) == group
+
+    def test_confirm_other_objective_keeps_pending_question(self, client, app):
+        store = self._path(client, app, pending=True)
+        response = client.post(
+            "/api/mastery-paths/topics/manual/objectives/kp2/override",
+            json={"mastered": True},
+        )
+        assert response.status_code == 200
+        assert store.load("manual").pending_question.question_id == "manual-question"
+        assert store.get_active_interaction("manual") is not None
+
+    @pytest.mark.parametrize("action,body", [("override", {"mastered": True}), ("defer", {})])
+    def test_releasing_both_leaves_closes_an_unanswered_group(self, client, app, action, body):
+        self._path(client, app, pending=True, group=True)
+        topic = "/api/mastery-paths/topics/manual"
+        before = client.get(topic).json()
+        for objective in ("kp1", "kp2"):
+            response = client.post(f"{topic}/objectives/{objective}/{action}", json=body)
+            assert response.status_code == 200, response.text
+
+        refreshed = client.get(topic).json()
+        assert refreshed["path_revision"] > before["path_revision"]
+        assert refreshed["next"]["pending_question"] is None
+        assert "active_group" not in refreshed["next"]
+        reloaded = LearningStore(root=app.state.learning_root)
+        assert reloaded.get_interaction("manual", "manual-question").status.value == "abandoned"
+        with pytest.raises(NoPendingInteractionError):
+            LearningService(reloaded).grade_interaction(
+                "manual", answer="", question_id="manual-question", answers={"leaf-question": "A"}
+            )
+        assert not reloaded.load("manual").quiz_attempts
+
+    @pytest.mark.parametrize("action,body", [("override", {"mastered": True}), ("defer", {})])
+    def test_releasing_last_open_leaf_closes_partially_graded_group(
+        self, client, app, action, body
+    ):
+        store = self._path(client, app, pending=True, group=True)
+        _, partial, _ = LearningService(store).grade_interaction(
+            "manual",
+            answer="",
+            question_id="manual-question",
+            answers={"other-leaf": "A second diagram is required"},
+        )
+        assert partial.result["remaining_question_ids"] == ["leaf-question"]
+        topic = "/api/mastery-paths/topics/manual"
+        before = client.get(topic).json()
+        assert before["next"]["session_id"] == "session"
+        assert before["next"]["active_group"]["states"] == {
+            "leaf-question": "open",
+            "other-leaf": "graded",
+        }
+
+        response = client.post(f"{topic}/objectives/kp1/{action}", json=body)
+        assert response.status_code == 200, response.text
+        refreshed = client.get(topic).json()
+        assert refreshed["path_revision"] > before["path_revision"]
+        assert refreshed["next"]["pending_question"] is None
+        assert "active_group" not in refreshed["next"]
+        reloaded = LearningStore(root=app.state.learning_root)
+        assert reloaded.get_active_interaction("manual") is None
+        assert reloaded.get_interaction("manual", "manual-question").status.value == "abandoned"
+        assert [a.question_id for a in reloaded.load("manual").quiz_attempts] == ["other-leaf"]
+
+    @pytest.mark.parametrize("action,body", [("override", {"mastered": True}), ("defer", {})])
+    @pytest.mark.parametrize("answered_target", [False, True])
+    def test_submitted_sibling_can_be_graded_after_manual_action(
+        self, client, app, action, body, answered_target
+    ):
+        store = self._path(client, app, pending=True, group=True)
+        service = LearningService(store)
+        answers = {"other-leaf": "A second diagram is required"}
+        if answered_target:
+            answers["leaf-question"] = "A diagram is required"
+        service.record_question_answer(
+            "manual", "", interaction_id="manual-question", answers=answers
+        )
+
+        response = client.post(
+            f"/api/mastery-paths/topics/manual/objectives/kp1/{action}", json=body
+        )
+        assert response.status_code == 200, response.text
+        progress, group, replayed = service.grade_interaction(
+            "manual", answer="", question_id="manual-question"
+        )
+        assert not replayed
+        assert group.answers == answers
+        first, second = group.result["results"]
+        assert first["question_id"] == "leaf-question"
+        assert first["skipped"] and first["final"] and first["is_correct"] is None
+        assert second["question_id"] == "other-leaf" and second["is_correct"]
+        assert group.result["complete"]
+        assert group.result["remaining_question_ids"] == []
+        assert group.status.value == "graded"
+        assert progress.pending_question is None
+        assert [(a.question_id, a.is_correct) for a in progress.quiz_attempts] == [
+            ("other-leaf", True)
+        ]
+        progress, _, replayed = service.grade_interaction(
+            "manual", answer="", question_id="manual-question", answers=answers
+        )
+        assert replayed
+        assert len(progress.quiz_attempts) == 1
+
+    @pytest.mark.parametrize("pending", [False, True])
+    def test_defer_moves_on_even_without_a_question_and_earns_no_mastery(
+        self, client, app, pending
+    ):
+        store = self._path(client, app, pending=pending)
+        response = client.post(
+            "/api/mastery-paths/topics/manual/objectives/kp1/defer",
+            json={"note": "The question is missing"},
+        )
+        assert response.status_code == 200, response.text
+        progress = store.load("manual")
+        assert progress.pending_question is None
+        assert store.get_active_interaction("manual") is None
+        assert progress.quiz_attempts == []
+        assert progress.learning_evidence == []
+        assert progress.learner_mastery_overrides == {}
+        assert progress.deferred_objectives["kp1"].note == "The question is missing"
+        summary = response.json()["map"]
+        assert summary["counts"]["mastered"] == 0
+        assert summary["complete"] is False
+        assert summary["modules"][0]["knowledge_points"][0]["deferred"] is True
+        next_step = client.get("/api/mastery-paths/progress/manual/map").json()["next"]
+        assert next_step["knowledge_point_id"] == "kp2"
+        assert next_step["action"] != "answer_pending"
+
+    @pytest.mark.parametrize(
+        "path,objective,body,status",
+        [
+            ("missing", "kp1", {}, 404),
+            ("manual", "missing", {}, 404),
+            ("a\\b", "kp1", {}, 400),
+            ("manual", "kp1", {"note": "x" * 501}, 422),
+        ],
+    )
+    def test_invalid_deferral_preserves_progress(self, client, app, path, objective, body, status):
+        store = self._path(client, app, pending=True)
+        before = store.load("manual")
+        response = client.post(
+            f"/api/mastery-paths/topics/{path}/objectives/{objective}/defer", json=body
+        )
+        assert response.status_code == status, response.text
+        assert store.load("manual") == before
+
+    def test_rejected_deferral_preserves_mastery_and_active_lesson(self, client, app):
+        store = self._path(client, app)
+        LearningService(store).set_learner_mastery_override("manual", "kp1", mastered=True)
+        lease = store.acquire_path_lease("manual", "lesson-session", "lesson-turn")
+        with patch("deeptutor.api.routers.mastery_path._turn_application_service") as turns:
+            cancel = turns.return_value.cancel_turn_and_wait = AsyncMock(return_value=True)
+            response = client.post("/api/mastery-paths/topics/manual/objectives/kp1/defer", json={})
+        assert response.status_code == 409
+        assert "already mastered" in response.json()["detail"]
+        cancel.assert_not_awaited()
+        assert store.get_path_lease("manual") == lease
+        assert "kp1" in store.load("manual").learner_mastery_overrides
+
+    @pytest.mark.parametrize("action,body", [("override", {"mastered": True}), ("defer", {})])
+    def test_manual_action_waits_for_exclusive_path_access(self, client, app, action, body):
+        store = self._path(client, app, pending=True)
+        before = store.load("manual")
+        store.acquire_path_lease("manual", "__path_api__", "other-mutation", bind_session=False)
+        response = client.post(
+            f"/api/mastery-paths/topics/manual/objectives/kp1/{action}", json=body
+        )
+        assert response.status_code == 409
+        assert store.load("manual") == before
+        assert store.get_active_interaction("manual") is not None
+
+    def test_deferring_last_objective_does_not_complete_the_path(self, client, app):
+        self._path(client, app)
+        for kp_id in ("kp1", "kp2"):
+            response = client.post(
+                f"/api/mastery-paths/topics/manual/objectives/{kp_id}/defer", json={}
+            )
+            assert response.status_code == 200
+        assert response.json()["map"]["counts"]["mastered"] == 0
+        assert response.json()["map"]["complete"] is False
+
+
+class TestResumeDeferredObjective:
+    TOPIC = "/api/mastery-paths/topics/manual"
+    REPORT = "/api/mastery-paths/progress/manual/objectives/kp1"
+
+    def _deferred(self, client, app, note="Come back later"):
+        store = TestManualObjectiveActions()._path(client, app)
+        response = client.post(f"{self.TOPIC}/objectives/kp1/defer", json={"note": note})
+        assert response.status_code == 200, response.text
+        return store, client.get(self.REPORT).json()["objective"]["deferred_at"]
+
+    def _resume(self, client, deferred_at, kp_id="kp1"):
+        return client.post(
+            f"{self.TOPIC}/objectives/{kp_id}/resume", json={"deferred_at": deferred_at}
+        )
+
+    def test_resume_clears_only_this_deferral_and_records_one_event(self, client, app):
+        store = TestManualObjectiveActions()._path(client, app)
+        progress = store.load("manual")
+        progress.quiz_attempts.append(
+            QuizAttempt(
+                question_id="earlier", knowledge_point_id="kp1", is_correct=False, user_answer="No"
+            )
+        )
+        progress.mastery_levels["kp1"] = 0.2
+        store.save(progress)
+        for kp_id in ("kp1", "kp2"):
+            client.post(f"{self.TOPIC}/objectives/{kp_id}/defer", json={"note": kp_id})
+        before = store.load("manual")
+
+        response = self._resume(client, before.deferred_objectives["kp1"].created_at)
+
+        assert response.status_code == 200, response.text
+        after = store.load("manual")
+        assert after.version == before.version + 1
+        assert response.json()["path_revision"] == after.version
+        assert after.deferred_objectives == {"kp2": before.deferred_objectives["kp2"]}
+        ignored = {"version", "updated_at", "deferred_objectives"}
+        assert after.model_dump(exclude=ignored) == before.model_dump(exclude=ignored)
+        next_step = client.get(self.TOPIC).json()["next"]
+        assert next_step["knowledge_point_id"] == "kp1"
+        events = client.get("/api/mastery-paths/progress/manual/events").json()["events"]
+        kinds = [event["event_type"] for event in events]
+        assert kinds.count("objective.deferred") == 2
+        assert kinds.count("objective.deferral_cleared") == 1
+
+    def test_repeated_resume_changes_nothing_and_keeps_the_active_lesson(self, client, app):
+        store, deferred_at = self._deferred(client, app)
+        assert self._resume(client, deferred_at).status_code == 200
+        lease = store.acquire_path_lease("manual", "lesson-session", "lesson-turn")
+        before = store.load("manual")
+        with patch("deeptutor.api.routers.mastery_path._turn_application_service") as turns:
+            cancel = turns.return_value.cancel_turn_and_wait = AsyncMock(return_value=True)
+            response = self._resume(client, deferred_at)
+        assert response.status_code == 200
+        assert response.json()["path_revision"] == before.version
+        assert store.load("manual") == before
+        assert store.get_path_lease("manual") == lease
+        cancel.assert_not_awaited()
+
+    def test_stale_page_cannot_clear_a_newer_deferral(self, client, app):
+        store, old = self._deferred(client, app, note="First")
+        assert self._resume(client, old).status_code == 200
+        client.post(f"{self.TOPIC}/objectives/kp1/defer", json={"note": "Second"})
+        before = store.load("manual")
+        with patch("deeptutor.api.routers.mastery_path._turn_application_service") as turns:
+            response = self._resume(client, old)
+        assert response.status_code == 409
+        turns.assert_not_called()
+        assert store.load("manual") == before
+        assert before.deferred_objectives["kp1"].note == "Second"
+
+    @pytest.mark.parametrize(
+        "change,status", [("question", 200), ("deferred_again", 409), ("deleted", 404)]
+    )
+    def test_change_between_the_check_and_the_lock_wins(self, client, app, change, status):
+        store, deferred_at = self._deferred(client, app)
+        service = LearningService(store)
+        seen = {}
+
+        async def change_state(_path_id):
+            if change == "question":
+                question = PendingQuestion(
+                    question_id="tutor-question",
+                    knowledge_point_id="kp1",
+                    module_id="m1",
+                    prompt="Explain it",
+                    question_type="short_answer",
+                    expected_answer="An explanation",
+                )
+                service.register_question("manual", question, session_id="session")
+            elif change == "deferred_again":
+                service.defer_objective("manual", "kp1", note="Newer")
+            else:
+                store.delete("manual")
+            seen["progress"] = store.load("manual")
+
+        with patch(
+            "deeptutor.api.routers.mastery_path._cancel_active_learning_turn", new=change_state
+        ):
+            response = self._resume(client, deferred_at)
+
+        assert response.status_code == status, response.text
+        assert store.load("manual") == seen["progress"]
+        assert store.get_path_lease("manual") is None
+
+    def test_resume_waits_for_exclusive_path_access(self, client, app):
+        store, deferred_at = self._deferred(client, app)
+        before = store.load("manual")
+        store.acquire_path_lease("manual", "__path_api__", "other-mutation", bind_session=False)
+        assert self._resume(client, deferred_at).status_code == 409
+        assert store.load("manual") == before
+
+    @pytest.mark.parametrize(
+        "path,objective,body,status",
+        [
+            ("missing", "kp1", {"deferred_at": 1}, 404),
+            ("manual", "missing", {"deferred_at": 1}, 404),
+            ("a\\b", "kp1", {"deferred_at": 1}, 400),
+            ("manual", "kp1", {}, 422),
+            ("manual", "kp1", {"deferred_at": None}, 422),
+        ],
+    )
+    def test_invalid_resume_preserves_progress(self, client, app, path, objective, body, status):
+        store, _ = self._deferred(client, app)
+        before = store.load("manual")
+        response = client.post(
+            f"/api/mastery-paths/topics/{path}/objectives/{objective}/resume", json=body
+        )
+        assert response.status_code == status, response.text
+        assert store.load("manual") == before
+        assert not store.exists("missing")
+
+    def test_route_authentication_applies_before_resume(self, client, app):
+        store, deferred_at = self._deferred(client, app)
+        before = store.load("manual")
+
+        async def deny():
+            raise HTTPException(status_code=401, detail="fixture denied")
+
+        guarded = FastAPI()
+        guarded.include_router(router, prefix="/api/mastery-paths", dependencies=[Depends(deny)])
+        assert self._resume(TestClient(guarded), deferred_at).status_code == 401
+        assert store.load("manual") == before
+
+    def test_skip_note_is_only_in_the_objective_report(self, client, app):
+        _, deferred_at = self._deferred(client, app, note="  private reason  ")
+        report = client.get(self.REPORT).json()["objective"]
+        assert report["deferred_note"] == "private reason"
+        assert "private reason" not in client.get(self.TOPIC).text
+        assert "private reason" not in client.get("/api/mastery-paths/progress/manual/map").text
+
+        self._resume(client, deferred_at)
+        report = client.get(self.REPORT).json()["objective"]
+        assert report["deferred_note"] == ""
+        assert report["deferred_at"] is None
+
+    def test_older_client_can_still_defer_and_confirm_without_resume(self, client, app):
+        store, _ = self._deferred(client, app)
+        for mastered in (True, False):
+            response = client.post(
+                f"{self.TOPIC}/objectives/kp1/override", json={"mastered": mastered}
+            )
+            assert response.status_code == 200
+        progress = store.load("manual")
+        assert progress.deferred_objectives == {}
+        assert progress.learner_mastery_overrides == {}
 
 
 class TestSkipPendingQuestion:

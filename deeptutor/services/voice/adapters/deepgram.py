@@ -5,8 +5,8 @@ Deepgram's REST API is not OpenAI-compatible and authenticates with
 
 * ``POST {base}/speak?model=aura-2-thalia-en&encoding=mp3`` with JSON
   ``{"text": "..."}`` returns the audio bytes. The Aura model id *is* the
-  voice, and one request accepts at most 2,000 characters, so longer text is
-  split at sentence boundaries and the audio pieces are joined.
+  voice. One request accepts at most 2,000 characters; the provider's
+  ``max_input_chars`` option makes ``voice.segments`` split longer text.
 * ``POST {base}/listen?model=nova-3&smart_format=true`` takes the raw audio as
   the request body and returns ``results.channels[0].alternatives[0]`` with a
   ``transcript`` and per-word ``start``/``end`` seconds.
@@ -14,10 +14,8 @@ Deepgram's REST API is not OpenAI-compatible and authenticates with
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import math
-import re
 from typing import Any
 
 import httpx
@@ -38,11 +36,8 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_TTS_MODEL = "aura-2-thalia-en"
 DEFAULT_STT_MODEL = "nova-3"
-MAX_SPEAK_CHARS = 2000
 # Words per cue when the transcript has no sentence punctuation to split on.
 _MAX_CUE_WORDS = 30
-
-_SENTENCE_END = re.compile(r"(?<=[.!?。！？；;])\s+|(?<=[。！？；])|\n+")
 
 _STATUS_HINTS = {
     400: "Deepgram rejected the request. Check the model and voice id (for example aura-2-thalia-en or nova-3).",
@@ -79,36 +74,6 @@ def _raise_for_provider(resp: httpx.Response, action: str) -> None:
     )
 
 
-def split_for_speak(text: str, limit: int = MAX_SPEAK_CHARS) -> list[str]:
-    """Pack sentences into pieces of at most ``limit`` characters.
-
-    Sentences longer than the limit are cut at the last space before it (or
-    hard-cut for unspaced scripts) so no request is ever rejected for length.
-    """
-    pieces: list[str] = []
-    current = ""
-    for sentence in (s.strip() for s in _SENTENCE_END.split(text or "")):
-        while len(sentence) > limit:
-            cut = sentence.rfind(" ", 0, limit + 1)
-            cut = cut if cut > limit // 2 else limit
-            head, sentence = sentence[:cut].strip(), sentence[cut:].strip()
-            if current:
-                pieces.append(current)
-                current = ""
-            pieces.append(head)
-        if not sentence:
-            continue
-        joined = f"{current} {sentence}" if current else sentence
-        if len(joined) <= limit:
-            current = joined
-        else:
-            pieces.append(current)
-            current = sentence
-    if current:
-        pieces.append(current)
-    return pieces
-
-
 def _speak_model(config: TTSConfig) -> str:
     """Aura voices are model ids; a full ``aura-*`` voice overrides the model."""
     voice = (config.voice or "").strip()
@@ -118,21 +83,20 @@ def _speak_model(config: TTSConfig) -> str:
 
 
 class DeepgramTTSAdapter(BaseTTSAdapter):
-    """POST ``{base}/speak`` per sentence-packed piece and join the audio."""
+    """POST the text to ``{base}/speak`` and return the audio."""
 
     async def synthesize(self, text: str, config: TTSConfig) -> tuple[bytes, str]:
         fmt = (config.response_format or "mp3").strip().lower()
         if fmt not in {"mp3", "wav"}:
             raise VoiceProviderError("Deepgram TTS in DeepTutor supports mp3 or wav output.")
-        pieces = split_for_speak(text)
-        if not pieces:
+        if not text.strip():
             raise VoiceProviderError("Nothing to speak.")
 
         params: dict[str, Any] = {"model": _speak_model(config)}
         if fmt == "mp3":
             params["encoding"] = "mp3"
         else:
-            # Headerless PCM concatenates cleanly; wrap it once at the end.
+            # Ask for bare PCM and write a WAV header with the real length.
             params |= {
                 "encoding": "linear16",
                 "container": "none",
@@ -144,24 +108,18 @@ class DeepgramTTSAdapter(BaseTTSAdapter):
             **(config.extra_headers or {}),
         }
         url = _join(config.base_url, "speak")
-        logger.debug("Deepgram TTS url=%s model=%s pieces=%d", url, params["model"], len(pieces))
-
-        async def speak(client: httpx.AsyncClient, piece: str) -> bytes:
-            resp = await client.post(url, params=params, headers=headers, json={"text": piece})
-            _raise_for_provider(resp, "Deepgram TTS synthesis")
-            if not resp.content:
-                raise VoiceProviderError("Deepgram TTS returned empty audio.")
-            return resp.content
-
+        logger.debug("Deepgram TTS url=%s model=%s", url, params["model"])
         try:
             async with httpx.AsyncClient(timeout=config.request_timeout) as client:
-                parts = await asyncio.gather(*(speak(client, piece) for piece in pieces))
+                resp = await client.post(url, params=params, headers=headers, json={"text": text})
         except httpx.HTTPError as exc:
             raise VoiceProviderError(f"Deepgram TTS request error: {exc}") from exc
-        audio = b"".join(parts)
+        _raise_for_provider(resp, "Deepgram TTS synthesis")
+        if not resp.content:
+            raise VoiceProviderError("Deepgram TTS returned empty audio.")
         if fmt == "wav":
-            return pcm_to_wav(audio, config.sample_rate), "audio/wav"
-        return audio, "audio/mpeg"
+            return pcm_to_wav(resp.content, config.sample_rate), "audio/wav"
+        return resp.content, "audio/mpeg"
 
 
 def _words_to_cues(words: list[Any]) -> list[TranscriptCue]:
@@ -253,4 +211,4 @@ class DeepgramSTTAdapter(BaseSTTAdapter):
         return [TranscriptCue(0.0, 0.0, text, timed=False)] if text else []
 
 
-__all__ = ["DeepgramSTTAdapter", "DeepgramTTSAdapter", "split_for_speak"]
+__all__ = ["DeepgramSTTAdapter", "DeepgramTTSAdapter"]

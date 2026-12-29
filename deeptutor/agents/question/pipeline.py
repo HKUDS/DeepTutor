@@ -32,7 +32,7 @@ import json
 import logging
 from pathlib import Path
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from deeptutor.agents._shared.capability_result import emit_capability_result
 from deeptutor.agents._shared.tool_composition import (
@@ -87,6 +87,9 @@ from deeptutor.services.prompt.language import append_language_directive
 from deeptutor.services.sandbox import exec_capability_available
 from deeptutor.utils.json_parser import parse_json_response
 
+if TYPE_CHECKING:
+    from deeptutor.services.rag.pipelines.pageindex.tools import PageIndexToolContext
+
 logger = logging.getLogger(__name__)
 
 
@@ -96,6 +99,7 @@ FEATURE = "deep_question"
 STAGE_EXPLORING = "exploring"
 STAGE_PLANNING = "planning"
 STAGE_QUIZZING = "quizzing"
+_KB_TOOLS = frozenset({"rag", "kb_files", "knowledge_frontier"})
 
 LABEL_THINK = "THINK"
 LABEL_TOOL = "TOOL"
@@ -147,11 +151,16 @@ DEFAULT_MAX_QUIZ_ITERATIONS_PER_QUESTION = 5
 # with them: it had been dead since it was written, referenced nowhere.
 FINALIZATION_REPAIR_ATTEMPTS = 2
 # Tool-result summarizer (Phase 1 reflection step). The summarizer runs
-# after every tool_result returned during Explore; its compressed output
-# replaces the raw tool message in the loop's buffer so subsequent
-# iterations — and the exploration_trace passed downstream — see only the
-# distilled version. Cost: one extra main-model LLM call per tool result.
+# after valid, non-empty tool results returned during Explore (skipping
+# error, duplicate, skipped, empty_content, and ambiguous outcomes); its
+# compressed output replaces the raw tool message in the loop's buffer so
+# subsequent iterations — and the exploration_trace passed downstream —
+# see the distilled version. Cost: one extra main-model LLM call per
+# summarized tool result.
 TOOL_SUMMARIZER_TEMPERATURE = 0.2
+_NON_SUMMARIZABLE_TOOL_STATUSES: frozenset[str] = frozenset(
+    {"error", "duplicate", "skipped", "empty_content", "ambiguous"}
+)
 
 
 class QuestionType(StrEnum):
@@ -170,6 +179,7 @@ _VALID_QUESTION_TYPES: frozenset[str] = frozenset(qt.value for qt in QuestionTyp
 _TYPES_WITH_OPTIONS: frozenset[str] = frozenset({QuestionType.CHOICE.value})
 _VALID_DIFFICULTIES = ("easy", "medium", "hard")
 _CHOICE_KEYS = ("A", "B", "C", "D")
+_LABELED_CHOICE_OPTION_RE = re.compile(r"^\s*([A-Da-d])\s*[:：.)\-]\s*(.+?)\s*$")
 _FILL_IN_BLANK_TOKEN = "____"
 _CONCEPT_ANSWERS: frozenset[str] = frozenset({"true", "false"})
 
@@ -332,6 +342,30 @@ def _apply_per_type_counts(
     return adjusted
 
 
+def _parse_labeled_choice_options(raw_options: list[Any]) -> dict[str, str]:
+    """Read the canonical A–D object from a labeled option list.
+
+    Some models answer the repair prompt with ``["A: 14", "B: 17", "C: 18",
+    "D: 20"]`` instead of the schema's object. That list is unambiguous only
+    when every entry is a string carrying a distinct A–D label and all four
+    labels are present. Anything else returns an empty mapping so the strict
+    schema check still rejects it.
+    """
+    clean: dict[str, str] = {}
+    for item in raw_options:
+        if not isinstance(item, str):
+            return {}
+        match = _LABELED_CHOICE_OPTION_RE.match(item)
+        if match is None:
+            return {}
+        key = match.group(1).upper()
+        value = match.group(2).strip()
+        if key in clean or not value:
+            return {}
+        clean[key] = value
+    return clean if set(clean) == set(_CHOICE_KEYS) else {}
+
+
 # ---------------------------------------------------------------------------
 # Data shapes
 # ---------------------------------------------------------------------------
@@ -406,7 +440,11 @@ class QuestionPipeline:
         runtime_config: dict[str, Any] | None = None,
     ) -> None:
         self.language = parse_language(language)
+        # The legacy coordinator can still supply a single fallback. A real
+        # turn carries the complete, user-selected scope in UnifiedContext.
         self.kb_name = (kb_name or "").strip() or None
+        self._rag_kbs = [self.kb_name] if self.kb_name else []
+        self._pageindex_tool_context: dict[str, PageIndexToolContext] | None = None
         self.enabled_tools = list(enabled_tools or [])
         self.runtime_config: dict[str, Any] = dict(runtime_config or {})
 
@@ -506,6 +544,14 @@ class QuestionPipeline:
         each type to produce; when supplied, it must sum to
         ``num_questions`` (caller's responsibility).
         """
+        if templates_override is not None and not templates_override:
+            raise ValueError(
+                self._t(
+                    "notices.mimic_empty",
+                    default="No usable questions were found in the selected exam paper.",
+                )
+            )
+
         attachments = list(attachments or [])
         image_attachments = [a for a in attachments if getattr(a, "type", "") == "image"]
         quiz_history = list(quiz_history or [])
@@ -517,7 +563,7 @@ class QuestionPipeline:
         client = build_openai_client(self.client_config)
 
         try:
-            await self._prepare_pageindex_tools()
+            await self._prepare_pageindex_tools(context.knowledge_bases)
             return await self._run_inner(
                 context=context,
                 user_message=user_message,
@@ -529,7 +575,7 @@ class QuestionPipeline:
                 attachments=attachments,
                 image_attachments=image_attachments,
                 quiz_history=quiz_history,
-                templates_override=list(templates_override) if templates_override else None,
+                templates_override=templates_override,
                 stream=stream,
                 client=client,
             )
@@ -560,7 +606,7 @@ class QuestionPipeline:
             "QuestionPipeline.run: lang=%s kb=%s tools=%s requested=%d "
             "explore_iter=%d quiz_iter/q=%d history=%d mode=%s",
             self.language,
-            self.kb_name,
+            context.knowledge_bases or self._rag_kbs,
             self.enabled_tools,
             num_questions,
             self.max_explore_iterations,
@@ -1499,16 +1545,34 @@ class QuestionPipeline:
                     v = str(value or "").strip()
                     if k in _CHOICE_KEYS and v:
                         clean[k] = v
+            elif isinstance(raw_options, (list, tuple)):
+                clean = _parse_labeled_choice_options(list(raw_options))
             normalized["options"] = clean or None
             if clean and normalized["correct_answer"]:
                 ans = normalized["correct_answer"].upper().strip()
                 if ans in clean:
                     normalized["correct_answer"] = ans
                 else:
-                    for key, value in clean.items():
-                        if normalized["correct_answer"].lower() == value.lower():
+                    answer = normalized["correct_answer"]
+                    text_matches = [
+                        key for key, value in clean.items() if answer.lower() == value.lower()
+                    ]
+                    match = re.fullmatch(
+                        r"(?:\(([a-z])\)|([a-z])\s*[).:\-])(?:\s*(.*))?",
+                        answer,
+                        re.IGNORECASE,
+                    )
+                    if match:
+                        key = (match.group(1) or match.group(2)).upper()
+                        text = (match.group(3) or "").strip().lower()
+                        if (
+                            key in clean
+                            and all(other == key for other in text_matches)
+                            and (text_matches or not text or text == clean[key].strip().lower())
+                        ):
                             normalized["correct_answer"] = key
-                            break
+                    elif len(text_matches) == 1:
+                        normalized["correct_answer"] = text_matches[0]
         elif expected_type == QuestionType.CONCEPT.value:
             # Concept (T/F) answers ride through correct_answer as the lowercase
             # literal "true"/"false". Coerce any Chinese / casing variants the
@@ -1663,31 +1727,48 @@ class QuestionPipeline:
     # ------------------------------------------------------------------
     # Tool integration (mirrors chat's policy)
     # ------------------------------------------------------------------
-    async def _prepare_pageindex_tools(self) -> None:
+    async def _prepare_pageindex_tools(self, knowledge_bases: list[str] | None = None) -> None:
+        """Partition each attached reference once, keeping workspace-qualified IDs intact."""
         from deeptutor.modules.catalog import require_module
 
+        selected = dict.fromkeys(
+            name.strip() for name in (knowledge_bases or [self.kb_name]) if name and name.strip()
+        )
+        self._rag_kbs = []
         self._pageindex_tool_context = None
-        if not self.kb_name:
+        if not selected:
             return
         require_module("knowledge")
         from deeptutor.services.rag.pipelines.pageindex.tools import (
             build_pageindex_tool_context,
         )
 
-        self._pageindex_tool_context = await build_pageindex_tool_context(
-            self.kb_name,
-            base_registry=self.registry,
-        )
-        if self._pageindex_tool_context is not None:
-            self.registry = self._pageindex_tool_context.registry
+        contexts = {}
+        for name in selected:
+            tool_context = await build_pageindex_tool_context(
+                name,
+                base_registry=self.registry,
+                # Two Cloud KBs expose the same SDK method names. Give each
+                # its own binding so source metadata stays with its library.
+                namespace=f"kb{len(contexts) + 1}_" if contexts else "",
+            )
+            if tool_context is None:
+                self._rag_kbs.append(name)
+            else:
+                contexts[name] = tool_context
+                self.registry = tool_context.registry
+        self._pageindex_tool_context = contexts or None
 
     def _pageindex_tool_names(self) -> list[str]:
-        tool_context = getattr(self, "_pageindex_tool_context", None)
-        return [tool.name for tool in tool_context.tools] if tool_context is not None else []
+        return [
+            tool.name
+            for bundle in (self._pageindex_tool_context or {}).values()
+            for tool in bundle.tools
+        ]
 
     def _mount_flags(self, context: UnifiedContext) -> ToolMountFlags:
         return ToolMountFlags(
-            has_kb=bool(self.kb_name and not getattr(self, "_pageindex_tool_context", None)),
+            has_kb=bool(self._rag_kbs),
             has_sources=bool(self._source_index(context)),
             has_memory=user_has_memory(),
             has_notebooks=user_has_notebooks(),
@@ -1716,7 +1797,6 @@ class QuestionPipeline:
 
     def _build_llm_tool_schemas(self, context: UnifiedContext) -> list[dict[str, Any]]:
         schemas = self.registry.build_openai_schemas(self._resolved_tools(context))
-        kb_choices = [self.kb_name] if self.kb_name else []
         source_ids = sorted((self._source_index(context) or {}).keys())
         for schema in schemas:
             function = schema.get("function") if isinstance(schema, dict) else None
@@ -1727,13 +1807,12 @@ class QuestionPipeline:
                 continue
             properties = parameters.get("properties") or {}
             name = function.get("name")
-            if name == "rag" and isinstance(properties, dict):
-                query_schema = properties.get("query")
-                if isinstance(query_schema, dict):
-                    query_schema.setdefault("minLength", 1)
+            if name in _KB_TOOLS and isinstance(properties, dict):
+                if name == "rag" and isinstance(properties.get("query"), dict):
+                    properties["query"].setdefault("minLength", 1)
                 kb_schema = properties.get("kb_name")
-                if isinstance(kb_schema, dict) and kb_choices:
-                    kb_schema["enum"] = kb_choices
+                if isinstance(kb_schema, dict) and self._rag_kbs:
+                    kb_schema["enum"] = self._rag_kbs
             if name == "read_source" and isinstance(properties, dict):
                 sid_schema = properties.get("source_id")
                 if isinstance(sid_schema, dict) and source_ids:
@@ -1759,10 +1838,18 @@ class QuestionPipeline:
             context,
             fallback_task_dir=task_dir,
         )
-        if tool_name == "rag":
-            kwargs.setdefault("mode", "hybrid")
-            if self.kb_name:
-                kwargs.setdefault("kb_name", self.kb_name)
+        if tool_name in _KB_TOOLS:
+            # The schema guides a model, but only the runtime can enforce the
+            # turn's scope. An ambiguous call must not silently read KB #1.
+            kwargs["_attached_kb_names"] = self._rag_kbs
+            if len(self._rag_kbs) == 1:
+                kwargs.setdefault("kb_name", self._rag_kbs[0])
+            if tool_name == "rag":
+                # Only the server may resolve the chosen reference to an
+                # on-disk root and a bound retrieval provider.
+                kwargs.pop("kb_base_dir", None)
+                kwargs.pop("provider", None)
+                kwargs.setdefault("mode", "hybrid")
         elif tool_name in {"reason", "brainstorm"}:
             kwargs.setdefault("context", context.user_message)
         elif tool_name == "web_search":
@@ -1815,36 +1902,48 @@ class QuestionPipeline:
         return "- 无" if self.language == "zh" else "- none"
 
     def _kb_system_note(self) -> str:
-        if not self.kb_name:
-            return ""
-        tool_context = getattr(self, "_pageindex_tool_context", None)
-        if tool_context is not None:
+        notes = []
+        if self._rag_kbs:
+            names = ", ".join(repr(name) for name in self._rag_kbs)
+            notes.append(
+                f"已挂载知识库：{names}。调用 rag 时，每次从中选一个名称填入 kb_name。"
+                if self.language == "zh"
+                else f"Attached knowledge bases: {names}. Use one of these names as kb_name per rag call."
+            )
+        for name, tool_context in (self._pageindex_tool_context or {}).items():
             docs = (
                 "; ".join(
-                    f"{name} (doc_id: {doc_id})"
-                    for name, doc_id in sorted(tool_context.documents.items())
+                    f"{document} (doc_id: {doc_id})"
+                    for document, doc_id in sorted(tool_context.documents.items())
                 )
                 or "(no indexed documents)"
             )
-            tools = ", ".join(self._pageindex_tool_names())
+            tools = ", ".join(tool.name for tool in tool_context.tools)
             instructions = tool_context.instructions.strip()
             if self.language == "zh":
-                return (
-                    f"已挂载 PageIndex 知识库 {self.kb_name!r}。使用这些工具在当前推理循环中"
-                    f"阅读文档，不要调用 rag：{tools}。文档：{docs}。"
+                notes.append(
+                    f"已挂载 PageIndex 知识库 {name!r}。请用这些工具读取此库：{tools}。"
+                    f"文档：{docs}。不要用 rag 检索此库。"
                     + (f"\nPageIndex SDK 阅读说明：\n{instructions}" if instructions else "")
                 )
-            return (
-                f"Attached PageIndex knowledge base: {self.kb_name!r}. Read it inside this "
-                f"reasoning loop with these tools; do not call rag: {tools}. Documents: {docs}."
-                + (f"\nPageIndex SDK reading instructions:\n{instructions}" if instructions else "")
+            else:
+                notes.append(
+                    f"Attached PageIndex knowledge base: {name!r}. Read this library with "
+                    f"{tools}. Documents: {docs}. Do not use rag for this library."
+                    + (
+                        f"\nPageIndex SDK reading instructions:\n{instructions}"
+                        if instructions
+                        else ""
+                    )
+                )
+        if len(self._rag_kbs) + len(self._pageindex_tool_context or {}) > 1:
+            notes.append(
+                "按用户指定的范围取材，默认并行检索每个相关知识库，综合各库的有效证据出题。"
+                if self.language == "zh"
+                else "Unless the user narrows the scope, search each relevant library in "
+                "parallel and draw on the evidence from all of them across the quiz."
             )
-        if self.language == "zh":
-            return f"用户已挂载知识库：{self.kb_name}。调用 rag 时，kb_name 必须填这个名称。"
-        return (
-            f"Attached knowledge bases: {self.kb_name}. When calling rag, kb_name "
-            f"must be {self.kb_name!r}."
-        )
+        return "\n".join(notes)
 
     # ------------------------------------------------------------------
     # LLM call helpers
@@ -2222,9 +2321,11 @@ class _ExploreLoopHost(_BaseLoopHost):
 
     Layers a Tool Summarizer over the base ``dispatch_tools``: after the
     parent dispatch returns, this host fires one main-model LLM call per
-    ``role=tool`` message to compress the raw result into a concise summary,
+    valid ``role=tool`` message (skipping non-summarizable statuses such as
+    ``error``, ``duplicate``, ``skipped``, ``empty_content``, and
+    ``ambiguous``) to compress the raw result into a concise summary,
     streams that summary to a "Reflecting..." trace node, and substitutes it
-    back into the loop's message buffer. Downstream phases see only the
+    back into the loop's message buffer. Downstream phases see the
     summarized version via the exploration_trace.
     """
 
@@ -2241,7 +2342,8 @@ class _ExploreLoopHost(_BaseLoopHost):
         if not self._pipeline.tool_summarizer_enabled or not outcome.tool_messages:
             return outcome
 
-        # Build a tool_call_id → name map so the reflection node carries a
+        # Build a tool_call_id → name map as a fallback when a tool message
+        # omits its ``name`` field so the reflection node carries a
         # human-readable tool label.
         name_by_id: dict[str, str] = {}
         for tc in tool_calls:
@@ -2252,9 +2354,15 @@ class _ExploreLoopHost(_BaseLoopHost):
         summarized: list[dict[str, Any]] = []
         for message in outcome.tool_messages:
             new_message = dict(message)
-            content = str(message.get("content") or "")
             tc_id = str(message.get("tool_call_id") or "")
-            tool_name = name_by_id.get(tc_id, "tool")
+            status = outcome.tool_call_statuses.get(tc_id)
+            if status is None:
+                status = outcome.tool_call_statuses.get(tc_id.strip())
+            if status in _NON_SUMMARIZABLE_TOOL_STATUSES:
+                summarized.append(new_message)
+                continue
+            content = str(message.get("content") or "")
+            tool_name = str(message.get("name") or name_by_id.get(tc_id) or "tool")
             summary = await self._pipeline._summarize_tool_result(
                 tool_name=tool_name,
                 tool_result=content,
@@ -2266,15 +2374,7 @@ class _ExploreLoopHost(_BaseLoopHost):
                 new_message["content"] = summary
             summarized.append(new_message)
 
-        return DispatchOutcome(
-            sources=outcome.sources,
-            tool_messages=summarized,
-            terminate=outcome.terminate,
-            terminate_payload=outcome.terminate_payload,
-            pause=outcome.pause,
-            pause_payload=outcome.pause_payload,
-            pause_tool_call_id=outcome.pause_tool_call_id,
-        )
+        return replace(outcome, tool_messages=summarized)
 
     def build_iteration_trace_meta(self, iteration: int) -> tuple[dict[str, Any], dict[str, Any]]:
         iter_call_id = new_call_id(f"quiz-explore-iter-{iteration}")
