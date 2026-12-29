@@ -1,7 +1,7 @@
 {
   "name": "deeptutor",
   "version": "1.0.0",
-  "description": "Agent skills for DeepTutor: the existing deeptutor-cli skill plus guided setup and troubleshooting, and building and evaluating knowledge bases for RAG.",
+  "description": "Official all-in-one DeepTutor skill: daily usage & Cookbook study workflows, guided setup and bug diagnosis, RAG knowledge bases, EduHub skills & IM Partners, secondary development, and open-source contribution.",
   "author": {
     "name": "HKUDS",
     "url": "https://deeptutor.info"

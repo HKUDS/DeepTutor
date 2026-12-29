@@ -8,6 +8,7 @@ import re
 import defusedxml.ElementTree as ET
 
 from deeptutor.agents._shared.json_output import extract_json_object
+from deeptutor.agents.visualize.form_validation import validate_form_interactions
 
 from .mermaid_mindmap import (
     find_frontmatter_end_index,
@@ -197,9 +198,12 @@ def validate_visualization(code: str, render_type: str) -> tuple[bool, str]:
         return validate_mermaid_mindmap(text, allow_preamble=False)
 
     if render_type == "html":
-        if is_valid_html_document(text):
-            return True, ""
-        return False, "Output does not look like a renderable HTML document."
+        if not is_valid_html_document(text):
+            return False, "Output does not look like a renderable HTML document."
+        lowered = text.lower()
+        if "<form" in lowered and "submit" in lowered:
+            return validate_form_interactions(text)
+        return True, ""
 
     # Unknown render types are not gated.
     return True, ""

@@ -13,6 +13,7 @@ type UiSettingsSlice = Pick<
   | "theme"
   | "language"
   | "responseLanguage"
+  | "linkedResponseLanguageFrom"
   | "codeBlockTheme"
   | "codeBlockShowLineNumbers"
   | "codeBlockWrapLongLines"
@@ -38,6 +39,7 @@ export function UiSettingsProvider({ children }: { children: ReactNode }) {
       theme: source.theme,
       language: source.language,
       responseLanguage: source.responseLanguage,
+      linkedResponseLanguageFrom: source.linkedResponseLanguageFrom,
       codeBlockTheme: source.codeBlockTheme,
       codeBlockShowLineNumbers: source.codeBlockShowLineNumbers,
       codeBlockWrapLongLines: source.codeBlockWrapLongLines,
@@ -57,6 +59,7 @@ export function UiSettingsProvider({ children }: { children: ReactNode }) {
       source.theme,
       source.language,
       source.responseLanguage,
+      source.linkedResponseLanguageFrom,
       source.codeBlockTheme,
       source.codeBlockShowLineNumbers,
       source.codeBlockWrapLongLines,

@@ -144,11 +144,45 @@ def _build_preview(content: str, limit: int = 160, title: str = "") -> str:
     return cleaned[:limit].rstrip() + "…"
 
 
+_CELL_BREAK = re.compile(r"(?<!\\)\|")
+
+
+def _fold(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def _body_matches(content: str, needle: str) -> bool:
+    """Whether a line of the page, as it reads on screen, holds ``needle`` (folded)."""
+    fenced = False
+    for raw in content.splitlines():
+        if _FENCE.match(raw):
+            fenced = not fenced
+            continue
+        line = raw.strip()
+        if not fenced:
+            if line.startswith("|"):
+                if not line.strip("|:- "):
+                    continue
+                line = " · ".join(cell.strip() for cell in _CELL_BREAK.split(line) if cell.strip())
+                line = line.replace("\\|", "|").replace("<br>", " ")
+            # A link reads as its text and an image as its caption, never the address.
+            line = _LINK.sub(r"\1", line.replace("![", "["))
+        if needle in _fold(line):
+            return True
+        # Styling splits a word ("**red** ball"). Text that merely looks like
+        # markup ("2*3", "a<b") was already compared as written.
+        if not fenced and needle in _fold(_TAG.sub("", _EMPHASIS.sub("", line)).replace("*", "")):
+            return True
+    return False
+
+
 class RevisionConflict(ValueError):
     """A write was based on a revision that is no longer current."""
 
 
 _STORE_LOCK = threading.RLock()
+
+_DOC_ID_RE = re.compile(r"[0-9a-f]{8,32}")
 
 
 class CoWriterStorage:
@@ -169,7 +203,7 @@ class CoWriterStorage:
         return self.path_service.get_co_writer_docs_dir()
 
     def doc_root(self, doc_id: str) -> Path:
-        if not re.fullmatch(r"[0-9a-f]{8,32}", doc_id):
+        if not _DOC_ID_RE.fullmatch(doc_id):
             raise ValueError("Invalid page ID")
         return self.path_service.get_co_writer_doc_root(doc_id)
 
@@ -198,20 +232,31 @@ class CoWriterStorage:
             return []
         ids: list[str] = []
         for child in root.iterdir():
-            if child.is_dir() and child.name.startswith("doc_"):
-                ids.append(child.name[len("doc_") :])
+            if not child.is_dir() or not child.name.startswith("doc_"):
+                continue
+            doc_id = child.name[len("doc_") :]
+            # Skip stray folders (manual backups, sync artifacts) whose
+            # suffix is not a document id; one of them must not make the
+            # whole list fail the way an unreadable manifest does not.
+            if _DOC_ID_RE.fullmatch(doc_id):
+                ids.append(doc_id)
         return ids
 
-    def list_documents(self) -> list[CoWriterDocumentSummary]:
+    def list_documents(self, query: str = "") -> list[CoWriterDocumentSummary]:
+        """Every page, or those whose title or whole body contains ``query``."""
+        needle = _fold(query)
         summaries: list[CoWriterDocumentSummary] = []
         for doc_id in self.list_doc_ids():
             doc = self.load_document(doc_id)
             if doc is None:
                 continue
+            title = doc.title or _derive_title(doc.content)
+            if needle and needle not in _fold(title) and not _body_matches(doc.content, needle):
+                continue
             summaries.append(
                 CoWriterDocumentSummary(
                     id=doc.id,
-                    title=doc.title or _derive_title(doc.content),
+                    title=title,
                     created_at=doc.created_at,
                     updated_at=doc.updated_at,
                     preview=_build_preview(doc.content, title=doc.title),

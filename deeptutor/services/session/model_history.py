@@ -8,6 +8,7 @@ an older database without this metadata continues to use display history.
 from __future__ import annotations
 
 from copy import deepcopy
+import hashlib
 import json
 from typing import Any
 
@@ -39,6 +40,63 @@ _MESSAGE_KEYS = frozenset(
         "_lesson_packet",
     }
 )
+
+
+def model_route(
+    config: Any, *, provider: str | None = None, model: str | None = None
+) -> dict[str, str]:
+    """Scope private continuations to a connection, not just a public model ID.
+
+    Two compatible gateways can share both model and binding. Persist only a
+    digest of the endpoint, protocol and credential identity, never the values.
+    """
+    route = {
+        "provider": provider or getattr(config, "binding", "") or "",
+        "model": model or getattr(config, "model", "") or "",
+    }
+    identity = {}
+    for key in (
+        "provider_name",
+        "provider_mode",
+        "base_url",
+        "effective_url",
+        "api_format",
+        "wire_api",
+        "api_version",
+        "api_key",
+        "extra_headers",
+    ):
+        value = getattr(config, key, None)
+        if isinstance(value, (str, dict, list)) and value:
+            identity[key] = value
+    if identity:
+        serialized = json.dumps(identity, sort_keys=True, separators=(",", ":"))
+        route["connection"] = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+    return route
+
+
+def matches_model_route(previous_route: Any, route: Any) -> bool:
+    """A legacy record cannot prove ownership on a connection-aware route."""
+    return isinstance(previous_route, dict) and bool(previous_route) and previous_route == route
+
+
+def invalidate_snapshots(metadata: dict[str, Any]) -> bool:
+    """Remove derived facts after a deletion, keeping whole model/tool exchanges."""
+    turn = metadata.get(MODEL_TURN_KEY)
+    if not isinstance(turn, dict) or not isinstance(turn.get("messages"), list):
+        return False
+    rows = turn["messages"]
+    retained = [
+        row
+        for row in rows
+        if not (
+            isinstance(row, dict) and row.get("role") == "user" and row.get("_context_snapshot")
+        )
+    ]
+    if len(retained) == len(rows):
+        return False
+    turn["messages"] = retained
+    return True
 
 
 def _is_complete_model_turn(value: Any) -> bool:
@@ -116,6 +174,18 @@ def normalize_model_turn(value: Any) -> dict[str, Any] | None:
     for key in ("system", "tools", "route", "request_fingerprint", "tool_schemas_rejected"):
         if key in value:
             record[key] = value[key]
+    calibration = value.get("context_calibration")
+    if (
+        isinstance(calibration, dict)
+        and isinstance(calibration.get("counter"), str)
+        and all(
+            type(calibration.get(key)) is int and calibration[key] > 0
+            for key in ("observed", "estimated")
+        )
+    ):
+        record["context_calibration"] = {
+            key: calibration[key] for key in ("counter", "observed", "estimated")
+        }
     try:
         return _json_copy(record)
     except (_NotPlainJson, RecursionError):
@@ -169,13 +239,15 @@ def has_model_turn(row: dict[str, Any]) -> bool:
     return isinstance(metadata, dict) and _is_complete_model_turn(metadata.get(MODEL_TURN_KEY))
 
 
-def history_groups(rows: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+def history_groups(
+    rows: list[dict[str, Any]], *, pair_legacy: bool = False
+) -> list[list[dict[str, Any]]]:
     """Keep an admitted user and its assistant together across budget cuts."""
     groups: list[list[dict[str, Any]]] = []
     for row in rows:
         if (
             row.get("role") == "assistant"
-            and has_model_turn(row)
+            and (pair_legacy or has_model_turn(row))
             and groups
             and groups[-1][-1].get("role") == "user"
         ):
@@ -246,7 +318,7 @@ def replay_group(
                             state = None
                         if isinstance(state, dict) and isinstance(state.get("path_id"), str):
                             message["content"] = prefix.rstrip()
-            if route and record.get("route") and record["route"] != route:
+            if route and not matches_model_route(record.get("route"), route):
                 # Signed thinking/encrypted response items belong to the route
                 # that produced them. Tool evidence and public text are portable.
                 for message in messages:
@@ -259,7 +331,7 @@ def replay_group(
     for row in rows:
         expanded = expand_message_context(row)
         metadata = row.get("metadata") or {}
-        if row.get("role") == "assistant" and expanded:
+        if row.get("role") == "assistant" and expanded and not (route and route.get("connection")):
             from .provider_response_state import normalize_provider_response_state
 
             state = normalize_provider_response_state(metadata.get("provider_response_state"))
@@ -283,6 +355,37 @@ def summary_snapshot(summary: str) -> dict[str, Any] | None:
         "content": f"[Conversation summary]\n{cleaned}",
         "_context_snapshot": SUMMARY_SNAPSHOT_NAME,
     }
+
+
+def with_current_summary_only(rows: list[dict[str, Any]], summary: str) -> list[dict[str, Any]]:
+    """Drop stale tagged summaries from a detached projection of the selected branch.
+
+    Legacy deletions could clear the cursor while leaving an archived copy in
+    a later model turn. Keep unchanged snapshots byte-for-byte for prompt reuse.
+    Never match text alone, since the learner might quote a summary.
+    """
+    current = summary_snapshot(summary)
+    projected = []
+    for row in rows:
+        metadata = row.get("metadata") or {}
+        turn = metadata.get(MODEL_TURN_KEY) if isinstance(metadata, dict) else None
+        messages = turn.get("messages") if isinstance(turn, dict) else None
+        if isinstance(messages, list):
+            kept = [
+                message
+                for message in messages
+                if not (
+                    isinstance(message, dict)
+                    and message.get("role") == "user"
+                    and message.get("_context_snapshot") == SUMMARY_SNAPSHOT_NAME
+                    and (not current or message.get("content") != current["content"])
+                )
+            ]
+            if len(kept) != len(messages):
+                turn = {**turn, "messages": kept}
+                row = {**row, "metadata": {**metadata, MODEL_TURN_KEY: turn}}
+        projected.append(row)
+    return projected
 
 
 def replay_history(

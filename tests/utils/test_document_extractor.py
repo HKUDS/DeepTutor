@@ -574,7 +574,15 @@ class TestExtractEpub:
         assert infos[0].compress_type == zipfile.ZIP_STORED
         assert mimetype == b"application/epub+zip"
 
-    def test_malformed_xhtml_uses_tolerant_html_fallback(self) -> None:
+    @pytest.mark.parametrize(
+        "body",
+        [
+            "</head><body><p>Broken &nbsp; chapter</p></body>",
+            "<body><p>Broken &nbsp; chapter</p></body>",
+            "<span>Broken &nbsp; chapter</span>",
+        ],
+    )
+    def test_malformed_xhtml_uses_tolerant_html_fallback(self, body: str) -> None:
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as zf:
             zf.writestr("mimetype", "application/epub+zip")
@@ -587,13 +595,19 @@ class TestExtractEpub:
                 '<item id="c1" href="good.xhtml"/></manifest>'
                 '<spine><itemref idref="c0"/><itemref idref="c1"/></spine></package>',
             )
-            zf.writestr("OEBPS/bad.xhtml", "<html><body><p>Broken &nbsp; chapter</p></body></html>")
+            zf.writestr(
+                "OEBPS/bad.xhtml",
+                "<html><head><title>Book metadata</title><style>p { color: red }</style>"
+                f"{body}</html>",
+            )
             zf.writestr("OEBPS/good.xhtml", "<html><body><p>Readable chapter.</p></body></html>")
 
         text = extract_text_from_bytes("book.epub", buf.getvalue())
 
         assert "Readable chapter." in text
         assert "Broken chapter" in text
+        assert "Book metadata" not in text
+        assert "color: red" not in text
 
     def test_rejects_suspicious_compression_ratio(self) -> None:
         buf = io.BytesIO()
@@ -751,6 +765,34 @@ class TestTruncation:
 
 
 class TestExtractDocumentsFromRecords:
+    @pytest.mark.parametrize("per_doc,total", [(10, 200), (200, 10)])
+    def test_replay_keeps_original_truncation_notice(self, per_doc: int, total: int) -> None:
+        limits = (200, 200, per_doc, total)
+        first, records = extract_documents_from_records(
+            [{"filename": "a.txt", "base64": base64.b64encode(b"a" * 50).decode()}],
+            limits=limits,
+        )
+        replay, _ = extract_documents_from_records(
+            [{"filename": "a.txt", "_replay_text": records[0]["extracted_text"]}],
+            limits=limits,
+        )
+        assert "50 chars total" in first[0]
+        assert replay == first
+
+    def test_replay_obeys_reduced_text_budget(self) -> None:
+        records = [
+            {"filename": "notes.docx", "_replay_text": "First"},
+            {"filename": "notes.md", "_replay_text": "Second"},
+            {"filename": "notes.txt", "_replay_text": "Third"},
+        ]
+        contexts, updated = extract_documents_from_records(records, limits=(200, 200, 5, 8))
+        assert contexts[0] == "[File: notes.docx]\nFirst"
+        assert contexts[1].startswith("[File: notes.md]\nSec... (truncated")
+        assert "quota exceeded" in contexts[2]
+        assert updated[1]["extracted_chars"] == len(updated[1]["extracted_text"])
+        assert not updated[2].get("extracted_text")
+        assert all("_replay_text" not in record for record in updated)
+
     def test_pdf_uses_one_image_pass_for_page_markers_and_attachments(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -956,3 +998,57 @@ class TestExtractDocumentsFromRecords:
         assert updated[0]["extracted_chars"] <= 10 + len(
             "... (truncated, 40 chars total; turn quota hit)"
         )
+
+
+def _png(seed: int) -> bytes:
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.frombytes("RGB", (64, 64), Random(seed).randbytes(64 * 64 * 3)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _docx_with_images(count: int) -> bytes:
+    from docx.shared import Inches as DocxInches
+
+    doc = DocxDocument()
+    for index in range(count):
+        doc.add_paragraph(f"Figure {index + 1}")
+        doc.add_picture(io.BytesIO(_png(index)), width=DocxInches(0.5))
+    out = io.BytesIO()
+    doc.save(out)
+    return out.getvalue()
+
+
+def _pptx_with_images(count: int) -> bytes:
+    prs = Presentation()
+    for index in range(count):
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+        slide.shapes.add_picture(io.BytesIO(_png(index)), Inches(1), Inches(1))
+    out = io.BytesIO()
+    prs.save(out)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("filename", "builder"),
+    [("deck.docx", _docx_with_images), ("deck.pptx", _pptx_with_images)],
+)
+def test_embedded_images_over_turn_cap_get_english_notice_and_names(
+    monkeypatch: pytest.MonkeyPatch, filename: str, builder
+) -> None:
+    from deeptutor.utils.document_images import find_markers
+
+    monkeypatch.setattr(document_extractor_module, "MAX_EMBEDDED_IMAGES_PER_TURN", 2)
+    texts, records = extract_documents_from_records(
+        [{"id": "doc", "filename": filename, "base64": base64.b64encode(builder(3)).decode()}]
+    )
+
+    images = [record for record in records if record.get("embedded")]
+    assert [record["filename"] for record in images] == [
+        "deck-image-01.png",
+        "deck-image-02.png",
+    ]
+    assert "[1 more embedded images in this file not attached (count/size limit)]" in texts[0]
+    assert "[2 embedded images from this file are attached to this message;" in texts[0]
+    assert [index for index, _ in find_markers(texts[0])] == [1, 2, 3]

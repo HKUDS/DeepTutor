@@ -197,16 +197,16 @@ class ImageCollection:
         """One-line note for the extracted text describing what was dropped."""
         parts: list[str] = []
         if self.skipped_vector:
-            parts.append(f"{self.skipped_vector} 张矢量图(EMF/WMF)未提取")
+            parts.append(f"{self.skipped_vector} vector images (EMF/WMF) not extracted")
         if self.skipped_other:
-            parts.append(f"{self.skipped_other} 张不支持的图片格式未提取")
+            parts.append(f"{self.skipped_other} images in unsupported formats not extracted")
         if self.skipped_budget:
-            parts.append(f"{self.skipped_budget} 张图片超出数量/大小上限未提取")
+            parts.append(f"{self.skipped_budget} images over the count/size limit not extracted")
         if self.skipped_page_budget:
-            parts.append(f"{self.skipped_page_budget} 张超出单页上限未提取")
+            parts.append(f"{self.skipped_page_budget} images over the per-page limit not extracted")
         if not parts:
             return ""
-        return "[" + "，".join(parts) + "]"
+        return "[" + ", ".join(parts) + "]"
 
 
 @dataclass(frozen=True, slots=True)

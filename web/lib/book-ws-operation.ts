@@ -31,6 +31,17 @@ export class BookSocketOperationError extends Error {
   }
 }
 
+/**
+ * The message was sent and no answer came back. The server does not stop when
+ * the socket does, so the operation may still finish: this is not a failure.
+ */
+export class BookSocketOutcomeUnknownError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BookSocketOutcomeUnknownError";
+  }
+}
+
 function errorMessage(event: BookWsEvent): string {
   const detail = event.content ?? event.message ?? event.detail;
   return typeof detail === "string" && detail.trim()
@@ -45,6 +56,10 @@ export function runBookSocketOperation<T extends BookWsEvent = BookWsEvent>(
   return new Promise<T>((resolve, reject) => {
     const socket = createSocket();
     let settled = false;
+    let sent = false;
+    // Until the message is out, nothing can have started on the server.
+    const noAnswer = (message: string): Error =>
+      sent ? new BookSocketOutcomeUnknownError(message) : new Error(message);
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
 
     const armIdleTimeout = (): void => {
@@ -55,7 +70,7 @@ export function runBookSocketOperation<T extends BookWsEvent = BookWsEvent>(
         finish(
           () =>
             reject(
-              new Error(
+              noAnswer(
                 `Book WebSocket operation timed out waiting for ${options.resultType}`,
               ),
             ),
@@ -82,6 +97,7 @@ export function runBookSocketOperation<T extends BookWsEvent = BookWsEvent>(
       armIdleTimeout();
       try {
         socket.send(JSON.stringify(options.message));
+        sent = true;
       } catch (error) {
         finish(
           () =>
@@ -131,14 +147,14 @@ export function runBookSocketOperation<T extends BookWsEvent = BookWsEvent>(
     };
 
     socket.onerror = () => {
-      finish(() => reject(new Error("Book WebSocket connection failed")), true);
+      finish(() => reject(noAnswer("Book WebSocket connection failed")), true);
     };
 
     socket.onclose = () => {
       finish(
         () =>
           reject(
-            new Error(
+            noAnswer(
               `Book WebSocket closed before ${options.resultType} was received`,
             ),
           ),
