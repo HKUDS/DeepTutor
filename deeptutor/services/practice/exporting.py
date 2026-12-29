@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from contextlib import suppress
 import csv
 import hashlib
 import io
 import json
 import re
 from tempfile import SpooledTemporaryFile
+from textwrap import indent
 from typing import Literal
 
 from deeptutor.services.anki import ANKI_HEADERS, anki_row
@@ -43,6 +45,9 @@ _COLUMNS = (
 )
 # Cells in a workbook are typed as text, so nothing needs a formula guard.
 _SHEET_COLUMNS = _COLUMNS[:-1]
+# Workbooks can't hold these, and the exam importer refuses a file with a NUL.
+# Generated text has some, such as the form feed an unescaped "\frac" leaves.
+_CONTROL = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 
 
 def _table_row(item: dict) -> dict:
@@ -87,19 +92,21 @@ def _new_sheet():
 
 def _sheet_row(sheet, item: dict) -> list:
     from openpyxl.cell import WriteOnlyCell
-    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
     row = _table_row(item)
     cells = []
     for value in map(row.get, _SHEET_COLUMNS):
         if isinstance(value, str):
-            # Workbooks can't hold control characters, such as the form feed
-            # that an unescaped "\frac" leaves in generated text.
-            value = WriteOnlyCell(sheet, ILLEGAL_CHARACTERS_RE.sub("", value))
+            value = WriteOnlyCell(sheet, _CONTROL.sub("", value))
             # openpyxl reads "=..." as a formula and "#N/A" as an error.
             value.data_type = "s"
         cells.append(value)
     return cells
+
+
+def _labelled(label: str, text: str) -> str:
+    # A code block or table only starts at the beginning of a line.
+    return f"{label}\n\n{text}" if "\n" in text else f"{label} {text}"
 
 
 def _markdown(number: int, item: dict) -> str:
@@ -107,14 +114,15 @@ def _markdown(number: int, item: dict) -> str:
     options, answer = item["options"], item["correct_answer"]
     if options.keys() == {"T", "F"}:
         options, answer = {}, options.get(answer, answer)
-    parts = [f"**{number}.** {item['question']}"]
+    parts = [_labelled(f"**{number}.**", item["question"])]
     if options:
-        parts.append("\n".join(f"- {key}. {value}" for key, value in options.items()))
+        items = (_labelled(f"{key}.", str(value)) for key, value in options.items())
+        parts.append("\n".join("- " + indent(text, "  ").lstrip() for text in items))
     if answer:
-        parts.append(f"**Answer:** {answer}")
+        parts.append(_labelled("**Answer:**", answer))
     if item["explanation"]:
-        parts.append(f"**Explanation:** {item['explanation']}")
-    return "\n\n".join(parts) + "\n\n"
+        parts.append(_labelled("**Explanation:**", item["explanation"]))
+    return _CONTROL.sub("", "\n\n".join(parts)) + "\n\n"
 
 
 def _card(entry_id: int, item: dict) -> dict:
@@ -138,10 +146,10 @@ def _card(entry_id: int, item: dict) -> dict:
 def export_questions(rows: Iterable[dict], format: ExportFormat) -> SpooledTemporaryFile[bytes]:
     """Finish the database read before waiting on a slow client, spilling large banks to disk."""
     stream = SpooledTemporaryFile(max_size=2 * 1024 * 1024, mode="w+b")
+    sheet = None
     try:
         buffer = io.StringIO(newline="")
         writer = csv.DictWriter(buffer, fieldnames=_COLUMNS)
-        sheet = None
         if format == "csv":
             writer.writeheader()
             stream.write(buffer.getvalue().encode("utf-8-sig"))
@@ -181,4 +189,8 @@ def export_questions(rows: Iterable[dict], format: ExportFormat) -> SpooledTempo
         return stream
     except Exception:
         stream.close()
+        if sheet is not None:
+            # openpyxl keeps the rows in a temporary file until it saves them.
+            with suppress(Exception):
+                sheet.parent.save(io.BytesIO())
         raise

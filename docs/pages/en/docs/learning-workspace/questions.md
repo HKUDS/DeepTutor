@@ -62,7 +62,7 @@ Answer: 9
 
 Filter the bank by topic, source, or search text. **Export results** includes all matching pages. Check individual questions to **Export selected** instead. Choose CSV or **Excel (.xlsx)** for a spreadsheet, JSON for structured data, **Markdown** to read, print, or share, or **Anki (.txt)** for flashcards.
 
-Markdown uses the numbered exam layout shown above, with questions, options, answers, and explanations. It leaves out tags and your own answers. If you import it again, check the question boundaries in the preview.
+Markdown is meant for reading. It has the questions, options, answers, and explanations in the numbered exam layout shown above, without tags or your own answers. To import the questions again, export CSV, Excel, or JSON instead.
 
 In Anki, use **File → Import** and select the downloaded UTF-8 text file. Its header specifies tabs and HTML. Check that the prompt and options appear on the front and the answer and explanation on the back. The file includes tags and stable note IDs. Exports contain question content and may include your answers. They do not restore the review schedule.
 

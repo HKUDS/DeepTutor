@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import io
 import json
 import sqlite3
+import tempfile
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -15,6 +16,7 @@ import pytest
 
 from deeptutor.api.routers import practice, question_notebook
 from deeptutor.core.assessment import ASSESSMENT_SOURCES
+from deeptutor.services.practice.exporting import export_questions
 from deeptutor.services.practice.importing import normalize_question, preview
 from deeptutor.services.practice.scheduler import DAY, day_bounds, schedule
 from deeptutor.services.practice.storage import PracticeStore, ReviewConflict
@@ -1091,7 +1093,7 @@ def test_export_xlsx_keeps_every_value_as_text_and_roundtrips(bank):
         question_type="multi_choice",
         options={"A": "-5", "B": "#N/A", "C": "007"},
         correct_answer="A,C",
-        explanation="A stray form feed: \x0crac{1}{2}",
+        explanation="Stray characters: \x0crac{1}{2}\ufffe",
     )
     cat_id = client.post("/bank/categories", json={"name": "alpha, beta"}).json()["id"]
     client.post(f"/bank/entries/{entry['id']}/categories", json={"category_id": cat_id})
@@ -1111,7 +1113,7 @@ def test_export_xlsx_keeps_every_value_as_text_and_roundtrips(bank):
     assert question["question"] == "=1+1"
     assert question["options"] == {"A": "-5", "B": "#N/A", "C": "007"}
     assert question["correct_answer"] == "A,C"
-    assert question["explanation"] == "A stray form feed: rac{1}{2}"
+    assert question["explanation"] == "Stray characters: rac{1}{2}"
     assert question["user_answer"] == "A"
     assert question["tags"] == ["alpha, beta"]
 
@@ -1153,6 +1155,37 @@ def test_export_markdown_reads_as_an_exam_and_can_be_reimported(bank):
     assert result["errors"] == []
     keys = ("question", "question_type", "options", "correct_answer", "explanation")
     assert [tuple(row[key] for key in keys) for row in result["questions"]] == questions
+
+
+def test_export_markdown_keeps_code_blocks_apart(bank):
+    store, _, client = bank
+    code = "```py\nprint(1)\n```"
+    seed(
+        store,
+        question=f"{code}\nWhat does it print?",
+        options={"A": code, "B": "Nothing\x00"},
+        correct_answer="A",
+        explanation=code,
+    )
+    text = client.post("/practice/export", json={"format": "md"}).text
+    # A fence only opens a code block at the start of a line.
+    assert text == (
+        f"**1.**\n\n{code}\nWhat does it print?\n\n"
+        "- A.\n\n  ```py\n  print(1)\n  ```\n- B. Nothing\n\n"
+        f"**Answer:** A\n\n**Explanation:**\n\n{code}\n\n"
+    )
+
+
+def test_failed_xlsx_export_leaves_no_temporary_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+
+    def rows():
+        yield {"id": 1, "options": {}, "tags": [], "correct_answer": "4", "question": "2 + 2?"}
+        raise sqlite3.OperationalError("disk I/O error")
+
+    with pytest.raises(sqlite3.OperationalError):
+        export_questions(rows(), "xlsx")
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_import_rejects_conflicting_or_ambiguous_choice_text():
