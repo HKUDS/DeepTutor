@@ -15,6 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 SOURCE_SCHEMA_VERSION = 1
 CATALOG_FILENAME = "source_pages.json"
+# Path.glob and rglob only gained case_sensitive=False in Python 3.12.
+PDF_GLOB = "*.[pP][dD][fF]"
 # MinerU content_list mixes body text with page chrome. These are the layout
 # helpers already dropped before LightRAG indexing and exercise lookup.
 # Margin notes (aside_text) and page footnotes stay, because they carry text.
@@ -281,7 +283,7 @@ def legacy_page_index(
 
     raw = (kb_dir / "raw").resolve()
     candidates = (
-        sorted(raw.rglob("*.pdf")) if document_keys is None else [raw / k for k in document_keys]
+        sorted(raw.rglob(PDF_GLOB)) if document_keys is None else [raw / k for k in document_keys]
     )
     paths = [p for p in candidates if p.suffix.lower() == ".pdf" and p.is_file()]
     if not paths:
