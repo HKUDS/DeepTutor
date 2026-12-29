@@ -4,13 +4,14 @@ import json
 from deeptutor.co_writer.storage import get_co_writer_storage
 from deeptutor.core.tool_protocol import BaseTool, ToolDefinition, ToolParameter, ToolResult
 from deeptutor.notes.proposals import propose
+from deeptutor.notes.threads import find_thread
 
 
 class NoteReadTool(BaseTool):
     def get_definition(self):
         return ToolDefinition(
             name="note_read",
-            description="Read the open notebook page with block IDs, structure and Markdown. Large pages return an outline; read a specific block_id to inspect its body.",
+            description="Read the open notebook page with block IDs, structure and Markdown. Large pages return an outline; read a specific block_id to inspect its body. When present, conversation.block_id is the block this conversation is about.",
             parameters=[
                 ToolParameter(
                     name="block_id",
@@ -25,7 +26,8 @@ class NoteReadTool(BaseTool):
         if not kwargs.get("_note_document_id"):
             return ToolResult(content="No notebook page is bound to this turn", success=False)
         try:
-            doc = get_co_writer_storage().load_document(kwargs["_note_document_id"])
+            storage = get_co_writer_storage()
+            doc = storage.load_document(kwargs["_note_document_id"])
             if doc is None:
                 raise ValueError("Page not found")
             from deeptutor.notes.blocks import walk_blocks
@@ -59,6 +61,14 @@ class NoteReadTool(BaseTool):
                 }
             else:
                 payload = doc.model_dump()
+            # The page files where a new conversation is held just after its
+            # first turn starts, so the prompt may have been built without it.
+            thread = find_thread(storage, doc.id, str(kwargs.get("_session_id") or ""))
+            if thread is not None:
+                payload["conversation"] = {
+                    "block_id": thread["block_id"],
+                    "selected_text": thread.get("quote") or "",
+                }
             return ToolResult(content=json.dumps(payload, ensure_ascii=False), success=True)
         except ValueError as exc:
             return ToolResult(content=str(exc), success=False)

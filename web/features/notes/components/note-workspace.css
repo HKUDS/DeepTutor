@@ -646,12 +646,26 @@ button.dt-note-tree-toggle:hover {
   .dt-note-workspace {
     --note-gutter: 32px;
   }
+  /* No room for two columns: Dito docks under the page instead of lying on
+     top of it, so the title and the line being discussed stay readable. */
+  .dt-note-body:has(> .dt-note-companion-slot) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 55%);
+  }
+  .dt-note-body:has(> .dt-note-companion-slot) > .dt-note-main {
+    grid-column: 2;
+  }
   .dt-note-companion-slot {
-    position: absolute;
-    inset: 44px 0 0 auto;
-    z-index: 40;
-    width: min(400px, 100%);
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+    min-height: 0;
     padding: 0 8px 8px;
+  }
+  /* The docked panel is short, and clips what rises above it. */
+  .dt-note-companion-slot .dt-note-kind-menu.is-up {
+    max-height: min(340px, 28vh);
   }
 }
 @media (max-width: 767px) {

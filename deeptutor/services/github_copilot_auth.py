@@ -136,11 +136,12 @@ async def _request_device_code(
     *,
     client_id: str,
     device_code_url: str,
+    scope: str = GITHUB_COPILOT_SCOPE,
 ) -> DeviceFlowPrompt:
     response = await client.post(
         device_code_url,
         headers={"Accept": "application/json", "User-Agent": USER_AGENT},
-        data={"client_id": client_id, "scope": GITHUB_COPILOT_SCOPE},
+        data={"client_id": client_id, "scope": scope},
     )
     response.raise_for_status()
     payload = response.json()
