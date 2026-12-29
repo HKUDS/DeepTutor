@@ -8,6 +8,9 @@ user_template: |
   章节：{chapter_title}
   摘要：{chapter_summary}
   目标：{objectives_inline}
-  Callout 变体：{variant}（{label}）
+  Callout 变体：{variant}（{label}）{focus_clause}
 
   请输出该 callout 的正文。
+
+# Quoted on purpose: the clause starts on its own line of the user message.
+focus_clause: "\n本 callout 只针对：{focus}"

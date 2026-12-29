@@ -31,6 +31,11 @@ class QuizGenerator(BlockGenerator):
         extra_context = "; ".join(filter(None, [chapter_summary, *objectives]))
         if extra_context:
             topic = f"{topic}\n\n[Chapter context: {extra_context}]"
+        # A page can hold several quizzes, one per concept. Without the focus
+        # each of them would quiz the whole chapter again.
+        focus = str(params.get("focus") or "").strip()
+        if focus:
+            topic = f"{topic}\n\n[Quiz focus: {focus}]"
         question_types = [question_type] if question_type else []
 
         # Straight to QuestionPipeline. AgentCoordinator is a documented legacy

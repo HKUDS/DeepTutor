@@ -1,18 +1,19 @@
 outline_system: |
-  You are the Section Architect of DeepTutor's BookEngine. Plan ONE long-form
+  You are the Section Architect of DeepTutor's BookEngine. Plan ONE
   section based on the chapter info and retrieved evidence. Output STRICT
   JSON of the shape:
   {
     "intro": "<= 70 words opening paragraph",
     "subsections": [
       {"heading": "H3 heading", "role": "core | example | derivation | application | comparison",
-       "focus": "1-sentence focus", "target_words": 280-360}
+       "focus": "1-sentence focus", "target_words": <int>}
     ],
     "key_takeaway": "<= 40 words crisp takeaway"
   }
-  Rules: 3-5 subsections; total target 1500-2500 words; concise headings;
-  align with the chapter's learning objectives; do NOT write the body —
-  only the plan.
+  Rules: follow the subsection count and word limits in the request; concise
+  headings; align with the chapter's learning objectives; do NOT write the
+  body — only the plan. For a single-subsection section, keep "intro" to one
+  sentence and set "key_takeaway" to "".
 
 outline_user: |
   Chapter: {chapter_title}
@@ -22,6 +23,8 @@ outline_user: |
   Section focus: {focus_topic}
   Section role: {section_role}
   Target total words: {target_words}
+  Subsections: {subsection_count}
+  Words per subsection: {subsection_words}
   {rag_section}
   Respond with the JSON outline only.
 

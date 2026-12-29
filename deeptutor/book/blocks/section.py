@@ -2,7 +2,9 @@
 Section block generator
 =======================
 
-Long-form section block (1500-2500 words) introduced in BookEngine v2.
+Prose section block introduced in BookEngine v2. Its length follows the
+planner's ``target_words``: from one short explanation that leads into a visual
+up to a long-form section of 1500-2500 words.
 
 Generation is a *two-pass* pipeline:
 
@@ -23,7 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
+from typing import Any, NamedTuple
 
 from ..models import BlockType, SourceAnchor, SourceChunk
 from ._llm_writer import llm_json, llm_text
@@ -49,6 +51,40 @@ def _subsection_token_budget(target_words: int) -> int:
 
 
 _DEFAULT_SUBSECTION_WORDS = 320
+_MIN_SUBSECTION_WORDS = 120
+_MAX_SUBSECTION_WORDS = 520
+_MAX_SUBSECTIONS = 5
+# From this length on a section is long-form and always gets three subsections.
+_LONG_FORM_WORDS = 1000
+
+
+class _OutlineShape(NamedTuple):
+    """How many subsections a section gets, and how long each one may be."""
+
+    min_count: int
+    max_count: int
+    min_words: int
+    max_words: int
+
+
+def _outline_shape(target_words: int) -> _OutlineShape:
+    """Outline limits that add up to roughly *target_words*."""
+    words = max(1, target_words)
+    max_count = max(1, min(_MAX_SUBSECTIONS, round(words / 300)))
+    if words >= _LONG_FORM_WORDS:
+        min_count = min(3, max_count)
+    else:
+        min_count = max(1, max_count - 1)
+
+    def bounded(value: int) -> int:
+        return max(_MIN_SUBSECTION_WORDS, min(_MAX_SUBSECTION_WORDS, value))
+
+    return _OutlineShape(
+        min_count=min_count,
+        max_count=max_count,
+        min_words=bounded(words // max_count),
+        max_words=bounded(words // min_count),
+    )
 
 
 def _clip(text: str, limit: int) -> str:
@@ -56,6 +92,10 @@ def _clip(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
     return text[:limit].rstrip() + "…"
+
+
+def _span(low: int, high: int) -> str:
+    return str(low) if low == high else f"{low}-{high}"
 
 
 def _none_label(language: str) -> str:
@@ -188,6 +228,7 @@ class SectionGenerator(BlockGenerator):
         prompts = load_book_prompts("section", ctx.language)
         none_label = _none_label(ctx.language)
         obj_block = "\n".join(f"- {o}" for o in objectives) or none_label
+        shape = _outline_shape(target_words)
         rag_section = (
             f"\n[Relevant source evidence]\n{_clip(rag_context, 1800)}\n" if rag_context else ""
         )
@@ -198,6 +239,8 @@ class SectionGenerator(BlockGenerator):
             focus_topic=focus_topic,
             section_role=section_role,
             target_words=target_words,
+            subsection_count=_span(shape.min_count, shape.max_count),
+            subsection_words=_span(shape.min_words, shape.max_words),
             rag_section=rag_section,
         )
         try:
@@ -222,7 +265,7 @@ class SectionGenerator(BlockGenerator):
             return _fallback_outline(focus_topic, objectives, target_words, ctx.language)
 
         subs: list[dict[str, Any]] = []
-        for item in subs_raw[:6]:
+        for item in subs_raw[: shape.max_count]:
             if not isinstance(item, dict):
                 continue
             heading = _clip(str(item.get("heading") or ""), 80)
@@ -233,7 +276,7 @@ class SectionGenerator(BlockGenerator):
                 tw = int(item.get("target_words") or _DEFAULT_SUBSECTION_WORDS)
             except (TypeError, ValueError):
                 tw = _DEFAULT_SUBSECTION_WORDS
-            tw = max(160, min(520, tw))
+            tw = max(shape.min_words, min(shape.max_words, tw))
             subs.append(
                 {
                     "heading": heading,
@@ -346,10 +389,11 @@ def _fallback_outline(
             ("Worked example", "example"),
             ("Applications & contrasts", "application"),
         ]
-        intro = f"This section unpacks **{focus_topic}** in three steps."
+        intro = f"This section unpacks **{focus_topic}**."
         takeaway = "Hold on to the definition, then recognise it in real cases."
 
-    per = max(220, target_words // len(roles))
+    roles = roles[: _outline_shape(target_words).max_count]
+    per = max(_MIN_SUBSECTION_WORDS, target_words // len(roles))
     subs = [
         {
             "heading": h,

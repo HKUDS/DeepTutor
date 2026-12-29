@@ -157,6 +157,21 @@ _TEMPLATES_V2: dict[ContentType, list[tuple[BlockType, dict[str, Any]]]] = {
 }
 
 
+# A page may alternate short sections with their visuals, so the plan needs room
+# for more than one block of each kind. The output budget has to fit that many
+# JSON items: a capped response is discarded whole, not repaired.
+_MAX_PLANNED_BLOCKS = 20
+_ARCHITECT_MAX_TOKENS = 4000
+
+# Bounds for a section length chosen by the LLM, before the depth multiplier.
+_MIN_SECTION_WORDS = 150
+_MAX_SECTION_WORDS = 2500
+# Sections planned without a length share one page's worth of prose, about what
+# the static templates write. A lone section keeps the generator's own default.
+_DEFAULT_PAGE_WORDS = 3600
+_DEFAULT_SECTION_WORDS = 1800
+
+
 _PHASE1_SUBSTITUTES: dict[BlockType, tuple[BlockType, dict[str, Any]]] = {}
 
 
@@ -320,6 +335,30 @@ PLANNER_DEFAULT_BLOCK_TYPES = frozenset(
 _ALLOWED_LLM_TYPES = PLANNABLE_BLOCK_TYPES
 
 
+def _requested_section_words(value: Any) -> int | None:
+    """Section length the LLM asked for, or ``None`` when it is not a number."""
+    try:
+        words = int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if words <= 0:
+        return None
+    return max(_MIN_SECTION_WORDS, min(_MAX_SECTION_WORDS, words))
+
+
+def _size_sections(plan: list[tuple[BlockType, dict[str, Any]]]) -> None:
+    """Give every planned section a usable ``target_words``, in place."""
+    sections = [params for block_type, params in plan if block_type == BlockType.SECTION]
+    if not sections:
+        return
+    share = max(
+        _MIN_SECTION_WORDS,
+        min(_DEFAULT_SECTION_WORDS, _DEFAULT_PAGE_WORDS // len(sections)),
+    )
+    for params in sections:
+        params["target_words"] = _requested_section_words(params.get("target_words")) or share
+
+
 def _architect_prompts(language: str) -> tuple[str, str]:
     """Return (system_prompt, user_template) for the SectionArchitect.
 
@@ -414,7 +453,7 @@ class SectionArchitect:
                     user_template=user_template,
                 ),
                 system_prompt=system_prompt,
-                max_tokens=1200,
+                max_tokens=_ARCHITECT_MAX_TOKENS,
                 temperature=0.6,
                 language=language,
                 expected_key="blocks",
@@ -425,10 +464,18 @@ class SectionArchitect:
 
         items = payload.get("blocks")
         if not isinstance(items, list) or not items:
+            # ``llm_json`` returns an empty payload, without raising, when both
+            # attempts hit the output cap or are not JSON.
+            logger.warning(
+                "SectionArchitect returned no usable plan for chapter %s → fallback static",
+                chapter.id,
+            )
             return self.plan_blocks(chapter, depth=depth, allowed=allowed, unavailable=unavailable)
 
-        blocks: list[Block] = []
-        for raw_item in items[:12]:
+        plan: list[tuple[BlockType, dict[str, Any]]] = []
+        for raw_item in items:
+            if len(plan) >= _MAX_PLANNED_BLOCKS:
+                break
             if not isinstance(raw_item, dict):
                 continue
             type_str = str(raw_item.get("type") or "").strip().lower()
@@ -450,7 +497,12 @@ class SectionArchitect:
                 params["transition_in"] = str(raw_item["transition_in"])[:240]
             if raw_item.get("focus"):
                 params["focus"] = str(raw_item["focus"])[:240]
-            blocks.append(_build_block(block_type, params, chapter, depth=depth))
+            plan.append((block_type, params))
+
+        _size_sections(plan)
+        blocks = [
+            _build_block(block_type, params, chapter, depth=depth) for block_type, params in plan
+        ]
 
         if not blocks:
             if allowed is not None:

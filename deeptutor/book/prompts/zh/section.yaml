@@ -5,12 +5,13 @@ outline_system: |
     "intro": "≤ 80 字的开场短段",
     "subsections": [
       {"heading": "二级标题", "role": "core | example | derivation | application | comparison",
-       "focus": "本段聚焦点 ≤ 1 句", "target_words": 280-360}
+       "focus": "本段聚焦点 ≤ 1 句", "target_words": <int>}
     ],
     "key_takeaway": "≤ 50 字的核心要点提炼"
   }
-  原则：3-5 个 subsection；总字数 1500-2500；标题精炼；与章节学习目标对齐；
-  不要在 outline 内写正文，只列 plan。
+  原则：subsection 数量和字数遵循请求中的限制；标题精炼；与章节学习目标对齐；
+  不要在 outline 内写正文，只列 plan。只有 1 个 subsection 时，intro 只写一句话，
+  key_takeaway 设为 ""。
 
 outline_user: |
   章节：{chapter_title}
@@ -20,6 +21,8 @@ outline_user: |
   本 section 焦点：{focus_topic}
   Section 定位：{section_role}
   目标总字数：{target_words}
+  subsection 数量：{subsection_count}
+  每个 subsection 字数：{subsection_words}
   {rag_section}
   请直接输出 JSON outline。
 
