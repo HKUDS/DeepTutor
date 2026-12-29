@@ -19,6 +19,7 @@ from typing import Any
 
 import httpx
 
+from deeptutor.services.azure_openai import azure_openai_url
 from deeptutor.services.voice.base import (
     BaseSTTAdapter,
     BaseTTSAdapter,
@@ -75,6 +76,23 @@ def _raise_for_provider(resp: httpx.Response, action: str) -> None:
     )
 
 
+def _audio_url(config: TTSConfig | STTConfig, suffix: str) -> str:
+    if config.provider_name == "azure_openai" and config.base_url:
+        return azure_openai_url(
+            config.base_url, suffix, deployment=config.model, api_version=config.api_version
+        )
+    return join_audio_path(config.base_url, suffix)
+
+
+def _require_audio(audio: bytes) -> None:
+    """Refuse an error message sent with a success status: it would play as noise."""
+    if not audio:
+        raise VoiceProviderError("TTS provider returned empty audio.")
+    if audio[:512].lstrip()[:1] in (b"{", b"<"):
+        detail = audio[:400].decode("utf-8", errors="replace").strip()
+        raise VoiceProviderError(f"TTS provider returned a message instead of audio: {detail}")
+
+
 def _join_api_path(base_url: str, suffix: str) -> str:
     """Append a generic API path to ``base_url`` while preserving query strings."""
     base = (base_url or "").strip()
@@ -117,7 +135,7 @@ class OpenAICompatTTSAdapter(BaseTTSAdapter):
     async def synthesize(self, text: str, config: TTSConfig) -> tuple[bytes, str]:
         if not config.base_url:
             raise VoiceProviderError("No endpoint URL configured for TTS.")
-        url = join_audio_path(config.base_url, "audio/speech")
+        url = _audio_url(config, "audio/speech")
         headers = {
             "Content-Type": "application/json",
             **build_auth_headers(config.auth_style, config.api_key),
@@ -157,8 +175,7 @@ class OpenAICompatTTSAdapter(BaseTTSAdapter):
                 raise VoiceProviderError(f"{exc}{hint}") from exc
             raise
         audio = resp.content
-        if not audio:
-            raise VoiceProviderError("TTS provider returned empty audio.")
+        _require_audio(audio)
         content_type = resp.headers.get("content-type") or _FORMAT_CONTENT_TYPES.get(
             response_format, "application/octet-stream"
         )
@@ -184,7 +201,7 @@ class OpenRouterTTSAdapter(BaseTTSAdapter):
         try:
             return await self._speech.synthesize(text, config)
         except VoiceProviderHTTPError as exc:
-            if exc.status_code in {401, 403, 429}:
+            if exc.status_code in {401, 402, 403, 429}:
                 raise
             logger.info(
                 "OpenRouter /audio/speech failed with HTTP %s; trying chat audio output.",
@@ -315,7 +332,7 @@ class OpenAICompatSTTAdapter(BaseSTTAdapter):
             raise VoiceProviderError("No endpoint URL configured for STT.")
         if not audio:
             raise VoiceProviderError("No audio data to transcribe.")
-        url = join_audio_path(config.base_url, "audio/transcriptions")
+        url = _audio_url(config, "audio/transcriptions")
         auth = build_auth_headers(config.auth_style, config.api_key)
 
         try:
@@ -343,9 +360,9 @@ class OpenAICompatSTTAdapter(BaseSTTAdapter):
 
         Whisper-compatible endpoints return per-utterance ``segments`` for this
         response format; asking for plain ``json`` throws that away, which is
-        what forced timed media to fall back to whole-chunk timestamps. Any
-        provider that rejects the format — or answers without segments — is
-        served by the untimed base implementation instead of failing.
+        what forced timed media to fall back to whole-chunk timestamps. A
+        provider that rejects the format is asked again for the plain text; one
+        that ignores it has already sent, and billed, the text.
         """
         if config.request_style == STT_BASE64_JSON or not config.base_url:
             return await super().transcribe_cues(
@@ -353,7 +370,7 @@ class OpenAICompatSTTAdapter(BaseSTTAdapter):
             )
         if not audio:
             raise VoiceProviderError("No audio data to transcribe.")
-        url = join_audio_path(config.base_url, "audio/transcriptions")
+        url = _audio_url(config, "audio/transcriptions")
         auth = build_auth_headers(config.auth_style, config.api_key)
         try:
             async with httpx.AsyncClient(timeout=config.request_timeout) as client:
@@ -369,17 +386,17 @@ class OpenAICompatSTTAdapter(BaseSTTAdapter):
                 )
         except httpx.HTTPError as exc:
             raise VoiceProviderError(f"STT request error: {exc}") from exc
-        if resp.status_code >= 400:
-            logger.info(
-                "STT verbose_json rejected (%s); falling back to plain transcript",
-                resp.status_code,
-            )
-            return await super().transcribe_cues(
-                audio, config, filename=filename, content_type=content_type
-            )
-        cues = _parse_cues(resp)
-        if cues:
-            return cues
+        if resp.status_code not in {400, 415, 422}:
+            _raise_for_provider(resp, "Transcription")
+            if cues := _parse_cues(resp):
+                return cues
+            try:
+                text = self._parse_text(resp)
+            except (ValueError, VoiceProviderError):
+                text = ""
+            if text:
+                return [TranscriptCue(0.0, 0.0, text, timed=False)]
+        logger.info("No timed transcript (HTTP %s); asking for plain text", resp.status_code)
         return await super().transcribe_cues(
             audio, config, filename=filename, content_type=content_type
         )

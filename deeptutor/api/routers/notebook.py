@@ -132,6 +132,7 @@ async def _build_record_summary(request: AddRecordRequest) -> str:
 async def _stream_add_record_with_summary(
     request: AddRecordRequest,
 ) -> AsyncGenerator[str, None]:
+    writing = False
     try:
         agent = NotebookSummarizeAgent(language=str(request.metadata.get("ui_language", "en")))
         summary_parts: list[str] = []
@@ -157,6 +158,7 @@ async def _stream_add_record_with_summary(
                 yield f"data: {json.dumps({'type': 'summary_chunk', 'content': summary}, ensure_ascii=False)}\n\n"
 
         summary = clean_thinking_tags("".join(summary_parts)).strip()
+        writing = True
         result = notebook_manager.add_record(
             notebook_ids=request.notebook_ids,
             record_type=request.record_type,
@@ -177,6 +179,10 @@ async def _stream_add_record_with_summary(
         yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
     except Exception as exc:
         payload = {"type": "error", "detail": str(exc)}
+        if not writing:
+            # Safe to try again. Once writing starts, some notebooks may
+            # already hold the record, so the outcome is left open.
+            payload["saved"] = False
         yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 

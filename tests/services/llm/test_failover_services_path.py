@@ -139,6 +139,7 @@ _SWITCHABLE_ERROR_TEXTS = [
     "Error: {'message': 'Rate limit reached for gpt-4o', 'type': 'requests'}",
     # A 503 surfaced through str(exc) by an SDK without a body.
     "Error calling LLM: Error code: 503 - upstream temporarily unavailable",
+    "Error: HTTP 520: unknown upstream response",
     "Error: HTTP 524: origin did not respond",
     "Error: HTTP 529: overloaded",
     # Connection failures and the provider's own stream-stall guard.
