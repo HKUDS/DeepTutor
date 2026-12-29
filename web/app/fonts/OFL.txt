@@ -1,3 +1,13 @@
+Fraunces
+--------
+Latin subset. Copyright 2020 The Fraunces Project Authors
+(github.com/undercasetype/Fraunces)
+
+DeepTutor Serif SC
+------------------
+Modified subset of Noto Serif SC, split by unicode range.
+Copyright 2012 Google Inc. All Rights Reserved.
+
 Hangul Sans
 -----------
 Hangul-only subset of Pretendard Variable 1.3.9 by Kil Hyung-jin

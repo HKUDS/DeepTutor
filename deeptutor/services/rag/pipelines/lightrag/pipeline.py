@@ -453,7 +453,8 @@ class LightRagPipeline:
             policy["vlm_used"] = outcome.vlm_used
             before_publish = kwargs.get("before_publish")
             if before_publish is not None:
-                before_publish(root_dir)
+                # Initialization persists KB metadata before the version is visible.
+                await asyncio.to_thread(before_publish, root_dir)
             self._publish_new_version(
                 root_dir,
                 policy,

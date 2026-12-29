@@ -1,8 +1,7 @@
 'use client'
 
 import { useSyncExternalStore } from 'react'
-import { recoveryPrincipal } from '@/lib/recovery-principal'
-import { openSharedEventStream } from '@/shared/api/shared-event-stream'
+import { openSharedEventStream } from './shared-event-stream'
 import { activeWorkspaceId } from './workspace-scope'
 import {
   getTaskBoard,
@@ -24,6 +23,8 @@ let refreshing: Promise<void> | undefined
 let owners = 0
 let stop: (() => void) | undefined
 let syncWorkspaceId: string | undefined
+/** The newest account revision another tab's stream reported. */
+let reportedRevision = -1
 
 function accept(board: TaskBoard) {
   // A delayed GET or mutation must not roll back a newer streamed snapshot.
@@ -34,6 +35,7 @@ function accept(board: TaskBoard) {
 export async function refreshTaskBoard() {
   if (refreshing) return refreshing
   const currentGeneration = generation
+  const requestedRevision = reportedRevision
   refreshing = (async () => {
     try {
       const board = await getTaskBoard(undefined, syncWorkspaceId ?? activeWorkspaceId())
@@ -44,13 +46,23 @@ export async function refreshTaskBoard() {
         listeners.forEach(listener => listener())
       }
     } finally {
-      if (generation === currentGeneration) refreshing = undefined
+      if (generation === currentGeneration) {
+        refreshing = undefined
+        // A report that arrived meanwhile may be newer than this response.
+        if (reportedRevision > requestedRevision) noteTaskBoardRevision(reportedRevision)
+      }
     }
   })()
   return refreshing
 }
 
-/** One connection per workspace board, owned by the workspace shell and reset with its scope. */
+/** The revision is the account's; the board itself is always read for this workspace. */
+function noteTaskBoardRevision(revision: number) {
+  reportedRevision = Math.max(reportedRevision, revision)
+  if (!state.board || state.board.revision < reportedRevision) void refreshTaskBoard()
+}
+
+/** One subscription per workspace board, owned by the workspace shell and reset with its scope. */
 export function startTaskBoardSync({ stream = true }: { stream?: boolean } = {}) {
   if (++owners === 1) {
     const workspaceId = activeWorkspaceId()
@@ -62,25 +74,20 @@ export function startTaskBoardSync({ stream = true }: { stream?: boolean } = {})
     })
     void refreshTaskBoard()
     let fallback: ReturnType<typeof setInterval> | undefined
-    const startFallback = () => {
-      if (!isCurrent()) return
-      fallback ??= setInterval(() => {
-        if (!document.hidden) void refreshTaskBoard()
-      }, 3000)
-    }
-    const stopFallback = () => {
+    const setFallback = (active: boolean) => {
       clearInterval(fallback)
-      fallback = undefined
+      fallback = active
+        ? setInterval(() => {
+            if (!document.hidden) void refreshTaskBoard()
+          }, 3000)
+        : undefined
     }
-    const focus = () => {
-      if (isCurrent() && !document.hidden) void refreshTaskBoard()
-    }
+    if (stream) setFallback(true)
     const closeStream = stream
       ? openSharedEventStream({
-          key: `task-board:${workspaceId}`,
-          scope: recoveryPrincipal(),
-          url: taskBoardUrl('/events', workspaceId),
-          onMessage: data => {
+          name: 'task-board',
+          url: () => taskBoardUrl('/events', workspaceId),
+          onData: data => {
             if (!isCurrent()) return
             try {
               accept(JSON.parse(data))
@@ -88,23 +95,21 @@ export function startTaskBoardSync({ stream = true }: { stream?: boolean } = {})
               void refreshTaskBoard()
             }
           },
-          onError: startFallback,
-          onOpen: () => {
-            if (!isCurrent()) return
-            stopFallback()
-          },
-          onSuspend: stopFallback,
-          onVisible: focus,
+          onRevision: noteTaskBoardRevision,
+          onLive: live => setFallback(!live),
         })
       : undefined
+    const focus = () => {
+      if (!document.hidden) void refreshTaskBoard()
+    }
     window.addEventListener('focus', focus)
-    if (!stream) document.addEventListener('visibilitychange', focus)
+    document.addEventListener('visibilitychange', focus)
     stop = () => {
       unsubscribe()
       closeStream?.()
-      stopFallback()
+      clearInterval(fallback)
       window.removeEventListener('focus', focus)
-      if (!stream) document.removeEventListener('visibilitychange', focus)
+      document.removeEventListener('visibilitychange', focus)
     }
   }
   return () => {
@@ -113,6 +118,7 @@ export function startTaskBoardSync({ stream = true }: { stream?: boolean } = {})
       stop = undefined
       state = empty
       syncWorkspaceId = undefined
+      reportedRevision = -1
       generation++
       refreshing = undefined
     }

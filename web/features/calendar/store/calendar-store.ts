@@ -1,8 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { recoveryPrincipal } from '@/lib/recovery-principal'
-import { openSharedEventStream } from '@/shared/api/shared-event-stream'
+import { openSharedEventStream } from '@/lib/shared-event-stream'
 import {
   calendarStreamUrl,
   getLayers,
@@ -78,47 +77,34 @@ export function refreshCalendars(): Promise<void> {
 let owners = 0
 let stop: (() => void) | undefined
 
-/** One shared stream across tabs, suspended while hidden and shared within the tab. */
+/** One subscription per tab, shared by the page and the reminder runtime. */
 export function startCalendarSync(): () => void {
   if (++owners === 1) {
-    const currentGeneration = generation
-    const isCurrent = () => generation === currentGeneration
-    let fallback: ReturnType<typeof setInterval> | undefined
     const poll = () => {
-      if (isCurrent() && !document.hidden) void refreshCalendars()
+      if (!document.hidden) void refreshCalendars()
     }
-    const startFallback = () => {
-      if (!isCurrent()) return
-      fallback ??= setInterval(poll, 15_000)
-    }
-    const stopFallback = () => {
-      clearInterval(fallback)
-      fallback = undefined
-    }
+    let fallback: ReturnType<typeof setInterval> | undefined = setInterval(poll, 15_000)
     const closeStream = openSharedEventStream({
-      key: 'calendar',
-      scope: recoveryPrincipal(),
-      url: calendarStreamUrl(),
-      onMessage: data => {
-        if (!isCurrent()) return
+      name: 'calendar',
+      url: calendarStreamUrl,
+      onData: data => {
         try {
           noteCalendarRevision(Number(JSON.parse(data).revision) || 0)
         } catch {
           poll()
         }
       },
-      onError: startFallback,
-      onOpen: () => {
-        if (!isCurrent()) return
-        stopFallback()
+      // Events and calendars are the account's, whatever workspace a tab shows.
+      onRevision: noteCalendarRevision,
+      onLive: live => {
+        clearInterval(fallback)
+        fallback = live ? undefined : setInterval(poll, 15_000)
       },
-      onSuspend: stopFallback,
-      onVisible: poll,
     })
     window.addEventListener('focus', poll)
     stop = () => {
       closeStream()
-      stopFallback()
+      clearInterval(fallback)
       window.removeEventListener('focus', poll)
     }
   }

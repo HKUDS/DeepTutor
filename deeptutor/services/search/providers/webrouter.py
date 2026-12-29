@@ -67,6 +67,7 @@ class WebRouterProvider(BaseSearchProvider):
                 snippet=result.snippet,
                 date=result.date,
                 source=result.source,
+                content=result.content,
             )
             for idx, result in enumerate(search_results, 1)
         ]
@@ -95,4 +96,5 @@ def _parse_row(row: Any) -> SearchResult:
         snippet=str(row.description or row.content or ""),
         date=str(row.published_date or ""),
         source=host or "WebRouter",
+        content=str(row.content or ""),
     )

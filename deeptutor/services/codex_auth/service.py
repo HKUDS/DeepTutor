@@ -1099,6 +1099,14 @@ class CodexOAuthService:
             ),
         }
 
+    def signed_in_models(self) -> list[str]:
+        """The signed-in account's models from its saved catalog. Sends nothing."""
+        credentials = self._store.load_credentials()
+        if credentials is None or self._store.authentication_rejected(credentials.generation):
+            raise CodexAuthError("authentication_required", "Sign in to Codex first.", 401)
+        snapshot = self._status_snapshot(credentials)
+        return [model.slug for model in snapshot.models] if snapshot else []
+
     def _status_snapshot(
         self,
         credentials: CodexCredentials | None,
