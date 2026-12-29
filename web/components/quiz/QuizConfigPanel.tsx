@@ -4,20 +4,32 @@ import {
   memo,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { Check, ChevronDown, FileText, Upload, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
+  minQuizCount,
+  quizTypeCounts,
   summarizeQuizConfig,
+  QUIZ_COUNT_MAX,
+  QUIZ_PAPER_QUESTIONS_MAX,
   QUIZ_TYPE_LABEL_KEYS,
   type DeepQuestionFormConfig,
   type DeepQuestionMode,
 } from "@/lib/quiz-types";
+import {
+  parseCountText,
+  quizConfigIssues,
+  type QuizConfigIssue,
+} from "@/lib/quiz-config-validation";
+import { useBlockConfigConfirm } from "@/components/chat/home/config-confirm-gate";
 import {
   QUIZ_QUESTION_TYPES,
   type NormalizedQuizQuestionType,
@@ -34,6 +46,17 @@ interface QuizConfigPanelProps {
   onChange: (next: DeepQuestionFormConfig) => void;
   uploadedPdf: File | null;
   onUploadPdf: (file: File | null) => void;
+  /**
+   * Whether the message itself carries a document to mimic. Leave it out when
+   * the host cannot tell: a missing paper is then explained but not refused.
+   */
+  paperAttached?: boolean;
+  /**
+   * Name of the first PDF on the message, or null when there is none. The
+   * server prefers that PDF to the parsed folder; leave it out when the host
+   * cannot tell and the panel says nothing about which one wins.
+   */
+  attachedPdfName?: string | null;
   /**
    * When provided, the panel is wrapped in a `CollapsibleConfigSection`.
    * Omit both to render the bare form inside a parent card that supplies its
@@ -58,45 +81,130 @@ const TYPE_ACCENT: Record<
   coding: { fill: "bg-slate-500", dot: "bg-slate-500" },
 };
 
+function PanelNote({
+  id,
+  tone,
+  children,
+}: {
+  id: string;
+  tone: "error" | "info";
+  children: ReactNode;
+}) {
+  return (
+    <p
+      id={id}
+      role={tone === "error" ? "alert" : undefined}
+      className={`w-full text-[11px] ${
+        tone === "error"
+          ? "text-[var(--destructive)]"
+          : "text-[var(--muted-foreground)]"
+      }`}
+    >
+      {children}
+    </p>
+  );
+}
+
 /**
- * Re-distribute the total quiz count across the selected types. Each
- * selected type gets at least 1; remainder lands on the first types in
- * ``types`` order. Existing counts in ``prev`` are preserved when their
- * sum already matches; otherwise we rebuild a clean equal split.
+ * A titled field whose content is a button or carries its own label. `Field`
+ * is a `<label>`: a click anywhere in it activates the first control inside,
+ * which here would remove the paper or reopen the type menu.
  */
-function rebalanceCounts(
-  types: NormalizedQuizQuestionType[],
-  total: number,
-  prev: Partial<Record<NormalizedQuizQuestionType, number>>,
-): Partial<Record<NormalizedQuizQuestionType, number>> {
-  if (types.length < 2) return {};
-  const safeTotal = Math.max(types.length, total);
-  // Try to preserve user-set counts if they still sum to safeTotal and
-  // each is ≥ 1.
-  const preserved: Record<string, number> = {};
-  let preservedSum = 0;
-  let preservedValid = true;
-  for (const t of types) {
-    const v = prev[t];
-    if (typeof v !== "number" || !Number.isFinite(v) || v < 1) {
-      preservedValid = false;
-      break;
-    }
-    preserved[t] = Math.floor(v);
-    preservedSum += preserved[t];
-  }
-  if (preservedValid && preservedSum === safeTotal) {
-    return preserved as Partial<Record<NormalizedQuizQuestionType, number>>;
-  }
-  // Equal split with remainder.
-  const base = Math.floor(safeTotal / types.length);
-  let remainder = safeTotal - base * types.length;
-  const out: Record<string, number> = {};
-  for (const t of types) {
-    out[t] = base + (remainder > 0 ? 1 : 0);
-    if (remainder > 0) remainder -= 1;
-  }
-  return out as Partial<Record<NormalizedQuizQuestionType, number>>;
+function FieldGroup({
+  label,
+  labelId,
+  width,
+  children,
+}: {
+  label: string;
+  labelId: string;
+  width: string;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      role="group"
+      aria-labelledby={labelId}
+      className={`flex min-w-0 flex-col ${width}`}
+    >
+      <span
+        id={labelId}
+        className="mb-0.5 text-[10px] font-medium text-[var(--muted-foreground)]/60"
+      >
+        {label}
+      </span>
+      {children}
+    </div>
+  );
+}
+
+interface CountFieldProps {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  invalid: boolean;
+  describedBy?: string;
+  onChange: (next: number) => void;
+}
+
+/**
+ * A whole-number field that never rewrites what is being typed: "1" on the way
+ * to "10" stays "1", and an unusable value stays visible and is reported as
+ * such instead of being replaced. It is a text input because number inputs
+ * drop the full-width digits an input method produces; the arrow keys step the
+ * value as they do in a number input.
+ */
+function CountField({
+  label,
+  value,
+  min,
+  max,
+  invalid,
+  describedBy,
+  onChange,
+}: CountFieldProps) {
+  const [text, setText] = useState(String(value));
+  // The draft holds for as long as it means the current value.
+  const shown = parseCountText(text) === value ? text : String(value);
+  return (
+    <Field label={`${label} (${min}–${max})`} width="w-[84px] shrink-0">
+      <input
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        role="spinbutton"
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuenow={value}
+        aria-valuetext={shown || undefined}
+        aria-invalid={invalid}
+        aria-describedby={describedBy}
+        value={shown}
+        onChange={(e) => {
+          setText(e.target.value);
+          onChange(parseCountText(e.target.value));
+        }}
+        onBlur={() => {
+          if (!invalid) setText(String(value));
+        }}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
+          const step =
+            e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0;
+          if (!step) return;
+          e.preventDefault();
+          const next = Math.min(max, Math.max(min, value + step));
+          if (next === value) return;
+          setText(String(next));
+          onChange(next);
+        }}
+        className={`${INPUT_CLS} w-full tabular-nums ${
+          invalid ? "!border-[var(--destructive)]" : ""
+        }`}
+      />
+    </Field>
+  );
 }
 
 export default memo(function QuizConfigPanel({
@@ -104,6 +212,8 @@ export default memo(function QuizConfigPanel({
   onChange,
   uploadedPdf,
   onUploadPdf,
+  paperAttached,
+  attachedPdfName,
   collapsed,
   onToggleCollapsed,
 }: QuizConfigPanelProps) {
@@ -116,54 +226,94 @@ export default memo(function QuizConfigPanel({
     val: DeepQuestionFormConfig[K],
   ) => onChange({ ...value, [key]: val });
 
-  const setMode = (m: DeepQuestionMode) => update("mode", m);
+  // The pressed button goes away with the file, so focus moves to the upload
+  // control that takes its place. Done inside the click, so a paper cleared
+  // from anywhere else never moves focus.
+  const removePdf = () => {
+    flushSync(() => onUploadPdf(null));
+    fileRef.current?.focus({ preventScroll: true });
+  };
 
-  // Whenever the selected-type set or the total count drifts out of sync
-  // with per_type_counts, auto-rebalance so the user never sees a broken
-  // intermediate state.
-  useEffect(() => {
-    if (value.mode !== "custom") return;
-    if (value.question_types.length < 2) {
-      if (Object.keys(value.per_type_counts).length > 0) {
-        onChange({ ...value, per_type_counts: {} });
-      }
-      return;
-    }
-    // If the user picks more types than num_questions allows, bump the
-    // total so each type can get at least 1.
-    let total = value.num_questions;
-    if (total < value.question_types.length) {
-      total = value.question_types.length;
-    }
-    const next = rebalanceCounts(
-      value.question_types,
-      total,
-      value.per_type_counts,
-    );
-    const sameTotal = total === value.num_questions;
-    const sameCounts =
-      Object.keys(next).length === Object.keys(value.per_type_counts).length &&
-      Object.entries(next).every(
-        ([k, v]) =>
-          value.per_type_counts[k as NormalizedQuizQuestionType] === v,
+  const setMode = (m: DeepQuestionMode) => {
+    if (m !== value.mode) update("mode", m);
+  };
+
+  const messageId = useId();
+  const issues = quizConfigIssues(
+    value,
+    Boolean(uploadedPdf) || paperAttached === true,
+  );
+  const issueFor = (field: QuizConfigIssue["field"]) =>
+    issues.find((issue) => issue.field === field);
+  const countIssue = issueFor("count");
+  const maxIssue = issueFor("max");
+  const paperIssue = issueFor("paper");
+  useBlockConfigConfirm(
+    issues.some(
+      (issue) => issue.field !== "paper" || paperAttached !== undefined,
+    ),
+  );
+  const describe = (issue: QuizConfigIssue) => {
+    if (issue.reason === "missing") {
+      return t(
+        "Mimic Paper needs a source. Upload a PDF, enter the server folder of a parsed paper, or attach a document to your message.",
       );
-    if (sameTotal && sameCounts) return;
-    onChange({ ...value, num_questions: total, per_type_counts: next });
-  }, [value, onChange]);
+    }
+    if (issue.reason === "types") {
+      return t(
+        "{{types}} types selected. Enter at least {{min}} so each type gets a question.",
+        { types: value.question_types.length, min: issue.min },
+      );
+    }
+    return t("Enter a whole number from {{min}} to {{max}}.", {
+      min: issue.min,
+      max: issue.max,
+    });
+  };
+
+  const hasFolder = Boolean(value.paper_path.trim());
+  // Which paper the server will use, in its order. The folder is not named:
+  // the text is announced when it changes, and must not follow the typing.
+  const describePaper = () => {
+    if (uploadedPdf) {
+      return attachedPdfName
+        ? t(
+            "Using {{name}}, chosen here. The PDF attached to your message is not the paper.",
+            { name: uploadedPdf.name },
+          )
+        : t("Using {{name}} as the paper.", { name: uploadedPdf.name });
+    }
+    if (attachedPdfName) {
+      return hasFolder
+        ? t(
+            "Using {{name}}, attached to your message. The parsed folder is not used while a PDF is attached.",
+            { name: attachedPdfName },
+          )
+        : t("Using {{name}}, attached to your message, as the paper.", {
+            name: attachedPdfName,
+          });
+    }
+    if (hasFolder) {
+      const mayBeOverridden =
+        attachedPdfName === undefined && paperAttached !== false;
+      return mayBeOverridden ? "" : t("Using the parsed folder as the paper.");
+    }
+    if (paperAttached) {
+      return t("Using the document attached to your message as the paper.");
+    }
+    return "";
+  };
 
   const handleTypesChange = (next: NormalizedQuizQuestionType[]) =>
-    onChange({ ...value, question_types: next });
+    update("question_types", next);
 
   const handleCountsChange = (
     next: Partial<Record<NormalizedQuizQuestionType, number>>,
-  ) => onChange({ ...value, per_type_counts: next });
+  ) => update("per_type_counts", next);
 
   const showRatioBar =
     value.mode === "custom" && value.question_types.length >= 2;
-
-  const totalCount = value.question_types
-    .map((t_) => value.per_type_counts[t_] ?? 0)
-    .reduce((sum, n) => sum + n, 0);
+  const typeCounts = quizTypeCounts(value);
 
   const body = (
     <>
@@ -187,21 +337,15 @@ export default memo(function QuizConfigPanel({
       {value.mode === "custom" ? (
         <div className="space-y-2.5">
           <div className="flex items-end gap-x-2">
-            <Field label={t("Count")} width="w-[60px]">
-              <input
-                type="number"
-                min={1}
-                max={50}
-                value={value.num_questions}
-                onChange={(e) =>
-                  update(
-                    "num_questions",
-                    Math.max(1, Number(e.target.value) || 1),
-                  )
-                }
-                className={`${INPUT_CLS} w-full`}
-              />
-            </Field>
+            <CountField
+              label={t("Count")}
+              value={value.num_questions}
+              min={minQuizCount(value)}
+              max={QUIZ_COUNT_MAX}
+              invalid={Boolean(countIssue)}
+              describedBy={countIssue ? messageId : undefined}
+              onChange={(next) => update("num_questions", next)}
+            />
 
             <Field label={t("Difficulty")} width="flex-1">
               <select
@@ -216,31 +360,53 @@ export default memo(function QuizConfigPanel({
               </select>
             </Field>
 
-            <Field label={t("Type")} width="flex-1">
+            <FieldGroup
+              label={t("Type")}
+              labelId={`${messageId}-type`}
+              width="flex-1"
+            >
               <TypeMultiSelect
+                labelId={`${messageId}-type`}
                 value={value.question_types}
                 onChange={handleTypesChange}
               />
-            </Field>
+            </FieldGroup>
           </div>
+
+          {countIssue && (
+            <PanelNote id={messageId} tone="error">
+              {describe(countIssue)}
+            </PanelNote>
+          )}
 
           {showRatioBar && (
             <div className="rounded-lg border border-[var(--border)]/30 bg-[var(--background)]/40 p-2.5">
               <div className="mb-1.5 flex items-center justify-between text-[10px] font-medium text-[var(--muted-foreground)]/60">
                 <span>{t("Type Mix")}</span>
-                <span className="tabular-nums">
-                  {totalCount}/{value.num_questions}
-                </span>
+                {countIssue ? null : (
+                  <span className="tabular-nums">{value.num_questions}</span>
+                )}
               </div>
-              <DraggableRatioBar
-                types={value.question_types}
-                counts={value.per_type_counts}
-                total={value.num_questions}
-                onChange={handleCountsChange}
-              />
+              {countIssue ? (
+                <p className="text-[11px] text-[var(--muted-foreground)]">
+                  {t("Enter a valid count to set the type mix.")}
+                </p>
+              ) : (
+                <>
+                  <DraggableRatioBar
+                    types={value.question_types}
+                    counts={typeCounts}
+                    total={value.num_questions}
+                    onChange={handleCountsChange}
+                  />
+                  <p className="mt-1.5 text-[10px] text-[var(--muted-foreground)]">
+                    {t("Drag a divider, or focus it and press the arrow keys.")}
+                  </p>
+                </>
+              )}
               <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[var(--muted-foreground)]">
                 {value.question_types.map((qt) => {
-                  const count = value.per_type_counts[qt] ?? 0;
+                  const count = typeCounts[qt] ?? "–";
                   return (
                     <span key={qt} className="inline-flex items-center gap-1.5">
                       <span
@@ -261,20 +427,27 @@ export default memo(function QuizConfigPanel({
         </div>
       ) : (
         <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
-          <Field label={t("Paper")} width="min-w-[180px] flex-[1.3]">
+          <FieldGroup
+            label={t("Paper")}
+            labelId={`${messageId}-paper`}
+            width="min-w-[180px] flex-[1.3]"
+          >
             {uploadedPdf ? (
               <div className="flex h-[30px] items-center gap-2 rounded-lg border border-[var(--border)]/30 bg-[var(--background)]/50 px-2.5 text-[12px]">
                 <FileText
                   size={12}
                   className="shrink-0 text-[var(--primary)]/60"
                 />
-                <span className="min-w-0 truncate text-[var(--foreground)]">
+                <span
+                  title={uploadedPdf.name}
+                  className="min-w-0 truncate text-[var(--foreground)]"
+                >
                   {uploadedPdf.name}
                 </span>
                 <button
                   type="button"
-                  onClick={() => onUploadPdf(null)}
-                  className="ml-auto shrink-0 text-[var(--muted-foreground)]/40 transition-colors hover:text-[var(--foreground)]"
+                  onClick={removePdf}
+                  className="-mr-1.5 ml-auto shrink-0 p-1.5 text-[var(--muted-foreground)]/40 transition-colors hover:text-[var(--foreground)]"
                   aria-label={t("Remove PDF")}
                 >
                   <X size={11} />
@@ -282,7 +455,7 @@ export default memo(function QuizConfigPanel({
               </div>
             ) : (
               <label
-                className={`flex h-[30px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed px-2.5 text-[12px] transition-colors ${
+                className={`relative flex h-[30px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed px-2.5 text-[12px] transition-colors has-[:focus-visible]:border-[var(--primary)] has-[:focus-visible]:text-[var(--foreground)] ${
                   dragOver
                     ? "border-[var(--primary)]/35 text-[var(--primary)]"
                     : "border-[var(--border)]/35 text-[var(--muted-foreground)]/50 hover:border-[var(--border)]/55 hover:text-[var(--foreground)]"
@@ -308,7 +481,8 @@ export default memo(function QuizConfigPanel({
                   ref={fileRef}
                   type="file"
                   accept=".pdf,application/pdf"
-                  className="hidden"
+                  aria-describedby={paperIssue ? messageId : undefined}
+                  className="sr-only"
                   onChange={(e) => {
                     const f = e.target.files?.[0] ?? null;
                     if (f) {
@@ -320,7 +494,7 @@ export default memo(function QuizConfigPanel({
                 />
               </label>
             )}
-          </Field>
+          </FieldGroup>
 
           <Field label={t("Parsed Dir")} width="min-w-[120px] flex-1">
             <input
@@ -331,25 +505,42 @@ export default memo(function QuizConfigPanel({
                 update("paper_path", e.target.value);
               }}
               placeholder={t("e.g. 2211asm1")}
+              aria-describedby={paperIssue ? messageId : `${messageId}-source`}
               className={`${INPUT_CLS} w-full`}
             />
           </Field>
 
-          <Field label={t("Max")} width="w-[60px]">
-            <input
-              type="number"
-              min={1}
-              max={100}
-              value={value.max_questions}
-              onChange={(e) =>
-                update(
-                  "max_questions",
-                  Math.max(1, Number(e.target.value) || 1),
-                )
-              }
-              className={`${INPUT_CLS} w-full`}
-            />
-          </Field>
+          <CountField
+            label={t("Max")}
+            value={value.max_questions}
+            min={1}
+            max={QUIZ_PAPER_QUESTIONS_MAX}
+            invalid={Boolean(maxIssue)}
+            describedBy={maxIssue ? `${messageId}-max` : undefined}
+            onChange={(next) => update("max_questions", next)}
+          />
+
+          {maxIssue && (
+            <PanelNote id={`${messageId}-max`} tone="error">
+              {describe(maxIssue)}
+            </PanelNote>
+          )}
+          {paperIssue && (
+            <PanelNote
+              id={messageId}
+              tone={paperAttached === undefined ? "info" : "error"}
+            >
+              {describe(paperIssue)}
+            </PanelNote>
+          )}
+          {/* Always mounted, so a change of paper is announced politely. */}
+          <p
+            id={`${messageId}-source`}
+            role="status"
+            className="w-full text-[11px] text-[var(--muted-foreground)] [overflow-wrap:anywhere] empty:sr-only"
+          >
+            {describePaper()}
+          </p>
         </div>
       )}
     </>
@@ -376,12 +567,15 @@ export default memo(function QuizConfigPanel({
 // ---------------------------------------------------------------------------
 
 interface TypeMultiSelectProps {
+  /** Id of the field title; the trigger is named by it plus its own summary. */
+  labelId: string;
   value: NormalizedQuizQuestionType[];
   onChange: (next: NormalizedQuizQuestionType[]) => void;
 }
 
-function TypeMultiSelect({ value, onChange }: TypeMultiSelectProps) {
+function TypeMultiSelect({ labelId, value, onChange }: TypeMultiSelectProps) {
   const { t } = useTranslation();
+  const summaryId = useId();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -563,9 +757,12 @@ function TypeMultiSelect({ value, onChange }: TypeMultiSelectProps) {
             type="button"
             onClick={toggleMenu}
             aria-expanded={open}
+            aria-labelledby={`${labelId} ${summaryId}`}
             className={`${INPUT_CLS} flex w-full items-center justify-between gap-1`}
           >
-            <span className="min-w-0 truncate text-left">{summary}</span>
+            <span id={summaryId} className="min-w-0 truncate text-left">
+              {summary}
+            </span>
             <ChevronDown
               size={12}
               className={`shrink-0 text-[var(--muted-foreground)]/60 transition-transform ${
@@ -665,7 +862,10 @@ function DraggableRatioBar({
       if (!barRef.current) return;
       e.preventDefault();
       e.stopPropagation();
-      (e.currentTarget as Element).setPointerCapture(e.pointerId);
+      const handle = e.currentTarget as HTMLElement;
+      handle.setPointerCapture(e.pointerId);
+      // Lets the arrow keys fine-tune right after a drag.
+      handle.focus({ preventScroll: true });
       const snapshot: Record<NormalizedQuizQuestionType, number> = {} as Record<
         NormalizedQuizQuestionType,
         number
@@ -682,6 +882,20 @@ function DraggableRatioBar({
     [counts, types],
   );
 
+  // Moves questions between the two types beside a divider; the total and the
+  // other types stay as they are, and neither side drops below 1.
+  const moveBoundary = useCallback(
+    (boundaryIdx: number, leftTarget: number) => {
+      const leftType = types[boundaryIdx];
+      const rightType = types[boundaryIdx + 1];
+      const pair = (counts[leftType] ?? 1) + (counts[rightType] ?? 1);
+      const left = Math.min(pair - 1, Math.max(1, leftTarget));
+      if (left === counts[leftType]) return;
+      onChange({ ...counts, [leftType]: left, [rightType]: pair - left });
+    },
+    [counts, onChange, types],
+  );
+
   const handlePointerMove = useCallback(
     (e: React.PointerEvent) => {
       const drag = dragRef.current;
@@ -690,26 +904,35 @@ function DraggableRatioBar({
       if (rect.width <= 0) return;
       const pxPerUnit = rect.width / safeTotal;
       const rawDelta = e.clientX - drag.startX;
-      let deltaUnits = Math.round(rawDelta / pxPerUnit);
-      if (deltaUnits === 0) return;
-
+      const deltaUnits = Math.round(rawDelta / pxPerUnit);
       const leftType = types[drag.boundaryIdx];
-      const rightType = types[drag.boundaryIdx + 1];
-      const leftStart = drag.startCounts[leftType] ?? 1;
-      const rightStart = drag.startCounts[rightType] ?? 1;
-
-      // Clamp so neither side drops below 1.
-      if (leftStart + deltaUnits < 1) deltaUnits = 1 - leftStart;
-      if (rightStart - deltaUnits < 1) deltaUnits = rightStart - 1;
-      if (deltaUnits === 0) return;
-
-      const next: Record<string, number> = { ...drag.startCounts };
-      next[leftType] = leftStart + deltaUnits;
-      next[rightType] = rightStart - deltaUnits;
-      onChange(next as Partial<Record<NormalizedQuizQuestionType, number>>);
+      moveBoundary(
+        drag.boundaryIdx,
+        (drag.startCounts[leftType] ?? 1) + deltaUnits,
+      );
     },
-    [onChange, safeTotal, types],
+    [moveBoundary, safeTotal, types],
   );
+
+  const handleKeyDown = (boundaryIdx: number) => (e: React.KeyboardEvent) => {
+    // Alt+Arrow and the like belong to the browser.
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const left = counts[types[boundaryIdx]] ?? 1;
+    const right = counts[types[boundaryIdx + 1]] ?? 1;
+    const target: Record<string, number> = {
+      ArrowLeft: left - 1,
+      ArrowDown: left - 1,
+      ArrowRight: left + 1,
+      ArrowUp: left + 1,
+      PageDown: left - 5,
+      PageUp: left + 5,
+      Home: 1,
+      End: left + right - 1,
+    };
+    if (!(e.key in target)) return;
+    e.preventDefault();
+    moveBoundary(boundaryIdx, target[e.key]);
+  };
 
   const handlePointerUp = useCallback((e: React.PointerEvent) => {
     dragRef.current = null;
@@ -745,20 +968,32 @@ function DraggableRatioBar({
           the visible line so the cursor doesn't fall off easily. */}
       {types.slice(0, -1).map((qt, i) => {
         const leftPct = cumulativePct[i];
+        const leftCount = counts[qt] ?? 1;
+        const rightCount = counts[types[i + 1]] ?? 1;
+        const leftLabel = t(QUIZ_TYPE_LABEL_KEYS[qt]);
+        const rightLabel = t(QUIZ_TYPE_LABEL_KEYS[types[i + 1]]);
         return (
           <div
             key={`boundary-${qt}`}
-            role="separator"
-            aria-orientation="vertical"
-            aria-label={t("Drag to adjust ratio")}
+            role="slider"
+            tabIndex={0}
+            aria-label={t("Adjust {{left}} and {{right}}", {
+              left: leftLabel,
+              right: rightLabel,
+            })}
+            aria-valuemin={1}
+            aria-valuemax={leftCount + rightCount - 1}
+            aria-valuenow={leftCount}
+            aria-valuetext={`${leftLabel}: ${leftCount}, ${rightLabel}: ${rightCount}`}
+            onKeyDown={handleKeyDown(i)}
             style={{ left: `${leftPct}%` }}
             onPointerDown={handleBoundaryPointerDown(i)}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            className="absolute top-0 z-10 flex h-full w-3 -translate-x-1/2 cursor-ew-resize items-center justify-center"
+            className="group absolute top-0 z-10 flex h-full w-3 -translate-x-1/2 cursor-ew-resize touch-none items-center justify-center outline-none"
           >
-            <span className="h-4 w-[3px] rounded-full bg-white/85 shadow-[0_0_0_1px_rgba(0,0,0,0.08)]" />
+            <span className="h-4 w-[3px] rounded-full bg-white/85 shadow-[0_0_0_1px_rgba(0,0,0,0.08)] group-focus-visible:h-7 group-focus-visible:w-[5px] group-focus-visible:bg-white group-focus-visible:shadow-[0_0_0_2px_var(--foreground)]" />
           </div>
         );
       })}

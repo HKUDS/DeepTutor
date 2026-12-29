@@ -44,11 +44,29 @@ export function browserReturnPath(location: BrowserLocationParts): string {
   );
 }
 
+const LOGIN_PAGE = "/login";
+const REGISTER_PAGE = "/register";
+
 export function loginHref(returnPath: string): string {
-  const query = new URLSearchParams({
-    next: normalizeInternalReturnPath(returnPath),
-  });
-  return `/login?${query.toString()}`;
+  const url = new URL(normalizeInternalReturnPath(returnPath), RETURN_URL_BASE);
+  if (url.pathname === LOGIN_PAGE || url.pathname.startsWith(`${LOGIN_PAGE}/`)) {
+    // unbounded re-nesting can only happen when the return path is itself
+    // a login URL, which is now short-circuited; (#2720)
+    return LOGIN_PAGE;
+  }
+  const cleaned = `${url.pathname}${url.search}${url.hash}`;
+  const query = new URLSearchParams({ next: cleaned });
+  return `${LOGIN_PAGE}?${query.toString()}`;
+}
+
+export function isAuthPage(pathname: string): boolean {
+  const normalized = pathname.split(/[?#]/, 1)[0];
+  return (
+    normalized === LOGIN_PAGE ||
+    normalized.startsWith(`${LOGIN_PAGE}/`) ||
+    normalized === REGISTER_PAGE ||
+    normalized.startsWith(`${REGISTER_PAGE}/`)
+  );
 }
 
 /**

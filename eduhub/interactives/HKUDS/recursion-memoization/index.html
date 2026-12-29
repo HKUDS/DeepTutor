@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recursion tree &amp; memoization · 递归调用栈与记忆化</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --cobalt: #185fa5;
+  --cobalt-soft: #e6f1fb;
+  --terracotta: #b0501e;
+  --terra-soft: #faece7;
+  --teal: #0f6e56;
+  --teal-soft: #e6f5f0;
+  --purple: #534ab7;
+  --purple-soft: #eeedfb;
+  --edge: #d8d4ca;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --cobalt: #85b7eb;
+    --cobalt-soft: rgba(133, 183, 235, 0.18);
+    --terracotta: #d4734b;
+    --terra-soft: rgba(212, 115, 75, 0.20);
+    --teal: #5dcaa5;
+    --teal-soft: rgba(93, 202, 165, 0.18);
+    --purple: #a59ee8;
+    --purple-soft: rgba(165, 158, 232, 0.20);
+    --edge: #46423d;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(14px, 2vw, 22px) clamp(14px, 2.6vw, 30px) clamp(16px, 2vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+  white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px 11px;
+}
+.stage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink);
+}
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+svg#treeSvg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.24fr 1fr;
+  gap: 13px;
+  align-items: stretch;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 17px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.sliders-2 {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 10px 16px;
+}
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 8px;
+  align-items: center;
+}
+.ctrl label { font-size: 12.2px; font-weight: 500; }
+.ctrl output {
+  font-size: 12.2px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--cobalt);
+}
+input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--cobalt);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--cobalt);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.btn-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.btn-group { display: flex; gap: 6px; flex-wrap: wrap; }
+.btn {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--ink);
+  font: 500 12px/1 inherit;
+  height: 29px;
+  padding: 0 11px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.btn:hover { background: var(--secondary); }
+.btn.primary {
+  background: var(--cobalt);
+  border-color: var(--cobalt);
+  color: #ffffff;
+}
+.memo-strip {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.4px;
+  color: var(--muted-ink);
+}
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label { font-size: 11.2px; color: var(--muted-ink); }
+.kpi-val {
+  margin-top: 2px;
+  font-size: clamp(18px, 2vw, 22px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.kpi-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted-ink);
+}
+.insight {
+  margin-top: auto;
+  font-size: 12.5px;
+  line-height: 1.52;
+  color: var(--muted-ink);
+}
+@media (max-width: 820px) {
+  .bottom-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  .sliders-2, .kpi-strip { grid-template-columns: 1fr; gap: 8px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Recursion tree &amp; memoization</h1>
+      <p class="subtitle" data-i18n="subtitle">Visualize Fibonacci(n) calls and toggle memoization to watch redundant subtrees prune from O(2ⁿ) to O(n).</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Memoization mode">
+        <button type="button" data-memo="off" aria-pressed="true" data-i18n="mOff">Naive (No Memo)</button>
+        <button type="button" data-memo="on" aria-pressed="false" data-i18n="mOn">Memoized</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="surface">
+    <div class="stage-head">
+      <div class="legend">
+        <span><i class="dot" style="background:var(--cobalt)"></i><span data-i18n="lFirst">First compute</span></span>
+        <span><i class="dot" style="background:var(--terracotta)"></i><span data-i18n="lDup">Redundant call</span></span>
+        <span><i class="dot" style="background:var(--purple)"></i><span data-i18n="lHit">Cache hit</span></span>
+        <span><i class="dot" style="background:var(--teal)"></i><span data-i18n="lBase">Base case</span></span>
+      </div>
+      <span id="stackReadout" style="font-variant-numeric:tabular-nums">fib(6) = 8</span>
+    </div>
+    <svg id="treeSvg" viewBox="0 0 1000 315" role="img" aria-label="Fibonacci recursion call tree"></svg>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="sliders-2">
+        <div class="ctrl">
+          <label for="nRange" data-i18n="lblN">Input fib(n)</label>
+          <output id="outN">n = 6</output>
+          <input id="nRange" type="range" min="3" max="7" step="1" value="6">
+        </div>
+        <div class="ctrl">
+          <label for="stepRange" data-i18n="lblStep">Call-order step</label>
+          <output id="outStep">25 / 25</output>
+          <input id="stepRange" type="range" min="1" max="25" step="1" value="25">
+        </div>
+      </div>
+      <div class="btn-row">
+        <div class="btn-group">
+          <button type="button" class="btn primary" id="stepBtn" data-i18n="bStep">Step +1</button>
+          <button type="button" class="btn" id="playBtn" data-i18n="bPlay">Play DFS</button>
+          <button type="button" class="btn" id="allBtn" data-i18n="bAll">Show Full Tree</button>
+        </div>
+        <span class="memo-strip" id="memoStrip"></span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label" data-i18n="kpiCalls">Total Calls</div>
+          <div class="kpi-val" style="color:var(--cobalt)" id="valCalls">25</div>
+          <div class="kpi-sub" id="subNaive">Naive: 25</div>
+        </div>
+        <div>
+          <div class="kpi-label" id="lblMidKpi">Redundant Calls</div>
+          <div class="kpi-val" style="color:var(--terracotta)" id="valMid">18</div>
+          <div class="kpi-sub" id="subMid">Repeated subtrees</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiSave">Memoized Calls</div>
+          <div class="kpi-val" style="color:var(--teal)" id="valSaved">11</div>
+          <div class="kpi-sub" id="subRatio">2.3× fewer calls</div>
+        </div>
+      </div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const I18N = {
+    en: {
+      title: "Recursion tree & memoization",
+      subtitle: "Visualize Fibonacci(n) calls and toggle memoization to watch redundant subtrees prune from O(2ⁿ) to O(n).",
+      mOff: "Naive (No Memo)", mOn: "Memoized",
+      lFirst: "First compute", lDup: "Redundant recompute", lHit: "Cache hit (pruned)", lBase: "Base case",
+      lblN: "Input fib(n)", lblStep: "DFS call step",
+      bStep: "Step +1", bPlay: "Play DFS", bPause: "Pause", bAll: "Full Tree",
+      kpiCalls: "Calls Executed", kpiRedund: "Redundant Calls", kpiPruned: "Pruned Calls",
+      kpiSave: "With Memoization",
+      subNaive: (k) => `Naive total: ${k}`,
+      subRep: "Recomputed nodes", subSkip: "Subtrees skipped",
+      subRat: (r) => `${r}× fewer calls`,
+      cacheLbl: "Cache:",
+      insOff: (n, tot, dup, memoTot) => `Without memoization, fib(${n}) makes ${tot} calls — ${dup} of them recompute already-solved subproblems (memoization cuts this to ${memoTot}).`,
+      insOn: (n, memoTot, pruned, naiveTot) => `Memoization caches each fib(k) once: fib(${n}) drops from ${naiveTot} to ${memoTot} calls by pruning ${pruned} redundant calls.`
+    },
+    zh: {
+      title: "递归调用栈与记忆化",
+      subtitle: "可视化斐波那契递归树并切换记忆化缓存，直观看到重复子树如何从 O(2ⁿ) 裁剪为 O(n)。",
+      mOff: "朴素递归（无缓存）", mOn: "开启记忆化",
+      lFirst: "首次计算", lDup: "重复计算", lHit: "命中缓存（剪枝）", lBase: "递归基准",
+      lblN: "输入规模 fib(n)", lblStep: "调用步进",
+      bStep: "单步 +1", bPlay: "播放调用", bPause: "暂停", bAll: "显示全树",
+      kpiCalls: "执行调用次数", kpiRedund: "重复计算次数", kpiPruned: "剪枝节省调用",
+      kpiSave: "记忆化调用数",
+      subNaive: (k) => `朴素递归共 ${k} 次`,
+      subRep: "重复求解的子问题", subSkip: "被剪掉的冗余调用",
+      subRat: (r) => `减少至 1/${r}`,
+      cacheLbl: "缓存表:",
+      insOff: (n, tot, dup, memoTot) => `关闭记忆化时，fib(${n}) 共发起 ${tot} 次调用，其中 ${dup} 次在重复计算相同子问题；开启记忆化可压缩至 ${memoTot} 次。`,
+      insOn: (n, memoTot, pruned, naiveTot) => `开启记忆化后每个子问题仅算一次：fib(${n}) 从 ${naiveTot} 次降至 ${memoTot} 次，直接剪除 ${pruned} 次冗余调用。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let n = 6;
+  let memo = false;
+  let stepLimit = 999;
+  let timer = null;
+
+  const svg = document.getElementById("treeSvg");
+  const nRange = document.getElementById("nRange");
+  const stepRange = document.getElementById("stepRange");
+  const outN = document.getElementById("outN");
+  const outStep = document.getElementById("outStep");
+  const playBtn = document.getElementById("playBtn");
+  const stackReadout = document.getElementById("stackReadout");
+  const memoStrip = document.getElementById("memoStrip");
+  const valCalls = document.getElementById("valCalls");
+  const subNaive = document.getElementById("subNaive");
+  const lblMidKpi = document.getElementById("lblMidKpi");
+  const valMid = document.getElementById("valMid");
+  const subMid = document.getElementById("subMid");
+  const valSaved = document.getElementById("valSaved");
+  const subRatio = document.getElementById("subRatio");
+  const insightEl = document.getElementById("insight");
+  const cssVar = (k) => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function fibVal(k) {
+    let a = 0, b = 1;
+    for (let i = 0; i < k; i++) [a, b] = [b, a + b];
+    return a;
+  }
+
+  // Build full naive tree and annotate memo/duplicate status + leaf-order x positions
+  function buildTree(rootN, useMemo) {
+    const seen = new Set();
+    let idSeq = 0;
+    let leafCursor = 0;
+    let order = 0;
+    const nodes = [];
+
+    function rec(k, depth, parent, prunedGhost) {
+      const node = {
+        id: idSeq++,
+        k, depth, parent,
+        children: [],
+        ghost: prunedGhost,
+        status: "first",
+        order: -1,
+        x: 0, y: 0
+      };
+      if (!prunedGhost) {
+        order++;
+        node.order = order;
+        if (k <= 1) {
+          node.status = seen.has(k) ? (useMemo ? "hit" : "dup") : "base";
+          seen.add(k);
+        } else if (seen.has(k)) {
+          node.status = useMemo ? "hit" : "dup";
+        } else {
+          node.status = "first";
+        }
+      } else {
+        node.status = "ghost";
+      }
+      nodes.push(node);
+
+      if (k > 1) {
+        const nextGhost = prunedGhost || (useMemo && node.status === "hit");
+        const left = rec(k - 1, depth + 1, node, nextGhost);
+        const right = rec(k - 2, depth + 1, node, nextGhost);
+        node.children = [left, right];
+        if (!prunedGhost && node.status === "first") seen.add(k);
+        node.x = (left.x + right.x) / 2;
+      } else {
+        node.x = leafCursor++;
+      }
+      return node;
+    }
+
+    const root = rec(rootN, 0, null, false);
+    const activeNodes = nodes.filter(nd => !nd.ghost);
+    const maxDepth = Math.max(...nodes.map(nd => nd.depth));
+    return { root, nodes, activeNodes, leafCount: leafCursor, maxDepth };
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const colCobalt = cssVar("--cobalt");
+    const colCobaltSoft = cssVar("--cobalt-soft");
+    const colTerra = cssVar("--terracotta");
+    const colTerraSoft = cssVar("--terra-soft");
+    const colTeal = cssVar("--teal");
+    const colTealSoft = cssVar("--teal-soft");
+    const colPurple = cssVar("--purple");
+    const colPurpleSoft = cssVar("--purple-soft");
+    const colEdge = cssVar("--edge");
+    const colInk = cssVar("--ink");
+    const colMuted = cssVar("--muted-ink");
+    const colCard = cssVar("--card");
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    document.querySelectorAll("[data-memo]").forEach(b => b.setAttribute("aria-pressed", String((b.dataset.memo === "on") === memo)));
+
+    const naiveTree = buildTree(n, false);
+    const memoTree = buildTree(n, true);
+    const curTree = memo ? memoTree : naiveTree;
+
+    const totalActive = curTree.activeNodes.length;
+    if (stepLimit > totalActive) stepLimit = totalActive;
+    stepRange.max = String(totalActive);
+    stepRange.value = String(stepLimit);
+
+    outN.textContent = `n = ${n}`;
+    outStep.textContent = `${stepLimit} / ${totalActive}`;
+    playBtn.textContent = timer ? t.bPause : t.bPlay;
+    stackReadout.textContent = `fib(${n}) = ${fibVal(n)}`;
+
+    const naiveTotal = naiveTree.activeNodes.length;
+    const memoTotal = memoTree.activeNodes.length;
+    const dupCount = naiveTree.activeNodes.filter(nd => nd.status === "dup").length;
+    const prunedCount = naiveTotal - memoTotal;
+
+    valCalls.textContent = String(totalActive);
+    subNaive.textContent = t.subNaive(naiveTotal);
+    lblMidKpi.textContent = memo ? t.kpiPruned : t.kpiRedund;
+    valMid.textContent = String(memo ? prunedCount : dupCount);
+    valMid.style.color = memo ? colPurple : colTerra;
+    subMid.textContent = memo ? t.subSkip : t.subRep;
+    valSaved.textContent = String(memoTotal);
+    subRatio.textContent = t.subRat((naiveTotal / memoTotal).toFixed(1));
+
+    // Cache contents up to stepLimit
+    const cachedKeys = new Set();
+    curTree.activeNodes.forEach(nd => {
+      if (nd.order <= stepLimit && (nd.status === "first" || nd.status === "base")) cachedKeys.add(nd.k);
+    });
+    const sortedKeys = [...cachedKeys].sort((a, b) => a - b);
+    memoStrip.textContent = memo
+      ? `${t.cacheLbl} {${sortedKeys.map(k => `${k}:${fibVal(k)}`).join(", ")}}`
+      : `O(2ⁿ) · ${dupCount} dup`;
+
+    insightEl.textContent = memo
+      ? t.insOn(n, memoTotal, prunedCount, naiveTotal)
+      : t.insOff(n, naiveTotal, dupCount, memoTotal);
+
+    // Draw SVG tree
+    svg.replaceChildren();
+    const W = 1000, H = 315;
+    const padX = 34, padT = 28, padB = 26;
+    const usableW = W - padX * 2;
+    const usableH = H - padT - padB;
+    const denomX = Math.max(1, curTree.leafCount - 1);
+    const denomY = Math.max(1, curTree.maxDepth);
+    const radius = n >= 7 ? 13 : n === 6 ? 15.5 : 18;
+
+    const posX = (nd) => padX + (nd.x / denomX) * usableW;
+    const posY = (nd) => padT + (nd.depth / denomY) * usableH;
+
+    // Active path highlight (root -> current step node)
+    const curNode = curTree.activeNodes.find(nd => nd.order === stepLimit) || null;
+    const activePathIds = new Set();
+    if (curNode && stepLimit < totalActive) {
+      let p = curNode;
+      while (p) { activePathIds.add(p.id); p = p.parent; }
+    }
+
+    // Edges first
+    curTree.nodes.forEach(nd => {
+      nd.children.forEach(ch => {
+        const isGhost = ch.ghost;
+        const isFuture = !isGhost && ch.order > stepLimit;
+        const onPath = activePathIds.has(nd.id) && activePathIds.has(ch.id);
+        svg.append(svgEl("line", {
+          x1: posX(nd).toFixed(1), y1: posY(nd).toFixed(1),
+          x2: posX(ch).toFixed(1), y2: posY(ch).toFixed(1),
+          stroke: onPath ? colCobalt : colEdge,
+          "stroke-width": onPath ? 2.6 : 1.35,
+          "stroke-dasharray": isGhost ? "3 4" : "none",
+          opacity: isGhost ? 0.24 : (isFuture ? 0.22 : 0.9)
+        }));
+      });
+    });
+
+    // Nodes
+    curTree.nodes.forEach(nd => {
+      const cx = posX(nd), cy = posY(nd);
+      const isGhost = nd.ghost;
+      const isFuture = !isGhost && nd.order > stepLimit;
+      const isCur = curNode && curNode.id === nd.id && stepLimit < totalActive;
+
+      let fill = colCobaltSoft, stroke = colCobalt, txtCol = colCobalt;
+      if (isGhost) { fill = colCard; stroke = colEdge; txtCol = colMuted; }
+      else if (nd.status === "base") { fill = colTealSoft; stroke = colTeal; txtCol = colTeal; }
+      else if (nd.status === "dup") { fill = colTerraSoft; stroke = colTerra; txtCol = colTerra; }
+      else if (nd.status === "hit") { fill = colPurpleSoft; stroke = colPurple; txtCol = colPurple; }
+
+      const g = svgEl("g", { opacity: isGhost ? 0.22 : (isFuture ? 0.22 : 1) });
+      if (isCur) {
+        g.append(svgEl("circle", { cx: cx.toFixed(1), cy: cy.toFixed(1), r: radius + 4.5, fill: "none", stroke: colCobalt, "stroke-width": 2, "stroke-dasharray": "3 2" }));
+      }
+      g.append(svgEl("circle", {
+        cx: cx.toFixed(1), cy: cy.toFixed(1), r: radius,
+        fill, stroke, "stroke-width": isCur ? 2.5 : 1.7,
+        "stroke-dasharray": isGhost ? "3 3" : "none"
+      }));
+      g.append(svgEl("text", {
+        x: cx.toFixed(1), y: (cy + 4).toFixed(1), "text-anchor": "middle",
+        fill: txtCol, "font-size": n >= 7 ? 10.5 : 11.5, "font-weight": 650
+      }, `f(${nd.k})`));
+      if (nd.status === "hit" && !isFuture) {
+        g.append(svgEl("text", {
+          x: cx.toFixed(1), y: (cy + radius + 11).toFixed(1), "text-anchor": "middle",
+          fill: colPurple, "font-size": 9.5, "font-weight": 650
+        }, "★"));
+      }
+      svg.append(g);
+    });
+  }
+
+  function stopPlay() {
+    if (timer) { clearInterval(timer); timer = null; }
+  }
+
+  nRange.oninput = () => { stopPlay(); n = Number(nRange.value); stepLimit = 999; render(); };
+  stepRange.oninput = () => { stopPlay(); stepLimit = Number(stepRange.value); render(); };
+  document.getElementById("stepBtn").onclick = () => {
+    stopPlay();
+    const max = Number(stepRange.max);
+    stepLimit = stepLimit >= max ? 1 : stepLimit + 1;
+    render();
+  };
+  document.getElementById("allBtn").onclick = () => { stopPlay(); stepLimit = 999; render(); };
+  playBtn.onclick = () => {
+    if (timer) { stopPlay(); render(); return; }
+    const max = Number(stepRange.max);
+    if (stepLimit >= max) stepLimit = 1;
+    render();
+    timer = setInterval(() => {
+      if (stepLimit >= Number(stepRange.max)) { stopPlay(); render(); return; }
+      stepLimit++;
+      render();
+    }, 220);
+    render();
+  };
+  document.querySelectorAll("[data-memo]").forEach(btn => {
+    btn.onclick = () => { stopPlay(); memo = btn.dataset.memo === "on"; stepLimit = 999; render(); };
+  });
+  document.querySelectorAll("[data-lang]").forEach(btn => {
+    btn.onclick = () => { lang = btn.dataset.lang; render(); };
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Derivatives & Riemann sums",
+  "name_zh": "导数切线与黎曼积分",
+  "summary": "Drag the tangent point to watch secant slopes converge to the derivative, and refine Riemann rectangles toward the definite integral.",
+  "summary_zh": "拖动切点观察割线逼近切线斜率，并调节黎曼矩形数量直观体验定积分面积收敛。",
+  "category": "stem",
+  "tags": ["calculus", "derivative", "integral", "riemann-sum", "微积分", "导数", "黎曼积分"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}
