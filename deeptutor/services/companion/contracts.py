@@ -78,6 +78,7 @@ class Trigger:
     scheduled_at: datetime  # timezone-aware
     fired_at: datetime  # timezone-aware
     is_late: bool = False  # catch-up after a restart; A may say "晚了一点"
+    topic: str = COMPANION_SESSION_KEY
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,6 +193,7 @@ class Agreement:
     last_fired_at_ms: int | None = None
     created_at_ms: int = 0
     revision: int = 0
+    topic: str = COMPANION_SESSION_KEY
 
 
 @dataclass(frozen=True)

@@ -5,7 +5,6 @@ from __future__ import annotations
 import sqlite3
 
 from deeptutor.services.companion.contracts import (
-    COMPANION_SESSION_KEY,
     Agreement,
     FollowUp,
     Trigger,
@@ -38,6 +37,7 @@ FOLLOW_UP_SOURCE = """
           AND events.scheduled_at_ms=o.web_at_ms+f.after_minutes*60000
           AND src.trigger_type='agreement_due' AND o.web_at_ms IS NOT NULL
           AND src.user_id=events.user_id AND src.companion_id=events.companion_id AND src.topic=events.topic
+          AND t.topic=events.topic AND a.topic=events.topic
           AND a.status IN ('active','done') AND a.revision=src.timer_revision
 """
 
@@ -63,7 +63,7 @@ class FollowUpService:
                     f"agreement:{agreement.agreement_id}",
                     user_id,
                     agreement.companion_id,
-                    COMPANION_SESSION_KEY,
+                    agreement.topic,
                     agreement.next_run_at_ms,
                     agreement.revision,
                     source,
@@ -105,8 +105,8 @@ class FollowUpService:
             self.store.query(
                 "SELECT 1 FROM follow_ups f JOIN events e ON e.event_id=f.source_event_id"
                 " WHERE e.event_id=? AND f.user_id=e.user_id AND e.user_id=? AND e.companion_id=?"
-                " AND f.source_revision=e.timer_revision AND f.revoked=0 AND e.status='running'",
-                (trigger.event_id, trigger.user_id, trigger.companion_id),
+                " AND e.topic=? AND f.source_revision=e.timer_revision AND f.revoked=0 AND e.status='running'",
+                (trigger.event_id, trigger.user_id, trigger.companion_id, trigger.topic),
             )
         )
 
@@ -116,8 +116,6 @@ class FollowUpService:
             return None
         row = rows[0]
         if row["status"] != "running" or row["lease_until_ms"] <= self.timers.now_ms():
-            return None
-        if row["topic"] != COMPANION_SESSION_KEY:
             return None
         return row
 

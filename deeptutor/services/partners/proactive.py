@@ -43,6 +43,7 @@ def verified_brief(trigger: Trigger, language: str) -> str:
     scheduled_ms = round(trigger.scheduled_at.timestamp() * 1000)
     if (
         agreement.companion_id != trigger.companion_id
+        or agreement.topic != trigger.topic
         or agreement.status not in {"active", "done"}
         or trigger.event_id != agreement_event_id(agreement.agreement_id, scheduled_ms)
         or trigger.prompt != agreement.spec.content
@@ -59,6 +60,7 @@ def verified_follow_up(trigger: Trigger, language: str) -> tuple[str, str]:
         or trigger.agreement_id is not None
         or source["user_id"] != trigger.user_id
         or source["companion_id"] != trigger.companion_id
+        or source["topic"] != trigger.topic
         or source["scheduled_at_ms"] != round(trigger.scheduled_at.timestamp() * 1000)
         or source["reason"] != trigger.prompt
         or source["is_late"] != trigger.is_late
