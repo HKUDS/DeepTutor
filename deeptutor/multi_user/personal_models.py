@@ -31,7 +31,7 @@ from __future__ import annotations
 from typing import Any
 
 from deeptutor.services.config.model_catalog import ModelCatalogService
-from deeptutor.services.model_selection.llm import declared_reasoning_levels
+from deeptutor.services.model_selection.llm import declared_reasoning_levels, saved_window_fields
 
 from .paths import get_owner_path_service
 
@@ -112,6 +112,7 @@ def personal_llm_rows() -> list[dict[str, Any]]:
                 "model": model.get("model") or "",
                 "provider": profile.get("binding") or "",
                 "reasoning_effort": model.get("reasoning_effort"),
+                **saved_window_fields(model or {}),
                 **{
                     f"declared_{key}": value
                     for key, value in (model.get("capabilities") or {}).items()

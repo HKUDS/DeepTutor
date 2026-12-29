@@ -8,34 +8,40 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Apple-Silicon.dmg"><img alt="下载 macOS 版（Apple Silicon）" src="../../assets/figs/badges/download-macos-apple-silicon.svg" height="32"></a>&nbsp;
-  <a href="https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Intel.dmg"><img alt="下载 macOS 版（Intel）" src="../../assets/figs/badges/download-macos-intel.svg" height="32"></a>&nbsp;
-  <a href="https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Windows-Setup.exe"><img alt="下载 Windows 版（x64）" src="../../assets/figs/badges/download-windows.svg" height="32"></a>&nbsp;
-  <a href="https://deeptutor.info" target="_blank"><img alt="文档 — deeptutor.info" src="../../assets/figs/badges/docs.svg" height="32"></a>
+  <a href="https://github.com/HKUDS/DeepTutor/releases/latest"><img alt="下载桌面端" src="../../assets/figs/badges/download-desktop-cn.svg" height="32"></a>&nbsp;
+  <a href="https://deeptutor.info" target="_blank"><img alt="文档 — deeptutor.info" src="../../assets/figs/badges/docs-cn.svg" height="32"></a>
+  <img alt="" src="../../assets/figs/badges/divider.svg" height="32">
+  <img alt="关注" src="../../assets/figs/badges/label-follow-cn.svg" height="32">
+  <a href="https://x.com/itsdeeptutor"><img alt="X" title="X" src="../../assets/figs/badges/social-x.svg" height="32"></a>
+  <a href="https://www.xiaohongshu.com/search_result?keyword=itsdeeptutor"><img alt="小红书" title="小红书" src="../../assets/figs/badges/social-rednote.svg" height="32"></a>
+  <a href="https://www.instagram.com/itsdeeptutor/"><img alt="Instagram" title="Instagram" src="../../assets/figs/badges/social-instagram.png" height="32"></a>
+  <img alt="" src="../../assets/figs/badges/divider.svg" height="32">
+  <img alt="加入" src="../../assets/figs/badges/label-join-cn.svg" height="32">
+  <a href="https://discord.gg/eRsjPgMU4t"><img alt="Discord" title="Discord" src="../../assets/figs/badges/social-discord.svg" height="32"></a>
+  <a href="../../assets/figs/community/feishu-group.png"><img alt="飞书" title="飞书" src="../../assets/figs/badges/social-feishu.png" height="32"></a>
+  <a href="https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink"><img alt="微信" title="微信" src="../../assets/figs/badges/social-wechat.png" height="32"></a>
 </p>
+
+---
 
 <p align="center">
-  <a href="../../README.md"><img alt="English" height="40" src="https://img.shields.io/badge/English-CDCFD4"></a>&nbsp;
-  <a href="README_CN.md"><img alt="简体中文" height="40" src="https://img.shields.io/badge/简体中文-BCDCF7"></a>&nbsp;
-  <a href="README_TW.md"><img alt="繁體中文" height="40" src="https://img.shields.io/badge/繁體中文-CDCFD4"></a>&nbsp;
-  <a href="README_JA.md"><img alt="日本語" height="40" src="https://img.shields.io/badge/日本語-CDCFD4"></a>&nbsp;
-  <a href="README_ES.md"><img alt="Español" height="40" src="https://img.shields.io/badge/Español-CDCFD4"></a>&nbsp;
-  <a href="README_FR.md"><img alt="Français" height="40" src="https://img.shields.io/badge/Français-CDCFD4"></a>&nbsp;
-  <a href="README_AR.md"><img alt="Arabic" height="40" src="https://img.shields.io/badge/Arabic-CDCFD4"></a>&nbsp;
-  <a href="README_RU.md"><img alt="Русский" height="40" src="https://img.shields.io/badge/Русский-CDCFD4"></a>&nbsp;
-  <a href="README_HI.md"><img alt="Hindi" height="40" src="https://img.shields.io/badge/Hindi-CDCFD4"></a>&nbsp;
-  <a href="README_PT.md"><img alt="Português" height="40" src="https://img.shields.io/badge/Português-CDCFD4"></a>&nbsp;
-  <a href="README_TH.md"><img alt="Thai" height="40" src="https://img.shields.io/badge/Thai-CDCFD4"></a>&nbsp;
-  <a href="README_PL.md"><img alt="Polski" height="40" src="https://img.shields.io/badge/Polski-CDCFD4"></a>
+  <a href="../../README.md"><img alt="English" width="61" src="https://img.shields.io/badge/English-CDCFD4"></a>
+  <a href="README_CN.md"><img alt="简体中文" width="69" src="https://img.shields.io/badge/简体中文-BCDCF7"></a>
+  <a href="README_TW.md"><img alt="繁體中文" width="69" src="https://img.shields.io/badge/繁體中文-CDCFD4"></a>
+  <a href="README_JA.md"><img alt="日本語" width="54" src="https://img.shields.io/badge/日本語-CDCFD4"></a>
+  <a href="README_ES.md"><img alt="Español" width="66" src="https://img.shields.io/badge/Español-CDCFD4"></a>
+  <a href="README_FR.md"><img alt="Français" width="69" src="https://img.shields.io/badge/Français-CDCFD4"></a>
+  <a href="README_AR.md"><img alt="Arabic" width="56" src="https://img.shields.io/badge/Arabic-CDCFD4"></a>
+  <a href="README_RU.md"><img alt="Русский" width="69" src="https://img.shields.io/badge/Русский-CDCFD4"></a>
+  <a href="README_HI.md"><img alt="Hindi" width="49" src="https://img.shields.io/badge/Hindi-CDCFD4"></a>
+  <a href="README_PT.md"><img alt="Português" width="81" src="https://img.shields.io/badge/Português-CDCFD4"></a>
+  <a href="README_TH.md"><img alt="Thai" width="41" src="https://img.shields.io/badge/Thai-CDCFD4"></a>
+  <a href="README_PL.md"><img alt="Polski" width="51" src="https://img.shields.io/badge/Polski-CDCFD4"></a>
 </p>
-
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](../../LICENSE) [![GitHub release](https://img.shields.io/github/v/release/HKUDS/DeepTutor?style=flat-square&color=brightgreen)](https://github.com/HKUDS/DeepTutor/releases) [![arXiv](https://img.shields.io/badge/arXiv-2604.26962-b31b1b?style=flat-square&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2604.26962) [![Discord](https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/eRsjPgMU4t) [![Feishu](https://img.shields.io/badge/Feishu-Group-00D4AA?style=flat-square&logo=feishu&logoColor=white)](../../assets/figs/community/feishu-group.png) [![WeChat](https://img.shields.io/badge/WeChat-Group-07C160?style=flat-square&logo=wechat&logoColor=white)](https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink)
 
 [核心功能](#-核心功能) · [快速开始](#-快速开始) · [功能探索](#-探索-deeptutor) · [CLI 命令行](#️-deeptutor-cli--智能体原生界面) · [生态系统](#-生态系统--eduhub-与技能社区) · [社区](#-社区)
 
 </div>
-
----
 
 > 🤝 **我们正在积极招募维护者！** 请参阅[贡献指南](../../CONTRIBUTING.md#join-the-team)，了解岗位、要求和申请方式。
 
@@ -86,13 +92,15 @@
   <a href="#赞助商与合作伙伴政策">为什么我会看到这些？</a>
 </p>
 
-### 📰 新闻动态
+<details>
+<summary><b>📰 新闻动态</b></summary>
 
-- **2026-10-28** 🚀 **DeepTutor v1.7.0** 正式发布！全新外观、更流畅的导航，以及协作更顺畅的学习工具。
+- **2026-12-29** 🚀 **DeepTutor v1.8.0 正式发布！** 全新专注布局与顶部标签栏、重做模型快速配置与统一设置、上下文限额与会话压缩、对话内创建交互式 HTML 页面与调用 EduHub 资源、MCP/Zotero 知识库、题库与精通之路升级、新增西班牙语和俄语界面，以及 Windows 系统托盘支持。
 - **2026-05-22** 🌐 官方文档站点上线 [**deeptutor.info**](https://deeptutor.info/) — 指南、参考文档与能力演示一站汇聚。
 - **2026-04-10** 📄 论文已发布于 arXiv — 阅读[预印本](https://arxiv.org/abs/2604.26962)，了解 DeepTutor 的设计理念与背后的思考。
-- **2026-01-01** 🎊 新年快乐！加入我们的 [Discord](https://discord.gg/eRsjPgMU4t)、[微信群](https://github.com/HKUDS/DeepTutor/issues/78) 或 [Discussions](https://github.com/HKUDS/DeepTutor/discussions) — 一起塑造 DeepTutor 的未来。
 - **2025-12-29** 🎓 DeepTutor 正式发布！
+
+</details>
 
 ## ✨ 核心功能
 
@@ -109,7 +117,7 @@ DeepTutor 是一个智能体原生的学习工作区，将辅导、研究、创�
 
 ## 🚀 快速开始
 
-选择适合你使用 DeepTutor 方式的安装路径。终端安装方式共享同一个运行时主目录：私有设置位于启动目录下的 `data/user/settings/`；如果显式设置了 `DEEPTUTOR_HOME` / `deeptutor start --home`，则位于其指定位置。启动应用后，在 **Settings → Providers** 和 **Language models** 中配置提供商和模型。
+选择适合你使用 DeepTutor 方式的安装路径。终端安装方式共享同一个运行时主目录：私有设置位于启动目录下的 `data/user/settings/`；如果显式设置了 `DEEPTUTOR_HOME` / `deeptutor start --home`，则位于其指定位置。启动应用后，在 **Settings → Quick setup** 与 **Model configuration**（或 **Language models**）中配置服务商连接与默认模型。
 
 ### 让你的智能体为你完成配置
 
@@ -719,9 +727,9 @@ DeepTutor 技能使用开放的 **Agent-Skills** 格式 — 一个包含 `SKILL.
 <details>
 <summary><b>EduHub — DeepTutor 的技能生态</b></summary>
 
-[**EduHub**](https://deeptutor.info/eduhub/) 是 DeepTutor 为分享教学导向的智能体技能而创建的社区 Hub — 苏格拉底式导师、闪卡生成器、作文反馈、考试蓝图、概念讲解器等。它内置于 DeepTutor，无需任何配置：裸 slug 或 `eduhub:` 前缀均可解析到它。
+[**EduHub**](https://deeptutor.info/eduhub/) 是 DeepTutor 为分享教学导向的智能体技能与交互式 HTML 课件而创建的社区 Hub — 苏格拉底式导师、闪卡生成器、作文反馈、考试蓝图、概念讲解器与互动仿真等。它内置于 DeepTutor，无需任何配置：对话中可直接查找并展示 EduHub 资源卡片，裸 slug 或 `eduhub:` 前缀也会解析到它。
 
-**查找与安装** — 在浏览器中，打开 **Personalization → Skills → Import from EduHub**，浏览目录并将技能直接下载到你的库中。从终端：
+**查找与安装** — 在浏览器中，打开 **Account Menu → Apps and extensions → Skills → Import from EduHub**，浏览目录并将技能直接下载到你的库中。从终端：
 
 ```bash
 deeptutor skill search "socratic tutor"               # search EduHub (the default hub)
@@ -783,20 +791,26 @@ deeptutor skill install clawhub:udiedrichsen/stock-analysis
 
 <table>
   <tr>
-    <td align="center"><a href="https://github.com/pancacake"><img src="https://avatars.githubusercontent.com/u/150592536?v=4&s=80" width="80" height="80" alt="Bingxi Zhao"><br><strong>Bingxi Zhao</strong></a></td>
-    <td align="center"><a href="https://github.com/TyrionH-is-coding"><img src="https://avatars.githubusercontent.com/u/275607548?v=4&s=80" width="80" height="80" alt="Xingyu Hou"><br><strong>Xingyu Hou</strong></a></td>
-    <td align="center"><a href="https://github.com/zzhtx258"><img src="https://avatars.githubusercontent.com/u/175302980?v=4&s=80" width="80" height="80" alt="Jiahao Zhang"><br><strong>Jiahao Zhang</strong></a></td>
-    <td align="center"><a href="https://github.com/ZQR1101"><img src="https://avatars.githubusercontent.com/u/278034003?v=4&s=80" width="80" height="80" alt="ZQR1101"><br><strong>ZQR1101</strong></a></td>
-    <td align="center"><a href="https://github.com/zszz3"><img src="https://avatars.githubusercontent.com/u/91608029?v=4&s=80" width="80" height="80" alt="zszz3"><br><strong>zszz3</strong></a></td>
-    <td align="center"><a href="https://github.com/AleFlyX"><img src="https://avatars.githubusercontent.com/u/167876494?v=4&s=80" width="80" height="80" alt="AleFlyX"><br><strong>AleFlyX</strong></a></td>
+    <td align="center"><a href="https://github.com/ZQR1101"><img src="https://avatars.githubusercontent.com/u/278034003?v=4&s=80" width="80" height="80" alt="ZQR1101"><br><strong>ZQR1101</strong></a><br><sub>Maintainer</sub></td>
+    <td align="center"><a href="https://github.com/zszz3"><img src="https://avatars.githubusercontent.com/u/91608029?v=4&s=80" width="80" height="80" alt="zszz3"><br><strong>zszz3</strong></a><br><sub>Maintainer</sub></td>
+    <td align="center"><a href="https://github.com/AleFlyX"><img src="https://avatars.githubusercontent.com/u/167876494?v=4&s=80" width="80" height="80" alt="AleFlyX"><br><strong>AleFlyX</strong></a><br><sub>Maintainer</sub></td>
+    <td align="center"><a href="https://github.com/Qiuner"><img src="https://avatars.githubusercontent.com/u/149919158?v=4&s=80" width="80" height="80" alt="Qiuner"><br><strong>Qiuner</strong></a><br><sub>Maintainer</sub></td>
+    <td align="center"><a href="https://github.com/OrdoAbChao7"><img src="https://avatars.githubusercontent.com/u/58732249?v=4&s=80" width="80" height="80" alt="OrdoAbChao7"><br><strong>OrdoAbChao7</strong></a><br><sub>Maintainer</sub></td>
+    <td align="center"><a href="https://github.com/JinhangHE126"><img src="https://avatars.githubusercontent.com/u/92627816?v=4&s=80" width="80" height="80" alt="JinhangHE126"><br><strong>JinhangHE126</strong></a><br><sub>Maintainer</sub></td>
   </tr>
   <tr>
-    <td align="center"><a href="https://github.com/Qiuner"><img src="https://avatars.githubusercontent.com/u/149919158?v=4&s=80" width="80" height="80" alt="Qiuner"><br><strong>Qiuner</strong></a></td>
-    <td align="center"><a href="https://github.com/OrdoAbChao7"><img src="https://avatars.githubusercontent.com/u/58732249?v=4&s=80" width="80" height="80" alt="OrdoAbChao7"><br><strong>OrdoAbChao7</strong></a></td>
-    <td align="center"><a href="https://github.com/JinhangHE126"><img src="https://avatars.githubusercontent.com/u/92627816?v=4&s=80" width="80" height="80" alt="JinhangHE126"><br><strong>JinhangHE126</strong></a></td>
-    <td align="center"><a href="https://github.com/panghufattiger996-maker"><img src="https://avatars.githubusercontent.com/u/273328597?v=4&s=80" width="80" height="80" alt="panghufattiger996-maker"><br><strong>panghufattiger996-maker</strong></a></td>
-    <td align="center"><a href="https://github.com/LIziak112"><img src="https://avatars.githubusercontent.com/u/129184753?v=4&s=80" width="80" height="80" alt="LIziak112"><br><strong>LIziak112</strong></a></td>
-    <td align="center"><a href="https://github.com/Frant1cc"><img src="https://avatars.githubusercontent.com/u/159453313?v=4&s=80" width="80" height="80" alt="Frant1cc"><br><strong>Frant1cc</strong></a></td>
+    <td align="center"><a href="https://github.com/TyrionH-is-coding"><img src="https://avatars.githubusercontent.com/u/275607548?v=4&s=80" width="80" height="80" alt="Xingyu Hou"><br><strong>Xingyu Hou</strong></a><br><sub>Community Ops</sub></td>
+    <td align="center"><a href="https://github.com/panghufattiger996-maker"><img src="https://avatars.githubusercontent.com/u/273328597?v=4&s=80" width="80" height="80" alt="panghufattiger996-maker"><br><strong>panghufattiger996-maker</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/LIziak112"><img src="https://avatars.githubusercontent.com/u/129184753?v=4&s=80" width="80" height="80" alt="LIziak112"><br><strong>LIziak112</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/Frant1cc"><img src="https://avatars.githubusercontent.com/u/159453313?v=4&s=80" width="80" height="80" alt="Frant1cc"><br><strong>Frant1cc</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/evan188199-tech"><img src="https://avatars.githubusercontent.com/u/238371241?v=4&s=80" width="80" height="80" alt="evan188199-tech"><br><strong>evan188199-tech</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/Antonio-Faure"><img src="https://avatars.githubusercontent.com/u/209759495?v=4&s=80" width="80" height="80" alt="Antonio-Faure"><br><strong>Antonio-Faure</strong></a><br><sub>Contributor</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/rudycelekli"><img src="https://avatars.githubusercontent.com/u/47457359?v=4&s=80" width="80" height="80" alt="rudycelekli"><br><strong>rudycelekli</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/stefanielizeth73-art"><img src="https://avatars.githubusercontent.com/u/240744009?v=4&s=80" width="80" height="80" alt="stefanielizeth73-art"><br><strong>stefanielizeth73-art</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/lytanjie"><img src="https://avatars.githubusercontent.com/u/18165762?v=4&s=80" width="80" height="80" alt="lytanjie"><br><strong>lytanjie</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/MohammadHijjawi97"><img src="https://avatars.githubusercontent.com/u/51020382?v=4&s=80" width="80" height="80" alt="MohammadHijjawi97"><br><strong>MohammadHijjawi97</strong></a><br><sub>Contributor</sub></td>
   </tr>
 </table>
 

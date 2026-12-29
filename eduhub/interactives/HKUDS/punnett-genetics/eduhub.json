@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Mendelian genetics & Punnett square",
+  "name_zh": "孟德尔遗传与庞氏方格",
+  "summary": "Select parent alleles for monohybrid or dihybrid crosses, inspect the interactive Punnett square, and simulate random offspring converging to 3:1 or 9:3:3:1 ratios.",
+  "summary_zh": "自由组合亲本基因型并切换单/双性状杂交，点击庞氏方格并模拟随机子代抽样，直观验证 3:1 与 9:3:3:1 遗传定律。",
+  "category": "stem",
+  "tags": ["biology", "genetics", "mendel", "punnett-square", "孟德尔遗传", "庞氏方格", "生物"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

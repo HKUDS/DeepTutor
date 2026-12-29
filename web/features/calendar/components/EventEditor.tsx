@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AlignLeft, Bell, Clock, MapPin, Plus, Repeat2, X } from 'lucide-react'
 import HeaderActionButton from '@/features/chat/components/HeaderActionButton'
@@ -26,26 +26,53 @@ function dateValue(date: Date, allDay: boolean) {
 
 export function EventEditor({
   initial,
+  resumed,
   calendars,
+  existing,
   recurring,
   busy,
   error,
+  confirmingDiscard,
+  onChange,
+  onKeep,
+  onDiscard,
   onSave,
   onClose,
 }: {
   initial: EventDraft
+  /** Unsaved changes to pick up from, when the editor reopens with some. */
+  resumed?: { draft: EventDraft; scope: EditScope }
   calendars: CalendarEntry[]
+  /** Editing a saved event rather than writing a new one. */
+  existing: boolean
   recurring: boolean
   busy: boolean
   error: string
+  /** Something would replace the changed draft: ask about it in the footer. */
+  confirmingDiscard: boolean
+  onChange: (draft: EventDraft, scope: EditScope) => void
+  onKeep: () => void
+  onDiscard: () => void
   onSave: (draft: EventDraft, scope: EditScope) => void
   onClose: () => void
 }) {
   const { t, i18n } = useTranslation()
-  const [draft, setDraft] = useState(initial)
-  const [scope, setScope] = useState<EditScope>('this')
-  const [preset, setPreset] = useState<RepeatPreset>(detectPreset(initial.rrule, initial.start))
-  const [rule, setRule] = useState(parseRule(initial.rrule) ?? defaultRule('WEEKLY', initial.start))
+  const [draft, setDraft] = useState(resumed?.draft ?? initial)
+  const [scope, setScope] = useState<EditScope>(resumed?.scope ?? 'this')
+  const [preset, setPreset] = useState<RepeatPreset>(detectPreset(draft.rrule, draft.start))
+  const [rule, setRule] = useState(parseRule(draft.rrule) ?? defaultRule('WEEKLY', draft.start))
+  const titleRef = useRef<HTMLInputElement>(null)
+  const onChangeRef = useRef(onChange)
+  useLayoutEffect(() => {
+    onChangeRef.current = onChange
+  }, [onChange])
+  useLayoutEffect(() => {
+    onChangeRef.current(draft, scope)
+  }, [draft, scope])
+  useEffect(() => {
+    // Answering the prompt removes the focused button; carry on in the form.
+    if (!confirmingDiscard && document.activeElement === document.body) titleRef.current?.focus()
+  }, [confirmingDiscard])
   const [customReminder, setCustomReminder] = useState(10)
   const change = (patch: Partial<EventDraft>) => setDraft(d => ({ ...d, ...patch }))
   const applyRule = (next: typeof rule) => {
@@ -68,13 +95,20 @@ export function EventEditor({
             recurring ? (draft.rrule !== initial.rrule && scope === 'this' ? 'all' : scope) : 'all'
           )
       }}
+      onKeyDown={event => {
+        // Focus moves here from the button that opened the editor or answered the
+        // prompt; Enter still held down from that press must not submit the form.
+        if (event.key === 'Enter' && event.repeat && !(event.target instanceof HTMLTextAreaElement))
+          event.preventDefault()
+      }}
     >
       <div className="dt-cal-editor-head">
-        <span className="dt-cal-editor-kicker">{t(recurring ? 'Edit event' : 'New event')}</span>
+        <span className="dt-cal-editor-kicker">{t(existing ? 'Edit event' : 'New event')}</span>
         <HeaderActionButton icon={X} label={t('Close')} onClick={onClose} />
       </div>
       <fieldset disabled={busy}>
         <input
+          ref={titleRef}
           autoFocus
           className="dt-cal-title-input"
           aria-label={t('Event title')}
@@ -266,12 +300,12 @@ export function EventEditor({
           </div>
         </div>
         <div className="dt-cal-field">
-          <span
-            aria-hidden
-            className="dt-cal-field-dot"
-            style={{ background: draft.color ?? calendarColor }}
-          />
           <div className="dt-cal-field-body dt-cal-field-row">
+            <span
+              aria-hidden
+              className="dt-cal-field-dot"
+              style={{ background: draft.color ?? calendarColor }}
+            />
             <select
               aria-label={t('Calendar')}
               className="dt-cal-inline-select"
@@ -365,7 +399,10 @@ export function EventEditor({
                         change({ reminders: [...new Set([...draft.reminders, customReminder])] })
                         setAddingReminder(false)
                       }
-                      if (e.key === 'Escape') setAddingReminder(false)
+                      if (e.key === 'Escape') {
+                        e.preventDefault()
+                        setAddingReminder(false)
+                      }
                     }}
                   />
                   {t('minutes before')}
@@ -421,14 +458,32 @@ export function EventEditor({
           {error}
         </p>
       )}
-      <div className="dt-cal-editor-footer">
-        <button type="button" onClick={onClose} disabled={busy}>
-          {t('Cancel')}
-        </button>
-        <button className="dt-cal-primary" disabled={busy || !valid} type="submit">
-          {t(busy ? 'Saving…' : 'Save')}
-        </button>
-      </div>
+      {/* Keyed apart: were "Keep editing" reused as "Save", its own click would submit. */}
+      {confirmingDiscard ? (
+        <div
+          key="confirm"
+          role="alertdialog"
+          aria-label={t('Discard your changes?')}
+          className="dt-cal-editor-footer is-confirm"
+        >
+          <span>{t('Discard your changes?')}</span>
+          <button type="button" autoFocus onClick={onKeep}>
+            {t('Keep editing')}
+          </button>
+          <button type="button" className="dt-cal-danger" onClick={onDiscard}>
+            {t('Discard')}
+          </button>
+        </div>
+      ) : (
+        <div key="actions" className="dt-cal-editor-footer">
+          <button type="button" onClick={onClose} disabled={busy}>
+            {t('Cancel')}
+          </button>
+          <button className="dt-cal-primary" disabled={busy || !valid} type="submit">
+            {t(busy ? 'Saving…' : 'Save')}
+          </button>
+        </div>
+      )}
     </form>
   )
 }
