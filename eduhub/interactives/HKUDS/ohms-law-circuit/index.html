@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ohm's law &amp; series/parallel circuits · 欧姆定律与串并联电路</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --volt: #b0501e;
+  --curr: #185fa5;
+  --res1: #0f6e56;
+  --res2: #534ab7;
+  --glow: #e89b2d;
+  --wire: #5a554c;
+  --bar-bg: #efede7;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --volt: #d4734b;
+    --curr: #85b7eb;
+    --res1: #5dcaa5;
+    --res2: #a79ff0;
+    --glow: #f5b949;
+    --wire: #9b948a;
+    --bar-bg: #2e2b28;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(14px, 2vw, 22px) clamp(14px, 2.6vw, 30px) clamp(16px, 2vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.2px/1 inherit;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px 12px;
+}
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-weight: 450;
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+svg#stage {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+}
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.22fr 1fr;
+  gap: 13px;
+  align-items: stretch;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.sliders-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 10px;
+  align-items: center;
+}
+.ctrl label { font-size: 12.2px; font-weight: 500; color: var(--ink); }
+.ctrl output {
+  font-size: 12.2px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.ctrl input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+.ctrl input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--volt));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--volt));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.cv { --accent-col: var(--volt); color: var(--volt); }
+.cr1 { --accent-col: var(--res1); color: var(--res1); }
+.cr2 { --accent-col: var(--res2); color: var(--res2); }
+.btn-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.btn {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--ink);
+  font: 500 12px/1 inherit;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.btn:hover { background: var(--secondary); }
+.btn.primary {
+  background: var(--curr);
+  border-color: var(--curr);
+  color: #ffffff;
+}
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label { font-size: 11.2px; color: var(--muted-ink); }
+.kpi-val {
+  margin-top: 2px;
+  font-size: clamp(18px, 2vw, 22px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.split-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  background: var(--secondary);
+  border-radius: 8px;
+  padding: 7px 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.8px;
+  font-weight: 600;
+}
+.insight {
+  margin-top: auto;
+  font-size: 12.4px;
+  line-height: 1.52;
+  color: var(--muted-ink);
+}
+@media (max-width: 780px) {
+  .bottom-grid, .sliders-2, .split-row { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Ohm's law &amp; series/parallel circuits</h1>
+      <p class="subtitle" data-i18n="subtitle">Toggle series and parallel wiring, adjust V, R₁, R₂, and compare current flow, bulb brightness, and splits.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Circuit topology">
+        <button type="button" data-mode="series" aria-pressed="false" data-i18n="mSeries">Series</button>
+        <button type="button" data-mode="parallel" aria-pressed="true" data-i18n="mParallel">Parallel</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="surface">
+    <div class="stage-head">
+      <div class="legend">
+        <span><i class="dot" style="background:var(--curr)"></i><span data-i18n="legFlow">Current flow (speed ∝ I)</span></span>
+        <span><i class="dot" style="background:var(--glow)"></i><span data-i18n="legBulb">Bulb glow (∝ Power P)</span></span>
+        <span><i class="dot" style="background:var(--res1)"></i>R₁</span>
+        <span><i class="dot" style="background:var(--res2)"></i>R₂</span>
+      </div>
+      <span id="lawTag">I = V / R_eq</span>
+    </div>
+    <svg id="stage" viewBox="0 0 1000 306" role="img" aria-label="Interactive circuit diagram with bulbs and power meters"></svg>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="ctrl cv">
+        <label for="vSlider" data-i18n="lblV">Supply voltage (V)</label>
+        <output id="outV">12 V</output>
+        <input id="vSlider" type="range" min="3" max="24" step="1" value="12">
+      </div>
+      <div class="sliders-2">
+        <div class="ctrl cr1">
+          <label for="r1Slider" data-i18n="lblR1">Bulb 1 resistance (R₁)</label>
+          <output id="outR1">4 Ω</output>
+          <input id="r1Slider" type="range" min="2" max="20" step="1" value="4">
+        </div>
+        <div class="ctrl cr2">
+          <label for="r2Slider" data-i18n="lblR2">Bulb 2 resistance (R₂)</label>
+          <output id="outR2">12 Ω</output>
+          <input id="r2Slider" type="range" min="2" max="20" step="1" value="12">
+        </div>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn primary" id="switchBtn" data-i18n="btnClose">Switch: Closed</button>
+        <button type="button" class="btn" id="flowDirBtn" data-i18n="btnConv">Conventional (+→−)</button>
+        <button type="button" class="btn" id="equalBtn" data-i18n="btnEqual">Match R₁ = R₂</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label" data-i18n="kpiReq">Equivalent R_eq</div>
+          <div class="kpi-val" style="color:var(--ink)" id="valReq">3.00 Ω</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiItot">Total current (I)</div>
+          <div class="kpi-val" style="color:var(--curr)" id="valItot">4.00 A</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiPtot">Total power (P)</div>
+          <div class="kpi-val" style="color:var(--volt)" id="valPtot">48.0 W</div>
+        </div>
+      </div>
+      <div class="split-row">
+        <span style="color:var(--res1)" id="read1">R₁: 12.0V · 3.00A · 36.0W</span>
+        <span style="color:var(--res2)" id="read2">R₂: 12.0V · 1.00A · 12.0W</span>
+      </div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const I18N = {
+    en: {
+      title: "Ohm's law & series/parallel circuits",
+      subtitle: "Toggle series and parallel wiring, adjust V, R₁, R₂, and compare current flow, bulb brightness, and splits.",
+      mSeries: "Series", mParallel: "Parallel",
+      legFlow: "Current dots (speed ∝ I)", legBulb: "Bulb glow (∝ Power)",
+      lblV: "Supply voltage (V)", lblR1: "Bulb 1 resistance (R₁)", lblR2: "Bulb 2 resistance (R₂)",
+      swClosed: "Switch: Closed", swOpen: "Switch: Open (0 A)",
+      dirConv: "Conventional (+→−)", dirElec: "Electrons (−→+)",
+      btnEqual: "Equal R₁ = R₂",
+      kpiReq: "Equivalent R_eq", kpiItot: "Total current (I)", kpiPtot: "Total power (P)",
+      meterTitle: "Branch breakdown (V · I · P)",
+      lblVoltBar: "Voltage drop", lblCurrBar: "Current share", lblPowBar: "Bulb power",
+      insOpen: "The switch is open, breaking the loop so current drops to 0 A and both bulbs turn off.",
+      insSeries: (i, v1, v2, req) => `In series, R_eq = R₁ + R₂ = ${req} Ω. The same ${i} A flows through both bulbs, while voltage divides proportionally (${v1} V vs ${v2} V).`,
+      insParallel: (v, i1, i2, req) => `In parallel, both bulbs get the full ${v} V and R_eq drops to ${req} Ω. More current takes the lower-resistance path (${i1} A vs ${i2} A), making it brighter.`
+    },
+    zh: {
+      title: "欧姆定律与串并联电路",
+      subtitle: "切换串联与并联结构，调节电压与 R₁、R₂ 阻值，实时观察电流流速、灯泡亮度与分压分流。",
+      mSeries: "串联电路", mParallel: "并联电路",
+      legFlow: "电荷流动（速率 ∝ I）", legBulb: "灯泡亮度（∝ 电功率 P）",
+      lblV: "电源电压 (V)", lblR1: "灯泡 1 电阻 (R₁)", lblR2: "灯泡 2 电阻 (R₂)",
+      swClosed: "开关：闭合", swOpen: "开关：断开 (0 A)",
+      dirConv: "传统电流 (+→−)", dirElec: "电子流 (−→+)",
+      btnEqual: "设为 R₁ = R₂",
+      kpiReq: "总等效电阻 R_eq", kpiItot: "干路总电流 (I)", kpiPtot: "电路总功率 (P)",
+      meterTitle: "两支路物理量对比 (V · I · P)",
+      lblVoltBar: "两端电压", lblCurrBar: "通过电流", lblPowBar: "发光功率",
+      insOpen: "开关处于断开状态，电路未形成闭合回路，干路与支路电流均为 0 A，灯泡熄灭。",
+      insSeries: (i, v1, v2, req) => `串联时总电阻 R_eq = R₁ + R₂ = ${req} Ω，流过两灯电流相等（${i} A），电压按阻值比例分压（${v1} V 与 ${v2} V），大电阻更亮。`,
+      insParallel: (v, i1, i2, req) => `并联时两灯电压均为 ${v} V，等效电阻降至 ${req} Ω；阻值更小的支路分得更大电流（${i1} A 对比 ${i2} A），灯泡更亮。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let mode = "parallel";
+  let V = 12, R1 = 4, R2 = 12;
+  let closed = true;
+  let electronFlow = false;
+  let phase = 0;
+
+  const svg = document.getElementById("stage");
+  const vSlider = document.getElementById("vSlider");
+  const r1Slider = document.getElementById("r1Slider");
+  const r2Slider = document.getElementById("r2Slider");
+  const outV = document.getElementById("outV"), outR1 = document.getElementById("outR1"), outR2 = document.getElementById("outR2");
+  const valReq = document.getElementById("valReq"), valItot = document.getElementById("valItot"), valPtot = document.getElementById("valPtot");
+  const read1 = document.getElementById("read1"), read2 = document.getElementById("read2");
+  const switchBtn = document.getElementById("switchBtn"), flowDirBtn = document.getElementById("flowDirBtn");
+  const lawTag = document.getElementById("lawTag"), insightEl = document.getElementById("insight");
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function solve() {
+    const req = mode === "series" ? (R1 + R2) : (R1 * R2) / (R1 + R2);
+    if (!closed) {
+      return { req, itot: 0, i1: 0, i2: 0, v1: 0, v2: 0, p1: 0, p2: 0, ptot: 0 };
+    }
+    const itot = V / req;
+    const i1 = mode === "series" ? itot : V / R1;
+    const i2 = mode === "series" ? itot : V / R2;
+    const v1 = i1 * R1;
+    const v2 = i2 * R2;
+    const p1 = v1 * i1;
+    const p2 = v2 * i2;
+    return { req, itot, i1, i2, v1, v2, p1, p2, ptot: p1 + p2 };
+  }
+
+  function drawBulb(cx, cy, power, accentCol, label, subtext) {
+    const glowCol = cssVar("--glow"), cardCol = cssVar("--card"), wireCol = cssVar("--wire"), inkCol = cssVar("--ink");
+    const norm = Math.min(1, Math.pow(power / 40, 0.65));
+    if (norm > 0.02) {
+      svg.append(svgEl("circle", { cx, cy, r: 22 + norm * 24, fill: glowCol, opacity: (0.10 + norm * 0.28).toFixed(2) }));
+      svg.append(svgEl("circle", { cx, cy, r: 16 + norm * 10, fill: glowCol, opacity: (0.18 + norm * 0.35).toFixed(2) }));
+    }
+    svg.append(svgEl("circle", { cx, cy, r: 19, fill: norm > 0.02 ? glowCol : cardCol, "fill-opacity": norm > 0.02 ? (0.16 + norm * 0.45).toFixed(2) : 1, stroke: accentCol, "stroke-width": 2.2 }));
+    // Filament coil inside bulb
+    svg.append(svgEl("path", {
+      d: `M ${cx - 8} ${cy + 6} L ${cx - 5} ${cy - 4} L ${cx} ${cy + 2} L ${cx + 5} ${cy - 4} L ${cx + 8} ${cy + 6}`,
+      fill: "none", stroke: norm > 0.15 ? glowCol : wireCol, "stroke-width": 1.8, "stroke-linejoin": "round"
+    }));
+    svg.append(svgEl("text", { x: cx, y: cy - 26, "text-anchor": "middle", fill: accentCol, stroke: cardCol, "stroke-width": 4, "paint-order": "stroke", "font-size": 12.5, "font-weight": 700 }, label));
+    svg.append(svgEl("text", { x: cx, y: cy + 34, "text-anchor": "middle", fill: inkCol, stroke: cardCol, "stroke-width": 4, "paint-order": "stroke", "font-size": 11, "font-weight": 600 }, subtext));
+  }
+
+  function samplePolyline(pts, t) {
+    const lens = [];
+    let total = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const d = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+      lens.push(d); total += d;
+    }
+    let dist = (((t % 1) + 1) % 1) * total;
+    for (let i = 0; i < lens.length; i++) {
+      if (dist <= lens[i] || i === lens.length - 1) {
+        const f = lens[i] > 0 ? dist / lens[i] : 0;
+        return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f];
+      }
+      dist -= lens[i];
+    }
+    return pts[0];
+  }
+
+  function drawDots(pts, count, speedFactor, col) {
+    if (!closed || speedFactor <= 0.01) return;
+    const dir = electronFlow ? -1 : 1;
+    for (let k = 0; k < count; k++) {
+      const u = (k / count) + dir * phase * speedFactor;
+      const [dx, dy] = samplePolyline(pts, u);
+      svg.append(svgEl("circle", { cx: dx.toFixed(1), cy: dy.toFixed(1), r: 3.7, fill: col }));
+    }
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const s = solve();
+    const colVolt = cssVar("--volt"), colCurr = cssVar("--curr"), colR1 = cssVar("--res1"), colR2 = cssVar("--res2");
+    const colWire = cssVar("--wire"), colBarBg = cssVar("--bar-bg"), colInk = cssVar("--ink"), colMuted = cssVar("--muted-ink"), colCard = cssVar("--card");
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+
+    switchBtn.textContent = closed ? t.swClosed : t.swOpen;
+    switchBtn.classList.toggle("primary", closed);
+    flowDirBtn.textContent = electronFlow ? t.dirElec : t.dirConv;
+
+    outV.textContent = `${V} V`;
+    outR1.textContent = `${R1} Ω`;
+    outR2.textContent = `${R2} Ω`;
+
+    valReq.textContent = `${s.req.toFixed(2)} Ω`;
+    valItot.textContent = `${s.itot.toFixed(2)} A`;
+    valPtot.textContent = `${s.ptot.toFixed(1)} W`;
+    read1.textContent = `R₁: ${s.v1.toFixed(1)}V · ${s.i1.toFixed(2)}A · ${s.p1.toFixed(1)}W`;
+    read2.textContent = `R₂: ${s.v2.toFixed(1)}V · ${s.i2.toFixed(2)}A · ${s.p2.toFixed(1)}W`;
+    lawTag.textContent = mode === "series" ? `R_eq = R₁ + R₂ = ${s.req.toFixed(1)} Ω` : `1/R_eq = 1/R₁ + 1/R₂ → ${s.req.toFixed(2)} Ω`;
+
+    if (!closed) insightEl.textContent = t.insOpen;
+    else if (mode === "series") insightEl.textContent = t.insSeries(s.itot.toFixed(2), s.v1.toFixed(1), s.v2.toFixed(1), s.req.toFixed(1));
+    else insightEl.textContent = t.insParallel(V, s.i1.toFixed(2), s.i2.toFixed(2), s.req.toFixed(2));
+
+    svg.replaceChildren();
+
+    // --- Left: Circuit Diagram (x: 35..605, y: 26..280) ---
+    const bx = 92, topY = 58, botY = 250, rightX = 568;
+
+    // Battery symbol on left vertical wire (centered at y = 154)
+    svg.append(svgEl("line", { x1: bx, y1: topY, x2: bx, y2: 138, stroke: colWire, "stroke-width": 2.4 }));
+    svg.append(svgEl("line", { x1: bx, y1: 170, x2: bx, y2: botY, stroke: colWire, "stroke-width": 2.4 }));
+    // Long + plate and short thick - plate
+    svg.append(svgEl("line", { x1: bx - 18, y1: 138, x2: bx + 18, y2: 138, stroke: colVolt, "stroke-width": 2.8 }));
+    svg.append(svgEl("line", { x1: bx - 10, y1: 150, x2: bx + 10, y2: 150, stroke: colInk, "stroke-width": 4.2 }));
+    svg.append(svgEl("line", { x1: bx - 18, y1: 160, x2: bx + 18, y2: 160, stroke: colVolt, "stroke-width": 2.8 }));
+    svg.append(svgEl("line", { x1: bx - 10, y1: 170, x2: bx + 10, y2: 170, stroke: colInk, "stroke-width": 4.2 }));
+    svg.append(svgEl("text", { x: bx - 26, y: 141, "text-anchor": "end", fill: colVolt, "font-size": 12.5, "font-weight": 700 }, "+"));
+    svg.append(svgEl("text", { x: bx - 26, y: 174, "text-anchor": "end", fill: colMuted, "font-size": 13, "font-weight": 700 }, "−"));
+    svg.append(svgEl("text", { x: bx - 26, y: 158, "text-anchor": "end", fill: colVolt, "font-size": 13, "font-weight": 700 }, `${V}V`));
+
+    // Switch on bottom wire (x: 195..245)
+    svg.append(svgEl("line", { x1: bx, y1: botY, x2: 195, y2: botY, stroke: colWire, "stroke-width": 2.4 }));
+    svg.append(svgEl("line", { x1: 245, y1: botY, x2: rightX, y2: botY, stroke: colWire, "stroke-width": 2.4 }));
+    svg.append(svgEl("circle", { cx: 195, cy: botY, r: 4, fill: colCard, stroke: colWire, "stroke-width": 2 }));
+    svg.append(svgEl("circle", { cx: 245, cy: botY, r: 4, fill: colCard, stroke: colWire, "stroke-width": 2 }));
+    svg.append(svgEl("line", {
+      x1: 195, y1: botY, x2: closed ? 245 : 238, y2: closed ? botY : botY - 22,
+      stroke: closed ? colCurr : colVolt, "stroke-width": 2.8, "stroke-linecap": "round"
+    }));
+    // Ammeter badge on top-left main wire
+    svg.append(svgEl("line", { x1: bx, y1: topY, x2: rightX, y2: topY, stroke: colWire, "stroke-width": 2.4 }));
+
+    if (mode === "series") {
+      svg.append(svgEl("line", { x1: rightX, y1: topY, x2: rightX, y2: botY, stroke: colWire, "stroke-width": 2.4 }));
+      const loopPts = [[bx, 138], [bx, topY], [rightX, topY], [rightX, botY], [bx, botY], [bx, 170]];
+      drawDots(loopPts, 14, Math.min(1.4, s.itot * 0.25), colCurr);
+      drawBulb(270, topY, s.p1, colR1, `R₁ = ${R1}Ω`, `${s.v1.toFixed(1)}V · ${s.i1.toFixed(2)}A`);
+      drawBulb(455, topY, s.p2, colR2, `R₂ = ${R2}Ω`, `${s.v2.toFixed(1)}V · ${s.i2.toFixed(2)}A`);
+    } else {
+      // Parallel: Branch 1 at x = 350, Branch 2 at x = 568
+      const b1x = 358;
+      svg.append(svgEl("line", { x1: b1x, y1: topY, x2: b1x, y2: botY, stroke: colWire, "stroke-width": 2.4 }));
+      svg.append(svgEl("line", { x1: rightX, y1: topY, x2: rightX, y2: botY, stroke: colWire, "stroke-width": 2.4 }));
+      // Junction nodes
+      [[b1x, topY], [b1x, botY]].forEach(([jx, jy]) => {
+        svg.append(svgEl("circle", { cx: jx, cy: jy, r: 4.5, fill: colWire }));
+      });
+
+      // Main trunk dots (speed proportional to itot)
+      drawDots([[bx, 138], [bx, topY], [b1x, topY]], 6, Math.min(1.8, s.itot * 0.22), colCurr);
+      drawDots([[b1x, botY], [bx, botY], [bx, 170]], 6, Math.min(1.8, s.itot * 0.22), colCurr);
+      // Branch 1 dots (speed proportional to i1)
+      drawDots([[b1x, topY], [b1x, botY]], 4, Math.min(1.8, s.i1 * 0.28), colR1);
+      // Branch 2 dots (speed proportional to i2)
+      drawDots([[b1x, topY], [rightX, topY], [rightX, botY], [b1x, botY]], 8, Math.min(1.8, s.i2 * 0.22), colR2);
+
+      drawBulb(b1x, 154, s.p1, colR1, `R₁ = ${R1}Ω`, `${s.i1.toFixed(2)}A · ${s.p1.toFixed(1)}W`);
+      drawBulb(rightX, 154, s.p2, colR2, `R₂ = ${R2}Ω`, `${s.i2.toFixed(2)}A · ${s.p2.toFixed(1)}W`);
+    }
+
+    // Ammeter circle on main feed
+    const amX = 185, amY = topY;
+    svg.append(svgEl("circle", { cx: amX, cy: amY, r: 16, fill: colCard, stroke: colCurr, "stroke-width": 2 }));
+    svg.append(svgEl("text", { x: amX, y: amY + 4, "text-anchor": "middle", fill: colCurr, "font-size": 11.5, "font-weight": 700 }, "A"));
+    svg.append(svgEl("text", { x: amX, y: amY - 22, "text-anchor": "middle", fill: colCurr, "font-size": 11.2, "font-weight": 650 }, `${s.itot.toFixed(2)} A`));
+
+    // --- Divider ---
+    svg.append(svgEl("line", { x1: 636, y1: 22, x2: 636, y2: 286, stroke: colBarBg, "stroke-width": 1.5 }));
+
+    // --- Right: Live Comparison Bars (x: 664..976) ---
+    svg.append(svgEl("text", { x: 664, y: 36, fill: colInk, "font-size": 12.8, "font-weight": 650 }, t.meterTitle));
+
+    const drawPairBars = (yTop, title, v1, v2, maxVal, unit) => {
+      svg.append(svgEl("text", { x: 664, y: yTop, fill: colMuted, "font-size": 11.4, "font-weight": 550 }, title));
+      const bw = 240, bx0 = 696;
+      const rows = [
+        { lbl: "R₁", val: v1, col: colR1, y: yTop + 10 },
+        { lbl: "R₂", val: v2, col: colR2, y: yTop + 34 }
+      ];
+      rows.forEach(r => {
+        svg.append(svgEl("text", { x: 664, y: r.y + 13, fill: r.col, "font-size": 11.5, "font-weight": 700 }, r.lbl));
+        svg.append(svgEl("rect", { x: bx0, y: r.y, width: bw, height: 17, rx: 5, fill: colBarBg }));
+        const w = Math.max(0, Math.min(bw, (r.val / Math.max(0.01, maxVal)) * bw));
+        if (w > 1) svg.append(svgEl("rect", { x: bx0, y: r.y, width: w, height: 17, rx: 5, fill: r.col, opacity: 0.85 }));
+        svg.append(svgEl("text", { x: 976, y: r.y + 13, "text-anchor": "end", fill: colInk, "font-size": 11.2, "font-weight": 600 }, `${r.val.toFixed(1)}${unit}`));
+      });
+    };
+
+    const maxI = Math.max(4, s.i1, s.i2, s.itot);
+    const maxP = Math.max(30, s.p1, s.p2);
+    drawPairBars(66, t.lblVoltBar, s.v1, s.v2, V, "V");
+    drawPairBars(148, t.lblCurrBar, s.i1, s.i2, maxI, "A");
+    drawPairBars(230, t.lblPowBar, s.p1, s.p2, maxP, "W");
+  }
+
+  vSlider.oninput = () => { V = Number(vSlider.value); render(); };
+  r1Slider.oninput = () => { R1 = Number(r1Slider.value); render(); };
+  r2Slider.oninput = () => { R2 = Number(r2Slider.value); render(); };
+  switchBtn.onclick = () => { closed = !closed; render(); };
+  flowDirBtn.onclick = () => { electronFlow = !electronFlow; render(); };
+  document.getElementById("equalBtn").onclick = () => { R2 = R1; r2Slider.value = String(R2); render(); };
+  document.querySelectorAll("[data-mode]").forEach(btn => {
+    btn.onclick = () => { mode = btn.dataset.mode; render(); };
+  });
+  document.querySelectorAll("[data-lang]").forEach(btn => {
+    btn.onclick = () => { lang = btn.dataset.lang; render(); };
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+
+  let lastTs = performance.now();
+  function tick(ts) {
+    const dt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+    if (closed) {
+      phase = (phase + dt * 0.45) % 1000;
+      render();
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

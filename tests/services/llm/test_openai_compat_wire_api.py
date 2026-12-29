@@ -8,6 +8,7 @@ from deeptutor.runtime.agentic import client as agentic_client
 from deeptutor.services.config.provider_runtime import resolve_llm_runtime_config
 from deeptutor.services.llm import provider_factory
 from deeptutor.services.llm.config import LLMConfig
+from deeptutor.services.llm.provider_core.azure_openai_provider import AzureOpenAIProvider
 from deeptutor.services.llm.provider_core.openai_compat_provider import (
     OpenAICompatProvider,
 )
@@ -203,6 +204,41 @@ def test_direct_openai_can_force_chat_completions() -> None:
     )
 
     assert not provider._should_use_responses_api("gpt-5-test", "xhigh")
+
+
+@pytest.mark.parametrize("model", ["gpt-6.2-sol", "gpt-6-luna", "gpt-5.6", "o3"])
+def test_openai_reasoning_models_use_the_responses_api_everywhere(monkeypatch, model) -> None:
+    """Chat Completions refuses tools for them, so chat would quietly lose its tools."""
+    spec = find_by_name("openai")
+    provider = OpenAICompatProvider(
+        api_key="test-key",
+        api_base="https://api.openai.com/v1",
+        default_model=model,
+        spec=spec,
+        provider_name="openai",
+    )
+    assert provider._should_use_responses_api(model, None)
+    assert not provider._supports_temperature(model)
+    assert not AzureOpenAIProvider._supports_temperature(model)
+
+    sentinel = object()
+    monkeypatch.setattr(agentic_client, "_build_direct_openai_adapter", lambda *_args: sentinel)
+    config = agentic_client.LLMClientConfig(
+        binding="openai", model=model, api_key="test-key", base_url="https://api.openai.com/v1"
+    )
+    assert agentic_client._build_native_provider_adapter(config, spec) is sentinel
+
+
+def test_other_names_keep_the_chat_completions_api() -> None:
+    provider = OpenAICompatProvider(
+        api_key="test-key",
+        api_base="https://api.openai.com/v1",
+        default_model="gpt-4.1",
+        spec=find_by_name("openai"),
+        provider_name="openai",
+    )
+    assert not provider._should_use_responses_api("gpt-4.1", None)
+    assert provider._supports_temperature("custom-gpt-6-proxy")
 
 
 @pytest.mark.asyncio

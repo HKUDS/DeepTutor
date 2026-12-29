@@ -551,6 +551,63 @@ def test_llm_onomeo_base_url_detection_preserves_openai_binding_compatibility() 
     assert resolved.effective_url == "https://onomeo.com/v1"
 
 
+def test_llm_fluence_binding_uses_default_openai_compatible_endpoint() -> None:
+    catalog = _build_catalog(
+        llm_profile={
+            "id": "llm-p",
+            "name": "Fluence",
+            "binding": "fluence",
+            "base_url": "",
+            "api_key": "fluence-key",
+            "api_version": "",
+            "extra_headers": {},
+            "models": [
+                {
+                    "id": "llm-m",
+                    "name": "DeepSeek V4.1 Flash",
+                    "model": "deepseek/deepseek-v4.1-flash",
+                }
+            ],
+        }
+    )
+
+    resolved = resolve_llm_runtime_config(catalog=catalog)
+
+    assert resolved.provider_name == "fluence"
+    assert resolved.provider_mode == "gateway"
+    assert resolved.binding == "fluence"
+    assert resolved.model == "deepseek/deepseek-v4.1-flash"
+    assert resolved.api_key == "fluence-key"
+    assert resolved.effective_url == "https://api.fluence.cloud/v1"
+
+
+def test_llm_fluence_base_url_detection_preserves_openai_binding_compatibility() -> None:
+    catalog = _build_catalog(
+        llm_profile={
+            "id": "llm-p",
+            "name": "OpenAI Compatible",
+            "binding": "openai",
+            "base_url": "https://api.fluence.cloud/v1",
+            "api_key": "fluence-key",
+            "api_version": "",
+            "extra_headers": {},
+            "models": [
+                {
+                    "id": "llm-m",
+                    "name": "DeepSeek V4.1 Flash",
+                    "model": "deepseek/deepseek-v4.1-flash",
+                }
+            ],
+        }
+    )
+
+    resolved = resolve_llm_runtime_config(catalog=catalog)
+
+    assert resolved.provider_name == "fluence"
+    assert resolved.provider_mode == "gateway"
+    assert resolved.effective_url == "https://api.fluence.cloud/v1"
+
+
 def test_llm_runcrate_binding_uses_default_openai_compatible_endpoint() -> None:
     catalog = _build_catalog(
         llm_profile={
@@ -1095,7 +1152,7 @@ def test_search_marks_deprecated_provider() -> None:
         search_profile={
             "id": "search-p",
             "name": "Search",
-            "provider": "exa",
+            "provider": "baidu",
             "base_url": "",
             "api_key": "k",
             "proxy": "",
@@ -1105,7 +1162,7 @@ def test_search_marks_deprecated_provider() -> None:
     resolved = resolve_search_runtime_config(catalog=catalog)
     assert resolved.unsupported_provider is True
     assert resolved.deprecated_provider is True
-    assert resolved.provider == "exa"
+    assert resolved.provider == "baidu"
 
 
 def test_search_perplexity_missing_credentials() -> None:
@@ -1239,7 +1296,7 @@ def test_search_missing_credential_names_the_field() -> None:
     assert search_missing_credential("searxng", "", "") == "base_url"
     assert search_missing_credential("searxng", "", "https://searx.example.com") is None
     assert search_missing_credential("duckduckgo", "", "") is None
-    assert search_missing_credential("exa", "", "") is None
+    assert search_missing_credential("baidu", "", "") is None
 
 
 def test_search_credentials_come_from_the_matching_profile() -> None:
@@ -1401,6 +1458,63 @@ def test_llm_cloudgpu_base_url_detection_preserves_openai_binding_compatibility(
     assert resolved.provider_name == "cloudgpu"
     assert resolved.provider_mode == "gateway"
     assert resolved.effective_url == "https://cloudgpu.app/v1"
+
+
+def test_llm_sidehop_binding_uses_default_openai_compatible_endpoint() -> None:
+    catalog = _build_catalog(
+        llm_profile={
+            "id": "llm-p",
+            "name": "Sidehop",
+            "binding": "sidehop",
+            "base_url": "",
+            "api_key": "sidehop-key",
+            "api_version": "",
+            "extra_headers": {},
+            "models": [
+                {
+                    "id": "llm-m",
+                    "name": "GLM-5.3",
+                    "model": "glm-5.3",
+                }
+            ],
+        }
+    )
+
+    resolved = resolve_llm_runtime_config(catalog=catalog)
+
+    assert resolved.provider_name == "sidehop"
+    assert resolved.provider_mode == "gateway"
+    assert resolved.binding == "sidehop"
+    assert resolved.model == "glm-5.3"
+    assert resolved.api_key == "sidehop-key"
+    assert resolved.effective_url == "https://api.sidehop.com/v1"
+
+
+def test_llm_sidehop_base_url_detection_preserves_openai_binding_compatibility() -> None:
+    catalog = _build_catalog(
+        llm_profile={
+            "id": "llm-p",
+            "name": "OpenAI Compatible",
+            "binding": "openai",
+            "base_url": "https://api.sidehop.com/v1",
+            "api_key": "sidehop-key",
+            "api_version": "",
+            "extra_headers": {},
+            "models": [
+                {
+                    "id": "llm-m",
+                    "name": "GLM-5.3",
+                    "model": "glm-5.3",
+                }
+            ],
+        }
+    )
+
+    resolved = resolve_llm_runtime_config(catalog=catalog)
+
+    assert resolved.provider_name == "sidehop"
+    assert resolved.provider_mode == "gateway"
+    assert resolved.effective_url == "https://api.sidehop.com/v1"
 
 
 def test_llm_standardcompute_binding_uses_default_openai_compatible_endpoint() -> None:

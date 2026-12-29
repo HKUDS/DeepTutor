@@ -26,6 +26,8 @@ from deeptutor.services.llm.context_window import (
     resolve_effective_context_window,
 )
 
+from .request_plan import RequestPlan
+
 logger = logging.getLogger(__name__)
 
 TokenCounter = Callable[[str], int]
@@ -69,6 +71,7 @@ class LLMRequestSnapshot:
     messages: list[dict[str, Any]] = field(default_factory=list)
     tool_schemas: list[dict[str, Any]] = field(default_factory=list)
     runtime_snapshots: dict[int, str] = field(default_factory=dict)
+    plan: RequestPlan | None = None
 
 
 def runtime_snapshot_positions(messages: Sequence[dict[str, Any]]) -> dict[int, str]:
@@ -346,11 +349,17 @@ def _message_tokens(message: dict[str, Any], counter: TokenCounter) -> int:
     if isinstance(content, str):
         total += counter(content)
     elif isinstance(content, list):
-        # Multimodal parts: only text is countable here — image parts are billed
-        # by the provider in units this counter cannot see.
+        from deeptutor.services.session.context_builder import IMAGE_CONTEXT_TOKEN_ESTIMATE
+
         for part in content:
             if isinstance(part, dict) and part.get("type") == "text":
                 total += counter(str(part.get("text") or ""))
+            elif isinstance(part, dict) and part.get("type") in (
+                "image_url",
+                "input_image",
+                "image",
+            ):
+                total += IMAGE_CONTEXT_TOKEN_ESTIMATE
     tool_calls = message.get("tool_calls")
     if isinstance(tool_calls, list) and tool_calls:
         # Requested tool calls stay in-conversation for the rest of the turn,

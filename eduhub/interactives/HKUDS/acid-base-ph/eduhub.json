@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Acid-base pH titration lab",
+  "name_zh": "酸碱中和与 pH 滴定",
+  "summary": "Add NaOH base to strong or weak acid, watch indicator colors shift in the beaker, compare H+ and OH- ion balance, and track the pH titration curve.",
+  "summary_zh": "向强酸或弱酸中滴加氢氧化钠溶液，实时观察烧杯指示剂变色、H+/OH- 浓度平衡与滴定曲线等当点跃迁。",
+  "category": "stem",
+  "tags": ["chemistry", "acid-base", "titration", "ph", "酸碱中和", "pH滴定", "化学"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

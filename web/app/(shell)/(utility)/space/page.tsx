@@ -1,5 +1,5 @@
-import SpaceDashboard from "@/components/space/SpaceDashboard";
+import { LayoutResourcesHome } from "@/features/ui-layout/slots";
 
 export default function SpaceIndexPage() {
-  return <SpaceDashboard />;
+  return <LayoutResourcesHome />;
 }
