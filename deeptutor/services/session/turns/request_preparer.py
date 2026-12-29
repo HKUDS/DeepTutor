@@ -678,7 +678,8 @@ class TurnRequestPreparer:
         raw_llm_selection = payload.get("llm_selection")
         if raw_llm_selection is None:
             raw_llm_selection = preferences.get("llm_selection")
-        llm_selection = resolve_turn_model_selection(raw_llm_selection)
+        # Validating a selected model can wait on the catalog's settings lock.
+        llm_selection = await asyncio.to_thread(resolve_turn_model_selection, raw_llm_selection)
         # If the caller didn't pin a per-turn tool list (e.g. non-web
         # channels or the new web UI which sources tools from
         # /settings/tools), back-fill from the user's saved toggleable-tool
