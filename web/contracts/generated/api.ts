@@ -16762,6 +16762,11 @@ export interface components {
        * @default []
        */
       readonly user_answer_images: readonly components["schemas"]["AnswerImageItem"][];
+      /**
+       * User Reasoning
+       * @default
+       */
+      readonly user_reasoning: string;
     };
     /** NotebookEntryListResponse */
     readonly NotebookEntryListResponse: {
@@ -17465,6 +17470,8 @@ export interface components {
        * @default
        */
       readonly user_answer: string;
+      /** User Reasoning */
+      readonly user_reasoning?: string | null;
     };
     /** QuizResultsRequest */
     readonly QuizResultsRequest: {
@@ -19491,6 +19498,8 @@ export interface components {
       /** User Answer Images */
       readonly user_answer_images?:
         readonly components["schemas"]["AnswerImageUpload"][] | null;
+      /** User Reasoning */
+      readonly user_reasoning?: string | null;
     };
     /** UrlImportRequest */
     readonly UrlImportRequest: {

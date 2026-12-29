@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -682,5 +682,150 @@ describe("QuizViewer smoke", () => {
 
     unmount();
     expect(mocks.judgeHandle.close).toHaveBeenCalled();
+  });
+});
+
+describe("quiz answer context", () => {
+  it("grades the selection separately and sends the reasoning to the judge", async () => {
+    const user = userEvent.setup();
+    renderViewer([conceptQuestion], { sessionId: "s", turnId: "t" });
+    const reason = screen.getByRole("textbox", { name: /reasoning/i });
+    await user.type(reason, "Ships disappear over the horizon.");
+    expect(screen.getByRole("button", { name: /Check Answer/ })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "False" }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    expect(screen.getByText("Correct")).toBeInTheDocument();
+    expect(reason).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: /Follow-up/ }));
+    expect(mocks.openFollowupTab).toHaveBeenCalledWith(expect.objectContaining({
+      userAnswer: "false\n\nReasoning: Ships disappear over the horizon.",
+      isCorrect: true,
+    }));
+    const answer = expect.objectContaining({
+      user_answer: "false",
+      user_reasoning: "Ships disappear over the horizon.",
+      is_correct: true,
+    });
+    expect(mocks.upsertNotebookEntry).toHaveBeenCalledWith(answer);
+    expect(mocks.recordQuizResults).toHaveBeenCalledWith("s", [answer], "t");
+    await user.click(screen.getByRole("button", { name: /AI Judge/ }));
+    expect(mocks.startQuizJudge.mock.calls[0][0].user_answer).toContain(
+      "false\n\nReasoning: Ships disappear over the horizon.",
+    );
+    await user.click(screen.getByRole("button", { name: /Retry/ }));
+    expect(reason).toHaveValue("");
+  });
+
+  it("restores the explanation with its choice after reload", async () => {
+    mocks.lookupNotebookEntry.mockResolvedValue({
+      id: 42, user_answer: "B", user_reasoning: "I visited it.", is_correct: true,
+    });
+    renderViewer([choiceQuestion], { sessionId: "s", turnId: "t" });
+    expect(await screen.findByDisplayValue("I visited it.")).toBeDisabled();
+    expect(screen.getByText("Correct")).toBeInTheDocument();
+  });
+
+  it("accepts a file dropped on the answer field outside the attach button", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:work");
+    mocks.readFileAsBase64.mockResolvedValueOnce({
+      name: "work.png", mime: "image/png", base64: "QUJD",
+    });
+    renderViewer([shortAnswerQuestion]);
+    const field = screen.getByRole("textbox");
+    const dataTransfer = {
+      types: ["Files"],
+      files: [new File(["x"], "work.png", { type: "image/png" })],
+    };
+    expect(fireEvent.dragOver(field, { dataTransfer })).toBe(false);
+    expect(fireEvent.drop(field, { dataTransfer })).toBe(false);
+    expect(await screen.findByAltText("work.png")).toBeInTheDocument();
+  });
+
+  it("blocks a missed drop on a question that takes no image", () => {
+    renderViewer([choiceQuestion]);
+    const dataTransfer = {
+      types: ["Files"],
+      files: [new File(["x"], "work.png", { type: "image/png" })],
+      dropEffect: "",
+    };
+    const question = screen.getByText(choiceQuestion.question);
+    expect(fireEvent.dragOver(question, { dataTransfer })).toBe(false);
+    expect(dataTransfer.dropEffect).toBe("none");
+    expect(fireEvent.drop(question, { dataTransfer })).toBe(false);
+    expect(mocks.readFileAsBase64).not.toHaveBeenCalled();
+  });
+
+  it("keeps a pending image when a saved answer arrives during the read", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:work");
+    let restore!: () => void;
+    mocks.lookupNotebookEntry.mockReturnValue(new Promise(resolve => {
+      restore = () => resolve({ id: 42, user_answer: "Old answer", ai_judgment: "Old judgment" });
+    }));
+    let finish!: () => void;
+    mocks.readFileAsBase64.mockReturnValueOnce(new Promise(resolve => {
+      finish = () => resolve({ name: "work.png", mime: "image/png", base64: "QUJD" });
+    }));
+    renderViewer([shortAnswerQuestion], { sessionId: "s", turnId: "t" });
+    fireEvent.drop(screen.getByRole("button", { name: /Attach an image/ }), {
+      dataTransfer: { files: [new File(["x"], "work.png", { type: "image/png" })] },
+    });
+    await act(async () => restore());
+    await act(async () => finish());
+    expect(screen.getByAltText("work.png")).toBeInTheDocument();
+    const check = screen.getByRole("button", { name: /Check Answer/ });
+    expect(check).toBeEnabled();
+    await userEvent.click(check);
+    expect(screen.queryByText("Old judgment")).not.toBeInTheDocument();
+  });
+
+  it("keeps a pending drop on its question during navigation", async () => {
+    const user = userEvent.setup();
+    URL.createObjectURL = vi.fn(() => "blob:work");
+    let finish!: () => void;
+    mocks.readFileAsBase64.mockReturnValueOnce(new Promise(resolve => {
+      finish = () => resolve({ name: "work.png", mime: "image/png", base64: "QUJD" });
+    }));
+    renderViewer([shortAnswerQuestion, choiceQuestion]);
+    await user.type(screen.getByRole("textbox"), "My solution");
+    const target = screen.getByRole("button", { name: /Attach an image/ });
+    expect(fireEvent.dragOver(target, { dataTransfer: { types: ["Files"] } })).toBe(false);
+    fireEvent.drop(target, {
+      dataTransfer: { files: [new File(["x"], "work.png", { type: "image/png" })] },
+    });
+    expect(screen.getByRole("button", { name: /Check Answer/ })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await act(async () => finish());
+    expect(screen.queryByAltText("work.png")).toBeNull();
+    await user.click(screen.getByRole("button", { name: /Prev/ }));
+    expect(screen.getByAltText("work.png")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Check Answer/ })).toBeEnabled();
+  });
+
+  it("drops only images, keeps multiple batches and submits them for review", async () => {
+    const user = userEvent.setup();
+    URL.createObjectURL = vi.fn(() => "blob:image");
+    mocks.readFileAsBase64.mockImplementation(async (file: File) => ({
+      name: file.name, mime: file.type, base64: "QUJD",
+    }));
+    renderViewer([{ ...shortAnswerQuestion, question_type: "fill_in_blank" }], {
+      sessionId: "s", turnId: "t",
+    });
+    const target = screen.getByRole("button", { name: /Attach an image/ });
+    const drop = (name: string, type: string) =>
+      fireEvent.drop(target, { dataTransfer: { files: [new File(["x"], name, { type })] } });
+    drop("text.txt", "text/plain");
+    expect(mocks.readFileAsBase64).not.toHaveBeenCalled();
+    drop("first.png", "image/png");
+    drop("second.jpg", "image/jpeg");
+    expect(await screen.findByAltText("first.png")).toBeInTheDocument();
+    expect(await screen.findByAltText("second.jpg")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    expect(mocks.upsertNotebookEntry).toHaveBeenCalledWith(expect.objectContaining({
+      result: "ungraded",
+      user_answer_images: [
+        expect.objectContaining({ filename: "first.png" }),
+        expect.objectContaining({ filename: "second.jpg" }),
+      ],
+    }));
   });
 });

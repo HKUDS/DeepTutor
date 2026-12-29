@@ -409,6 +409,10 @@ export default function QuestionCard({
             </div>
           )}
 
+          {entry.user_reasoning && (
+            <AnswerBlock label={t("Reasoning")} body={entry.user_reasoning} tone="neutral" isCode={false} />
+          )}
+
           {entry.explanation && (
             <div className="rounded-lg border border-blue-200/60 bg-blue-50/30 px-3 py-2 dark:border-blue-900/40 dark:bg-blue-950/15">
               <div className="mb-1 text-[10.5px] font-medium uppercase tracking-wide text-blue-600 dark:text-blue-400">

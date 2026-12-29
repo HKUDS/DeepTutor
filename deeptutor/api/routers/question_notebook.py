@@ -68,6 +68,7 @@ class NotebookEntryItem(BaseModel):
     explanation: str = ""
     difficulty: str = ""
     user_answer: str = ""
+    user_reasoning: str = ""
     user_answer_images: list[AnswerImageItem] = []
     source: AssessmentSource = "deep_question"
     material_id: str = ""
@@ -205,6 +206,7 @@ class UpsertEntryRequest(BaseModel):
     explanation: str = ""
     difficulty: str = ""
     user_answer: str = ""
+    user_reasoning: str | None = Field(default=None, max_length=4000)
     # Optional: list of images attached as part of the learner's answer.
     # ``None`` means "don't touch any previously-stored images on update";
     # an empty list explicitly clears them.
