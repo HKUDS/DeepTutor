@@ -6,6 +6,7 @@ import { Download, FolderInput, RefreshCw } from 'lucide-react'
 import { apiFetch, apiUrl } from '@/lib/api'
 import { useChatWorkspaces } from '@/hooks/useChatWorkspaces'
 import { activeWorkspaceId } from '@/lib/workspace-scope'
+import { useSettingsAccess } from '@/features/settings/navigation/SettingsAccessProvider'
 
 type Feature = {
   feature: string
@@ -73,6 +74,9 @@ async function request<T>(path: string, body?: object): Promise<T> {
 
 export default function DataMigrationSettingsSection() {
   const { t, i18n } = useTranslation()
+  const access = useSettingsAccess()
+  const showPhysicalPaths = access.resolved && !access.hideAdminOnly
+  const visibleError = (message: string) => !showPhysicalPaths && /[/\\]/.test(message) ? t('Unavailable') : message
   const zh = i18n.language.startsWith('zh')
   const text = (en: string, _cn: string) => t(en)
   const counted = (count: number, en: string, _cn: string) => t(en, { count })
@@ -270,9 +274,11 @@ export default function DataMigrationSettingsSection() {
                     {counted(row.files, '{{count}} files', '个文件')} · {(row.bytes / 1024 / 1024).toFixed(1)}{' '}
                     MB
                   </span>
-                  <span className="mt-1 block break-all text-[11px] text-[var(--muted-foreground)]">
-                    {row.error || row.path}
-                  </span>
+                  {(row.error || (showPhysicalPaths && row.path)) && (
+                    <span className="mt-1 block break-all text-[11px] text-[var(--muted-foreground)]">
+                      {row.error ? visibleError(row.error) : row.path}
+                    </span>
+                  )}
                 </span>
               </label>
             ))
@@ -289,7 +295,7 @@ export default function DataMigrationSettingsSection() {
                 '可在导出中包含这些历史目录，便于检查和恢复。'
               )}
             </p>
-            {discovery.historical.map(row => (
+            {showPhysicalPaths && discovery.historical.filter(row => row.path.trim()).map(row => (
               <p key={row.path} className="break-all text-xs">
                 {row.path}
               </p>
@@ -342,7 +348,7 @@ export default function DataMigrationSettingsSection() {
             ) : null}
             {preview.blockers.map((reason, i) => (
               <p key={i} className="text-sm text-[var(--destructive)]">
-                {reason}
+                {visibleError(reason)}
               </p>
             ))}
             <button
@@ -366,7 +372,7 @@ export default function DataMigrationSettingsSection() {
       ) : null}
       {error ? (
         <p role="alert" className="text-sm text-[var(--destructive)]">
-          {error}
+          {visibleError(error)}
         </p>
       ) : null}
       {operations.length ? (
@@ -380,7 +386,7 @@ export default function DataMigrationSettingsSection() {
               <p>
                 {statusLabel(row.status)} · {new Date(row.created_at).toLocaleString()}
               </p>
-              {row.error ? <p className="text-[var(--destructive)]">{row.error}</p> : null}
+              {row.error ? <p className="text-[var(--destructive)]">{visibleError(row.error)}</p> : null}
               {row.download_url ? (
                 <a
                   href={apiUrl(row.download_url)}
@@ -399,7 +405,7 @@ export default function DataMigrationSettingsSection() {
                   {text('Recover migration', '恢复迁移')}
                 </button>
               ) : null}
-              {row.recovery_path ? (
+              {showPhysicalPaths && row.recovery_path ? (
                 <p className="break-all text-[var(--muted-foreground)]">
                   {text('Recovery copy', '恢复副本')}: {row.recovery_path}
                 </p>

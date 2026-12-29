@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Weighted decision matrix sandbox",
+  "name_zh": "加权决策矩阵沙盒",
+  "summary": "Adjust criterion weights and option scores across real-life scenarios to see stacked score bars, winning rankings, and sensitivity flips.",
+  "summary_zh": "在选校、选工作或选课题场景中调节四个维度权重与选项打分，实时观察加权得分堆叠条、胜出方案与敏感度反转点。",
+  "category": "other",
+  "tags": ["decision-making", "critical-thinking", "strategy", "career", "matrix", "决策矩阵", "权重分析", "思维模型"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

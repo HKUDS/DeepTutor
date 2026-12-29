@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "RAG chunking & retrieval",
+  "name_zh": "RAG 切片与向量检索",
+  "summary": "Adjust chunk size, overlap, and top-k on a textbook passage to see vector similarity scores and how bad boundaries split answers.",
+  "summary_zh": "调节文本切片大小、重叠长度与 Top-k 参数，观察语义相似度排序及切分边界如何影响答案完整性。",
+  "category": "stem",
+  "tags": ["rag", "retrieval", "chunking", "embeddings", "llm", "知识库检索", "文本切片"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

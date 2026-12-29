@@ -1,0 +1,602 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Typography scale &amp; readability lab · 排版比例与可读性工坊</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --primary: #b0501e;
+  --primary-soft: #faece7;
+  --blue: #185fa5;
+  --teal: #0f6e56;
+  --teal-soft: rgba(15, 110, 86, 0.12);
+  --purple: #534ab7;
+  --rose: #993556;
+  --paper: #fcfbf7;
+  --guide: rgba(24, 95, 165, 0.22);
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --primary: #d4734b;
+    --primary-soft: rgba(212, 115, 75, 0.18);
+    --blue: #85b7eb;
+    --teal: #5dcaa5;
+    --teal-soft: rgba(93, 202, 165, 0.16);
+    --purple: #afa9ec;
+    --rose: #ed93b1;
+    --paper: #1d1b19;
+    --guide: rgba(133, 183, 235, 0.28);
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(16px, 2.1vw, 22px) clamp(16px, 2.8vw, 32px) clamp(18px, 2.1vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.2px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.layout {
+  display: grid;
+  grid-template-columns: 1.44fr 1fr;
+  gap: 14px;
+  align-items: stretch;
+}
+.surface, .side-panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 15px 18px;
+  min-width: 0;
+}
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.spec-frame {
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 20px 24px;
+  height: 418px;
+  overflow: hidden;
+  position: relative;
+}
+.spec-col {
+  position: relative;
+  border-right: 1.5px dashed var(--guide);
+  padding-right: 12px;
+  transition: max-width 120ms ease-out;
+}
+.spec-measure-tag {
+  position: absolute;
+  top: -12px;
+  right: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--blue);
+  background: var(--paper);
+  padding: 0 4px;
+}
+.spec-kicker {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--primary);
+  margin-bottom: 6px;
+}
+.spec-h1 {
+  font-family: Georgia, "Noto Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.18;
+  margin: 0 0 10px;
+  color: var(--ink);
+}
+.spec-h2 {
+  font-family: Georgia, "Noto Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  line-height: 1.28;
+  margin: 14px 0 6px;
+  color: var(--ink);
+}
+.spec-p {
+  margin: 0 0 10px;
+  color: var(--ink);
+  opacity: 0.88;
+}
+.spec-quote {
+  margin: 12px 0 0;
+  padding: 8px 13px;
+  border-left: 2.5px solid var(--primary);
+  color: var(--muted-ink);
+  font-style: italic;
+}
+.size-badge {
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 7px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--muted);
+  color: var(--muted-ink);
+  letter-spacing: 0;
+}
+.side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 10px;
+  align-items: center;
+}
+.ctrl label { font-size: 12.5px; font-weight: 500; }
+.ctrl output {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-col, var(--primary));
+}
+.ctrl input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+.ctrl input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--primary));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--primary));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl.c-base { --accent-col: var(--primary); }
+.ctrl.c-ratio { --accent-col: var(--purple); }
+.ctrl.c-lh { --accent-col: var(--teal); }
+.ctrl.c-ch { --accent-col: var(--blue); }
+.ladder {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.lad-row {
+  display: grid;
+  grid-template-columns: 36px 1fr 48px;
+  gap: 8px;
+  align-items: center;
+  font-size: 11.5px;
+}
+.lad-lbl { font-weight: 600; color: var(--muted-ink); }
+.lad-track { height: 7px; border-radius: 99px; background: var(--muted); overflow: hidden; }
+.lad-fill { height: 100%; border-radius: 99px; }
+.lad-px { text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; font-size: 11.5px; }
+.read-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.read-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 12px;
+}
+.read-head span { color: var(--muted-ink); }
+.read-head strong { font-size: 14px; font-weight: 650; }
+.meter-bar {
+  height: 8px;
+  border-radius: 99px;
+  background: var(--muted);
+  overflow: hidden;
+}
+.meter-fill {
+  height: 100%;
+  border-radius: 99px;
+  transition: width 150ms;
+}
+.insight {
+  margin-top: auto;
+  font-size: 12.4px;
+  line-height: 1.52;
+  color: var(--muted-ink);
+}
+@media (max-width: 820px) {
+  .layout { grid-template-columns: 1fr; }
+  .spec-frame { height: auto; max-height: 440px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Typography scale &amp; readability lab</h1>
+      <p class="subtitle" data-i18n="subtitle">Adjust modular scale ratio, base size, line-height, and measure to balance visual hierarchy and reading rhythm.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Scale ratio presets">
+        <button type="button" data-ratio="1.2" aria-pressed="false" data-i18n="rMin3">Minor 3rd</button>
+        <button type="button" data-ratio="1.25" aria-pressed="true" data-i18n="rMaj3">Major 3rd</button>
+        <button type="button" data-ratio="1.333" aria-pressed="false" data-i18n="rPerf4">4th</button>
+        <button type="button" data-ratio="1.5" aria-pressed="false" data-i18n="rGold">Golden</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="layout">
+    <div class="surface">
+      <div class="stage-head">
+        <strong style="color:var(--ink);font-weight:550" data-i18n="specTitle">Live editorial specimen</strong>
+        <span data-i18n="specHint">Dashed vertical guide marks column measure</span>
+      </div>
+      <div class="spec-frame">
+        <div class="spec-col" id="specCol">
+          <span class="spec-measure-tag" id="measureTag">62 ch</span>
+          <div class="spec-kicker" data-i18n="kicker">DESIGN ESSAY · ISSUE 04</div>
+          <h2 class="spec-h1" id="specH1"></h2>
+          <p class="spec-p" id="specP1"></p>
+          <h3 class="spec-h2" id="specH2"></h3>
+          <p class="spec-p" id="specP2"></p>
+          <blockquote class="spec-quote" id="specQ"></blockquote>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-panel">
+      <div class="ctrl c-base">
+        <label for="baseEl" data-i18n="lblBase">Base body size</label>
+        <output id="outBase">16 px</output>
+        <input id="baseEl" type="range" min="13" max="20" step="0.5" value="16">
+      </div>
+      <div class="ctrl c-ratio">
+        <label for="ratioEl" data-i18n="lblRatio">Modular scale ratio</label>
+        <output id="outRatio">1.250 ×</output>
+        <input id="ratioEl" type="range" min="1.12" max="1.62" step="0.005" value="1.25">
+      </div>
+      <div class="ctrl c-lh">
+        <label for="lhEl" data-i18n="lblLH">Line-height (leading)</label>
+        <output id="outLH">1.60</output>
+        <input id="lhEl" type="range" min="1.15" max="2.10" step="0.05" value="1.60">
+      </div>
+      <div class="ctrl c-ch">
+        <label for="chEl" data-i18n="lblCH">Measure (line length)</label>
+        <output id="outCH">62 ch</output>
+        <input id="chEl" type="range" min="32" max="88" step="2" value="62">
+      </div>
+
+      <div class="ladder" id="ladder"></div>
+
+      <div class="read-meter">
+        <div class="read-head">
+          <span data-i18n="lblRead">Readability comfort</span>
+          <strong id="readStatus">94 / 100 · Optimal</strong>
+        </div>
+        <div class="meter-bar"><div class="meter-fill" id="meterFill"></div></div>
+      </div>
+
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const I18N = {
+    en: {
+      title: "Typography scale & readability lab",
+      subtitle: "Adjust modular scale ratio, base size, line-height, and measure to balance visual hierarchy and reading rhythm.",
+      rMin3: "Minor 3rd", rMaj3: "Major 3rd", rPerf4: "4th", rGold: "Golden",
+      specTitle: "Live editorial specimen", specHint: "Dashed blue line marks column measure",
+      kicker: "TYPOGRAPHY NOTES · ISSUE 04",
+      h1: "The quiet architecture of readable prose",
+      p1: "Good typography disappears between the reader and the idea. When line length sits near 55–70 characters and leading gives ascenders room to breathe, the eye glides effortlessly from one line back to the next.",
+      h2: "Why modular scales matter",
+      p2: "Multiplying a base body size by a consistent musical interval—such as a Major Third (1.25×)—creates unmistakable hierarchy without relying on shouting colors or heavy borders.",
+      q: "“Typography exists to honor content.” — Robert Bringhurst",
+      lblBase: "Base body size", lblRatio: "Modular scale ratio",
+      lblLH: "Line-height (leading)", lblCH: "Measure (line length)",
+      lblRead: "Readability comfort",
+      stOpt: "Optimal", stGood: "Comfortable", stWarn: "Strained",
+      insOpt: (ch, lh, h1) => `Sweet spot: ${ch} ch keeps eye-return sweeps short, ${lh} leading separates lines cleanly, and a ${h1}px heading anchors the page.`,
+      insWide: (ch) => `At ${ch} ch, lines stretch past the comfortable 45–75 ch band—readers risk losing their place when sweeping back to the left margin.`,
+      insNarrow: (ch) => `At ${ch} ch, lines break too frequently, creating choppy rhythm and excessive hyphenation or ragged edges.`,
+      insTightLH: (lh) => `Line-height ${lh} is cramped—adjacent lines collide visually. Try opening leading toward 1.50–1.75 for body prose.`,
+      insLooseLH: (lh) => `Line-height ${lh} pulls lines apart like separate ribbons; tighten toward 1.50–1.70 to restore paragraph cohesion.`
+    },
+    zh: {
+      title: "排版比例与可读性工坊",
+      subtitle: "实时调节正文字号、模块化字阶比例、行高与行宽，直观体会清晰的标题层级与舒适的阅读节奏。",
+      rMin3: "小三度 1.2", rMaj3: "大三度 1.25", rPerf4: "纯四度 1.33", rGold: "黄金比",
+      specTitle: "实时文章排版样张", specHint: "蓝色虚线标示当前行宽边界（ch）",
+      kicker: "排版札记 · 第 04 期",
+      h1: "藏在字里行间的阅读建筑学",
+      p1: "优秀的排版懂得退居文字之后。当单行宽度控制在舒适区间、行间距留出恰当呼吸感时，视线从行尾扫回下一行首毫不费力，思想便能顺畅流动。",
+      h2: "为什么需要模块化字阶？",
+      p2: "以正文字号为基准，按固定比例（如大三度 1.25 倍）逐级放大标题，无需堆砌粗边框或刺眼色块，就能建立一目了然的秩序与节奏。",
+      q: "「排版存在的意义，是向内容致敬。」—— 罗伯特·布林赫斯特",
+      lblBase: "正文字号（Base）", lblRatio: "字阶比例（Ratio）",
+      lblLH: "行高（Line-Height）", lblCH: "行宽（Measure）",
+      lblRead: "综合可读性评估",
+      stOpt: "极佳", stGood: "舒适", stWarn: "吃力",
+      insOpt: (ch, lh, h1) => `处于黄金阅读区：${ch} ch 行宽避免视线扫回丢失，${lh} 倍行高让段落疏朗，${h1}px 主标题与正文层级清晰。`,
+      insWide: (ch) => `当前 ${ch} ch 行宽偏长，读完行尾回扫左侧时容易串行；建议收敛至 48–72 ch（中文约 26–38 字）。`,
+      insNarrow: (ch) => `当前 ${ch} ch 行宽过窄，频繁换行会打断语义连贯性，使阅读节奏变得支离破碎。`,
+      insTightLH: (lh) => `${lh} 倍行高过于拥挤，上下行字脚几乎贴合；正文建议将行高放宽至 1.55–1.80。`,
+      insLooseLH: (lh) => `${lh} 倍行高略显松散，段落整体感减弱；适度收紧至 1.55–1.75 会更耐读。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let basePx = 16;
+  let ratio = 1.25;
+  let lineHeight = 1.60;
+  let measureCh = 62;
+
+  const baseEl = document.getElementById("baseEl");
+  const ratioEl = document.getElementById("ratioEl");
+  const lhEl = document.getElementById("lhEl");
+  const chEl = document.getElementById("chEl");
+  const outBase = document.getElementById("outBase");
+  const outRatio = document.getElementById("outRatio");
+  const outLH = document.getElementById("outLH");
+  const outCH = document.getElementById("outCH");
+  const specCol = document.getElementById("specCol");
+  const measureTag = document.getElementById("measureTag");
+  const specH1 = document.getElementById("specH1");
+  const specH2 = document.getElementById("specH2");
+  const specP1 = document.getElementById("specP1");
+  const specP2 = document.getElementById("specP2");
+  const specQ = document.getElementById("specQ");
+  const ladderEl = document.getElementById("ladder");
+  const readStatus = document.getElementById("readStatus");
+  const meterFill = document.getElementById("meterFill");
+  const insightEl = document.getElementById("insight");
+
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function setHeadingWithBadge(el, text, px) {
+    el.replaceChildren(document.createTextNode(text));
+    const b = document.createElement("span");
+    b.className = "size-badge";
+    b.textContent = `${px.toFixed(0)}px`;
+    el.append(b);
+  }
+
+  function render() {
+    const t = I18N[lang];
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    document.querySelectorAll("[data-ratio]").forEach(b => {
+      const rv = Number(b.dataset.ratio);
+      b.setAttribute("aria-pressed", String(Math.abs(ratio - rv) < 0.015));
+    });
+
+    const h3Px = basePx * ratio;
+    const h2Px = basePx * ratio * ratio;
+    const h1Px = Math.min(54, basePx * ratio * ratio * ratio);
+
+    outBase.textContent = `${basePx.toFixed(1).replace(/\.0$/, "")} px`;
+    outRatio.textContent = `${ratio.toFixed(3)} ×`;
+    outLH.textContent = lineHeight.toFixed(2);
+    outCH.textContent = `${measureCh} ch`;
+    measureTag.textContent = `${measureCh} ch`;
+
+    specCol.style.maxWidth = `${measureCh}ch`;
+    specH1.style.fontSize = `${Math.min(44, h1Px).toFixed(1)}px`;
+    specH2.style.fontSize = `${Math.min(30, h2Px).toFixed(1)}px`;
+    specP1.style.fontSize = `${basePx}px`;
+    specP2.style.fontSize = `${basePx}px`;
+    specP1.style.lineHeight = String(lineHeight);
+    specP2.style.lineHeight = String(lineHeight);
+
+    setHeadingWithBadge(specH1, t.h1, h1Px);
+    setHeadingWithBadge(specH2, t.h2, h2Px);
+    specP1.textContent = t.p1;
+    specP2.textContent = t.p2;
+    specQ.textContent = t.q;
+    specQ.style.fontSize = `${Math.max(12, basePx * 0.92).toFixed(1)}px`;
+    specQ.style.lineHeight = String(lineHeight);
+
+    // Scale ladder
+    const levels = [
+      { lbl: "H1", px: h1Px, col: cssVar("--primary") },
+      { lbl: "H2", px: h2Px, col: cssVar("--purple") },
+      { lbl: "H3", px: h3Px, col: cssVar("--blue") },
+      { lbl: "Body", px: basePx, col: cssVar("--teal") }
+    ];
+    ladderEl.replaceChildren();
+    levels.forEach(lv => {
+      const row = document.createElement("div");
+      row.className = "lad-row";
+      const l = document.createElement("span");
+      l.className = "lad-lbl";
+      l.textContent = lv.lbl;
+      const tr = document.createElement("div");
+      tr.className = "lad-track";
+      const fl = document.createElement("div");
+      fl.className = "lad-fill";
+      fl.style.width = `${Math.min(100, (lv.px / 54) * 100).toFixed(1)}%`;
+      fl.style.background = lv.col;
+      tr.append(fl);
+      const px = document.createElement("span");
+      px.className = "lad-px";
+      px.textContent = `${lv.px.toFixed(1)}px`;
+      row.append(l, tr, px);
+      ladderEl.append(row);
+    });
+
+    // Readability score
+    let score = 100;
+    if (measureCh < 45) score -= (45 - measureCh) * 1.9;
+    if (measureCh > 74) score -= (measureCh - 74) * 1.8;
+    const idealLH = lang === "zh" ? 1.68 : 1.58;
+    score -= Math.abs(lineHeight - idealLH) * 58;
+    if (basePx < 14.5) score -= (14.5 - basePx) * 8;
+    if (ratio < 1.15) score -= 10;
+    score = Math.round(Math.max(24, Math.min(99, score)));
+
+    const colTeal = cssVar("--teal");
+    const colPrimary = cssVar("--primary");
+    const colRose = cssVar("--rose");
+    const statusText = score >= 82 ? t.stOpt : (score >= 62 ? t.stGood : t.stWarn);
+    const barCol = score >= 82 ? colTeal : (score >= 62 ? colPrimary : colRose);
+    readStatus.textContent = `${score} / 100 · ${statusText}`;
+    readStatus.style.color = barCol;
+    meterFill.style.width = `${score}%`;
+    meterFill.style.background = barCol;
+
+    if (lineHeight < 1.35) insightEl.textContent = t.insTightLH(lineHeight.toFixed(2));
+    else if (lineHeight > 1.9) insightEl.textContent = t.insLooseLH(lineHeight.toFixed(2));
+    else if (measureCh > 75) insightEl.textContent = t.insWide(measureCh);
+    else if (measureCh < 44) insightEl.textContent = t.insNarrow(measureCh);
+    else insightEl.textContent = t.insOpt(measureCh, lineHeight.toFixed(2), h1Px.toFixed(0));
+  }
+
+  baseEl.oninput = () => { basePx = Number(baseEl.value); render(); };
+  ratioEl.oninput = () => { ratio = Number(ratioEl.value); render(); };
+  lhEl.oninput = () => { lineHeight = Number(lhEl.value); render(); };
+  chEl.oninput = () => { measureCh = Number(chEl.value); render(); };
+
+  document.querySelectorAll("[data-ratio]").forEach(btn => {
+    btn.onclick = () => {
+      ratio = Number(btn.dataset.ratio);
+      ratioEl.value = String(ratio);
+      render();
+    };
+  });
+  document.querySelectorAll("[data-lang]").forEach(btn => {
+    btn.onclick = () => { lang = btn.dataset.lang; render(); };
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

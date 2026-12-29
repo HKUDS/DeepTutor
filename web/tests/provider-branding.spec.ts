@@ -15,7 +15,9 @@ const asset = (file: string) => path.join(root, 'web/public/provider-icons', fil
 describe('provider branding', () => {
   it('covers every branded provider in all service registries', () => {
     const llm = readFileSync(path.join(root, 'deeptutor/services/provider_registry.py'), 'utf8')
-    const services = readFileSync(path.join(root, 'deeptutor/services/config/provider_runtime.py'), 'utf8')
+    const services = ['provider_runtime', 'search_providers', 'generation_providers']
+      .map(file => readFileSync(path.join(root, `deeptutor/services/config/${file}.py`), 'utf8'))
+      .join('\n')
     const ids = new Set([
       ...Array.from(llm.matchAll(/name="([a-z_]+)"/g), m => m[1]),
       ...Array.from(services.matchAll(/^    "([a-z_]+)": \w+ProviderSpec\(/gm), m => m[1]),
@@ -28,6 +30,9 @@ describe('provider branding', () => {
       'google_browser_scraper', 'xai', // No bundled verified xAI brand asset yet.
       'litellm', // No bundled verified LiteLLM brand asset yet.
       'local',
+      // No verified brand asset is bundled for these yet.
+      'kagi', 'linkup', 'parallel', 'qiniu_search', 'serpapi', 'tencent_search', 'tencent_tokenhub',
+      'valyu', 'vidu',
     ])
     expect(ids.size).toBeGreaterThan(50)
     for (const id of ids) {

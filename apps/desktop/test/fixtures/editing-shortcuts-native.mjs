@@ -177,7 +177,7 @@ async function run() {
 
     const content = contentView.webContents;
     await until(
-      () => window.webContents.executeJavaScript("document.querySelectorAll('.titlebar-menu-btn').length === 4"),
+      () => window.webContents.executeJavaScript("document.querySelectorAll('.titlebar-menus .titlebar-menu-btn').length === 4"),
       'private shell titlebar menu buttons rendered',
     );
 
@@ -364,7 +364,7 @@ async function run() {
     // Verify titlebar menu button mousedown prevents focus theft from WebContentsView.
     await ensureFocused('composer');
     const titlebarFocusCheck = await window.webContents.executeJavaScript(`(() => {
-      const buttons = [...document.querySelectorAll('.titlebar-menu-btn')];
+      const buttons = [...document.querySelectorAll('.titlebar-menus .titlebar-menu-btn')];
       const results = buttons.map(btn => {
         const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
         const notCancelled = btn.dispatchEvent(event);

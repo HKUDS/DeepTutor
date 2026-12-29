@@ -12,7 +12,7 @@ import pytest
 from deeptutor.api.routers import voice as voice_router
 from deeptutor.services import voice
 from deeptutor.services.config import provider_runtime
-from deeptutor.services.voice import replay
+from deeptutor.services.voice import replay, segments
 from deeptutor.services.voice.base import VoiceProviderError
 from deeptutor.services.voice.config import TTSConfig
 
@@ -24,7 +24,7 @@ def synthesis(monkeypatch):
     monkeypatch.setattr(voice, "_math_speak_from_settings", lambda: True)
     monkeypatch.setattr(voice, "read_aloud_cache", replay.AudioReplayCache())
     provider = AsyncMock(return_value=(b"complete audio", "audio/mpeg"))
-    monkeypatch.setattr(voice, "synthesize_with_timeout", provider)
+    monkeypatch.setattr(segments, "synthesize_with_timeout", provider)
     return config, provider
 
 
