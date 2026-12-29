@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pythagorean theorem area proof · 勾股定理面积拼图</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --a-col: #b0501e;
+  --a-fill: rgba(176, 80, 30, 0.16);
+  --b-col: #185fa5;
+  --b-fill: rgba(24, 95, 165, 0.15);
+  --c-col: #0f6e56;
+  --c-fill: rgba(15, 110, 86, 0.16);
+  --tri-fill: #ece8df;
+  --tri-stroke: #a69f92;
+  --frame: #c8c2b6;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --a-col: #d4734b;
+    --a-fill: rgba(212, 115, 75, 0.22);
+    --b-col: #85b7eb;
+    --b-fill: rgba(133, 183, 235, 0.20);
+    --c-col: #5dcaa5;
+    --c-fill: rgba(93, 202, 165, 0.22);
+    --tri-fill: #34312d;
+    --tri-stroke: #6f6a62;
+    --frame: #524d46;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(14px, 2vw, 22px) clamp(14px, 2.6vw, 30px) clamp(16px, 2vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.2px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px 12px;
+}
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-weight: 450;
+}
+.box {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  display: inline-block;
+}
+svg#stage {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+}
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 13px;
+  align-items: stretch;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.sliders-2col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 10px;
+  align-items: center;
+}
+.ctrl label { font-size: 12.5px; font-weight: 500; }
+.ctrl output {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ctrl input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+.ctrl input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--c-col));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--c-col));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl.ca { --accent-col: var(--a-col); color: var(--a-col); }
+.ctrl.cb { --accent-col: var(--b-col); color: var(--b-col); }
+.ctrl.cp { --accent-col: var(--c-col); color: var(--c-col); }
+.ctrl label { color: var(--ink); }
+.btn-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.btn {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--ink);
+  font: 500 12px/1 inherit;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.btn:hover { background: var(--secondary); }
+.btn.primary {
+  background: var(--c-col);
+  border-color: var(--c-col);
+  color: #ffffff;
+}
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label { font-size: 11.5px; color: var(--muted-ink); }
+.kpi-val {
+  margin-top: 2px;
+  font-size: clamp(19px, 2vw, 24px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.eq-banner {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: var(--secondary);
+  border-radius: 8px;
+  padding: 7px 11px;
+  color: var(--ink);
+}
+.insight {
+  margin-top: auto;
+  font-size: 12.5px;
+  line-height: 1.52;
+  color: var(--muted-ink);
+}
+@media (max-width: 780px) {
+  .bottom-grid, .sliders-2col { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Pythagorean theorem area proof</h1>
+      <p class="subtitle" data-i18n="subtitle">Slide four identical right triangles inside an (a + b)² frame to see why a² + b² always equals c².</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Triple presets">
+        <button type="button" data-triple="3,4" aria-pressed="true">3-4-5</button>
+        <button type="button" data-triple="5,12" aria-pressed="false">5-12-13</button>
+        <button type="button" data-triple="6,6" aria-pressed="false" data-i18n="pIso">Isosceles</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="surface">
+    <div class="stage-head">
+      <div class="legend">
+        <span><i class="box" style="background:var(--a-fill);border:1.3px solid var(--a-col)"></i>a²</span>
+        <span><i class="box" style="background:var(--b-fill);border:1.3px solid var(--b-col)"></i>b²</span>
+        <span><i class="box" style="background:var(--c-fill);border:1.3px solid var(--c-col)"></i>c²</span>
+        <span><i class="box" style="background:var(--tri-fill);border:1.3px solid var(--tri-stroke)"></i><span data-i18n="legTri">4 × right triangle (½ab)</span></span>
+      </div>
+      <span id="phaseLabel">c² configuration (100%)</span>
+    </div>
+    <svg id="stage" viewBox="0 0 1000 310" role="img" aria-label="Pythagorean visual rearrangement proof"></svg>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="ctrl cp">
+        <label for="proofSlider" data-i18n="lblProof">Rearrangement proof slider (a² + b² → c²)</label>
+        <output id="outProof">100%</output>
+        <input id="proofSlider" type="range" min="0" max="100" step="1" value="100">
+      </div>
+      <div class="sliders-2col">
+        <div class="ctrl ca">
+          <label for="sliderA" data-i18n="lblA">Leg a</label>
+          <output id="outA">3.0</output>
+          <input id="sliderA" type="range" min="1.5" max="10" step="0.5" value="3">
+        </div>
+        <div class="ctrl cb">
+          <label for="sliderB" data-i18n="lblB">Leg b</label>
+          <output id="outB">4.0</output>
+          <input id="sliderB" type="range" min="1.5" max="12" step="0.5" value="4">
+        </div>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn primary" id="animBtn" data-i18n="btnAnim">Animate proof</button>
+        <button type="button" class="btn" id="btnStart" data-i18n="btnStart">Show a² + b²</button>
+        <button type="button" class="btn" id="btnEnd" data-i18n="btnEnd">Show c²</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label">a²</div>
+          <div class="kpi-val" style="color:var(--a-col)" id="valA2">9.0</div>
+        </div>
+        <div>
+          <div class="kpi-label">b²</div>
+          <div class="kpi-val" style="color:var(--b-col)" id="valB2">16.0</div>
+        </div>
+        <div>
+          <div class="kpi-label">c² = a² + b²</div>
+          <div class="kpi-val" style="color:var(--c-col)" id="valC2">25.0</div>
+        </div>
+      </div>
+      <div class="eq-banner" id="eqBanner">3² + 4² = 9 + 16 = 25 = 5²</div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const I18N = {
+    en: {
+      title: "Pythagorean theorem area proof",
+      subtitle: "Slide four identical right triangles inside an (a + b)² frame to see why a² + b² always equals c².",
+      pIso: "Isosceles",
+      legTri: "4 × right triangle (½ab)",
+      lblProof: "Proof slider (a² + b² → c²)",
+      lblA: "Leg a", lblB: "Leg b",
+      btnAnim: "Animate proof", btnStop: "Stop",
+      btnStart: "a² + b² (0%)", btnEnd: "c² (100%)",
+      leftCaption: "Reference · a² + b²",
+      rightCaption0: "Interactive · a² + b²",
+      rightCaptionMid: "Sliding congruent triangles…",
+      rightCaption1: "Interactive · c² revealed",
+      triCaption: "Right triangle",
+      phase0: "a² + b² layout (0%)",
+      phaseMid: (p) => `Rearranging triangles (${p}%)`,
+      phase1: "c² layout (100%)",
+      ins: (a, b, c, tot) => `Both squares have side a + b (area ${tot}) and contain the exact same 4 triangles (total 2ab), so the remaining uncovered space a² + b² must equal c² (c = ${c}).`
+    },
+    zh: {
+      title: "勾股定理面积拼图",
+      subtitle: "在边长为 (a + b) 的大正方形内平移 4 个全等直角三角形，直观证明剩余面积满足 a² + b² = c²。",
+      pIso: "等腰直角",
+      legTri: "4 个全等直角三角形",
+      lblProof: "证明进度滑块（a² + b² → c²）",
+      lblA: "直角边 a", lblB: "直角边 b",
+      btnAnim: "播放拼图证明", btnStop: "暂停",
+      btnStart: "回到 a² + b²", btnEnd: "拼出 c²",
+      leftCaption: "对照图 · a² + b²",
+      rightCaption0: "交互区 · 初始 a² + b²",
+      rightCaptionMid: "正在刚性平移三角形…",
+      rightCaption1: "交互区 · 拼出完整 c²",
+      triCaption: "基准直角三角形",
+      phase0: "a² + b² 布局 (0%)",
+      phaseMid: (p) => `平移重组中 (${p}%)`,
+      phase1: "c² 布局 (100%)",
+      ins: (a, b, c, tot) => `大正方形边长恒为 a + b（总面积 ${tot}），内部 4 个三角形总面积 2ab 保持不变，因此空白面积 a² + b² 必然等于斜边正方形面积 c²（c = ${c}）。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let a = 3, b = 4, prog = 1.0;
+  let activeTriple = "3,4";
+  let animating = false;
+  let animDir = 1;
+
+  const svg = document.getElementById("stage");
+  const proofSlider = document.getElementById("proofSlider");
+  const sliderA = document.getElementById("sliderA");
+  const sliderB = document.getElementById("sliderB");
+  const outProof = document.getElementById("outProof");
+  const outA = document.getElementById("outA");
+  const outB = document.getElementById("outB");
+  const valA2 = document.getElementById("valA2");
+  const valB2 = document.getElementById("valB2");
+  const valC2 = document.getElementById("valC2");
+  const eqBanner = document.getElementById("eqBanner");
+  const phaseLabel = document.getElementById("phaseLabel");
+  const animBtn = document.getElementById("animBtn");
+  const insightEl = document.getElementById("insight");
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  const fmt = (n) => Number.isInteger(n) ? String(n) : Number(n.toFixed(2)).toString();
+  const ease = (x) => x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+
+  function drawProofBox(ox, oy, size, tVal, showCaption, captionText) {
+    const colA = cssVar("--a-col"), fillA = cssVar("--a-fill");
+    const colB = cssVar("--b-col"), fillB = cssVar("--b-fill");
+    const colC = cssVar("--c-col"), fillC = cssVar("--c-fill");
+    const triFill = cssVar("--tri-fill"), triStroke = cssVar("--tri-stroke");
+    const frameCol = cssVar("--frame"), mutedCol = cssVar("--muted-ink"), inkCol = cssVar("--ink");
+
+    const L = a + b;
+    const sc = size / L;
+    const X = (u) => ox + u * sc;
+    const Y = (v) => oy + v * sc;
+    const polyPts = (pts) => pts.map(([u, v]) => `${X(u).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+
+    // Base frame background
+    svg.append(svgEl("rect", {
+      x: ox, y: oy, width: size, height: size, rx: 4,
+      fill: "none", stroke: frameCol, "stroke-width": 1.6
+    }));
+
+    // Underlying area regions depending on tVal
+    const alphaAB = Math.max(0, 1 - tVal * 2.2);
+    const alphaC = Math.max(0, (tVal - 0.52) / 0.48);
+
+    if (alphaAB > 0.01) {
+      // a^2 at bottom-left [0,a] x [b, a+b]
+      svg.append(svgEl("rect", {
+        x: X(0), y: Y(b), width: a * sc, height: a * sc,
+        fill: fillA, "fill-opacity": alphaAB,
+        stroke: colA, "stroke-opacity": alphaAB * 0.85, "stroke-width": 1.5
+      }));
+      // b^2 at top-right [a,a+b] x [0,b]
+      svg.append(svgEl("rect", {
+        x: X(a), y: Y(0), width: b * sc, height: b * sc,
+        fill: fillB, "fill-opacity": alphaAB,
+        stroke: colB, "stroke-opacity": alphaAB * 0.85, "stroke-width": 1.5
+      }));
+      if (alphaAB > 0.35) {
+        svg.append(svgEl("text", {
+          x: X(a / 2), y: Y(b + a / 2) + 5, "text-anchor": "middle",
+          fill: colA, opacity: alphaAB, "font-size": 15, "font-weight": 700
+        }, `a² = ${fmt(a * a)}`));
+        svg.append(svgEl("text", {
+          x: X(a + b / 2), y: Y(b / 2) + 5, "text-anchor": "middle",
+          fill: colB, opacity: alphaAB, "font-size": 15, "font-weight": 700
+        }, `b² = ${fmt(b * b)}`));
+      }
+    }
+
+    if (alphaC > 0.01) {
+      svg.append(svgEl("polygon", {
+        points: polyPts([[a, 0], [L, a], [b, L], [0, b]]),
+        fill: fillC, "fill-opacity": alphaC,
+        stroke: colC, "stroke-opacity": alphaC * 0.9, "stroke-width": 1.8
+      }));
+      if (alphaC > 0.35) {
+        svg.append(svgEl("text", {
+          x: X(L / 2), y: Y(L / 2) + 5, "text-anchor": "middle",
+          fill: colC, opacity: alphaC, "font-size": 16, "font-weight": 700
+        }, `c² = ${fmt(a * a + b * b)}`));
+      }
+    }
+
+    // Two-phase collision-free rigid translation of the 4 triangles
+    const p1 = ease(Math.min(1, tVal / 0.48));
+    const p2 = ease(Math.max(0, (tVal - 0.48) / 0.52));
+
+    const tris = [
+      // T1: fixed top-left
+      [[0, 0], [a, 0], [0, b]],
+      // T2: slides UP from [a,a+b]x[b,a+b] by (0, -b*p1)
+      [[a, b - b * p1], [L, b - b * p1], [L, L - b * p1]],
+      // T4: slides LEFT from [a,a+b]x[b,a+b] by (-a*p1, 0)
+      [[a - a * p1, b], [L - a * p1, L], [a - a * p1, L]],
+      // T3: slides diagonally from top-left rect by (+b*p2, +a*p2)
+      [[a + b * p2, a * p2], [a + b * p2, b + a * p2], [b * p2, b + a * p2]]
+    ];
+
+    tris.forEach((pts) => {
+      svg.append(svgEl("polygon", {
+        points: polyPts(pts),
+        fill: triFill, stroke: triStroke, "stroke-width": 1.3, "stroke-linejoin": "round"
+      }));
+    });
+
+    // Edge length annotations along top & left of frame
+    svg.append(svgEl("text", { x: X(a / 2), y: oy - 7, "text-anchor": "middle", fill: colA, "font-size": 11.5, "font-weight": 650 }, `a=${fmt(a)}`));
+    svg.append(svgEl("text", { x: X(a + b / 2), y: oy - 7, "text-anchor": "middle", fill: colB, "font-size": 11.5, "font-weight": 650 }, `b=${fmt(b)}`));
+    svg.append(svgEl("text", { x: ox - 10, y: Y(b / 2) + 4, "text-anchor": "end", fill: colB, "font-size": 11, "font-weight": 600 }, "b"));
+    svg.append(svgEl("text", { x: ox - 10, y: Y(b + a / 2) + 4, "text-anchor": "end", fill: colA, "font-size": 11, "font-weight": 600 }, "a"));
+
+    if (showCaption) {
+      svg.append(svgEl("text", {
+        x: ox + size / 2, y: oy + size + 22, "text-anchor": "middle",
+        fill: mutedCol, "font-size": 12, "font-weight": 550
+      }, captionText));
+    }
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const colA = cssVar("--a-col"), colB = cssVar("--b-col"), colC = cssVar("--c-col");
+    const colInk = cssVar("--ink"), colMuted = cssVar("--muted-ink"), triFill = cssVar("--tri-fill");
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-triple]").forEach(btn => btn.setAttribute("aria-pressed", String(btn.dataset.triple === activeTriple)));
+    document.querySelectorAll("[data-lang]").forEach(btn => btn.setAttribute("aria-pressed", String(btn.dataset.lang === lang)));
+    animBtn.textContent = animating ? t.btnStop : t.btnAnim;
+
+    const a2 = a * a, b2 = b * b, c2 = a2 + b2, c = Math.sqrt(c2);
+    const pct = Math.round(prog * 100);
+    outProof.textContent = `${pct}%`;
+    outA.textContent = fmt(a);
+    outB.textContent = fmt(b);
+    valA2.textContent = fmt(a2);
+    valB2.textContent = fmt(b2);
+    valC2.textContent = fmt(c2);
+
+    eqBanner.textContent = `${fmt(a)}² + ${fmt(b)}² = ${fmt(a2)} + ${fmt(b2)} = ${fmt(c2)} = ${fmt(c)}²`;
+    phaseLabel.textContent = pct === 0 ? t.phase0 : pct === 100 ? t.phase1 : t.phaseMid(pct);
+    insightEl.textContent = t.ins(fmt(a), fmt(b), fmt(c), fmt((a + b) * (a + b)));
+
+    svg.replaceChildren();
+
+    // Left: Reference right triangle (x: 34..240)
+    const maxLeg = Math.max(a, b);
+    const triScale = 155 / maxLeg;
+    const tw = b * triScale, th = a * triScale;
+    const tx0 = 135 - tw / 2, ty0 = 152 + th / 2;
+    svg.append(svgEl("polygon", {
+      points: `${tx0},${ty0} ${tx0 + tw},${ty0} ${tx0},${ty0 - th}`,
+      fill: triFill, stroke: colInk, "stroke-width": 1.6, "stroke-linejoin": "round"
+    }));
+    // Right-angle square marker
+    const ra = Math.min(14, tw * 0.25, th * 0.25);
+    svg.append(svgEl("polyline", {
+      points: `${tx0},${ty0 - ra} ${tx0 + ra},${ty0 - ra} ${tx0 + ra},${ty0}`,
+      fill: "none", stroke: colMuted, "stroke-width": 1.3
+    }));
+    // Highlight colored sides
+    svg.append(svgEl("line", { x1: tx0, y1: ty0, x2: tx0, y2: ty0 - th, stroke: colA, "stroke-width": 3.2, "stroke-linecap": "round" }));
+    svg.append(svgEl("line", { x1: tx0, y1: ty0, x2: tx0 + tw, y2: ty0, stroke: colB, "stroke-width": 3.2, "stroke-linecap": "round" }));
+    svg.append(svgEl("line", { x1: tx0, y1: ty0 - th, x2: tx0 + tw, y2: ty0, stroke: colC, "stroke-width": 3.2, "stroke-linecap": "round" }));
+
+    svg.append(svgEl("text", { x: tx0 - 11, y: ty0 - th / 2 + 4, "text-anchor": "end", fill: colA, "font-size": 13, "font-weight": 700 }, `a=${fmt(a)}`));
+    svg.append(svgEl("text", { x: tx0 + tw / 2, y: ty0 + 18, "text-anchor": "middle", fill: colB, "font-size": 13, "font-weight": 700 }, `b=${fmt(b)}`));
+    svg.append(svgEl("text", { x: tx0 + tw / 2 + 12, y: ty0 - th / 2 - 8, "text-anchor": "start", fill: colC, "font-size": 13, "font-weight": 700 }, `c=${fmt(c)}`));
+    svg.append(svgEl("text", { x: 135, y: 290, "text-anchor": "middle", fill: colMuted, "font-size": 12, "font-weight": 550 }, t.triCaption));
+
+    // Middle: Static a^2 + b^2 box (x: 315..555, y: 28..268)
+    drawProofBox(318, 28, 238, 0, true, t.leftCaption);
+
+    // Arrow between boxes
+    svg.append(svgEl("text", { x: 616, y: 154, "text-anchor": "middle", fill: colMuted, "font-size": 24, "font-weight": 400 }, "→"));
+
+    // Right: Interactive morphing proof box (x: 685..925, y: 28..268)
+    const rCap = pct === 0 ? t.rightCaption0 : pct === 100 ? t.rightCaption1 : t.rightCaptionMid;
+    drawProofBox(688, 28, 238, prog, true, rCap);
+  }
+
+  proofSlider.oninput = () => { animating = false; prog = Number(proofSlider.value) / 100; render(); };
+  sliderA.oninput = () => { a = Number(sliderA.value); activeTriple = ""; render(); };
+  sliderB.oninput = () => { b = Number(sliderB.value); activeTriple = ""; render(); };
+
+  document.getElementById("btnStart").onclick = () => { animating = false; prog = 0; proofSlider.value = "0"; render(); };
+  document.getElementById("btnEnd").onclick = () => { animating = false; prog = 1; proofSlider.value = "100"; render(); };
+  animBtn.onclick = () => {
+    if (animating) { animating = false; render(); return; }
+    if (prog >= 0.99) { prog = 0; proofSlider.value = "0"; animDir = 1; }
+    else animDir = 1;
+    animating = true;
+    render();
+  };
+  document.querySelectorAll("[data-triple]").forEach(btn => {
+    btn.onclick = () => {
+      activeTriple = btn.dataset.triple;
+      const [na, nb] = activeTriple.split(",").map(Number);
+      a = na; b = nb;
+      sliderA.value = String(a);
+      sliderB.value = String(b);
+      render();
+    };
+  });
+  document.querySelectorAll("[data-lang]").forEach(btn => {
+    btn.onclick = () => { lang = btn.dataset.lang; render(); };
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+
+  let lastTs = performance.now();
+  function tick(ts) {
+    const dt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+    if (animating) {
+      prog += dt * 0.45 * animDir;
+      if (prog >= 1) { prog = 1; animating = false; }
+      else if (prog <= 0) { prog = 0; animating = false; }
+      proofSlider.value = String(Math.round(prog * 100));
+      render();
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

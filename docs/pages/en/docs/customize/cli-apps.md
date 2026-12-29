@@ -8,7 +8,7 @@ CLI Apps give the agent a real command-line program without giving it a general 
 
 ## Browse the catalog
 
-Open **Personalization → CLI Apps**. The store catalogs 101 tools snapshotted from the two CLI-Anything registries, including media, document, geospatial, and 3D applications.
+Open **Account Menu → Apps and extensions → CLI Apps** (`/space/cli-apps`). The store catalogs 101 tools snapshotted from the two CLI-Anything registries, including media, document, geospatial, and 3D applications.
 
 ![CLI Apps catalog](/screenshots/dev/cli-apps.png)
 
@@ -34,12 +34,12 @@ Usage guides are loaded through progressive disclosure. The initial manifest car
 
 ## From installation to a useful task
 
-1. Open **Personalization → CLI Apps**, search by the task or application, and inspect availability and the upstream trust label.
+1. Open **Account Menu → Apps and extensions → CLI Apps**, search by the task or application, and inspect availability and the upstream trust label.
 2. Ask the deployment administrator to install the app when it is missing and grant your account access. A visible catalog entry alone is not a runnable tool.
-3. Put the input files in the working workspace, then ask Home for a concrete transformation and output. The agent can discover the app's tool and load its guide when needed.
+3. Put the input files in the working workspace, then ask **Chat** for a concrete transformation and output. The agent can discover the app's tool and load its guide when needed.
 4. Inspect the generated files and retain the useful results with the workspace's other work. If a workflow needs a repeatable sequence, describe it in a skill rather than repeatedly pasting command recipes.
 
-Personalization shows the reusable app catalog across workspaces. Each run still works with the current turn's sandbox and files; it does not make every host directory readable. Program availability, account grants, and a valid input file are separate requirements.
+The **Apps and extensions** menu shows your reusable app catalog across workspaces. Each run still works with the current turn's sandbox and files; it does not make every host directory readable. Program availability, account grants, and a valid input file are separate requirements.
 
 ## Updates and removal
 
@@ -48,5 +48,5 @@ Administrators manage the installed environment and enabled state. If an update 
 ## See also
 
 - [MCP Services](/docs/customize/mcp/) — connect remote tools without installing host code
-- [Home](/docs/learning-workspace/chat/) — where permitted CLI Apps become callable tools
+- [Chat](/docs/learning-workspace/chat/) — where permitted CLI Apps become callable tools
 - [Multi-User Deployment](/docs/self-hosting/multi-user/) — grant apps to accounts

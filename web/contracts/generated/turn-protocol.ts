@@ -86,6 +86,8 @@ export type ReadingWorkspaceId = string | null;
 export type Regenerate = boolean;
 export type RegeneratedFromMessageId = number | string | null;
 export type ReplyLanguageOverride = string | null;
+export type ResearchOutlineMessageId = number | null;
+export type ResearchRestartOf = string | null;
 export type SelectionTutorContext = {
   [k: string]: unknown;
 } | null;
@@ -224,11 +226,21 @@ export type Message1 = string;
 export type ProtocolVersion16 = "2.0";
 export type TurnId8 = string;
 export type Type14 = "command_ack";
+export type BlockingSubmissionId = string;
+export type BlockingTurnId = string;
 export type ErrorCode2 = string;
 export type Message2 = string;
 export type ProtocolVersion17 = "2.0";
+export type RejectionReason =
+  | ""
+  | "active_turn_conflict"
+  | "research_outline_active"
+  | "research_outline_restart_required"
+  | "research_outline_unconfirmed"
+  | "research_outline_unsupported";
 export type Retryable1 = boolean;
 export type SessionId6 = string;
+export type SubmissionId = string;
 export type TurnId9 = string;
 export type Type15 = "protocol_error";
 export type Capability1 = string;
@@ -327,6 +339,8 @@ export interface StartTurnCommand {
   regenerate?: Regenerate;
   regenerated_from_message_id?: RegeneratedFromMessageId;
   reply_language_override?: ReplyLanguageOverride;
+  research_outline_message_id?: ResearchOutlineMessageId;
+  research_restart_of?: ResearchRestartOf;
   selection_tutor_context?: SelectionTutorContext;
   session_id?: SessionId;
   skills?: Skills;
@@ -650,11 +664,15 @@ export interface CommandAckEvent {
  * via the `definition` "ProtocolErrorEvent".
  */
 export interface ProtocolErrorEvent {
+  blocking_submission_id?: BlockingSubmissionId;
+  blocking_turn_id?: BlockingTurnId;
   error_code: ErrorCode2;
   message: Message2;
   protocol_version?: ProtocolVersion17;
+  rejection_reason?: RejectionReason;
   retryable?: Retryable1;
   session_id?: SessionId6;
+  submission_id?: SubmissionId;
   turn_id?: TurnId9;
   type?: Type15;
 }
