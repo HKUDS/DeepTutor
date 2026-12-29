@@ -12,6 +12,8 @@ import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { useKnowledgeBases } from "@/hooks/useKnowledgeBases";
 import { updateRagProviderMode } from "@/features/knowledge/api/engines";
+import { OutcomeUnknownError } from "@/features/knowledge/model/outcome";
+import { useCreateRequest } from "@/components/learning/create-request";
 import KnowledgeHome, { type KnowledgeHomeSection } from "./KnowledgeHome";
 import {
   decodeResourceSegment,
@@ -80,8 +82,10 @@ export default function KnowledgePage() {
     connectLinkedFolder,
     linkFolder,
     unlinkFolder,
+    syncSources,
     syncLinkedFolder,
     connectLightRagServer,
+    connectMcp,
     connectWeKnora,
     connectMarginNote4,
     connectIma,
@@ -109,12 +113,24 @@ export default function KnowledgePage() {
   const [createPreset, setCreatePreset] = useState<{
     mode: "new" | "link";
     source?: string;
+    mcpId?: string;
   } | null>(null);
+
+  useEffect(() => {
+    const mcpId = searchParams.get("mountMcp");
+    if (!mcpId) return;
+    setCreatePreset({ mode: "link", source: "mcp", mcpId });
+    setCreateOpen(true);
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("mountMcp");
+    router.replace(knowledgeBaseRoute(initialKb) + (params.size ? "?" + params : ""), { scroll: false });
+  }, [initialKb, router, searchParams]);
 
   const openCreate = useCallback(() => {
     setCreatePreset(null);
     setCreateOpen(true);
   }, []);
+  useCreateRequest(openCreate);
   const openSource = useCallback((source: "obsidian" | "marginnote4" | "kiwix") => {
     if (source === "kiwix") {
       setKiwixOpen(true);
@@ -241,6 +257,12 @@ export default function KnowledgePage() {
       storageWorkspaceId?: string;
       pageindexMode?: "flash" | "standard";
       searchMode?: string;
+      embeddingModel?: { profile_id: string; model_id: string };
+      indexingOverrides?: {
+        chunk_size?: number | null;
+        chunk_overlap?: number | null;
+        parse_engine?: string | null;
+      };
     }) => {
       try {
         const result = await createKb(params);
@@ -307,7 +329,7 @@ export default function KnowledgePage() {
   const handleUpload = useCallback(
     async (kbName: string, files: File[], destSubdir?: string) => {
       try {
-        await uploadFiles(kbName, files, undefined, destSubdir);
+        return await uploadFiles(kbName, files, undefined, destSubdir);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
         throw err;
@@ -316,16 +338,26 @@ export default function KnowledgePage() {
     [setError, uploadFiles],
   );
 
+  // The folder section reports an unknown result itself; this banner would
+  // present it as a failure.
+  const reportFolderError = useCallback(
+    (err: unknown) => {
+      if (err instanceof OutcomeUnknownError) return;
+      setError(err instanceof Error ? err.message : String(err));
+    },
+    [setError],
+  );
+
   const handleLinkFolder = useCallback(
     async (kbName: string, folderPath: string): Promise<LinkedFolderInfo> => {
       try {
         return await linkFolder(kbName, folderPath);
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        reportFolderError(err);
         throw err;
       }
     },
-    [linkFolder, setError],
+    [linkFolder, reportFolderError],
   );
 
   const handleUnlinkFolder = useCallback(
@@ -333,11 +365,11 @@ export default function KnowledgePage() {
       try {
         await unlinkFolder(kbName, folderId);
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        reportFolderError(err);
         throw err;
       }
     },
-    [setError, unlinkFolder],
+    [reportFolderError, unlinkFolder],
   );
 
   const handleSyncFolder = useCallback(
@@ -345,11 +377,16 @@ export default function KnowledgePage() {
       try {
         return await syncLinkedFolder(kbName, folderId);
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        reportFolderError(err);
         throw err;
       }
     },
-    [setError, syncLinkedFolder],
+    [reportFolderError, syncLinkedFolder],
+  );
+
+  const reloadQuietly = useCallback(
+    () => refresh({ force: true, showSpinner: false }),
+    [refresh],
   );
 
   const handleReindex = useCallback(
@@ -395,7 +432,7 @@ export default function KnowledgePage() {
     <div className="flex h-full flex-col bg-[var(--background)]">
       {error && (
         <div className="flex items-center justify-between gap-3 border-b border-red-200 bg-red-50 px-4 py-2 text-[12.5px] text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
-          <span className="truncate">{error}</span>
+          <span>{t(error)}</span>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -473,7 +510,9 @@ export default function KnowledgePage() {
               onUpload={handleUpload}
               onLinkFolder={handleLinkFolder}
               onUnlinkFolder={handleUnlinkFolder}
+              onSyncSources={syncSources}
               onSyncFolder={handleSyncFolder}
+              onReload={reloadQuietly}
               onReindex={handleReindex}
               onRetry={handleRetry}
               onSetDefault={handleSetDefault}
@@ -494,11 +533,15 @@ export default function KnowledgePage() {
           isOpen
           onClose={() => setCreateOpen(false)}
           providers={providers}
+          // A create link opens this dialog before the catalog has arrived.
+          providersLoading={loading && providers.length === 0}
           uploadPolicy={uploadPolicy}
           onCreate={handleCreate}
           onConnectLinkedFolder={connectLinkedFolder}
           onConnectObsidian={connectObsidian}
           onConnectLightRagServer={connectLightRagServer}
+          onConnectMcp={connectMcp}
+          initialMcpId={createPreset?.mcpId}
           onConnectWeKnora={connectWeKnora}
           onConnectMarginNote4={connectMarginNote4}
           onConnectIma={connectIma}

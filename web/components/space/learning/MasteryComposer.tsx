@@ -42,6 +42,7 @@ export function MasteryComposer({
   placeholder,
   askHint,
   disabled,
+  draftPersistence,
   prefillInputRef,
 }: {
   placeholder: string;
@@ -49,6 +50,11 @@ export function MasteryComposer({
   askHint?: string;
   /** The session is still opening — nothing can be sent yet. */
   disabled?: boolean;
+  /**
+   * False on the new-session route: its pathname is shared by every draft
+   * opened from "+", so a persisted draft would resurface in each new session.
+   */
+  draftPersistence?: boolean;
   /** Lets the screen drop a handed-off opening line into the textarea. */
   prefillInputRef?: React.MutableRefObject<((text: string) => void) | null>;
 }) {
@@ -153,6 +159,7 @@ export function MasteryComposer({
       // question shows the learner a way in.
       inputPlaceholder={askHint || placeholder}
       inputPlaceholderCompletion={askHint}
+      draftPersistence={draftPersistence}
       prefillInputRef={replyInputRef}
       // A tutoring transcript fills a window faster than a chat one — a topic's
       // materials, the map, and the whole history of questions all ride along —

@@ -63,6 +63,7 @@ from deeptutor.services.llm.request_compat import (
     is_tool_schema_unsupported,
     without_reasoning_effort,
 )
+from deeptutor.services.llm.stream_timeout import get_stream_idle_timeout_seconds
 
 # Reasoning models (Qwen, Deepseek-R1 via certain proxies, etc.) sometimes
 # inline a literal ``<think>...</think>`` block in the content stream before
@@ -87,8 +88,6 @@ _THINK_CLOSE_RE = re.compile(
 # We keep at most this many trailing chars of the prelude unsent so a close
 # tag that arrives split across chunks is still detectable.
 _THINK_CLOSE_TAIL_GUARD = 24
-# Match the chat loop's idle watchdog before a complete answer is available.
-_STREAM_IDLE_TIMEOUT_S = 90.0
 # Once a provider has explicitly sent ``finish_reason`` the text generation is
 # done. Some OpenAI-compatible gateways keep the SSE connection open while
 # waiting for an optional usage trailer; wait briefly for that frame, then
@@ -162,6 +161,7 @@ async def run_labeled_step(
     final_meta: dict[str, Any] | None = None,
     eager_sub_trace: bool = False,
     implicit_think_label: str | None = None,
+    use_short_final_idle_timeout: bool = True,
 ) -> LabeledStepResult:
     """Drive one streaming LLM call under the label protocol.
 
@@ -172,6 +172,9 @@ async def run_labeled_step(
     chunk-by-chunk instead of appearing in one shot at the end. When
     ``final_meta`` is ``None`` (chat's existing behavior), final-label
     text is buffered and the caller emits it after protocol validation.
+
+    Set ``use_short_final_idle_timeout=False`` to keep the configured stream
+    idle timeout after a final label and its body arrive.
 
     ``eager_sub_trace=True`` opens the iteration's sub-trace card before
     the LLM stream begins, so the trace panel renders a "running" indicator
@@ -510,23 +513,22 @@ async def run_labeled_step(
                 return await client.chat.completions.create(**kwargs)
             raise
 
+    idle_timeout_s = get_stream_idle_timeout_seconds()
     try:
-        response_stream = await asyncio.wait_for(
-            _create_response_stream(), timeout=_STREAM_IDLE_TIMEOUT_S
-        )
+        response_stream = await asyncio.wait_for(_create_response_stream(), timeout=idle_timeout_s)
     except asyncio.TimeoutError:
         raise LLMProviderTransportError("The model provider connection timed out.") from None
     try:
         stream_iter = response_stream.__aiter__()
         while True:
-            timeout = _STREAM_IDLE_TIMEOUT_S
+            timeout: float = idle_timeout_s
             if finish_reason_seen:
                 if usage is not None and usage_seen is None and not usage_trailer_waited:
                     timeout = _USAGE_TRAILER_GRACE_TIMEOUT_S
                     usage_trailer_waited = True
                 else:
                     break
-            elif label in final_labels and final_content_seen:
+            elif use_short_final_idle_timeout and label in final_labels and final_content_seen:
                 timeout = _FINAL_LABEL_IDLE_TIMEOUT_S
             try:
                 chunk = await asyncio.wait_for(stream_iter.__anext__(), timeout=timeout)

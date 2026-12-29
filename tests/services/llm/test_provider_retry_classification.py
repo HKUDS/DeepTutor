@@ -48,6 +48,16 @@ async def test_permanent_error_with_status_digits_is_not_retried(error: str) -> 
 
 
 @pytest.mark.asyncio
+async def test_missing_optional_sdk_is_not_retried() -> None:
+    provider = _FailingProvider("claude-agent-sdk is not installed.")
+    response = await provider.chat_with_retry(
+        messages=[{"role": "user", "content": "hello"}], retry_delays=(0.001,)
+    )
+    assert response.finish_reason == "error"
+    assert provider.calls == 1
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "error",
     [

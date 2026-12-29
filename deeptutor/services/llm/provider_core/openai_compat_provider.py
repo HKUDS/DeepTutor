@@ -18,9 +18,8 @@ import time
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-import json_repair
 from loguru import logger
-from openai import AsyncOpenAI
+from openai import APIStatusError, AsyncOpenAI
 
 from deeptutor.services.keypool import KeyPool
 from deeptutor.services.llm.capabilities import (
@@ -47,6 +46,7 @@ from deeptutor.services.llm.provider_core.openai_responses import (
 )
 from deeptutor.services.llm.provider_core.openai_stream import managed_openai_stream
 from deeptutor.services.llm.provider_core.response_recovery import guarded_responses
+from deeptutor.services.llm.provider_core.tool_arguments import load_tool_arguments
 from deeptutor.services.llm.reasoning_params import (
     build_openai_compatible_reasoning_kwargs,
     has_reasoning_kwargs,
@@ -57,8 +57,14 @@ from deeptutor.services.llm.request_compat import (
     is_forced_tool_choice_unsupported,
     is_response_format_unsupported,
 )
+from deeptutor.services.llm.stream_timeout import get_stream_idle_timeout_seconds
+from deeptutor.services.llm.thinking_levels import responses_effort
 from deeptutor.services.llm.usage_frame import usage_breakdown
-from deeptutor.services.provider_registry import model_overrides_for, normalize_wire_api
+from deeptutor.services.provider_registry import (
+    is_openai_reasoning_model,
+    model_overrides_for,
+    normalize_wire_api,
+)
 from deeptutor.services.session.provider_response_state import (
     normalize_provider_response_state,
 )
@@ -109,12 +115,32 @@ def _tool_call_slot(buffers: dict[int, dict[str, Any]], tc_delta: Any) -> int:
 
     Providers that send no ``index`` (Gemini's and Mistral's compatible
     endpoints) are told apart by ``id``: a new one starts the next call, a
-    delta without one continues the last.
+    delta without one continues the last. Others (Ollama's ``/v1``) repeat one
+    ``index`` for every call, so there a new ``id`` that comes with a function
+    name starts a new call too.
     """
     index = _get(tc_delta, "index")
     tc_id = _get(tc_delta, "id")
     if index is not None:
-        slot = int(index)
+        wire = int(index)
+        # Calls opened under this wire index, most recently addressed first.
+        slots = [key for key in reversed(buffers) if buffers[key].get("index") == wire]
+        same_id = [key for key in slots if tc_id and buffers[key]["id"] == str(tc_id)]
+        if same_id:
+            slot = same_id[0]
+        else:
+            slot = slots[0] if slots else wire
+            held_id = buffers[slot]["id"] if slot in buffers else ""
+            # A slot taken by a call split off another index is not ours.
+            taken = not slots and slot in buffers and "index" in buffers[slot]
+            starts_call = (
+                tc_id
+                and held_id
+                and held_id != str(tc_id)
+                and _get(_get(tc_delta, "function"), "name")
+            )
+            if taken or starts_call:
+                slot = max(buffers) + 1
     elif tc_id and any(buf["id"] == str(tc_id) for buf in buffers.values()):
         slot = next(key for key, buf in buffers.items() if buf["id"] == str(tc_id))
     elif not buffers:
@@ -131,7 +157,7 @@ def _tool_call_slot(buffers: dict[int, dict[str, Any]], tc_delta: Any) -> int:
 
 
 def _accumulate_streamed_tool_call(
-    buffers: dict[int, dict[str, str]],
+    buffers: dict[int, dict[str, Any]],
     tc_delta: Any,
 ) -> dict[str, str] | None:
     """Fold one live ``delta.tool_calls`` entry into *buffers*, return it.
@@ -144,6 +170,9 @@ def _accumulate_streamed_tool_call(
     """
     index = _tool_call_slot(buffers, tc_delta)
     buffer = buffers.setdefault(index, {"id": "", "name": "", "arguments": ""})
+    wire_index = _get(tc_delta, "index")
+    if wire_index is not None:
+        buffer["index"] = int(wire_index)
     tc_id = _get(tc_delta, "id")
     if tc_id:
         buffer["id"] = str(tc_id)
@@ -155,7 +184,11 @@ def _accumulate_streamed_tool_call(
         fn_args = _get(fn, "arguments")
         if fn_args:
             buffer["arguments"] += str(fn_args)
-    return {**buffer, "id": buffer["id"] or f"call_{index}"}
+    return {
+        "id": buffer["id"] or f"call_{index}",
+        "name": buffer["name"],
+        "arguments": buffer["arguments"],
+    }
 
 
 def _provider_state_output_items(message: dict[str, Any]) -> list[dict[str, Any]]:
@@ -568,11 +601,7 @@ class OpenAICompatProvider(LLMProvider):
     ) -> bool:
         if reasoning_effort and reasoning_effort.lower() != "none":
             return False
-        name = model_name.lower()
-        family = name.removeprefix("openai/")
-        if family == "gpt-6" or family.startswith(("gpt-6-", "gpt-6.")):
-            return False
-        return not any(token in name for token in ("gpt-5", "o1", "o3", "o4"))
+        return not is_openai_reasoning_model(model_name)
 
     def _build_kwargs(
         self,
@@ -653,12 +682,8 @@ class OpenAICompatProvider(LLMProvider):
             if not _is_direct_openai_base(self._effective_base):
                 return False
 
-        model_name = (model or self.default_model).lower()
         wants_reasoning = bool(reasoning_effort and reasoning_effort.lower() != "none")
-        wants_responses = wants_reasoning or any(
-            token in model_name for token in ("gpt-5", "o1", "o3", "o4")
-        )
-        if not wants_responses:
+        if not (wants_reasoning or is_openai_reasoning_model(model or self.default_model)):
             return False
 
         return self._responses_circuit_allows(model, reasoning_effort)
@@ -689,11 +714,18 @@ class OpenAICompatProvider(LLMProvider):
         model_name = (model or self.default_model or "").strip().lower().split("/")[-1]
         if model_name not in patterns:
             return False
-        return any(
+        if not any(
             ((tool.get("function") or {}).get("name") == "web_search")
             for tool in tools or []
             if isinstance(tool, dict) and tool.get("type") == "function"
-        )
+        ):
+            return False
+        # The engine picked in Settings > Search wins (including "none"): the
+        # vendor's server-side search only stands in for its own engine or for
+        # an unset choice.
+        from deeptutor.services.config.provider_runtime import selected_search_provider
+
+        return selected_search_provider() in {None, self._spec.name}
 
     def _record_responses_failure(self, model: str | None, reasoning_effort: str | None) -> None:
         circuit_key = _responses_circuit_key(model, self.default_model, reasoning_effort)
@@ -1048,8 +1080,11 @@ class OpenAICompatProvider(LLMProvider):
                 body.pop(key, None)
             else:
                 body[key] = value
-        if reasoning_effort and reasoning_effort.lower() != "none":
-            body["reasoning"] = {"effort": reasoning_effort}
+        effort = responses_effort(self._spec and self._spec.name, model_name, reasoning_effort)
+        if effort:
+            body["reasoning"] = {"effort": effort}
+        if effort or is_openai_reasoning_model(model_name):
+            # Nothing is stored, so a tool round must send the reasoning back.
             body["include"] = ["reasoning.encrypted_content"]
         if tools:
             body["tools"] = convert_tools(
@@ -1138,7 +1173,7 @@ class OpenAICompatProvider(LLMProvider):
         for tc in raw_tool_calls:
             args = tc.function.arguments
             if isinstance(args, str):
-                args = json_repair.loads(args)
+                args = load_tool_arguments(args)
             tool_calls.append(
                 ToolCallRequest(
                     id=_short_tool_id(),
@@ -1224,7 +1259,7 @@ class OpenAICompatProvider(LLMProvider):
                 ToolCallRequest(
                     id=b["id"] or _short_tool_id(),
                     name=b["name"],
-                    arguments=json_repair.loads(b["arguments"]) if b["arguments"] else {},
+                    arguments=load_tool_arguments(b["arguments"]) if b["arguments"] else {},
                 )
                 for _, b in sorted(tc_bufs.items())
             ],
@@ -1233,18 +1268,37 @@ class OpenAICompatProvider(LLMProvider):
             reasoning_content=reasoning_content,
         )
 
-    @staticmethod
-    def _handle_error(e: Exception) -> LLMResponse:
+    @classmethod
+    def _format_error(
+        cls,
+        e: Exception,
+        *,
+        include_http_status: bool = True,
+    ) -> LLMResponse:
+        status_code = (
+            cls._status_code_from_exception(e)
+            if include_http_status and isinstance(e, APIStatusError)
+            else None
+        )
         body = (
             getattr(e, "doc", None)
             or getattr(e, "body", None)
             or getattr(getattr(e, "response", None), "text", None)
         )
         body_text = body if isinstance(body, str) else str(body) if body is not None else ""
-        msg = (
-            f"Error: {body_text.strip()[:500]}" if body_text.strip() else f"Error calling LLM: {e}"
-        )
+        stripped = body_text.strip()
+        if stripped:
+            prefix = f"Error: HTTP {status_code}: " if status_code is not None else "Error: "
+            msg = f"{prefix}{stripped[:500]}"
+        elif status_code is not None:
+            msg = f"Error calling LLM: HTTP {status_code}: {e}"
+        else:
+            msg = f"Error calling LLM: {e}"
         return LLMResponse(content=msg, finish_reason="error")
+
+    @classmethod
+    def _handle_error(cls, e: Exception) -> LLMResponse:
+        return cls._format_error(e, include_http_status=True)
 
     # ------------------------------------------------------------------
     # Public API
@@ -1455,7 +1509,8 @@ class OpenAICompatProvider(LLMProvider):
             tool_choice,
         )
         request_kwargs.update({k: v for k, v in extra_kwargs.items() if v is not None})
-        idle_timeout_s = 90
+        idle_timeout_s = get_stream_idle_timeout_seconds()
+        stream_opened = False
         try:
             if self._should_use_responses_api(model, reasoning_effort, tools):
                 try:
@@ -1483,6 +1538,7 @@ class OpenAICompatProvider(LLMProvider):
                         raise
 
                     async with managed_openai_stream(stream):
+                        stream_opened = True
                         progress = _SemanticProgress()
 
                         # The acquired provider lease and current account own this operation.
@@ -1606,6 +1662,7 @@ class OpenAICompatProvider(LLMProvider):
                     if not self._should_fallback_from_responses_error(responses_error):
                         raise
                     self._record_responses_failure(model, reasoning_effort)
+                    stream_opened = False
 
             request_kwargs["stream"] = True
             if self._spec is None or self._spec.supports_stream_options:
@@ -1615,12 +1672,13 @@ class OpenAICompatProvider(LLMProvider):
             )
 
             async with managed_openai_stream(stream):
+                stream_opened = True
                 chunks: list[Any] = []
                 stream_iter = stream.__aiter__()
                 # Mirrors the accumulation ``_parse_chunks`` does after the fact,
                 # but live, so ``on_tool_args_delta`` can report a call while it is
                 # still being written. The authoritative parse stays below.
-                streaming_tool_args: dict[int, dict[str, str]] = {}
+                streaming_tool_args: dict[int, dict[str, Any]] = {}
                 while True:
                     try:
                         chunk = await asyncio.wait_for(
@@ -1683,6 +1741,8 @@ class OpenAICompatProvider(LLMProvider):
                     on_tool_args_delta,
                     **retry_extra_kwargs,
                 )
+            if stream_opened:
+                return self._format_error(e, include_http_status=False)
             return self._handle_error(e)
 
     def get_default_model(self) -> str:

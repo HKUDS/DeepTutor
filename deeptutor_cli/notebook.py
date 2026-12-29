@@ -109,6 +109,10 @@ def register(app: typer.Typer) -> None:
             user_query="",
             output=content,
         )
+        # add_record skips a notebook it cannot find instead of raising.
+        if notebook_id not in result.get("added_to_notebooks", []):
+            console.print(Text.assemble(("Notebook not found:", "red"), f" {notebook_id}"))
+            raise typer.Exit(code=1)
         record = result.get("record", {})
         console.print(
             Text.assemble(

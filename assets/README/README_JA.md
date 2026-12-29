@@ -8,34 +8,40 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Apple-Silicon.dmg"><img alt="macOS（Apple Silicon）版をダウンロード" src="../../assets/figs/badges/download-macos-apple-silicon.svg" height="32"></a>&nbsp;
-  <a href="https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Intel.dmg"><img alt="macOS（Intel）版をダウンロード" src="../../assets/figs/badges/download-macos-intel.svg" height="32"></a>&nbsp;
-  <a href="https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Windows-Setup.exe"><img alt="Windows（x64）版をダウンロード" src="../../assets/figs/badges/download-windows.svg" height="32"></a>&nbsp;
+  <a href="https://github.com/HKUDS/DeepTutor/releases/latest"><img alt="Download the desktop app" src="../../assets/figs/badges/download-desktop.svg" height="32"></a>&nbsp;
   <a href="https://deeptutor.info" target="_blank"><img alt="ドキュメント — deeptutor.info" src="../../assets/figs/badges/docs.svg" height="32"></a>
+  <img alt="" src="../../assets/figs/badges/divider.svg" height="32">
+  <img alt="Follow" src="../../assets/figs/badges/label-follow.svg" height="32">
+  <a href="https://x.com/itsdeeptutor"><img alt="X" title="X" src="../../assets/figs/badges/social-x.svg" height="32"></a>
+  <a href="https://www.xiaohongshu.com/search_result?keyword=itsdeeptutor"><img alt="Rednote" title="Rednote" src="../../assets/figs/badges/social-rednote.svg" height="32"></a>
+  <a href="https://www.instagram.com/itsdeeptutor/"><img alt="Instagram" title="Instagram" src="../../assets/figs/badges/social-instagram.png" height="32"></a>
+  <img alt="" src="../../assets/figs/badges/divider.svg" height="32">
+  <img alt="Join" src="../../assets/figs/badges/label-join.svg" height="32">
+  <a href="https://discord.gg/eRsjPgMU4t"><img alt="Discord" title="Discord" src="../../assets/figs/badges/social-discord.svg" height="32"></a>
+  <a href="../../assets/figs/community/feishu-group.png"><img alt="Feishu" title="Feishu" src="../../assets/figs/badges/social-feishu.png" height="32"></a>
+  <a href="https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink"><img alt="WeChat" title="WeChat" src="../../assets/figs/badges/social-wechat.png" height="32"></a>
 </p>
+
+---
 
 <p align="center">
-  <a href="../../README.md"><img alt="English" height="40" src="https://img.shields.io/badge/English-CDCFD4"></a>&nbsp;
-  <a href="README_CN.md"><img alt="简体中文" height="40" src="https://img.shields.io/badge/简体中文-CDCFD4"></a>&nbsp;
-  <a href="README_TW.md"><img alt="繁體中文" height="40" src="https://img.shields.io/badge/繁體中文-CDCFD4"></a>&nbsp;
-  <a href="README_JA.md"><img alt="日本語" height="40" src="https://img.shields.io/badge/日本語-BCDCF7"></a>&nbsp;
-  <a href="README_ES.md"><img alt="Español" height="40" src="https://img.shields.io/badge/Español-CDCFD4"></a>&nbsp;
-  <a href="README_FR.md"><img alt="Français" height="40" src="https://img.shields.io/badge/Français-CDCFD4"></a>&nbsp;
-  <a href="README_AR.md"><img alt="Arabic" height="40" src="https://img.shields.io/badge/Arabic-CDCFD4"></a>&nbsp;
-  <a href="README_RU.md"><img alt="Русский" height="40" src="https://img.shields.io/badge/Русский-CDCFD4"></a>&nbsp;
-  <a href="README_HI.md"><img alt="Hindi" height="40" src="https://img.shields.io/badge/Hindi-CDCFD4"></a>&nbsp;
-  <a href="README_PT.md"><img alt="Português" height="40" src="https://img.shields.io/badge/Português-CDCFD4"></a>&nbsp;
-  <a href="README_TH.md"><img alt="Thai" height="40" src="https://img.shields.io/badge/Thai-CDCFD4"></a>&nbsp;
-  <a href="README_PL.md"><img alt="Polski" height="40" src="https://img.shields.io/badge/Polski-CDCFD4"></a>
+  <a href="../../README.md"><img alt="English" width="61" src="https://img.shields.io/badge/English-CDCFD4"></a>
+  <a href="README_CN.md"><img alt="简体中文" width="69" src="https://img.shields.io/badge/简体中文-CDCFD4"></a>
+  <a href="README_TW.md"><img alt="繁體中文" width="69" src="https://img.shields.io/badge/繁體中文-CDCFD4"></a>
+  <a href="README_JA.md"><img alt="日本語" width="54" src="https://img.shields.io/badge/日本語-BCDCF7"></a>
+  <a href="README_ES.md"><img alt="Español" width="66" src="https://img.shields.io/badge/Español-CDCFD4"></a>
+  <a href="README_FR.md"><img alt="Français" width="69" src="https://img.shields.io/badge/Français-CDCFD4"></a>
+  <a href="README_AR.md"><img alt="Arabic" width="56" src="https://img.shields.io/badge/Arabic-CDCFD4"></a>
+  <a href="README_RU.md"><img alt="Русский" width="69" src="https://img.shields.io/badge/Русский-CDCFD4"></a>
+  <a href="README_HI.md"><img alt="Hindi" width="49" src="https://img.shields.io/badge/Hindi-CDCFD4"></a>
+  <a href="README_PT.md"><img alt="Português" width="81" src="https://img.shields.io/badge/Português-CDCFD4"></a>
+  <a href="README_TH.md"><img alt="Thai" width="41" src="https://img.shields.io/badge/Thai-CDCFD4"></a>
+  <a href="README_PL.md"><img alt="Polski" width="51" src="https://img.shields.io/badge/Polski-CDCFD4"></a>
 </p>
-
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](../../LICENSE) [![GitHub release](https://img.shields.io/github/v/release/HKUDS/DeepTutor?style=flat-square&color=brightgreen)](https://github.com/HKUDS/DeepTutor/releases) [![arXiv](https://img.shields.io/badge/arXiv-2604.26962-b31b1b?style=flat-square&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2604.26962) [![Discord](https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/eRsjPgMU4t) [![Feishu](https://img.shields.io/badge/Feishu-Group-00D4AA?style=flat-square&logo=feishu&logoColor=white)](../../assets/figs/community/feishu-group.png) [![WeChat](https://img.shields.io/badge/WeChat-Group-07C160?style=flat-square&logo=wechat&logoColor=white)](https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink)
 
 [機能](#-主な機能) · [はじめに](#-はじめに) · [探索](#-deeptutorを探索する) · [CLI](#%EF%B8%8F-deeptutor-cli--エージェントネイティブインターフェース) · [エコシステム](#-エコシステム--eduhubとスキルコミュニティ) · [コミュニティ](#-コミュニティ)
 
 </div>
-
----
 
 > 🤝 **メンテナーを積極的に募集しています！** 役割、応募条件、応募方法については[貢献ガイド](../../CONTRIBUTING.md#join-the-team)をご覧ください。
 
@@ -86,13 +92,15 @@
   <a href="#スポンサーとパートナーに関するポリシー">なぜこれが表示されるのですか？</a>
 </p>
 
-### 📰 ニュース
+<details>
+<summary><b>📰 ニュース</b></summary>
 
-- **2026-10-28** 🚀 **DeepTutor v1.7.0** が登場！新しいデザイン、よりスムーズなナビゲーション、そしてより連携して動作する学習ツールを提供します。
+- **2026-12-29** 🚀 **DeepTutor v1.8.0 が公開されました！** タブバーを備えた新しいフォーカスレイアウト、Quick setup と Model configuration へのモデル設定刷新、コンテキスト上限とセッション圧縮、チャットでのインタラクティブ HTML ページ作成と EduHub 表示、MCP / Zotero 連携ナレッジベース、問題バンク・マスタリーパス強化、スペイン語・ロシア語 UI、Windows システムトレイ対応。
 - **2026-05-22** 🌐 公式ドキュメントサイトが [**deeptutor.info**](https://deeptutor.info/) で公開 — ガイド、リファレンス、機能ツアーを一か所に。
 - **2026-04-10** 📄 arXivに論文を公開 — DeepTutorの設計とアイデアについては[プレプリント](https://arxiv.org/abs/2604.26962)をご覧ください。
-- **2026-01-01** 🎊 あけましておめでとうございます！[Discord](https://discord.gg/eRsjPgMU4t)、[WeChat](https://github.com/HKUDS/DeepTutor/issues/78)、または[Discussions](https://github.com/HKUDS/DeepTutor/discussions)に参加して、一緒にDeepTutorを形作りましょう。
 - **2025-12-29** 🎓 DeepTutor正式リリース！
+
+</details>
 
 ## ✨ 主な機能
 
@@ -109,7 +117,7 @@ DeepTutorは、個別指導、研究、創作、練習を1つの拡張可能な�
 
 ## 🚀 はじめに
 
-DeepTutorの使い方に合うインストール方法を選択してください。ターミナルからのインストールでは、共通のランタイムホームを使用します。プライベート設定は起動元ディレクトリ配下の`data/user/settings/`に保存され、明示的に設定した場合は`DEEPTUTOR_HOME` / `deeptutor start --home`配下に保存されます。アプリを起動したら、**Settings → Providers**と**Language models**でプロバイダーとモデルを設定してください。
+DeepTutorの使い方に合うインストール方法を選択してください。ターミナルからのインストールでは、共通のランタイムホームを使用します。プライベート設定は起動元ディレクトリ配下の`data/user/settings/`に保存され、明示的に設定した場合は`DEEPTUTOR_HOME` / `deeptutor start --home`配下に保存されます。アプリを起動したら、**Settings → Quick setup**と**Model configuration**（または**Language models**）でプロバイダーとモデルを設定してください。
 
 ### エージェントにセットアップを任せる
 
@@ -187,7 +195,7 @@ python3 -m venv .venv && source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements/full.txt
 python -m pip install -e . --no-deps
-( cd web && npm ci --legacy-peer-deps )
+( cd web && npm ci )
 deeptutor init
 deeptutor start --dev
 ```
@@ -295,7 +303,7 @@ Pythonの履歴ビルダーは、圧縮後にも履歴計画の予算を適用�
 <img src="../../assets/figs/web-dev/co-writer.png" alt="学習ノートブックのページ" width="900">
 </div>
 
-学習ノートブック（旧Co-Writer）は、アクティブなワークスペース内で、自分の文章をページ、サブページ、ブロックに整理します。Word文書のインポート、ページツリーの整理、Favoritesの元のレコードの根拠としての挿入ができます。各ページには保存状態が常に表示され、MarkdownまたはWordにエクスポートできます。インタラクティブなコンテンツはWordでは静的な内容になります。
+学習ノートブック（旧Co-Writer）は、アクティブなワークスペース内で、自分の文章をページ、サブページ、ブロックに整理します。Word文書、Markdownファイル、PDFから抽出したテキストのインポート、ページツリーの整理、Favoritesの元のレコードの根拠としての挿入ができます。各ページには保存状態が常に表示され、MarkdownまたはWordにエクスポートできます。インタラクティブなコンテンツはWordでは静的な内容になります。
 
 **フラッシュカードをAnkiにエクスポート。** NotebookページにはFlash Cardsを含められます。Flash Cardsがあるページでページメニューを開き、**Export flashcards (Anki)**を選択してください。ノートブックの復習キューから**Export all for Anki**を選択することもできます。Ankiでは**File → Import**を使い、ダウンロードした`.txt`ファイルを選択します。カードは`DeepTutor::<note title>`という名前のデッキに入り、表面/裏面のフィールド、タグ、数式が保持されます。同じファイルを再インポートすると、カードが複製されるのではなく既存のカードが更新されます。DeepTutor独自の復習スケジュールは含まれません。
 
@@ -376,7 +384,7 @@ KBを作成する際は、**新規作成**（ドキュメントをアップロ�
 
 ネイティブLightRAGのクエリとインクリメンタルインデックス作成には、モデル、次元、エンドポイントの識別情報を含む、公開されたインデックスに記録された埋め込み設定が必要です。これが変更された場合は、元の設定を復元するか、現在の埋め込みで再構築してください。埋め込みの識別情報が記録されていないインデックスは再構築が必要です。知識ベース詳細ビューとインデックスバージョンビューには復旧ガイダンスが表示され、ファイルは引き続き閲覧・ダウンロードできます。
 
-明示的なベクトルインデックスを持つOpenAI互換HTTP埋め込みレスポンスは、入力順に並べ直されます。インデックスの重複、欠落、不正な値は、ベクトルが索引作成に使われる前に拒否されます。インデックスを持たないプロキシレスポンスは位置順を維持します。ゲートウェイが以前に順序の入れ替わったインデックス付きベクトルを返していた場合は、影響を受けた索引を再構築し、古いテキストとベクトルの対応を置き換えてください。既存の索引ファイルは保持されます。
+明示的なベクトルインデックスを持つOpenAI互換HTTP埋め込みレスポンスは、入力順に並べ直されます。`index: 0`だけが省略され、ほかのインデックスがすべて1回ずつ出現する場合、DeepTutorは省略された値を補います。それ以外の欠落、重複、不正な値は拒否します。インデックスがまったくない場合は、レスポンスの元の順序を維持します。ゲートウェイが以前に順序の入れ替わったインデックス付きベクトルを返していた場合は、影響を受けた索引を再構築し、古いテキストとベクトルの対応を置き換えてください。既存の索引ファイルは保持されます。
 
 **知識ベースの採点。** 複数のエンジンが利用できるなか、「この資料ではどれが最もよく検索できるか」は実測で判断する問題です。その答えを得るのが`deeptutor kb eval`です。QAセット（1行に1つのJSONオブジェクト：`query`と、理想的な検索結果に含まれるべき`gold`の文章）を作成し、`deeptutor kb eval <name> --dataset qa.jsonl --top-k 5 [--mode hybrid] [--save baseline.json]`でKBを採点します。各ケースはチャットターンと同じ経路で検索され、順位付きの引用が完全一致または語彙の重なりで正解の文章と照合されます（しきい値は`--min-ratio`で調整でき、意味的な同等性は評価しません）。実行結果には**Recall@k / Precision@k / nDCG@k / MRR / MAP / Hit@k**が報告されます。指標は順位だけを入力とする純粋関数で、モデルによる出力の判定はありません。保存したレポートを`deeptutor kb eval-diff baseline.json candidate.json`で比較すると、指標ごと・ケースごとの変化が分かります。`kb eval`で`--rewrite off`または`--rewrite standalone`を指定すれば、元のクエリと書き換えたクエリを比較できます。レポートにはクエリ書き換えの来歴も記録されます。インデックスの欠落や不正な認証情報などで検索に失敗したケースにはスコアを付けず、平均を引き下げる代わりに個別に報告します。PageIndexは推論によって検索し、順位付きのチャンクを返さないため、対象外です。
 
@@ -605,7 +613,7 @@ SID=$(deeptutor run deep_research "Survey 2026 papers on RAG" \
 deeptutor run deep_question "Quiz me on that survey" --session "$SID" --format json
 ```
 
-リポジトリには、CLIの簡潔な引き継ぎドキュメントであるルートの[`SKILL.md`](../../SKILL.md)が含まれています。エージェントに明示的に読み取るよう依頼してください。[Agent Setupガイド](../../docs-for-dev/AGENT_SETUP.md)では、インストールと設定を説明しています。`deeptutor run`をLangChain / AutoGenループのツールとしてラップすることもできます。完全なレシピ：[Agent Handoff](https://deeptutor.info/docs/cli/agent-handoff/)。
+リポジトリには、CLIの簡潔な引き継ぎドキュメントであるルートの[`SKILL.md`](../../SKILL.md)が含まれています。エージェントに明示的に読み取るよう依頼してください。[Agent Setupガイド](../../docs-for-dev/AGENT_SETUP.md)では、インストールと設定を説明しています。`deeptutor run`をLangChain / AutoGenループのツールとしてラップすることもできます。完全なレシピ：[Agent Handoff](https://deeptutor.info/docs/developers/guides/agent-handoff/)。
 
 </details>
 
@@ -624,7 +632,7 @@ deeptutor run visualize "Animate a sine wave" \
 
 SDKターンでは、`DeepTutorApp.start_turn()`に渡す`TurnRequest`で`config={"enable_visual_review": True}`を指定します。APIクライアントは同じ`config`オブジェクトでJSONの`true`を使用します。Bookのアニメーションブロックでは、アニメーション`Block`に`params={"enable_visual_review": True}`を設定します。
 
-レビューではビジョンモデルの呼び出しが追加され、修復呼び出しと再レンダリングも増える場合があるため、コストとレイテンシが増加します。既存の上限である4回の再試行を使用し、レビューのタイムアウトは120秒、修復のタイムアウトは180秒です。利用可能なフレームがない場合、または設定されたレビューモデルが画像を検査できない場合は、レビューがスキップされ、要約が表示されます。すべての再試行後もレビューが成功しなかった場合は、利用可能な最良のレンダリングと失敗したレビュー結果が返されます。レビューのタイムアウトは、既存のレンダリングエラー/再試行パスに従います。機能結果は`render.visual_review`を公開し、Bookブロックは同じレビューデータを`metadata.visual_review`に保持します（レビューが実行されなかった場合は`null`）。
+レビューではビジョンモデルの呼び出しが追加され、修復呼び出しと再レンダリングも増える場合があるため、コストとレイテンシが増加します。既存の上限である4回の再試行を使用し、レビューのタイムアウトは120秒です。修復1回あたりのタイムアウトはデフォルトで180秒で、Math Animatorの設定で1～3600秒の範囲で変更できます。利用可能なフレームがない場合、または設定されたレビューモデルが画像を検査できない場合は、レビューがスキップされ、要約が表示されます。すべての再試行後もレビューが成功しなかった場合は、利用可能な最良のレンダリングと失敗したレビュー結果が返されます。レビューのタイムアウトは、既存のレンダリングエラー/再試行パスに従います。機能結果は`render.visual_review`を公開し、Bookブロックは同じレビューデータを`metadata.visual_review`に保持します（レビューが実行されなかった場合は`null`）。
 
 </details>
 
@@ -646,7 +654,7 @@ SDKターンでは、`DeepTutorApp.start_turn()`に渡す`TurnRequest`で`config
 | `deeptutor chat` | 機能、ツール、KB、ノートブック、履歴コントロール付きインタラクティブREPL |
 | `deeptutor partner list/create/start/stop` | IM接続Partnersを管理 |
 | `deeptutor kb list/info/create/connect-kiwix/add/search/eval/eval-diff/set-default/delete/list-sources/sync` | 知識ベースを管理し、Kiwixアーカイブへ接続し、検索の実行結果を採点・比較し、登録済みGitHub/Webソースを同期（ソースの追加/削除コマンドを含む） |
-| `deeptutor skill search/install/list/remove/login/logout/publish/update` | スキルを管理、ハブからインストール、自分のスキルを公開（デフォルトは`eduhub:<slug>`、エコシステム参照） |
+| `deeptutor skill search/install/list/remove` | スキルを管理し、ハブからインストール（デフォルトは`eduhub:<slug>`、エコシステム参照） |
 | `deeptutor memory show/clear` | L2/L3メモリドキュメントを検査またはL1/全メモリをクリア |
 | `deeptutor session list/show/open/rename/delete` | 共有セッションを管理 |
 | `deeptutor notebook list/create/show/add-md/replace-md/remove-record` | Markdownファイルからノートブックを管理 |
@@ -706,31 +714,31 @@ Codexは[プラグインマーケットプレイス](../../.agents/plugins/marke
 
 ## 🧩 エコシステム — EduHubとスキルコミュニティ
 
-DeepTutorスキルはオープンな**Agent-Skills**フォーマットを使用します — `SKILL.md`プレイブック（YAMLフロントマター + Markdown）と任意の参照ファイルを含むフォルダです。DeepTutor固有の仕様ではないため、このフォーマットに対応するどのレジストリもライブラリのソースになります。DeepTutorには、独自の教育特化スキルレジストリである**[EduHub](https://eduhub.deeptutor.info/)**がデフォルトハブとして組み込まれています。
+DeepTutorスキルはオープンな**Agent-Skills**フォーマットを使用します — `SKILL.md`プレイブック（YAMLフロントマター + Markdown）と任意の参照ファイルを含むフォルダです。DeepTutor固有の仕様ではないため、このフォーマットに対応するどのレジストリもライブラリのソースになります。DeepTutorには、独自の教育特化スキルレジストリである**[EduHub](https://deeptutor.info/eduhub/)**がデフォルトハブとして組み込まれています。
 
 <details>
 <summary><b>EduHub — DeepTutorのスキルエコシステム</b></summary>
 
-[**EduHub**](https://eduhub.deeptutor.info/)は、DeepTutorが教育指向のエージェントスキルを共有するために立ち上げたコミュニティハブです — ソクラテス式チューター、フラッシュカードビルダー、エッセイフィードバック、試験ブループリント、概念説明など。DeepTutorに組み込まれているため設定は不要で、ベアスラッグまたは`eduhub:`プレフィックスがEduHubに解決されます。
+[**EduHub**](https://deeptutor.info/eduhub/)は、DeepTutorが教育指向のエージェントスキルやインタラクティブHTMLレッスンを共有するために立ち上げたコミュニティハブです — ソクラテス式チューター、フラッシュカードビルダー、エッセイフィードバック、試験ブループリント、概念説明、シミュレーションなど。DeepTutorに組み込まれているため設定は不要で、チャットからEduHubリソースを直接検索・表示できるほか、ベアスラッグまたは`eduhub:`プレフィックスもEduHubに解決されます。
 
-**検索とインストール** — ブラウザで**Personalization → Skills → Import from EduHub**を開き、カタログを参照してスキルをライブラリに直接ダウンロードできます。ターミナルからは：
+**検索とインストール** — ブラウザで**Account Menu → Apps and extensions → Skills → Import from EduHub**を開き、カタログを参照してスキルをライブラリに直接ダウンロードできます。ターミナルからは：
 
 ```bash
 deeptutor skill search "socratic tutor"               # search EduHub (the default hub)
 deeptutor skill install socratic-tutor                # fetch → verify → register
-deeptutor skill install eduhub:socratic-tutor@1.2.0   # pin a hub and a version
+deeptutor skill install eduhub:socratic-tutor@1.0.1   # pin a hub and a version
 deeptutor skill list                                  # local skills with their hub provenance
 ```
 
-**自分のスキルを公開** — `SKILL.md`をパッケージ化してコミュニティに共有できます：
+**自分のスキルを公開** — スキルのフォルダを追加する Pull Request を作成します。[コントリビュート](https://deeptutor.info/contribute/)ページがあなた（またはコーディングエージェント）を手順ごとに案内します：
 
-```bash
-deeptutor skill login                                 # browser sign-in to EduHub
-deeptutor skill publish ./my-skill                    # interactive: pick a track + tags, then upload
-deeptutor skill update                                # roll back or release a new version
+```text
+eduhub/skills/<github-username>/<skill-name>/
+├── SKILL.md        # the skill (Agent Skills format; name = folder name)
+└── eduhub.json     # catalog card: owner, category, version, license
 ```
 
-EduHubはスタンドアロンのClawHub互換レジストリでもあるため、DeepTutor以外のエージェント（Claude Code、Codexなど）も`eduhub` CLI経由で直接使用できます — `npx eduhub install socratic-tutor`。
+EduHub のダウンロードはすべて標準の Agent Skills フォルダとして展開されるため、DeepTutor 以外のエージェント（Claude Code、Codex など）もそのまま使えます。それらのために書いたスキルもそのまま投稿できます。
 
 </details>
 
@@ -741,7 +749,7 @@ EduHubはスタンドアロンのClawHub互換レジストリでもあるため�
 
 - レジストリの**セキュリティ判定**が最初にチェックされます — フラグが立てられたパッケージは`--allow-unverified`を渡さない限り拒否されます；
 - アーカイブは、パストラバーサル、エントリー数、サイズ、圧縮率、サフィックス、シンボリックリンクを検査しながら防御的に展開されます。実行可能ビットは削除されますが、拡張子のないファイルは引き続き許可されます；
-- フロントマターはDeepTutorのスキーマに正規化され、`always:`が**削除**されるため、ダウンロードしたスキルがすべてのシステムプロンプトへの自動挿入を強制することはできません；
+- フロントマターは[Agent Skills](https://agentskills.io/specification)形式に正規化され、常時挿入フラグが**削除**されるため、ダウンロードしたスキルがすべてのシステムプロンプトへの自動挿入を強制することはできません；
 - 出所 — ハブ、バージョン、判定、インストール時間 — が監査と更新のために`.hub-lock.json`に記録されます。
 
 マルチユーザーデプロイメントでは、ブラウザからのインポートは認証済みの呼び出し元のスキル層に入り、CLIおよび管理コンソールからのインストールはオーナー/管理者ワークスペースを対象とします。管理者のスキルは、グラントされるまで一般ユーザーには非表示かつ読み取り専用です。
@@ -775,20 +783,26 @@ deeptutor skill install clawhub:udiedrichsen/stock-analysis
 
 <table>
   <tr>
-    <td align="center"><a href="https://github.com/pancacake"><img src="https://avatars.githubusercontent.com/u/150592536?v=4&s=80" width="80" height="80" alt="Bingxi Zhao"><br><strong>Bingxi Zhao</strong></a></td>
-    <td align="center"><a href="https://github.com/TyrionH-is-coding"><img src="https://avatars.githubusercontent.com/u/275607548?v=4&s=80" width="80" height="80" alt="Xingyu Hou"><br><strong>Xingyu Hou</strong></a></td>
-    <td align="center"><a href="https://github.com/zzhtx258"><img src="https://avatars.githubusercontent.com/u/175302980?v=4&s=80" width="80" height="80" alt="Jiahao Zhang"><br><strong>Jiahao Zhang</strong></a></td>
-    <td align="center"><a href="https://github.com/ZQR1101"><img src="https://avatars.githubusercontent.com/u/278034003?v=4&s=80" width="80" height="80" alt="ZQR1101"><br><strong>ZQR1101</strong></a></td>
-    <td align="center"><a href="https://github.com/zszz3"><img src="https://avatars.githubusercontent.com/u/91608029?v=4&s=80" width="80" height="80" alt="zszz3"><br><strong>zszz3</strong></a></td>
-    <td align="center"><a href="https://github.com/AleFlyX"><img src="https://avatars.githubusercontent.com/u/167876494?v=4&s=80" width="80" height="80" alt="AleFlyX"><br><strong>AleFlyX</strong></a></td>
+    <td align="center"><a href="https://github.com/ZQR1101"><img src="https://avatars.githubusercontent.com/u/278034003?v=4&s=80" width="80" height="80" alt="ZQR1101"><br><strong>ZQR1101</strong></a><br><sub>Maintainer</sub></td>
+    <td align="center"><a href="https://github.com/zszz3"><img src="https://avatars.githubusercontent.com/u/91608029?v=4&s=80" width="80" height="80" alt="zszz3"><br><strong>zszz3</strong></a><br><sub>Maintainer</sub></td>
+    <td align="center"><a href="https://github.com/AleFlyX"><img src="https://avatars.githubusercontent.com/u/167876494?v=4&s=80" width="80" height="80" alt="AleFlyX"><br><strong>AleFlyX</strong></a><br><sub>Maintainer</sub></td>
+    <td align="center"><a href="https://github.com/Qiuner"><img src="https://avatars.githubusercontent.com/u/149919158?v=4&s=80" width="80" height="80" alt="Qiuner"><br><strong>Qiuner</strong></a><br><sub>Maintainer</sub></td>
+    <td align="center"><a href="https://github.com/OrdoAbChao7"><img src="https://avatars.githubusercontent.com/u/58732249?v=4&s=80" width="80" height="80" alt="OrdoAbChao7"><br><strong>OrdoAbChao7</strong></a><br><sub>Maintainer</sub></td>
+    <td align="center"><a href="https://github.com/JinhangHE126"><img src="https://avatars.githubusercontent.com/u/92627816?v=4&s=80" width="80" height="80" alt="JinhangHE126"><br><strong>JinhangHE126</strong></a><br><sub>Maintainer</sub></td>
   </tr>
   <tr>
-    <td align="center"><a href="https://github.com/Qiuner"><img src="https://avatars.githubusercontent.com/u/149919158?v=4&s=80" width="80" height="80" alt="Qiuner"><br><strong>Qiuner</strong></a></td>
-    <td align="center"><a href="https://github.com/OrdoAbChao7"><img src="https://avatars.githubusercontent.com/u/58732249?v=4&s=80" width="80" height="80" alt="OrdoAbChao7"><br><strong>OrdoAbChao7</strong></a></td>
-    <td align="center"><a href="https://github.com/JinhangHE126"><img src="https://avatars.githubusercontent.com/u/92627816?v=4&s=80" width="80" height="80" alt="JinhangHE126"><br><strong>JinhangHE126</strong></a></td>
-    <td align="center"><a href="https://github.com/panghufattiger996-maker"><img src="https://avatars.githubusercontent.com/u/273328597?v=4&s=80" width="80" height="80" alt="panghufattiger996-maker"><br><strong>panghufattiger996-maker</strong></a></td>
-    <td align="center"><a href="https://github.com/LIziak112"><img src="https://avatars.githubusercontent.com/u/129184753?v=4&s=80" width="80" height="80" alt="LIziak112"><br><strong>LIziak112</strong></a></td>
-    <td align="center"><a href="https://github.com/Frant1cc"><img src="https://avatars.githubusercontent.com/u/159453313?v=4&s=80" width="80" height="80" alt="Frant1cc"><br><strong>Frant1cc</strong></a></td>
+    <td align="center"><a href="https://github.com/TyrionH-is-coding"><img src="https://avatars.githubusercontent.com/u/275607548?v=4&s=80" width="80" height="80" alt="Xingyu Hou"><br><strong>Xingyu Hou</strong></a><br><sub>Community Ops</sub></td>
+    <td align="center"><a href="https://github.com/panghufattiger996-maker"><img src="https://avatars.githubusercontent.com/u/273328597?v=4&s=80" width="80" height="80" alt="panghufattiger996-maker"><br><strong>panghufattiger996-maker</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/LIziak112"><img src="https://avatars.githubusercontent.com/u/129184753?v=4&s=80" width="80" height="80" alt="LIziak112"><br><strong>LIziak112</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/Frant1cc"><img src="https://avatars.githubusercontent.com/u/159453313?v=4&s=80" width="80" height="80" alt="Frant1cc"><br><strong>Frant1cc</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/evan188199-tech"><img src="https://avatars.githubusercontent.com/u/238371241?v=4&s=80" width="80" height="80" alt="evan188199-tech"><br><strong>evan188199-tech</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/Antonio-Faure"><img src="https://avatars.githubusercontent.com/u/209759495?v=4&s=80" width="80" height="80" alt="Antonio-Faure"><br><strong>Antonio-Faure</strong></a><br><sub>Contributor</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/rudycelekli"><img src="https://avatars.githubusercontent.com/u/47457359?v=4&s=80" width="80" height="80" alt="rudycelekli"><br><strong>rudycelekli</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/stefanielizeth73-art"><img src="https://avatars.githubusercontent.com/u/240744009?v=4&s=80" width="80" height="80" alt="stefanielizeth73-art"><br><strong>stefanielizeth73-art</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/lytanjie"><img src="https://avatars.githubusercontent.com/u/18165762?v=4&s=80" width="80" height="80" alt="lytanjie"><br><strong>lytanjie</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/MohammadHijjawi97"><img src="https://avatars.githubusercontent.com/u/51020382?v=4&s=80" width="80" height="80" alt="MohammadHijjawi97"><br><strong>MohammadHijjawi97</strong></a><br><sub>Contributor</sub></td>
   </tr>
 </table>
 

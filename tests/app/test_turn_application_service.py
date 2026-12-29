@@ -213,6 +213,40 @@ def submission_service(monkeypatch, tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_chat_prepares_sources_once_before_writing_each_user_row(
+    submission_service, monkeypatch
+):
+    service, store, _, _, _ = submission_service
+    read_sources = store.get_messages_for_sources
+    history_sizes = []
+
+    async def observe(session_id):
+        rows = await read_sources(session_id)
+        history_sizes.append(sum(row["role"] == "user" for row in rows))
+        return rows
+
+    ui_read = AsyncMock(wraps=store.get_messages)
+    monkeypatch.setattr(store, "get_messages", ui_read)
+    monkeypatch.setattr(store, "get_messages_for_sources", observe)
+    session, first = await service.start_turn({"content": "First question"})
+    first_events = [event async for event in service.subscribe_turn(first["id"])]
+    assert any(
+        event["type"] == "done" and event["metadata"]["status"] == "completed"
+        for event in first_events
+    )
+    _, second = await service.start_turn(
+        {"session_id": session["id"], "content": "Second question"}
+    )
+    second_events = [event async for event in service.subscribe_turn(second["id"])]
+    assert any(
+        event["type"] == "done" and event["metadata"]["status"] == "completed"
+        for event in second_events
+    )
+    assert history_sizes == [0, 1]
+    ui_read.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("pause_at", ["insert_receipt", "link"])
 async def test_stop_during_reply_persistence_keeps_one_linked_reply(
     submission_service, monkeypatch, pause_at
@@ -1037,3 +1071,61 @@ async def test_workspace_default_only_fills_an_absent_conversation_choice(
     _ = [event async for event in service.subscribe_turn(turn["id"])]
     assert (await store.get_session(session["id"]))["preferences"]["knowledge_bases"] == []
     assert defaults.call_count == (1 if choice is None else 0)
+
+
+@pytest.mark.asyncio
+async def test_root_edit_and_implicit_append_use_only_the_new_branch(
+    submission_service, monkeypatch
+):
+    service, store, _, registry, calls = submission_service
+    monkeypatch.setattr("deeptutor.services.session.context_builder.ContextBuilder", ContextBuilder)
+    monkeypatch.setattr(
+        "deeptutor.services.llm.config.get_llm_config",
+        lambda: SimpleNamespace(
+            binding="openai",
+            model="fixture",
+            context_window=8192,
+            max_tokens=512,
+        ),
+    )
+    seen = []
+    original = ContextBuilder.build
+
+    async def observe(builder, **kwargs):
+        result = await original(builder, **kwargs)
+        seen.append(result.model_history)
+        return result
+
+    monkeypatch.setattr(ContextBuilder, "build", observe)
+    sid = (await store.create_session())["id"]
+    await store.add_message(sid, "user", "old branch")
+    old = await store.add_message(sid, "assistant", "old answer")
+    await store.update_summary(sid, "old summary", old)
+    try:
+        for request in (
+            {"content": "new branch", "parent_message_id": None},
+            {"content": "follow-up"},
+        ):
+            _, turn = await service.start_turn({"session_id": sid, **request})
+            events = [event async for event in service.subscribe_turn(turn["id"])]
+            assert events[-1]["metadata"]["status"] == "completed"
+        assert calls["count"] == 2
+        assert seen == [
+            [
+                {"role": "user", "content": "new branch"},
+                {"role": "assistant", "content": "Recovered answer"},
+            ]
+        ]
+        rows = await store.get_messages(sid)
+        assert rows[2]["parent_message_id"] is None
+        assert rows[4]["parent_message_id"] == rows[3]["id"]
+        # Regeneration of a failed question has no previous assistant to
+        # replace. Its own user row is the tip, not the entire conversation.
+        retry = await store.add_message(sid, "user", "unfinished", parent_message_id=None)
+        _, turn = await service.regenerate_last_turn(sid)
+        events = [event async for event in service.subscribe_turn(turn["id"])]
+        assert events[-1]["metadata"]["status"] == "completed"
+        assert seen[-1] == []
+        assert (await store.get_last_message(sid))["parent_message_id"] == retry
+    finally:
+        await registry.get(store).close()

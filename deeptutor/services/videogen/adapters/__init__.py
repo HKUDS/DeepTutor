@@ -10,14 +10,30 @@ from __future__ import annotations
 
 from deeptutor.services.generation_http import GenerationProviderError
 from deeptutor.services.videogen.adapters.async_task import AsyncTaskVideogenAdapter
+from deeptutor.services.videogen.adapters.atlascloud import AtlasCloudVideogenAdapter
 from deeptutor.services.videogen.adapters.dashscope import DashScopeVideogenAdapter
+from deeptutor.services.videogen.adapters.gemini import GeminiVideogenAdapter
+from deeptutor.services.videogen.adapters.minimax import MiniMaxVideogenAdapter
+from deeptutor.services.videogen.adapters.openrouter import OpenRouterVideogenAdapter
+from deeptutor.services.videogen.adapters.siliconflow import SiliconFlowVideogenAdapter
+from deeptutor.services.videogen.adapters.tencent import TencentVideogenAdapter
+from deeptutor.services.videogen.adapters.vidu import ViduVideogenAdapter
 from deeptutor.services.videogen.adapters.xai import XaiVideogenAdapter
+from deeptutor.services.videogen.adapters.zhipu import ZhipuVideogenAdapter
 from deeptutor.services.videogen.base import BaseVideogenAdapter
 
 VIDEOGEN_ADAPTERS: dict[str, BaseVideogenAdapter] = {
     "async_task": AsyncTaskVideogenAdapter(),
+    "atlascloud": AtlasCloudVideogenAdapter(),
     "dashscope": DashScopeVideogenAdapter(),
+    "gemini": GeminiVideogenAdapter(),
+    "minimax": MiniMaxVideogenAdapter(),
+    "openrouter": OpenRouterVideogenAdapter(),
+    "siliconflow": SiliconFlowVideogenAdapter(),
+    "tencent": TencentVideogenAdapter(),
+    "vidu": ViduVideogenAdapter(),
     "xai": XaiVideogenAdapter(),
+    "zhipu": ZhipuVideogenAdapter(),
 }
 
 
@@ -31,5 +47,6 @@ def get_videogen_adapter(name: str) -> BaseVideogenAdapter:
 __all__ = [
     "VIDEOGEN_ADAPTERS",
     "get_videogen_adapter",
+    "AtlasCloudVideogenAdapter",
     "DashScopeVideogenAdapter",
 ]

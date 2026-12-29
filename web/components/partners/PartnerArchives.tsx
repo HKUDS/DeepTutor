@@ -27,6 +27,12 @@ import AssistantResponse from "@/components/common/AssistantResponse";
 import { InlineFileCardProvider } from "@/components/common/InlineFileCard";
 import type { MessageAttachment } from "@/features/chat/ChatStateAdapter";
 import Tooltip from "@/shared/ui/Tooltip";
+import { PartnerTurnEnded } from "@/components/partners/PartnerTurnEnded";
+import {
+  partnerFailureText,
+  readPartnerTurnFailure,
+  type PartnerTurnFailure,
+} from "@/lib/partner-turn-failure";
 
 interface HistoryMessage {
   role: string;
@@ -34,6 +40,17 @@ interface HistoryMessage {
   timestamp?: string;
   channel?: string;
   attachments?: Record<string, unknown>[];
+  metadata?: Record<string, unknown>;
+}
+
+/** A failed reply reads as a failure here too, not as something it answered. */
+function FailedReply({ content, failure }: { content: string; failure: PartnerTurnFailure }) {
+  const { t } = useTranslation();
+  return (
+    <PartnerTurnEnded outcome="failed">
+      <p>{partnerFailureText(failure, content, t)}</p>
+    </PartnerTurnEnded>
+  );
 }
 
 function historyAttachments(attachments?: Record<string, unknown>[]): MessageAttachment[] {
@@ -371,7 +388,9 @@ export default function PartnerArchives({
               </div>
               {session.last_message ? (
                 <p className="mt-1 line-clamp-2 text-[11.5px] leading-snug text-[var(--muted-foreground)]">
-                  {conversationPreview(session.last_message)}
+                  {session.last_failure
+                    ? `${t("Failed")} · ${partnerFailureText(session.last_failure, session.last_message, t)}`
+                    : conversationPreview(session.last_message)}
                 </p>
               ) : null}
               <div className="mt-1 flex items-center gap-2 text-[10.5px] text-[var(--muted-foreground)]">
@@ -476,7 +495,12 @@ export default function PartnerArchives({
                     (message) =>
                       message.role === "user" || message.role === "assistant",
                   )
-                  .map((message, index) => (
+                  .map((message, index) => {
+                    const failure =
+                      message.role === "assistant"
+                        ? readPartnerTurnFailure(message.metadata?.turn_failure)
+                        : undefined;
+                    return (
                     <div
                       key={`${message.timestamp ?? index}-${index}`}
                       className={
@@ -492,7 +516,9 @@ export default function PartnerArchives({
                             : "max-w-full border border-[var(--border)] text-[var(--foreground)]"
                         }`}
                       >
-                        {message.role === "assistant" ? (
+                        {failure ? (
+                          <FailedReply content={message.content} failure={failure} />
+                        ) : message.role === "assistant" ? (
                           <InlineFileCardProvider
                             attachments={historyAttachments(message.attachments)}
                             onOpen={downloadGeneratedAttachment}
@@ -503,7 +529,8 @@ export default function PartnerArchives({
                         ) : message.content}
                       </div>
                     </div>
-                  ))
+                    );
+                  })
               )}
             </div>
           </div>

@@ -36,6 +36,7 @@ from .contracts import (
     CodexCredentials,
     CodexModel,
     CodexToken,
+    TokenClaims,
     decode_codex_jwt,
     normalize_codex_reasoning_levels,
 )
@@ -1098,6 +1099,14 @@ class CodexOAuthService:
             ),
         }
 
+    def signed_in_models(self) -> list[str]:
+        """The signed-in account's models from its saved catalog. Sends nothing."""
+        credentials = self._store.load_credentials()
+        if credentials is None or self._store.authentication_rejected(credentials.generation):
+            raise CodexAuthError("authentication_required", "Sign in to Codex first.", 401)
+        snapshot = self._status_snapshot(credentials)
+        return [model.slug for model in snapshot.models] if snapshot else []
+
     def _status_snapshot(
         self,
         credentials: CodexCredentials | None,
@@ -1219,22 +1228,24 @@ class CodexOAuthService:
             payload.get("chatgpt_account_id"),
         )
         expires_at = self._positive_int(payload.get("expires_at"))
-        for token in (id_token, access_token):
-            if account_id is not None and expires_at is not None:
-                break
-            try:
-                claims = decode_codex_jwt(token)
-            except CodexAuthError:
-                continue
-            account_id = account_id or claims.account_id
-            expires_at = expires_at or claims.expires_at
 
-        if account_id is None and fallback is not None:
-            account_id = fallback.account_id
+        id_claims = self._decode_jwt_claims(id_token)
+        access_claims = self._decode_jwt_claims(access_token)
+
+        account_id = account_id or id_claims.account_id or access_claims.account_id
+        # Prefer the access token's expiry over the ID token's: OIDC ID tokens
+        # are short-lived (~1 hour) while Codex access tokens remain valid for
+        # days, so using id_token.exp triggers unnecessary hourly refreshes.
+        expires_at = expires_at or access_claims.expires_at
         if expires_at is None:
             expires_in = self._positive_int(payload.get("expires_in"))
             if expires_in is not None:
                 expires_at = int(self._clock()) + expires_in
+        if expires_at is None:
+            expires_at = id_claims.expires_at
+
+        if account_id is None and fallback is not None:
+            account_id = fallback.account_id
         if expires_at is None and fallback is not None:
             expires_at = fallback.expires_at
         if account_id is None or expires_at is None:
@@ -1278,6 +1289,13 @@ class CodexOAuthService:
         if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
             return None
         return value
+
+    @staticmethod
+    def _decode_jwt_claims(token: str) -> TokenClaims:
+        try:
+            return decode_codex_jwt(token)
+        except CodexAuthError:
+            return TokenClaims(expires_at=None, account_id=None)
 
 
 _SERVICE_INSTANCES: dict[str, CodexOAuthService] = {}

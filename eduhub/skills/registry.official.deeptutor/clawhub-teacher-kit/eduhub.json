@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "teacher-kit",
+  "summary": "AI 备课助手 — 一键生成教案、试题、课程大纲。为教师打造的一站式备课工具。AI Lesson Prep Kit for educators — generate lesson plans, quizzes, and course outlines.",
+  "category": "educators",
+  "tags": [
+    "备课",
+    "教案",
+    "试题",
+    "课程大纲",
+    "teaching"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1785384126865,
+  "updated_at": 1785384126865,
+  "stats": {
+    "downloads": 240,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-teacher-kit",
+    "version": "1.0.0",
+    "sha256": "4717423e977e32c09d5670b5169c5c8a5d960635b6aa8026cd0092c419b18d82",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

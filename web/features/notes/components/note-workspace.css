@@ -166,6 +166,8 @@ a.dt-note-crumb:hover {
   left: auto;
   right: 0;
   width: 256px;
+  max-height: 75dvh;
+  overflow-y: auto;
   transform-origin: top right;
 }
 .dt-note-page-menu .dt-menu-item:disabled {
@@ -366,7 +368,7 @@ a.dt-note-crumb:hover {
   overflow: hidden;
   background: transparent;
   outline: none;
-  font-family: var(--font-serif), Georgia, serif;
+  font-family: var(--font-serif), var(--font-hangul), Georgia, serif;
   font-size: 38px;
   font-weight: 600;
   line-height: 1.22;
@@ -429,6 +431,19 @@ a.dt-note-crumb:hover {
   background: color-mix(in srgb, var(--foreground) 7%, transparent);
   font-weight: 500;
 }
+.dt-note-tree-row.is-pinned {
+  background: color-mix(in srgb, var(--foreground) 12%, transparent);
+  font-weight: 600;
+}
+.dt-note-tree-row.is-pinned:hover {
+  background: color-mix(in srgb, var(--foreground) 16%, transparent);
+}
+.dt-note-tree-row.is-pinned.is-current {
+  background: color-mix(in srgb, var(--foreground) 20%, transparent);
+}
+.dt-note-tree-row.is-pinned .dt-note-tree-icon {
+  color: inherit;
+}
 .dt-note-tree-row a {
   display: flex;
   flex: 1;
@@ -476,9 +491,23 @@ button.dt-note-tree-toggle:hover {
   color: var(--muted-foreground);
   opacity: 0;
 }
-.dt-note-tree-row:hover .dt-note-tree-add,
-.dt-note-tree-add:focus-visible {
+.dt-note-tree-add.dt-note-tree-unpin {
   opacity: 1;
+  color: inherit;
+}
+.dt-note-tree-row:hover .dt-note-tree-add,
+.dt-note-tree-row:focus-within .dt-note-tree-add,
+.dt-note-tree-add[aria-expanded="true"] {
+  opacity: 1;
+}
+.dt-popover.dt-note-tree-menu {
+  position: fixed;
+  z-index: 100;
+  max-width: calc(100vw - 24px);
+  overflow-y: auto;
+}
+@media (hover: none) {
+  .dt-note-tree-add { opacity: 1; }
 }
 .dt-note-tree-add:hover {
   background: color-mix(in srgb, var(--foreground) 8%, transparent);
@@ -590,12 +619,26 @@ button.dt-note-tree-toggle:hover {
   .dt-note-workspace {
     --note-gutter: 32px;
   }
+  /* No room for two columns: Dito docks under the page instead of lying on
+     top of it, so the title and the line being discussed stay readable. */
+  .dt-note-body:has(> .dt-note-companion-slot) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 55%);
+  }
+  .dt-note-body:has(> .dt-note-companion-slot) > .dt-note-main {
+    grid-column: 2;
+  }
   .dt-note-companion-slot {
-    position: absolute;
-    inset: 44px 0 0 auto;
-    z-index: 40;
-    width: min(400px, 100%);
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+    min-height: 0;
     padding: 0 8px 8px;
+  }
+  /* The docked panel is short, and clips what rises above it. */
+  .dt-note-companion-slot .dt-note-kind-menu.is-up {
+    max-height: min(340px, 28vh);
   }
 }
 @media (max-width: 767px) {
@@ -621,6 +664,32 @@ button.dt-note-tree-toggle:hover {
 @media (max-width: 640px) {
   .dt-note-workspace {
     --note-gutter: 30px;
+  }
+  .dt-note-topbar {
+    gap: 2px;
+    padding: 0 8px;
+  }
+  .dt-note-status {
+    display: none;
+  }
+  .dt-note-ask {
+    width: 28px;
+    padding: 0;
+    justify-content: center;
+  }
+  .dt-note-ask-label {
+    display: none;
+  }
+  .dt-note-current {
+    flex: 1;
+    max-width: none;
+  }
+  .dt-note-current > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .dt-note-current .dt-crumb {
+    max-width: 100%;
   }
 }
 

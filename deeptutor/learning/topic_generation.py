@@ -8,6 +8,7 @@ import logging
 from typing import Any
 import uuid
 
+from deeptutor.config.settings import limits
 from deeptutor.learning import prompts as learning_prompts
 from deeptutor.learning.models import (
     KnowledgePoint,
@@ -22,9 +23,6 @@ from deeptutor.utils.json_parser import parse_json_response
 logger = logging.getLogger(__name__)
 
 _ALLOWED_TYPES = {item.value for item in KnowledgeType}
-_MAX_SOURCES = 16
-_MAX_SOURCE_EXCERPT = 4_000
-_MAX_SOURCE_TOTAL = 24_000
 
 #: Regions in a generated route when the material does not argue for more.
 DEFAULT_MODULE_LIMIT = 8
@@ -33,10 +31,6 @@ DEFAULT_MODULE_LIMIT = 8
 MAX_MODULE_LIMIT = 20
 #: Waypoints one region may hold. A strict caller that exceeds it is told.
 _MAX_OBJECTIVES_PER_MODULE = 7
-#: Documents named per knowledge base when handing the model its inventory.
-#: A route has to be able to *account for* every file, which means seeing the
-#: list — but a 400-document library would otherwise crowd out the excerpts.
-_MAX_KB_DOCUMENTS = 60
 
 
 class TopicGenerationError(RuntimeError):
@@ -57,10 +51,11 @@ def source_documents(source: TopicSource) -> list[str]:
 
 
 def _source_payload(sources: list[TopicSource]) -> list[dict[str, Any]]:
-    remaining = _MAX_SOURCE_TOTAL
+    caps = limits.topic_generation
+    remaining = caps.max_source_total
     payload: list[dict[str, Any]] = []
-    for source in sorted(sources, key=lambda item: item.position)[:_MAX_SOURCES]:
-        excerpt = str(source.excerpt or "")[: min(_MAX_SOURCE_EXCERPT, remaining)]
+    for source in sorted(sources, key=lambda item: item.position)[: caps.max_sources]:
+        excerpt = str(source.excerpt or "")[: min(caps.max_source_excerpt, remaining)]
         remaining -= len(excerpt)
         entry: dict[str, Any] = {
             "kind": source.kind.value,
@@ -105,7 +100,7 @@ def _retrieved_context(result: dict[str, Any]) -> str:
         content = str(result.get("content") or result.get("answer") or "").strip()
         if content:
             blocks.append(content)
-    return "\n\n".join(blocks)[:_MAX_SOURCE_EXCERPT]
+    return "\n\n".join(blocks)[: limits.topic_generation.max_source_excerpt]
 
 
 async def _knowledge_base_inventory(kb_ref: str) -> tuple[list[str], int]:
@@ -121,7 +116,7 @@ async def _knowledge_base_inventory(kb_ref: str) -> tuple[list[str], int]:
         manifest = await asyncio.to_thread(
             resolve_kb_manifest,
             kb_ref,
-            limit=_MAX_KB_DOCUMENTS,
+            limit=limits.topic_generation.max_kb_documents,
         )
     except Exception:
         logger.exception("Knowledge-base inventory failed source_id=%s", kb_ref)
@@ -163,14 +158,15 @@ async def _ground_file_source(source: TopicSource) -> TopicSource:
         path = await asyncio.to_thread(resolve_kb_document_path, kb_ref, rel_path)
         if path is None:
             raise ValueError(f"{rel_path!r} is not a readable document in {kb_ref!r}")
+        excerpt_cap = limits.topic_generation.max_source_excerpt
         text = await extract_text_from_path_isolated(
             path,
-            max_chars=_MAX_SOURCE_EXCERPT,
+            max_chars=excerpt_cap,
             timeout=60.0,
         )
         if not str(text or "").strip():
             raise ValueError(f"{rel_path!r} yielded no extractable text")
-        grounded.excerpt = str(text)[:_MAX_SOURCE_EXCERPT]
+        grounded.excerpt = str(text)[:excerpt_cap]
         grounded.metadata = {
             **metadata,
             "grounded_for_route": True,
@@ -262,14 +258,10 @@ async def ground_topic_sources(
             return await _ground_file_source(source)
         return await _ground_knowledge_base_source(source, query=query)
 
-    return list(
-        await asyncio.gather(
-            *(
-                ground(source)
-                for source in sorted(sources, key=lambda item: item.position)[:_MAX_SOURCES]
-            )
-        )
-    )
+    selected = sorted(sources, key=lambda item: item.position)
+    selected = selected[: limits.topic_generation.max_sources]
+
+    return list(await asyncio.gather(*(ground(source) for source in selected)))
 
 
 #: Keys a model reaches for when asked for a module's purpose. The prompt asks
@@ -315,6 +307,7 @@ def materialize_modules(
     existing_objective_counts: dict[str, int] | None = None,
     discarded_modules: list[dict[str, Any]] | None = None,
     module_limit: int = DEFAULT_MODULE_LIMIT,
+    objective_cap: int | None = _MAX_OBJECTIVES_PER_MODULE,
 ) -> list[LearningModule]:
     """Validate and normalize a route while keeping existing entity identity.
 
@@ -334,6 +327,13 @@ def materialize_modules(
 
     An existing region may retain its stored waypoint count when that exceeds
     the generation limit. This edit budget does not apply to new regions.
+
+    ``objective_cap=None`` lifts the per-region waypoint cap entirely. Confirm
+    callers pass it: a confirm payload is caller-authored — the model's draft
+    happened at the draft step, and the user confirms the shape they see — so
+    the navigability limit that constrains model output would otherwise reject
+    externally-authored curricula (#2636). Strictness itself is unchanged:
+    with the cap lifted nothing is dropped, silently or otherwise.
     """
     cap = max(1, min(int(module_limit or DEFAULT_MODULE_LIMIT), MAX_MODULE_LIMIT))
     if strict and len(raw_modules) > cap:
@@ -388,15 +388,20 @@ def materialize_modules(
             raise TopicGenerationError(
                 f"Route region {module_index + 1} needs at least one waypoint"
             )
-        objective_limit = _MAX_OBJECTIVES_PER_MODULE
-        if module_id in allowed_modules and existing_objective_counts is not None:
+        objective_limit = objective_cap
+        if (
+            objective_limit is not None
+            and module_id in allowed_modules
+            and existing_objective_counts is not None
+        ):
             objective_limit = max(objective_limit, existing_objective_counts.get(module_id, 0))
-        if strict and len(raw_kps) > objective_limit:
+        if strict and objective_limit is not None and len(raw_kps) > objective_limit:
             raise TopicGenerationError(
                 f"Route region {module_index + 1} may have at most "
                 f"{objective_limit} waypoints; it has {len(raw_kps)}"
             )
-        for kp_index, raw_kp in enumerate(raw_kps[:objective_limit]):
+        bounded_kps = raw_kps if objective_limit is None else raw_kps[:objective_limit]
+        for kp_index, raw_kp in enumerate(bounded_kps):
             if not isinstance(raw_kp, dict):
                 if strict:
                     raise TopicGenerationError(

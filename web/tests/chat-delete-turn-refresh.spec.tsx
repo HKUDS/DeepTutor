@@ -77,6 +77,9 @@ function Harness() {
       >
         Delete turn
       </button>
+      <output data-testid="remaining">{JSON.stringify(
+        chat.state.messages.map(({ id, parentMessageId }) => [id, parentMessageId]),
+      )}</output>
       <output data-testid="detached">{detached ?? "none"}</output>
       <output data-testid="deleted-ids">{deletedIds ?? "none"}</output>
     </div>
@@ -111,4 +114,21 @@ it("returns detached thread ids and notifies every session-list subscriber", asy
   expect(mocks.deleteMessage).toHaveBeenCalledWith("session-1", 1);
   // useSessionThreads and the open side-chat panel both listen to this bus.
   expect(mocks.notifySessionsChanged).toHaveBeenCalledTimes(1);
+});
+
+it("uses the server's deletion receipt when the paired rows are not adjacent", async () => {
+  mocks.getSession.mockResolvedValue({
+    ...session,
+    messages: [
+      session.messages[0],
+      { ...session.messages[1], id: 2, parent_message_id: null },
+      { ...session.messages[1], id: 3, parent_message_id: 1 },
+      { ...session.messages[0], id: 4, parent_message_id: 3 },
+    ],
+  });
+  mocks.deleteMessage.mockResolvedValue({ detachedThreadIds: [], deletedMessageIds: [1, 3] });
+  render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+  await waitFor(() => expect(screen.getByTestId("remaining").textContent).toContain("[4,3]"));
+  await act(async () => { screen.getByRole("button", { name: "Delete turn" }).click(); });
+  expect(JSON.parse(screen.getByTestId("remaining").textContent!)).toEqual([[2, null], [4, null]]);
 });

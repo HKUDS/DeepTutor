@@ -14,7 +14,7 @@ from jinja2 import BaseLoader, Environment
 
 from deeptutor.services.llm import get_llm_client
 
-from .types import WebSearchResponse
+from .types import SearchResult, WebSearchResponse
 
 _logger = logging.getLogger(__name__)
 
@@ -133,6 +133,20 @@ PROVIDER_TEMPLATES = {
 ---
 *{{ results|length }} academic papers found via Google Scholar*""",
 }
+
+
+# Page text shown per result, the same amount the Jina template shows.
+_BODY_LIMIT = 2000
+
+
+def _result_text(result: SearchResult) -> list[str]:
+    """The blurb and the page text, without repeating one inside the other."""
+    snippet, body = result.snippet.strip(), result.content.strip()
+    if snippet and snippet in body:
+        snippet = ""
+    if len(body) > _BODY_LIMIT:
+        body = f"{body[:_BODY_LIMIT].rstrip()}…"
+    return [part for part in (snippet, body) if part]
 
 
 class AnswerConsolidator:
@@ -355,10 +369,10 @@ Consolidate these results into structured grounding context."""
 
         for i, result in enumerate(response.search_results[: self.max_results], 1):
             lines.append(f"**[{i}] {result.title}**")
-            if result.snippet:
-                lines.append(f"{result.snippet}")
-            if result.source:
-                lines.append(f"*Source: {result.source}*")
+            lines.extend(_result_text(result))
+            origin = " · ".join(filter(None, (result.source, result.date)))
+            if origin:
+                lines.append(f"*Source: {origin}*")
             lines.append(f"🔗 [{result.url}]({result.url})")
             lines.append("")
 

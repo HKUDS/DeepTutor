@@ -8,7 +8,6 @@ import errno
 import hashlib
 import json
 import logging
-import mimetypes
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -24,6 +23,7 @@ from deeptutor.multi_user.paths import get_account_path_service as get_path_serv
 from deeptutor.services.settings.interface_settings import atomic_update
 from deeptutor.services.workspace.catalog import WorkspaceCatalogMixin
 from deeptutor.services.workspace.models import WorkspaceBinding, WorkspaceError, WorkspaceItem
+from deeptutor.utils.filenames import file_mime_type
 from deeptutor.utils.secret_files import ensure_private_directory
 
 _SETTINGS_VERSION = 1
@@ -101,6 +101,14 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
         return Path(raw).expanduser().resolve() if raw else None
 
     def _allowed_roots(self) -> tuple[Path, ...]:
+        user = get_current_user()
+        if user.scope.kind == "user":
+            # A named account, including an administrator with its own
+            # storage, must never bind a deployment-wide root as its files.
+            roots = [self._paths().workspace_root.resolve()]
+            if content_root := self._deployment_content_root():
+                roots.append(content_root)
+            return tuple(roots)
         raw = os.environ.get(_ALLOWED_ROOTS_ENV, "")
         roots = [
             Path(value).expanduser().resolve() for value in raw.split(os.pathsep) if value.strip()
@@ -148,7 +156,7 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
 
     def current_binding(self, *, ensure_output: bool = False) -> WorkspaceBinding:
         deployment = self._deployment_root()
-        if deployment is not None:
+        if deployment is not None and get_current_user().scope.kind == "admin":
             binding = self._binding(deployment, is_default=False, locked=True)
         else:
             settings = self._read_settings()
@@ -160,6 +168,10 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
                 raw_path = str(row.get("path") or "").strip()
                 if raw_path:
                     root = Path(raw_path).expanduser().resolve()
+                    try:
+                        self._assert_allowed_root(root)
+                    except WorkspaceError:
+                        break
                     binding = self._binding(root, is_default=root == self._default_root())
                 break
         if ensure_output:
@@ -194,8 +206,9 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
 
     def _assert_allowed_root(self, root: Path) -> None:
         user = get_current_user()
-        if user.is_admin:
+        if user.is_admin and user.scope.kind == "admin":
             return
+        root = root.resolve()
         for allowed in self._allowed_roots():
             try:
                 root.relative_to(allowed)
@@ -263,7 +276,7 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
         return binding.public_dict(security_level=self.security_level())
 
     def set_workspace(self, path: str | Path | None) -> WorkspaceBinding:
-        if self._deployment_root() is not None:
+        if self._deployment_root() is not None and get_current_user().scope.kind == "admin":
             raise WorkspaceError("This deployment locks the workspace at startup.")
         if path is not None and not str(path).strip():
             raise WorkspaceError("The workspace folder path cannot be empty.")
@@ -681,13 +694,12 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
                 Path(temp_name).unlink(missing_ok=True)
 
             item_id = _workspace_item_id(binding.workspace_id, relative, sha256)
-            mime_type = mimetypes.guess_type(source.name)[0] or "application/octet-stream"
             item = WorkspaceItem(
                 workspace_id=binding.workspace_id,
                 workspace_item_id=item_id,
                 relative_path=relative,
                 filename=source.name,
-                mime_type=mime_type,
+                mime_type=file_mime_type(source.name),
                 size_bytes=size,
                 sha256=sha256,
                 url=workspace_url(

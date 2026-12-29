@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "scientific-critical-thinking",
+  "summary": "Evaluate scientific claims and evidence quality. Use for assessing experimental design validity, identifying biases and confounders, applying evidence grading frameworks (GRADE, Cochrane Risk of Bias), or teaching critical analysis. Best for understanding evidence quality, identifying flaws. For formal peer review writing use peer-review.",
+  "category": "academics",
+  "tags": [
+    "critical-thinking",
+    "evidence",
+    "research-methods"
+  ],
+  "version": "1.2.3",
+  "license": "MIT",
+  "created_at": 1785342879878,
+  "updated_at": 1785381523415,
+  "stats": {
+    "downloads": 251,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 3
+  },
+  "registry_release": {
+    "slug": "kdense-scientific-critical-thinking",
+    "version": "1.2.2",
+    "sha256": "9b0418063ac13df71b8c4143ffff093d5a67e6ea37966795b2ab63688244e3c2",
+    "bundled": true,
+    "versions": [
+      "1.2.2",
+      "1.2.1",
+      "1.2.0"
+    ],
+    "dist_tags": {
+      "latest": "1.2.2"
+    },
+    "owner": "deeptutor"
+  }
+}

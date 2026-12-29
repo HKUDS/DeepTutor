@@ -115,19 +115,48 @@ test("provider aliases resolve to the canonical adapter", () => {
     "high",
     "xhigh",
   ]);
-  assert.deepEqual(values("claude", "claude-opus-5"), ["", "none", "adaptive"]);
+  assert.deepEqual(values("claude", "claude-opus-5"), [
+    "",
+    "none",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+  ]);
 });
 
-test("effort-based Claude families offer adaptive, older ones do not", () => {
-  // Opus 4.7+ reject enabled+budget_tokens and every real level collapses to
-  // adaptive; the older families 400 on adaptive instead.
-  for (const model of ["claude-opus-4-7", "claude-opus-5", "claude-haiku-5", "claude-fable-5"]) {
-    assert.deepEqual(values("anthropic", model), ["", "none", "adaptive"]);
+test("Claude lists off only for the models that can stop thinking", () => {
+  const levels = ["low", "medium", "high", "xhigh", "max"];
+  for (const model of ["claude-opus-4-7", "claude-opus-5", "claude-haiku-5-5"]) {
+    assert.deepEqual(values("anthropic", model), ["", "none", ...levels]);
   }
-  assert.equal(
-    values("anthropic", "claude-opus-4-6").includes("adaptive"),
-    false,
-  );
+  for (const model of ["claude-fable-5", "claude-opus-5-6", "anthropic/claude-sonnet-5.6"]) {
+    assert.deepEqual(values("anthropic", model), ["", ...levels]);
+  }
+  // A level saved before the levels were listed stays visible.
+  assert.equal(values("anthropic", "claude-opus-5-6", "adaptive").includes("adaptive"), true);
+  assert.equal(values("anthropic", "claude-opus-4-6").includes("adaptive"), false);
+});
+
+test("current models list the levels their vendor documents", () => {
+  const levels = ["low", "medium", "high", "xhigh", "max"];
+  assert.deepEqual(values("openai", "gpt-6-luna"), ["", "none", ...levels]);
+  assert.deepEqual(values("openai", "gpt-6.2-sol"), ["", ...levels]);
+  assert.deepEqual(values("openrouter", "openai/gpt-6.3-astra"), ["", ...levels]);
+  assert.deepEqual(values("gemini", "gemini-helium"), [
+    "",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+  ]);
+  assert.deepEqual(values("gemini", "models/gemini-4-carbon"), ["", "low", "medium", "high"]);
+  assert.deepEqual(values("moonshot", "kimi-k3.1-pro"), ["", "low", "high", "max"]);
+  assert.deepEqual(values("minimax", "MiniMax-M4"), ["", ...levels]);
+  // This gateway has its own on/off switch, so the vendor's levels do not apply.
+  assert.deepEqual(values("dashscope", "MiniMax-M4"), []);
 });
 
 test("Gemini 2.5 Flash can explicitly disable reasoning", () => {
@@ -264,8 +293,20 @@ test("GLM effort choices follow the documented model family and retain invalid v
   assert.deepEqual(values("zhipu", "glm-5.3"), ["", "low", "high", "max"]);
   assert.deepEqual(values("custom", "z-ai/glm-5.3"), ["", "low", "high", "max"]);
   assert.deepEqual(values("azure", "GLM-5.3"), ["", "low", "high", "max"]);
+  assert.deepEqual(values("zhipu", "glm-5.3-flash"), ["", "low", "high", "max"]);
+  assert.deepEqual(values("custom", "z-ai/glm-5.3-flash"), ["", "low", "high", "max"]);
+  assert.deepEqual(values("openai", "GLM-5.3-Flash"), ["", "low", "high", "max"]);
+  assert.deepEqual(values("azure", "z-ai/GLM-5.3-Flash"), ["", "low", "high", "max"]);
+  assert.deepEqual(values("zhipu", "glm-5.3-flashx"), ["", "low", "high", "max"]);
+  assert.deepEqual(values("custom", "z-ai/GLM-5.3-FlashX"), ["", "low", "high", "max"]);
+  assert.deepEqual(values("zhipu", "glm-5.3-flashx-legal"), ["", "low", "high", "max"]);
+  assert.deepEqual(values("custom", "z-ai/glm-5.3-prime"), ["", "low", "high", "max"]);
+  assert.deepEqual(values("zhipu", "glm-5.4"), ["", "low", "high", "max"]);
+  assert.deepEqual(values("custom", "z-ai/GLM-5.4"), ["", "low", "high", "max"]);
   assert.deepEqual(values("openai", "glm-4.7"), []);
   assert.deepEqual(values("openai", "glm-5.3-unknown"), []);
+  assert.deepEqual(values("openai", "glm-5.3-flash-custom"), []);
+  assert.deepEqual(values("openai", "glm-5.4-unknown"), []);
   assert.deepEqual(values("openai", "glm-5.3", "medium"), ["", "low", "high", "max", "medium"]);
   assert.deepEqual(values("openai", "glm-4.7", "vendor-level"), ["", "vendor-level"]);
 });
