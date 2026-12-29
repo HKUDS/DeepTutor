@@ -22,6 +22,10 @@ class PostTurnPreparation:
         _condensing: dict[str, asyncio.Task[None]]
         _create_context_builder: Any
 
+        async def _prewarm_path(
+            self, path_id: str, llm_config: Any, language: str, active: str
+        ) -> None: ...
+
     def _start_post_turn_preparation(
         self,
         *,
@@ -71,18 +75,6 @@ class PostTurnPreparation:
             )
         except Exception as exc:
             logger.info("Background history condensation skipped (%s)", type(exc).__name__)
-
-    async def _prewarm_path(self, path_id, llm_config, language, active) -> None:
-        from deeptutor.learning.lesson_prewarm import prewarm_lessons
-        from deeptutor.learning.storage import LearningStore
-        from deeptutor.services.workspace.activity import workspace_writer
-
-        try:
-            await workspace_writer(prewarm_lessons)(
-                LearningStore(), path_id, llm_config, language=language, active=active
-            )
-        except Exception as exc:
-            logger.info("Lesson prewarm skipped (%s)", type(exc).__name__)
 
     async def _await_condensation(self, session_id: str) -> None:
         """Join a condensation still running for this session; never do it twice."""
