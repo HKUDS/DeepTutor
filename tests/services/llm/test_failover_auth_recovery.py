@@ -50,7 +50,7 @@ def test_edited_api_key_or_model_recovers_the_same_profile_and_model_ids() -> No
     assert registry.state_for("u1", edited_model) == "closed"
 
 
-def test_unchanged_bad_credentials_stay_disabled_and_per_owner_isolation_holds() -> None:
+def test_unchanged_bad_credentials_stay_disabled() -> None:
     registry = failover.ProviderHealthRegistry()
     broken = _candidate()
     registry.record_failure("alice", broken, LLMAuthenticationError("401"))
@@ -58,6 +58,13 @@ def test_unchanged_bad_credentials_stay_disabled_and_per_owner_isolation_holds()
     assert registry.is_available("alice", _candidate()) is False
     assert registry.is_available("alice", broken) is False
     assert registry.state_for("alice", broken) == "disabled"
+
+
+def test_auth_disable_is_isolated_per_owner() -> None:
+    registry = failover.ProviderHealthRegistry()
+    broken = _candidate()
+    registry.record_failure("alice", broken, LLMAuthenticationError("401"))
+
     # Editing one owner's key does not clear another owner's auth-disable.
     assert registry.is_available("bob", broken) is True
 
