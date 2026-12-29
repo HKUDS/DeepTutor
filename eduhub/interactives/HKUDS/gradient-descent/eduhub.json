@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Gradient descent & optimizers",
+  "name_zh": "梯度下降与优化器地形",
+  "summary": "Click any point on 2D loss contours to compare SGD, Momentum, and Adam trajectories and convergence curves.",
+  "summary_zh": "点击二维损失等高线任意起点，实时对比 SGD、Momentum 与 Adam 的优化轨迹及收敛曲线。",
+  "category": "stem",
+  "tags": ["optimization", "gradient-descent", "adam", "machine-learning", "梯度下降", "优化器", "机器学习"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

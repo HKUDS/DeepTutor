@@ -8,7 +8,7 @@ from deeptutor.agents.base_agent import BaseAgent
 from deeptutor.core.trace import build_trace_metadata, new_call_id
 
 from ..models import ReviewResult, VisualizationAnalysis
-from ..utils import extract_json_object
+from ..utils import extract_json_object, sanitize_mermaid_mindmap
 
 
 class ReviewAgent(BaseAgent):
@@ -72,4 +72,7 @@ class ReviewAgent(BaseAgent):
         ):
             chunks.append(chunk)
         response = "".join(chunks)
-        return ReviewResult.model_validate(extract_json_object(response))
+        result = ReviewResult.model_validate(extract_json_object(response))
+        if analysis.render_type in ("mermaid", "mindmap") and result.optimized_code:
+            result.optimized_code = sanitize_mermaid_mindmap(result.optimized_code)
+        return result

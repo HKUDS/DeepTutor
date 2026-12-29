@@ -14,6 +14,7 @@ import {
 } from '@/features/calendar/model/recurrence'
 import { layoutDay } from '@/features/calendar/model/layout'
 import { draftFromOccurrence, draftToInput } from '@/features/calendar/model/draft'
+import { setUnsavedDraft } from '@/features/calendar/store/unsaved-draft'
 import type { Occurrence } from '@/features/calendar/transport/api'
 
 const language = { language: 'en' }
@@ -49,6 +50,7 @@ const calendar = {
 }
 
 beforeEach(() => {
+  setUnsavedDraft(null)
   events = []
   failSave = false
   cards = []

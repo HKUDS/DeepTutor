@@ -32,7 +32,7 @@ from deeptutor.utils.filenames import NAME_MAX_BYTES, fit_filename_bytes
 BASENAME_KEYED_PROVIDERS = frozenset({"lightrag", "pageindex", "pageindex-oss"})
 
 
-# Per-KB staging locks live next to the KB folders, never inside one, so
+# Per-KB resource locks live next to the KB folders, never inside one, so
 # deleting and recreating a KB cannot swap the lock file underneath a holder.
 # The name contains '#', which ``validate_knowledge_base_name`` rejects, so no
 # knowledge base can own (and delete) this directory.
@@ -54,10 +54,14 @@ if hasattr(os, "register_at_fork"):
     os.register_at_fork(after_in_child=_reset_staging_after_fork)
 
 
-@contextmanager
-def raw_staging_lock(raw_dir: Path) -> Iterator[None]:
+def raw_staging_lock(raw_dir: Path):
     """Serialize staging and rollback across threads and server processes."""
-    key = str(raw_dir.resolve())
+    return kb_file_lock(raw_dir.parent, str(raw_dir.resolve()))
+
+
+@contextmanager
+def kb_file_lock(kb_dir: Path, key: str) -> Iterator[None]:
+    """Lock a stable resource key, re-entering only from its owning thread."""
     with _staging_locks_guard:
         lock = _staging_locks.setdefault(key, threading.RLock())
     with lock:
@@ -71,7 +75,7 @@ def raw_staging_lock(raw_dir: Path) -> Iterator[None]:
             finally:
                 held[key] -= 1
             return
-        lock_dir = raw_dir.parent.parent / STAGING_LOCK_DIRNAME
+        lock_dir = kb_dir.parent / STAGING_LOCK_DIRNAME
         lock_dir.mkdir(parents=True, exist_ok=True)
         lock_name = hashlib.sha256(os.fsencode(key)).hexdigest() + ".lock"
         with (lock_dir / lock_name).open("a+b") as handle:

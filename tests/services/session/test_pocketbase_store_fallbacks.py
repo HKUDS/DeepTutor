@@ -910,6 +910,8 @@ async def test_pb_context_distinguishes_a_saved_root_edit_from_legacy_rows(fake_
 
 
 async def test_pb_context_keeps_legacy_prefix_without_parent_links(fake_pb) -> None:
+    from deeptutor.services.session.source_inventory import load_source_user_messages
+
     store = PocketBaseSessionStore()
     with as_user("alice"):
         sid = "s_legacy"
@@ -920,6 +922,16 @@ async def test_pb_context_keeps_legacy_prefix_without_parent_links(fake_pb) -> N
         rows = await store.get_messages_for_context(sid, second)
         assert [row["id"] for row in rows] == [first, second]
         assert await store.get_messages_for_context(sid, "missing") == []
+        assert [m["id"] for m in await load_source_user_messages(store, sid, second)] == [first]
+        # The first edit after an upgrade can fail before its answer is saved.
+        # Its explicit root must not inherit the legacy transcript or images.
+        root = await store.add_message(sid, "user", "new", parent_message_id=None)
+        assert [m["id"] for m in await store.get_messages_for_context(sid, root)] == [root]
+        assert [m["id"] for m in await load_source_user_messages(store, sid, root)] == [root]
+        assert [m["id"] for m in await store.get_messages_for_context(sid, second)] == [
+            first,
+            second,
+        ]
 
 
 # ----------------------------------------------------------------------
@@ -1134,3 +1146,32 @@ async def test_begin_turn_rechecks_generic_pocketbase_create_errors(fake_pb, mon
         with pytest.raises(ActiveTurnConflict) as caught:
             await store.begin_turn("s_busy", turn_id="mine")
         assert caught.value.turn_id == "concurrent"
+
+
+async def test_deleted_turn_invalidates_later_summary_snapshots(fake_pb):
+    from deeptutor.services.session.model_history import replay_history, summary_snapshot
+
+    store = PocketBaseSessionStore()
+    with as_user("alice"):
+        sid = "s_invalidate"
+        _, first = await _seed_pb_turn(store, sid, "t1")
+        user = await store.add_message(sid, "user", "Next", parent_message_id=first)
+        messages = [
+            summary_snapshot("Deleted topic"),
+            {"role": "user", "content": "Next"},
+            {"role": "assistant", "content": "Reply"},
+        ]
+        leaf = await store.add_message(
+            sid,
+            "assistant",
+            "Reply",
+            parent_message_id=user,
+            metadata={"model_turn": {"version": 1, "messages": messages}},
+        )
+        prior = await store.get_session(sid)
+        assert await store.update_summary(sid, "Deleted topic", first, expected=prior)
+        assert not await store.update_summary(sid, "Stale write", first, expected=prior)
+        assert (await store.delete_turn_by_message(sid, first))["deleted"]
+        assert not (await store.get_session(sid))["compressed_summary"]
+        retained = await store.get_messages_for_context(sid, leaf_message_id=leaf)
+        assert replay_history(retained) == messages[1:]

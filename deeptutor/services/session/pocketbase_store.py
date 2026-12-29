@@ -57,11 +57,26 @@ _MESSAGE_ORDER = "msg_created_at,created,id"
 _LATEST_MESSAGE_ORDER = "-msg_created_at,-created,-id"
 
 
-class _UnsetParent:
-    """An omitted parent keeps linear history. An explicit None starts a new root."""
+class _Omitted:
+    """Distinguish an omitted parent on legacy writes from an explicit root."""
 
 
-_UNSET_PARENT = _UnsetParent()
+_PARENT_OMITTED = _Omitted()
+
+
+def _restore_legacy_links(rows: list[dict[str, Any]]) -> None:
+    """Give only the old, unlinked prefix a linear lineage in memory.
+
+    The first recorded parent, including an explicit null root, ends the
+    legacy prefix. History and source selection must walk the same links.
+    """
+    previous = None
+    for row in rows:
+        if "parent_message_id" in row:
+            break
+        if previous is not None:
+            row["parent_message_id"] = previous
+        previous = row.get("id")
 
 
 def _captured_store_context(method):
@@ -842,7 +857,14 @@ class PocketBaseSessionStore:
             return {"message_count": 0, "last_message": ""}
 
     @_captured_store_context
-    async def update_summary(self, session_id: str, summary: str, up_to_msg_id: int | str) -> bool:
+    async def update_summary(
+        self,
+        session_id: str,
+        summary: str,
+        up_to_msg_id: int | str,
+        *,
+        expected: dict[str, Any] | None = None,
+    ) -> bool:
         sid = _validate_id(session_id, "session_id")
         uid = _current_user_id()
 
@@ -851,9 +873,16 @@ class PocketBaseSessionStore:
             # and branch selection; otherwise a concurrent preference update
             # is silently overwritten by our stale snapshot.
             with self._prefs_lock(sid, uid):
-                record = _find_session_record(_pb(), sid, uid)
+                record = _find_session_record(_pb(), sid, uid, recycled=False)
                 if record is None:
                     return False
+                if expected is not None:
+                    current = self._session_record_to_dict(record)
+                    if any(
+                        current[k] != expected.get(k)
+                        for k in ("updated_at", "compressed_summary", "summary_up_to_msg_id")
+                    ):
+                        return False
                 preferences = _json_loads(getattr(record, "preferences_json", None), {})
                 preferences = dict(preferences) if isinstance(preferences, dict) else {}
                 # The existing server field is numeric. Keep native record IDs
@@ -984,12 +1013,12 @@ class PocketBaseSessionStore:
         events: list[dict[str, Any]] | None = None,
         attachments: list[dict[str, Any]] | None = None,
         metadata: dict[str, Any] | None = None,
-        parent_message_id: int | str | None | _UnsetParent = _UNSET_PARENT,
+        parent_message_id: int | str | None | _Omitted = _PARENT_OMITTED,
         replace_assistant_message_id: int | str | None = None,
     ) -> int | str:
         sid = _validate_id(session_id, "session_id")
         stored_metadata = dict(metadata or {})
-        if parent_message_id is not _UNSET_PARENT:
+        if parent_message_id is not _PARENT_OMITTED:
             stored_metadata[_PARENT_MESSAGE_METADATA_KEY] = (
                 str(parent_message_id) if parent_message_id is not None else None
             )
@@ -1271,22 +1300,29 @@ class PocketBaseSessionStore:
 
             # Walk the removed edges by identity. An opaque id or equal
             # timestamps cannot tell us whether parent or child came first.
+            from .model_history import invalidate_snapshots
+
             positions = {row_id: index for index, row_id in enumerate(by_id)}
+            first_deleted = min(positions[key] for key in removed_set)
             for row_id, row in by_id.items():
                 parent_id = parent_ids[row_id]
-                if row_id in removed_set or parent_id not in removed_set:
+                if row_id in removed_set:
                     continue
-                seen = {row_id}
-                while parent_id in removed_set and parent_id not in seen:
-                    seen.add(parent_id)
-                    parent_id = parent_ids.get(parent_id)
                 metadata = _json_loads(getattr(row, "metadata_json", None), {})
                 metadata = dict(metadata) if isinstance(metadata, dict) else {}
-                if parent_id and parent_id not in seen:
-                    metadata[_PARENT_MESSAGE_METADATA_KEY] = parent_id
-                else:
-                    metadata.pop(_PARENT_MESSAGE_METADATA_KEY, None)
-                pb.collection("messages").update(row_id, {"metadata_json": metadata})
+                changed = positions[row_id] > first_deleted and invalidate_snapshots(metadata)
+                if parent_id in removed_set:
+                    seen = {row_id}
+                    while parent_id in removed_set and parent_id not in seen:
+                        seen.add(parent_id)
+                        parent_id = parent_ids.get(parent_id)
+                    if parent_id and parent_id not in seen:
+                        metadata[_PARENT_MESSAGE_METADATA_KEY] = parent_id
+                    else:
+                        metadata[_PARENT_MESSAGE_METADATA_KEY] = None
+                    changed = True
+                if changed:
+                    pb.collection("messages").update(row_id, {"metadata_json": metadata})
 
             # Re-read under the preference lock: a concurrent draft/summary
             # write must not be overwritten by our stale session snapshot.
@@ -1299,7 +1335,9 @@ class PocketBaseSessionStore:
                 cursor = preferences.get(_SUMMARY_CURSOR_PREFERENCE_KEY)
                 cursor_text = str(cursor) if cursor not in (None, "") else ""
                 cursor_index = positions.get(cursor_text)
-                reset_summary = bool(int(getattr(current, "summary_up_to_msg_id", 0) or 0))
+                reset_summary = bool(int(getattr(current, "summary_up_to_msg_id", 0) or 0)) or (
+                    not cursor_text and bool(getattr(current, "compressed_summary", ""))
+                )
                 if cursor_text:
                     if cursor_index is None or any(
                         positions.get(removed_id, -1) <= cursor_index for removed_id in removed_ids
@@ -1647,11 +1685,13 @@ class PocketBaseSessionStore:
                     {
                         "id": record.id,
                         "role": record.role,
-                        "parent_message_id": metadata.get(_PARENT_MESSAGE_METADATA_KEY),
                         "attachments": _json_loads(getattr(record, "attachments_json", None), []),
                         "metadata": {"request_snapshot": metadata.get("request_snapshot")},
                     }
                 )
+                if _PARENT_MESSAGE_METADATA_KEY in metadata:
+                    rows[-1]["parent_message_id"] = metadata[_PARENT_MESSAGE_METADATA_KEY]
+            _restore_legacy_links(rows)
             return rows
 
         try:
@@ -1666,29 +1706,16 @@ class PocketBaseSessionStore:
     ) -> list[dict[str, Any]]:
         messages = await self.get_messages(session_id)
         if leaf_message_id is not None:
-            leaf = str(leaf_message_id)
-            if any(row.get("parent_message_id") is not None for row in messages):
-                # A chronological prefix also includes discarded edits. Follow
-                # only this session's ancestors, stopping at broken links or cycles.
-                remaining = {str(row["id"]): row for row in messages}
-                chain = []
-                current = remaining.pop(leaf, None)
-                while current is not None:
-                    chain.append(current)
-                    parent = current.get("parent_message_id")
-                    current = remaining.pop(str(parent), None) if parent is not None else None
-                messages = chain[::-1]
-            else:
-                # A new root edit may be the first marked row in a legacy
-                # session. Older rows still need their chronological prefix.
-                for index, message in enumerate(messages):
-                    if str(message["id"]) == leaf:
-                        messages = (
-                            [message] if "parent_message_id" in message else messages[: index + 1]
-                        )
-                        break
-                else:
-                    return []
+            _restore_legacy_links(messages)
+            # Follow only this session's ancestors, stopping at broken links or cycles.
+            remaining = {str(row["id"]): row for row in messages}
+            chain = []
+            current = remaining.pop(str(leaf_message_id), None)
+            while current is not None:
+                chain.append(current)
+                parent = current.get("parent_message_id")
+                current = remaining.pop(str(parent), None) if parent is not None else None
+            messages = chain[::-1]
         return [
             {
                 "id": m["id"],
@@ -1704,7 +1731,7 @@ class PocketBaseSessionStore:
     def _message_record_to_dict(self, record: Any) -> dict[str, Any]:
         raw_metadata = _json_loads(getattr(record, "metadata_json", None), {})
         metadata = dict(raw_metadata) if isinstance(raw_metadata, dict) else {}
-        parent_message_id = metadata.pop(_PARENT_MESSAGE_METADATA_KEY, _UNSET_PARENT)
+        parent_message_id = metadata.pop(_PARENT_MESSAGE_METADATA_KEY, _PARENT_OMITTED)
         message = {
             "id": getattr(record, "id", ""),
             "session_id": getattr(record, "session_id", ""),
@@ -1716,7 +1743,7 @@ class PocketBaseSessionStore:
             "metadata": metadata,
             "created_at": _to_float(getattr(record, "msg_created_at", None)),
         }
-        if parent_message_id is not _UNSET_PARENT:
+        if parent_message_id is not _PARENT_OMITTED:
             message["parent_message_id"] = parent_message_id
         return message
 

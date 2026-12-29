@@ -68,7 +68,9 @@ const DRAG_CLOSE_THRESHOLD = 48
  * body; and a drag handle offers pull-down-to-dismiss next to Escape and
  * tapping the page.
  *
- * Dismissal is on Escape and on pointerdown outside. Deliberately not on blur:
+ * Dismissal is on Escape and on pointerdown outside. Escape from inside the
+ * panel hands focus back to where it was, so the page keeps scrolling by
+ * keyboard. Deliberately not on blur:
  * clicking a colour swatch blurs the toolbar, and a blur-based dismissal would
  * race the click and eat every second annotation.
  */
@@ -143,10 +145,19 @@ export function AnnotationPopover({
     })
   }, [anchor.x, anchor.y, isMobile, noteOpen, overflowOpen])
 
+  const openerRef = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    openerRef.current = document.activeElement as HTMLElement | null
+  }, [])
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      // While an IME is composing, Escape cancels the composition, not the note.
+      if (event.key === 'Escape' && !event.isComposing) {
         event.stopPropagation()
+        if (ref.current?.contains(document.activeElement)) {
+          openerRef.current?.focus({ preventScroll: true })
+        }
         onDismiss()
       }
     }

@@ -80,10 +80,16 @@ describe('Task Board', () => {
       ).toBeInTheDocument()
     )
     fireEvent.click(screen.getByRole('button', { name: 'Review derivatives: Archive' }))
-    await waitFor(() => expect(screen.queryByText('Review derivatives')).not.toBeInTheDocument())
+    await waitFor(() => {
+      expect(screen.queryByText('Review derivatives')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Show archived' })).toBeEnabled()
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Show archived' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Review derivatives: Restore' }))
-    await waitFor(() => expect(screen.queryByText('Review derivatives')).not.toBeInTheDocument())
+    await waitFor(() => {
+      expect(screen.queryByText('Review derivatives')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Show active' })).toBeEnabled()
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Show active' }))
     expect(
       within(screen.getByRole('region', { name: 'In progress' })).getByText('Review derivatives')
