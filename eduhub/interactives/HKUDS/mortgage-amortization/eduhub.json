@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Mortgage amortization & payoff lab",
+  "name_zh": "房贷等额本息与等额本金",
+  "summary": "Compare Equal Payment and Equal Principal mortgage schedules with stacked principal-vs-interest amortization charts and extra-payment savings.",
+  "summary_zh": "对比等额本息与等额本金的月供结构，通过本息堆叠面积图与提前还款模拟，直观呈现总利息节省与缩短年限。",
+  "category": "other",
+  "tags": ["mortgage", "finance", "amortization", "personal-finance", "loans", "房贷", "等额本息", "等额本金"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

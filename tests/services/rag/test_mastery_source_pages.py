@@ -35,6 +35,7 @@ from deeptutor.services.rag.source_pages import (
     render_source_page,
     source_digest,
 )
+from tests.capabilities.test_mastery_adapted_source_binding import supported_source_decision
 
 
 @pytest.mark.asyncio
@@ -1827,7 +1828,9 @@ async def test_focus_only_complete_packet_names_recovery_and_grades_after_it(mat
     judged = []
 
     async def judge(_config, items):
-        judged.append(items[0]["answer"])
+        item = items[0]
+        turns = [turn["text"] for turn in item.get("learner_turns", [])]
+        judged.append("\n\n".join(turns) if turns else item["answer"])
         return {
             items[0]["question_id"]: semantic.Verdict(
                 result="correct", confidence=0.95, feedback="Clear explanation."
@@ -2206,15 +2209,14 @@ async def test_issued_question_survives_unavailable_uncited_kb(material, monkeyp
     async def complete(config, *, messages, **kwargs):
         sources = json.loads(messages[1]["content"])["sources"]
         index = next(row["index"] for row in sources if row["ref"]["kb_ref"] == cited_kb)
-        return {
-            "supported": True,
-            "citations": [
+        return supported_source_decision(
+            citations=[
                 {
                     "index": index,
                     "quote": "lipids form a bilayer" if cite_pdf else "Aquaporins conduct water",
                 }
-            ],
-        }
+            ]
+        )
 
     monkeypatch.setattr(lessons, "_complete_json", complete)
     question = PendingQuestion(
@@ -2243,6 +2245,117 @@ async def test_issued_question_survives_unavailable_uncited_kb(material, monkeyp
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("with_requirements", [False, True], ids=["legacy", "requirements"])
+async def test_saved_pdf_question_grades_with_only_its_citations(
+    material, monkeypatch, with_requirements
+):
+    from deeptutor.learning import semantic_assessment as semantic
+
+    progress = material.store.load("path")
+    progress.modules[0].knowledge_points[0].topic_source_ids = []
+    topic = material.store.get_topic("path")
+    scope, _ = lessons.scope_snapshot(topic, progress, "kp")
+    progress.lesson_evidence["kp"] = {
+        "schema_version": lessons.SCHEMA,
+        "status": "ready",
+        "objective_fingerprint": lessons.objective_fingerprint(progress, "kp"),
+        "scope_fingerprint": scope,
+        "sources": [{"ref": material.ref.model_dump()}],
+    }
+    material.store.save(progress)
+    service = LearningService(material.store)
+    service.register_question(
+        "path",
+        PendingQuestion(
+            question_id="saved",
+            knowledge_point_id="kp",
+            module_id="m",
+            prompt="What forms a bilayer?",
+            expected_answer="Lipids",
+        ),
+    )
+
+    def save_old_packet(tx):
+        row = tx.get_interaction("saved")
+        evidence = row.question.source_evidence
+        cited = evidence["sources"][0]
+        evidence["sources"] = [
+            {**cited, "ref": {**cited["ref"], "kb_ref": "other", "document_key": "other.pdf"}},
+            cited,
+        ]
+        evidence["model_observations"] = [
+            {"source_indices": [0, 1], "observations": "Both PDFs"},
+            {"source_indices": [1], "observations": "Cited PDF"},
+        ]
+        citations = [{"index": 1, "quote": "lipids form a bilayer"}]
+        binding = {
+            "fingerprint": semantic.fingerprint(semantic.question_contract(row.question)),
+            "citations": citations,
+        }
+        if with_requirements:
+            binding["requirements"] = supported_source_decision(citations=citations)["requirements"]
+        evidence["assessment_contract"] = binding
+        tx.put_interaction(row)
+
+    material.store.mutate("path", save_old_packet)
+    topic = material.store.get_topic("path")
+    topic.sources.append(
+        TopicSource(
+            id="other",
+            kind=TopicSourceKind.KNOWLEDGE_BASE,
+            label="Uncited KB",
+            source_id="other",
+            available=False,
+        )
+    )
+    material.store.put_topic(topic.metadata, topic.sources)
+
+    async def judge(config, items):
+        evidence = items[0]["source_evidence"]
+        assert [source["ref"]["kb_ref"] for source in evidence["sources"]] == ["selected"]
+        binding = evidence["assessment_contract"]
+        assert binding["citations"] == [{"index": 0, "quote": "lipids form a bilayer"}]
+        if with_requirements:
+            support = binding["requirements"]["source_supported_requirement"]
+            assert support["citations"] == binding["citations"]
+        assert evidence["model_observations"] == [
+            {"source_indices": [0], "observations": "Cited PDF"}
+        ]
+        return {"saved": semantic.Verdict(result="correct", confidence=0.95, feedback="Matches")}
+
+    async def run_inline(function, *args, **kwargs):
+        return function(*args, **kwargs)
+
+    monkeypatch.setattr(semantic, "judge_answers", judge)
+    monkeypatch.setattr(asyncio, "to_thread", run_inline)
+    saved = material.store.get_interaction("path", "saved").question
+    broken = saved.model_copy(deep=True)
+    broken.source_evidence["assessment_contract"]["citations"][0]["index"] = -1
+    with pytest.raises(lessons.LessonUnavailable, match="Invalid question support citation"):
+        semantic.validate_question(material.store, material.store.load("path"), broken)
+    if with_requirements:
+        broken = saved.model_copy(deep=True)
+        requirements = broken.source_evidence["assessment_contract"]["requirements"]
+        requirements["source_supported_requirement"]["citations"][0]["index"] = 0
+        with pytest.raises(lessons.LessonUnavailable, match="Invalid question support citation"):
+            semantic.validate_question(material.store, material.store.load("path"), broken)
+    topic.sources[0].available = False
+    material.store.put_topic(topic.metadata, topic.sources)
+    with pytest.raises(lessons.LessonUnavailable, match="unavailable"):
+        semantic.validate_question(material.store, material.store.load("path"), saved)
+    topic.sources[0].available = True
+    material.store.put_topic(topic.metadata, topic.sources)
+    progress, interaction, _ = await service.grade_interaction_semantic(
+        "path", question_id="saved", answer="A double layer of lipid molecules"
+    )
+    assert progress.quiz_attempts[-1].is_correct
+    assert interaction.question.source_evidence == saved.source_evidence
+    assert material.store.get_interaction("path", "saved").question.source_evidence == (
+        saved.source_evidence
+    )
+
+
+@pytest.mark.asyncio
 async def test_mixed_lesson_registers_and_grades_a_text_question(material, monkeypatch):
     from deeptutor.learning import semantic_assessment as semantic
 
@@ -2261,11 +2374,13 @@ async def test_mixed_lesson_registers_and_grades_a_text_question(material, monke
         payload = json.loads(messages[1]["content"])
         assert sum(part["type"] == "image_url" for part in messages[2]["content"]) == 1
         index = next(row["index"] for row in payload["sources"] if row["ref"].get("kind") == "text")
-        return {
-            "supported": True,
-            "citations": [{"index": index, "quote": "Aquaporins conduct water across membranes."}],
-            "provenance": "adapted",
+        citation = {"index": index, "quote": "Aquaporins conduct water across membranes."}
+        decision = supported_source_decision(citations=[citation])
+        decision["requirements"]["asserted_answer_claim"] = {
+            "outcome": "supported",
+            "citations": [citation],
         }
+        return decision
 
     monkeypatch.setattr(lessons, "_complete_json", complete)
     progress = material.store.load("path")
@@ -2279,7 +2394,10 @@ async def test_mixed_lesson_registers_and_grades_a_text_question(material, monke
     )
     await semantic.bind_question(material.store, progress, question, material.config)
     assert question.source_evidence["sources"] == [text]
-    assert question.source_evidence["assessment_contract"]["citations"][0]["index"] == 0
+    contract = question.source_evidence["assessment_contract"]
+    assert [citation["index"] for citation in contract["citations"]] == [0, 0]
+    for field in ("source_supported_requirement", "asserted_answer_claim"):
+        assert contract["requirements"][field]["citations"] == [contract["citations"][0]]
     service = LearningService(material.store)
     service.register_question("path", question)
     graded, _, _ = await service.grade_interaction_semantic(
@@ -2480,18 +2598,16 @@ async def test_mixed_questions_pin_only_their_cited_originals(
             "contracts": [
                 {
                     "question_id": row["question"]["question_id"],
-                    "supported": True,
-                    "citations": [
-                        {
-                            "index": source["index"],
-                            "quote": quote,
-                        }
-                        for source in row["sources"]
-                        for quote in ["Aquaporins conduct water", "lipids form a bilayer"]
-                        if quote in source["text"]
-                        and (row["question"]["question_id"] == "notes")
-                        == (source["ref"].get("kind") == "text")
-                    ],
+                    **supported_source_decision(
+                        citations=[
+                            {"index": source["index"], "quote": quote}
+                            for source in row["sources"]
+                            for quote in ["Aquaporins conduct water", "lipids form a bilayer"]
+                            if quote in source["text"]
+                            and (row["question"]["question_id"] == "notes")
+                            == (source["ref"].get("kind") == "text")
+                        ]
+                    ),
                 }
                 for row in payload["questions"]
             ]
@@ -2567,7 +2683,7 @@ async def test_mixed_lesson_refuses_unsupported_question(material, monkeypatch, 
             if invalid_citation == "text presented as a figure"
             else {"quote": "This answer does not appear in the notes."}
         )
-        return {"supported": True, "citations": [{"index": index, **citation}]}
+        return supported_source_decision(citations=[{"index": index, **citation}])
 
     monkeypatch.setattr(semantic, "_request", request)
     progress = material.store.load("path")
@@ -2647,3 +2763,104 @@ def test_pinned_pdf_keeps_the_selected_legacy_catalog(material, remove_uncited_p
         material.path.write_bytes(material.path.read_bytes() + b"\n")
         with pytest.raises(lessons.LessonUnavailable, match="source document has changed"):
             semantic.validate_question(material.store, progress, question)
+
+
+@pytest.mark.asyncio
+async def test_cumulative_explanation_reaches_the_judge_as_ordered_turns(material, monkeypatch):
+    """#3539: a correction must be able to supersede an earlier wrong claim.
+
+    The pending explanation used to reach the judge as one flat string, so a
+    claim the learner withdrew later looked like an open contradiction in
+    every following assessment. Each reply is now a numbered turn, and a
+    retried turn rebuilds the list instead of appending itself twice.
+    """
+    from deeptutor.capabilities.mastery import tools
+    from deeptutor.learning import semantic_assessment as semantic
+
+    _make_concept(material)
+    _install_preparation(material, monkeypatch)
+    await lessons.prepare_lesson(material.store, "path", "kp", material.config)
+    judged = []
+
+    async def judge(_config, items):
+        judged.append(items[0])
+        return {
+            items[0]["question_id"]: semantic.Verdict(
+                result="partial",
+                confidence=0.95,
+                feedback="Your statements contradict each other.",
+                missing="why the bilayer forms a barrier",
+            )
+        }
+
+    monkeypatch.setattr(semantic, "judge_answers", judge)
+    monkeypatch.setattr(tools, "_new_service", lambda: LearningService(material.store))
+    replies = [
+        "Lipids form a single layer.\n\nIt keeps water out.",
+        "I was wrong earlier: they form a bilayer.",
+        "The bilayer shields the cell.",
+    ]
+    for index, reply in enumerate(replies, start=1):
+        await tools.MasteryAssessTool().execute(
+            _mastery_path_id="path",
+            _session_id="s1",
+            _turn_id=f"t{index}",
+            knowledge_point_id="kp",
+            _learner_message=reply,
+        )
+    assert judged[0]["answer"] == replies[0]
+    assert "learner_turns" not in judged[0]
+    expected = [{"turn": i, "text": text} for i, text in enumerate(replies, start=1)]
+    assert judged[-1]["learner_turns"] == expected
+    assert "answer" not in judged[-1]
+
+    # A retry of the last turn rebuilds from the turns before it, not four.
+    for turn_id, count in (("t3", 2), ("t4", 3)):
+        _, turns = material.store.mutate(
+            "path",
+            lambda tx, turn_id=turn_id: tx.pending_explanation_turns(
+                "kp", session_id="s1", turn_id=turn_id
+            ),
+        )
+        assert turns == replies[:count]
+
+
+@pytest.mark.asyncio
+async def test_judge_rubric_lets_a_later_turn_supersede_an_earlier_claim(monkeypatch):
+    """#3539: the rubric must tell the judge how to read ordered learner turns."""
+    from deeptutor.learning import semantic_assessment as semantic
+
+    seen = {}
+
+    async def request(_config, instruction, payload, **_kwargs):
+        seen["instruction"] = instruction
+        return {
+            "verdicts": [
+                {
+                    "question_id": "kp",
+                    "result": "correct",
+                    "confidence": 0.95,
+                    "feedback": "Corrected.",
+                    "reference_answer": "Lipids form a bilayer that shields the cell.",
+                }
+            ]
+        }
+
+    monkeypatch.setattr(semantic, "_request", request)
+    await semantic.judge_answers(
+        None,
+        [
+            {
+                "question_id": "kp",
+                "assessment_type": "qualitative",
+                "learner_turns": [
+                    {"turn": 1, "text": "A single layer."},
+                    {"turn": 2, "text": "I was wrong: a bilayer."},
+                ],
+            }
+        ],
+    )
+    instruction = seen["instruction"]
+    assert "learner_turns" in instruction
+    assert "supersedes" in instruction
+    assert "never corrected still counts" in instruction

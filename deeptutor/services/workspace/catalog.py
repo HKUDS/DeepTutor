@@ -35,8 +35,8 @@ _INTERNAL_DIR = ".deeptutor"
 
 
 def _owner_id() -> str:
-    # Administrators share the same runtime settings and scope directory.
-    # Token/account IDs must not create different system roots in that scope.
+    # The legacy primary workspace keeps its stable local-admin identity.
+    # Other administrators use their own account scope, including after a role change.
     return get_current_user().scope.user_id
 
 
@@ -64,7 +64,18 @@ class WorkspaceCatalogMixin:
     def _managed_root(self) -> Path:
         configured = self._catalog_metadata("root")
         if configured:
-            return Path(configured).expanduser().resolve()
+            root = Path(configured).expanduser().resolve()
+            if get_current_user().scope.kind == "admin":
+                return root
+            try:
+                self._assert_allowed_root(root)
+            except WorkspaceError:
+                # A legacy root outside the current account's scope may
+                # still have registry rows. Leave those records intact and
+                # allocate new workspaces only inside the current account.
+                pass
+            else:
+                return root
         if root := self._deployment_content_root():
             return root / "workspaces"
         return self._default_root().parent / "workspaces"
@@ -114,7 +125,28 @@ class WorkspaceCatalogMixin:
                 ]
         except (sqlite3.Error, ValueError) as exc:
             raise WorkspaceError("The workspace registry could not be read.") from exc
-        return [row for row in rows if row.get("owner_id") == _owner_id()]
+        owned = [row for row in rows if row.get("owner_id") == _owner_id()]
+        managed, sessions = self._managed_root(), self._session_root()
+        return [self._follow_install(row, managed, sessions) for row in owned]
+
+    @staticmethod
+    def _follow_install(row: dict[str, Any], managed: Path, sessions: Path) -> dict[str, Any]:
+        """Point an app-managed folder at this installation's own copy.
+
+        Rows store absolute paths, so moving or copying the data directory left
+        them naming the old place. A managed folder is named after its id, which
+        makes the match exact. Folders the user picked are never redirected.
+        """
+        path = Path(row["path"])
+        if row.get("kind") == "session":
+            local = sessions / path.name
+            known = f"ws_{path.name}" == row["workspace_id"]
+        else:
+            local = managed / row["workspace_id"]
+            known = bool(row.get("follows_root")) and path.name == row["workspace_id"]
+        if not known or local == path or not local.is_dir():
+            return row
+        return {**row, "path": str(local)}
 
     def _save_registration(self, row: dict[str, Any]) -> dict[str, Any]:
         # Serialize first registration across processes, including two requests
@@ -178,9 +210,16 @@ class WorkspaceCatalogMixin:
         rows = {row["workspace_id"]: row for row in self._catalog()}
         for kind, name in (("system", "System workspace"), ("general", "General workspace")):
             workspace_id = self._builtin_id(kind)
-            if workspace_id in rows:
-                continue
             root = self._managed_root() / workspace_id
+            if workspace_id in rows:
+                # Chat always needs these two. Recreate a lost folder in the
+                # default place; a root the user chose may just be unmounted.
+                if not Path(rows[workspace_id]["path"]).is_dir() and not self._catalog_metadata(
+                    "root"
+                ):
+                    ensure_private_directory(root)
+                continue
+            self._assert_allowed_root(root.resolve())
             # Publish a built-in only after its initial files are ready.
             # Concurrent requests must not race the one-time skill import.
             with self._catalog_connection() as conn:

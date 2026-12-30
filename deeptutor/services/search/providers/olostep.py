@@ -15,14 +15,13 @@ the whole page when it is needed.
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any
 from urllib.parse import urlsplit
 
 import requests
 
-from ..base import BaseSearchProvider
-from ..types import Citation, SearchResult, WebSearchResponse
+from ..base import BaseSearchProvider, SearchProviderError, clamp, rows_of
+from ..types import SearchResult, WebSearchResponse
 from . import register_provider
 
 # The API rejects a ``limit`` outside 1-25.
@@ -60,67 +59,39 @@ class OlostepProvider(BaseSearchProvider):
         Returns:
             WebSearchResponse: Standardized search response.
         """
-        endpoint = str(kwargs.get("base_url") or self.BASE_URL)
-        cap = max(1, min(int(max_results), MAX_LIMIT))
+        cap = clamp(max_results, MAX_LIMIT)
         payload: dict[str, Any] = {"query": query, "limit": cap}
         if include_domains:
             payload["include_domains"] = list(include_domains)
         if exclude_domains:
             payload["exclude_domains"] = list(exclude_domains)
 
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-        }
-        request_kwargs: dict[str, Any] = {"headers": headers, "json": payload}
-        if self.proxy:
-            request_kwargs["proxies"] = {"http": self.proxy, "https": self.proxy}
-        resp = requests.post(endpoint, timeout=timeout, **request_kwargs)
-        if resp.status_code != 200:
-            raise Exception(f"Olostep API error: {resp.status_code} - {resp.text[:500]}")
-        try:
-            data = resp.json()
-        except ValueError as exc:
-            raise Exception("Olostep API error: response is not JSON") from exc
-        result = data.get("result") if isinstance(data, dict) else None
+        response = requests.post(
+            str(kwargs.get("base_url") or self.BASE_URL),
+            headers={"Accept": "application/json", "Authorization": f"Bearer {self.api_key}"},
+            json=payload,
+            timeout=timeout,
+            **self._transport(),
+        )
+        data = self._read(response)
+        result = data.get("result")
         links = result.get("links") if isinstance(result, dict) else None
         if not isinstance(links, list):
-            raise Exception("Olostep API error: response has no result.links list")
+            raise SearchProviderError("Olostep API error: response has no result.links list")
 
-        search_results = [
-            _parse_link(link)
-            for link in links
-            if isinstance(link, dict) and _is_http_url(link.get("url"))
-        ][:cap]
-        citations = [
-            Citation(
-                id=idx,
-                reference=f"[{idx}]",
-                url=item.url,
-                title=item.title,
-                snippet=item.snippet,
-                source=item.source,
-                website=item.source,
-            )
-            for idx, item in enumerate(search_results, 1)
-        ]
-
+        results = [_parse_link(link) for link in rows_of(links) if _is_http_url(link.get("url"))]
+        results = results[:cap]
         metadata: dict[str, Any] = {"finish_reason": "stop"}
         if data.get("id"):
             metadata["search_id"] = data["id"]
         usage: dict[str, Any] = {}
         if data.get("credits_consumed") is not None:
             usage["credits_used"] = data["credits_consumed"]
-
-        return WebSearchResponse(
-            query=query,
-            answer="",
-            provider="olostep",
-            timestamp=datetime.now().isoformat(),
+        return self._respond(
+            query,
+            results,
             model="olostep-search",
-            citations=citations,
-            search_results=search_results,
+            extras=[{"website": item.source} for item in results],
             usage=usage,
             metadata=metadata,
         )

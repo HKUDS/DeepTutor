@@ -212,6 +212,18 @@ def _truncate(text: str, max_length: int) -> str:
     return text[:max_length] + f"... (truncated, {len(text)} chars total)"
 
 
+def _limit_replayed_text(text: str, limit: int) -> str:
+    # Stored text includes the extractor's notice beyond the character limit.
+    # Counting the notice as content would change the reported original length.
+    if len(text) > limit:
+        notice = re.search(
+            r"\.\.\. \(truncated, [0-9]{1,20} chars total(?:; turn quota hit)?\)\Z", text
+        )
+        if notice:
+            return text[: min(limit, notice.start())] + notice.group()
+    return _truncate(text, limit)
+
+
 def _check_magic(ext: str, data: bytes, filename: str) -> None:
     """Validate file header to catch extension spoofing.
 
@@ -576,6 +588,16 @@ def _extract_pptx(data: bytes, filename: str) -> str:
             text += f"\n\n{note}"
         return text
 
+    return "\n\n".join(
+        f"--- Slide {index} ---\n{slide}"
+        for index, slide in enumerate(extract_pptx_text_slides(data, filename), 1)
+        if slide
+    )
+
+
+def extract_pptx_text_slides(data: bytes, filename: str) -> tuple[str, ...]:
+    """Return plain text in slide order, with an entry even for a blank slide."""
+    _check_magic(".pptx", data, filename)
     global PptxPresentation
     if PptxPresentation is _NOT_LOADED:
         try:
@@ -592,19 +614,18 @@ def _extract_pptx(data: bytes, filename: str) -> str:
     except Exception as exc:
         logger.info("python-pptx failed on %s; falling back to raw OOXML: %s", filename, exc)
         fallback = _extract_pptx_ooxml(data, filename)
-        if fallback.strip():
+        if any(fallback):
             return fallback
         raise CorruptDocumentError(
             f"{filename}: failed to open PPTX ({exc})", filename=filename
         ) from exc
     slides: list[str] = []
-    for i, slide in enumerate(prs.slides, 1):
+    for slide in prs.slides:
         slide_text: list[str] = []
         for shape in slide.shapes:
             _collect_pptx_shape_text(shape, slide_text)
-        if slide_text:
-            slides.append(f"--- Slide {i} ---\n" + "\n".join(slide_text))
-    return "\n\n".join(slides)
+        slides.append("\n".join(slide_text))
+    return tuple(slides)
 
 
 def _extract_text_like(data: bytes, filename: str) -> str:
@@ -643,10 +664,25 @@ class _EpubHTMLTextParser(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self._ignored_depth = 0
+        self._in_head = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         del attrs
         tag = tag.lower()
+        if tag == "head":
+            self._in_head = True
+        elif self._in_head and tag not in {
+            "base",
+            "link",
+            "meta",
+            "noscript",
+            "script",
+            "style",
+            "template",
+            "title",
+        }:
+            # HTML can omit </head> and even the opening <body>.
+            self._in_head = False
         if tag in {"script", "style"}:
             self._ignored_depth += 1
         elif not self._ignored_depth and tag == "br":
@@ -654,13 +690,15 @@ class _EpubHTMLTextParser(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
-        if tag in {"script", "style"} and self._ignored_depth:
+        if tag == "head":
+            self._in_head = False
+        elif tag in {"script", "style"} and self._ignored_depth:
             self._ignored_depth -= 1
         elif not self._ignored_depth and tag in _EPUB_BLOCK_TAGS:
             self.parts.append("\n\n")
 
     def handle_data(self, data: str) -> None:
-        if not self._ignored_depth:
+        if not self._ignored_depth and not self._in_head:
             self.parts.append(data)
 
 
@@ -1319,18 +1357,19 @@ def _pptx_ooxml_lines(node: Any) -> Iterable[str]:
             yield from _pptx_ooxml_lines(child)
 
 
-def _extract_pptx_ooxml(data: bytes, filename: str) -> str:
+def _extract_pptx_ooxml(data: bytes, filename: str) -> tuple[str, ...]:
     with _open_ooxml(data, filename) as zf:
         slide_members = ordered_pptx_slide_members(zf)
         slides: list[str] = []
-        for index, member in enumerate(slide_members, 1):
+        for member in slide_members:
             root = _parse_xml_member(zf, member, filename)
-            if root is None:
-                continue
-            paragraphs = list(_pptx_ooxml_lines(root)) or _extract_paragraph_text(root)
-            if paragraphs:
-                slides.append(f"--- Slide {index} ---\n" + "\n".join(paragraphs))
-        return "\n\n".join(slides)
+            paragraphs = (
+                list(_pptx_ooxml_lines(root)) or _extract_paragraph_text(root)
+                if root is not None
+                else []
+            )
+            slides.append("\n".join(paragraphs))
+        return tuple(slides)
 
 
 def _collect_pptx_shape_text(shape, out: list[str]) -> None:
@@ -1447,6 +1486,7 @@ def extract_documents_from_records(
 
     for raw in records:
         record = dict(raw)
+        replay_text = record.pop("_replay_text", None)
         filename = str(record.get("filename") or "")
         if not is_document_extension(filename):
             updated.append(record)
@@ -1458,6 +1498,20 @@ def extract_documents_from_records(
             # it would append the PDF after all newly uploaded documents.
             if retain_native_pdf_markdown and record.get("url") and _ext(filename) == ".pdf":
                 doc_texts.append(f"[File: {filename}]\n")
+            elif replay_text:
+                # Reuse the saved extraction without parsing Office bytes again
+                # or duplicating embedded images. Limits can change between turns.
+                remaining = max_chars_total - total_chars
+                if remaining <= 0:
+                    doc_texts.append(
+                        f"[File: {filename} — skipped: total extracted-text quota exceeded]"
+                    )
+                else:
+                    text = _limit_replayed_text(replay_text, min(max_chars_per_doc, remaining))
+                    record["extracted_text"] = text
+                    record["extracted_chars"] = len(text)
+                    total_chars += len(text)
+                    doc_texts.append(f"[File: {filename}]\n{text}")
             updated.append(record)
             continue
 

@@ -1,0 +1,671 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fourier series &amp; epicycles · 傅里叶级数与旋转圆</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --primary: #b0501e;
+  --teal: #0f6e56;
+  --blue: #185fa5;
+  --canvas-bg: #fcfbf8;
+  --grid: #efede7;
+  --axis: #d8d4ca;
+  --signal: #1c1816;
+  --target: rgba(109, 105, 99, 0.45);
+  --bar-off: #eae6dc;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --primary: #d4734b;
+    --teal: #5dcaa5;
+    --blue: #85b7eb;
+    --canvas-bg: #1e1c1a;
+    --grid: #2b2825;
+    --axis: #46423d;
+    --signal: #f3efe9;
+    --target: rgba(155, 149, 144, 0.45);
+    --bar-off: #34312d;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(16px, 2.1vw, 24px) clamp(16px, 2.8vw, 32px) clamp(18px, 2.1vw, 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.5px/1 inherit;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 14px 16px;
+}
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 9px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+canvas#stage {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1080 / 320;
+  border-radius: 10px;
+  background: var(--canvas-bg);
+  border: 1px solid var(--border);
+}
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.12fr 1fr;
+  gap: 13px;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.ctrl-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 12px;
+  align-items: center;
+}
+.ctrl-row label { font-size: 12.5px; font-weight: 500; }
+.ctrl-row output {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+}
+input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.btn-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.btn {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--ink);
+  font: 500 12.5px/1 inherit;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color 120ms, border-color 120ms;
+}
+.btn:hover { background: var(--secondary); }
+.btn.primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+.btn.primary:hover { filter: brightness(1.06); }
+.btn[aria-pressed="true"]:not(.primary) {
+  background: var(--muted);
+  border-color: transparent;
+}
+.formula {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.8px;
+  color: var(--muted-ink);
+  background: var(--secondary);
+  border-radius: 8px;
+  padding: 7px 10px;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.spec-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.spec-head strong { color: var(--ink); font-weight: 550; font-size: 12.5px; }
+svg#spectrum {
+  display: block;
+  width: 100%;
+  height: 92px;
+}
+.insight {
+  margin-top: auto;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+  line-height: 1.52;
+  color: var(--muted-ink);
+}
+@media (max-width: 780px) {
+  .bottom-grid { grid-template-columns: 1fr; }
+  canvas#stage { aspect-ratio: 720 / 310; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Fourier series &amp; epicycles</h1>
+      <p class="subtitle" data-i18n="subtitle">Every periodic waveform can be built by stacking pure rotating sine circles.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Waveform">
+        <button type="button" data-wave="square" aria-pressed="true" data-i18n="wSquare">Square</button>
+        <button type="button" data-wave="sawtooth" aria-pressed="false" data-i18n="wSaw">Sawtooth</button>
+        <button type="button" data-wave="triangle" aria-pressed="false" data-i18n="wTri">Triangle</button>
+        <button type="button" data-wave="pulse" aria-pressed="false" data-i18n="wPulse">Pulse</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="surface">
+    <div class="stage-head">
+      <div class="legend">
+        <span><i class="dot" style="background:var(--primary)"></i><span data-i18n="legEpicycle">Rotating epicycles</span></span>
+        <span><i class="dot" style="background:var(--signal)"></i><span data-i18n="legSum">Fourier sum</span></span>
+        <span><i class="dot" style="background:var(--muted-ink);opacity:.45"></i><span data-i18n="legTarget">Ideal target</span></span>
+      </div>
+      <span id="phaseReadout" style="font-variant-numeric:tabular-nums">θ = 153°</span>
+    </div>
+    <canvas id="stage" width="1080" height="320" role="img" aria-label="Fourier epicycles drawing a waveform"></canvas>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="ctrl-row">
+        <label for="terms" data-i18n="lblTerms">Harmonic terms (N)</label>
+        <output id="outTerms">7</output>
+        <input id="terms" type="range" min="1" max="25" step="1" value="7">
+      </div>
+      <div class="ctrl-row">
+        <label for="speed" data-i18n="lblSpeed">Rotation speed</label>
+        <output id="outSpeed">1.0×</output>
+        <input id="speed" type="range" min="0" max="2.5" step="0.1" value="1.0">
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn primary" id="togglePlay">Pause</button>
+        <button type="button" class="btn" id="stepBtn" data-i18n="btnStep">Step +15°</button>
+        <button type="button" class="btn" id="toggleTarget" aria-pressed="true" data-i18n="btnTarget">Target guide</button>
+      </div>
+      <div class="formula" id="formula"></div>
+    </div>
+
+    <div class="panel">
+      <div class="spec-head">
+        <strong data-i18n="specTitle">Frequency spectrum · |aₙ|</strong>
+        <span data-i18n="specHint">Click a bar to set N</span>
+      </div>
+      <svg id="spectrum" viewBox="0 0 480 96" role="img" aria-label="Harmonic amplitude spectrum"></svg>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const I18N = {
+    en: {
+      title: "Fourier series & epicycles",
+      subtitle: "Stack rotating circles to synthesize square, sawtooth and triangle waves.",
+      wSquare: "Square", wSaw: "Sawtooth", wTri: "Triangle", wPulse: "Pulse",
+      legEpicycle: "Epicycles", legSum: "Fourier sum", legTarget: "Target wave",
+      lblTerms: "Harmonic terms (N)", lblSpeed: "Rotation speed",
+      play: "Play", pause: "Pause", btnStep: "Step +15°", btnTarget: "Target guide",
+      specTitle: "Frequency spectrum · |aₙ|", specHint: "Click any bar to set N",
+      ins1: "At N = 1, only the fundamental circle rotates — tracing a pure sine wave with no sharp edges.",
+      insSquare: (n) => `Square waves use only odd harmonics (1, 3, 5…) decaying as 1/n. At N = ${n}, observe the ~9% Gibbs overshoot near corners.`,
+      insSaw: (n) => `Sawtooth waves combine all integer harmonics (1, 2, 3…) decaying as 1/n; with N = ${n} terms the vertical drop sharpens.`,
+      insTri: (n) => `Triangle harmonics decay rapidly as 1/n², so just N = ${n} odd circles hug the ideal triangle almost invisibly.`,
+      insPulse: (n) => `A narrow pulse packs energy into high harmonics — adding N = ${n} terms concentrates the peak and flattens the baseline.`
+    },
+    zh: {
+      title: "傅里叶级数与旋转圆",
+      subtitle: "将不同频率与半径的旋转圆首尾相连，直观拼出任意周期波形。",
+      wSquare: "方波", wSaw: "锯齿波", wTri: "三角波", wPulse: "窄脉冲",
+      legEpicycle: "叠加旋转圆", legSum: "傅里叶合成波", legTarget: "理想目标波形",
+      lblTerms: "叠加谐波数量 (N)", lblSpeed: "旋转速度",
+      play: "继续旋转", pause: "暂停", btnStep: "步进 +15°", btnTarget: "目标虚线",
+      specTitle: "频谱图 · 各次谐波振幅 |aₙ|", specHint: "点击柱条切换 N",
+      ins1: "当 N = 1 时只有基频单圆旋转，描出的是纯粹的正弦波，没有尖锐拐角。",
+      insSquare: (n) => `方波仅含奇次谐波（1, 3, 5…），振幅按 1/n 衰减。当前 N = ${n}，跳变边缘可见 ~9% 吉布斯过冲。`,
+      insSaw: (n) => `锯齿波包含全部整数次谐波（1, 2, 3…），按 1/n 衰减；叠加到 N = ${n} 项后斜坡与骤降愈发锐利。`,
+      insTri: (n) => `三角波的奇次谐波按 1/n² 急速衰减，仅需 N = ${n} 个圆就能高精度贴合目标折线。`,
+      insPulse: (n) => `窄脉冲在高频段保留了大量能量，叠加 N = ${n} 项谐波使波峰更窄、基线更平。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let wave = "square";
+  let terms = 7;
+  let speed = 1.0;
+  let playing = true;
+  let showTarget = true;
+  let theta = 0.85 * Math.PI;
+
+  const canvas = document.getElementById("stage");
+  const ctx = canvas.getContext("2d");
+  const specSvg = document.getElementById("spectrum");
+  const termsEl = document.getElementById("terms");
+  const speedEl = document.getElementById("speed");
+  const outTerms = document.getElementById("outTerms");
+  const outSpeed = document.getElementById("outSpeed");
+  const togglePlay = document.getElementById("togglePlay");
+  const stepBtn = document.getElementById("stepBtn");
+  const toggleTarget = document.getElementById("toggleTarget");
+  const formulaEl = document.getElementById("formula");
+  const insightEl = document.getElementById("insight");
+  const phaseReadout = document.getElementById("phaseReadout");
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function harmonicTerms(kind, count) {
+    const out = [];
+    for (let k = 0; k < count; k++) {
+      if (kind === "square") {
+        const n = 2 * k + 1;
+        out.push({ n, amp: 4 / (n * Math.PI), phase: 0 });
+      } else if (kind === "sawtooth") {
+        const n = k + 1;
+        out.push({ n, amp: (2 / (n * Math.PI)) * (k % 2 === 0 ? 1 : -1), phase: 0 });
+      } else if (kind === "triangle") {
+        const n = 2 * k + 1;
+        out.push({ n, amp: (8 / (Math.PI * Math.PI * n * n)) * (k % 2 === 0 ? 1 : -1), phase: 0 });
+      } else {
+        const n = k + 1;
+        out.push({ n, amp: (2 / (n * Math.PI)) * Math.sin(n * Math.PI * 0.22) * 1.45, phase: Math.PI / 2 });
+      }
+    }
+    return out;
+  }
+
+  function evalIdeal(kind, angle) {
+    const a = ((angle % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    if (kind === "square") return a < Math.PI ? 1 : -1;
+    if (kind === "sawtooth") return 1 - a / Math.PI;
+    if (kind === "triangle") {
+      if (a < Math.PI / 2) return a / (Math.PI / 2);
+      if (a < 1.5 * Math.PI) return 2 - a / (Math.PI / 2);
+      return a / (Math.PI / 2) - 4;
+    }
+    const d = Math.min(a, 2 * Math.PI - a);
+    return d < 0.22 * Math.PI ? 1.15 : -0.32;
+  }
+
+  function evalSeries(list, angle) {
+    let y = 0;
+    for (const h of list) y += h.amp * Math.sin(h.n * angle + h.phase);
+    return y;
+  }
+
+  function drawCanvas() {
+    const W = canvas.width, H = canvas.height;
+    const colGrid = cssVar("--grid");
+    const colAxis = cssVar("--axis");
+    const colPrimary = cssVar("--primary");
+    const colBlue = cssVar("--blue");
+    const colSignal = cssVar("--signal");
+    const colTarget = cssVar("--target");
+    const colCard = cssVar("--card");
+
+    ctx.clearRect(0, 0, W, H);
+
+    ctx.strokeStyle = colGrid;
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= W; x += 32) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+    }
+    for (let y = 0; y <= H; y += 32) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    }
+
+    const cx = 195, cy = H / 2;
+    const scale = 86;
+    const waveX0 = 392;
+    const waveW = W - waveX0 - 26;
+
+    ctx.strokeStyle = colAxis;
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(waveX0, 20); ctx.lineTo(waveX0, H - 20); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(28, cy); ctx.lineTo(W - 24, cy); ctx.stroke();
+
+    const list = harmonicTerms(wave, terms);
+    let x = cx, y = cy;
+    list.forEach((h, i) => {
+      const r = Math.abs(h.amp) * scale;
+      const ang = h.n * theta + h.phase + (h.amp < 0 ? Math.PI : 0);
+      const nx = x + r * Math.cos(ang);
+      const ny = y - r * Math.sin(ang);
+
+      ctx.save();
+      ctx.globalAlpha = i === 0 ? 0.34 : 0.24;
+      ctx.strokeStyle = i === 0 ? colPrimary : colBlue;
+      ctx.lineWidth = i === 0 ? 1.5 : 1.1;
+      ctx.beginPath(); ctx.arc(x, y, Math.max(1, r), 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+
+      ctx.strokeStyle = i === 0 ? colPrimary : colBlue;
+      ctx.lineWidth = i === 0 ? 2.2 : 1.4;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(nx, ny); ctx.stroke();
+
+      ctx.fillStyle = i === 0 ? colPrimary : colBlue;
+      ctx.beginPath(); ctx.arc(x, y, i === 0 ? 3.2 : 2, 0, Math.PI * 2); ctx.fill();
+
+      x = nx; y = ny;
+    });
+
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = colPrimary;
+    ctx.globalAlpha = 0.65;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(waveX0, y); ctx.stroke();
+    ctx.restore();
+
+    if (showTarget) {
+      ctx.save();
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = colTarget;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let px = 0; px <= waveW; px += 2) {
+        const ang = theta - (px / waveW) * 4 * Math.PI;
+        const py = cy - evalIdeal(wave, ang) * scale;
+        if (px === 0) ctx.moveTo(waveX0 + px, py);
+        else ctx.lineTo(waveX0 + px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.strokeStyle = colSignal;
+    ctx.lineWidth = 2.6;
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    for (let px = 0; px <= waveW; px += 2) {
+      const ang = theta - (px / waveW) * 4 * Math.PI;
+      const py = cy - evalSeries(list, ang) * scale;
+      if (px === 0) ctx.moveTo(waveX0 + px, py);
+      else ctx.lineTo(waveX0 + px, py);
+    }
+    ctx.stroke();
+
+    ctx.fillStyle = colPrimary;
+    ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = colPrimary;
+    ctx.strokeStyle = colCard;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(waveX0, y, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+    const deg = Math.round((((theta * 180) / Math.PI) % 360 + 360) % 360);
+    phaseReadout.textContent = `θ = ${deg}°`;
+  }
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function drawSpectrum() {
+    specSvg.replaceChildren();
+    const colPrimary = cssVar("--primary");
+    const colBlue = cssVar("--blue");
+    const colOff = cssVar("--bar-off");
+    const colAxis = cssVar("--axis");
+    const colInk = cssVar("--ink");
+    const colMuted = cssVar("--muted-ink");
+
+    const maxBars = 15;
+    const all = harmonicTerms(wave, maxBars);
+    const maxAmp = Math.max(...all.map(h => Math.abs(h.amp)), 0.01);
+    const padL = 8, padR = 8, padT = 10, padB = 20;
+    const usableW = 480 - padL - padR;
+    const usableH = 96 - padT - padB;
+    const slot = usableW / maxBars;
+
+    specSvg.append(svgEl("line", {
+      x1: padL, y1: 96 - padB, x2: 480 - padR, y2: 96 - padB,
+      stroke: colAxis, "stroke-width": 1
+    }));
+
+    all.forEach((h, i) => {
+      const active = i < terms;
+      const barH = Math.max(3, (Math.abs(h.amp) / maxAmp) * usableH);
+      const bx = padL + i * slot + 4;
+      const bw = Math.max(8, slot - 8);
+      const by = 96 - padB - barH;
+      const g = svgEl("g", { style: "cursor:pointer" });
+      g.append(svgEl("rect", { x: bx, y: padT, width: bw, height: usableH + padB, fill: "transparent" }));
+      g.append(svgEl("rect", {
+        x: bx, y: by, width: bw, height: barH, rx: 3,
+        fill: active ? (i === 0 ? colPrimary : colBlue) : colOff
+      }));
+      g.append(svgEl("text", {
+        x: bx + bw / 2, y: 96 - 5, "text-anchor": "middle",
+        fill: active ? colInk : colMuted,
+        "font-size": 10, "font-weight": active ? 600 : 400
+      }, `${h.n}f`));
+      g.onclick = () => {
+        terms = i + 1;
+        termsEl.value = String(terms);
+        updateUI();
+        drawCanvas();
+      };
+      specSvg.append(g);
+    });
+  }
+
+  function updateUI() {
+    const t = I18N[lang];
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const key = el.getAttribute("data-i18n");
+      if (typeof t[key] === "string") el.textContent = t[key];
+    });
+    document.querySelectorAll("[data-wave]").forEach(btn => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.wave === wave));
+    });
+    document.querySelectorAll("[data-lang]").forEach(btn => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.lang === lang));
+    });
+    toggleTarget.setAttribute("aria-pressed", String(showTarget));
+    togglePlay.textContent = playing ? t.pause : t.play;
+    outTerms.textContent = String(terms);
+    outSpeed.textContent = `${speed.toFixed(1)}×`;
+
+    const formulas = {
+      square: `f(θ) = (4/π) · Σ [ sin((2k−1)θ) / (2k−1) ],  k = 1…${terms}`,
+      sawtooth: `f(θ) = (2/π) · Σ [ (−1)ⁿ⁺¹ sin(nθ) / n ],  n = 1…${terms}`,
+      triangle: `f(θ) = (8/π²) · Σ [ (−1)ᵏ⁺¹ sin((2k−1)θ) / (2k−1)² ],  k = 1…${terms}`,
+      pulse: `f(θ) = Σ [ (2/nπ) sin(0.22nπ) cos(nθ) ],  n = 1…${terms}`
+    };
+    formulaEl.textContent = formulas[wave];
+
+    if (terms === 1) insightEl.textContent = t.ins1;
+    else if (wave === "square") insightEl.textContent = t.insSquare(terms);
+    else if (wave === "sawtooth") insightEl.textContent = t.insSaw(terms);
+    else if (wave === "triangle") insightEl.textContent = t.insTri(terms);
+    else insightEl.textContent = t.insPulse(terms);
+
+    drawSpectrum();
+  }
+
+  termsEl.oninput = () => { terms = Number(termsEl.value); updateUI(); drawCanvas(); };
+  speedEl.oninput = () => { speed = Number(speedEl.value); updateUI(); };
+  togglePlay.onclick = () => { playing = !playing; updateUI(); };
+  stepBtn.onclick = () => { playing = false; theta += Math.PI / 12; updateUI(); drawCanvas(); };
+  toggleTarget.onclick = () => { showTarget = !showTarget; updateUI(); drawCanvas(); };
+  document.querySelectorAll("[data-wave]").forEach(btn => {
+    btn.onclick = () => { wave = btn.dataset.wave; updateUI(); drawCanvas(); };
+  });
+  document.querySelectorAll("[data-lang]").forEach(btn => {
+    btn.onclick = () => { lang = btn.dataset.lang; updateUI(); };
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { updateUI(); drawCanvas(); });
+
+  updateUI();
+  drawCanvas();
+
+  let lastTs = performance.now();
+  function tick(ts) {
+    const dt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+    if (playing && speed > 0) {
+      theta += dt * speed * 1.45;
+      drawCanvas();
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

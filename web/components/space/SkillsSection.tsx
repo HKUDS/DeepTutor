@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import SpaceSectionHeader from "@/components/space/SpaceSectionHeader";
 import EduHubImportModal from "@/components/space/EduHubImportModal";
+import { EduHubContribute } from "@/components/eduhub/EduHubContribute";
 import { isValidSkillName, slugifySkillName } from "@/lib/skill-slug";
 import {
   createSkill,
@@ -766,6 +767,9 @@ export default function SkillsSection() {
                 ) : null}
               </div>
               <div className="flex shrink-0 items-center gap-1">
+                {viewer.readOnly || viewer.loading || viewer.error ? null : (
+                  <EduHubContribute kind="skill" name={viewer.name} />
+                )}
                 {viewer.readOnly ? null : (
                   <button
                     onClick={() => {

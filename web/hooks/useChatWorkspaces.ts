@@ -1,57 +1,42 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { RECOVERY_PRINCIPAL_CHANGED, recoveryPrincipal } from "@/lib/recovery-principal";
+import { useCallback, useEffect } from "react";
+import { useChatWorkspaceList } from "./useChatWorkspaceList";
+import { useWorkspaceAccount } from "./useWorkspaceAccount";
+import { recoveryPrincipal } from "@/lib/recovery-principal";
 import { subscribeSessionChanges } from "@/lib/session-events";
-import { listWorkspaces, type ChatWorkspaceRegistration } from "@/lib/workspaces-api";
+import { listWorkspaces } from "@/lib/workspaces-api";
+import { chatWorkspaceList, refreshChatWorkspaces } from "@/lib/chat-workspaces-cache";
 
-import {
-  readCachedChatWorkspaces, writeCachedChatWorkspaces, workspaceCacheGeneration,
-} from "@/lib/chat-workspaces-cache";
-
-type WorkspaceList = { owner: string | null; rows: ChatWorkspaceRegistration[]; error: string };
-let latestRequest = 0;
-
-function subscribePrincipal(notify: () => void) {
-  window.addEventListener(RECOVERY_PRINCIPAL_CHANGED, notify);
-  return () => window.removeEventListener(RECOVERY_PRINCIPAL_CHANGED, notify);
+function refresh(owner: string) {
+  return refreshChatWorkspaces(owner, () => listWorkspaces(true), () => recoveryPrincipal() === owner);
 }
 
-function initialList(owner: string | null): WorkspaceList {
-  return { owner, rows: readCachedChatWorkspaces(owner), error: "" };
+// One listener and one request serve every mounted reader of the list.
+let readers = 0;
+let stopListening = () => {};
+
+function retain(owner: string): () => void {
+  if (readers++ === 0) {
+    stopListening = subscribeSessionChanges(() => {
+      const current = recoveryPrincipal();
+      if (current) void refresh(current);
+    });
+    void refresh(owner);
+  } else {
+    const list = chatWorkspaceList();
+    if (list.owner !== owner || !list.refreshing) void refresh(owner);
+  }
+  return () => {
+    if (--readers === 0) stopListening();
+  };
 }
 
+/** This account's workspaces, kept fresh while anything shows them. */
 export function useChatWorkspaces() {
-  const owner = useSyncExternalStore(subscribePrincipal, recoveryPrincipal, () => null);
-  const [list, setList] = useState(() => initialList(owner));
-
-  useEffect(() => {
-    let alive = true;
-    let requested = 0;
-    async function refresh() {
-      const request = ++latestRequest;
-      const generation = workspaceCacheGeneration();
-      requested = request;
-      const current = () => alive && request === requested && recoveryPrincipal() === owner && generation === workspaceCacheGeneration();
-      try {
-        const rows = await listWorkspaces(true);
-        if (!current()) return;
-        const next = { owner, rows: rows.filter((row) => row.kind === "workspace"), error: "" };
-        if (owner && request === latestRequest) writeCachedChatWorkspaces(owner, next.rows);
-        setList(next);
-      } catch (err) {
-        if (current()) setList((last) => ({
-          ...last,
-          error: err instanceof Error ? err.message : String(err),
-        }));
-      }
-    }
-    setList(initialList(owner));
-    void refresh();
-    const unsubscribe = subscribeSessionChanges(refresh);
-    return () => { alive = false; unsubscribe(); };
-  }, [owner]);
-
-  const visible = list.owner === owner ? list : initialList(owner);
-  return { workspaces: visible.rows, error: visible.error };
+  const owner = useWorkspaceAccount();
+  const list = useChatWorkspaceList();
+  useEffect(() => (owner ? retain(owner) : undefined), [owner]);
+  const retry = useCallback(() => { if (owner) void refresh(owner); }, [owner]);
+  return { ...list, retry };
 }

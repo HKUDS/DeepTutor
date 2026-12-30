@@ -43,7 +43,14 @@ def provider_endpoint(
     """Keep legacy endpoints exact for their original use; derive only new uses."""
     if service == source_service or {service, source_service} <= {"llm", "task"}:
         return url
-    base = url.rstrip("/")
+    # Keep query/fragment (e.g. Azure's ?api-version=...) out of the path
+    # suffix match and reattach it verbatim after deriving the new path.
+    split_at = min(
+        (index for index in (url.find("?"), url.find("#")) if index >= 0),
+        default=len(url),
+    )
+    head, tail = url[:split_at], url[split_at:]
+    base = head.rstrip("/")
     for suffix in (
         "/embeddings",
         "/api/embed",
@@ -76,8 +83,8 @@ def provider_endpoint(
             )
         else:
             path = parsed.path + "/embeddings"
-        return urlunsplit(parsed._replace(path=path))
-    return base
+        return urlunsplit(parsed._replace(path=path)) + tail
+    return base + tail
 
 
 def _source_default_url(source: dict, service: str | None) -> str:
@@ -115,6 +122,14 @@ def _source_default_url(source: dict, service: str | None) -> str:
         }
         spec = tables.get(service, {}).get(binding)
     return getattr(spec, "default_api_base", "") or ""
+
+
+def _is_vendor_chat_url(url: str, binding: str) -> bool:
+    """Whether *url* is on the host *binding*'s chat API is served from."""
+    from urllib.parse import urlsplit
+
+    default = _source_default_url({"binding": binding}, "llm")
+    return bool(default) and urlsplit(url).hostname == urlsplit(default).hostname
 
 
 def resolve_profile_provider(
@@ -183,6 +198,16 @@ def resolve_profile_provider(
         if default and source_url.rstrip("/") == default.rstrip("/"):
             result["base_url"] = target_default
             uses_default = True
+    if (
+        service == "search"
+        and source_service != "search"
+        and _is_vendor_chat_url(result["base_url"], binding)
+    ):
+        # Search adapters POST to their Base URL verbatim, so a chat address
+        # borrowed from the vendor's own connection is never a search endpoint.
+        # Blank selects the adapter's default. Other hosts stay as written: a
+        # gateway's key must not be redirected to the official API.
+        result["base_url"] = ""
     if override.get("base_url"):
         result["base_url"] = str(override["base_url"])
         uses_default = False
@@ -210,9 +235,25 @@ def resolve_profile_provider(
             for key in ("connection_id", "service", "profile_id")
         )
     )
-    for field in ("api_format", "wire_api"):
-        explicit = profile.get(field) if uses_profile_provider else None
-        result[field] = explicit if explicit and explicit != "auto" else source.get(field) or "auto"
+    profile_fmt = profile.get("api_format") if uses_profile_provider else None
+    profile_wire = profile.get("wire_api") if uses_profile_provider else None
+    if profile_fmt not in (None, "", "auto"):
+        result["api_format"] = profile_fmt
+        result["wire_api"] = profile_wire if profile_wire not in (None, "", "auto") else "auto"
+    elif profile_fmt in (None, "") and profile_wire not in (None, "", "auto"):
+        result.pop("api_format", None)
+        result["wire_api"] = profile_wire
+    else:
+        source_fmt = source.get("api_format")
+        if source_fmt not in (None, ""):
+            result["api_format"] = source_fmt
+            result["wire_api"] = source.get("wire_api") or "auto"
+        else:
+            # Keep ``api_format`` absent for legacy wire_api-only sources so
+            # ``resolve_llm_runtime_config`` translates ``wire_api`` without
+            # mistaking a user-selected ``api_format="auto"`` for unset.
+            result.pop("api_format", None)
+            result["wire_api"] = source.get("wire_api") or "auto"
     if source.get("owner_bound"):
         result["owner_bound"] = True
     result["name"] = source.get("name") or profile.get("name", "")
