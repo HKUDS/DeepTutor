@@ -6970,6 +6970,8 @@
   "quickSetup.step2.regionHint": "Khóa API gắn riêng với từng khu vực và không thể dùng chéo giữa các khu vực.",
   "quickSetup.region.minimax.cn": "Trung Quốc đại lục (api.minimaxi.com)",
   "quickSetup.region.minimax.global": "Quốc tế (api.minimax.io)",
+  "quickSetup.region.siliconflow.cn": "Trung Quốc đại lục (api.siliconflow.cn)",
+  "quickSetup.region.siliconflow.global": "Quốc tế (api.siliconflow.com)",
   "quickSetup.stage.provider": "Nhà cung cấp",
   "quickSetup.stage.connect": "Khóa API",
   "quickSetup.stage.models": "Mô hình",

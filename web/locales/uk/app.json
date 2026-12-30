@@ -6988,6 +6988,8 @@
   "quickSetup.step2.regionHint": "API-ключі прив'язані до регіону та не є взаємозамінними між регіонами.",
   "quickSetup.region.minimax.cn": "Китай (api.minimaxi.com)",
   "quickSetup.region.minimax.global": "Міжнародний (api.minimax.io)",
+  "quickSetup.region.siliconflow.cn": "Китай (api.siliconflow.cn)",
+  "quickSetup.region.siliconflow.global": "Міжнародний (api.siliconflow.com)",
   "quickSetup.stage.provider": "Провайдер",
   "quickSetup.stage.connect": "API-ключ",
   "quickSetup.stage.models": "Моделі",

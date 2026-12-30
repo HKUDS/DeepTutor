@@ -7036,6 +7036,8 @@
   "quickSetup.step2.regionHint": "Ключи привязаны к региону и не переносятся между регионами.",
   "quickSetup.region.minimax.cn": "Китай (api.minimaxi.com)",
   "quickSetup.region.minimax.global": "Международный (api.minimax.io)",
+  "quickSetup.region.siliconflow.cn": "Китай (api.siliconflow.cn)",
+  "quickSetup.region.siliconflow.global": "Международный (api.siliconflow.com)",
   "quickSetup.stage.provider": "Провайдер",
   "quickSetup.stage.connect": "API-ключ",
   "quickSetup.stage.models": "Модели",

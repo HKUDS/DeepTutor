@@ -6973,6 +6973,8 @@
   "quickSetup.step2.regionHint": "Les clés API sont propres à chaque région et ne sont pas interchangeables.",
   "quickSetup.region.minimax.cn": "Chine (api.minimaxi.com)",
   "quickSetup.region.minimax.global": "International (api.minimax.io)",
+  "quickSetup.region.siliconflow.cn": "Chine (api.siliconflow.cn)",
+  "quickSetup.region.siliconflow.global": "International (api.siliconflow.com)",
   "quickSetup.stage.provider": "Fournisseur",
   "quickSetup.stage.connect": "Clé API",
   "quickSetup.stage.models": "Modèles",

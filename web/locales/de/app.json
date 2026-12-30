@@ -6970,6 +6970,8 @@
   "quickSetup.step2.regionHint": "API-Keys gelten nur für die jeweilige Region und sind nicht übertragbar.",
   "quickSetup.region.minimax.cn": "China (api.minimaxi.com)",
   "quickSetup.region.minimax.global": "International (api.minimax.io)",
+  "quickSetup.region.siliconflow.cn": "China (api.siliconflow.cn)",
+  "quickSetup.region.siliconflow.global": "International (api.siliconflow.com)",
   "quickSetup.stage.provider": "Anbieter",
   "quickSetup.stage.connect": "API-Key",
   "quickSetup.stage.models": "Modelle",

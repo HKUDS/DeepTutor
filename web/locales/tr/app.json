@@ -6970,6 +6970,8 @@
   "quickSetup.step2.regionHint": "API anahtarları bölgeye özeldir ve bölgeler arasında paylaşılamaz.",
   "quickSetup.region.minimax.cn": "Çin (api.minimaxi.com)",
   "quickSetup.region.minimax.global": "Uluslararası (api.minimax.io)",
+  "quickSetup.region.siliconflow.cn": "Çin (api.siliconflow.cn)",
+  "quickSetup.region.siliconflow.global": "Uluslararası (api.siliconflow.com)",
   "quickSetup.stage.provider": "Sağlayıcı",
   "quickSetup.stage.connect": "API anahtarı",
   "quickSetup.stage.models": "Modeller",

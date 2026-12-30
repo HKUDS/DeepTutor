@@ -7000,6 +7000,8 @@
   "quickSetup.step2.regionHint": "Keys are region-specific and cannot be shared across regions.",
   "quickSetup.region.minimax.cn": "China (api.minimaxi.com)",
   "quickSetup.region.minimax.global": "International (api.minimax.io)",
+  "quickSetup.region.siliconflow.cn": "China (api.siliconflow.cn)",
+  "quickSetup.region.siliconflow.global": "International (api.siliconflow.com)",
   "quickSetup.stage.provider": "Provider",
   "quickSetup.stage.connect": "API key",
   "quickSetup.stage.models": "Models",
