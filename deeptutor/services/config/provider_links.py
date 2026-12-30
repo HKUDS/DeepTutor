@@ -132,6 +132,18 @@ def _is_vendor_chat_url(url: str, binding: str) -> bool:
     return bool(default) and urlsplit(url).hostname == urlsplit(default).hostname
 
 
+def _legacy_api_format(binding: str, wire_api: Any) -> str:
+    """Concrete ``api_format`` implied by a legacy ``wire_api`` value."""
+    from deeptutor.services.provider_registry import (
+        api_format_from_legacy,
+        canonical_provider_name,
+        find_by_name,
+    )
+
+    spec = find_by_name(canonical_provider_name(binding))
+    return api_format_from_legacy(spec, wire_api)
+
+
 def resolve_profile_provider(
     catalog: dict, service: str, profile: dict, model: dict | None = None
 ) -> dict:
@@ -241,7 +253,10 @@ def resolve_profile_provider(
         result["api_format"] = profile_fmt
         result["wire_api"] = profile_wire if profile_wire not in (None, "", "auto") else "auto"
     elif profile_fmt in (None, "") and profile_wire not in (None, "", "auto"):
-        result.pop("api_format", None)
+        # Legacy profile that only carries ``wire_api``: record the concrete
+        # format it has been running with instead of dropping the key, so
+        # callers reading ``resolved["api_format"]`` never hit a ``KeyError``.
+        result["api_format"] = _legacy_api_format(binding, profile_wire)
         result["wire_api"] = profile_wire
     else:
         source_fmt = source.get("api_format")
@@ -249,10 +264,12 @@ def resolve_profile_provider(
             result["api_format"] = source_fmt
             result["wire_api"] = source.get("wire_api") or "auto"
         else:
-            # Keep ``api_format`` absent for legacy wire_api-only sources so
-            # ``resolve_llm_runtime_config`` translates ``wire_api`` without
-            # mistaking a user-selected ``api_format="auto"`` for unset.
-            result.pop("api_format", None)
+            # A legacy ``wire_api``-only source has been running with the
+            # format ``api_format_from_legacy`` derives. Store that concrete
+            # value instead of deleting ``api_format``: an absent key made
+            # ``resolve_profile_provider`` callers raise ``KeyError`` and was
+            # indistinguishable from an old profile saved without the field.
+            result["api_format"] = _legacy_api_format(binding, source.get("wire_api"))
             result["wire_api"] = source.get("wire_api") or "auto"
     if source.get("owner_bound"):
         result["owner_bound"] = True
