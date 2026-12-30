@@ -122,14 +122,19 @@ def test_same_service_url_is_preserved_verbatim() -> None:
 
 
 @pytest.mark.asyncio
-async def test_query_suffix_end_to_end_adapter_post_urls(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("suffix", [QUERY, "#deploy", QUERY + "#deploy"])
+async def test_query_suffix_end_to_end_adapter_post_urls(
+    monkeypatch: pytest.MonkeyPatch, suffix: str
+) -> None:
     from deeptutor.services.config.model_catalog import _default_catalog
     from deeptutor.services.config.provider_runtime import (
         resolve_embedding_runtime_config,
+        resolve_imagegen_runtime_config,
         resolve_tts_runtime_config,
     )
     from deeptutor.services.embedding.client import EmbeddingClient
     from deeptutor.services.embedding.config import EmbeddingConfig
+    from deeptutor.services.generation_http import join_api_path
     from deeptutor.services.voice import synthesize_speech
 
     catalog = _default_catalog()
@@ -138,7 +143,7 @@ async def test_query_suffix_end_to_end_adapter_post_urls(monkeypatch: pytest.Mon
             "id": "prof-llm-src",
             "name": "Gateway LLM",
             "binding": "custom",
-            "base_url": CHAT_URL + QUERY,
+            "base_url": CHAT_URL + suffix,
             "api_key": "sk-test",
             "models": [{"id": "m-chat", "model": "gpt-4o"}],
         }
@@ -146,6 +151,7 @@ async def test_query_suffix_end_to_end_adapter_post_urls(monkeypatch: pytest.Mon
     for service, profile_id, model_id, model in (
         ("embedding", "p-emb", "m-emb", "text-embedding-3-small"),
         ("tts", "p-tts", "m-tts", "tts-1"),
+        ("imagegen", "p-img", "m-img", "gpt-image-1"),
     ):
         entry = catalog["services"][service]
         entry["profiles"] = [
@@ -164,8 +170,13 @@ async def test_query_suffix_end_to_end_adapter_post_urls(monkeypatch: pytest.Mon
 
     emb_cfg = resolve_embedding_runtime_config(catalog=catalog)
     tts_cfg = resolve_tts_runtime_config(catalog=catalog)
-    assert emb_cfg.effective_url == "https://gateway.example.com/v1/embeddings" + QUERY
-    assert tts_cfg.base_url == "https://gateway.example.com/v1" + QUERY
+    img_cfg = resolve_imagegen_runtime_config(catalog=catalog)
+    assert emb_cfg.effective_url == "https://gateway.example.com/v1/embeddings" + suffix
+    assert tts_cfg.base_url == "https://gateway.example.com/v1" + suffix
+    assert (
+        join_api_path(img_cfg.base_url, "/images/generations")
+        == "https://gateway.example.com/v1/images/generations" + suffix
+    )
 
     # The embedding adapter validates the visible endpoint on construction.
     client = EmbeddingClient(
@@ -208,6 +219,6 @@ async def test_query_suffix_end_to_end_adapter_post_urls(monkeypatch: pytest.Mon
     await synthesize_speech("hello", catalog=catalog)
 
     assert captured == [
-        "https://gateway.example.com/v1/embeddings" + QUERY,
-        "https://gateway.example.com/v1/audio/speech" + QUERY,
+        "https://gateway.example.com/v1/embeddings" + suffix,
+        "https://gateway.example.com/v1/audio/speech" + suffix,
     ]
