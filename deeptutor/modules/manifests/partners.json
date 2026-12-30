@@ -35,7 +35,7 @@
         "name": "partner",
         "description": "Personal learning companion for an authenticated Partner session.",
         "stages": ["responding"],
-        "tools_used": ["partner_read", "partner_search", "partner_memorize", "companion_agreement", "stay_quiet", "set_follow_up", "select_daily_question"]
+        "tools_used": ["partner_read", "partner_search", "partner_memorize", "companion_agreement", "stay_quiet", "set_follow_up", "select_daily_question", "answer_daily_question"]
       },
       "order": 20
     }
@@ -49,6 +49,9 @@
     },
     "partner_proactive": {
       "class_path": "deeptutor.capabilities.partner.loop:PartnerProactiveExtension"
+    },
+    "partner_daily_answer": {
+      "class_path": "deeptutor.capabilities.partner.daily_answer:PartnerDailyAnswerExtension"
     },
     "partner_authoring": {
       "class_path": "deeptutor.capabilities.partner_authoring.capability:PartnerAuthoringCapability"
@@ -93,6 +96,10 @@
     "select_daily_question": {
       "class_path": "deeptutor.capabilities.partner.daily_question:SelectDailyQuestionTool",
       "order": 106
+    },
+    "answer_daily_question": {
+      "class_path": "deeptutor.capabilities.partner.daily_answer:AnswerDailyQuestionTool",
+      "order": 107
     }
   },
   "routes": [
