@@ -6989,6 +6989,8 @@
   "quickSetup.step2.regionHint": "Klucze API są przypisane do regionu i nie działają między regionami.",
   "quickSetup.region.minimax.cn": "Chiny (api.minimaxi.com)",
   "quickSetup.region.minimax.global": "Międzynarodowy (api.minimax.io)",
+  "quickSetup.region.siliconflow.cn": "Chiny (api.siliconflow.cn)",
+  "quickSetup.region.siliconflow.global": "Międzynarodowy (api.siliconflow.com)",
   "quickSetup.stage.provider": "Dostawca",
   "quickSetup.stage.connect": "Klucz API",
   "quickSetup.stage.models": "Modele",

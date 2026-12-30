@@ -172,6 +172,10 @@ def _output_types(item: dict[str, Any]) -> set[str]:
     ):
         if isinstance(holder, dict):
             found += _values(holder.get("output_modalities"))
+    modalities = item.get("modalities")
+    if isinstance(modalities, dict):
+        # Gateways also group modalities as {"input": ..., "output": ...}.
+        found += _values(modalities.get("output"))
     metadata = item.get("inference_metadata")
     if isinstance(metadata, dict):
         found += _values(metadata.get("response_modality"))
@@ -227,6 +231,9 @@ def read_statement(item: dict[str, Any]) -> Statement:
 
     if not stated:
         stated = _from_endpoints(_values(item.get("endpoints")))
+        if item.get("tool_call") is True and not stated and "llm" not in denied:
+            # Chat routes on gateways can carry a generic type such as "model".
+            stated.add("llm")
     if _NONE not in stated or stated - {_NONE}:
         outputs = _output_types(item)
         stated |= _words(outputs) - {"llm"}

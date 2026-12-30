@@ -6967,6 +6967,8 @@
   "quickSetup.step2.regionHint": "Az API-kulcsok régióhoz kötöttek, és nem használhatók másik régióban.",
   "quickSetup.region.minimax.cn": "Kína (api.minimaxi.com)",
   "quickSetup.region.minimax.global": "Nemzetközi (api.minimax.io)",
+  "quickSetup.region.siliconflow.cn": "Kína (api.siliconflow.cn)",
+  "quickSetup.region.siliconflow.global": "Nemzetközi (api.siliconflow.com)",
   "quickSetup.stage.provider": "Szolgáltató",
   "quickSetup.stage.connect": "API-kulcs",
   "quickSetup.stage.models": "Modellek",
