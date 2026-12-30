@@ -165,6 +165,36 @@ def test_search_matches_history(partners_root: Path) -> None:
     assert "calculus limits" in result.content
 
 
+def test_search_uses_partner_turn_in_shared_workspace(partners_root: Path) -> None:
+    from deeptutor.multi_user.models import CurrentUser
+    from deeptutor.multi_user.paths import get_current_path_service, scope_for_user
+    from deeptutor.partners.config.paths import get_partner_user_sessions_dir
+    from deeptutor.services.partners.interaction import (
+        build_partner_turn_context,
+        partner_turn_context,
+    )
+
+    owner = CurrentUser("u_owner", "owner", "user", scope_for_user("u_owner", is_admin=False))
+    store = PartnerSessionStore(get_partner_user_sessions_dir(PID, owner.id))
+    store.append("s1", "user", "shared workspace calculus question")
+
+    # A shared content workspace runs with the owner as the current user;
+    # only the partner turn context carries the partner id.
+    with user_context(owner):
+        turn = build_partner_turn_context(
+            PID,
+            owner,
+            store,
+            legacy_own_memory=get_current_path_service(),
+        )
+        with partner_turn_context(turn):
+            result = _run(PartnerSearchTool().execute(query="calculus"))
+
+    assert result.success, result.content
+    assert result.metadata["count"] == 1
+    assert "shared workspace calculus question" in result.content
+
+
 def test_search_skips_tool_messages(partners_root: Path) -> None:
     store = PartnerSessionStore(get_partner_sessions_dir(PID))
     store.append("s1", "tool", "calculus tool payload noise")

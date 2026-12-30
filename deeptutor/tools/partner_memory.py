@@ -57,7 +57,13 @@ def _resolve_partner_id() -> str | None:
     """The active partner id, or ``None`` when not inside a partner scope."""
     from deeptutor.core.identities import PARTNER_USER_PREFIX
     from deeptutor.multi_user.context import get_current_user_or_none
+    from deeptutor.services.partners.interaction import get_partner_turn_context
 
+    # A shared content workspace runs as its owner. The turn still owns the
+    # partner's identity and the actor-scoped session store.
+    turn = get_partner_turn_context()
+    if turn is not None:
+        return turn.partner_id
     user = get_current_user_or_none()
     user_id = user.scope.user_id if user and user.scope else ""
     if not user_id.startswith(PARTNER_USER_PREFIX):
