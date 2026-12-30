@@ -722,8 +722,7 @@ export default function ChatWorkspace() {
   // Fonts change line metrics. Wait for them before the transcript's first
   // mount so the initial paint and the first auto-scroll pin happen together.
   const [transcriptSettled, setTranscriptSettled] = useState(!sessionIdParam);
-  // KaTeX is a separate chunk too. A transcript containing maths must wait
-  // for it, or the raw `$...$` line boxes are replaced after the first paint.
+  // Give KaTeX a brief head start to avoid a layout shift on fast loads.
   const [mathReady, setMathReady] = useState(false);
   // A load that ended without a session: terminal, and retryable. Kept
   // separate from `sessionLoading` so the overlay can tell "still
@@ -1604,17 +1603,21 @@ export default function ChatWorkspace() {
       setMathReady(true);
       return;
     }
-    let alive = true;
     setMathReady(false);
-    void preloadMarkdownMath()
-      .then(() => {
-        if (alive) setMathReady(true);
-      })
-      .catch(() => {
-        if (alive) setMathReady(true);
-      });
+    let alive = true;
+    const reveal = () => {
+      if (alive) setMathReady(true);
+    };
+    // RichMarkdownRenderer can show the source while KaTeX keeps loading.
+    const deadline = window.setTimeout(reveal, 250);
+    const mathSettled = () => {
+      window.clearTimeout(deadline);
+      reveal();
+    };
+    void preloadMarkdownMath().then(mathSettled, mathSettled);
     return () => {
       alive = false;
+      window.clearTimeout(deadline);
     };
   }, [hasMathContent]);
 
