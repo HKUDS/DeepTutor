@@ -87,3 +87,22 @@ def test_auto_api_format_and_auto_wire_api_keep_default_resolution() -> None:
     catalog = _catalog(wire_api="auto")
     resolved = provider_runtime.resolve_llm_runtime_config(catalog)
     assert (resolved.api_format, resolved.wire_api) == ("auto", "auto")
+
+
+def test_normalized_referring_profile_still_inherits_legacy_source_wire_api() -> None:
+    catalog = _catalog(wire_api="responses")
+    catalog["services"]["llm"]["profiles"][1]["api_format"] = "auto"
+    catalog["services"]["llm"]["profiles"][1]["wire_api"] = "auto"
+    resolved = provider_runtime.resolve_llm_runtime_config(catalog)
+    assert (resolved.api_format, resolved.wire_api) == ("openai_responses", "responses")
+
+
+def test_switching_back_to_auto_is_not_overridden_by_stale_wire_api_mirror() -> None:
+    catalog = _catalog(wire_api="responses")
+    catalog["services"]["llm"]["profiles"][0]["api_format"] = "auto"
+    via_ref = provider_runtime.resolve_llm_runtime_config(catalog)
+    direct = provider_runtime.resolve_llm_runtime_config(
+        catalog, llm_selection={"profile_id": "prof-legacy", "model_id": "m-leg"}
+    )
+    assert (via_ref.api_format, via_ref.wire_api) == ("auto", "auto")
+    assert (direct.api_format, direct.wire_api) == ("auto", "auto")

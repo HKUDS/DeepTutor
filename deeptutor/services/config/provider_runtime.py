@@ -908,13 +908,8 @@ def resolve_llm_runtime_config(
     )
 
     # Profiles written before ``api_format`` existed carry only ``wire_api``.
-    # ``resolve_profile_provider`` fills in ``api_format="auto"`` for linked
-    # sources that only declare ``wire_api``, so an unset/auto format must not
-    # mask a non-auto legacy ``wire_api`` (#2759).
     # Settle the protocol before choosing its vendor-specific default address.
-    if configured_api_format is None or (
-        configured_api_format == "auto" and configured_wire_api != "auto"
-    ):
+    if configured_api_format is None:
         api_format = api_format_from_legacy(spec, configured_wire_api)
     else:
         api_format = api_format_for_provider(configured_api_format, spec)
