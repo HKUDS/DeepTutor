@@ -44,6 +44,18 @@ Interactive HTML pages belong to your account and always render inside an isolat
 - Excludes tags that cannot run safely offline (`<base>`, `<iframe>`, `<object>`, `<embed>`, `<form>`, and `<meta http-equiv="refresh">`).
 - Inlines all scripts, styles, and assets—external `src`/`href`/`srcset` URLs and CSS `@import` or `url(...)` references to external files are rejected (only in-page `#` anchors and `data:` URIs are permitted).
 
+### Drag a skill into chat to install it
+
+Drop a skill folder, a ZIP archive, or a single `SKILL.md` on the composer and say "install this", or just send it. DeepTutor reads the content first, tells you what the skill does and what to watch for, then shows an install card with the number of files, whether it includes scripts, and which files are left out.
+
+- Nothing is written to your account library until you press **Install**. The original files are copied as they are; the model never rewrites them.
+- When an archive holds several skills, say which ones you want. Each gets its own card.
+- If you already have a skill with the same name, the button reads **Replace**, and nothing is overwritten until you press it.
+- If the current workspace only allows chosen skills, the new one is added to its list. You can use it from your next message on.
+- Scripts that come with a skill can be read but not run directly. Images, PDFs, and other binary files are left out.
+
+You can also drop a skill in just to ask whether it looks safe, without installing it. Partner conversations do not support this; choose a partner's skills in its settings.
+
 <a id="eduhub"></a>
 
 ## 2. Import community Skills & lessons from EduHub
