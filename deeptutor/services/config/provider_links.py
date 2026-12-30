@@ -235,9 +235,25 @@ def resolve_profile_provider(
             for key in ("connection_id", "service", "profile_id")
         )
     )
-    for field in ("api_format", "wire_api"):
-        explicit = profile.get(field) if uses_profile_provider else None
-        result[field] = explicit if explicit and explicit != "auto" else source.get(field) or "auto"
+    profile_fmt = profile.get("api_format") if uses_profile_provider else None
+    profile_wire = profile.get("wire_api") if uses_profile_provider else None
+    if profile_fmt not in (None, "", "auto"):
+        result["api_format"] = profile_fmt
+        result["wire_api"] = profile_wire if profile_wire not in (None, "", "auto") else "auto"
+    elif profile_fmt in (None, "") and profile_wire not in (None, "", "auto"):
+        result.pop("api_format", None)
+        result["wire_api"] = profile_wire
+    else:
+        source_fmt = source.get("api_format")
+        if source_fmt not in (None, ""):
+            result["api_format"] = source_fmt
+            result["wire_api"] = source.get("wire_api") or "auto"
+        else:
+            # Keep ``api_format`` absent for legacy wire_api-only sources so
+            # ``resolve_llm_runtime_config`` translates ``wire_api`` without
+            # mistaking a user-selected ``api_format="auto"`` for unset.
+            result.pop("api_format", None)
+            result["wire_api"] = source.get("wire_api") or "auto"
     if source.get("owner_bound"):
         result["owner_bound"] = True
     result["name"] = source.get("name") or profile.get("name", "")
