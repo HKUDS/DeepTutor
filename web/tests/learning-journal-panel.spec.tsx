@@ -37,7 +37,7 @@ describe("Learning journal overview", () => {
     render(<LearningJournalPanel />);
     await screen.findByRole("alert");
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-    await screen.findByText("Your tutor has no mission for you yet. Ask it to set one in conversation.");
+    await screen.findByText("journal.emptyTitle");
     expect(screen.queryByRole("alert")).toBeNull();
   });
   it("does not display an old workspace response after switching", async () => {
@@ -46,7 +46,7 @@ describe("Learning journal overview", () => {
     const view = render(<LearningJournalPanel />);
     route.workspace = "b";
     view.rerender(<LearningJournalPanel />);
-    await screen.findByText("No session handoff yet.");
+    await screen.findByText("journal.emptyTitle");
     resolve({ ...empty, mission: { ...empty.mission, topic: "Old workspace secret" } });
     await waitFor(() => expect(screen.queryByText("Old workspace secret")).toBeNull());
   });

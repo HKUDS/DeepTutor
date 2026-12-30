@@ -23,14 +23,18 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 import json
+import logging
 from typing import Any
 
 from deeptutor.modules.catalog import module_enabled
 from deeptutor.tools.builtin import (
     BUILTIN_TOOL_NAMES,
     CONFIGURABLE_BUILTIN_TOOL_NAMES,
+    PARTNER_BUILTIN_TOOL_NAMES,
     USER_TOGGLEABLE_TOOL_NAMES,
 )
+
+logger = logging.getLogger(__name__)
 
 # Tools whose mounting is owned by the pipeline (auto-on under specific
 # context conditions), not by the user's composer toggles. Membership here
@@ -80,6 +84,8 @@ _ALWAYS_ON_TOOLS: tuple[str, ...] = (
     "learning_update",
     "web_fetch",
     "github",
+    "eduhub_search",
+    "eduhub_present",
     "ask_user",
     "cron",
 )
@@ -231,7 +237,7 @@ def compose_enabled_tools(
     3. Active loop capabilities' *owned* tools (``capability_owned``) — the
        capability's own tools, added on top.
     4. Always-on auto-mounts (``write_memory`` / ``learning_status`` / ``learning_update`` / ``web_fetch`` / ``github`` /
-       ``ask_user`` / ``cron``).
+       ``eduhub_search`` / ``eduhub_present`` / ``ask_user`` / ``cron``).
 
     A loop capability (solve, mastery) reuses the *full* chat surface and only
     *adds* its owned tools — it never curates or suppresses the reused
@@ -483,13 +489,37 @@ def partner_can_record_questions() -> bool:
         return False
 
 
+def current_user_id() -> str:
+    """Id of the active user for sandbox/tool binding, or ``"anonymous"``."""
+    try:
+        from deeptutor.multi_user.context import get_current_user
+
+        return str(get_current_user().id or "anonymous")
+    except Exception:
+        return "anonymous"
+
+
+def current_owner_id() -> str:
+    """Id of the owning account for owner-keyed provider state (MCP / CLI)."""
+    try:
+        from deeptutor.multi_user.paths import current_owner_id as _current_owner_id
+
+        return _current_owner_id()
+    except Exception:
+        logger.debug("owner id resolution failed", exc_info=True)
+        return ""
+
+
 __all__ = [
     "AUTO_MOUNTED_TOOLS",
+    "PARTNER_BUILTIN_TOOL_NAMES",
     "PARTNER_SUPPRESSED_TOOLS",
     "ToolMountFlags",
     "WORKSPACE_BASELINE_TOOLS",
     "admin_enabled_optional_tools",
     "compose_enabled_tools",
+    "current_owner_id",
+    "current_user_id",
     "default_optional_tools",
     "partner_can_record_questions",
     "tools_gated_by",

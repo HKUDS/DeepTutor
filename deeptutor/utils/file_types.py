@@ -97,6 +97,7 @@ class FileTypeRouter:
         ".svelte",
         # Python
         ".py",
+        ".ipynb",
         # JVM languages
         ".java",
         ".kt",
@@ -331,10 +332,15 @@ class FileTypeRouter:
             .replace("\r", "\n")
         )
 
-        if Path(file_path).suffix.lower() == ".bib":
+        suffix = Path(file_path).suffix.lower()
+        if suffix == ".bib":
             from deeptutor.utils.bibtex_converter import bibtex_to_markdown
 
             return bibtex_to_markdown(text, Path(file_path).stem)
+        if suffix == ".ipynb":
+            from deeptutor.utils.ipynb_converter import ipynb_to_markdown
+
+            return ipynb_to_markdown(text, Path(file_path).stem)
         return text
 
     @classmethod
@@ -379,6 +385,19 @@ class FileTypeRouter:
         from deeptutor.services.parsing.service import get_parse_service
 
         return get_parse_service().accepted_extensions()
+
+    @classmethod
+    def upload_extensions_for_engine(cls, engine: str) -> set[str]:
+        """Formats a knowledge base pinned to ``engine`` can index.
+
+        A pinned engine has no fallback parser, but text files are read directly
+        whatever the engine. An engine that detects formats itself is limited to
+        the known ones, which are all that indexing collects from disk.
+        """
+        from deeptutor.services.parsing.engines.factory import get_parser
+
+        formats = {extension.lower() for extension in get_parser(engine).supported_formats()}
+        return formats | cls.TEXT_EXTENSIONS if formats else cls.get_supported_extensions()
 
     @classmethod
     def active_parser_accepts_any_format(cls) -> bool:

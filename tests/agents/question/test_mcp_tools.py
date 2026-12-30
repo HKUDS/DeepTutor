@@ -706,13 +706,15 @@ async def test_tool_scope_exception_fails_closed_while_keeping_pageindex_tools(
     pi_tool = _FakePageIndexTool()
     pipeline = QuestionPipeline(language="en", kb_name="pi-kb")
     pipeline.registry = _make_registry(obs)
-    pipeline._pageindex_tool_context = SimpleNamespace(
-        provider="pageindex",
-        registry=ScopedToolRegistry(base=pipeline.registry, overlay=[pi_tool]),
-        tools=(pi_tool,),
-        instructions="",
-        documents={},
-    )
+    pipeline._pageindex_tool_context = {
+        "pi-kb": SimpleNamespace(
+            provider="pageindex",
+            registry=ScopedToolRegistry(base=pipeline.registry, overlay=[pi_tool]),
+            tools=(pi_tool,),
+            instructions="",
+            documents={},
+        )
+    }
     monkeypatch.setattr(
         pipeline,
         "_tool_scope",
@@ -758,13 +760,15 @@ async def test_pageindex_only_stays_authorized_without_duplicates_or_spurious_lo
 
     pipeline = QuestionPipeline(language="en", kb_name="pi-kb")
     pipeline.registry = _make_registry(blocked_mcp)
-    pipeline._pageindex_tool_context = SimpleNamespace(
-        provider="pageindex",
-        registry=ScopedToolRegistry(base=pipeline.registry, overlay=[pi_tool]),
-        tools=(pi_tool,),
-        instructions="Read structure first.",
-        documents={"notes.pdf": "doc-1"},
-    )
+    pipeline._pageindex_tool_context = {
+        "pi-kb": SimpleNamespace(
+            provider="pageindex",
+            registry=ScopedToolRegistry(base=pipeline.registry, overlay=[pi_tool]),
+            tools=(pi_tool,),
+            instructions="Read structure first.",
+            documents={"notes.pdf": "doc-1"},
+        )
+    }
 
     ctx = UnifiedContext(session_id="s-pi", user_message="quiz me", knowledge_bases=["pi-kb"])
     await pipeline._prepare_deferred_tools(ctx)
@@ -786,13 +790,15 @@ async def test_pageindex_and_mcp_coexist_without_duplicates_or_contradictory_man
 
     pipeline = QuestionPipeline(language="en", kb_name="pi-kb")
     pipeline.registry = _make_registry(obs)
-    pipeline._pageindex_tool_context = SimpleNamespace(
-        provider="pageindex",
-        registry=ScopedToolRegistry(base=pipeline.registry, overlay=[pi_tool]),
-        tools=(pi_tool,),
-        instructions="Read structure first.",
-        documents={"notes.pdf": "doc-1"},
-    )
+    pipeline._pageindex_tool_context = {
+        "pi-kb": SimpleNamespace(
+            provider="pageindex",
+            registry=ScopedToolRegistry(base=pipeline.registry, overlay=[pi_tool]),
+            tools=(pi_tool,),
+            instructions="Read structure first.",
+            documents={"notes.pdf": "doc-1"},
+        )
+    }
 
     ctx = UnifiedContext(session_id="s-both", user_message="quiz me", knowledge_bases=["pi-kb"])
     await pipeline._prepare_deferred_tools(ctx)
@@ -845,13 +851,15 @@ async def test_failing_mcp_manager_preserves_pageindex_tools_and_localized_refus
     pi_tool = _FakePageIndexTool()
     pipeline = QuestionPipeline(language="zh", kb_name="pi-kb")
     pipeline.registry = _make_registry(obs)
-    pipeline._pageindex_tool_context = SimpleNamespace(
-        provider="pageindex",
-        registry=ScopedToolRegistry(base=pipeline.registry, overlay=[pi_tool]),
-        tools=(pi_tool,),
-        instructions="先查看目录结构。",
-        documents={"notes.pdf": "doc-1"},
-    )
+    pipeline._pageindex_tool_context = {
+        "pi-kb": SimpleNamespace(
+            provider="pageindex",
+            registry=ScopedToolRegistry(base=pipeline.registry, overlay=[pi_tool]),
+            tools=(pi_tool,),
+            instructions="先查看目录结构。",
+            documents={"notes.pdf": "doc-1"},
+        )
+    }
 
     ctx = UnifiedContext(session_id="s-fail-pi", user_message="出题", knowledge_bases=["pi-kb"])
     await pipeline._prepare_deferred_tools(ctx)
@@ -1186,7 +1194,7 @@ async def test_exclusive_knowledge_capability_suppresses_provider_tools_like_cha
     ctx = UnifiedContext(session_id="s-exclusive", user_message="quiz me")
 
     monkeypatch.setattr(
-        "deeptutor.agents.question.pipeline.any_exclusive_capability_active",
+        "deeptutor.agents.loop.pipeline.any_exclusive_capability_active",
         lambda _ctx: True,
     )
     await pipeline._prepare_deferred_tools(ctx)
@@ -1200,7 +1208,7 @@ async def test_exclusive_knowledge_capability_suppresses_provider_tools_like_cha
 
     # Sanity: the same surface is offered again once no capability is exclusive.
     monkeypatch.setattr(
-        "deeptutor.agents.question.pipeline.any_exclusive_capability_active",
+        "deeptutor.agents.loop.pipeline.any_exclusive_capability_active",
         lambda _ctx: False,
     )
     await pipeline._prepare_deferred_tools(ctx)
@@ -1222,13 +1230,15 @@ async def test_non_native_model_keeps_pageindex_overlay_without_connecting_mcp(
     pi_tool = _FakePageIndexTool()
     pipeline = QuestionPipeline(language="en", kb_name="pi-kb")
     pipeline.registry = _make_registry(obs)
-    pipeline._pageindex_tool_context = SimpleNamespace(
-        provider="pageindex",
-        registry=ScopedToolRegistry(base=pipeline.registry, overlay=[pi_tool]),
-        tools=(pi_tool,),
-        instructions="",
-        documents={},
-    )
+    pipeline._pageindex_tool_context = {
+        "pi-kb": SimpleNamespace(
+            provider="pageindex",
+            registry=ScopedToolRegistry(base=pipeline.registry, overlay=[pi_tool]),
+            tools=(pi_tool,),
+            instructions="",
+            documents={},
+        )
+    }
     ctx = UnifiedContext(session_id="s-ollama-pi", user_message="quiz me")
     await pipeline._prepare_deferred_tools(ctx)
 
@@ -1280,13 +1290,15 @@ async def test_fallback_registry_failure_denies_provider_tools_without_raising(
     pi_tool = _FakePageIndexTool()
     pipeline = QuestionPipeline(language="en", kb_name="pi-kb")
     pipeline.registry = _make_registry(obs)
-    pipeline._pageindex_tool_context = SimpleNamespace(
-        provider="pageindex",
-        registry=pipeline.registry,
-        tools=(pi_tool,),
-        instructions="",
-        documents={},
-    )
+    pipeline._pageindex_tool_context = {
+        "pi-kb": SimpleNamespace(
+            provider="pageindex",
+            registry=pipeline.registry,
+            tools=(pi_tool,),
+            instructions="",
+            documents={},
+        )
+    }
     ctx = UnifiedContext(session_id="s-registry-broken", user_message="quiz me")
     await pipeline._prepare_deferred_tools(ctx)
 
@@ -1354,3 +1366,79 @@ async def test_book_quiz_generation_survives_provider_failure(
     assert payload["questions"][0]["question_id"] == "q1"
     assert seen and seen[0].session_id == "book-book-smoke"
     assert meta["completed"] == 1
+
+
+@pytest.mark.asyncio
+async def test_multi_kb_pageindex_and_mcp_coexist_without_collisions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Multiple PageIndex KBs + a RAG KB + MCP tools work together without
+    overlay collisions, duplicate schemas, or leaking PageIndex into the
+    Extended Tools manifest."""
+    pi_first = _FakePageIndexTool("pageindex_cloud_read")
+    pi_second = _FakePageIndexTool("pageindex_cloud_kb2_read")
+    obs = _FakeMCPTool(server="obsidian", tool_name="read_note")
+
+    async def fake_build_pageindex(
+        kb_name: str,
+        *,
+        base_registry: Any,
+        namespace: str = "",
+    ) -> Any:
+        if kb_name == "text-kb":
+            return None
+        tool = pi_first if not namespace else pi_second
+        return SimpleNamespace(
+            provider="pageindex",
+            registry=ScopedToolRegistry(base=base_registry, overlay=[tool]),
+            tools=(tool,),
+            instructions=f"Instructions for {kb_name}.",
+            documents={f"{kb_name}.pdf": f"doc-{kb_name}"},
+        )
+
+    monkeypatch.setattr(
+        "deeptutor.services.rag.pipelines.pageindex.tools.build_pageindex_tool_context",
+        fake_build_pageindex,
+    )
+
+    pipeline = QuestionPipeline(language="en")
+    pipeline.registry = _make_registry(obs)
+    ctx = UnifiedContext(
+        session_id="s-multi-pi-mcp",
+        user_message="quiz me",
+        knowledge_bases=["cloud1", "cloud2", "text-kb"],
+    )
+
+    await pipeline._prepare_pageindex_tools(ctx.knowledge_bases)
+    await pipeline._prepare_deferred_tools(ctx)
+
+    # Base registry stays untouched; all tools resolve through tool_lookup.
+    assert pipeline.registry.get(pi_first.name) is None
+    assert pipeline.registry.get(pi_second.name) is None
+    assert pipeline.tool_lookup.get(pi_first.name) is pi_first
+    assert pipeline.tool_lookup.get(pi_second.name) is pi_second
+
+    manifest = pipeline._deferred_tools_manifest(ctx)
+    assert "mcp_obsidian_read_note" in manifest
+    assert pi_first.name not in manifest
+    assert pi_second.name not in manifest
+
+    schemas = pipeline._build_llm_tool_schemas(ctx)
+    names = [s["function"]["name"] for s in schemas]
+    assert names.count(pi_first.name) == 1
+    assert names.count(pi_second.name) == 1
+    assert "load_tools" in names
+
+    assert (await pipeline.tool_lookup.execute(pi_first.name, page=1)).success is True
+    assert (await pipeline.tool_lookup.execute(pi_second.name, page=2)).success is True
+    assert (await pipeline.tool_lookup.execute("mcp_obsidian_read_note", path="a.md")).success
+
+    # Degraded path (MCP outage) still preserves every PageIndex KB's tools.
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.get_mcp_manager",
+        lambda: (_ for _ in ()).throw(RuntimeError("mcp down")),
+    )
+    await pipeline._prepare_deferred_tools(ctx)
+    assert (await pipeline.tool_lookup.execute(pi_first.name, page=1)).success is True
+    assert (await pipeline.tool_lookup.execute(pi_second.name, page=2)).success is True
+    assert not (await pipeline.tool_lookup.execute("mcp_obsidian_read_note", path="a.md")).success
