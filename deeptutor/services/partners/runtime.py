@@ -658,8 +658,11 @@ class PartnerRunner:
                 _, token = activate_llm_selection(self.config.llm_selection or None)
                 try:
                     result = await collect_candidate(get_turn_engine().execute(context))
-                    if result.outcome == "reply" and check.follow_up:
-                        return replace(result, follow_up=check.follow_up)
+                    if result.outcome == "reply":
+                        if check.follow_up:
+                            result = replace(result, follow_up=check.follow_up)
+                        if check.learning_events:
+                            result = replace(result, learning_events=list(check.learning_events))
                     return result
                 finally:
                     reset_llm_selection(token)
@@ -1156,6 +1159,12 @@ class PartnerRunner:
             partner_ext["scope"] = options.companion
             if extra_context and not proactive:
                 partner_ext["extra_context"] = extra_context
+            if not proactive:
+                quoted_message_id = str(
+                    (msg.metadata or {}).get("_quoted_message_id") or ""
+                ).strip()
+                if quoted_message_id:
+                    partner_ext["quoted_message_id"] = quoted_message_id
         return context
 
     def _resolved_enabled_tools(self) -> list[str]:

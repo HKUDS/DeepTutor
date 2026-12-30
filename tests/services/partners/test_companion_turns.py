@@ -289,6 +289,37 @@ async def test_daily_question_is_an_unpublished_candidate(owner, runner, daily, 
     assert runner.bus.outbound.empty()
 
 
+@pytest.mark.asyncio
+async def test_proactive_candidate_carries_learning_events_from_check(
+    owner, runner, daily, fake_orchestrator, monkeypatch
+):
+    from deeptutor.capabilities.partner.scope import ProactiveCheck
+    from deeptutor.core.stream import StreamEvent, StreamEventType
+
+    records = [{"kind": "daily_question", "question_id": "q-1", "topic": "矩阵"}]
+    script = [
+        StreamEvent(
+            StreamEventType.RESULT,
+            source="partner",
+            metadata={"completed": True, "response": "今日一题", "partner_outcome": "reply"},
+        ),
+        StreamEvent(StreamEventType.DONE, source="partner", metadata={"status": "completed"}),
+    ]
+
+    async def handle(self, context):
+        check = context.extension("partner")["scope"].proactive
+        assert isinstance(check, ProactiveCheck)
+        check.learning_events.extend(records)
+        for event in script:
+            yield event
+
+    monkeypatch.setattr(fake_orchestrator, "handle", handle)
+    result = await runner.run_proactive(daily, is_current=lambda: True)
+
+    assert (result.outcome, result.content) == ("reply", "今日一题")
+    assert result.learning_events == records
+
+
 @pytest.fixture
 def optional_trigger(owner, runner):
     from datetime import datetime, timezone
@@ -470,6 +501,40 @@ async def test_parallel_accounts_do_not_share_context_or_silence(
     )
     model([{"content": "看主元的位置。", "finish_reason": "stop"}])
     assert await runner.process_message(web_message(owner)) == "看主元的位置。"
+
+
+@pytest.mark.asyncio
+async def test_user_turn_exposes_quoted_original_message_id(owner, runner, fake_orchestrator):
+    from deeptutor.core.stream import StreamEvent
+    from deeptutor.services.companion.module_service import reset_scheduler
+
+    fake_orchestrator.script = [
+        StreamEvent(StreamEventType.RESULT, source="partner", metadata={"response": "继续这道题。"})
+    ]
+    quoted = web_message(owner)
+    quoted.metadata["_quoted_message_id"] = "cmp-quoted-1"
+    reset_scheduler()
+    try:
+        assert await runner.process_message(quoted) == "继续这道题。"
+    finally:
+        reset_scheduler()
+    (context,) = fake_orchestrator.seen_contexts
+    assert context.extension("partner")["quoted_message_id"] == "cmp-quoted-1"
+    assert "_quoted_message_id" not in (context.metadata.get("channel_metadata") or {})
+
+    fake_orchestrator.seen_contexts.clear()
+    fake_orchestrator.script = [
+        StreamEvent(StreamEventType.RESULT, source="partner", metadata={"response": "按普通聊天。"})
+    ]
+    plain = web_message(owner)
+    plain.metadata["_quoted_message_id"] = "  "
+    reset_scheduler()
+    try:
+        assert await runner.process_message(plain) == "按普通聊天。"
+    finally:
+        reset_scheduler()
+    (plain_context,) = fake_orchestrator.seen_contexts
+    assert "quoted_message_id" not in plain_context.extension("partner")
 
 
 @pytest.mark.asyncio
