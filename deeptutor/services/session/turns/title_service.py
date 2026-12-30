@@ -154,7 +154,16 @@ class SessionTitleService:
             return
 
         try:
-            await self.store.update_session_title(session_id, title)
+            # Re-check after the LLM call: the user may have renamed the chat
+            # (or deleted it) while the title model was running, and a manual
+            # title always wins over a generated one.
+            latest = await self.store.get_session(session_id)
+            if not latest:
+                return
+            latest_title = str(latest.get("title") or "").strip()
+            if latest_title and latest_title != "New conversation":
+                return
+            stored = await self.store.update_session_title(session_id, title)
         except Exception:
             # Not debug: the conversation keeps its placeholder title forever
             # and nothing else reports it. A silent failure here is how the
@@ -162,6 +171,11 @@ class SessionTitleService:
             logger.warning(
                 "Could not store generated title for session %s", session_id, exc_info=True
             )
+            return
+
+        if stored is False:
+            # The row vanished (or the store reported failure): broadcasting
+            # SESSION_META would resurrect stale metadata on connected clients.
             return
 
         await self._publish_live_event(
