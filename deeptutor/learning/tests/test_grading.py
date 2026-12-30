@@ -399,3 +399,42 @@ class TestExactVerdictNumeric:
         assert self._verdict("a) 1.000; b) 260", "a) 1.000; b) 250") is None
         assert self._verdict("1250", "Goodwill = 1.250; NCI = 300") is None
         assert self._verdict("a) 1.000; b) 250", "a) 1.000; b) 250").result == "correct"
+
+
+class TestPartialLabelMatching:
+    """Regression tests for #4123: partially labelled numeric answers."""
+
+    def test_conflicting_partial_assignment_is_not_credited_positionally(self):
+        res = numeric_equivalent("y=3; 4", "x=3; y=4")
+        assert (res.comparable, res.correct) == (False, False)
+
+    def test_unlabelled_and_fully_labelled_answers_still_match(self):
+        assert numeric_equivalent("3; 4", "x=3; y=4").correct is True
+        assert numeric_equivalent("y=4; x=3", "x=3; y=4").correct is True
+        assert numeric_equivalent("x=3; 4", "x=3; y=4").correct is True
+        wrong = numeric_equivalent("y=3; x=4", "x=3; y=4")
+        assert (wrong.comparable, wrong.correct) == (True, False)
+
+    def test_part_number_vs_variable_assignment_distinction(self):
+        # Part number "a)" on a variable-labelled key "b=3; a=4" is not a conflicting assignment.
+        assert numeric_equivalent("a) 3; 4", "b=3; a=4").correct is True
+        # Explicit variable assignment "a=3" conflicts with key "b=3; a=4".
+        conflict = numeric_equivalent("a=3; 4", "b=3; a=4")
+        assert (conflict.comparable, conflict.correct) == (False, False)
+        # Conflicting part numbers on a part-numbered key are rejected.
+        part_conflict = numeric_equivalent("b) 3; 4", "a) 3; b) 4")
+        assert (part_conflict.comparable, part_conflict.correct) == (False, False)
+
+    def test_conflicting_partial_assignment_defers_exact_verdict_to_judge(self):
+        from deeptutor.learning.models import PendingQuestion
+        from deeptutor.learning.semantic_assessment import exact_verdict
+
+        q = PendingQuestion(
+            question_id="q-partial-label",
+            knowledge_point_id="kp1",
+            prompt="Solve x + y = 7, y - x = 1",
+            question_type="short",
+            expected_answer="x=3; y=4",
+            accepted_answers=[],
+        )
+        assert exact_verdict(q, "y=3; 4") is None

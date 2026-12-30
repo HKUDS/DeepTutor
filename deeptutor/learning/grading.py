@@ -190,29 +190,33 @@ def _parse_number(text: str) -> _Number | None:
     return _Number(readings, implied, percent, "".join(currencies), unit, text.strip())
 
 
-def _numeric_parts(text: str) -> list[tuple[str | None, _Number]] | None:
-    """Split an answer into numeric parts, or None if any part is not numeric."""
-    parts: list[tuple[str | None, _Number]] = []
+def _numeric_parts(text: str) -> list[tuple[str | None, str | None, _Number]] | None:
+    """Split an answer into ``(label, kind, number)`` parts, or None if not numeric."""
+    parts: list[tuple[str | None, str | None, _Number]] = []
     for chunk in re.split(r"[;\n]+", str(text or "")):
         labels = list(_LABEL.finditer(chunk))
         if labels and chunk[: labels[0].start()].strip():
             return None
-        bodies: list[tuple[str | None, str]] = (
-            [(None, chunk)]
+        bodies: list[tuple[str | None, str | None, str]] = (
+            [(None, None, chunk)]
             if not labels
             else [
-                ((m["item"] or m["name"]).lower(), chunk[m.end() : n.start() if n else None])
+                (
+                    (m["item"] or m["name"]).lower(),
+                    "item" if m["item"] else "name",
+                    chunk[m.end() : n.start() if n else None],
+                )
                 for m, n in zip(labels, [*labels[1:], None])
             ]
         )
-        for label, body in bodies:
+        for label, kind, body in bodies:
             body = body.strip().rstrip(",").strip()
             if not body and label is None:
                 continue
             number = _parse_number(body)
             if number is None:
                 return None
-            parts.append((label, number))
+            parts.append((label, kind, number))
     return parts or None
 
 
@@ -349,14 +353,24 @@ def numeric_equivalent(user_answer: str, expected_answer: str) -> NumericResult:
         return NumericResult(False, False)
     if len(keys) != len(given):
         return NumericResult(True, False)
-    key_labels, given_labels = [k for k, _ in keys], [g for g, _ in given]
+    key_labels, given_labels = [k for k, _, _ in keys], [g for g, _, _ in given]
     labelled = None not in key_labels + given_labels and len(set(key_labels)) == len(keys)
     if labelled and set(key_labels) != set(given_labels):
         return NumericResult(False, False)
-    by_label = dict(given)
+    # Reject positional fallback when a partial answer assigns a conflicting label
+    # (part numbers like "a) 3; 4" on a variable-labelled key "b=3; a=4" are not a conflict).
+    if not labelled and any(
+        g_label is not None
+        and k_label is not None
+        and g_label != k_label
+        and not (g_kind == "item" and k_kind == "name")
+        for (k_label, k_kind, _), (g_label, g_kind, _) in zip(keys, given)
+    ):
+        return NumericResult(False, False)
+    by_label = {label: number for label, _, number in given}
     pairs = [
-        (label or given[i][0], by_label[label] if labelled else given[i][1], key)
-        for i, (label, key) in enumerate(keys)
+        (label or given[i][0], by_label[label] if labelled else given[i][2], key)
+        for i, (label, _, key) in enumerate(keys)
     ]
     decisive, options = _conventions([g for _, g, _ in pairs], [k for _, _, k in pairs])
     outcomes = []
