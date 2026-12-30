@@ -114,7 +114,6 @@ def prepare_share(issue: dict[str, Any]) -> dict[str, Any]:
         raise Rejected(str(exc)) from exc
     if not validator.SKILL_SPEC.is_valid_name(slug):
         raise Rejected("The skill's name may hold only a-z, 0-9 and single hyphens.")
-    files.pop("eduhub.json", None)
 
     record = _record(validator.SKILLS_DIR, login, slug)
     old_card, old_files = _published(record)

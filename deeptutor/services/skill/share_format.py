@@ -23,6 +23,7 @@ ISSUE_MAX_CHARS = 65_536
 # The catalog's own lists, which `scripts/validate_eduhub.py` enforces.
 Track = Literal["academics", "skills-interests", "educators", "companions"]
 TRACKS: tuple[str, ...] = get_args(Track)
+CARD_FILE = "eduhub.json"
 SUMMARY_LOCALES = ("zh", "zh-cn", "zh-tw", "ja", "es", "fr", "ar", "ru", "hi", "pt", "th", "pl")
 
 _OPEN = "<!-- deeptutor-skill-share v1 "
@@ -37,10 +38,11 @@ class ShareFormatError(ValueError):
 
 
 def is_safe_path(path: str) -> bool:
-    """Whether *path* stays inside the skill folder and is valid on every system."""
+    """Whether a file at *path* stays in the skill folder, apart from the catalog card."""
     parts = path.split("/")
     return (
         len(path) <= 200
+        and parts[0].lower() != CARD_FILE
         and not _UNSAFE.search(path)
         and all(
             part and not part.startswith(".") and part == part.strip() and not part.endswith(".")
@@ -73,7 +75,9 @@ def read(body: str) -> tuple[str, dict[str, Any], dict[str, str]]:
         if not inflate.eof:
             raise ShareFormatError("The skill is larger than EduHub accepts.")
         package = json.loads(raw)
-    except (binascii.Error, zlib.error, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        # JSON can spell characters that no file can hold.
+        json.dumps(package, ensure_ascii=False).encode("utf-8")
+    except (binascii.Error, zlib.error, UnicodeError, json.JSONDecodeError) as exc:
         raise ShareFormatError("The skill in this issue is damaged.") from exc
 
     name, card, files = (
@@ -99,6 +103,7 @@ def read(body: str) -> tuple[str, dict[str, Any], dict[str, str]]:
 
 
 __all__ = [
+    "CARD_FILE",
     "ISSUE_MAX_CHARS",
     "SUMMARY_LOCALES",
     "TRACKS",

@@ -26,6 +26,7 @@ from . import spec
 from .hub import DEFAULT_HUB
 from .service import SkillNotFoundError, SkillService
 from .share_format import (
+    CARD_FILE,
     ISSUE_MAX_CHARS,
     SUMMARY_LOCALES,
     TRACKS,
@@ -36,7 +37,6 @@ from .share_format import (
 
 logger = logging.getLogger(__name__)
 
-_CARD_FILE = "eduhub.json"
 _NAME_CHARS = 80
 _SUMMARY_CHARS = 600
 _TAG_CHARS = 32
@@ -182,7 +182,7 @@ def _collect(service: SkillService, name: str) -> _Package:
         relative = path.relative_to(root)
         rel = relative.as_posix()
         if (
-            rel in {spec.SKILL_FILE, _CARD_FILE}
+            rel in {spec.SKILL_FILE, CARD_FILE}
             or any(part.startswith(".") or part == "__pycache__" for part in relative.parts)
             or (path.is_dir() and not path.is_symlink())
         ):

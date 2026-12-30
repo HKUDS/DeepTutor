@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import importlib.util
 import json
 import os
@@ -9,6 +10,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import zlib
 
 import pytest
 
@@ -252,6 +254,8 @@ def test_nobody_can_write_to_another_account(repository, library) -> None:
         ({"../../escape.md": "x"}, {}, "File name not allowed"),
         ({"/etc/x.md": "x"}, {}, "File name not allowed"),
         ({".github/x.yml": "x"}, {}, "File name not allowed"),
+        ({"EduHub.json": "{}"}, {}, "File name not allowed"),
+        ({"eduhub.json/x.md": "x"}, {}, "File name not allowed"),
         ({"a.md": "x", "A.md": "y"}, {}, "Two files have the same name"),
         ({"a": "x", "a/b.md": "y"}, {}, "Two files have the same name"),
         ({"run.exe": "x"}, {}, "file type not installable"),
@@ -280,6 +284,10 @@ def test_the_folder_name_cannot_be_forged(repository, name: str) -> None:
 
 
 def test_a_damaged_package_is_refused_and_a_quoted_marker_is_ignored(repository) -> None:
+    text = json.dumps({"name": "x", "card": {}, "files": {"SKILL.md": "\ud800"}}).encode()
+    packed = base64.b64encode(zlib.compress(text)).decode()
+    unwritable = f"<!-- deeptutor-skill-share v1 {packed} -->"
+    assert "damaged" in repository.receive(unwritable)["rejected"]
     assert "damaged" in repository.receive("<!-- deeptutor-skill-share v1 AAAA -->")["rejected"]
     repository.merge()
     quoted = "Why does it write `<!-- deeptutor-skill-share v1 AAAA -->` there?"
