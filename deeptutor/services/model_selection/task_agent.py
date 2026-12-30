@@ -37,19 +37,10 @@ def task_model_agent(factory: Callable[..., A]) -> A | None:
         )
     except Exception:
         return None
-    agent: Any = factory(
-        api_key=config.api_key,
-        base_url=config.base_url,
-        api_version=getattr(config, "api_version", None),
-    )
-    agent.model = config.model
-    agent.binding = getattr(config, "binding", None) or agent.binding
-    effort = getattr(config, "reasoning_effort", None)
 
-    # The agent outlives this function, so its LLM methods must install the
-    # task config while they run. Without the scope, the factory reads the
-    # main model's scoped config and drops task-only wire_api, api_format,
-    # extra_headers and context_window.
+    # Install the task config during construction as well as each LLM call so
+    # BaseAgent.__init__ and factory._resolve_call_config never inherit the
+    # main model's api_version, credentials, extra_headers, or context_window.
     @contextmanager
     def _task_llm_config():
         token = set_scoped_llm_config(config)
@@ -58,11 +49,23 @@ def task_model_agent(factory: Callable[..., A]) -> A | None:
         finally:
             reset_scoped_llm_config(token)
 
+    with _task_llm_config():
+        agent: Any = factory(
+            api_key=config.api_key,
+            base_url=config.base_url,
+            api_version=getattr(config, "api_version", None),
+        )
+    agent.model = config.model
+    agent.binding = getattr(config, "binding", None) or agent.binding
+    effort = getattr(config, "reasoning_effort", None)
+
     stream = getattr(agent, "stream_llm", None)
     if callable(stream):
 
-        def _stream_llm(*args: Any, reasoning_effort: str | None = None, **kwargs: Any) -> Any:
-            call_kwargs = {**kwargs, "reasoning_effort": reasoning_effort or effort}
+        def _stream_llm(*args: Any, **kwargs: Any) -> Any:
+            call_kwargs = dict(kwargs)
+            if call_kwargs.get("reasoning_effort") is None and effort:
+                call_kwargs["reasoning_effort"] = effort
             if inspect.isasyncgenfunction(stream):
 
                 async def _generate():

@@ -154,3 +154,52 @@ async def test_task_model_agent_installs_task_config_for_call_llm(tmp_path, monk
         assert llm_config_module.get_llm_config() is main_config
     finally:
         llm_config_module.reset_scoped_llm_config(token)
+
+
+@pytest.mark.asyncio
+async def test_task_model_agent_isolates_constructor_from_azure_main_config(
+    tmp_path, monkeypatch
+) -> None:
+    store = ModelCatalogService(path=tmp_path / "model_catalog.json")
+    store.save(_catalog())
+    monkeypatch.setattr(model_catalog, "get_model_catalog_service", lambda: store)
+    monkeypatch.setattr(factory, "chain_configured", lambda: False)
+    monkeypatch.setattr(
+        base_agent, "get_agent_params", lambda module_name: {"temperature": 0.2, "max_tokens": 4096}
+    )
+    monkeypatch.setattr(
+        base_agent,
+        "get_prompt_manager",
+        lambda: SimpleNamespace(load_prompts=lambda **kwargs: {}),
+    )
+
+    captured: list = []
+    monkeypatch.setattr(
+        factory,
+        "acquire_runtime_provider",
+        lambda cfg: (captured.append(cfg), contextlib.nullcontext(_FakeStreamProvider()))[1],
+    )
+
+    azure_main = llm_config_module.LLMConfig(
+        model="gpt-4o",
+        api_key="sk-azure-main",
+        base_url="https://main.openai.azure.com",
+        api_version="2024-02-01",
+        binding="azure",
+        provider_name="azure",
+        context_window=8192,
+    )
+    token = llm_config_module.set_scoped_llm_config(azure_main)
+    try:
+        agent = task_model_agent(lambda **kw: CodeGeneratorAgent(language="en", **kw))
+        assert agent is not None
+        assert agent.api_version is None
+        assert agent.context_window != azure_main.context_window
+        chunks = [chunk async for chunk in agent.stream_llm(user_prompt="x", system_prompt="s")]
+        assert chunks == ["o", "k"]
+    finally:
+        llm_config_module.reset_scoped_llm_config(token)
+
+    assert len(captured) == 1
+    assert (captured[0].api_format, captured[0].wire_api) == ("openai_responses", "responses")
+    assert captured[0].extra_headers == {"X-Gateway-Auth": "gateway-secret"}
