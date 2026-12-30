@@ -97,26 +97,34 @@ def _config_fingerprint(config: Any) -> str:
 
     Never keep raw credentials in the health table: a short SHA-256 digest is
     enough to notice that an operator replaced a key, endpoint, protocol or
-    model while the profile/model IDs stayed the same.
+    model while the profile/model IDs stayed the same. Fields are canonicalized
+    across ``LLMConfig`` (services) and ``LLMClientConfig`` (chat) so both paths
+    share one entry without resetting each other's cooldowns.
     """
     if config is None:
         return ""
-    fields = (
-        "model",
-        "api_key",
-        "base_url",
-        "effective_url",
-        "binding",
-        "provider_name",
-        "provider_mode",
-        "api_version",
-        "extra_headers",
-        "wire_api",
-        "api_format",
+    raw_headers = getattr(config, "extra_headers", None)
+    headers = dict(raw_headers) if isinstance(raw_headers, Mapping) else raw_headers or {}
+    values = (
+        ("model", _freeze(getattr(config, "model", None) or "")),
+        ("api_key", _freeze(getattr(config, "api_key", None) or "")),
+        (
+            "endpoint",
+            _freeze(
+                getattr(config, "effective_url", None) or getattr(config, "base_url", None) or ""
+            ),
+        ),
+        (
+            "provider",
+            _freeze(
+                getattr(config, "provider_name", None) or getattr(config, "binding", None) or ""
+            ),
+        ),
+        ("api_version", _freeze(getattr(config, "api_version", None) or "")),
+        ("extra_headers", _freeze(headers)),
+        ("wire_api", _freeze(getattr(config, "wire_api", None) or "auto")),
+        ("api_format", _freeze(getattr(config, "api_format", None) or "auto")),
     )
-    values = tuple((name, _freeze(getattr(config, name, None))) for name in fields)
-    if all(value is None for _, value in values):
-        return ""
     return hashlib.sha256(repr(values).encode("utf-8")).hexdigest()[:16]
 
 
@@ -213,16 +221,16 @@ class ProviderHealthRegistry:
                 return "closed"
             return health.state
 
-    def clear_disabled(self) -> None:
-        """Drop auth/model-missing disables after an admin catalog apply.
+    def clear_disabled(self, *, owner_id: str | None = None) -> None:
+        """Drop auth/model-missing disables after a credential or catalog update.
 
         Rate-limit and transport cooldowns stay intact: only a ``disabled``
-        entry means "waiting for an operator edit", and an applied catalog is
-        the signal that such an edit happened.
+        entry means "waiting for an operator edit", and an applied catalog or
+        completed OAuth sign-in is the signal that such an edit happened.
         """
         with self._lock:
             for key, health in list(self._health.items()):
-                if health.state == "disabled":
+                if health.state == "disabled" and (owner_id is None or key[0] == owner_id):
                     del self._health[key]
 
     def reset(self) -> None:

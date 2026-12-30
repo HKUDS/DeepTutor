@@ -143,7 +143,6 @@ def test_catalog_apply_clears_auth_disables_but_keeps_cooldowns(monkeypatch) -> 
     )
     monkeypatch.setattr(settings_router, "get_model_catalog_service", lambda: service)
     monkeypatch.setattr(settings_router, "clear_llm_config_cache", lambda: None)
-    monkeypatch.setattr("deeptutor.services.llm.client.reset_llm_client", lambda: None)
     monkeypatch.setattr("deeptutor.services.embedding.client.reset_embedding_client", lambda: None)
 
     registry = failover.ProviderHealthRegistry()
@@ -165,5 +164,66 @@ def test_catalog_apply_clears_auth_disables_but_keeps_cooldowns(monkeypatch) -> 
     proposed["services"]["llm"]["profiles"][0]["api_key"] = "fixed-key"
     with settings_router._runtime_catalog_write():
         service.save(proposed)
+    assert registry.state_for("u1", broken) == "closed"
+    assert registry.state_for("u1", rate_limited) == "cooling"
+
+
+def test_chat_and_services_configs_share_identical_fingerprint_and_cooldown() -> None:
+    from deeptutor.agents.loop.pipeline import LLMClientConfig
+
+    services_cfg = LLMConfig(
+        model="gpt-4o",
+        api_key="sk-same",
+        base_url="https://api.openai.com/v1",
+        effective_url="https://api.openai.com/v1",
+        binding="openai",
+        provider_name="openai",
+        provider_mode="standard",
+        extra_headers={},
+    )
+    chat_cfg = LLMClientConfig(
+        binding="openai",
+        model="gpt-4o",
+        api_key="sk-same",
+        base_url="https://api.openai.com/v1",
+        api_version=None,
+        extra_headers=None,
+        reasoning_effort=None,
+        wire_api="auto",
+        api_format="auto",
+    )
+    services_cand = failover.Candidate("openai", "gpt-4o", services_cfg)
+    chat_cand = failover.Candidate("openai", "gpt-4o", chat_cfg)  # type: ignore[arg-type]
+
+    registry = failover.ProviderHealthRegistry()
+    registry.record_failure("u1", chat_cand, LLMAuthenticationError("401"))
+    assert registry.is_available("u1", services_cand) is False
+    assert registry.state_for("u1", services_cand) == "disabled"
+
+    registry.reset()
+    registry.record_failure("u1", chat_cand, LLMRateLimitError("429"))
+    assert registry.is_available("u1", services_cand) is False
+    assert registry.state_for("u1", services_cand) == "cooling"
+
+
+def test_oauth_relogin_clears_disabled_failover_entries(monkeypatch) -> None:
+    from deeptutor.services import github_copilot_auth
+    from deeptutor.services.codebuddy_auth import CodeBuddyAuthService
+
+    registry = failover.ProviderHealthRegistry()
+    monkeypatch.setattr(failover, "REGISTRY", registry)
+
+    broken = _candidate(api_key="", base_url="")
+    rate_limited = _candidate(profile="prof-2")
+    registry.record_failure("u1", broken, LLMAuthenticationError("401 expired oauth"))
+    registry.record_failure("u1", rate_limited, LLMRateLimitError("429", retry_after=300))
+
+    github_copilot_auth._evict_owner_providers("owner-1")
+    assert registry.state_for("u1", broken) == "closed"
+    assert registry.state_for("u1", rate_limited) == "cooling"
+
+    registry.record_failure("u1", broken, LLMAuthenticationError("401 expired codebuddy"))
+    svc = CodeBuddyAuthService()
+    svc._mark_connected(None)
     assert registry.state_for("u1", broken) == "closed"
     assert registry.state_for("u1", rate_limited) == "cooling"
