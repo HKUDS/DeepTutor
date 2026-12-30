@@ -7,6 +7,8 @@ normal outcome, not a crash.
 
 from __future__ import annotations
 
+import contextvars
+
 import pytest
 
 from deeptutor.services.config import test_runner as test_runner_module
@@ -48,3 +50,51 @@ def test_cancel_known_run_sets_flag_and_reports_true(runner: ConfigTestRunner) -
 
     assert runner.cancel(run.id) is True
     assert run.cancelled
+
+
+class _RecordingThread:
+    """Capture the worker target instead of running it."""
+
+    instances: list["_RecordingThread"] = []
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        self.target = kwargs.get("target")
+        self.args = kwargs.get("args", ())
+        _RecordingThread.instances.append(self)
+
+    def start(self) -> None:
+        pass
+
+
+def test_start_propagates_caller_context_to_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Owner-scoped lookups in the worker must see the triggering user.
+
+    ``start`` spawns a thread, which does not inherit ``ContextVar`` values
+    on its own; without propagation the worker resolves credentials for the
+    local-admin fallback instead of the authenticated caller (issue #4133).
+    """
+    _RecordingThread.instances = []
+    monkeypatch.setattr(test_runner_module.threading, "Thread", _RecordingThread)
+    runner = ConfigTestRunner()
+    seen: list[str | None] = []
+    monkeypatch.setattr(
+        runner, "_run_sync", lambda run, catalog: seen.append(_OWNER.get())
+    )
+
+    token = _OWNER.set("u_admin")
+    try:
+        runner.start("llm", catalog={})
+    finally:
+        _OWNER.reset(token)
+
+    (thread,) = _RecordingThread.instances
+    assert _OWNER.get() is None
+    thread.target(*thread.args)
+    assert seen == ["u_admin"]
+
+
+_OWNER: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "test_owner", default=None
+)
