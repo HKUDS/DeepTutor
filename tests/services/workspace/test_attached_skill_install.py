@@ -39,7 +39,9 @@ def _zip(files: dict[str, str | bytes]) -> bytes:
 
 def _attach(attachment_id: str, filename: str, data: bytes) -> None:
     async def run() -> None:
-        await get_sqlite_session_store().ensure_session(SESSION)
+        store = get_sqlite_session_store()
+        if await store.get_session(SESSION) is None:
+            await store.create_session(session_id=SESSION)
         await get_attachment_store().put(
             session_id=SESSION, attachment_id=attachment_id, filename=filename, data=data
         )
