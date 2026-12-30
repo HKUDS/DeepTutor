@@ -3774,7 +3774,7 @@ class LearningService:
             pending_binding = None
         # Ordered turns let a later correction supersede an earlier claim; a
         # flat string made a withdrawn claim an open contradiction (#3539).
-        learner_answer_field = (
+        learner_answer_field: dict[str, object] = (
             {"learner_turns": [{"turn": i, "text": text} for i, text in enumerate(turns, 1)]}
             if len(turns) > 1
             else {"answer": answer}

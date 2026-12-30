@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import SplitResult, urlsplit, urlunsplit
 
 import aiohttp
@@ -205,7 +205,7 @@ def _is_offered(row: dict[str, Any]) -> bool:
 
 def _next_page(
     payload: Any, params: dict[str, str | int], consumed: int, listing: Listing
-) -> dict[str, str | int] | None | bool:
+) -> dict[str, str | int] | None | Literal[False]:
     """Parameters of the next page, ``None`` at the end, ``False`` when it is lost."""
     if not isinstance(payload, dict):
         return None
