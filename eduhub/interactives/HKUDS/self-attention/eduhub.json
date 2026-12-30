@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Self-attention explorer",
+  "name_zh": "自注意力机制沙盒",
+  "summary": "Click tokens in a sentence and tune softmax temperature to see how Transformers route context.",
+  "summary_zh": "点击句子中的词元并调节 Softmax 温度，直观观察 Transformer 自注意力如何分配权重。",
+  "category": "stem",
+  "tags": ["ai", "transformer", "attention", "llm", "人工智能", "大模型", "注意力机制"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

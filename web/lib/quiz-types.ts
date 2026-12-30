@@ -22,14 +22,18 @@ export interface DeepQuestionFormConfig {
    */
   question_types: NormalizedQuizQuestionType[];
   /**
-   * Per-type quantity targets (sums to num_questions when non-empty).
-   * Only populated when ≥2 types are selected and the user has tweaked
-   * the ratio bar; empty means "distribute evenly across allowed types".
+   * The split the user last set on the ratio bar. It applies only while it
+   * matches the selected types and the count; read it through
+   * `quizTypeCounts`, which falls back to an even split.
    */
   per_type_counts: Partial<Record<NormalizedQuizQuestionType, number>>;
   paper_path: string;
   max_questions: number;
 }
+
+/** Upper bounds of `DeepQuestionRequestConfig` in the backend request contract. */
+export const QUIZ_COUNT_MAX = 50;
+export const QUIZ_PAPER_QUESTIONS_MAX = 100;
 
 export const DEFAULT_QUIZ_CONFIG: DeepQuestionFormConfig = {
   mode: "custom",
@@ -293,6 +297,42 @@ export function summarizeQuizConfig(
   ].join(" · ");
 }
 
+/** Every selected type gets at least one question. */
+export function minQuizCount(cfg: DeepQuestionFormConfig): number {
+  return Math.max(1, cfg.question_types.length);
+}
+
+/**
+ * How many questions each selected type gets. The panel shows this and the
+ * request sends it, so the two cannot disagree. Empty when there is nothing to
+ * split: fewer than two types, or a count that is not valid (yet).
+ */
+export function quizTypeCounts(
+  cfg: DeepQuestionFormConfig,
+): Partial<Record<NormalizedQuizQuestionType, number>> {
+  const { question_types: types, num_questions: total } = cfg;
+  if (
+    types.length < 2 ||
+    !Number.isInteger(total) ||
+    total < types.length ||
+    total > QUIZ_COUNT_MAX
+  ) {
+    return {};
+  }
+  const saved = types.map((type) => cfg.per_type_counts[type] ?? 0);
+  const savedFits =
+    saved.every((count) => Number.isInteger(count) && count >= 1) &&
+    saved.reduce((sum, count) => sum + count, 0) === total;
+  const base = Math.floor(total / types.length);
+  const extra = total % types.length;
+  return Object.fromEntries(
+    types.map((type, i) => [
+      type,
+      savedFits ? saved[i] : base + (i < extra ? 1 : 0),
+    ]),
+  );
+}
+
 /**
  * Build the `config` payload to send over WebSocket for a quiz generation
  * request.
@@ -307,19 +347,11 @@ export function buildQuizWSConfig(
       max_questions: cfg.max_questions,
     };
   }
-  // Only forward per-type counts when >=2 types are selected AND the user
-  // actually populated counts that sum to num_questions. Otherwise let
-  // the backend distribute freely across the allowed set.
-  const countsValid =
-    cfg.question_types.length >= 2 &&
-    Object.keys(cfg.per_type_counts).length > 0 &&
-    Object.values(cfg.per_type_counts).reduce((sum, v) => sum + (v || 0), 0) ===
-      cfg.num_questions;
   return {
     mode: "custom",
     num_questions: cfg.num_questions,
     difficulty: cfg.difficulty === "auto" ? "" : cfg.difficulty,
     question_types: cfg.question_types,
-    per_type_counts: countsValid ? cfg.per_type_counts : {},
+    per_type_counts: quizTypeCounts(cfg),
   };
 }

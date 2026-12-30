@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Neural network decision boundary",
+  "name_zh": "神经网络非线性边界",
+  "summary": "Train a live neural network on circles, XOR, and two moons while tuning hidden neurons and activation functions.",
+  "summary_zh": "在同心圆、异或与双月牙数据上实时训练神经网络，调节隐藏神经元数与激活函数观察非线性边界。",
+  "category": "stem",
+  "tags": ["neural-network", "deep-learning", "backprop", "classification", "神经网络", "深度学习", "决策边界"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

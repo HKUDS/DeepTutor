@@ -21,8 +21,11 @@ from typing import Any
 
 from deeptutor.services.config import load_system_settings
 from deeptutor.services.keypool import KeyPool, primary_api_key
-from deeptutor.services.llm import get_token_limit_kwargs, supports_tools
-from deeptutor.services.llm.capabilities import catalog_capability_override
+from deeptutor.services.llm import get_token_limit_kwargs
+from deeptutor.services.llm.capabilities import (
+    catalog_capability_override,
+    effective_capabilities,
+)
 from deeptutor.services.llm.exceptions import (
     LLMProviderError,
     LLMProviderTransportError,
@@ -33,12 +36,14 @@ from deeptutor.services.llm.openai_http_client import (
 )
 from deeptutor.services.llm.reasoning_params import (
     build_openai_compatible_reasoning_kwargs,
+    is_adaptive_minimax,
 )
 from deeptutor.services.provider_registry import (
     api_format_for_provider,
     api_format_from_legacy,
     effective_backend,
     find_by_name,
+    is_openai_reasoning_model,
     model_overrides_for,
     normalize_api_format,
     wire_api_for_provider,
@@ -461,7 +466,7 @@ def _build_native_provider_adapter(
         spec.name == "openai"
         and not config.api_version
         and "api.openai.com" in endpoint
-        and any(token in model for token in ("gpt-5", "o1", "o3", "o4"))
+        and is_openai_reasoning_model(model)
     ):
         # Reuse the services provider: it already converts messages, tools,
         # streaming events and token limits for the Responses API.
@@ -494,6 +499,8 @@ class _ProviderOpenAIAdapter:
             await close()
 
     async def _create_completion(self, **kwargs: Any) -> Any:
+        if self._provider.__class__.__name__ == "AnthropicProvider":
+            kwargs["respect_output_ceiling"] = True
         stream = bool(kwargs.pop("stream", False))
         messages = kwargs.pop("messages", [])
         model = kwargs.pop("model", None)
@@ -504,9 +511,10 @@ class _ProviderOpenAIAdapter:
         if max_tokens is None:
             max_tokens = kwargs.pop("max_tokens", 4096)
         reasoning_effort = kwargs.pop("reasoning_effort", None)
-        if getattr(self._provider, "_binding", "") in {"minimax", "minimax_anthropic"} and (
-            model or self._provider.default_model
-        ).lower() in {"minimax-m3.1-flash", "minimax-m3"}:
+        if getattr(self._provider, "_binding", "") in {
+            "minimax",
+            "minimax_anthropic",
+        } and is_adaptive_minimax(model or self._provider.default_model):
             # Convert the facade's OpenAI-only controls back to intent before
             # the native Anthropic provider builds its protocol-specific body.
             extra_body = dict(kwargs.pop("extra_body", None) or {})
@@ -878,12 +886,22 @@ def build_provider_extra_kwargs(
 def can_use_native_tool_calling(
     *, binding: str, model: str | None, api_format: str = "auto"
 ) -> bool:
-    """Whether the current provider supports OpenAI-style function calling.
+    """Whether to call tools natively on this model.
+
+    A capability the user declared on the model in Settings wins outright —
+    that is the whole point of letting them declare it.
+    """
+    declared = catalog_capability_override(binding, model, "supports_tools")
+    if declared is not None:
+        return declared
+    return native_tools_by_default(binding=binding, model=model, api_format=api_format)
+
+
+def native_tools_by_default(*, binding: str, model: str | None, api_format: str = "auto") -> bool:
+    """What "Auto" means for tool calling, whatever the user declared.
 
     Resolution order:
 
-    0. A capability the user declared on the model in Settings wins outright —
-       that is the whole point of letting them declare it.
     1. Native provider adapters backed by Anthropic or OpenAI Codex support tools.
     2. Local OpenAI-compatible servers (Ollama, vLLM, LM Studio, llama.cpp,
        Lemonade, OVMS, …) and anything in ``_NATIVE_TOOL_BLOCKED_BINDINGS`` are
@@ -899,15 +917,12 @@ def can_use_native_tool_calling(
        To opt a cloud provider out, add its binding to
        ``_NATIVE_TOOL_BLOCKED_BINDINGS``.
     """
-    declared = catalog_capability_override(binding, model, "supports_tools")
-    if declared is not None:
-        return declared
     spec = find_by_name(binding)
     backend = effective_backend(spec, api_format)
     if spec and backend in _NATIVE_TOOL_BACKENDS:
         return True
     if binding in _NATIVE_TOOL_BLOCKED_BINDINGS or (spec and spec.is_local):
         return False
-    if supports_tools(binding, model):
+    if effective_capabilities(binding, model)["tools"]:
         return True
     return bool(spec and backend == "openai_compat")

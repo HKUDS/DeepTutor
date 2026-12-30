@@ -539,7 +539,14 @@ def _install_request_workspace(request) -> None:
             ("/api/skills", "/api/space/mcp")
         )
         management = path.startswith(
-            ("/api/settings", "/api/auth", "/api/multi-user", "/api/task-board", "/api/calendar")
+            (
+                "/api/settings",
+                "/api/auth",
+                "/api/multi-user",
+                "/api/task-board",
+                "/api/calendar",
+                "/api/feedback",
+            )
         )
         selected = install_workspace_scope(
             None if management or catalog_management else header if header is not None else query
@@ -697,19 +704,20 @@ _LEARNER_SETTINGS_WRITE_ROUTES = frozenset(
         # their own scope directory. Data migration/export/root-migration
         # routes under the same prefix stay denied — they move data across
         # scopes and carry no internal admin gate.
-        ("PUT", "/api/settings/workspace"),
-        ("POST", "/api/settings/workspace/validate"),
         ("POST", "/api/settings/workspace/registrations"),
         ("PATCH", "/api/settings/workspace/registrations/{workspace_id}"),
     }
 )
 
 
-_LEARNER_VOICE_ROUTES = frozenset(
+_LEARNER_CHAT_ROUTES = frozenset(
     {
         # Chat composer: record a message, then read an answer aloud.
         ("POST", "/api/voice/stt"),
         ("POST", "/api/voice/tts"),
+        # The chat home reads and refreshes the current user's starter prompts.
+        ("GET", "/api/dashboard/suggestions"),
+        ("POST", "/api/dashboard/suggestions/refresh"),
     }
 )
 
@@ -754,12 +762,9 @@ def _learning_surface_for_path(
     # prefix match would open too much.
     if route_path and (method.upper(), route_path) in _LEARNER_SETTINGS_WRITE_ROUTES:
         return "chat"
-    # Recording a question and reading an answer aloud run through the shared
-    # voice router, whose module contract is "any authenticated user may call
-    # it". Both endpoints belong to the chat composer, so map them to "chat" on
-    # the resolved route template like the settings writes above: matching the
-    # /api/voice prefix would also admit the admin voice-catalog routes (#2437).
-    if route_path and (method.upper(), route_path) in _LEARNER_VOICE_ROUTES:
+    # The chat home and composer use individual routes on the dashboard and
+    # voice routers. Their other routes have separate access requirements.
+    if route_path and (method.upper(), route_path) in _LEARNER_CHAT_ROUTES:
         return "chat"
     # Choosing the model for a chat turn is part of chat. The handler is
     # already grant-filtered. Match this exact path only: a prefix of
@@ -795,6 +800,10 @@ async def require_learning_surface(
     )
 
     route_path = _resolved_route_path(request)
+    # The caller's redacted workspace list is needed even for reading-only accounts.
+    # Registration changes still require chat access and the route's own checks.
+    if request.method == "GET" and route_path == "/api/settings/workspace/registrations":
+        return
     # Personal presentation does not grant a learning surface. Any authenticated
     # learner may read typography and customize these pages, including reading-only accounts.
     if (request.method, route_path) in _PERSONAL_PAGE_ROUTES:

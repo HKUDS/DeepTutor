@@ -16,6 +16,7 @@ import { browserStorage } from '@/shared/storage'
 import { learningConfig, learningMode } from '../model/ai-request'
 import { noteGenerationConfig } from '../model/research'
 import { noteGenerationError } from '../model/generation-error'
+import { redactCredentials, replyFailureText } from '../model/reply-failure'
 import { setGenerationPreview } from '../model/generation-previews'
 import { learningKind } from '../model/learning-kinds'
 import { threadViews } from '../model/threads'
@@ -89,12 +90,18 @@ export function useNoteThreads({
     configureSession,
     sendMessage,
     regenerateLastMessage,
+    resendLastMessage,
     setKBs,
   } = runtime
   const [threads, setThreads] = useState<NoteThread[]>([])
   const [loaded, setLoaded] = useState(false)
   const [opened, setOpen] = useState<OpenThread | null>(null)
-  const [prefill, setPrefill] = useState<{ id: number; text: string } | null>(null)
+  const [prefill, setPrefill] = useState<{
+    id: number
+    text: string
+    /** A request handed back: it must not replace something typed since. */
+    keepDraft?: boolean
+  } | null>(null)
   const seenKey = owner ? `deeptutor.notes.seen:${owner}:${pageId}` : null
   const generationsKey = owner ? `deeptutor.notes.generations:${owner}:${pageId}` : null
   const [seen, setSeen] = useState<Record<string, number>>({})
@@ -110,6 +117,8 @@ export function useNoteThreads({
   const [tick, setTick] = useState(0)
   const pending = useRef<PendingSend | null>(null)
   const kbApplied = useRef(new Set<string>())
+  /** The conversation whose failed request was just sent again. */
+  const resending = useRef<string | null>(null)
   const latest = useRef({ onSuggestions, onError, flush })
   useLayoutEffect(() => {
     latest.current = { onSuggestions, onError, flush }
@@ -219,6 +228,7 @@ export function useNoteThreads({
   const dispatchSend = useCallback(
     async (content: string, options: ThreadSendOptions, target: OpenThread) => {
       try {
+        resending.current = null
         await latest.current.flush()
         const generate = options.generate
         if (generate) {
@@ -252,13 +262,17 @@ export function useNoteThreads({
           noteGeneration: generate ? { block_id: generate.blockId, kind: generate.kind } : null,
         })
       } catch (err) {
-        const message = t(noteGenerationError(String(err instanceof Error ? err.message : err)))
+        const message = redactCredentials(
+          t(noteGenerationError(String(err instanceof Error ? err.message : err)))
+        )
         if (options.generate)
           setGenerationPreview(options.generate.blockId, {
             content: '',
             pending: false,
             error: message,
           })
+        // Nothing was sent, so the request goes back to the composer.
+        else setPrefill({ id: Date.now(), text: content, keepDraft: true })
         latest.current.onError(message)
       }
     },
@@ -401,8 +415,9 @@ export function useNoteThreads({
     [startThread]
   )
 
-  const regenerate = useCallback(() => {
-    if (!bound || state.isStreaming || !open) return
+  /** The block the last request was filling waits for its next reply. */
+  const refillBlock = useCallback(() => {
+    if (!open) return
     const lastUser = [...state.messages].reverse().find(m => m.role === 'user')
     const target = lastUser?.requestSnapshot?.noteGeneration
     if (target?.block_id) {
@@ -416,15 +431,41 @@ export function useNoteThreads({
           viaChat: learningMode(target.kind || '') === 'chat',
         },
       ])
-      setTick(n => n + 1)
       setGenerationPreview(target.block_id, {
         content: '',
         pending: true,
         sessionId: open.sessionId ?? undefined,
       })
     }
+  }, [open, saveGenerations, state.messages])
+
+  const regenerate = useCallback(() => {
+    if (!bound || state.isStreaming || !open) return
+    refillBlock()
+    setTick(n => n + 1)
     regenerateLastMessage()
-  }, [bound, open, regenerateLastMessage, saveGenerations, state.isStreaming, state.messages])
+  }, [bound, open, refillBlock, regenerateLastMessage, state.isStreaming])
+
+  /** Send the failed request again, as it was, with the model selected now.
+   *  Only ever on the learner's click: the attempt may have left suggestions. */
+  const resend = useCallback(async () => {
+    if (!bound || state.isStreaming || !open || !state.lastTurnFailed) return
+    try {
+      await latest.current.flush()
+      resending.current = open.key
+      resendLastMessage()
+    } catch (err) {
+      latest.current.onError(redactCredentials(String(err instanceof Error ? err.message : err)))
+    }
+  }, [bound, open, resendLastMessage, state.isStreaming, state.lastTurnFailed])
+  // The runtime checks with the server before it resends, so the block is
+  // marked as filling once the turn runs, not on the click. Runs before the
+  // effect below, which reads the entry in the same pass.
+  useEffect(() => {
+    if (!state.isStreaming || !bound || !open || resending.current !== open.key) return
+    resending.current = null
+    refillBlock()
+  }, [bound, open, refillBlock, state.isStreaming])
 
   const removeThread = useCallback(
     async (sessionId: string) => {
@@ -496,7 +537,7 @@ export function useNoteThreads({
               error:
                 failure === 'failed'
                   ? t('Generation failed. Open the conversation to see why.')
-                  : failure,
+                  : t(replyFailureText(failure)),
               sessionId: sessionId ?? undefined,
             }
           : null
@@ -551,6 +592,7 @@ export function useNoteThreads({
     generateBlock,
     regenerateBlock,
     regenerate,
+    resend,
     removeThread,
     close,
   }
