@@ -54,11 +54,13 @@ class ChainClient:
         clients: Sequence[Any],
         *,
         owner_id: str,
+        starts_on_backup: bool = False,
     ) -> None:
         self._candidates = list(candidates)
         self._clients = list(clients)
         self._owner_id = owner_id
         self._index = 0
+        self._starts_on_backup = starts_on_backup
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 
     @property
@@ -76,9 +78,12 @@ class ChainClient:
         model = getattr(self.current.config, "model", "") or kwargs.get("model")
         if model:
             kwargs["model"] = model
-        if self._index > 0 and isinstance(kwargs.get("messages"), list):
+        if (self._index > 0 or self._starts_on_backup) and isinstance(kwargs.get("messages"), list):
             # Another provider's private replay state must not reach this one.
             kwargs["messages"] = failover.drop_foreign_message_state(kwargs["messages"])
+            # Unlike a generic retry, a standby can belong to another company.
+            for row in kwargs["messages"]:
+                row.pop("reasoning_content", None)
         response = await self._clients[self._index].chat.completions.create(**kwargs)
         # Reaching a provider successfully clears its failure ladder, so the
         # cooldown does not escalate after a recovered blip.
@@ -139,12 +144,12 @@ def build_chain_client(
         # Everything is cooling down: give the primary one more chance rather
         # than turning the turn into a "no candidate" error.
         return build_openai_client(template)
-    if len(healthy) == 1:
-        # A single usable candidate may well be the backup (primary cooling), so
-        # the client must be built for that candidate, not for the template.
+    starts_on_backup = healthy[0] is not chain[0]
+    if len(healthy) == 1 and not starts_on_backup:
         return build_openai_client(_client_config(healthy[0], template=template))
+    # A sole standby still needs its own route, budget and private-state guard.
     clients = [_PooledClient(_client_config(item, template=template)) for item in healthy]
-    return ChainClient(healthy, clients, owner_id=resolved_owner)
+    return ChainClient(healthy, clients, owner_id=resolved_owner, starts_on_backup=starts_on_backup)
 
 
 __all__ = ["ChainClient", "build_chain_client"]

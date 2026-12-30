@@ -357,9 +357,15 @@ class RestrictedSubprocessBackend(SandboxBackend):
         # PowerShell 5 defaults to the active console code page.  Force UTF-8
         # before running model-authored commands so Chinese output survives the
         # byte-oriented asyncio pipe consistently.
+        #
+        # Files need it as well: PowerShell 5 reads and writes them in the ANSI
+        # code page, and ``>`` writes UTF-16, while everything else in the
+        # workspace is UTF-8.  PowerShell 7 already defaults to UTF-8.
         return (
             "$OutputEncoding = [Console]::OutputEncoding = "
-            "[System.Text.UTF8Encoding]::new($false); " + command
+            "[System.Text.UTF8Encoding]::new($false); "
+            "if ($PSVersionTable.PSVersion.Major -lt 6) "
+            "{ $PSDefaultParameterValues['*:Encoding'] = 'utf8' }; " + command
         )
 
     async def exec(self, request: ExecRequest) -> ExecResult:

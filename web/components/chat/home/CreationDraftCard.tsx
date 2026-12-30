@@ -13,6 +13,8 @@ import Link from "next/link";
 import { useTranslation } from "react-i18next";
 
 import Tooltip from "@/shared/ui/Tooltip";
+import { EduHubContribute } from "@/components/eduhub/EduHubContribute";
+import { HtmlFrame } from "@/components/common/HtmlFrame";
 import type { CreationDraftData } from "@/lib/creation-draft";
 import {
   approveCreationDraft,
@@ -23,6 +25,7 @@ import {
 import { CREATE_KINDS, notifyCreationSaved } from "@/lib/creations";
 import { invalidateSkillsCache } from "@/lib/skills-api";
 import { invalidatePersonasCache } from "@/lib/personas-api";
+import { invalidateHtmlPagesCache } from "@/lib/html-pages-api";
 
 // Lazy-loaded like the Skills page's own viewer: the markdown deps only ship
 // once a draft card actually renders a body.
@@ -108,13 +111,14 @@ export const CreationDraftCard = memo(function CreationDraftCard({
       setSaved({ name: result.saved_name, replaced: result.replaced });
       setEditingFields(false);
       if (data.kind === "skill") invalidateSkillsCache();
-      else invalidatePersonasCache();
+      else if (data.kind === "persona") invalidatePersonasCache();
+      else invalidateHtmlPagesCache();
       notifyCreationSaved(data.kind);
     } catch (err) {
       if (err instanceof CreationApiError && err.status === 409) {
         setError(
           t("composer.create.draft.nameConflict", {
-            kind: t(def.labelKey).toLowerCase(),
+            kind: data.kind === "html" ? t(def.labelKey) : t(def.labelKey).toLowerCase(),
             name: submittedName,
           }),
         );
@@ -197,7 +201,7 @@ export const CreationDraftCard = memo(function CreationDraftCard({
           )}
 
           <div className="mt-3">
-            {!editingFields ? (
+            {!editingFields && data.kind !== "html" ? (
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <button
                   type="button"
@@ -216,6 +220,10 @@ export const CreationDraftCard = memo(function CreationDraftCard({
                 onChange={(event) => setContent(event.target.value)}
                 className={`${fieldClass} min-h-48 resize-y font-mono leading-relaxed`}
               />
+            ) : data.kind === "html" ? (
+              <div className="h-[min(70vh,560px)] overflow-hidden rounded-xl border border-[var(--border)]">
+                <HtmlFrame title={name} html={content} />
+              </div>
             ) : (
               <div
                 className={`prose-skill rounded-xl bg-[color-mix(in_srgb,var(--foreground)_3%,transparent)] px-3 py-2 text-[12.5px] leading-relaxed text-[var(--foreground)] ${
@@ -284,6 +292,7 @@ export const CreationDraftCard = memo(function CreationDraftCard({
                   : t("composer.create.draft.approveCreate")}
               </button>
             )}
+            {saved && data.kind !== "persona" ? <EduHubContribute kind={data.kind} name={saved.name} /> : null}
             <span className="text-[10.5px] text-[var(--muted-foreground)]">
               {saved
                 ? saved.replaced

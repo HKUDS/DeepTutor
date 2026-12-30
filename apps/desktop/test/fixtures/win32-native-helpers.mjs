@@ -73,6 +73,22 @@ async function pruneAndCheckTurn(myTicketName) {
   return true;
 }
 
+/**
+ * Windows refuses to rename the lock while a waiting worker has owner.json
+ * open. Giving up would hold every other worker until LOCK_STALE_MS.
+ */
+async function renameReleasedLock(releaseDir) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await rename(LOCK_DIR, releaseDir);
+      return;
+    } catch (error) {
+      if (!['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || attempt === 100) throw error;
+      await delay(5 + Math.floor(Math.random() * 20));
+    }
+  }
+}
+
 /** FIFO, atomic-rename Win32 GUI lock preventing foreground/clipboard collisions and worker starvation. */
 export async function withWin32GuiLock(fn, timeoutMs = 180_000) {
   const deadline = Date.now() + timeoutMs;
@@ -111,7 +127,7 @@ export async function withWin32GuiLock(fn, timeoutMs = 180_000) {
         const current = JSON.parse(await readFile(path.join(LOCK_DIR, 'owner.json'), 'utf8'));
         if (current?.token === token) {
           const releaseDir = `${LOCK_DIR}.rel.${token}`;
-          await rename(LOCK_DIR, releaseDir);
+          await renameReleasedLock(releaseDir);
           await rm(releaseDir, { recursive: true, force: true }).catch(() => {});
         }
       } catch {

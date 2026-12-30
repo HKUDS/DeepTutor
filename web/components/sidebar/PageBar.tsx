@@ -6,8 +6,10 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuthStatus } from '@/hooks/useAuthStatus'
 import { useDevice } from '@/hooks/useDevice'
+import { moduleRouteAvailable, useModules } from '@/hooks/useModules'
 import { useCapabilityFilter } from '@/features/capabilities/useCapabilityCatalog'
 import { usePageSlotRef } from '@/components/layout/PageChrome'
+import { usePageArrangement } from '@/features/ui-layout/tokens'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
 import { locatePage, pageSections, type PageEntry, type PageSection } from './page-sections'
 
@@ -50,16 +52,27 @@ export function FeatureCrumb({ section, page }: { section: PageSection; page: Pa
   )
 }
 
-function useShelves() {
+export function useShelves() {
   const { t, i18n } = useTranslation()
   const { learningPolicy } = useAuthStatus()
   const isAvailable = useCapabilityFilter()
-  return pageSections({
+  const arrangement = usePageArrangement()
+  const { modules } = useModules()
+  const sections = pageSections({
     t,
     zh: (i18n?.language ?? '').startsWith('zh'),
     allowedSurfaces: learningPolicy?.allowedSurfaces ?? null,
     isAvailable,
+    arrangement,
   })
+  if (!modules) return sections
+  // A disabled module's pages only say so when opened; do not link to them.
+  return sections
+    .map(section => ({
+      ...section,
+      pages: section.pages.filter(page => moduleRouteAvailable(page.href, modules)),
+    }))
+    .filter(section => section.pages.length > 0)
 }
 
 /**

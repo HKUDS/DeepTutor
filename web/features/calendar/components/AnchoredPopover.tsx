@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { isPageCovered } from '@/lib/page-cover'
 
 export interface Anchor {
   top: number
@@ -19,7 +20,7 @@ export function anchorOf(element: Element | null | undefined): Anchor | null {
 /**
  * A card beside what it describes, the way calendar apps open an event:
  * to the right of the anchor when there is room, else to the left, and
- * kept inside the viewport. Outside presses and Escape dismiss it.
+ * kept inside the viewport. Outside presses and Escape ask to dismiss it.
  */
 export function AnchoredPopover({
   anchor,
@@ -29,7 +30,7 @@ export function AnchoredPopover({
   label,
 }: {
   anchor: Anchor
-  onClose: () => void
+  onClose: (reason: 'press' | 'escape') => void
   children: ReactNode
   width?: number
   label: string
@@ -62,17 +63,22 @@ export function AnchoredPopover({
 
   useEffect(() => {
     const dismiss = (event: PointerEvent) => {
+      if (isPageCovered()) return
       const target = event.target as Element | null
       if (ref.current?.contains(target as Node)) return
       // Menus and dialogs opened from inside the card live in their own portals.
       if (target?.closest?.('[role="dialog"], [role="menu"], [data-calendar-keep-popover]')) return
-      closeRef.current()
+      closeRef.current('press')
     }
     const keys = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) {
-        event.stopPropagation()
-        closeRef.current()
-      }
+      if (event.key !== 'Escape' || event.defaultPrevented || isPageCovered()) return
+      // A drag on the grid, or a dialog over the card, takes its own Escape.
+      if (document.body.dataset.calendarDragging) return
+      const target = event.target as Element | null
+      const dialog = target?.closest?.('[role="dialog"], [role="menu"]')
+      if (dialog && !ref.current?.contains(dialog)) return
+      event.stopPropagation()
+      closeRef.current('escape')
     }
     // Next tick: the press that opened the card must not close it.
     const timer = setTimeout(() => document.addEventListener('pointerdown', dismiss), 0)

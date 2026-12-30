@@ -10,7 +10,7 @@ it('keeps old feature URLs in their new categories', () => {
   for (const path of ['/space', '/space/chat-history', '/knowledge-bases/old-kb', '/notebooks/old-notebook'])
     expect(categoryForPath(path)).toBe('resources')
   // The account's own places, the same in every workspace.
-  for (const path of ['/personalization', '/agents', '/space/mcp', '/space/skills', '/space/personas', '/memory/l1'])
+  for (const path of ['/personalization', '/agents', '/space/mcp', '/space/skills', '/space/html', '/space/personas', '/memory/l1'])
     expect(categoryForPath(path)).toBe('personalization')
   expect(categoryForPath('/partners/groups/old-group')).toBe('partners')
 })

@@ -21,12 +21,14 @@
     {
       "file": "agents.png",
       "route": "/agents",
-      "state": "rendered route",
+      "state": "Focus Personalization Subagents view",
       "width": 2940,
       "height": 1800,
-      "sha256": "b8e3fb7ecef0fa3a526165b41939db696ad47debcf3660c910b836d5300c89cc",
+      "sha256": "627a71de40600627682c073fb8e2ee322db0d49f500ac83f27af84bbb5f5bd4d",
       "status": "final",
-      "ui": "real current-dev application rendered in Chrome; persisted synthetic demo content"
+      "source_commit": "c18d78e3b",
+      "captured_date": "2026-12-29",
+      "ui": "real v1.8.0 Focus layout application rendered in Chrome; persisted synthetic demo content"
     },
     {
       "file": "appearance.png",
@@ -81,22 +83,38 @@
     {
       "file": "calendar.png",
       "route": "/calendar",
-      "state": "rendered route",
+      "state": "Focus Schedule Week view with study blocks and review overlays",
       "width": 2940,
       "height": 1800,
-      "sha256": "bfd3c7974c4c8a7aa61175bc5a9dd7ac3d2b0ed97b85b1cb29f07e4db879563a",
+      "sha256": "909e174fb7bc3ca1318327acdbc2427d9e8fd1deab33add1cd801fa19a80f9a9",
       "status": "final",
-      "ui": "real current-dev application rendered in Chrome; persisted synthetic demo content"
+      "source_commit": "c18d78e3b",
+      "captured_date": "2026-12-29",
+      "ui": "real v1.8.0 Focus layout application rendered in Chrome; persisted synthetic demo content"
+    },
+    {
+      "file": "chat-reply.png",
+      "route": "/chat/docs-fourier-chat",
+      "state": "Focus layout active study thread with quoted follow-up above composer",
+      "width": 2940,
+      "height": 1800,
+      "sha256": "3506775d566e99b939fc109a2e449d07ce084660b3fbcb400081c99866d84700",
+      "status": "final",
+      "source_commit": "c18d78e3b",
+      "captured_date": "2026-12-29",
+      "ui": "real v1.8.0 Focus layout application rendered in Chrome; persisted synthetic demo content"
     },
     {
       "file": "chat.png",
-      "route": "/chat/docs-demo-chat",
-      "state": "rendered route",
+      "route": "/chat/docs-fourier-chat",
+      "state": "Focus chat with Activity panel showing workspace tasks, tools, KB, and space refs",
       "width": 2940,
       "height": 1800,
-      "sha256": "625e7688a7d8e5c19e51e768ba9fc96cc1a98d62271da80394a7260ef2ced9d1",
+      "sha256": "237869ba07b4b02abee10278e668725ea464e0c28958326784442fbfa2786281",
       "status": "final",
-      "ui": "real current-dev application rendered in Chrome; persisted synthetic demo content"
+      "source_commit": "c18d78e3b",
+      "captured_date": "2026-12-29",
+      "ui": "real v1.8.0 Focus layout application rendered in Chrome; persisted synthetic demo content"
     },
     {
       "file": "cli-apps.png",
@@ -121,12 +139,14 @@
     {
       "file": "favorites.png",
       "route": "/notebooks",
-      "state": "rendered route",
+      "state": "Focus Resources Favorites collections view",
       "width": 2940,
       "height": 1800,
-      "sha256": "727f863216d449cc18b1176523a7f902d9cf63852152cd9ca0f11f1347f7bbed",
+      "sha256": "f55dddcee86f61abc9ab1161db7326fbd0e3e3545692a95a15772819723a2d1a",
       "status": "final",
-      "ui": "real current-dev application rendered in Chrome; persisted synthetic demo content"
+      "source_commit": "c18d78e3b",
+      "captured_date": "2026-12-29",
+      "ui": "real v1.8.0 Focus layout application rendered in Chrome; persisted synthetic demo content"
     },
     {
       "file": "journal.png",
@@ -151,12 +171,14 @@
     {
       "file": "knowledge.png",
       "route": "/knowledge-bases",
-      "state": "rendered route",
+      "state": "Focus Resources Knowledge Center view",
       "width": 2940,
       "height": 1800,
-      "sha256": "8b60ac48d50ef01a6bbd1ab3c64908d5e719de98052d0faeaf5f881428a6faf0",
+      "sha256": "0f970c4a0140e70e16baa360f9209f0a8a4a9f394cf7e7e72f5b19a74d116b5c",
       "status": "final",
-      "ui": "real current-dev application rendered in Chrome; persisted synthetic demo content"
+      "source_commit": "c18d78e3b",
+      "captured_date": "2026-12-29",
+      "ui": "real v1.8.0 Focus layout application rendered in Chrome; persisted synthetic demo content"
     },
     {
       "file": "learning-new.png",
@@ -171,12 +193,14 @@
     {
       "file": "learning.png",
       "route": "/learning",
-      "state": "rendered route",
+      "state": "Focus Learning Overview with 7 top tabs and populated records",
       "width": 2940,
       "height": 1800,
-      "sha256": "ea081a3ca3d2dde2a0c9f2f04c86f10c6e52bc7be8962f03c1a064337e79297f",
+      "sha256": "06d391c0f6c1b5d1ef8c07e8744c5f419ea82738566f6a56159dc4dd2ecf7662",
       "status": "final",
-      "ui": "real current-dev application rendered in Chrome; persisted synthetic demo content"
+      "source_commit": "c18d78e3b",
+      "captured_date": "2026-12-29",
+      "ui": "real v1.8.0 Focus layout application rendered in Chrome; persisted synthetic demo content"
     },
     {
       "file": "mastery-detail.png",
@@ -234,6 +258,18 @@
       "ui": "real current-dev application rendered in Chrome; persisted synthetic demo content"
     },
     {
+      "file": "models-settings-overview.png",
+      "route": "/settings/quick-setup",
+      "state": "Focus Settings Quick setup 3-stage provider selector",
+      "width": 2940,
+      "height": 1800,
+      "sha256": "562e8a801ae92e9838f735ce3332d9f4622afdee1e62986c8a7ac64b83d468b2",
+      "status": "final",
+      "source_commit": "c18d78e3b",
+      "captured_date": "2026-12-29",
+      "ui": "real v1.8.0 Focus layout application rendered in Chrome; persisted synthetic demo content"
+    },
+    {
       "file": "modules.png",
       "route": "/settings/status",
       "state": "rendered route",
@@ -245,13 +281,15 @@
     },
     {
       "file": "notebook-detail.png",
-      "route": "/co-writer/e793037de012",
-      "state": "rendered route",
+      "route": "/co-writer",
+      "state": "Focus Notebook editor with KaTeX math and structured study notes",
       "width": 2940,
       "height": 1800,
-      "sha256": "c0b5477efdcf232443a0a4de6a2fd6106e1ae4ddae4cd09897ffcb6adbe67e35",
+      "sha256": "c4716c1e50db71af31ebaf184115bcdbafc02c8ec1951383c7bd52a46f97fe70",
       "status": "final",
-      "ui": "real current-dev application rendered in Chrome; persisted synthetic demo content"
+      "source_commit": "c18d78e3b",
+      "captured_date": "2026-12-29",
+      "ui": "real v1.8.0 Focus layout application rendered in Chrome; persisted synthetic demo content"
     },
     {
       "file": "notebook-dito.png",
@@ -266,12 +304,14 @@
     {
       "file": "overview.png",
       "route": "/chat",
-      "state": "rendered route",
+      "state": "Focus home greeting, 5 fixed sidebar places, composer, and resume card",
       "width": 2940,
       "height": 1800,
-      "sha256": "5f9e5af8b948316b12651f4ee205f384c7dfd6cd78619046dde0505f734bd5bb",
+      "sha256": "39ebcf206d961c6b5a580455548c40ded09ec6f0bdcaed2b9148043eabcf13dd",
       "status": "final",
-      "ui": "real current-dev application rendered in Chrome; persisted synthetic demo content"
+      "source_commit": "c18d78e3b",
+      "captured_date": "2026-12-29",
+      "ui": "real v1.8.0 Focus layout application rendered in Chrome; persisted synthetic demo content"
     },
     {
       "file": "partners-channel-dingtalk.png",
@@ -466,22 +506,26 @@
     {
       "file": "partners.png",
       "route": "/partners",
-      "state": "rendered route",
+      "state": "Focus Partners view with Sage, Atlas, and Study Circle group",
       "width": 2940,
       "height": 1800,
-      "sha256": "ba240324ecff6fe600612c0806dde1c57574da749773796253e7f74a63af8920",
+      "sha256": "9e2b0b62798eedb5655866460c98f582f6a451f428f04880f96832bcf9460dc7",
       "status": "final",
-      "ui": "real current-dev application rendered in Chrome; persisted synthetic demo content"
+      "source_commit": "c18d78e3b",
+      "captured_date": "2026-12-29",
+      "ui": "real v1.8.0 Focus layout application rendered in Chrome; persisted synthetic demo content"
     },
     {
       "file": "personalization.png",
       "route": "/personalization",
-      "state": "rendered route",
+      "state": "Focus Personalization Overview with personas, skills, and HTML pages",
       "width": 2940,
       "height": 1800,
-      "sha256": "e97847907859b54fba77d12ea0e847562ac033e0d836351d1622995f3fdc9495",
+      "sha256": "0e25cd748e52b25a5c981554fbb72a2b97216af31f8752ee81ef15fb1184177c",
       "status": "final",
-      "ui": "real current-dev application rendered in Chrome; persisted synthetic demo content"
+      "source_commit": "c18d78e3b",
+      "captured_date": "2026-12-29",
+      "ui": "real v1.8.0 Focus layout application rendered in Chrome; persisted synthetic demo content"
     },
     {
       "file": "personas.png",
@@ -514,6 +558,30 @@
       "ui": "real current-dev application rendered in Chrome; persisted synthetic demo content"
     },
     {
+      "file": "quickstart-setup-checklist.png",
+      "route": "/settings/general",
+      "state": "Focus Settings General showing Set up chat first and Quick setup",
+      "width": 2940,
+      "height": 1800,
+      "sha256": "f416e22fd3c0cba4fba61c8a83c38b40d761be478e26f76f3b2d533743fea224",
+      "status": "final",
+      "source_commit": "c18d78e3b",
+      "captured_date": "2026-12-29",
+      "ui": "real v1.8.0 Focus layout application rendered in Chrome; persisted synthetic demo content"
+    },
+    {
+      "file": "quickstart-workspace.png",
+      "route": "/chat",
+      "state": "Focus workspace with bottom Account Menu open to Settings and Personalization",
+      "width": 2940,
+      "height": 1800,
+      "sha256": "55bac4d268c28ceab22dc8f9e699af7292df4f8f3b366a2b2fd432d528db6e4d",
+      "status": "final",
+      "source_commit": "c18d78e3b",
+      "captured_date": "2026-12-29",
+      "ui": "real v1.8.0 Focus layout application rendered in Chrome; persisted synthetic demo content"
+    },
+    {
       "file": "reading-detail.png",
       "route": "/learning/reading/rw_c748d65bfd3a4d6ea8114e65d1f1fbd8",
       "state": "rendered route",
@@ -536,12 +604,14 @@
     {
       "file": "resources.png",
       "route": "/space",
-      "state": "rendered route",
+      "state": "Focus Resources All with top tabs and populated KBs, notebooks, favorites",
       "width": 2940,
       "height": 1800,
-      "sha256": "12c1fdcafed6b2b39d0605b1438b0dd2a15974855f6f974541aae1690432194a",
+      "sha256": "b3c19d2149d02f085bb1c1ede0a76fadc281f6bf336618bc62cefc60a34121e0",
       "status": "final",
-      "ui": "real current-dev application rendered in Chrome; persisted synthetic demo content"
+      "source_commit": "c18d78e3b",
+      "captured_date": "2026-12-29",
+      "ui": "real v1.8.0 Focus layout application rendered in Chrome; persisted synthetic demo content"
     },
     {
       "file": "settings-about.png",
@@ -585,43 +655,51 @@
     },
     {
       "file": "settings.png",
-      "route": "/settings/general",
-      "state": "rendered route",
+      "route": "/settings/model-config",
+      "state": "Focus Settings modal with 6-group sidebar and Model configuration",
       "width": 2940,
       "height": 1800,
-      "sha256": "0965c5ca268457adaca7ab0c52fc1887726c12ee72a733837b0ceb743d99e730",
+      "sha256": "d525b02a962e698c3ce6eef20a81bd14e9cd003797cbb58b9b167782f7a6c53b",
       "status": "final",
-      "ui": "real current-dev application rendered in Chrome; persisted synthetic demo content"
+      "source_commit": "c18d78e3b",
+      "captured_date": "2026-12-29",
+      "ui": "real v1.8.0 Focus layout application rendered in Chrome; persisted synthetic demo content"
     },
     {
       "file": "skills.png",
       "route": "/space/skills",
-      "state": "rendered route",
+      "state": "Focus Personalization Skills library with EduHub import",
       "width": 2940,
       "height": 1800,
-      "sha256": "018600940eaaa5a572b517622dbf87cdeb96f12a3747a3945db47ea21158f7ae",
+      "sha256": "69dd34586e0a22c2527980996c30db4ad0e0de532c0bc5a7a72b0e9b2b8f031f",
       "status": "final",
-      "ui": "real current-dev application rendered in Chrome; persisted synthetic demo content"
+      "source_commit": "c18d78e3b",
+      "captured_date": "2026-12-29",
+      "ui": "real v1.8.0 Focus layout application rendered in Chrome; persisted synthetic demo content"
     },
     {
       "file": "task-board.png",
       "route": "/kanban",
-      "state": "rendered route",
+      "state": "Focus Schedule Task Board with To do, In progress, and Done cards",
       "width": 2940,
       "height": 1800,
-      "sha256": "133b86539c29301fb87adb49afa038cd2e5b4dfa68fffa44c63b930d471738d5",
+      "sha256": "35f03fb86e48d8e919f9fe8fd8c1779c7caa87e92119946a4852edcf02355a0c",
       "status": "final",
-      "ui": "real current-dev application rendered in Chrome; persisted synthetic demo content"
+      "source_commit": "c18d78e3b",
+      "captured_date": "2026-12-29",
+      "ui": "real v1.8.0 Focus layout application rendered in Chrome; persisted synthetic demo content"
     },
     {
       "file": "workspace-switcher.png",
       "route": "/chat",
-      "state": "rendered route",
+      "state": "Focus layout with top workspace switcher dropdown open",
       "width": 2940,
       "height": 1800,
-      "sha256": "cf345906779ad4686ffb769b5ee7aef63e2ead94d0c7b19089e1845ff09bcb7e",
+      "sha256": "5753b9cc61a0b82c63fb8c047808f8a47cf112db7a6fc0dae84c027e0b03f004",
       "status": "final",
-      "ui": "real current-dev application rendered in Chrome; persisted synthetic demo content"
+      "source_commit": "c18d78e3b",
+      "captured_date": "2026-12-29",
+      "ui": "real v1.8.0 Focus layout application rendered in Chrome; persisted synthetic demo content"
     }
   ]
 }

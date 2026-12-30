@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any
+from urllib.parse import urlsplit
 
-from ..base import BaseSearchProvider
-from ..types import Citation, SearchResult, WebSearchResponse
+from ..base import BaseSearchProvider, clamp, rows_of, text
+from ..types import SearchResult, WebSearchResponse
 from . import register_provider
 
 
@@ -24,42 +24,38 @@ class DuckDuckGoProvider(BaseSearchProvider):
         timeout: int = 20,
         **kwargs: Any,
     ) -> WebSearchResponse:
+        """Search DuckDuckGo, or the other free engines while it refuses.
+
+        This is the search that works without any setup, and DuckDuckGo often
+        turns automated clients away, so one refusal must not leave none.
+        """
         from ddgs import DDGS
 
-        count = max(1, min(int(max_results), 10))
+        count = clamp(max_results, 10)
         ddgs = DDGS(proxy=self.proxy, timeout=timeout)
-        rows = list(ddgs.text(query, max_results=count) or [])
-        citations: list[Citation] = []
-        search_results: list[SearchResult] = []
-        for idx, row in enumerate(rows, 1):
-            title = str(row.get("title", ""))
-            url = str(row.get("href", ""))
-            snippet = str(row.get("body", ""))
-            search_results.append(
-                SearchResult(
-                    title=title,
-                    url=url,
-                    snippet=snippet,
-                    source="DuckDuckGo",
-                )
+        engine = "duckduckgo"
+        try:
+            rows = rows_of(list(ddgs.text(query, max_results=count, backend=engine) or []))
+        except Exception as exc:
+            self.logger.info("DuckDuckGo refused the search (%s); trying other engines", exc)
+            engine = "auto"
+            rows = rows_of(list(ddgs.text(query, max_results=count, backend=engine) or []))
+        results = [
+            SearchResult(
+                title=text(row.get("title")),
+                url=text(row.get("href")),
+                snippet=text(row.get("body")),
+                source="DuckDuckGo" if engine == "duckduckgo" else _site(text(row.get("href"))),
             )
-            citations.append(
-                Citation(
-                    id=idx,
-                    reference=f"[{idx}]",
-                    url=url,
-                    title=title,
-                    snippet=snippet,
-                    source="DuckDuckGo",
-                )
-            )
-        return WebSearchResponse(
-            query=query,
-            answer="",
-            provider="duckduckgo",
-            timestamp=datetime.now().isoformat(),
+            for row in rows[:count]
+        ]
+        return self._respond(
+            query,
+            results,
             model="duckduckgo",
-            citations=citations,
-            search_results=search_results,
-            metadata={"finish_reason": "stop"},
+            metadata={"finish_reason": "stop", "engine": engine},
         )
+
+
+def _site(url: str) -> str:
+    return urlsplit(url).hostname or "" if url.startswith(("http://", "https://")) else ""

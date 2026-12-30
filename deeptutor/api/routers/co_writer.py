@@ -8,11 +8,11 @@ import logging
 from pathlib import Path
 import re
 import traceback
-from typing import TYPE_CHECKING, AsyncGenerator, Literal
+from typing import TYPE_CHECKING, Annotated, AsyncGenerator, Literal
 import urllib.parse
 import uuid
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -693,11 +693,20 @@ class DocumentSummaryResponse(CoWriterDocumentSummary):
 
 
 @router.get("/documents")
-async def list_documents() -> dict[str, list[DocumentSummaryResponse]]:
-    """List all Co-Writer documents (summary view, sorted by recency)."""
+async def list_documents(
+    q: Annotated[str, Query(max_length=200)] = "",
+) -> dict[str, list[DocumentSummaryResponse]]:
+    """List Co-Writer documents (summary view, sorted by recency).
+
+    ``q`` keeps the pages whose title or full text contains it.
+    """
     try:
         storage = get_co_writer_storage()
-        summaries = storage.list_documents()
+        if q.strip():
+            # Reads every page in full, so it stays off the event loop.
+            summaries = await asyncio.to_thread(storage.list_documents, q)
+        else:
+            summaries = storage.list_documents()
         return {"documents": [DocumentSummaryResponse.from_summary(s) for s in summaries]}
     except Exception as e:
         traceback.print_exc()

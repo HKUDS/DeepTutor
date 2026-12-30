@@ -1,546 +1,430 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import React, { useState } from 'react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { QuickModelSetupWorkspace } from '@/components/settings/QuickModelSetupWorkspace'
+import type {
+  Catalog,
+  ConnectionTarget,
+  ProviderOption,
+  ServiceName,
+} from '@/lib/model-catalog-types'
+import { stageRegistryAction, type RegistryEdit } from '@/lib/provider-registry'
 
-const { mockApiFetch, mockInvalidateLLMOptionsCache, mockUseSettings } = vi.hoisted(() => ({
-  mockApiFetch: vi.fn(),
-  mockInvalidateLLMOptionsCache: vi.fn(),
-  mockUseSettings: vi.fn(),
-}));
+const mocks = vi.hoisted(() => ({
+  settings: {} as Record<string, unknown>,
+  fetch: vi.fn(),
+  save: vi.fn(),
+}))
 
-vi.mock("react-i18next", () => ({
+vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string) => key,
-    i18n: { resolvedLanguage: "zh", language: "zh" },
+    i18n: { resolvedLanguage: 'zh', language: 'zh' },
   }),
-}));
-
-vi.mock("next/link", () => ({
-  default: ({ href, children, ...props }: { href: string; children: React.ReactNode }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
-
-vi.mock("@/lib/api", () => ({
-  apiFetch: mockApiFetch,
+}))
+vi.mock('@/lib/api', () => ({
+  apiFetch: (...args: unknown[]) => mocks.fetch(...args),
   apiUrl: (path: string) => path,
-}));
+}))
+vi.mock('@/features/settings/store/SettingsStore', () => ({ useSettings: () => mocks.settings }))
+vi.mock('@/components/settings/CodexOAuthCard', () => ({
+  CodexOAuthCard: () => <div>Codex sign-in</div>,
+}))
 
-vi.mock("@/lib/llm-options", () => ({
-  invalidateLLMOptionsCache: mockInvalidateLLMOptionsCache,
-}));
-
-vi.mock("@/components/common/ProviderIcon", () => ({
-  default: ({ provider }: { provider: string }) => <span data-testid={`icon-${provider}`} />,
-}));
-
-vi.mock("@/features/settings/store/SettingsStore", () => ({
-  useSettings: mockUseSettings,
-}));
-
-import { QuickModelSetupWorkspace } from "@/components/settings/QuickModelSetupWorkspace";
-import type { Catalog } from "@/lib/model-catalog-types";
+const SERVICES: ServiceName[] = [
+  'llm',
+  'task',
+  'embedding',
+  'search',
+  'tts',
+  'stt',
+  'imagegen',
+  'videogen',
+]
 
 function emptyCatalog(): Catalog {
   return {
     version: 1,
     connections: [],
-    services: {
-      llm: { active_profile_id: null, active_model_id: null, profiles: [] },
-      task: { active_profile_id: null, active_model_id: null, profiles: [] },
-      embedding: { active_profile_id: null, active_model_id: null, profiles: [] },
-      search: { active_profile_id: null, profiles: [] },
-      tts: { active_profile_id: null, active_model_id: null, profiles: [] },
-      stt: { active_profile_id: null, active_model_id: null, profiles: [] },
-      imagegen: { active_profile_id: null, active_model_id: null, profiles: [] },
-      videogen: { active_profile_id: null, active_model_id: null, profiles: [] },
-    },
-  };
+    services: Object.fromEntries(
+      SERVICES.map(service => [
+        service,
+        { active_profile_id: null, active_model_id: null, profiles: [] },
+      ])
+    ) as unknown as Catalog['services'],
+  }
 }
 
-function makeSettings(overrides: Record<string, unknown> = {}) {
-  return {
-    catalog: emptyCatalog(),
-    connectionTargets: [
-      {
-        provider: "deepseek",
-        default_base_url: "https://api.deepseek.com",
-        services: {},
+const option = (
+  value: string,
+  label: string,
+  extra: Partial<ProviderOption> = {}
+): ProviderOption => ({
+  value,
+  label,
+  base_url: `https://api.${value}.test/v1`,
+  requires_api_key: true,
+  ...extra,
+})
+const PROVIDERS = {
+  llm: [
+    option('deepseek', 'DeepSeek'),
+    option('siliconflow', 'SiliconFlow'),
+    option('deeptutor', 'DeepTutor'),
+    option('minimax', 'MiniMax', { base_url: 'https://api.minimax.io/v1' }),
+    option('openai_codex', 'OpenAI Codex', { auth_mode: 'oauth', requires_api_key: false }),
+    { value: 'custom', label: 'Custom', base_url: '' },
+  ],
+  task: [],
+  embedding: [
+    option('siliconflow', 'SiliconFlow', { models: ['BAAI/bge-m3'], default_model: 'BAAI/bge-m3' }),
+  ],
+  search: [
+    option('tavily', 'Tavily', { base_url: '', requires_base_url: false }),
+    option('deepseek', 'DeepSeek', { base_url: '', requires_base_url: false }),
+  ],
+  tts: [option('siliconflow', 'SiliconFlow')],
+  stt: [],
+  imagegen: [],
+  videogen: [],
+} as unknown as Record<ServiceName, ProviderOption[]>
+const TARGETS: ConnectionTarget[] = [
+  {
+    provider: 'siliconflow',
+    label: 'SiliconFlow',
+    default_base_url: 'https://api.siliconflow.test/v1',
+    services: {
+      embedding: {
+        provider: 'siliconflow',
+        base_url: 'https://api.siliconflow.test/v1/embeddings',
       },
-      {
-        provider: "siliconflow",
-        default_base_url: "https://api.siliconflow.cn/v1",
-        services: {},
+    },
+  },
+] as unknown as ConnectionTarget[]
+
+/** Saves the way the server does, so a step sees what the one before it stored. */
+function applyEdit(catalog: Catalog, edit: RegistryEdit): Catalog {
+  const next = structuredClone(catalog)
+  if (edit.kind === 'provider' && !edit.delete) {
+    const id = edit.ref!.connection_id
+    const known = next.connections!.find(item => item.id === id)
+    if (known) Object.assign(known, edit.fields)
+    else
+      next.connections!.push({ id, ...edit.fields } as NonNullable<Catalog['connections']>[number])
+  } else stageRegistryAction(next, edit)
+  return next
+}
+
+function Harness({
+  initial = emptyCatalog(),
+  editable = true,
+}: {
+  initial?: Catalog
+  editable?: boolean
+}) {
+  const [catalog, setCatalog] = useState(initial)
+  // The mocked hook has to see this render's catalog.
+  // eslint-disable-next-line react-hooks/immutability
+  mocks.settings = {
+    catalog,
+    draft: catalog,
+    providers: PROVIDERS,
+    connectionTargets: TARGETS,
+    catalogEditable: editable,
+    settingsLoading: false,
+    applying: false,
+    saveRegistry: async (edit: RegistryEdit) => {
+      mocks.save(edit)
+      setCatalog(current => applyEdit(current, edit))
+      return true
+    },
+  }
+  return <QuickModelSetupWorkspace />
+}
+
+const answers = (payload: unknown) =>
+  mocks.fetch.mockResolvedValue({ ok: true, status: 200, json: async () => payload })
+const saved = () => mocks.settings.catalog as Catalog
+const probed = () => JSON.parse(mocks.fetch.mock.calls.at(-1)![1].body as string)
+const pick = (name: string | RegExp) =>
+  fireEvent.click(
+    within(screen.getByRole('group', { name: 'Provider type' })).getByRole('button', { name })
+  )
+const enterKey = (key: string) =>
+  fireEvent.change(screen.getByLabelText('API key'), { target: { value: key } })
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+
+beforeEach(() => {
+  mocks.fetch.mockReset()
+  mocks.save.mockReset()
+  window.history.replaceState(null, '', '/settings/quick-setup')
+})
+
+it('tells everyone but administrators that providers are managed for them', () => {
+  render(<Harness editable={false} />)
+  expect(screen.getByText('Only administrators can manage providers.')).toBeTruthy()
+  expect(screen.queryByRole('group', { name: 'Provider type' })).toBeNull()
+})
+
+it('goes from a key to a working chat model, then on to the other services', async () => {
+  answers({
+    status: 'connected',
+    models: [
+      { id: 'Qwen/Qwen3-32B', services: ['llm'], context_window: 32768 },
+      { id: 'BAAI/bge-m3', services: ['embedding'] },
+    ],
+  })
+  render(<Harness />)
+  pick(/SiliconFlow/)
+  enterKey(' sk-test ')
+  press('quickSetup.connect.checkAndContinue')
+
+  const chat = await screen.findByRole('region', { name: 'quickSetup.service.llm' })
+  expect(saved().connections).toEqual([
+    expect.objectContaining({ provider: 'siliconflow', api_key: 'sk-test', source_service: 'llm' }),
+  ])
+  expect(within(chat).queryByText('BAAI/bge-m3')).toBeNull()
+  expect(within(chat).getByRole('checkbox', { name: /Qwen\/Qwen3-32B/ })).toBeChecked()
+  press('quickSetup.model.saveAndContinue')
+
+  const embedding = await screen.findByRole('region', { name: 'quickSetup.service.embedding' })
+  const llm = saved().services.llm
+  expect(llm.profiles[0].models[0]).toMatchObject({
+    model: 'Qwen/Qwen3-32B',
+    context_window: '32768',
+  })
+  expect([llm.active_profile_id, llm.active_model_id]).toEqual([
+    llm.profiles[0].id,
+    llm.profiles[0].models[0].id,
+  ])
+  // Background tasks follow the first chat model.
+  expect(saved().services.task.mode).toBe('inherit')
+
+  expect(within(embedding).getByRole('checkbox', { name: /BAAI\/bge-m3/ })).toBeChecked()
+  press('quickSetup.model.saveAndContinue')
+  // This vendor has no search, so the ones that do step in.
+  await screen.findByText('quickSetup.pick.notOffered')
+  expect(saved().services.embedding.profiles[0].models[0].provider_ref).toMatchObject({
+    binding: 'siliconflow',
+  })
+  pick(/Tavily/)
+  enterKey('tvly-test')
+  answers({ status: 'connected', models: [] })
+  press('quickSetup.connect.checkAndContinue')
+  await screen.findByRole('region', { name: 'quickSetup.service.search' })
+  press('quickSetup.model.saveAndContinue')
+
+  // Back to the account the walk-through started with.
+  await screen.findByRole('region', { name: 'quickSetup.service.tts' })
+  expect(saved().services.search.profiles).toHaveLength(1)
+  press('Skip')
+  await screen.findByText('quickSetup.pick.notOffered')
+  for (let left = 0; left < 3; left += 1) press('Skip')
+  expect(await screen.findByText('quickSetup.home.finished')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'quickSetup.action.startChat' })).toHaveAttribute(
+    'href',
+    '/chat'
+  )
+})
+
+it('recognises a pasted key and sends it only to the vendor it belongs to', async () => {
+  answers({ status: 'connected', models: [{ id: 'kimi-k3-1-pro', services: ['llm'] }] })
+  render(<Harness />)
+  pick(/DeepSeek/)
+  enterKey('sk-dt-secret')
+  expect(await screen.findByRole('heading', { name: 'DeepTutor' })).toBeTruthy()
+  expect(screen.getByLabelText('API key')).toHaveValue('sk-dt-secret')
+  expect(mocks.fetch).not.toHaveBeenCalled()
+  press('quickSetup.connect.checkAndContinue')
+  await waitFor(() => expect(mocks.fetch).toHaveBeenCalled())
+  expect(probed()).toMatchObject({ binding: 'deeptutor', api_key: 'sk-dt-secret' })
+  await screen.findByRole('region', { name: 'quickSetup.service.llm' })
+})
+
+it('points the key link, the check and the saved address at the chosen region, and drops the other key', async () => {
+  answers({ status: 'connected', models: [] })
+  render(<Harness />)
+  pick(/MiniMax/)
+  const link = () =>
+    screen.getByRole('link', { name: 'quickSetup.step2.getKeyLink' }).getAttribute('href')
+  expect(link()).toContain('platform.minimaxi.com')
+  enterKey('china-key')
+  press('quickSetup.region.minimax.cn')
+  expect(screen.getByLabelText('API key')).toHaveValue('china-key')
+  press('quickSetup.region.minimax.global')
+  expect(screen.getByLabelText('API key')).toHaveValue('')
+  expect(link()).toContain('platform.minimax.io')
+  press('quickSetup.connect.checkAndContinue')
+  expect(screen.getByText('quickSetup.connect.missingKey')).toBeTruthy()
+  expect(mocks.fetch).not.toHaveBeenCalled()
+  enterKey('global-key')
+  press('quickSetup.connect.checkAndContinue')
+  await waitFor(() => expect(mocks.fetch).toHaveBeenCalled())
+  expect(probed()).toMatchObject({ base_url: 'https://api.minimax.io/v1', api_key: 'global-key' })
+  await waitFor(() => expect(saved().connections).toHaveLength(1))
+})
+
+it('keeps a failed key on screen and saves it only on request', async () => {
+  answers({ status: 'auth_error', models: [] })
+  render(<Harness />)
+  pick(/DeepSeek/)
+  enterKey('sk-wrong')
+  press('quickSetup.connect.checkAndContinue')
+  await screen.findByText(/The provider rejected these credentials/)
+  expect(mocks.save).not.toHaveBeenCalled()
+  expect(screen.getByLabelText('API key')).toHaveValue('sk-wrong')
+  press('quickSetup.connect.saveAnyway')
+  await screen.findByRole('region', { name: 'quickSetup.service.llm' })
+  expect(saved().connections![0].discovery).toMatchObject({ status: 'auth_error' })
+  // The reason is shown again instead of asking the provider a second time.
+  expect(screen.getByText(/The provider rejected these credentials/)).toBeTruthy()
+  expect(mocks.fetch).toHaveBeenCalledTimes(1)
+})
+
+it('accepts a relay that lists no models and takes the model ID by hand', async () => {
+  answers({ status: 'unavailable', models: [], http_status: 404 })
+  render(<Harness />)
+  pick(/Custom/)
+  press('quickSetup.connect.checkAndContinue')
+  expect(screen.getByText('quickSetup.connect.missingName')).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('settings.providerServices.name'), {
+    target: { value: 'My relay' },
+  })
+  fireEvent.change(screen.getByLabelText('Provider URL'), {
+    target: { value: 'https://relay.example.com/v1' },
+  })
+  press('quickSetup.connect.checkAndContinue')
+  await screen.findByRole('region', { name: 'quickSetup.service.llm' })
+  fireEvent.change(screen.getByLabelText('settings.modelChoice.manual'), {
+    target: { value: 'my-model' },
+  })
+  press('Add')
+  press('quickSetup.model.saveAndContinue')
+  await waitFor(() => expect(saved().services.llm.profiles).toHaveLength(1))
+  expect(saved().services.llm.profiles[0].models[0].model).toBe('my-model')
+  expect(saved().connections![0]).toMatchObject({
+    name: 'My relay',
+    base_url: 'https://relay.example.com/v1',
+  })
+  await screen.findByText('quickSetup.pick.notOffered')
+})
+
+it('discards a check that is still running when the key changes', async () => {
+  let finish!: (value: unknown) => void
+  mocks.fetch.mockImplementationOnce(() => new Promise(resolve => (finish = resolve)))
+  render(<Harness />)
+  pick(/DeepSeek/)
+  enterKey('sk-old')
+  press('quickSetup.connect.checkAndContinue')
+  enterKey('sk-new')
+  await act(async () =>
+    finish({ ok: true, json: async () => ({ status: 'connected', models: [{ id: 'stale' }] }) })
+  )
+  expect(mocks.fetch.mock.calls[0][1].signal.aborted).toBe(true)
+  expect(mocks.save).not.toHaveBeenCalled()
+  expect(screen.getByLabelText('API key')).toHaveValue('sk-new')
+  expect(screen.getByRole('button', { name: 'quickSetup.connect.checkAndContinue' })).toBeEnabled()
+})
+
+function configured(): Catalog {
+  const catalog = emptyCatalog()
+  catalog.connections = [
+    {
+      id: 'saved',
+      name: 'My DeepSeek',
+      provider: 'deepseek',
+      source_service: 'llm',
+      api_key: '***',
+      base_url: '',
+      api_version: '',
+      discovery: {
+        status: 'connected',
+        models: [
+          { id: 'chat-a', services: ['llm'] },
+          { id: 'chat-b', services: ['llm'] },
+        ],
       },
+    },
+  ]
+  stageRegistryAction(catalog, {
+    kind: 'model',
+    service: 'llm',
+    profile_id: 'p1',
+    models: [
       {
-        provider: "minimax",
-        default_base_url: "https://api.minimax.io/v1",
-        services: {},
-      },
-      {
-        provider: "openai",
-        default_base_url: "https://api.openai.com/v1",
-        services: {},
+        id: 'm1',
+        name: 'chat-a',
+        model: 'chat-a',
+        provider_ref: { connection_id: 'saved', binding: 'deepseek' },
       },
     ],
-    providers: {
-      llm: [],
-      task: [],
-      embedding: [],
-      search: [],
-      tts: [],
-      stt: [],
-      imagegen: [],
-      videogen: [],
-    },
-    catalogEditable: true,
-    settingsLoading: false,
-    reloadSettings: vi.fn().mockResolvedValue(undefined),
-    saveRegistry: vi.fn().mockResolvedValue(true),
-    ...overrides,
-  };
+  })
+  return catalog
 }
 
-function jsonResponse(payload: unknown, ok = true, status = 200) {
-  return Promise.resolve({
-    ok,
-    status,
-    json: async () => payload,
-  });
-}
+it('opens on what is set up and reuses a saved account for another service', async () => {
+  render(<Harness initial={configured()} />)
+  expect(screen.getByText('quickSetup.home.ready')).toBeTruthy()
+  expect(screen.getByRole('link', { name: /quickSetup.home.manage.*service.llm/ })).toHaveAttribute(
+    'href',
+    '/settings/llm'
+  )
+  fireEvent.click(screen.getByRole('button', { name: /Configure.*service.search/ }))
+  // Search-only vendors show up here, and the saved account needs no new key.
+  expect(
+    within(screen.getByRole('group', { name: 'Provider type' })).getByRole('button', {
+      name: /Tavily/,
+    })
+  ).toBeTruthy()
+  press('My DeepSeek')
+  await screen.findByRole('region', { name: 'quickSetup.service.search' })
+  press('quickSetup.model.saveAndFinish')
+  expect(await screen.findByText('quickSetup.home.finished')).toBeTruthy()
+  expect(saved().connections).toHaveLength(1)
+  expect(saved().services.search.profiles[0].provider_ref).toMatchObject({
+    connection_id: 'saved',
+    binding: 'deepseek',
+  })
+})
 
-describe("QuickModelSetupWorkspace", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
+it('adds a model without changing the default until asked to', async () => {
+  render(<Harness initial={configured()} />)
+  fireEvent.click(screen.getByRole('button', { name: /quickSetup.home.chooseModels/ }))
+  await screen.findByRole('region', { name: 'quickSetup.service.llm' })
+  expect(screen.getByRole('checkbox', { name: 'chat-a' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'chat-b' }))
+  press('quickSetup.model.saveAndContinue')
+  await waitFor(() => expect(saved().services.llm.profiles[0].models).toHaveLength(2))
+  expect(saved().services.llm.active_model_id).toBe('m1')
+  expect(mocks.save).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'task_choice' }))
+})
 
-  it("shows an administrator-only notice when catalogEditable is false", () => {
-    mockUseSettings.mockReturnValue(makeSettings({ catalogEditable: false }));
-    render(<QuickModelSetupWorkspace />);
-    expect(screen.getByText("Only administrators can manage providers.")).toBeTruthy();
-    expect(screen.queryByText("quickSetup.step1.title")).toBeNull();
-  });
+it('names the models that go with a provider before removing both', async () => {
+  render(<Harness initial={configured()} />)
+  fireEvent.click(screen.getByRole('button', { name: /Remove provider · / }))
+  const confirm = screen.getByRole('alertdialog')
+  expect(within(confirm).getByText('chat-a')).toBeTruthy()
+  expect(mocks.save).not.toHaveBeenCalled()
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Remove provider' }))
+  await waitFor(() => expect(saved().connections).toHaveLength(0))
+  expect(saved().services.llm).toMatchObject({ profiles: [], active_profile_id: null })
+})
 
-  it("collapses the add form once settings load for returning users with an active LLM", async () => {
-    const catalog = emptyCatalog();
-    catalog.services.llm = {
-      active_profile_id: "p1",
-      active_model_id: "m1",
-      profiles: [
-        {
-          id: "p1",
-          name: "DeepSeek",
-          binding: "deepseek",
-          base_url: "https://api.deepseek.com",
-          api_key: "***",
-          api_version: "",
-          models: [{ id: "m1", name: "deepseek-chat", model: "deepseek-chat" }],
-        },
-      ],
-    };
+it('opens the state a link or a refresh names', async () => {
+  window.history.replaceState(null, '', '/settings/quick-setup?provider=connection%3Asaved')
+  const view = render(<Harness initial={configured()} />)
+  expect(await screen.findByRole('heading', { name: /My DeepSeek/ })).toBeTruthy()
+  expect(screen.getByLabelText('API key')).toHaveValue('***')
+  view.unmount()
+  window.history.replaceState(null, '', '/settings/quick-setup?add=1&vendor=siliconflow')
+  render(<Harness initial={configured()} />)
+  expect(await screen.findByRole('heading', { name: /SiliconFlow/ })).toBeTruthy()
+})
 
-    const { rerender } = render(
-      (() => {
-        mockUseSettings.mockReturnValue(
-          makeSettings({ settingsLoading: true, catalogEditable: null }),
-        );
-        return <QuickModelSetupWorkspace />;
-      })(),
-    );
-    expect(screen.queryByText("quickSetup.step1.title")).toBeNull();
-
-    mockUseSettings.mockReturnValue(
-      makeSettings({ catalog, settingsLoading: false, catalogEditable: true }),
-    );
-    rerender(<QuickModelSetupWorkspace />);
-
-    await waitFor(() => {
-      expect(screen.getByText("quickSetup.activeCard.label")).toBeTruthy();
-    });
-    expect(screen.queryByText("quickSetup.step1.title")).toBeNull();
-  });
-
-  it("resets manualModel when switching vendors so auto-discovered models take effect and invalidates LLM cache", async () => {
-    const settings = makeSettings();
-    mockUseSettings.mockReturnValue(settings);
-    mockApiFetch.mockImplementation((url: string) => {
-      if (url === "/api/settings/test-provider") {
-        return jsonResponse({
-          status: "connected",
-          models: [{ id: "Qwen/Qwen3-32B" }],
-        });
-      }
-      if (url === "/api/settings/apply/provider") {
-        return jsonResponse({ catalog: emptyCatalog() });
-      }
-      return jsonResponse({});
-    });
-
-    render(<QuickModelSetupWorkspace />);
-    // Click SiliconFlow card — must NOT prefill manualModel with recommendedModels[0].
-    fireEvent.click(screen.getByText("quickSetup.vendor.siliconflow.name"));
-    fireEvent.change(screen.getByPlaceholderText("sk-..."), {
-      target: { value: "sk-test-siliconflow" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /quickSetup\.action\.verifyAndEnable/ }));
-
-    await waitFor(() => {
-      expect(mockInvalidateLLMOptionsCache).toHaveBeenCalledTimes(1);
-    });
-
-    const applyCall = mockApiFetch.mock.calls.find(
-      ([url]) => url === "/api/settings/apply/provider",
-    );
-    expect(applyCall).toBeTruthy();
-    const applyBody = JSON.parse(applyCall![1].body as string);
-    // Auto-discovered Qwen/Qwen3-32B was picked rather than a prefilled recommendedModels[0].
-    expect(applyBody.profile.models[0].model).toBe("Qwen/Qwen3-32B");
-    expect(settings.saveRegistry).toHaveBeenCalledWith({
-      kind: "task_choice",
-      task: { mode: "inherit" },
-    });
-  });
-
-  it("aligns MiniMax region selector with both Get Key link and probed base URL", async () => {
-    mockUseSettings.mockReturnValue(makeSettings());
-    mockApiFetch.mockImplementation((url: string) => {
-      if (url === "/api/settings/test-provider") {
-        return jsonResponse({
-          status: "connected",
-          models: [{ id: "MiniMax-M3.1-Flash" }],
-        });
-      }
-      return jsonResponse({ catalog: emptyCatalog() });
-    });
-
-    render(<QuickModelSetupWorkspace />);
-    fireEvent.click(screen.getByText("quickSetup.step1.moreProviders"));
-    fireEvent.click(screen.getByText("quickSetup.vendor.minimax.name"));
-
-    // In zh UI, China region is active by default and matches platform.minimaxi.com.
-    const keyLink = screen.getByRole("link", { name: /quickSetup\.step2\.getKeyLink/ });
-    expect(keyLink.getAttribute("href")).toContain("platform.minimaxi.com");
-
-    // Switch to International region -> link switches to platform.minimax.io and base_url to api.minimax.io/v1.
-    fireEvent.click(screen.getByRole("button", { name: "quickSetup.region.minimax.global" }));
-    expect(keyLink.getAttribute("href")).toContain("platform.minimax.io");
-
-    fireEvent.change(screen.getByPlaceholderText("quickSetup.placeholder.apiKey"), {
-      target: { value: "minimax-global-key" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /quickSetup\.action\.verifyAndEnable/ }));
-
-    await waitFor(() => {
-      expect(mockApiFetch).toHaveBeenCalledWith(
-        "/api/settings/test-provider",
-        expect.anything(),
-      );
-    });
-    const probeCall = mockApiFetch.mock.calls.find(
-      ([url]) => url === "/api/settings/test-provider",
-    );
-    const probeBody = JSON.parse(probeCall![1].body as string);
-    expect(probeBody.base_url).toBe("https://api.minimax.io/v1");
-  });
-
-  it("allows saving custom relays when /models probe returns unavailable", async () => {
-    mockUseSettings.mockReturnValue(makeSettings());
-    mockApiFetch.mockImplementation((url: string) => {
-      if (url === "/api/settings/test-provider") {
-        return jsonResponse({ status: "unavailable", models: [], http_status: 404 });
-      }
-      return jsonResponse({ catalog: emptyCatalog() });
-    });
-
-    render(<QuickModelSetupWorkspace />);
-    fireEvent.click(screen.getByText("quickSetup.step1.moreProviders"));
-    fireEvent.click(screen.getByText("quickSetup.vendor.custom.name"));
-
-    fireEvent.change(screen.getByPlaceholderText("https://api.example.com/v1"), {
-      target: { value: "https://relay.example.com/v1" },
-    });
-    fireEvent.change(screen.getByPlaceholderText("sk-..."), {
-      target: { value: "sk-relay-key" },
-    });
-    fireEvent.change(screen.getByPlaceholderText("gpt-4o-mini"), {
-      target: { value: "my-relay-model" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /quickSetup\.action\.verifyAndEnable/ }));
-
-    await waitFor(() => {
-      expect(screen.getByText("quickSetup.success.probeSkipped")).toBeTruthy();
-    });
-    expect(mockInvalidateLLMOptionsCache).toHaveBeenCalledTimes(1);
-  });
-
-  it("clears apiKey and resets visibility when switching vendors to prevent credential disclosure", () => {
-    mockUseSettings.mockReturnValue(makeSettings());
-    render(<QuickModelSetupWorkspace />);
-
-    const keyInput = screen.getByPlaceholderText("sk-...") as HTMLInputElement;
-    fireEvent.change(keyInput, { target: { value: "sk-deepseek-secret" } });
-    fireEvent.click(screen.getByRole("button", { name: "quickSetup.action.showKey" }));
-    expect(keyInput.value).toBe("sk-deepseek-secret");
-    expect(keyInput.type).toBe("text");
-
-    // Re-clicking the active vendor preserves the key being typed.
-    fireEvent.click(screen.getByText("quickSetup.vendor.deepseek.name"));
-    expect(keyInput.value).toBe("sk-deepseek-secret");
-
-    // Switching to another vendor clears the key and hides it again.
-    fireEvent.click(screen.getByText("quickSetup.vendor.siliconflow.name"));
-    expect(keyInput.value).toBe("");
-    expect(keyInput.type).toBe("password");
-
-    // Submitting without re-entering a key is blocked client-side and never probes the new vendor.
-    fireEvent.click(screen.getByRole("button", { name: /quickSetup\.action\.verifyAndEnable/ }));
-    expect(screen.getByText("quickSetup.error.missingKeyTitle")).toBeTruthy();
-    expect(mockApiFetch).not.toHaveBeenCalled();
-  });
-
-  it("clears apiKey when switching provider regions so credentials are re-confirmed", () => {
-    mockUseSettings.mockReturnValue(makeSettings());
-    render(<QuickModelSetupWorkspace />);
-
-    fireEvent.click(screen.getByText("quickSetup.step1.moreProviders"));
-    fireEvent.click(screen.getByText("quickSetup.vendor.minimax.name"));
-
-    const keyInput = screen.getByPlaceholderText("quickSetup.placeholder.apiKey") as HTMLInputElement;
-    fireEvent.change(keyInput, { target: { value: "minimax-cn-secret" } });
-    expect(keyInput.value).toBe("minimax-cn-secret");
-
-    // Clicking the already-active China region keeps the entered key.
-    fireEvent.click(screen.getByRole("button", { name: "quickSetup.region.minimax.cn" }));
-    expect(keyInput.value).toBe("minimax-cn-secret");
-
-    // Switching to International clears the key so the CN key cannot be sent to the global endpoint.
-    fireEvent.click(screen.getByRole("button", { name: "quickSetup.region.minimax.global" }));
-    expect(keyInput.value).toBe("");
-
-    fireEvent.click(screen.getByRole("button", { name: /quickSetup\.action\.verifyAndEnable/ }));
-    expect(screen.getByText("quickSetup.error.missingKeyTitle")).toBeTruthy();
-    expect(mockApiFetch).not.toHaveBeenCalled();
-  });
-
-  it("never picks an embedding model without services metadata as the default chat model", async () => {
-    const settings = makeSettings();
-    mockUseSettings.mockReturnValue(settings);
-    mockApiFetch.mockImplementation((url: string) => {
-      if (url === "/api/settings/test-provider") {
-        return jsonResponse({
-          status: "connected",
-          // Neither entry carries `services` metadata and neither matches OpenAI's recommended list.
-          models: [{ id: "text-embedding-3-small" }, { id: "gpt-5.4" }],
-        });
-      }
-      if (url === "/api/settings/apply/provider") {
-        return jsonResponse({ catalog: emptyCatalog() });
-      }
-      return jsonResponse({});
-    });
-
-    render(<QuickModelSetupWorkspace />);
-    fireEvent.click(screen.getByText("quickSetup.step1.moreProviders"));
-    fireEvent.click(screen.getByText("quickSetup.vendor.openai.name"));
-    fireEvent.change(screen.getByPlaceholderText("sk-..."), {
-      target: { value: "sk-openai-test" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /quickSetup\.action\.verifyAndEnable/ }));
-
-    await waitFor(() => {
-      expect(mockInvalidateLLMOptionsCache).toHaveBeenCalledTimes(1);
-    });
-
-    const applyCall = mockApiFetch.mock.calls.find(
-      ([url]) => url === "/api/settings/apply/provider",
-    );
-    expect(applyCall).toBeTruthy();
-    const applyBody = JSON.parse(applyCall![1].body as string);
-    expect(applyBody.profile.models[0].model).toBe("gpt-5.4");
-    expect(applyBody.profile.models[0].model).not.toBe("text-embedding-3-small");
-  });
-
-  it("discards an in-flight probe response when switching vendors so it cannot save or clear the new key", async () => {
-    const settings = makeSettings();
-    mockUseSettings.mockReturnValue(settings);
-
-    let resolveDeepSeekProbe!: (value: unknown) => void;
-    const deepSeekProbePromise = new Promise((resolve) => {
-      resolveDeepSeekProbe = resolve;
-    });
-
-    mockApiFetch.mockImplementation((url: string, init?: { body?: string }) => {
-      if (url === "/api/settings/test-provider") {
-        const body = JSON.parse(init?.body ?? "{}");
-        if (body.binding === "deepseek") {
-          return deepSeekProbePromise;
-        }
-        return jsonResponse({
-          status: "connected",
-          models: [{ id: "Qwen/Qwen3-32B" }],
-        });
-      }
-      if (url === "/api/settings/apply/provider") {
-        return jsonResponse({ catalog: emptyCatalog() });
-      }
-      return jsonResponse({});
-    });
-
-    render(<QuickModelSetupWorkspace />);
-
-    // 1. Submit DeepSeek with its probe held open.
-    const keyInput = screen.getByPlaceholderText("sk-...") as HTMLInputElement;
-    fireEvent.change(keyInput, { target: { value: "sk-deepseek" } });
-    fireEvent.click(screen.getByRole("button", { name: /quickSetup\.action\.verifyAndEnable/ }));
-
-    await waitFor(() => {
-      expect(mockApiFetch).toHaveBeenCalledWith(
-        "/api/settings/test-provider",
-        expect.anything(),
-      );
-    });
-
-    // 2. Switch to SiliconFlow while DeepSeek's probe is still pending, then type a new key.
-    fireEvent.click(screen.getByText("quickSetup.vendor.siliconflow.name"));
-    expect(keyInput.value).toBe("");
-    fireEvent.change(keyInput, { target: { value: "sk-siliconflow-new" } });
-    expect(keyInput.value).toBe("sk-siliconflow-new");
-
-    // 3. Release the stale DeepSeek probe response.
-    resolveDeepSeekProbe({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        status: "connected",
-        models: [{ id: "deepseek-chat" }],
-      }),
-    });
-
-    // Give microtasks time to flush.
-    await new Promise((resolve) => setTimeout(resolve, 20));
-
-    // Stale DeepSeek response must NOT call apply/provider, show success, or clear the new key.
-    const applyCalls = mockApiFetch.mock.calls.filter(
-      ([url]) => url === "/api/settings/apply/provider",
-    );
-    expect(applyCalls).toHaveLength(0);
-    expect(screen.queryByText("quickSetup.success.title")).toBeNull();
-    expect(keyInput.value).toBe("sk-siliconflow-new");
-
-    // 4. Submitting SiliconFlow works immediately (not stuck in submitting state).
-    const submitButton = screen.getByRole("button", {
-      name: /quickSetup\.action\.verifyAndEnable/,
-    }) as HTMLButtonElement;
-    expect(submitButton.disabled).toBe(false);
-    fireEvent.click(submitButton);
-
-    await waitFor(() => {
-      expect(mockInvalidateLLMOptionsCache).toHaveBeenCalledTimes(1);
-    });
-    const finalApplyCall = mockApiFetch.mock.calls.find(
-      ([url]) => url === "/api/settings/apply/provider",
-    );
-    expect(finalApplyCall).toBeTruthy();
-    const finalApplyBody = JSON.parse(finalApplyCall![1].body as string);
-    expect(finalApplyBody.profile.binding).toBe("siliconflow");
-    expect(finalApplyBody.profile.api_key).toBe("sk-siliconflow-new");
-  });
-
-  it("locks vendor switching while /api/settings/apply/provider is in flight so save, cache, and UI stay in sync", async () => {
-    const settings = makeSettings();
-    mockUseSettings.mockReturnValue(settings);
-
-    let resolveApply!: (value: unknown) => void;
-    const applyPromise = new Promise((resolve) => {
-      resolveApply = resolve;
-    });
-
-    mockApiFetch.mockImplementation((url: string) => {
-      if (url === "/api/settings/test-provider") {
-        return jsonResponse({
-          status: "connected",
-          models: [{ id: "deepseek-chat" }],
-        });
-      }
-      if (url === "/api/settings/apply/provider") {
-        return applyPromise;
-      }
-      return jsonResponse({});
-    });
-
-    render(<QuickModelSetupWorkspace />);
-    const keyInput = screen.getByPlaceholderText("sk-...") as HTMLInputElement;
-    fireEvent.change(keyInput, { target: { value: "sk-deepseek" } });
-    fireEvent.click(screen.getByRole("button", { name: /quickSetup\.action\.verifyAndEnable/ }));
-
-    // Wait until /api/settings/apply/provider has been dispatched.
-    await waitFor(() => {
-      expect(mockApiFetch).toHaveBeenCalledWith(
-        "/api/settings/apply/provider",
-        expect.anything(),
-      );
-    });
-
-    // While apply is in flight, vendor switching is disabled so client state cannot drift from server save.
-    const siliconflowButton = screen
-      .getByText("quickSetup.vendor.siliconflow.name")
-      .closest("button") as HTMLButtonElement;
-    expect(siliconflowButton.disabled).toBe(true);
-    fireEvent.click(siliconflowButton);
-
-    // Complete the apply response -> cache invalidation, reloadSettings, and success card must all run.
-    resolveApply({
-      ok: true,
-      status: 200,
-      json: async () => ({ catalog: emptyCatalog() }),
-    });
-
-    await waitFor(() => {
-      expect(screen.getByText("quickSetup.success.title")).toBeTruthy();
-    });
-    expect(mockInvalidateLLMOptionsCache).toHaveBeenCalledTimes(1);
-    expect(settings.reloadSettings).toHaveBeenCalledTimes(1);
-  });
-
-  it("activates metadata-admitted models without re-filtering them out and keeps the success picker aligned", async () => {
-    const settings = makeSettings();
-    mockUseSettings.mockReturnValue(settings);
-    mockApiFetch.mockImplementation((url: string) => {
-      if (url === "/api/settings/test-provider") {
-        return jsonResponse({
-          status: "connected",
-          models: [
-            { id: "acme/chat-embed-v1", services: ["llm"] },
-            { id: "my-video-assistant", services: ["llm"] },
-          ],
-        });
-      }
-      if (url === "/api/settings/apply/provider") {
-        return jsonResponse({ catalog: emptyCatalog() });
-      }
-      return jsonResponse({});
-    });
-
-    render(<QuickModelSetupWorkspace />);
-    fireEvent.click(screen.getByText("quickSetup.step1.moreProviders"));
-    fireEvent.click(screen.getByText("quickSetup.vendor.openai.name"));
-    fireEvent.change(screen.getByPlaceholderText("sk-..."), {
-      target: { value: "sk-openai-meta" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /quickSetup\.action\.verifyAndEnable/ }));
-
-    await waitFor(() => {
-      expect(screen.getByText("quickSetup.success.title")).toBeTruthy();
-    });
-
-    const applyCall = mockApiFetch.mock.calls.find(
-      ([url]) => url === "/api/settings/apply/provider",
-    );
-    const applyBody = JSON.parse(applyCall![1].body as string);
-    expect(applyBody.profile.models[0].model).toBe("acme/chat-embed-v1");
-
-    const picker = screen.getByRole("combobox") as HTMLSelectElement;
-    expect(picker.value).toBe("acme/chat-embed-v1");
-  });
-});
+it('signs in to Codex instead of asking for a key', async () => {
+  render(<Harness />)
+  pick(/OpenAI Codex/)
+  expect(await screen.findByText('Codex sign-in')).toBeTruthy()
+  expect(screen.queryByLabelText('API key')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'quickSetup.connect.checkAndContinue' })).toBeNull()
+})
