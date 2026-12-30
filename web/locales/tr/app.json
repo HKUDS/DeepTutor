@@ -7454,7 +7454,7 @@
   "modelHub.serviceModelsTitle": "Service models",
   "modelHub.fetchModels": "Fetch list",
   "modelHub.searchModelId": "Search model ID...",
-  "modelHub.probeAuthFailed": "Authentication failed — check your API key.",
+  "modelHub.probeAuthFailed": "Authentication failed: check your API key.",
   "modelHub.probeFailedManualHint": "Could not list models automatically. You can still add model IDs manually below.",
   "modelHub.loadingModels": "Fetching models from service...",
   "modelHub.noDiscoveredModelsHint": "Enter your API key and fetch the list, or add a custom model ID below.",

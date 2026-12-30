@@ -7472,7 +7472,7 @@
   "modelHub.serviceModelsTitle": "Modelos do serviço",
   "modelHub.fetchModels": "Obter lista",
   "modelHub.searchModelId": "Pesquisar ID do modelo...",
-  "modelHub.probeAuthFailed": "Falha na autenticação — verifique sua chave de API.",
+  "modelHub.probeAuthFailed": "Falha na autenticação – verifique sua chave de API.",
   "modelHub.probeFailedManualHint": "Não foi possível listar modelos automaticamente. Você ainda pode adicionar IDs manualmente abaixo.",
   "modelHub.loadingModels": "Buscando modelos do serviço...",
   "modelHub.noDiscoveredModelsHint": "Insira sua chave de API e busque a lista ou adicione um ID personalizado abaixo.",
