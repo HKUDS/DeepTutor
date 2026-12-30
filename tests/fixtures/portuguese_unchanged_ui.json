@@ -157,5 +157,10 @@
   "quickSetup.vendor.openrouter.name": "OpenRouter",
   "quickSetup.region.minimax.cn": "China (api.minimaxi.com)",
   "quickSetup.region.siliconflow.cn": "China (api.siliconflow.cn)",
+  "modelHub.vendor.codexTitle": "OpenAI Codex (ChatGPT Plus / Pro)",
+  "modelHub.vendor.copilotTitle": "GitHub Copilot",
+  "modelHub.vendor.codebuddyTitle": "CodeBuddy",
+  "modelHub.urlPlaceholder": "https://api.example.com/v1",
+  "modelHub.manualBadge": "Manual",
   "language.spanish": "Español"
 }

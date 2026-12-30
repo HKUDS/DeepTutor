@@ -2496,6 +2496,7 @@ async def resolve_model_capabilities(payload: ModelCapabilitiesQuery):
     _require_settings_admin()
     from deeptutor.runtime.agentic.client import native_tools_by_default
     from deeptutor.services.llm.capabilities import effective_capabilities
+    from deeptutor.services.llm.context_window import known_context_window
 
     binding = (payload.binding or "").strip().lower() or "openai"
     model = (payload.model or "").strip()
@@ -2506,6 +2507,7 @@ async def resolve_model_capabilities(payload: ModelCapabilitiesQuery):
             **effective_capabilities(binding, model),
             # Chat decides this by more than the tables: a cloud vendor is taken to have tools.
             "tools": native_tools_by_default(binding=binding, model=model),
+            "context_window": known_context_window(model),
         },
     }
 

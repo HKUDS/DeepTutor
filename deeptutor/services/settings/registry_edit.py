@@ -6,16 +6,19 @@ from deeptutor.services.config.model_catalog import SERVICE_NAMES, restore_catal
 from deeptutor.services.config.provider_links import (
     CREDENTIAL_FIELDS,
     PROVIDER_FIELDS,
+    is_profile_provider_enabled,
     provider_source,
     referenced_models,
 )
 
 
-def _select_remaining(bucket, service):
+def _select_remaining(bucket, service, catalog=None):
     candidates = [
         p
         for p in bucket["profiles"]
-        if not p.get("provider_only") and (service == "search" or p.get("models"))
+        if not p.get("provider_only")
+        and (service == "search" or p.get("models"))
+        and (catalog is None or is_profile_provider_enabled(catalog, p))
     ]
     profile = next(
         (p for p in candidates if p["id"] == bucket.get("active_profile_id")),
@@ -23,7 +26,11 @@ def _select_remaining(bucket, service):
     )
     bucket["active_profile_id"] = profile["id"] if profile else None
     if service != "search":
-        models = (profile or {}).get("models", [])
+        models = [
+            m
+            for m in (profile or {}).get("models", [])
+            if catalog is None or is_profile_provider_enabled(catalog, profile, m)
+        ]
         if not any(m["id"] == bucket.get("active_model_id") for m in models):
             bucket["active_model_id"] = models[0]["id"] if models else None
 
@@ -68,7 +75,7 @@ def _remove_models(result, used):
             if ("llm", entry.get("profile_id"), entry.get("model_id")) not in gone
         ]
     for service in {service for service, _, _ in used}:
-        _select_remaining(result["services"][service], service)
+        _select_remaining(result["services"][service], service, result)
 
 
 def _task_choice(result, bucket, choice):
@@ -156,6 +163,34 @@ def merge_registry_edit(current, edit, *, stored_draft=None):
             source.update(fields)
             if not str(source.get("name") or "").strip():
                 raise ValueError("A provider name is required.")
+            if "enabled" in fields:
+                for svc_name in SERVICE_NAMES:
+                    svc_bucket = result["services"][svc_name]
+                    active_pid = svc_bucket.get("active_profile_id")
+                    active_prof = next(
+                        (p for p in svc_bucket["profiles"] if p["id"] == active_pid),
+                        None,
+                    )
+                    if fields["enabled"] is False:
+                        active_mid = svc_bucket.get("active_model_id")
+                        active_mod = (
+                            next(
+                                (
+                                    m
+                                    for m in (active_prof or {}).get("models", [])
+                                    if m.get("id") == active_mid
+                                ),
+                                None,
+                            )
+                            if svc_name != "search"
+                            else None
+                        )
+                        if active_prof and not is_profile_provider_enabled(
+                            result, active_prof, active_mod
+                        ):
+                            _select_remaining(svc_bucket, svc_name, result)
+                    elif not active_pid and svc_bucket["profiles"]:
+                        _select_remaining(svc_bucket, svc_name, result)
     elif kind == "task_choice":
         choice = edit.get("task") or {}
         bucket = result["services"]["task"]
@@ -279,7 +314,7 @@ def merge_registry_edit(current, edit, *, stored_draft=None):
             if service == "task":
                 bucket["mode"] = "profiles"
         if deleting:
-            _select_remaining(bucket, service)
+            _select_remaining(bucket, service, result)
     else:
         raise ValueError("Unknown registry edit.")
     if stored_draft:

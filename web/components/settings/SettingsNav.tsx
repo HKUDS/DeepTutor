@@ -77,8 +77,8 @@ export default function SettingsNav({ onNavigate }: { onNavigate?: () => void })
       tEn(navLabel),
       tZh(navLabel),
       page.key,
-      page.key === 'quick-setup'
-        ? '快速配置 接入 添加模型 供应商 提供方 API Key token base url 密钥 凭据 地址 DeepSeek 通义百炼 智谱 Kimi 豆包'
+      page.key === 'quick-setup' || page.key === 'llm'
+        ? '快速配置 接入 添加模型 添加服务 供应商 提供方 API Key token base url 密钥 凭据 地址 DeepSeek 通义百炼 智谱 Kimi 豆包 硅基流动'
         : '',
     ]
       .join(' ')
@@ -107,10 +107,10 @@ export default function SettingsNav({ onNavigate }: { onNavigate?: () => void })
           onFocus={() => router.prefetch(href)}
           aria-current={active ? 'page' : undefined}
           data-tour={`tour-nav-${page.key}`}
-          className={`flex min-h-9 items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${active ? 'bg-[var(--accent)] font-medium text-[var(--foreground)]' : 'text-[var(--foreground)] hover:bg-accent/60'}`}
+          className={`flex min-h-8 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] leading-5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${active ? 'bg-[var(--accent)] font-medium text-[var(--foreground)]' : 'text-[color-mix(in_srgb,var(--foreground)_84%,var(--muted-foreground))] hover:bg-accent/60 hover:text-[var(--foreground)]'}`}
         >
-          <Icon size={15} strokeWidth={1.8} className="shrink-0" />
-          <span>{t(needle ? page.label : settingsPageLabel(page.key, page.label))}</span>
+          <Icon size={15} strokeWidth={1.65} className="shrink-0" />
+          <span className="truncate">{t(needle ? page.label : settingsPageLabel(page.key, page.label))}</span>
         </Link>
       </Tooltip>
     )
@@ -118,27 +118,27 @@ export default function SettingsNav({ onNavigate }: { onNavigate?: () => void })
 
   return (
     <nav aria-label={t('Settings sections')} className="flex min-h-0 flex-1 flex-col">
-      <div className="relative mx-2.5 mb-2">
+      <div className="relative mx-2.5 mb-1.5">
         <Search
-          size={14}
-          strokeWidth={1.8}
-          className="pointer-events-none absolute left-2.5 top-3 text-[var(--muted-foreground)]"
+          size={13.5}
+          strokeWidth={1.7}
+          className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]"
         />
         <input
           aria-label={t('Search settings')}
           placeholder={t('Search settings')}
           value={query}
           onChange={event => setQuery(event.target.value)}
-          className="w-full rounded-full bg-[var(--muted)] py-2.5 pl-8 pr-7 text-[13px] ring-1 ring-inset ring-transparent outline-none placeholder:text-muted-foreground/70 focus:ring-[var(--ring)]"
+          className="h-8 w-full rounded-full bg-[color-mix(in_srgb,var(--muted)_72%,var(--background))] py-1.5 pl-8 pr-7 text-[12.5px] ring-1 ring-inset ring-[color-mix(in_srgb,var(--foreground)_5%,transparent)] outline-none placeholder:text-muted-foreground/70 focus:bg-[var(--background)] focus:ring-[var(--ring)]"
         />
         {query && (
           <button
             type="button"
             aria-label={t('Clear')}
             onClick={() => setQuery('')}
-            className="absolute right-1.5 top-2.5 rounded p-0.5 text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
           >
-            <X size={14} />
+            <X size={13.5} />
           </button>
         )}
       </div>
@@ -146,12 +146,12 @@ export default function SettingsNav({ onNavigate }: { onNavigate?: () => void })
         <div ref={listRef} className="h-full overflow-y-auto px-2.5 pb-6">
           {groups
             .filter(group => group.pages.length)
-            .map(group => (
-              <div key={group.label} className="mb-0.5">
-                <p className="px-2.5 pb-1.5 pt-5 text-[12px] font-medium text-muted-foreground">
+            .map((group, idx) => (
+              <div key={group.label} className={idx === 0 ? 'pt-1.5' : 'pt-3.5'}>
+                <p className="px-2.5 pb-1 text-[11.5px] font-medium text-muted-foreground">
                   {t(group.label)}
                 </p>
-                <div className="space-y-0.5">{group.pages.map(renderPageLink)}</div>
+                <div className="space-y-px">{group.pages.map(renderPageLink)}</div>
               </div>
             ))}
           {needle && !matches.length && (

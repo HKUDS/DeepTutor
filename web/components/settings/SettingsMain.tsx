@@ -117,10 +117,10 @@ export default function SettingsMain({ children }: { children: React.ReactNode }
     >
       <div
         data-settings-card
-        className="animate-pop-in flex h-dvh w-full min-w-0 flex-col overflow-hidden bg-[var(--background)] md:h-[min(820px,88dvh)] md:w-[min(1080px,94vw)] md:rounded-2xl md:border md:border-[color-mix(in_srgb,var(--border)_70%,transparent)] md:shadow-[0_28px_70px_-32px_rgba(0,0,0,0.45)] lg:flex-row"
+        className="animate-pop-in flex h-dvh w-full min-w-0 flex-col overflow-hidden bg-[var(--background)] md:h-[min(840px,90dvh)] md:w-[min(1120px,95vw)] md:flex-row md:rounded-2xl md:ring-1 md:ring-[color-mix(in_srgb,var(--foreground)_8%,transparent)] md:shadow-[0_32px_80px_-28px_rgba(0,0,0,0.42)]"
       >
-        <aside data-desktop-sidebar className="hidden w-[224px] shrink-0 flex-col border-r border-[color-mix(in_srgb,var(--border)_55%,transparent)] bg-[color-mix(in_srgb,var(--muted)_18%,var(--background))] lg:flex">
-          <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-4">
+        <aside data-desktop-sidebar className="hidden w-[224px] shrink-0 flex-col border-r border-[color-mix(in_srgb,var(--border)_28%,transparent)] bg-[color-mix(in_srgb,var(--muted)_24%,var(--background))] md:flex">
+          <div className="flex items-center justify-between gap-2 px-3.5 pb-2.5 pt-4">
             <p className="min-w-0 truncate text-[14px] font-semibold text-[var(--foreground)]">
               {t('Settings')}
             </p>
@@ -129,7 +129,7 @@ export default function SettingsMain({ children }: { children: React.ReactNode }
           <SettingsNav />
         </aside>
         <main data-desktop-main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <div className="grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1 border-b border-[color-mix(in_srgb,var(--border)_50%,transparent)] px-2 lg:hidden">
+          <div className="grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1 border-b border-[color-mix(in_srgb,var(--border)_30%,transparent)] px-2 md:hidden">
             {returnButton}
             <p className="truncate px-1 text-center text-[15px] font-semibold text-[var(--foreground)]">
               {t('Settings')}
@@ -153,9 +153,9 @@ export default function SettingsMain({ children }: { children: React.ReactNode }
               ref={content}
               tabIndex={-1}
               spacing="none"
-              maxWidth="max-w-[780px]"
-              gutter="px-6 md:px-8"
-              className="pb-16 pt-5 outline-none md:pt-7"
+              maxWidth="max-w-none"
+              gutter="px-5 md:px-9"
+              className="pb-14 pt-5 outline-none md:pt-5"
             >
               <SettingsLoadStatusBanner />
               {children}

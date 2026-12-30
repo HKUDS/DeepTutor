@@ -828,3 +828,38 @@ def test_a_search_engine_can_be_added_and_made_default_in_one_save(tmp_path):
     )["services"]["search"]
 
     assert search["active_profile_id"] == "engine"
+
+
+def test_disabling_provider_switches_active_default_and_hides_models_from_options(tmp_path):
+    from deeptutor.services.model_selection.fallbacks import configured_fallbacks
+    from deeptutor.services.model_selection.llm import list_llm_options
+
+    _, catalog = fixture(tmp_path)
+    catalog = merge_registry_edit(catalog, provider_edit())
+    ref = {"connection_id": "account", "binding": "openai"}
+    catalog = merge_registry_edit(
+        catalog,
+        {
+            "kind": "model",
+            "service": "llm",
+            "profile_id": "second",
+            "default_id": "m2",
+            "models": [{"id": "m2", "model": "gpt-4o", "name": "gpt-4o", "provider_ref": ref}],
+        },
+    )
+    catalog["services"]["llm"]["fallbacks"] = [{"profile_id": "second", "model_id": "m2"}]
+
+    disabled = merge_registry_edit(
+        catalog,
+        {"kind": "provider", "ref": {"connection_id": "account"}, "fields": {"enabled": False}},
+    )
+    assert disabled["services"]["llm"]["active_profile_id"] == "llm"
+    assert {o["profile_id"] for o in list_llm_options(disabled)["options"]} == {"llm"}
+    assert configured_fallbacks(disabled) == []
+
+    reenabled = merge_registry_edit(
+        disabled,
+        {"kind": "provider", "ref": {"connection_id": "account"}, "fields": {"enabled": True}},
+    )
+    assert {o["profile_id"] for o in list_llm_options(reenabled)["options"]} == {"llm", "second"}
+    assert configured_fallbacks(reenabled) == [{"profile_id": "second", "model_id": "m2"}]

@@ -96,6 +96,7 @@ export type ProviderServiceOverride = { enabled: boolean; binding?: string; base
 export type ProviderServiceOverrides = Partial<Record<ServiceName, ProviderServiceOverride>>;
 
 export type CatalogProfile = {
+  enabled?: boolean;
   service_overrides?: ProviderServiceOverrides;
   user_name?: string;
   provider_ref?: ProviderRef;
@@ -177,6 +178,7 @@ export type TaskKindInfo = { id: string; group: string };
  * they were typed, not how they resolve.
  */
 export type CatalogConnection = {
+  enabled?: boolean;
   service_overrides?: ProviderServiceOverrides;
   source_service?: ServiceName;
   discovery?: Discovery;

@@ -17,12 +17,32 @@ PROVIDER_FIELDS = (
     "base_url",
     "api_format",
     "wire_api",
+    "enabled",
     *CREDENTIAL_FIELDS,
     "discovery",
     "source_service",
     "service_overrides",
     "user_name",
 )
+
+
+def is_profile_provider_enabled(catalog: dict, profile: dict, model: dict | None = None) -> bool:
+    """Return False when the profile or its linked provider source is explicitly disabled."""
+    if profile.get("enabled") is False:
+        return False
+    ref = (
+        (model or {}).get("provider_ref")
+        or profile.get("provider_ref")
+        or ({"connection_id": profile["connection_id"]} if profile.get("connection_id") else None)
+    )
+    if isinstance(ref, dict):
+        try:
+            source, _ = provider_source(catalog, ref)
+        except ValueError:
+            return True
+        if source.get("enabled") is False:
+            return False
+    return True
 
 
 def provider_source(catalog: dict, ref: dict) -> tuple[dict, str | None]:
@@ -245,15 +265,19 @@ def resolve_profile_provider(
         result["wire_api"] = profile_wire
     else:
         source_fmt = source.get("api_format")
+        source_wire = source.get("wire_api")
         if source_fmt not in (None, ""):
             result["api_format"] = source_fmt
-            result["wire_api"] = source.get("wire_api") or "auto"
-        else:
+            result["wire_api"] = source_wire or "auto"
+        elif source_wire not in (None, "", "auto"):
             # Keep ``api_format`` absent for legacy wire_api-only sources so
             # ``resolve_llm_runtime_config`` translates ``wire_api`` without
             # mistaking a user-selected ``api_format="auto"`` for unset.
             result.pop("api_format", None)
-            result["wire_api"] = source.get("wire_api") or "auto"
+            result["wire_api"] = source_wire
+        else:
+            result["api_format"] = "auto"
+            result["wire_api"] = "auto"
     if source.get("owner_bound"):
         result["owner_bound"] = True
     result["name"] = source.get("name") or profile.get("name", "")

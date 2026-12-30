@@ -52,12 +52,30 @@ def configured_fallbacks(catalog: dict[str, Any] | None = None) -> list[dict[str
     if not isinstance(declared, list):
         return []
 
+    from deeptutor.services.config.provider_links import is_profile_provider_enabled
+
+    profiles_by_id = {
+        str(p.get("id") or ""): p for p in (llm.get("profiles") or []) if isinstance(p, dict)
+    }
+
     entries: list[dict[str, str]] = []
     seen: set[tuple[str, str]] = set()
     for raw in declared:
         entry = _entry(raw)
         if entry is None:
             continue
+        prof = profiles_by_id.get(entry["profile_id"])
+        if prof is not None:
+            mod = next(
+                (
+                    m
+                    for m in (prof.get("models") or [])
+                    if isinstance(m, dict) and m.get("id") == entry["model_id"]
+                ),
+                None,
+            )
+            if not is_profile_provider_enabled(catalog, prof, mod):
+                continue
         key = (entry["profile_id"], entry["model_id"])
         if key in seen:
             continue

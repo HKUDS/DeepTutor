@@ -24,14 +24,15 @@ import type { AppLanguage } from "@/i18n/init";
 // control sits on a line box, so the parent's strut left a few pixels above it
 // that a control in a differently-worded column did not have.
 export const fieldControlClass =
-  "block min-h-10 w-full rounded-lg border border-[var(--border)] px-3 py-2.5 text-[14px] leading-5 text-[var(--foreground)] outline-none transition-[border-color,box-shadow,background-color] duration-150 hover:border-[color-mix(in_srgb,var(--foreground)_22%,var(--border))] focus:border-[var(--ring)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--ring)_16%,transparent)] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-[var(--border)]";
+  "block min-h-9 w-full rounded-lg border border-[color-mix(in_srgb,var(--border)_55%,transparent)] px-3 py-2 text-[13.5px] leading-5 text-[var(--foreground)] outline-none transition-[border-color,box-shadow,background-color] duration-150 hover:border-[color-mix(in_srgb,var(--foreground)_18%,var(--border))] focus:border-[var(--ring)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--ring)_14%,transparent)] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-[color-mix(in_srgb,var(--border)_55%,transparent)]";
 
 export const inputClass = `${fieldControlClass} bg-transparent placeholder:text-[color-mix(in_srgb,var(--muted-foreground)_75%,transparent)]`;
 
-export const nativeSelectClass = `${fieldControlClass} bg-[var(--background)] cursor-pointer`;
+export const nativeSelectClass = `${fieldControlClass.replace(/^block\s+/, "")} bg-[var(--background)] cursor-pointer`;
 
 // `appearance-none` strips the platform arrow, so `dt-select` paints one back;
-// a long label has to stop before it.
+// a long label has to stop before it. Avoid `display: block` on `<select>` so
+// Chromium's internal UA button never wraps onto a second line.
 export const selectClass = `${nativeSelectClass} dt-select appearance-none truncate pr-9`;
 
 export const selectOptionClass =
@@ -42,7 +43,7 @@ export const selectOptionClass =
 // nothing at all for a hex custom property — so the panels had no fill and the
 // pages read as a stack of hairlines. color-mix does compile.
 export const subPanelClass =
-  "rounded-xl border border-[color-mix(in_srgb,var(--border)_60%,transparent)] bg-[color-mix(in_srgb,var(--muted)_30%,transparent)]";
+  "rounded-xl bg-[color-mix(in_srgb,var(--muted)_38%,var(--background))] ring-1 ring-inset ring-[color-mix(in_srgb,var(--foreground)_5%,transparent)]";
 
 export function stringifyExtraHeaders(
   value: CatalogProfile["extra_headers"],
@@ -143,7 +144,7 @@ export function SettingRow({
 }) {
   const titleId = useId();
   return (
-    <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:gap-6 border-t border-[color-mix(in_srgb,var(--border)_50%,transparent)] py-4 first:border-t-0">
+    <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:gap-6 border-t border-[color-mix(in_srgb,var(--border)_30%,transparent)] py-3.5 first:border-t-0">
       <div className="min-w-0 flex-1">
         <div id={titleId} className="text-[14px] font-medium text-[var(--foreground)]">
           {title}
@@ -177,7 +178,7 @@ export function SettingSection({
   children: React.ReactNode;
 }) {
   return (
-    <section className="mb-4 rounded-xl border border-[color-mix(in_srgb,var(--border)_60%,transparent)] bg-[color-mix(in_srgb,var(--muted)_10%,var(--background))] px-4 md:px-5">
+    <section className="mb-4 rounded-xl bg-[color-mix(in_srgb,var(--muted)_26%,var(--background))] px-4 ring-1 ring-inset ring-[color-mix(in_srgb,var(--foreground)_5.5%,transparent)] md:px-5">
       <header className="pb-1 pt-3.5">
         <h2 className="text-[13.5px] font-semibold tracking-tight text-[var(--foreground)]">
           {title}
@@ -208,7 +209,7 @@ export function FoldedSection({
   return (
     <details
       open={defaultOpen}
-      className="group mb-4 rounded-xl border border-[color-mix(in_srgb,var(--border)_60%,transparent)] bg-[color-mix(in_srgb,var(--muted)_10%,var(--background))] px-4 md:px-5"
+      className="group mb-4 rounded-xl bg-[color-mix(in_srgb,var(--muted)_26%,var(--background))] px-4 ring-1 ring-inset ring-[color-mix(in_srgb,var(--foreground)_5.5%,transparent)] md:px-5"
     >
       <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-sm py-3.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ring)] [&::-webkit-details-marker]:hidden">
         <span className="min-w-0">
@@ -243,7 +244,7 @@ export function SettingGroup({
   children: React.ReactNode;
 }) {
   return (
-    <div className="border-t border-[color-mix(in_srgb,var(--border)_50%,transparent)] pt-4">
+    <div className="border-t border-[color-mix(in_srgb,var(--border)_30%,transparent)] pt-4">
       <h3 className="text-[13px] font-medium text-[var(--foreground)]">{title}</h3>
       {description && (
         <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--muted-foreground)]">
@@ -276,7 +277,7 @@ export function SettingsPageHeader({
     <header
       data-page-header
       data-level={1}
-      className="mb-4 flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
+      className="mb-5 flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
     >
       <div className="min-w-0">
         <h1

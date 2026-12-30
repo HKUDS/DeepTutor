@@ -176,7 +176,13 @@ def list_llm_options(catalog: dict[str, Any]) -> dict[str, Any]:
             if not model_id or not model_value:
                 continue
 
-            from deeptutor.services.config.provider_links import resolve_profile_provider
+            from deeptutor.services.config.provider_links import (
+                is_profile_provider_enabled,
+                resolve_profile_provider,
+            )
+
+            if not is_profile_provider_enabled(catalog, profile, model):
+                continue
 
             effective = resolve_profile_provider(catalog, "llm", profile, model)
             model_provider = str(effective.get("binding") or provider)
