@@ -1,5 +1,5 @@
 {
-  "fingerprint": "de1ce78a13c7be0047e09904a1e3bfd9137947d805fd151e6b8c7d9c813b36e1",
+  "fingerprint": "7bf76cc780169ff315061748cdd239be1e4af23c87ddc2f34ffff6f3c481aae2",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -5114,6 +5114,30 @@
       {
         "path": "/install",
         "name": "install_skill",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{name}/share",
+        "name": "review_skill_share",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{name}/share/suggest",
+        "name": "suggest_skill_card",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{name}/share",
+        "name": "share_skill_to_eduhub",
         "kind": "http",
         "methods": [
           "POST"
