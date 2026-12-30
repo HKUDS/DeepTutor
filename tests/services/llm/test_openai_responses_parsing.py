@@ -717,6 +717,8 @@ async def test_partial_deltas_prefer_complete_output_item_done_arguments(consume
         ('{"topic":"calculus"}', {}),
         ('{"topic":"calculus"}', {"arguments": ""}),
         ('{"topic":"calculus"}', {"arguments": "   "}),
+        ('{"topic":"calculus"}', {"arguments": "{}"}),
+        ('{"topic":"calculus"}', {"arguments": '{"topic":"cal'}),
     ],
 )
 async def test_sdk_provider_native_replay_matches_dispatched_arguments(

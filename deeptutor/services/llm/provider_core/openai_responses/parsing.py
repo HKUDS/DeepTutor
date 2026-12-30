@@ -675,12 +675,8 @@ async def consume_sdk_stream(
                     buf.arguments if buf else "", done_arguments
                 )
                 # Reasoning turns replay the native item instead of the parsed tool call.
-                # Fill blank arguments on a copy, keeping the SDK event intact.
-                if isinstance(item_dict, dict) and (
-                    done_arguments is None
-                    or isinstance(done_arguments, str)
-                    and not done_arguments.strip()
-                ):
+                # Keep the replayed arguments aligned with the dispatched call on a copy.
+                if isinstance(item_dict, dict) and isinstance(arguments, str):
                     item_dict = {**item_dict, "arguments": arguments}
                 tool_calls.append(
                     _build_tool_call(
