@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { BlockNoteEditor, BlockNoteSchema, defaultBlockSpecs } from "@blocknote/core";
 import { refractor } from "refractor/core";
+import go from "refractor/go";
 import javascript from "refractor/javascript";
 import python from "refractor/python";
 import rust from "refractor/rust";
@@ -125,6 +126,34 @@ describe("notes code block syntax highlighting", () => {
     expect(paintedSpans(editor)).toHaveLength(0);
 
     await vi.waitFor(() => {
+      expect(paintedSpans(editor).length).toBeGreaterThan(0);
+    });
+  });
+
+  it("does not spin on a transient grammar load failure and retries on refresh", async () => {
+    setNotePrismStylesheet(oneLight);
+    let attempts = 0;
+    let shouldFail = true;
+    setNotePrismGrammarLoader(async () => {
+      attempts += 1;
+      if (shouldFail) throw new Error("chunk load failed");
+      return { default: go };
+    });
+
+    const editor = mountCodeBlock("go", "func main() { answer := 42 }");
+    for (let i = 0; i < 6; i += 1) {
+      await Promise.resolve();
+    }
+    expect(attempts).toBe(1);
+    expect(paintedSpans(editor)).toHaveLength(0);
+
+    shouldFail = false;
+    editor.prosemirrorView?.dispatch(
+      editor.prosemirrorView.state.tr.setMeta(notePrismHighlightKey, "refresh"),
+    );
+
+    await vi.waitFor(() => {
+      expect(attempts).toBe(2);
       expect(paintedSpans(editor).length).toBeGreaterThan(0);
     });
   });

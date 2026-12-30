@@ -463,7 +463,7 @@
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background-color: var(--dt-note-code-background);
+  background: var(--dt-note-code-background);
   color: var(--dt-note-code-foreground);
 }
 .dt-note-editor .bn-block-content[data-content-type='codeBlock'] > pre,
@@ -486,7 +486,7 @@
     var(--font-hangul), monospace;
 }
 .dt-note-editor .bn-block-content[data-content-type='codeBlock']:has(.bn-preview-with-source-popup) {
-  background-color: transparent;
+  background: transparent;
   border-color: transparent;
   color: inherit;
 }
@@ -504,7 +504,7 @@
   box-sizing: border-box;
   height: 2.0625rem;
   border-bottom: 1px solid var(--border);
-  background-color: var(--dt-note-code-background);
+  background: var(--dt-note-code-background);
   color: var(--dt-note-code-foreground);
 }
 .dt-note-editor .bn-block-content[data-content-type='codeBlock'] > .dt-code-header > .dt-code-header__input,
@@ -555,7 +555,7 @@
   box-sizing: border-box;
   width: 3rem;
   padding: 1rem 0.75rem 1rem 0;
-  background-color: var(--dt-note-code-background);
+  background: var(--dt-note-code-background);
   font-family:
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',
     var(--font-hangul), monospace;

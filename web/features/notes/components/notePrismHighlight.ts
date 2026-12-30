@@ -151,16 +151,18 @@ export function setNotePrismGrammarLoader(loader: GrammarLoader | null): void {
   grammarLoader = loader ?? defaultGrammarLoader;
 }
 
-async function loadGrammar(language: string): Promise<void> {
+async function loadGrammar(language: string): Promise<boolean> {
   try {
     const loaded = (await grammarLoader(language)) as { default?: unknown };
     refractor.register((loaded.default ?? loaded) as Parameters<typeof refractor.register>[0]);
+    return true;
   } catch {
     // Only mark languages that are genuinely absent from this build as
     // unsupported; transient chunk-load failures remain retryable.
     if (!hasNotePrismGrammar(language)) {
       unsupportedGrammars.add(language);
     }
+    return false;
   }
 }
 
@@ -171,8 +173,9 @@ async function loadGrammar(language: string): Promise<void> {
 function ensureGrammar(language: string): boolean {
   if (refractor.registered(language)) return true;
   if (unsupportedGrammars.has(language) || loadingGrammars.has(language)) return false;
-  const pending = loadGrammar(language).then(() => {
+  const pending = loadGrammar(language).then((loaded) => {
     loadingGrammars.delete(language);
+    if (!loaded) return;
     grammarVersion += 1;
     for (const listener of stylesheetListeners) listener();
   });
@@ -264,13 +267,21 @@ function buildDecorations(
     const plain = isNotePrismLanguagePlain(node.attrs.language);
     const cached = previous?.get(node);
     let spans: TokenSpan[];
+    let cacheable = true;
     if (cached && cached.version === version && cached.grammar === grammar) {
       spans = cached.spans;
     } else {
       const language = plain ? null : resolveNotePrismLanguage(node.attrs.language);
-      spans = language ? tokeniseNoteCode(node.textContent, language) : [];
+      if (language) {
+        spans = tokeniseNoteCode(node.textContent, language);
+        cacheable = refractor.registered(language);
+      } else {
+        spans = [];
+      }
     }
-    cache.set(node, { spans, version, grammar });
+    if (cacheable) {
+      cache.set(node, { spans, version, grammar });
+    }
     if (showLineNumbers) {
       decorations.push(
         Decoration.node(pos, pos + node.nodeSize, {
