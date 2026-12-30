@@ -291,6 +291,64 @@ class CompanionInbox(EventQueue):
         )
         return [json.loads(row["event_json"]) for row in rows]
 
+    def delivered_messages(
+        self,
+        owner_id: str,
+        *,
+        session_key: str = "",
+        message_id: str = "",
+        kind: str = "",
+        limit: int = 20,
+    ) -> list[dict[str, Any]]:
+        """当前主人已投递的消息（web_at_ms 有值或事件状态 delivered），按新到旧。
+
+        可按会话、消息编号和 learning_events 里的 kind 过滤；只读当前主人自己的记录。
+        """
+        if not owner_id:
+            return []
+        params: list[Any] = [owner_id]
+        sql = (
+            "SELECT e.event_id,e.user_id,e.companion_id,e.session_key,e.topic,e.turn_content,"
+            " e.learning_events_json,e.delivery_status,e.status,"
+            " o.message_id,o.web_at_ms,o.channel AS delivery_channel"
+            " FROM events e JOIN outbox o ON o.event_id=e.event_id"
+            " WHERE e.user_id=? AND (o.web_at_ms IS NOT NULL OR e.status='delivered')"
+        )
+        if session_key:
+            sql += " AND COALESCE(NULLIF(e.session_key, ''), e.topic)=?"
+            params.append(session_key)
+        if message_id:
+            sql += " AND o.message_id=?"
+            params.append(message_id)
+        if kind:
+            sql += (
+                " AND EXISTS (SELECT 1 FROM json_each(e.learning_events_json) AS je"
+                " WHERE json_extract(je.value, '$.kind')=?)"
+            )
+            params.append(kind)
+        sql += (
+            " ORDER BY COALESCE(o.web_at_ms, e.finished_at_ms, e.scheduled_at_ms) DESC,"
+            " e.rowid DESC LIMIT ?"
+        )
+        params.append(max(1, min(int(limit), 100)))
+        rows = self._store.query(sql, tuple(params))
+        return [
+            {
+                "event_id": row["event_id"],
+                "message_id": row["message_id"],
+                "session_key": row["session_key"] or row["topic"],
+                "user_id": row["user_id"],
+                "companion_id": row["companion_id"],
+                "content": row["turn_content"] or "",
+                "learning_events": json.loads(row["learning_events_json"] or "[]"),
+                "status": row["status"],
+                "delivery_status": row["delivery_status"],
+                "web_at_ms": row["web_at_ms"],
+                "channel": row["delivery_channel"] or "",
+            }
+            for row in rows
+        ]
+
     def cancel_pending(self, event_ids: set[str]) -> None:
         """停止按钮只撤销该实时流已经接收、仍在等待的消息。"""
         with self._store.tx() as conn:

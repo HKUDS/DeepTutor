@@ -63,8 +63,10 @@ def admit(msg: InboundMessage, scope: PartnerScope, *, extra_context: str = "") 
                 "display_recipient",
                 "message_thread_id",
                 "_web_activity_id",
+                "_quoted_message_id",
             )
             if k in meta
+            and (k != "_quoted_message_id" or (isinstance(meta[k], str) and meta[k].strip()))
         },
     }
     if isinstance(slack, dict):
