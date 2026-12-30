@@ -14,8 +14,7 @@ from deeptutor.services.session.sqlite_store import SQLiteSessionStore
 
 def test_unsupported_backend_does_not_fall_back_to_sqlite(monkeypatch):
     class UnsupportedStore:
-        async def resource_candidates(self, session_id=None):
-            pytest.fail("Unsupported store must not be queried")
+        pass
 
     monkeypatch.setattr(sessions, "get_session_store", lambda: UnsupportedStore())
     monkeypatch.setattr(
@@ -33,6 +32,36 @@ def test_unsupported_backend_does_not_fall_back_to_sqlite(monkeypatch):
             response = client.get(f"/api/sessions/resources{path}")
             assert response.status_code == 503
             assert response.json() == {"detail": "Resource history unavailable for this backend"}
+
+
+def test_verified_history_coverage_is_reported_only_on_success(monkeypatch):
+    class CatalogStore:
+        resource_history_coverage = "verified_only"
+        unavailable = False
+
+        async def resource_candidates(self, session_id=None):
+            if self.unavailable:
+                raise RuntimeError("Ownership service unavailable")
+            return []
+
+    store = CatalogStore()
+    monkeypatch.setattr(sessions, "get_session_store", lambda: store)
+    app = FastAPI()
+    app.include_router(sessions.router, prefix="/api/sessions")
+    with TestClient(app) as client:
+        response = client.get("/api/sessions/resources")
+        assert response.status_code == 200
+        assert response.json()["history_coverage"] == "verified_only"
+        assert response.json()["total"] == 0
+
+        store.resource_history_coverage = None
+        assert "history_coverage" not in client.get("/api/sessions/resources").json()
+
+        store.resource_history_coverage = "verified_only"
+        store.unavailable = True
+        response = client.get("/api/sessions/resources")
+        assert response.status_code == 503
+        assert "history_coverage" not in response.json()
 
 
 def test_structured_visualizations_are_inert_and_inline_previews_are_byte_bounded(

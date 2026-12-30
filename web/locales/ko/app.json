@@ -1,4 +1,6 @@
 {
+  "resources.verifiedOnlyCoverage": "소유권이 확인된 리소스만 표시하고 집계합니다. 확인되지 않은 이전 기록은 포함되지 않습니다.",
+  "resources.emptyVerified": "아직 소유권이 확인된 리소스가 없습니다.",
   "contextBudget.title": "컨텍스트 창",
   "contextBudget.chipAria": "컨텍스트 창 {{percent}} 사용 중",
   "contextBudget.usage": "{{used}} / {{total}} ({{percent}})",

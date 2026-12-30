@@ -90,3 +90,29 @@ async def test_legacy_deleted_chats_migrate_to_archive_without_data_loss(tmp_pat
     assert (await store.get_messages("legacy"))[0]["content"] == "Keep this message"
     assert await store.list_deleted_sessions() == []
     assert await store.migrate_workspace_preferences() == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("protected", ["root", "child"])
+async def test_refused_cascade_does_not_cancel_or_delete_any_sessions(monkeypatch, protected):
+    store = SimpleNamespace(
+        get_session=AsyncMock(return_value={"id": "root"}),
+        list_sessions=AsyncMock(
+            return_value=[
+                {"session_id": "root", "preferences": {}},
+                {"session_id": "child", "preferences": {"parent_session_id": "root"}},
+            ]
+        ),
+        can_delete_session=AsyncMock(side_effect=lambda sid: sid != protected),
+        list_active_turns=AsyncMock(return_value=[{"id": "streaming"}]),
+        delete_session=AsyncMock(return_value=True),
+    )
+    monkeypatch.setattr(router, "get_session_store", lambda: store)
+    turns = SimpleNamespace(cancel_turn_and_wait=AsyncMock(return_value=True))
+    monkeypatch.setattr(router, "_turn_application_service", lambda: turns)
+    with pytest.raises(HTTPException) as exc:
+        await router.delete_session("root")
+    assert exc.value.status_code == 409
+    turns.cancel_turn_and_wait.assert_not_awaited()
+    store.list_active_turns.assert_not_awaited()
+    store.delete_session.assert_not_awaited()

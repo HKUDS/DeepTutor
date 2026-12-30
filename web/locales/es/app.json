@@ -7352,6 +7352,8 @@
   "resources.videoLessonSource": "Esta videolección se reproduce en su conversación original.",
   "resources.playInSourceSession": "Reproducir en la conversación original",
   "resources.title": "Recursos",
+  "resources.verifiedOnlyCoverage": "Solo se muestran y contabilizan los recursos cuya titularidad se ha verificado. No se incluye el historial antiguo sin verificar.",
+  "resources.emptyVerified": "Aún no hay recursos verificados.",
   "resources.description": "Encuentra materiales de aprendizaje generados en tus conversaciones.",
   "resources.search": "Buscar recursos o conversaciones",
   "resources.categories": "Categorías de recursos",
