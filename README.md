@@ -27,6 +27,10 @@
   <a href="https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink"><img alt="WeChat" title="WeChat" src="assets/figs/badges/social-wechat.png" height="32"></a>
 </p>
 
+<p align="center">
+  <a href="https://deeptutor.studio"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/figs/badges/studio-banner-dark.svg"><img alt="We are also actively testing our first product. Try it out at deeptutor.studio" src="assets/figs/badges/studio-banner-light.svg" height="42"></picture></a>
+</p>
+
 ---
 
 <p align="center">
@@ -173,7 +177,7 @@ DeepTutor is an **agent-native learning workspace** where tutoring, research, an
 
 ### 📰 News
 
-- **2026-12-29** 🎂 **DeepTutor turns one!** Thank you all for an amazing first year! 🎉
+- **2026-12-29** 🎂 **One year of DeepTutor**, and we're just getting started.
 - **2026-05-22** 🌐 Official docs site live at [**deeptutor.info**](https://deeptutor.info/) — guides, references, and capability tours in one place.
 - **2026-04-10** 📄 Our paper is live on arXiv — read the [preprint](https://arxiv.org/abs/2604.26962) for the design and ideas behind DeepTutor.
 - **2025-12-29** 🎓 DeepTutor is officially released!

@@ -118,14 +118,18 @@ def join_api_path(base_url: str, suffix: str, *, submit: str = "") -> str:
     base = (base_url or "").strip()
     if not base:
         raise GenerationProviderError("No endpoint URL configured for this provider.")
-    head, sep, query = base.partition("?")
+    split_at = min(
+        (index for index in (base.find("?"), base.find("#")) if index >= 0),
+        default=len(base),
+    )
+    head, tail = base[:split_at], base[split_at:]
     norm_suffix = suffix.strip("/")
     if submit:
         head = head.rstrip("/").removesuffix("/" + submit.strip("/"))
     if head.rstrip("/").endswith(norm_suffix):
         return base
     joined = f"{head.rstrip('/')}/{norm_suffix}"
-    return f"{joined}?{query}" if sep else joined
+    return f"{joined}{tail}"
 
 
 def raise_for_provider(resp: httpx.Response, action: str) -> None:
