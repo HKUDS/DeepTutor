@@ -6,12 +6,9 @@ from deeptutor.services.companion import module_service
 from deeptutor.services.companion.contracts import COMPANION_SESSION_KEY, agreement_event_id
 from deeptutor.services.partners.companion_delivery import get_companion_delivery_service
 from deeptutor.services.partners.interaction import session_store_for
+from tests.services.partners.conftest import tool_round
 
 from .test_companion_runtime import timed as timed
-from .test_companion_turns import model as model
-from .test_companion_turns import owner as owner
-from .test_companion_turns import runner as runner
-from .test_companion_turns import tool_round
 
 pytestmark = pytest.mark.asyncio
 QUESTION = "二阶单位矩阵的秩是多少？"

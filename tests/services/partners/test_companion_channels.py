@@ -2,14 +2,12 @@
 
 import pytest
 
+from .conftest import tool_round
 from .test_companion_agreements import api as api
 from .test_companion_follow_ups import QUESTION, answer, grant, propose
 from .test_companion_follow_ups import scenario as scenario
 from .test_companion_runtime import isolated_scheduler as isolated_scheduler
 from .test_companion_runtime import timed as timed
-from .test_companion_turns import model as model
-from .test_companion_turns import owner as owner
-from .test_companion_turns import runner as runner
 
 BASE = "/partners/companion"
 MAIN = "companion:main"
@@ -145,8 +143,6 @@ def test_same_agreement_separate_channels(owner, runner, api):
 async def test_scheduled_channel_and_follow_up_survive_restart(scenario, owner, runner, api, model):
     from deeptutor.partners.bus.events import InboundMessage
     from deeptutor.services.partners.interaction import session_store_for
-
-    from .test_companion_turns import tool_round
 
     clock, runtime, main, restart = scenario
     runtime.agreements.pause(owner.id, main.agreement_id)
@@ -318,8 +314,6 @@ def test_global_tasks_use_existing_owner_and_channel(owner, runner, api, tmp_pat
 @pytest.mark.asyncio
 async def test_read_notes_only_for_requested_channel(owner, runner, api, model):
     from deeptutor.partners.bus.events import InboundMessage
-
-    from .test_companion_turns import tool_round
 
     math, thesis = create(api, "线代"), create(api, "毕设")
     api.patch(BASE + "/channels/" + math, json={"notes": "矩阵进度已到第二章"})
@@ -537,8 +531,6 @@ async def test_feishu_sdk_callback_to_web_and_quoted_reply(
 @pytest.mark.asyncio
 async def test_model_can_only_append_notes_to_current_channel(owner, runner, api, model):
     from deeptutor.partners.bus.events import InboundMessage
-
-    from .test_companion_turns import tool_round
 
     math = create(api, "线代")
     api.patch(BASE + "/channels/" + MAIN, json={"notes": "周五总结"})
