@@ -12,8 +12,9 @@ from typing import Any
 from deeptutor.services.companion.contracts import Trigger
 
 # 约定内容里出现这些说法时，这一轮按每日一题处理。触发类型仍须是 agreement_due。
+# 只认要求学伴给学习者出题的说法，避免「提醒我出题给同学」这类约定被误判。
 _DAILY_QUESTION = re.compile(
-    r"每日一题|每天一题|每天出|daily question|出一道|出一题|出题",
+    r"每日一题|每天一题|每天出|daily question|出一道|出一题|给我出题|帮我出题",
     re.I,
 )
 

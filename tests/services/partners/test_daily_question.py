@@ -70,7 +70,10 @@ def _trigger(prompt: str, trigger_type: str = "agreement_due") -> Trigger:
 def test_daily_question_prompt_is_recognized():
     assert is_daily_question(_trigger("按我的错题出一道线性代数题"))
     assert is_daily_question(_trigger("每天晚上出每日一题"))
+    assert is_daily_question(_trigger("每天晚上给我出题"))
     assert not is_daily_question(_trigger("提醒我复习线性代数"))
+    assert not is_daily_question(_trigger("提醒我出题给同学"))
+    assert not is_daily_question(_trigger("今晚不用出题了"))
 
 
 @pytest.mark.parametrize("trigger_type", ["follow_up_due", "custom"])
