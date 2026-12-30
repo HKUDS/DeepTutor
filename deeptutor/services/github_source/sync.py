@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import logging
 from pathlib import Path
 import re
+from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from deeptutor.knowledge.add_documents import DEFAULT_BASE_DIR
@@ -371,6 +374,25 @@ _filter_markdown_changes = _filter_sync_changes
 _filter_markdown_entries = _filter_sync_entries
 
 
+@dataclass
+class _SyncFetchOutcome:
+    result: SyncResult
+    downloaded: list[str] = field(default_factory=list)
+
+
+class _LatestShaError(Exception):
+    """Internal wrapper to preserve the latest-SHA failure prefix across session exit."""
+
+
+@asynccontextmanager
+async def _client_session(client: Any) -> AsyncIterator[Any]:
+    if isinstance(client, GitHubClient):
+        async with client:
+            yield client
+    else:
+        yield client
+
+
 async def _download_with_limit(client, repo: str, path: str, sha: str, max_bytes: int) -> bytes:
     if isinstance(client, GitHubClient):
         return await client.download_file(repo, path, sha, max_bytes=max_bytes)
@@ -416,62 +438,81 @@ async def sync_source(kb_name, source, *, base_dir=DEFAULT_BASE_DIR, client=None
     old_sha = source.get("last_synced_sha") or ""
     pending = [str(path) for path in source.get("pending_paths") or []]
 
+    latest_sha = ""
+    unchanged = False
+    outcome: _SyncFetchOutcome | None = None
     try:
-        latest_sha = await client.get_latest_commit_sha(repo, branch)
+        async with _client_session(client):
+            try:
+                latest_sha = await client.get_latest_commit_sha(repo, branch)
+            except GitHubAPIError:
+                raise
+            except Exception as exc:
+                raise _LatestShaError(
+                    f"Failed to fetch latest SHA: {redact_sync_error(exc)}"
+                ) from exc
+
+            if old_sha and old_sha == latest_sha and not pending:
+                unchanged = True
+            elif not old_sha:
+                outcome = await _full_sync_fetch(
+                    client,
+                    raw_dir,
+                    repo,
+                    branch,
+                    path_prefix,
+                    glob,
+                    latest_sha,
+                )
+            else:
+                outcome = await _incremental_sync_fetch(
+                    client,
+                    kb_name,
+                    raw_dir,
+                    repo,
+                    branch,
+                    path_prefix,
+                    glob,
+                    old_sha,
+                    latest_sha,
+                    base_dir,
+                    pending=pending,
+                )
+    except _LatestShaError as exc:
+        error = str(exc)
+        await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
+        return SyncResult(ok=False, error=error)
     except GitHubAPIError as exc:
         error = redact_sync_error(exc)
         await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
         return SyncResult(ok=False, error=error)
     except Exception as exc:
-        error = f"Failed to fetch latest SHA: {redact_sync_error(exc)}"
+        error = redact_sync_error(exc)
         await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
         return SyncResult(ok=False, error=error)
 
-    if old_sha and old_sha == latest_sha and not pending:
+    if unchanged:
         await asyncio.to_thread(_record_sync_success, kb_name, source, base_dir, sha=latest_sha)
         return SyncResult(ok=True, skipped=True)
 
-    try:
-        if not old_sha:
-            result = await _full_sync(
-                client,
-                kb_name,
-                raw_dir,
-                repo,
-                branch,
-                path_prefix,
-                glob,
-                latest_sha,
-                base_dir,
-                **indexing_options,
-            )
-        else:
-            result = await _incremental_sync(
-                client,
-                kb_name,
-                raw_dir,
-                repo,
-                branch,
-                path_prefix,
-                glob,
-                old_sha,
-                latest_sha,
-                base_dir,
-                pending=pending,
-                **indexing_options,
-            )
-    except GitHubAPIError as exc:
-        error = redact_sync_error(exc)
-        await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
-        return SyncResult(ok=False, error=error)
-    except Exception as exc:
-        error = redact_sync_error(exc)
-        await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
-        return SyncResult(ok=False, error=error)
-
+    assert outcome is not None
+    result = outcome.result
     if not result.ok:
         await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, result.error)
         return result
+
+    if outcome.downloaded:
+        try:
+            await _index_files(
+                kb_name,
+                outcome.downloaded,
+                base_dir,
+                **indexing_options,
+            )
+        except Exception as exc:
+            error = redact_sync_error(exc)
+            await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, error)
+            return SyncResult(ok=False, error=error)
 
     await asyncio.to_thread(
         _record_sync_success,
@@ -517,19 +558,15 @@ async def _remove_raw_paths(
     return removed_count
 
 
-async def _full_sync(
+async def _full_sync_fetch(
     client,
-    kb_name,
     raw_dir,
     repo,
     branch,
     path_prefix,
     glob,
     latest_sha,
-    base_dir,
-    *,
-    accepted_indexing_snapshot=None,
-):
+) -> _SyncFetchOutcome:
     text_exts, parser_exts = _supported_sync_extension_sets()
     tree = await client.get_tree(repo, branch, path_prefix=path_prefix, glob=glob)
     warnings: list[str] = []
@@ -550,15 +587,17 @@ async def _full_sync(
             if tree
             else "No files matched the GitHub source path and glob."
         )
-        return SyncResult(
-            ok=False,
-            files_skipped=skipped_count,
-            truncated=truncated,
-            warning=" ".join(warnings),
-            error=(
-                f"{detail} Check the path and glob settings "
-                "(e.g. '*.md' for Markdown or '*' for all supported non-image files)."
-            ),
+        return _SyncFetchOutcome(
+            result=SyncResult(
+                ok=False,
+                files_skipped=skipped_count,
+                truncated=truncated,
+                warning=" ".join(warnings),
+                error=(
+                    f"{detail} Check the path and glob settings "
+                    "(e.g. '*.md' for Markdown or '*' for all supported non-image files)."
+                ),
+            )
         )
 
     left_over: list[str] = []
@@ -627,38 +666,70 @@ async def _full_sync(
         report_source("download", len(downloaded), len(entries))
 
     if not downloaded:
-        return SyncResult(
-            ok=False,
+        return _SyncFetchOutcome(
+            result=SyncResult(
+                ok=False,
+                files_skipped=skipped_count,
+                truncated=truncated,
+                warning=" ".join(warnings),
+                error=(
+                    "Matched files could not be synced (skipped due to size limits, binary content, "
+                    "or unsafe paths). Check the path and glob settings."
+                ),
+            )
+        )
+
+    return _SyncFetchOutcome(
+        result=SyncResult(
+            ok=True,
+            files_added=len(downloaded),
             files_skipped=skipped_count,
             truncated=truncated,
             warning=" ".join(warnings),
-            error=(
-                "Matched files could not be synced (skipped due to size limits, binary content, "
-                "or unsafe paths). Check the path and glob settings."
+            pending=left_over,
+        ),
+        downloaded=downloaded,
+    )
+
+
+async def _full_sync(
+    client,
+    kb_name,
+    raw_dir,
+    repo,
+    branch,
+    path_prefix,
+    glob,
+    latest_sha,
+    base_dir,
+    *,
+    accepted_indexing_snapshot=None,
+):
+    async with _client_session(client):
+        outcome = await _full_sync_fetch(
+            client,
+            raw_dir,
+            repo,
+            branch,
+            path_prefix,
+            glob,
+            latest_sha,
+        )
+    if outcome.result.ok and outcome.downloaded:
+        await _index_files(
+            kb_name,
+            outcome.downloaded,
+            base_dir,
+            **(
+                {"accepted_indexing_snapshot": accepted_indexing_snapshot}
+                if accepted_indexing_snapshot is not None
+                else {}
             ),
         )
-
-    await _index_files(
-        kb_name,
-        downloaded,
-        base_dir,
-        **(
-            {"accepted_indexing_snapshot": accepted_indexing_snapshot}
-            if accepted_indexing_snapshot is not None
-            else {}
-        ),
-    )
-    return SyncResult(
-        ok=True,
-        files_added=len(downloaded),
-        files_skipped=skipped_count,
-        truncated=truncated,
-        warning=" ".join(warnings),
-        pending=left_over,
-    )
+    return outcome.result
 
 
-async def _incremental_sync(
+async def _incremental_sync_fetch(
     client,
     kb_name,
     raw_dir,
@@ -671,8 +742,7 @@ async def _incremental_sync(
     base_dir,
     *,
     pending=(),
-    accepted_indexing_snapshot=None,
-):
+) -> _SyncFetchOutcome:
     text_exts, parser_exts = _supported_sync_extension_sets()
     allowed = text_exts | parser_exts
     prefix = path_prefix.strip("/")
@@ -717,20 +787,17 @@ async def _incremental_sync(
         )
         # Clean up known removed/renamed paths before full sync re-writes all current tree files.
         removed_count = await _remove_raw_paths(kb_name, raw_dir, base_dir, removed)
-        full_result = await _full_sync(
+        full_outcome = await _full_sync_fetch(
             client,
-            kb_name,
             raw_dir,
             repo,
             branch,
             path_prefix,
             glob,
             new_sha,
-            base_dir,
-            accepted_indexing_snapshot=accepted_indexing_snapshot,
         )
-        full_result.files_removed += removed_count
-        return full_result
+        full_outcome.result.files_removed += removed_count
+        return full_outcome
 
     # Files left over from the last sync go first, unless they are gone by now.
     gone = {ch.path for ch in all_changes if ch.status == "removed"}
@@ -828,10 +895,53 @@ async def _incremental_sync(
             downloaded.append(str(dest))
         report_source("download", len(downloaded), len(added_or_modified))
 
-    if downloaded:
+    return _SyncFetchOutcome(
+        result=SyncResult(
+            ok=True,
+            files_added=len(downloaded),
+            files_removed=removed_count,
+            files_skipped=skipped_count,
+            truncated=truncated,
+            warning=" ".join(warnings),
+            pending=left_over,
+        ),
+        downloaded=downloaded,
+    )
+
+
+async def _incremental_sync(
+    client,
+    kb_name,
+    raw_dir,
+    repo,
+    branch,
+    path_prefix,
+    glob,
+    old_sha,
+    new_sha,
+    base_dir,
+    *,
+    pending=(),
+    accepted_indexing_snapshot=None,
+):
+    async with _client_session(client):
+        outcome = await _incremental_sync_fetch(
+            client,
+            kb_name,
+            raw_dir,
+            repo,
+            branch,
+            path_prefix,
+            glob,
+            old_sha,
+            new_sha,
+            base_dir,
+            pending=pending,
+        )
+    if outcome.result.ok and outcome.downloaded:
         await _index_files(
             kb_name,
-            downloaded,
+            outcome.downloaded,
             base_dir,
             **(
                 {"accepted_indexing_snapshot": accepted_indexing_snapshot}
@@ -839,15 +949,7 @@ async def _incremental_sync(
                 else {}
             ),
         )
-    return SyncResult(
-        ok=True,
-        files_added=len(downloaded),
-        files_removed=removed_count,
-        files_skipped=skipped_count,
-        truncated=truncated,
-        warning=" ".join(warnings),
-        pending=left_over,
-    )
+    return outcome.result
 
 
 async def _index_files(kb_name, file_paths, base_dir, *, accepted_indexing_snapshot=None):
