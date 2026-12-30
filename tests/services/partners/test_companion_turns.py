@@ -504,6 +504,40 @@ async def test_parallel_accounts_do_not_share_context_or_silence(
 
 
 @pytest.mark.asyncio
+async def test_user_turn_exposes_quoted_original_message_id(owner, runner, fake_orchestrator):
+    from deeptutor.core.stream import StreamEvent
+    from deeptutor.services.companion.module_service import reset_scheduler
+
+    fake_orchestrator.script = [
+        StreamEvent(StreamEventType.RESULT, source="partner", metadata={"response": "继续这道题。"})
+    ]
+    quoted = web_message(owner)
+    quoted.metadata["_quoted_message_id"] = "cmp-quoted-1"
+    reset_scheduler()
+    try:
+        assert await runner.process_message(quoted) == "继续这道题。"
+    finally:
+        reset_scheduler()
+    (context,) = fake_orchestrator.seen_contexts
+    assert context.extension("partner")["quoted_message_id"] == "cmp-quoted-1"
+    assert "_quoted_message_id" not in (context.metadata.get("channel_metadata") or {})
+
+    fake_orchestrator.seen_contexts.clear()
+    fake_orchestrator.script = [
+        StreamEvent(StreamEventType.RESULT, source="partner", metadata={"response": "按普通聊天。"})
+    ]
+    plain = web_message(owner)
+    plain.metadata["_quoted_message_id"] = "  "
+    reset_scheduler()
+    try:
+        assert await runner.process_message(plain) == "按普通聊天。"
+    finally:
+        reset_scheduler()
+    (plain_context,) = fake_orchestrator.seen_contexts
+    assert "quoted_message_id" not in plain_context.extension("partner")
+
+
+@pytest.mark.asyncio
 async def test_runner_selects_its_own_result_and_workspace(owner, runner, fake_orchestrator):
     from deeptutor.core.stream import StreamEvent
 

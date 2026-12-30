@@ -1106,6 +1106,12 @@ class PartnerRunner:
             partner_ext["scope"] = options.companion
             if extra_context and not proactive:
                 partner_ext["extra_context"] = extra_context
+            if not proactive:
+                quoted_message_id = str(
+                    (msg.metadata or {}).get("_quoted_message_id") or ""
+                ).strip()
+                if quoted_message_id:
+                    partner_ext["quoted_message_id"] = quoted_message_id
         return context
 
     def _resolved_enabled_tools(self) -> list[str]:
