@@ -74,6 +74,17 @@ def test_escalated_max_tokens_stops_at_twice_the_configured_budget() -> None:
     assert escalated_max_tokens(0, 3) == 0
 
 
+def test_describe_unusable_output_reports_a_stall_after_reasoning() -> None:
+    message = describe_unusable_output(
+        error=ValueError("no JSON"),
+        raw_response="<think>partial reasoning</think>",
+        outcome=StreamOutcome(finish_reason="error", stream_stalled=True),
+        max_tokens=8000,
+    )
+    assert "stream stalled" in message
+    assert "partial reasoning" not in message
+
+
 def test_describe_unusable_output_separates_the_three_failures() -> None:
     truncated = StreamOutcome(finish_reason="length", usage={"completion_tokens": 8000})
     assert "cut off at the 8000-token output cap" in describe_unusable_output(

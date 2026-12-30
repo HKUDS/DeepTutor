@@ -84,6 +84,37 @@ it("remeasures after a hidden panel reopens at the same width", () => {
   expect(screen.getByRole("textbox")).toHaveStyle({ height: "200px", overflowY: "auto" });
 });
 
+it("remeasures when font size or padding changes at the same width", () => {
+  const { rerender } = render(<Input value="Question" />);
+  resize(320);
+  const input = screen.getByRole("textbox");
+  expect(input).toHaveStyle({ height: "28px" });
+  input.style.fontSize = "32px";
+  input.style.paddingTop = "24px";
+  input.style.paddingBottom = "24px";
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return parseFloat(this.style.fontSize || "0") >= 32 ? 180 : 26;
+  });
+  rerender(<Input value="Question stays one line" />);
+  expect(input).toHaveStyle({ height: "180px" });
+  const mirror = document.querySelector('textarea[aria-hidden="true"]') as HTMLTextAreaElement;
+  expect(mirror.style.fontSize).toBe("32px");
+  expect(mirror.style.paddingTop).toBe("24px");
+  expect(mirror.style.paddingBottom).toBe("24px");
+});
+
+it("does not read computed style on each keystroke once the width is known", () => {
+  const { rerender } = render(<Input value="a" />);
+  resize(320);
+  const reads = vi.spyOn(window, "getComputedStyle");
+  for (let index = 0; index < 20; index += 1) {
+    rerender(<Input value={`a${index}`} />);
+  }
+  expect(reads).not.toHaveBeenCalled();
+  resize(180);
+  expect(reads).toHaveBeenCalled();
+});
+
 it("reuses one out-of-flow measurement node across edits and removes it on unmount", () => {
   const append = vi.spyOn(document.body, "appendChild");
   const { rerender, unmount } = render(<Input value="first" />);

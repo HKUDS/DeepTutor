@@ -12,14 +12,12 @@ Features:
 - Domain include/exclude lists
 """
 
-from datetime import datetime
-import json
 from typing import Any
 
 import requests
 
-from ..base import BaseSearchProvider
-from ..types import Citation, SearchResult, WebSearchResponse
+from ..base import BaseSearchProvider, clamp, rows_of, text
+from ..types import SearchResult, WebSearchResponse
 from . import register_provider
 
 
@@ -34,13 +32,13 @@ class TavilyProvider(BaseSearchProvider):
     def search(
         self,
         query: str,
-        search_depth: str = "basic",  # basic, advanced
+        search_depth: str = "basic",  # basic, advanced, fast, ultra-fast
         topic: str = "general",  # general, news, finance
         max_results: int = 10,
         include_answer: bool = True,  # Get LLM-generated answer
         include_raw_content: bool = False,  # Get full page content
         include_images: bool = False,
-        days: int | None = None,  # Time filter (1-365)
+        time_range: str | None = None,  # day, week, month, year
         include_domains: list[str] | None = None,
         exclude_domains: list[str] | None = None,
         timeout: int = 60,
@@ -57,7 +55,7 @@ class TavilyProvider(BaseSearchProvider):
             include_answer: Include LLM-generated answer.
             include_raw_content: Include full raw content of pages.
             include_images: Include images in results.
-            days: Filter results to last N days (1-365).
+            time_range: Keep pages from the last "day", "week", "month" or "year".
             include_domains: List of domains to include.
             exclude_domains: List of domains to exclude.
             timeout: Request timeout in seconds.
@@ -66,97 +64,55 @@ class TavilyProvider(BaseSearchProvider):
         Returns:
             WebSearchResponse: Standardized search response.
         """
-        self.logger.debug(f"Calling Tavily API depth={search_depth}, max_results={max_results}")
         payload: dict[str, Any] = {
-            "api_key": self.api_key,
             "query": query,
             "search_depth": search_depth,
             "topic": topic,
-            "max_results": max_results,
+            "max_results": clamp(max_results, 20),
             "include_answer": include_answer,
             "include_raw_content": include_raw_content,
             "include_images": include_images,
+            "include_published_date": True,
         }
-
-        if days is not None:
-            payload["days"] = days
+        if time_range:
+            payload["time_range"] = time_range
         if include_domains:
             payload["include_domains"] = include_domains
         if exclude_domains:
             payload["exclude_domains"] = exclude_domains
 
-        request_kwargs: dict[str, Any] = {"json": payload}
-        if self.proxy:
-            request_kwargs["proxies"] = {"http": self.proxy, "https": self.proxy}
-        response = requests.post(self.BASE_URL, timeout=timeout, **request_kwargs)
-
-        if response.status_code != 200:
-            try:
-                error_data = response.json()
-            except (json.JSONDecodeError, ValueError):
-                error_data = {"error": response.text}
-            self.logger.error(f"Tavily API error: {response.status_code} - {error_data}")
-            raise Exception(
-                f"Tavily API error: {response.status_code} - "
-                f"{error_data.get('error', response.text)}"
+        response = requests.post(
+            self.BASE_URL,
+            headers={"Authorization": f"Bearer {self.api_key}"},
+            json=payload,
+            timeout=timeout,
+            **self._transport(),
+        )
+        data = self._read(response)
+        results = [
+            SearchResult(
+                title=text(row.get("title")),
+                url=text(row.get("url")),
+                snippet=text(row.get("content")),
+                date=text(row.get("published_date")),
+                source=text(row.get("source")),
+                content=text(row.get("raw_content")),
+                score=float(row.get("score") or 0.0),
             )
-
-        data = response.json()
-        self.logger.debug(f"Tavily returned {len(data.get('results', []))} results")
-
-        # Extract answer
-        answer = data.get("answer", "")
-
-        # Extract search results
-        citations: list[Citation] = []
-        search_results: list[SearchResult] = []
-
-        for i, result in enumerate(data.get("results", []), 1):
-            sr = SearchResult(
-                title=result.get("title", ""),
-                url=result.get("url", ""),
-                snippet=result.get("content", ""),
-                date=result.get("published_date", ""),
-                source=result.get("source", ""),
-                content=result.get("raw_content", ""),
-                score=result.get("score", 0.0),
-            )
-            search_results.append(sr)
-
-            citations.append(
-                Citation(
-                    id=i,
-                    reference=f"[{i}]",
-                    url=result.get("url", ""),
-                    title=result.get("title", ""),
-                    snippet=result.get("content", ""),
-                    source=result.get("source", ""),
-                    content=result.get("raw_content", ""),
-                )
-            )
-
-        # Build metadata
+            for row in rows_of(data.get("results"))
+        ]
         metadata: dict[str, Any] = {
             "finish_reason": "stop",
             "search_depth": search_depth,
             "topic": topic,
         }
-
-        if data.get("images"):
-            metadata["images"] = data["images"]
-        if data.get("response_time"):
-            metadata["response_time"] = data["response_time"]
-
-        response_obj = WebSearchResponse(
-            query=query,
-            answer=answer,
-            provider="tavily",
-            timestamp=datetime.now().isoformat(),
+        for key in ("images", "response_time"):
+            if data.get(key):
+                metadata[key] = data[key]
+        return self._respond(
+            query,
+            results,
             model=f"tavily-{search_depth}",
-            citations=citations,
-            search_results=search_results,
-            usage={},  # Tavily doesn't provide token usage
+            answer=text(data.get("answer")),
             metadata=metadata,
         )
-
-        return response_obj

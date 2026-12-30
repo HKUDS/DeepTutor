@@ -13,9 +13,9 @@ DeepTutor's model catalog covers LLM, Task Models, Embedding, Search, Text-to-Sp
 
 Use **Settings → Models & services** for normal setup; it writes `data/user/settings/model_catalog.json` and applies changes. `deeptutor init` covers first-boot LLM, embedding, and search setup.
 
-**Providers.** **Settings → Providers** links vendor credentials to supported profiles; unlinked services keep their own. GitHub Copilot uses device login with owner-private credentials.
+**Quick setup (`/settings/quick-setup`).** Walks through a three-stage **Provider → Connect → Models** flow and shows one status row per service (`LLM`, `Embedding`, `Search`, `TTS`, `STT`, `Image Gen`, `Video Gen`) alongside saved provider connections. One saved key is reused across every service that vendor offers, and each service page can also keep its own connection. **DeepTutor** is listed first alongside **ModelGo** and **SiliconFlow**. OAuth sign-in supports **OpenAI Codex** (browser sign-in), **GitHub Copilot** (device login), and **CodeBuddy / WorkBuddy**, with owner-private credentials.
 
-**Task Models.** The `task` service handles titles, suggestions, reading helpers, and Math Animator/Video Lesson repairs through profiles with per-task overrides.
+**Model configuration (`/settings/model-config`).** Picks the default model for every service, configures the background task model (**Follow the chat model** or a dedicated model, with foldable overrides for 10 individual background tasks), and manages **Fallback models** (up to 4 ordered fallback LLMs tried if the primary fails before output). The **Global context window** (`131,072` tokens by default), temperature, max rounds, and **Harness limits** (chat/task retries, stream idle timeout, search result count, image/video timeouts) live here and apply across providers.
 
 ## LLM Providers
 
@@ -33,6 +33,7 @@ Use **Settings → Models & services** for normal setup; it writes `data/user/se
 | CodeBuddy / WorkBuddy   | `codebuddy`           | — (SDK sign-in)                                          |
 | <img src="/provider-icons/qwen-color.svg" alt="" width="16" height="16" /> DashScope (Qwen) | `dashscope` | `https://dashscope.aliyuncs.com/compatible-mode/v1`      |
 | <img src="/provider-icons/deepseek-color.svg" alt="" width="16" height="16" /> DeepSeek | `deepseek` | `https://api.deepseek.com`                               |
+| DeepTutor               | `deeptutor`           | `https://api.deeptutor.studio/v1`                        |
 | Eden AI                 | `edenai`              | `https://api.edenai.run/v3`                              |
 | FutureInfra             | `futureinfra`         | `https://futureinfra.ai/v1/ai`                            |
 | <img src="/provider-icons/gemini-color.svg" alt="" width="16" height="16" /> Gemini | `gemini` | `https://generativelanguage.googleapis.com/v1beta/openai/`|
@@ -43,6 +44,7 @@ Use **Settings → Models & services** for normal setup; it writes `data/user/se
 | <img src="/provider-icons/lmstudio.svg" alt="" width="16" height="16" /> LM Studio | `lm_studio` | `http://localhost:1234/v1`                               |
 | <img src="/provider-icons/minimax-color.svg" alt="" width="16" height="16" /> MiniMax | `minimax` | `https://api.minimax.io/v1`                              |
 | <img src="/provider-icons/mistral-color.svg" alt="" width="16" height="16" /> Mistral | `mistral` | `https://api.mistral.ai/v1`                              |
+| ModelGo                 | `modelgo`             | `https://api.modelgo.ai/v1`                              |
 | <img src="/provider-icons/moonshot.svg" alt="" width="16" height="16" /> Moonshot (Kimi) | `moonshot` | `https://api.moonshot.cn/v1`                             |
 | Novita AI               | `novita`              | `https://api.novita.ai/openai`                           |
 | <img src="/provider-icons/ollama.svg" alt="" width="16" height="16" /> Ollama | `ollama` | `http://localhost:11434/v1`                              |
@@ -72,7 +74,8 @@ Use **Settings → Models & services** for normal setup; it writes `data/user/se
 ```text
 Settings → Language models
 Provider: OpenAI
-Model: gpt-4o-mini
+Model: gpt-6-luna
+API format: OpenAI Responses
 API key: sk-xxx
 Base URL: https://api.openai.com/v1
 ```
@@ -100,6 +103,10 @@ Choose a provider-supported **API format** per LLM or Task profile. **Auto** rou
 | Opper                | `opper`      | `openai/text-embedding-3-large` | 3072    |
 | Any OpenAI-compatible| `custom`      | —                         |      —      |
 | NVIDIA NIM | `nvidia_nim` | `nvidia/nemotron-3.5-embed-8b` | 4096 |
+| <img src="/provider-icons/volcengine-color.svg" alt="" width="16" height="16" /> Volcengine Ark | `volcengine` | `doubao-embedding-vision-251215` | 2048 |
+| <img src="/provider-icons/zhipu-color.svg" alt="" width="16" height="16" /> Zhipu AI | `zhipu` | `embedding-3` | 2048 |
+| <img src="/provider-icons/baiducloud-color.svg" alt="" width="16" height="16" /> Baidu Qianfan | `qianfan` | `qwen3-embedding-8b` | 4096 |
+| Tencent TokenHub | `tencent_tokenhub` | `kinfra-text-embedding-4b` | 2560 |
 | Custom OpenAI SDK    | `custom_openai_sdk` | —                    |      —      |
 
 ### Configuration
@@ -121,28 +128,40 @@ Changing the embedding model after creating a knowledge base will cause a mismat
 
 ## Search Providers
 
-| Provider    | Required profile field | Notes                            |
-| :---------- | :--------------------- | :------------------------------- |
-| <img src="/provider-icons/brave.svg" alt="" width="16" height="16" /> Brave | API key | Free tier available              |
-| <img src="/provider-icons/tavily-color.svg" alt="" width="16" height="16" /> Tavily | API key |                                  |
-| Serper      | API key                |                                  |
-| Serply      | API key                | Google SERP; News & Scholar modes |
-| SearchApi | API key | Web, News & Scholar |
-| DeepSeek | API key | Standalone SERP |
-| SpecStream | API key | Search with answers |
-| <img src="/provider-icons/jina.svg" alt="" width="16" height="16" /> Jina | API key |                                  |
-| <img src="/provider-icons/searxng.svg" alt="" width="16" height="16" /> SearXNG | Base URL | Self-hosted, no API key needed   |
-| <img src="/provider-icons/duckduckgo.svg" alt="" width="16" height="16" /> DuckDuckGo | None | No API key needed                |
-| <img src="/provider-icons/perplexity-color.svg" alt="" width="16" height="16" /> Perplexity | API key | Returns an answer                |
-| <img src="/provider-icons/volcengine-color.svg" alt="" width="16" height="16" /> Doubao | API key | Returns an answer, not only links |
-| Bocha       | API key                | China-hosted                     |
-| <img src="/provider-icons/zhipu-color.svg" alt="" width="16" height="16" /> Zhipu | API key | China-hosted                     |
-| Firecrawl   | API key                | Adds page extraction             |
-| <img src="/provider-icons/baiducloud-color.svg" alt="" width="16" height="16" /> Baidu Qianfan | API key | China-hosted                     |
-| Aliyun IQS  | API key                | China-hosted                     |
-| You.com     | API key                | Returns an answer                |
-| Google Browser Scraper | Base URL    | Scrapes Google via a local browser |
-| None        | None                   | Explicitly disables web search   |
+| Provider | Provider ID | Required | Notes |
+| :--- | :--- | :--- | :--- |
+| <img src="/provider-icons/brave.svg" alt="" width="16" height="16" /> Brave | `brave` | API key | Ranked results |
+| <img src="/provider-icons/tavily-color.svg" alt="" width="16" height="16" /> Tavily | `tavily` | API key | Writes an answer |
+| <img src="/provider-icons/exa-color.svg" alt="" width="16" height="16" /> Exa | `exa` | API key | Semantic search with matching passages |
+| <img src="/provider-icons/jina.svg" alt="" width="16" height="16" /> Jina | `jina` | API key | Adds page text |
+| <img src="/provider-icons/perplexity-color.svg" alt="" width="16" height="16" /> Perplexity | `perplexity` | API key | Writes an answer through the Agent API |
+| <img src="/provider-icons/perplexity-color.svg" alt="" width="16" height="16" /> Perplexity Search | `perplexity_search` | API key | Results only, same key |
+| Linkup | `linkup` | API key | Ranked results |
+| Parallel | `parallel` | API key | Long page excerpts |
+| Valyu | `valyu` | API key | Adds page text |
+| Kagi | `kagi` | API key | Ranked results |
+| You.com | `you` | API key | Results with passages |
+| Firecrawl | `firecrawl` | API key | Optional page extraction |
+| Serper | `serper` | API key | Google results; web and Scholar |
+| Serply | `serply` | API key | Google results; web, News and Scholar |
+| SerpApi | `serpapi` | API key | Google results |
+| SearchApi | `searchapi` | API key | Google results; web, News and Scholar |
+| SpecStream | `specstream` | API key | Writes an answer |
+| <img src="/provider-icons/deepseek-color.svg" alt="" width="16" height="16" /> DeepSeek | `deepseek` | API key | China-hosted; same key as its chat models |
+| <img src="/provider-icons/moonshot.svg" alt="" width="16" height="16" /> Moonshot (Kimi) | `moonshot` | API key | China-hosted; same key as its chat models |
+| <img src="/provider-icons/zhipu-color.svg" alt="" width="16" height="16" /> Zhipu | `zhipu` | API key | China-hosted; same key as its chat models |
+| <img src="/provider-icons/baiducloud-color.svg" alt="" width="16" height="16" /> Baidu Qianfan | `qianfan` | API key | China-hosted |
+| Bocha | `bocha` | API key | China-hosted |
+| <img src="/provider-icons/volcengine-color.svg" alt="" width="16" height="16" /> Doubao | `doubao` | API key | China-hosted; a Doubao model writes the answer |
+| <img src="/provider-icons/volcengine-color.svg" alt="" width="16" height="16" /> Doubao Search Custom | `doubao_custom` | API key | China-hosted; its own key |
+| Tencent Cloud Search | `tencent_search` | API key | China-hosted |
+| Aliyun IQS | `aliyun_iqs` | API key | China-hosted |
+| Qiniu Search | `qiniu_search` | API key | China-hosted |
+| <img src="/provider-icons/searxng.svg" alt="" width="16" height="16" /> SearXNG | `searxng` | Base URL | Self-hosted, no API key needed |
+| SERP Maven (Google Browser Scraper) | `google_browser_scraper` | Base URL | Self-hosted; reads Google in a real browser |
+| <img src="/provider-icons/duckduckgo.svg" alt="" width="16" height="16" /> DuckDuckGo | `duckduckgo` | None | No API key needed. Uses other free engines while DuckDuckGo refuses |
+| WebRouter | `webrouter` | None | Routes one search across several engines |
+| None | `none` | None | Turns web search off |
 
 ### Configuration
 
@@ -152,18 +171,20 @@ Provider: Brave
 API key: your-api-key
 ```
 
-The `web_search` tool is enabled by default. With no search profile configured, it uses credential-free DuckDuckGo; add a profile only when you want another provider, or select `none` to disable web search explicitly. Older `exa`, `baidu`, and `openrouter` values remain deprecated compatibility choices.
+The `web_search` tool is enabled by default. With no search profile configured, it uses credential-free DuckDuckGo; add a profile when you want another provider, or select `none` to disable web search explicitly. Search honors the selected engine and resolves vendor search endpoints from saved chat connections where available; DeepSeek V4 chat models use DeepSeek's native web search only when no search profile is configured or DeepSeek is the selected search provider. Older `baidu` and `openrouter` values remain deprecated compatibility choices.
+
+The number of results per search is set once in **Settings → Model configuration** (`/settings/model-config`). Providers that accept only certain counts are asked for the next larger one, and the extra results are dropped.
 
 ## Voice and Generation Providers
 
-The Voice and Multimodal generation pages carry four services beyond LLM, embedding, and search. They are configured the same way — a provider connection plus a catalog of model ids — and each unlocks a specific surface.
+The unified **Voice** (`/settings/voice`, with live voice discovery and audio test) and **Multimodal generation** (`/settings/multimodal`, with live generation preview test) pages carry four services beyond LLM, embedding, and search. They are configured the same way — reusing a saved provider connection or adding a dedicated one plus a catalog of model ids — and each unlocks a specific surface.
 
 | Service | Providers | What it unlocks |
 | :------ | :-------- | :-------------- |
-| **Text-to-Speech** | `openai`, `azure_openai`, `gemini`, `groq`, `siliconflow`, `openrouter`, `vllm`, `dashscope`, `volcengine_speech`, `minimax`, `xiaomi_mimo`, `custom` | Reply and reading-material read-aloud. |
-| **Speech-to-Text** | `openai`, `azure_openai`, `groq`, `siliconflow`, `openrouter`, `vllm`, `dashscope`, `volcengine_speech`, `custom` | The composer microphone. |
-| **Image Generation** | `openai`, `azure_openai`, `volcengine`, `siliconflow`, `openrouter`, `dashscope`, `custom`, `custom_chat` | The `imagegen` chat tool. |
-| **Video Generation** | `volcengine`, `dashscope`, `custom` | The `videogen` chat tool. |
+| **Text-to-Speech** | `openai`, `azure_openai`, `gemini`, `mistral`, `xai`, `groq`, `openrouter`, `siliconflow`, `dashscope`, `volcengine_speech`, `minimax`, `xiaomi_mimo`, `deepseek`, `zhipu`, `stepfun`, `edge`, `vllm`, `custom` | Reply and reading-material read-aloud. |
+| **Speech-to-Text** | `openai`, `azure_openai`, `mistral`, `xai`, `groq`, `openrouter`, `siliconflow`, `dashscope`, `volcengine_speech`, `vllm`, `custom` | The composer microphone. |
+| **Image Generation** | `openai`, `azure_openai`, `gemini`, `xai`, `volcengine` (Seedream), `dashscope` (Qwen-Image, Wan), `minimax`, `zhipu`, `tencent_tokenhub` (Hunyuan), `vidu`, `siliconflow`, `openrouter`, `atlascloud`, `custom`, `custom_chat` | The `imagegen` chat tool. |
+| **Video Generation** | `volcengine` (Seedance), `dashscope` (Wan, HappyHorse), `gemini`, `xai`, `minimax` (Hailuo), `zhipu` (CogVideoX), `tencent_tokenhub` (Hunyuan), `vidu`, `siliconflow`, `openrouter`, `atlascloud`, `custom` | The `videogen` chat tool. |
 
 Image and video generation are **tools, not modes**: once a model is configured, ask for a picture in plain language and the agent calls the tool, then previews the result inline with a downloadable file. Video generation runs as an asynchronous job, so the turn reports progress rather than blocking.
 
@@ -171,9 +192,21 @@ Image and video generation are **tools, not modes**: once a model is configured,
 `custom_chat` exists for providers that expose image generation through their *chat* endpoint rather than a dedicated `images/generations` one. If the wrong profile type is selected, a working key may still produce no image.
 :::
 
+### How requests are adapted
+
+DeepTutor asks for a shape, size, length, and voice in one vocabulary, and an adapter turns that into each vendor's own fields. A video length or resolution the chosen model cannot make is refused before anything is billed. Text longer than one speech request allows is read in several parts and joined.
+
+A chat model's reasoning effort is sent as one of the levels its vendor publishes. A level the model lacks becomes the nearest one it has, and turning thinking off on a model that always thinks uses its lowest level.
+
+**Preview** on a video model starts a real, billed clip, except for Gemini, where it only looks the model up.
+
+:::note
+OpenAI ends its older speech models on January 6, 2027. New OpenAI voice setups use `gpt-realtime-2.1-mini`, a conversational model whose reading may occasionally differ from the text. Existing setups keep their model until you change it.
+:::
+
 ## Local Models
 
-DeepTutor works with locally-hosted models through several providers. In Docker, `localhost` means the container itself; use `host.docker.internal` or the pattern in the [Docker guide](/docs/get-started/docker/#connecting-to-a-local-llm-ollama--lm-studio--llamacpp--vllm) when the model server runs on the host.
+DeepTutor works with locally-hosted models through several providers. In Docker, `localhost` means the container itself; use `host.docker.internal` or the pattern in the [Docker guide](/docs/self-hosting/docker/#connecting-to-a-local-llm-ollama--lm-studio--llamacpp--vllm) when the model server runs on the host.
 
 ### Ollama
 

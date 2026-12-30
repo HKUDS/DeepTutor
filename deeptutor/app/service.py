@@ -11,7 +11,15 @@ from typing import Any
 
 from deeptutor.core.turn_status import ACTIVE_TURN_STATUSES, TERMINAL_TURN_STATUSES
 from deeptutor.runtime.coordination import RuntimeCoordinator, TurnRecoveryService
-from deeptutor.services.session.protocol import ActiveTurnConflict, SessionStoreProtocol
+from deeptutor.services.session.protocol import (
+    HIDDEN_SUBMISSION_PREFIX,
+    ActiveTurnConflict,
+    ResearchAttempt,
+    ResearchOutlineActive,
+    ResearchOutlineRejected,
+    SessionStoreProtocol,
+    SubmissionNotFound,
+)
 from deeptutor.services.session.turn_runtime import TurnRuntimeManager
 from deeptutor.services.workspace.activity import workspace_writer
 
@@ -26,9 +34,59 @@ class TurnApplicationService:
             for key, value in payload.items()
             if key not in {"session_id", "workspace_id"}
         }
-        return hashlib.sha256(
+        digest = hashlib.sha256(
             json.dumps(identity, sort_keys=True, default=str).encode()
         ).hexdigest()
+        hidden = not payload.get("persist_user_message", True)
+        return f"{HIDDEN_SUBMISSION_PREFIX}{digest}" if hidden else digest
+
+    async def submission_status(self, session_id: str, submission_id: str) -> dict[str, Any]:
+        """Read what became of a hidden request. Never starts or fences it."""
+        store, _ = self._resolve()
+        status = getattr(store, "submission_status", None)
+        if not callable(status):
+            raise NotImplementedError("This session store does not support submission recovery.")
+        return await status(session_id, submission_id)
+
+    async def outline_attempts(
+        self, session_id: str, outline_message_id: int
+    ) -> list[dict[str, Any]]:
+        """List the admitted runs of one research outline, newest first."""
+        store, _ = self._resolve()
+        attempts = getattr(store, "outline_attempts", None)
+        if not callable(attempts):
+            raise NotImplementedError("This session store does not track research outlines.")
+        return await attempts(session_id, outline_message_id)
+
+    @staticmethod
+    async def _name_outline_conflict(
+        store: Any, session_id: str, attempt: ResearchAttempt | None, conflict: ActiveTurnConflict
+    ) -> ActiveTurnConflict:
+        """Say so when the turn in the way is this outline's own run.
+
+        The execution lease refuses a second start before the store can look at
+        the outline. Only a bound attempt counts: a lease or a reservation alone
+        could belong to an ordinary message.
+        """
+        if attempt is None or isinstance(conflict, ResearchOutlineActive):
+            return conflict
+        try:
+            rows = await store.outline_attempts(session_id, attempt.outline_message_id)
+        except SubmissionNotFound:
+            return conflict
+        turn = rows[0]["turn"] if rows else None
+        if turn is None or turn["status"] not in ACTIVE_TURN_STATUSES:
+            return conflict
+        return ResearchOutlineActive(submission_id=rows[0]["submission_id"], turn_id=turn["id"])
+
+    @workspace_writer
+    async def retire_submission(self, session_id: str, submission_id: str) -> dict[str, Any]:
+        """Fence a hidden request that has no turn; return the turn if it has one."""
+        store, _ = self._resolve()
+        retire = getattr(store, "retire_submission", None)
+        if not callable(retire):
+            raise NotImplementedError("This session store does not support submission recovery.")
+        return await retire(session_id, submission_id)
 
     @workspace_writer
     async def replace_submission(
@@ -125,11 +183,17 @@ class TurnApplicationService:
         store, runtime = self._resolve()
         reserve = getattr(store, "reserve_submission", None)
         submission_turn = getattr(store, "submission_turn", None)
+        research_attempt = ResearchAttempt.from_payload(payload)
+        if research_attempt is not None and not callable(getattr(store, "outline_attempts", None)):
+            # Running it anyway would promise a protection nobody provides.
+            raise ResearchOutlineRejected(
+                "This session store cannot guard a research outline against repeated runs.",
+                reason="research_outline_unsupported",
+            )
         submission_id = ""
         previous_turn_id = ""
         if (
             request.client_submission_id
-            and request.persist_user_message
             and not request.regenerate
             and callable(reserve)
             and callable(submission_turn)
@@ -140,7 +204,9 @@ class TurnApplicationService:
                 request.client_submission_id, digest, request.session_id
             )
             prior = await submission_turn(request.client_submission_id)
-            if prior is not None and prior["status"] not in {"failed", "cancelled"}:
+            if prior is not None and (
+                not request.persist_user_message or prior["status"] not in {"failed", "cancelled"}
+            ):
                 session = await store.get_session(payload["session_id"])
                 if session is None:
                     raise RuntimeError("Conversation not found in this workspace.")
@@ -149,7 +215,7 @@ class TurnApplicationService:
                 previous_turn_id = prior["id"]
         try:
             session, turn = await runtime.start_turn(payload)
-        except ActiveTurnConflict:
+        except ActiveTurnConflict as conflict:
             if submission_id:
                 replay = await self._wait_for_submission_receipt(
                     store, submission_id, payload["session_id"], previous_turn_id
@@ -160,25 +226,43 @@ class TurnApplicationService:
             # session busy with a live turn still gets its conflict.
             session_id = str(payload.get("session_id") or "")
             if not session_id or not await self._reclaim_unowned_active_turn(session_id):
-                raise
-            session, turn = await runtime.start_turn(payload)
+                named = await self._name_outline_conflict(
+                    store, session_id, research_attempt, conflict
+                )
+                if named is conflict:
+                    raise
+                raise named from conflict
+            try:
+                session, turn = await runtime.start_turn(payload)
+            except ActiveTurnConflict as again:
+                named = await self._name_outline_conflict(
+                    store, session_id, research_attempt, again
+                )
+                if named is again:
+                    raise
+                raise named from again
         # Admission resolved inherited defaults and durable explicit choices.
         # Do not overwrite them with absent fields from the transport envelope.
         session = await store.get_session(session["id"]) or session
-        await store.update_session_preferences(
-            session["id"],
-            {
-                "language": str(payload.get("language") or "en"),
-                "notebook_references": list(payload.get("notebook_references") or []),
-                "history_references": list(payload.get("history_references") or []),
-                "book_references": list(payload.get("book_references") or []),
-                "reading_references": list(payload.get("reading_references") or []),
-                "question_notebook_references": list(
-                    payload.get("question_notebook_references") or []
-                ),
-                "partner_group_references": list(payload.get("partner_group_references") or []),
-            },
-        )
+        if not payload.get("preserve_session_preferences"):
+            # to_payload() keeps omitted fields absent, so only fields the
+            # caller actually sent may replace the stored preferences. An
+            # explicit empty reference list still clears that selection.
+            preference_update: dict[str, Any] = {}
+            if payload.get("language"):
+                preference_update["language"] = str(payload["language"])
+            for key in (
+                "notebook_references",
+                "history_references",
+                "book_references",
+                "reading_references",
+                "question_notebook_references",
+                "partner_group_references",
+            ):
+                if key in payload:
+                    preference_update[key] = list(payload.get(key) or [])
+            if preference_update:
+                await store.update_session_preferences(session["id"], preference_update)
         # Keep historical source references even when the current turn no
         # longer selects them. Migration must preserve earlier citations too.
         previous = (session.get("preferences") or {}).get("workspace_dependencies", {})

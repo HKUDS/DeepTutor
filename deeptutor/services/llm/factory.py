@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from typing import Any, TypedDict
 
 from deeptutor.config.settings import settings
+from deeptutor.services.config.harness_limits import harness_limit
 from deeptutor.services.keypool import primary_api_key
 from deeptutor.services.provider_registry import (
     PROVIDERS,
@@ -40,7 +41,6 @@ from .provider_factory import (
 from .types import StreamOutcome
 from .utils import is_local_llm_server
 
-DEFAULT_MAX_RETRIES = settings.retry.max_retries
 DEFAULT_RETRY_DELAY = settings.retry.base_delay
 DEFAULT_EXPONENTIAL_BACKOFF = settings.retry.exponential_backoff
 DEFAULT_STREAM_COALESCE_CHARS = 64
@@ -84,7 +84,7 @@ def _raise_for_error_response(
     ``finish_reason == "error"`` with the failure text in ``content``.
     ``call_with_failover`` only moves to the next candidate when the attempt
     raises, so a returned error counted as a success and the declared fallback
-    never ran. The error text rarely keeps the HTTP status, so a failure the
+    never ran. The mapped error carries no HTTP status, so a failure the
     provider's retry policy treats as transient is raised as a transport error,
     which the failover classifier switches on (the agent loop's
     ``_raise_for_error_response`` applies the same rule).
@@ -105,10 +105,12 @@ def _raise_for_error_response(
 
 
 def _build_retry_delays(
-    max_retries: int,
+    max_retries: int | None,
     retry_delay: float,
     exponential_backoff: bool,
 ) -> tuple[float, ...]:
+    if max_retries is None:
+        max_retries = harness_limit("llm_task_max_retries")
     if max_retries <= 0:
         return ()
     delays: list[float] = []
@@ -385,6 +387,26 @@ def _sanitize_call_kwargs(
     return extra_kwargs
 
 
+def _resolve_attempt_kwargs(
+    *,
+    active_config: LLMConfig,
+    primary_config: LLMConfig,
+    primary_spec: Any,
+    kwargs: dict[str, Any],
+) -> CallKwargs:
+    active_spec = (
+        primary_spec
+        if active_config is primary_config
+        else find_by_name(active_config.provider_name or active_config.binding)
+    )
+    active_binding = _capability_binding(active_config, active_spec)
+    return _sanitize_call_kwargs(
+        binding=active_binding,
+        model=active_config.model,
+        kwargs=kwargs,
+    )
+
+
 async def _complete_with_resolved_config(
     config: LLMConfig,
     provider_spec: Any,
@@ -392,7 +414,7 @@ async def _complete_with_resolved_config(
     prompt: str,
     system_prompt: str,
     messages: list[dict[str, Any]] | None,
-    max_retries: int,
+    max_retries: int | None,
     retry_delay: float,
     exponential_backoff: bool,
     allow_image_fallback: bool | None,
@@ -414,14 +436,12 @@ async def _complete_with_resolved_config(
         image_filename=str(image_filename or "image.png"),
     )
     retry_delays = _build_retry_delays(max_retries, retry_delay, exponential_backoff)
-    if chain_configured():
+    use_failover = provider is None and chain_configured()
+    if use_failover:
         # Waiting out the full 8x5s->120s schedule on a dead primary is exactly
         # the ten-minute silence in #2693: with a fallback available, one
         # attempt per candidate and then move on.
         retry_delays = retry_delays[:1]
-    extra_kwargs = _sanitize_call_kwargs(
-        binding=capability_binding, model=config.model, kwargs=kwargs
-    )
     image_fallback_enabled = (
         not supports_vision(capability_binding, config.model)
         if allow_image_fallback is None
@@ -429,6 +449,12 @@ async def _complete_with_resolved_config(
     )
 
     async def _attempt(active_config: LLMConfig, *, raise_errors: bool = False) -> Any:
+        attempt_kwargs = _resolve_attempt_kwargs(
+            active_config=active_config,
+            primary_config=config,
+            primary_spec=provider_spec,
+            kwargs=kwargs,
+        )
         # Explicit-config callers own their isolated provider's lifecycle.
         lease = (
             contextlib.nullcontext(provider)
@@ -442,14 +468,14 @@ async def _complete_with_resolved_config(
                 reasoning_effort=active_config.reasoning_effort,
                 retry_delays=retry_delays,
                 allow_image_fallback=image_fallback_enabled,
-                **extra_kwargs,
+                **attempt_kwargs,
             )
             if raise_errors:
                 _raise_for_error_response(response, active_provider, active_config.provider_name)
             return response
 
     try:
-        if provider is None and chain_configured():
+        if use_failover:
             # A declared chain turns this one-shot call into an ordered attempt
             # list starting from the config the caller resolved (which may be a
             # task model, not the catalog's active LLM) (#2693 P2).
@@ -485,7 +511,7 @@ async def complete(
     api_version: str | None = None,
     binding: str | None = None,
     messages: list[dict[str, Any]] | None = None,
-    max_retries: int = DEFAULT_MAX_RETRIES,
+    max_retries: int | None = None,
     retry_delay: float = DEFAULT_RETRY_DELAY,
     exponential_backoff: bool = DEFAULT_EXPONENTIAL_BACKOFF,
     allow_image_fallback: bool | None = None,
@@ -528,7 +554,7 @@ async def complete_with_config(
     prompt: str,
     system_prompt: str = "You are a helpful assistant.",
     messages: list[dict[str, Any]] | None = None,
-    max_retries: int = DEFAULT_MAX_RETRIES,
+    max_retries: int | None = None,
     retry_delay: float = DEFAULT_RETRY_DELAY,
     exponential_backoff: bool = DEFAULT_EXPONENTIAL_BACKOFF,
     allow_image_fallback: bool | None = None,
@@ -593,7 +619,7 @@ async def stream(
     api_version: str | None = None,
     binding: str | None = None,
     messages: list[dict[str, Any]] | None = None,
-    max_retries: int = DEFAULT_MAX_RETRIES,
+    max_retries: int | None = None,
     retry_delay: float = DEFAULT_RETRY_DELAY,
     exponential_backoff: bool = DEFAULT_EXPONENTIAL_BACKOFF,
     allow_image_fallback: bool | None = None,
@@ -643,9 +669,6 @@ async def stream(
         # the ten-minute silence in #2693: with a fallback available, one
         # attempt per candidate and then move on.
         retry_delays = retry_delays[:1]
-    extra_kwargs = _sanitize_call_kwargs(
-        binding=capability_binding, model=config.model, kwargs=kwargs
-    )
     image_fallback_enabled = (
         not supports_vision(capability_binding, config.model)
         if allow_image_fallback is None
@@ -662,6 +685,8 @@ async def stream(
         if not chunk:
             return
         saw_output = True
+        if outcome is not None:
+            outcome.reasoning_chars += len(chunk)
         if not in_think_block:
             in_think_block = True
             await queue.put("<think>")
@@ -673,6 +698,8 @@ async def stream(
             return
         saw_output = True
         saw_content = True
+        if outcome is not None:
+            outcome.output_chars += len(chunk)
         if in_think_block:
             in_think_block = False
             await queue.put("</think>")
@@ -682,6 +709,14 @@ async def stream(
         nonlocal saw_output, in_think_block
 
         async def _attempt(active_config: LLMConfig, *, raise_errors: bool = False) -> Any:
+            if outcome is not None:
+                outcome.model = active_config.model
+            attempt_kwargs = _resolve_attempt_kwargs(
+                active_config=active_config,
+                primary_config=config,
+                primary_spec=provider_spec,
+                kwargs=kwargs,
+            )
             # The worker owns the lease, including cancellation by the reader.
             with acquire_runtime_provider(active_config) as provider:
                 response = await provider.chat_stream_with_retry(
@@ -692,7 +727,7 @@ async def stream(
                     on_reasoning_delta=_on_reasoning_delta,
                     retry_delays=retry_delays,
                     allow_image_fallback=image_fallback_enabled,
-                    **extra_kwargs,
+                    **attempt_kwargs,
                 )
                 # Once output reached the reader, the failure is reported below
                 # and never switched: another candidate would splice two answers.
@@ -716,6 +751,11 @@ async def stream(
                 response = await _attempt(config)
             if outcome is not None:
                 outcome.finish_reason = str(response.finish_reason or "")
+                # After partial output the adapter's error message is not yielded
+                # as model text. Retain only the explicit idle timeout signal.
+                outcome.stream_stalled = outcome.finish_reason == "error" and (
+                    "stream stalled for more than" in (response.content or "")
+                )
                 outcome.usage = dict(response.usage or {})
             if in_think_block:
                 in_think_block = False
@@ -731,6 +771,8 @@ async def stream(
                 and response.content != response.reasoning_content
             ):
                 saw_output = True
+                if outcome is not None:
+                    outcome.output_chars = len(response.content)
                 await queue.put(response.content)
             if response.finish_reason == "error" and not saw_output:
                 await queue.put(
@@ -897,7 +939,6 @@ __all__ = [
     "get_provider_presets",
     "API_PROVIDER_PRESETS",
     "LOCAL_PROVIDER_PRESETS",
-    "DEFAULT_MAX_RETRIES",
     "DEFAULT_RETRY_DELAY",
     "DEFAULT_EXPONENTIAL_BACKOFF",
     "LLMFactory",

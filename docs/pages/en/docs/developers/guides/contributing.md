@@ -34,7 +34,7 @@ git checkout -b feature/your-feature-name
 python -m pip install -r requirements/full.txt
 python -m pip install -e . --no-deps
 python scripts/install_extras.py dev
-(cd web && npm ci --legacy-peer-deps)
+(cd web && npm ci)
 
 # 4. Wire up pre-commit (once per machine)
 pip install pre-commit

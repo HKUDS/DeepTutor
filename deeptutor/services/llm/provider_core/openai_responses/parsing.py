@@ -292,6 +292,29 @@ async def _report_args_delta(
     await hook(buffer.call_id, buffer.name, buffer.arguments)
 
 
+def _select_final_tool_arguments(buffered: str, done_arguments: Any) -> Any:
+    """Use a complete final JSON object when it extends a partial argument stream."""
+    buffered_text = buffered.strip() if isinstance(buffered, str) else ""
+    if not buffered_text:
+        if isinstance(done_arguments, str) and not done_arguments.strip():
+            return "{}"
+        return done_arguments or "{}"
+    if isinstance(done_arguments, str):
+        done_text = done_arguments.strip()
+        if (
+            done_text
+            and len(done_arguments) > len(buffered)
+            and done_arguments.startswith(buffered)
+            and done_text != buffered_text
+        ):
+            try:
+                if isinstance(json.loads(done_arguments), dict):
+                    return done_arguments
+            except (ValueError, RecursionError):
+                pass
+    return buffered
+
+
 def _build_tool_call(
     *,
     call_id: str,
@@ -321,6 +344,21 @@ def _response_error_detail(event: Any) -> str:
             return f"{code}: {message}"
         return str(message or error)
     return str(_field(event, "message") or event)
+
+
+def _format_response_error(error: Any) -> str | None:
+    """Format a Responses API error without echoing raw objects."""
+    if error is None:
+        return None
+    if isinstance(error, str):
+        return error.strip() or None
+    raw_code = _response_field(error, "code")
+    raw_message = _response_field(error, "message")
+    code = raw_code.strip() if isinstance(raw_code, str) else ""
+    message = raw_message.strip() if isinstance(raw_message, str) else ""
+    if code and message:
+        return f"{code}: {message}"
+    return message or code or None
 
 
 async def iter_sse(response: httpx.Response) -> AsyncGenerator[dict[str, Any], None]:
@@ -435,7 +473,10 @@ async def consume_sse(
                         item_id=(buf.item_id if buf else raw_item_id)
                         or _ToolCallBuffers.PLACEHOLDER_ITEM_ID,
                         name=(buf.name if buf else "") or item.get("name") or "",
-                        arguments=(buf.arguments if buf else "") or item.get("arguments") or "{}",
+                        arguments=_select_final_tool_arguments(
+                            buf.arguments if buf else "",
+                            item.get("arguments"),
+                        ),
                     )
                 )
         elif event_type in {"response.completed", "response.incomplete"}:
@@ -539,8 +580,15 @@ def parse_response_output(response: Any) -> LLMResponse:
             "native_output_items": native_output_items,
             "citations": native_citations,
         }
+    content = "".join(content_parts) or None
+    status = str(response.get("status") or "").strip().lower()
+    if status == "failed" and content is None:
+        error_detail = _format_response_error(response.get("error"))
+        if error_detail:
+            content = f"Response failed: {error_detail[:500]}"
+
     return LLMResponse(
-        content="".join(content_parts) or None,
+        content=content,
         tool_calls=tool_calls,
         finish_reason=finish_reason,
         usage=usage,
@@ -565,6 +613,7 @@ async def consume_sdk_stream(
     usage: dict[str, int] = {}
     reasoning_content: str | None = None
     seen_web_search_items: set[str] = set()
+    seen_citations: set[tuple[str, str]] = set()
 
     async for event in stream:
         event_type = getattr(event, "type", None)
@@ -587,8 +636,10 @@ async def consume_sdk_stream(
                 await on_content_delta(delta_text)
         elif event_type == "response.output_text.annotation.added":
             citation = _citation_from_annotation(getattr(event, "annotation", None))
-            if citation and on_provider_event:
-                on_provider_event("citation", citation)
+            if citation:
+                seen_citations.add((citation["url"], citation["title"]))
+                if on_provider_event:
+                    on_provider_event("citation", citation)
         elif event_type == "response.function_call_arguments.delta":
             tool_call_buffers.append(
                 getattr(event, "delta", "") or "",
@@ -634,9 +685,10 @@ async def consume_sdk_stream(
                         item_id=(buf.item_id if buf else raw_item_id)
                         or _ToolCallBuffers.PLACEHOLDER_ITEM_ID,
                         name=(buf.name if buf else "") or getattr(item, "name", None) or "",
-                        arguments=(buf.arguments if buf else "")
-                        or getattr(item, "arguments", None)
-                        or "{}",
+                        arguments=_select_final_tool_arguments(
+                            buf.arguments if buf else "",
+                            getattr(item, "arguments", None),
+                        ),
                     )
                 )
         elif event_type in {
@@ -694,6 +746,11 @@ async def consume_sdk_stream(
                             and payload.get("type") in _REPLAYABLE_OUTPUT_ITEM_TYPES
                         ):
                             on_provider_event("output_item", payload)
+                    for citation in recovered.provider_specific_fields.get("citations") or []:
+                        citation_key = (citation["url"], citation["title"])
+                        if citation_key not in seen_citations:
+                            seen_citations.add(citation_key)
+                            on_provider_event("citation", citation)
             terminal_received = True
             response = getattr(event, "response", None) or event
             status = _response_field(response, "status")
