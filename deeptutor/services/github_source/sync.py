@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import logging
 from pathlib import Path
 import re
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit, urlunsplit
 
 from deeptutor.knowledge.add_documents import DEFAULT_BASE_DIR
@@ -35,6 +35,8 @@ MAX_TEXT_FILE_BYTES = 2 * 1024 * 1024  # 2 MB for code/text/notebook files
 MAX_DOCUMENT_FILE_BYTES = 20 * 1024 * 1024  # 20 MB for PDF/Office/EPUB documents
 MAX_FILES_PER_SYNC = 500
 MAX_TOTAL_SYNC_BYTES = 100 * 1024 * 1024  # 100 MB total download budget per sync
+DEFAULT_DOWNLOAD_CONCURRENCY = 8  # Aligns with web_source/crawler.py DEFAULT_CONCURRENCY
+MAX_INFLIGHT_PAYLOAD_BYTES = 32 * 1024 * 1024  # 32 MiB cap for in-flight + buffered payloads
 _BINARY_SNIFF_BYTES = 8192
 
 # Directories commonly containing generated artifacts, vendored code, or VCS metadata.
@@ -380,6 +382,30 @@ class _SyncFetchOutcome:
     downloaded: list[str] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class _DownloadTarget:
+    github_path: str
+    rel_path: str
+    max_bytes: int
+    is_text: bool
+
+
+@dataclass
+class _FetchOutcome:
+    kind: Literal["ok", "skip_too_large", "skip_unsafe", "error"]
+    content: bytes = b""
+    error: Exception | None = None
+
+
+@dataclass
+class _DownloadBatchOutcome:
+    downloaded: list[str]
+    skipped_count: int
+    truncated: bool
+    warning: str
+    budget_overflow_paths: list[str]
+
+
 class _LatestShaError(Exception):
     """Internal wrapper to preserve the latest-SHA failure prefix across session exit."""
 
@@ -391,6 +417,337 @@ async def _client_session(client: Any) -> AsyncIterator[Any]:
             yield client
     else:
         yield client
+
+
+async def _fetch_one_target(
+    client: Any,
+    repo: str,
+    sha: str,
+    target: _DownloadTarget,
+) -> _FetchOutcome:
+    try:
+        content = await _download_with_limit(
+            client, repo, target.github_path, sha, target.max_bytes
+        )
+    except FileTooLargeError as exc:
+        logger.info("GitHub sync: skipping oversized file: %s", exc)
+        return _FetchOutcome("skip_too_large")
+    except Exception as exc:
+        return _FetchOutcome("error", error=exc)
+    return _FetchOutcome("ok", content=content)
+
+
+async def _wait_first_completed(
+    tasks: Iterable[asyncio.Task[_FetchOutcome]],
+) -> list[asyncio.Task[_FetchOutcome]]:
+    done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    return list(done)
+
+
+async def _download_and_stage_files(
+    client: Any,
+    raw_dir: Path,
+    repo: str,
+    branch: str,
+    sha: str,
+    targets: list[_DownloadTarget],
+    *,
+    incremental: bool = False,
+    concurrency: int | None = None,
+) -> _DownloadBatchOutcome:
+    effective_concurrency = DEFAULT_DOWNLOAD_CONCURRENCY if concurrency is None else concurrency
+    if effective_concurrency < 1:
+        raise ValueError("Download concurrency must be >= 1")
+
+    report_source("download", 0, len(targets))
+    if not targets:
+        return _DownloadBatchOutcome(
+            downloaded=[],
+            skipped_count=0,
+            truncated=False,
+            warning="",
+            budget_overflow_paths=[],
+        )
+
+    byte_budget = MAX_TOTAL_SYNC_BYTES
+    payload_cap = MAX_INFLIGHT_PAYLOAD_BYTES
+    next_dispatch_idx = 0
+    next_commit_idx = 0
+    stop_dispatch_at = len(targets)
+
+    in_flight: dict[asyncio.Task[_FetchOutcome], tuple[int, int]] = {}
+    cancelling_tasks: set[asyncio.Task[_FetchOutcome]] = set()
+    completed: dict[int, tuple[_FetchOutcome, int]] = {}
+    committed_bytes = 0
+    reserved_bytes = 0
+
+    downloaded: list[str] = []
+    skipped_count = 0
+    truncated = False
+    warning = ""
+    budget_overflow_paths: list[str] = []
+    active_write_task: asyncio.Task[Path | None] | None = None
+    saved_cancel: asyncio.CancelledError | None = None
+
+    def _cancel_in_flight_after(cutoff_idx: int) -> None:
+        nonlocal reserved_bytes
+        for task, (idx, reserve) in list(in_flight.items()):
+            if idx > cutoff_idx:
+                in_flight.pop(task)
+                reserved_bytes -= reserve
+                cancelling_tasks.add(task)
+                task.cancel()
+        for idx in [k for k in completed if k > cutoff_idx]:
+            _out, res = completed.pop(idx)
+            reserved_bytes -= res
+
+    def _cancel_all_in_flight() -> None:
+        nonlocal reserved_bytes
+        for task, (_idx, reserve) in list(in_flight.items()):
+            in_flight.pop(task)
+            reserved_bytes -= reserve
+            cancelling_tasks.add(task)
+            task.cancel()
+
+    def _harvest_tasks(done_tasks: Iterable[asyncio.Task[_FetchOutcome]]) -> None:
+        nonlocal reserved_bytes, stop_dispatch_at
+        for task in done_tasks:
+            if task in cancelling_tasks:
+                cancelling_tasks.discard(task)
+                if not task.cancelled():
+                    _ = task.exception()
+                continue
+            meta = in_flight.pop(task, None)
+            if meta is None:
+                continue
+            idx, reserve = meta
+            if task.cancelled():
+                reserved_bytes -= reserve
+                raise asyncio.CancelledError()
+            exc = task.exception()
+            if exc is not None:
+                reserved_bytes -= reserve
+                if not isinstance(exc, Exception):
+                    raise exc
+                outcome = _FetchOutcome("error", error=exc)
+            else:
+                outcome = task.result()
+
+            if idx >= stop_dispatch_at:
+                reserved_bytes -= reserve
+                continue
+
+            if outcome.kind == "ok":
+                actual_size = len(outcome.content)
+                reserved_bytes += actual_size - reserve
+                completed[idx] = (outcome, actual_size)
+            elif outcome.kind == "error":
+                reserved_bytes -= reserve
+                completed[idx] = (outcome, 0)
+                stop_dispatch_at = min(stop_dispatch_at, idx)
+                _cancel_in_flight_after(stop_dispatch_at)
+            else:
+                reserved_bytes -= reserve
+                completed[idx] = (outcome, 0)
+
+    async def _write_file_shielded(rel: str, content: bytes) -> Path | None:
+        nonlocal active_write_task, saved_cancel
+        task = asyncio.create_task(asyncio.to_thread(_write_raw_sync, raw_dir, rel, content))
+        active_write_task = task
+        try:
+            while not task.done():
+                try:
+                    await asyncio.shield(task)
+                except asyncio.CancelledError as exc:
+                    if saved_cancel is None:
+                        saved_cancel = exc
+                    _cancel_all_in_flight()
+            if saved_cancel is not None:
+                if not task.cancelled():
+                    _ = task.exception()
+                raise saved_cancel
+            return task.result()
+        finally:
+            if active_write_task is task and task.done():
+                active_write_task = None
+
+    try:
+        while next_commit_idx < len(targets):
+            # 1. Commit any contiguous completed targets in strict input order.
+            while next_commit_idx in completed:
+                outcome, res = completed.pop(next_commit_idx)
+                reserved_bytes -= res
+                target = targets[next_commit_idx]
+
+                if outcome.kind in ("skip_unsafe", "skip_too_large"):
+                    skipped_count += 1
+                    next_commit_idx += 1
+                    continue
+
+                if outcome.kind == "error":
+                    err = outcome.error
+                    if err is None:
+                        raise RuntimeError("GitHub sync download failed without an exception")
+                    if isinstance(err, GitHubAPIError) and err.status_code in (401, 403, 429):
+                        logger.warning(
+                            "GitHub sync: stopping downloads for %s@%s after HTTP %d",
+                            repo,
+                            branch,
+                            err.status_code,
+                        )
+                    raise err
+
+                content = outcome.content
+                if target.is_text and _looks_binary(content):
+                    if incremental:
+                        logger.info(
+                            "GitHub sync: skipping binary-looking changed file '%s'",
+                            target.github_path,
+                        )
+                    else:
+                        logger.info(
+                            "GitHub sync: skipping binary-looking text file '%s'",
+                            target.github_path,
+                        )
+                    skipped_count += 1
+                    next_commit_idx += 1
+                    continue
+
+                if committed_bytes + len(content) > byte_budget:
+                    remaining = len(targets) - next_commit_idx
+                    if incremental:
+                        logger.warning(
+                            "GitHub sync: total download budget (%d bytes) reached during "
+                            "incremental sync for %s@%s; skipping %d remaining file(s).",
+                            byte_budget,
+                            repo,
+                            branch,
+                            remaining,
+                        )
+                        warning = (
+                            f"Incremental sync reached the {byte_budget // (1024 * 1024)} MB "
+                            f"download budget. The next sync continues with the remaining "
+                            f"{remaining} file(s)."
+                        )
+                    else:
+                        logger.warning(
+                            "GitHub sync: total download budget (%d bytes) reached for %s@%s; "
+                            "skipping %d remaining file(s).",
+                            byte_budget,
+                            repo,
+                            branch,
+                            remaining,
+                        )
+                        warning = (
+                            f"Sync reached the {byte_budget // (1024 * 1024)} MB download budget. "
+                            f"The next sync continues with the remaining {remaining} file(s)."
+                        )
+                    truncated = True
+                    skipped_count += remaining
+                    budget_overflow_paths = [t.github_path for t in targets[next_commit_idx:]]
+                    break
+
+                committed_bytes += len(content)
+                dest = await _write_file_shielded(target.rel_path, content)
+                del content, outcome
+                if dest is not None:
+                    downloaded.append(str(dest))
+                report_source("download", len(downloaded), len(targets))
+                next_commit_idx += 1
+
+            if truncated or next_commit_idx >= len(targets):
+                break
+
+            # 2. Harvest any tasks that finished while committing/writing before dispatching more.
+            ready_now = [t for t in in_flight if t.done()]
+            if ready_now:
+                _harvest_tasks(ready_now)
+                del ready_now
+                if next_commit_idx in completed:
+                    continue
+
+            # 3. Dispatch new tasks within the bounded window and payload reservation cap.
+            while (
+                next_dispatch_idx < min(len(targets), stop_dispatch_at)
+                and next_dispatch_idx - next_commit_idx < effective_concurrency
+            ):
+                target = targets[next_dispatch_idx]
+                if _contained_dest(raw_dir, target.rel_path) is None:
+                    completed[next_dispatch_idx] = (_FetchOutcome("skip_unsafe"), 0)
+                    next_dispatch_idx += 1
+                    if next_commit_idx in completed:
+                        break
+                    continue
+
+                if len(in_flight) >= effective_concurrency:
+                    break
+
+                is_head = next_dispatch_idx == next_commit_idx
+                reserve = target.max_bytes
+                if not is_head:
+                    if committed_bytes >= byte_budget:
+                        break
+                    if reserved_bytes + reserve > payload_cap:
+                        break
+                elif in_flight and reserved_bytes + reserve > payload_cap:
+                    break
+
+                reserved_bytes += reserve
+                dl_task = asyncio.create_task(_fetch_one_target(client, repo, sha, target))
+                in_flight[dl_task] = (next_dispatch_idx, reserve)
+                next_dispatch_idx += 1
+
+            if next_commit_idx in completed:
+                continue
+
+            # 4. Wait for at least one in-flight download to finish.
+            if not in_flight:
+                raise RuntimeError(
+                    "GitHub sync scheduler invariant violated: no in-flight downloads"
+                )
+            finished = await _wait_first_completed(in_flight)
+            _harvest_tasks(finished)
+            del finished
+    finally:
+        completed.clear()
+        _cancel_all_in_flight()
+        reserved_bytes = 0
+        all_dl_tasks = list(cancelling_tasks)
+        cancelling_tasks.clear()
+        try:
+            if all_dl_tasks:
+                gather_fut = asyncio.gather(*all_dl_tasks, return_exceptions=True)
+                while not gather_fut.done():
+                    try:
+                        await asyncio.shield(gather_fut)
+                    except asyncio.CancelledError as exc:
+                        if saved_cancel is None:
+                            saved_cancel = exc
+                for task in all_dl_tasks:
+                    if task.done() and not task.cancelled():
+                        _ = task.exception()
+        finally:
+            if active_write_task is not None:
+                while not active_write_task.done():
+                    try:
+                        await asyncio.shield(active_write_task)
+                    except asyncio.CancelledError as exc:
+                        if saved_cancel is None:
+                            saved_cancel = exc
+                if not active_write_task.cancelled():
+                    _ = active_write_task.exception()
+                active_write_task = None
+
+        if saved_cancel is not None:
+            raise saved_cancel
+
+    return _DownloadBatchOutcome(
+        downloaded=downloaded,
+        skipped_count=skipped_count,
+        truncated=truncated,
+        warning=warning,
+        budget_overflow_paths=budget_overflow_paths,
+    )
 
 
 async def _download_with_limit(client, repo: str, path: str, sha: str, max_bytes: int) -> bytes:
@@ -495,7 +852,8 @@ async def sync_source(kb_name, source, *, base_dir=DEFAULT_BASE_DIR, client=None
         await asyncio.to_thread(_record_sync_success, kb_name, source, base_dir, sha=latest_sha)
         return SyncResult(ok=True, skipped=True)
 
-    assert outcome is not None
+    if outcome is None:
+        raise RuntimeError("GitHub sync finished without a fetch outcome")
     result = outcome.result
     if not result.ok:
         await asyncio.to_thread(_record_sync_failure, kb_name, source, base_dir, result.error)
@@ -619,51 +977,26 @@ async def _full_sync_fetch(
         left_over = [entry.path for entry in entries[MAX_FILES_PER_SYNC:]]
         entries = entries[:MAX_FILES_PER_SYNC]
 
-    downloaded = []
-    total_bytes = 0
-    report_source("download", 0, len(entries))
-    for idx, entry in enumerate(entries):
-        rel = _raw_rel_path(entry.path, path_prefix)
-        if _contained_dest(raw_dir, rel) is None:
-            skipped_count += 1
-            continue
-        max_bytes = _max_bytes_for_path(entry.path, text_exts, parser_exts)
-        try:
-            content = await _download_with_limit(client, repo, entry.path, latest_sha, max_bytes)
-        except FileTooLargeError as exc:
-            logger.info("GitHub sync: skipping oversized file: %s", exc)
-            skipped_count += 1
-            continue
-
-        ext = FileTypeRouter.get_extension(entry.path, text_exts | parser_exts)
-        if ext in text_exts and _looks_binary(content):
-            logger.info("GitHub sync: skipping binary-looking text file '%s'", entry.path)
-            skipped_count += 1
-            continue
-
-        if total_bytes + len(content) > MAX_TOTAL_SYNC_BYTES:
-            remaining = len(entries) - idx
-            logger.warning(
-                "GitHub sync: total download budget (%d bytes) reached for %s@%s; skipping %d remaining file(s).",
-                MAX_TOTAL_SYNC_BYTES,
-                repo,
-                branch,
-                remaining,
-            )
-            truncated = True
-            warnings.append(
-                f"Sync reached the {MAX_TOTAL_SYNC_BYTES // (1024 * 1024)} MB download budget. "
-                f"The next sync continues with the remaining {remaining} file(s)."
-            )
-            skipped_count += remaining
-            left_over = [*(rest.path for rest in entries[idx:]), *left_over]
-            break
-
-        total_bytes += len(content)
-        dest = await asyncio.to_thread(_write_raw_sync, raw_dir, rel, content)
-        if dest is not None:
-            downloaded.append(str(dest))
-        report_source("download", len(downloaded), len(entries))
+    allowed = text_exts | parser_exts
+    targets = [
+        _DownloadTarget(
+            github_path=entry.path,
+            rel_path=_raw_rel_path(entry.path, path_prefix),
+            max_bytes=_max_bytes_for_path(entry.path, text_exts, parser_exts),
+            is_text=FileTypeRouter.get_extension(entry.path, allowed) in text_exts,
+        )
+        for entry in entries
+    ]
+    batch = await _download_and_stage_files(
+        client, raw_dir, repo, branch, latest_sha, targets, incremental=False
+    )
+    downloaded = batch.downloaded
+    skipped_count += batch.skipped_count
+    if batch.truncated:
+        truncated = True
+    if batch.warning:
+        warnings.append(batch.warning)
+    left_over = [*batch.budget_overflow_paths, *left_over]
 
     if not downloaded:
         return _SyncFetchOutcome(
@@ -847,53 +1180,25 @@ async def _incremental_sync_fetch(
         left_over = added_or_modified[MAX_FILES_PER_SYNC:]
         added_or_modified = added_or_modified[:MAX_FILES_PER_SYNC]
 
-    downloaded = []
-    total_bytes = 0
-    report_source("download", 0, len(added_or_modified))
-    for idx, gh_path in enumerate(added_or_modified):
-        rel = _raw_rel_path(gh_path, path_prefix)
-        dest = _contained_dest(raw_dir, rel)
-        if dest is None:
-            skipped_count += 1
-            continue
-        max_bytes = _max_bytes_for_path(gh_path, text_exts, parser_exts)
-        try:
-            content = await _download_with_limit(client, repo, gh_path, new_sha, max_bytes)
-        except FileTooLargeError as exc:
-            logger.info("GitHub sync: skipping oversized changed file: %s", exc)
-            skipped_count += 1
-            continue
-
-        ext = FileTypeRouter.get_extension(gh_path, allowed)
-        if ext in text_exts and _looks_binary(content):
-            logger.info("GitHub sync: skipping binary-looking changed file '%s'", gh_path)
-            skipped_count += 1
-            continue
-
-        if total_bytes + len(content) > MAX_TOTAL_SYNC_BYTES:
-            remaining = len(added_or_modified) - idx
-            logger.warning(
-                "GitHub sync: total download budget (%d bytes) reached during incremental sync "
-                "for %s@%s; skipping %d remaining file(s).",
-                MAX_TOTAL_SYNC_BYTES,
-                repo,
-                branch,
-                remaining,
-            )
-            truncated = True
-            warnings.append(
-                f"Incremental sync reached the {MAX_TOTAL_SYNC_BYTES // (1024 * 1024)} MB "
-                f"download budget. The next sync continues with the remaining {remaining} file(s)."
-            )
-            skipped_count += remaining
-            left_over = [*added_or_modified[idx:], *left_over]
-            break
-
-        total_bytes += len(content)
-        dest = await asyncio.to_thread(_write_raw_sync, raw_dir, rel, content)
-        if dest is not None:
-            downloaded.append(str(dest))
-        report_source("download", len(downloaded), len(added_or_modified))
+    targets = [
+        _DownloadTarget(
+            github_path=gh_path,
+            rel_path=_raw_rel_path(gh_path, path_prefix),
+            max_bytes=_max_bytes_for_path(gh_path, text_exts, parser_exts),
+            is_text=FileTypeRouter.get_extension(gh_path, allowed) in text_exts,
+        )
+        for gh_path in added_or_modified
+    ]
+    batch = await _download_and_stage_files(
+        client, raw_dir, repo, branch, new_sha, targets, incremental=True
+    )
+    downloaded = batch.downloaded
+    skipped_count += batch.skipped_count
+    if batch.truncated:
+        truncated = True
+    if batch.warning:
+        warnings.append(batch.warning)
+    left_over = [*batch.budget_overflow_paths, *left_over]
 
     return _SyncFetchOutcome(
         result=SyncResult(
