@@ -1210,6 +1210,7 @@ async def install_skill_from_attachment(
     The bytes come from the stored attachment, never from the request, and an
     existing skill of the same name is only replaced when ``replace`` is set.
     """
+    from deeptutor.multi_user.learning_access import current_learning_policy
     from deeptutor.services.skill import get_skill_service
     from deeptutor.services.skill.attachment import install_attached_skill
     from deeptutor.services.skill.service import (
@@ -1220,6 +1221,9 @@ async def install_skill_from_attachment(
     )
     from deeptutor.services.workspace.resources import allow_skill_here
 
+    # A learning account reaches this router for chat, but not ``/api/skills``.
+    if current_learning_policy() is not None:
+        raise HTTPException(status_code=403, detail="This account cannot install skills.")
     if await get_session_store().get_session(session_id) is None:
         raise HTTPException(status_code=404, detail="Session not found")
     try:

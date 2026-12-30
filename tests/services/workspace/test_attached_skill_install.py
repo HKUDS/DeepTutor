@@ -167,6 +167,17 @@ def test_only_this_conversations_attachments_are_reachable(account, client) -> N
     assert _install(client, card | {"session_id": "missing"}).status_code == 404
 
 
+def test_a_learning_account_cannot_install(account, client, monkeypatch) -> None:
+    _attach("a1", "demo.zip", _zip({"SKILL.md": _skill("demo")}))
+    card = _offer(source_id="at-a1").metadata[SKILL_INSTALL_META_KEY]
+    monkeypatch.setattr(
+        "deeptutor.multi_user.learning_access.current_learning_policy",
+        lambda: {"allowed_surfaces": ["chat"]},
+    )
+    assert _install(client, card).status_code == 403
+    assert "demo" not in _own_skills()
+
+
 def test_a_workspace_with_chosen_skills_gets_the_new_one(account, client) -> None:
     workspace = account.create_workspace("Course", resources={"skills": []})["workspace_id"]
     with workspace_context(workspace):

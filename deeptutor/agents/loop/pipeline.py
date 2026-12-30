@@ -1077,6 +1077,7 @@ class AgenticLoopPipeline:
             and not self._exclusive_capability_active(context)
         )
 
+        from deeptutor.multi_user.learning_access import current_learning_policy
         from deeptutor.services.skill.attachment import may_hold_skill
 
         def has_book_authoring():
@@ -1112,12 +1113,14 @@ class AgenticLoopPipeline:
                 # Keep it off the answer surface even when sources are present.
                 has_sources=False,
                 has_book_authoring=has_book_authoring(),
-                # A partner keeps its own skills, chosen in its settings.
+                # A partner keeps its own skills, chosen in its settings, and a
+                # learning account cannot manage skills at all.
                 has_skill_attachment=not is_partner
                 and (
                     "propose_skill_install" in sticky
                     or any(may_hold_skill(item.filename) for item in context.attachments)
-                ),
+                )
+                and current_learning_policy() is None,
                 # ``read_memory`` (80 tokens) is mounted whenever memory is
                 # on, even before there is anything to read: an empty read is a
                 # valid answer, and gating it on content meant the first

@@ -176,6 +176,17 @@ async def test_skill_install_mounts_with_an_attached_package_and_then_stays(
 
 
 @pytest.mark.asyncio
+async def test_a_learning_account_is_not_offered_skill_installs(
+    _isolated_runtime: dict[str, bool], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("deeptutor.multi_user.learning_access.current_learning_policy", lambda: {})
+    turn = await _Conversation().turn(
+        "装上这个", attachments=[Attachment(type="file", filename="my-skill.zip", id="a1")]
+    )
+    assert "propose_skill_install" not in turn["names"]
+
+
+@pytest.mark.asyncio
 async def test_loading_a_tool_leaves_tools_unchanged_and_call_tool_reaches_it(
     _isolated_runtime: dict[str, bool],
 ) -> None:

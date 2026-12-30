@@ -54,7 +54,7 @@ Drop a skill folder, a ZIP archive, or a single `SKILL.md` on the composer and s
 - If the current workspace only allows chosen skills, the new one is added to its list. You can use it from your next message on.
 - Scripts that come with a skill can be read but not run directly. Images, PDFs, and other binary files are left out.
 
-You can also drop a skill in just to ask whether it looks safe, without installing it. Partner conversations do not support this; choose a partner's skills in its settings.
+You can also drop a skill in just to ask whether it looks safe, without installing it. Partner conversations do not support this; choose a partner's skills in its settings. Restricted learning accounts cannot install skills either.
 
 <a id="eduhub"></a>
 
