@@ -4,8 +4,9 @@ import ReactMarkdown from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import rehypeRaw from 'rehype-raw'
 import remarkMath from 'remark-math'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import RichCodeBlock from '@/components/common/RichCodeBlock'
+import { getMarkdownMathPlugins, preloadMarkdownMath } from '@/components/common/markdown-math-loader'
 import {
   CHAT_MATH_CLIPBOARD_TYPE,
   encodeChatMathSelection,
@@ -39,11 +40,20 @@ function encode(range: Range) {
   const selection = document.getSelection()!
   selection.removeAllRanges()
   selection.addRange(range)
-  const rich = encodeChatMathSelection(range)
+  const rich = encodeChatMathSelection(range, getMarkdownMathPlugins()?.renderToString)
   const plain = rich?.plain ?? textFromDomSelection(selection)
   const custom = rich?.custom ?? null
   return { plain, custom, blocks: decode(plain, custom) }
 }
+
+beforeAll(preloadMarkdownMath)
+
+it('falls back when the KaTeX renderer is unavailable', () => {
+  const root = renderMath(display)
+  const range = document.createRange()
+  range.selectNodeContents(root)
+  expect(encodeChatMathSelection(range, undefined)).toBeNull()
+})
 
 function decode(plain: string, custom: string | null, extraTypes: string[] = []) {
   const transfer = {

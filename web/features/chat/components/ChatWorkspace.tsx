@@ -58,7 +58,7 @@ import { QuotedPassage } from "@/components/chat/home/QuotedPassage";
 import ChatMessageListSkeleton from "@/features/chat/messages/ChatMessageListSkeleton";
 import { RoughActionButton } from "@/features/chat/messages/RoughActionButton";
 import { preloadRichMarkdownRenderer } from "@/components/common/rich-markdown-loader";
-import { preloadMarkdownMath } from "@/components/common/markdown-math-loader";
+import { getMarkdownMathPlugins, preloadMarkdownMath } from "@/components/common/markdown-math-loader";
 import SessionLoadingView from "@/components/chat/home/SessionLoadingView";
 import {
   SESSION_LOAD_TIMEOUT_MS,
@@ -2280,7 +2280,12 @@ export default function ChatWorkspace() {
       ) {
         return;
       }
-      const math = encodeChatMathSelection(selection.getRangeAt(0));
+      // Clipboard data must be written synchronously. The Markdown loader
+      // already has KaTeX available once the transcript displays formulas.
+      const math = encodeChatMathSelection(
+        selection.getRangeAt(0),
+        getMarkdownMathPlugins()?.renderToString,
+      );
       if (math) {
         event.clipboardData.setData("text/plain", math.plain);
         event.clipboardData.setData(CHAT_MATH_CLIPBOARD_TYPE, math.custom);

@@ -1,4 +1,4 @@
-import katex from "katex";
+import type { renderToString } from "katex";
 import { MAX_SELECTED_TEXT_LENGTH } from "@/lib/selection-text";
 
 export const CHAT_MATH_CLIPBOARD_TYPE = "application/x-deeptutor-chat-math";
@@ -24,7 +24,11 @@ type ClipboardBlock =
   | { kind: "codeBlock"; value: string; language: string };
 
 /** Only complete, directly rendered Markdown blocks can be reconstructed. */
-export function encodeChatMathSelection(range: Range): { plain: string; custom: string } | null {
+export function encodeChatMathSelection(
+  range: Range,
+  renderMath: typeof renderToString | undefined,
+): { plain: string; custom: string } | null {
+  if (!renderMath) return null;
   const ancestor = range.commonAncestorContainer;
   const element = ancestor instanceof Element ? ancestor : ancestor.parentElement;
   const renderer = element?.closest(".md-renderer");
@@ -36,7 +40,7 @@ export function encodeChatMathSelection(range: Range): { plain: string; custom: 
   const blocks: ClipboardBlock[] = [];
   for (const node of Array.from(renderer.childNodes).slice(start, end)) {
     if (node instanceof Text && !node.data.trim()) continue;
-    const block = readBlock(node);
+    const block = readBlock(node, renderMath);
     if (!block) return null;
     blocks.push(block);
   }
@@ -78,12 +82,12 @@ const codeShellAttributes = {
 };
 
 /** Verify the entire KaTeX subtree, including MathML and generated styles. */
-function renderedTex(node: Element, displayMode: boolean): string | null {
+function renderedTex(node: Element, displayMode: boolean, renderMath: typeof renderToString): string | null {
   const tex = node.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
   if (!tex?.trim() || tex.length > MAX_FORMULA_LENGTH) return null;
   try {
     const template = node.ownerDocument.createElement("template");
-    template.innerHTML = katex.renderToString(tex, { displayMode, strict: "ignore" });
+    template.innerHTML = renderMath(tex, { displayMode, strict: "ignore" });
     const expected = template.content.firstElementChild;
     if (!expected) return null;
     if (node.getAttribute("dir") === "ltr") expected.setAttribute("dir", "ltr");
@@ -118,10 +122,10 @@ function renderedTex(node: Element, displayMode: boolean): string | null {
   }
 }
 
-function readBlock(node: ChildNode): ClipboardBlock | null {
+function readBlock(node: ChildNode, renderMath: typeof renderToString): ClipboardBlock | null {
   if (!(node instanceof Element)) return null;
   if (node.matches("span.katex-display")) {
-    const tex = renderedTex(node, true);
+    const tex = renderedTex(node, true, renderMath);
     return tex ? { kind: "displayMath", value: tex } : null;
   }
   if (node.matches("p") && hasOnlyAttributes(node, paragraphAttributes)) {
@@ -130,7 +134,7 @@ function readBlock(node: ChildNode): ClipboardBlock | null {
       if (child instanceof Text && child.data) {
         parts.push({ kind: "text", value: clipboardLineEndings(child.data) });
       } else if (child instanceof Element && child.matches("span.katex")) {
-        const tex = renderedTex(child, false);
+        const tex = renderedTex(child, false, renderMath);
         if (!tex) return null;
         parts.push({ kind: "inlineMath", value: tex });
       } else if (child instanceof Element && child.matches("code") && hasOnlyAttributes(child, inlineCodeAttributes) &&
