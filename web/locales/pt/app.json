@@ -6995,6 +6995,8 @@
   "quickSetup.step2.regionHint": "As chaves são específicas por região e não funcionam entre regiões diferentes.",
   "quickSetup.region.minimax.cn": "China (api.minimaxi.com)",
   "quickSetup.region.minimax.global": "Internacional (api.minimax.io)",
+  "quickSetup.region.siliconflow.cn": "China (api.siliconflow.cn)",
+  "quickSetup.region.siliconflow.global": "Internacional (api.siliconflow.com)",
   "quickSetup.stage.provider": "Provedor",
   "quickSetup.stage.connect": "Chave de API",
   "quickSetup.stage.models": "Modelos",

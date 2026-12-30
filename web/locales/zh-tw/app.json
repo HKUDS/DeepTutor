@@ -7057,6 +7057,8 @@
   "quickSetup.step2.regionHint": "不同區域的 API Key 並不互通，請與取得 Key 的平台保持一致。",
   "quickSetup.region.minimax.cn": "中國大陸 (api.minimaxi.com)",
   "quickSetup.region.minimax.global": "國際區 (api.minimax.io)",
+  "quickSetup.region.siliconflow.cn": "中國大陸 (api.siliconflow.cn)",
+  "quickSetup.region.siliconflow.global": "國際區 (api.siliconflow.com)",
   "quickSetup.stage.provider": "選擇供應商",
   "quickSetup.stage.connect": "填寫 API Key",
   "quickSetup.stage.models": "選擇模型",
