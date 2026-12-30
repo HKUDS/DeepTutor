@@ -43,7 +43,14 @@ def provider_endpoint(
     """Keep legacy endpoints exact for their original use; derive only new uses."""
     if service == source_service or {service, source_service} <= {"llm", "task"}:
         return url
-    base = url.rstrip("/")
+    # Keep query/fragment (e.g. Azure's ?api-version=...) out of the path
+    # suffix match and reattach it verbatim after deriving the new path.
+    split_at = min(
+        (index for index in (url.find("?"), url.find("#")) if index >= 0),
+        default=len(url),
+    )
+    head, tail = url[:split_at], url[split_at:]
+    base = head.rstrip("/")
     for suffix in (
         "/embeddings",
         "/api/embed",
@@ -76,8 +83,8 @@ def provider_endpoint(
             )
         else:
             path = parsed.path + "/embeddings"
-        return urlunsplit(parsed._replace(path=path))
-    return base
+        return urlunsplit(parsed._replace(path=path)) + tail
+    return base + tail
 
 
 def _source_default_url(source: dict, service: str | None) -> str:
