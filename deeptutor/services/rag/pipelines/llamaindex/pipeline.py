@@ -837,6 +837,12 @@ class LlamaIndexPipeline:
     ) -> None:
         from deeptutor.services.file_io import atomic_write_json
 
+        if (published_params := read_published_params(existing_storage)) is not None:
+            # Preserve the source version's chunk/parser parameters before
+            # meta.json publishes candidate_dir so later appends keep the same
+            # rules even if KB settings changed after the initial build.
+            write_params(candidate_dir, published_params)
+
         if signature is not None:
             source = next(
                 (

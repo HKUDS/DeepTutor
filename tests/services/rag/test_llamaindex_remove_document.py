@@ -660,3 +660,112 @@ def test_delete_kb_file_api_publish_failure_without_file_hashes_returns_was_inde
         reloaded, active, top_k=1, config=RetrievalConfig(profile=VECTOR_PROFILE)
     ).retrieve("beta deleted doc")
     assert [h.node.node_id for h in hits] == ["n-del"]
+
+
+@pytest.mark.asyncio
+async def test_remove_document_preserves_source_indexing_params_across_delete_then_append(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Pruned versions inherit source indexing_params.json so later appends keep chunk/parser rules."""
+    from deeptutor.services.rag.pipelines.llamaindex.indexing_params import (
+        PARAMS_FILENAME,
+        IndexingParams,
+        read_published_params,
+        write_params,
+    )
+
+    custom_params = IndexingParams(chunk_size=128, chunk_overlap=0, parse_engine="text_only")
+    long_markdown = "\n\n".join(
+        f"Section {i}: alpha calculus theorem proof with detailed derivation steps " * 6
+        for i in range(12)
+    )
+
+    async def _noop_async(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(LlamaIndexPipeline, "_configure_settings_async", _noop_async)
+    monkeypatch.setattr(LlamaIndexPipeline, "_verify_embedding_connectivity", _noop_async)
+    monkeypatch.setattr(
+        "deeptutor.services.rag.pipelines.llamaindex.embedding_adapter.current_embedding",
+        lambda: _DeterministicEmbed(),
+    )
+    monkeypatch.setattr(
+        "deeptutor.services.rag.pipelines.llamaindex.ingestion.current_embedding",
+        lambda: _DeterministicEmbed(),
+    )
+
+    # Seed two identical KBs with custom published indexing_params.json:
+    # one control KB (append directly) and one pruned KB (delete first, then append).
+    for name in ("kb-control", "kb-pruned"):
+        kb_dir = tmp_path / name
+        _, v1 = _seed_kb(
+            tmp_path,
+            name,
+            [
+                _text_node(kb_dir, "keep.md", "n-keep", "alpha keep"),
+                _text_node(kb_dir, "delete_me.md", "n-del", "beta delete"),
+            ],
+            {"keep.md": "alpha keep", "delete_me.md": "beta delete"},
+        )
+        write_params(v1, custom_params)
+
+    # Change KB-level settings after build to confirm pruning reads the source version, not KB config.
+    (tmp_path / "kb_config.json").write_text(
+        json.dumps(
+            {
+                "knowledge_bases": {
+                    "kb-pruned": {
+                        "path": "kb-pruned",
+                        "rag_provider": "llamaindex",
+                        "indexing_params": {
+                            "chunk_size": 512,
+                            "chunk_overlap": 50,
+                            "parse_engine": "pymupdf4llm",
+                        },
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    pipe = _pipeline(tmp_path)
+    assert await pipe.remove_document("kb-pruned", "delete_me.md") is True
+    pruned_dir = resolve_storage_dir_for_read(tmp_path / "kb-pruned", _SIG)
+    assert pruned_dir is not None and pruned_dir.name == "version-2"
+    assert read_published_params(pruned_dir) == custom_params
+
+    # Append the same long Markdown file to both KBs and verify identical chunk counts.
+    chunk_counts: dict[str, int] = {}
+    for name in ("kb-control", "kb-pruned"):
+        append_file = tmp_path / name / "raw" / "append.md"
+        append_file.write_text(long_markdown, encoding="utf-8")
+        assert await pipe.add_documents(name, [str(append_file)]) is True
+        latest = resolve_storage_dir_for_read(tmp_path / name, _SIG)
+        assert latest is not None
+        assert read_published_params(latest) == custom_params
+        loaded = vector_store.load_index(latest, embed_model=_DeterministicEmbed())
+        chunk_counts[name] = sum(
+            1
+            for node in loaded.docstore.docs.values()
+            if (node.metadata or {}).get("file_name") == "append.md"
+        )
+
+    assert chunk_counts["kb-pruned"] == chunk_counts["kb-control"]
+    assert chunk_counts["kb-pruned"] >= 8
+
+    # Legacy indexes without indexing_params.json keep their existing fallback (no file synthesized).
+    legacy_dir = tmp_path / "kb-legacy"
+    _seed_kb(
+        tmp_path,
+        "kb-legacy",
+        [
+            _text_node(legacy_dir, "keep.md", "n-keep", "alpha keep"),
+            _text_node(legacy_dir, "drop.md", "n-drop", "beta drop"),
+        ],
+        {"keep.md": "alpha keep", "drop.md": "beta drop"},
+    )
+    assert await pipe.remove_document("kb-legacy", "drop.md") is True
+    legacy_v2 = resolve_storage_dir_for_read(legacy_dir, _SIG)
+    assert legacy_v2 is not None and legacy_v2.name == "version-2"
+    assert not (legacy_v2 / PARAMS_FILENAME).exists()
