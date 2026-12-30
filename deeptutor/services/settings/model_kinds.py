@@ -223,9 +223,6 @@ def read_statement(item: dict[str, Any]) -> Statement:
         stated.add("embedding")
     if methods & {"chat", "completion"}:
         stated.add("llm")
-    if item.get("tool_call") is True:
-        # Chat routes on gateways can carry a generic type such as "model".
-        stated.add("llm")
     if methods & {"generateContent", "generateMessage"}:
         # Gemini's image and speech models answer the same call.
         possible += ["llm", "imagegen", "tts"]
@@ -234,6 +231,9 @@ def read_statement(item: dict[str, Any]) -> Statement:
 
     if not stated:
         stated = _from_endpoints(_values(item.get("endpoints")))
+        if item.get("tool_call") is True and not stated and "llm" not in denied:
+            # Chat routes on gateways can carry a generic type such as "model".
+            stated.add("llm")
     if _NONE not in stated or stated - {_NONE}:
         outputs = _output_types(item)
         stated |= _words(outputs) - {"llm"}

@@ -67,6 +67,8 @@ def test_stated_kinds(row, expected):
         {"output_modalities": ["decisions"]},
         {"endpoints": ["/api/v1/rerank"]},
         {"capabilities": ["Realtime-Audio-Translate"]},
+        {"mode": "realtime", "tool_call": True},
+        {"supportedGenerationMethods": ["bidiGenerateContent"], "tool_call": True},
         {"capabilities": {"completion_chat": False, "embedding": False}},
     ],
 )
