@@ -31,7 +31,6 @@ import MarkdownImage from "@/components/common/MarkdownImage";
 import {
   getMarkdownMathPlugins,
   preloadMarkdownMath,
-  resetMarkdownMathAfterFailure,
 } from "@/components/common/markdown-math-loader";
 import type { MarkdownRendererProps } from "./markdown-renderer-types";
 import { rehypeDirAuto } from "@/lib/rehype-dir-auto";
@@ -218,7 +217,7 @@ export default function RichMarkdownRenderer({
             await preloadMarkdownMath();
             math = getMarkdownMathPlugins();
           } catch {
-            resetMarkdownMathAfterFailure();
+            // Leave the source readable if the math plugins are unavailable.
           }
         }
         if (math) {
