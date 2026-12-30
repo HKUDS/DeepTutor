@@ -247,15 +247,15 @@ class CompanionInbox(EventQueue):
         """只读一条已生成正文的学伴消息；只返回当前主人自己的记录。"""
         if not owner_id or bool(message_id) == bool(event_id):
             raise ValueError("Provide an owner and exactly one message or event id.")
-        column = "o.message_id" if message_id else "e.event_id"
-        rows = self._store.query(
-            f"""SELECT e.event_id,e.user_id,e.companion_id,e.turn_content,e.channel AS event_channel,
+        select = """SELECT e.event_id,e.user_id,e.companion_id,e.turn_content,e.channel AS event_channel,
                        e.learning_events_json,e.delivery_status,o.message_id,o.web_at_ms,
                        o.channel AS delivery_channel
                 FROM events e JOIN outbox o ON o.event_id=e.event_id
-                WHERE e.user_id=? AND {column}=?""",
-            (owner_id, message_id or event_id),
-        )
+                WHERE e.user_id=? AND """
+        if message_id:
+            rows = self._store.query(select + "o.message_id=?", (owner_id, message_id))
+        else:
+            rows = self._store.query(select + "e.event_id=?", (owner_id, event_id))
         if not rows:
             return None
         row = rows[0]
