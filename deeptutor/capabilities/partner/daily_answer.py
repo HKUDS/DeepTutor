@@ -10,7 +10,7 @@ import logging
 import re
 import sqlite3
 import time
-from typing import Any
+from typing import Any, Literal
 
 from deeptutor.capabilities.partner.loop import PartnerExtension
 from deeptutor.capabilities.partner.scope import require_scope
@@ -393,14 +393,25 @@ def _is_explicit_no_quote_answer(raw: str, entry: dict[str, Any] | None) -> bool
     options = _entry_options(entry)
     keys = _option_keys(options)
     expected = str((entry or {}).get("correct_answer") or "").strip()
-    context = {"kind": kind, "options": options, "keys": keys, "expected": expected}
     prefix = _ANSWER_PREFIX.match(value)
-    if prefix is not None and _is_answer_remainder(value[prefix.end() :], **context):
+    if prefix is not None and _is_answer_remainder(
+        value[prefix.end() :],
+        kind=kind,
+        options=options,
+        keys=keys,
+        expected=expected,
+    ):
         return True
-    if _is_answer_remainder(value, **context):
+    if _is_answer_remainder(value, kind=kind, options=options, keys=keys, expected=expected):
         return True
     suffix = _SUFFIX_ANSWER.search(value)
-    if suffix is not None and _is_answer_remainder(suffix.group(1), **context):
+    if suffix is not None and _is_answer_remainder(
+        suffix.group(1),
+        kind=kind,
+        options=options,
+        keys=keys,
+        expected=expected,
+    ):
         return True
     return False
 
@@ -692,7 +703,7 @@ async def _grade_target(
     store = get_sqlite_session_store()
     practice = PracticeStore(store.db_path)
     entry_id = int(entry["id"])
-    rating = "good" if verdict else "again"
+    rating: Literal["good", "again"] = "good" if verdict else "again"
     try:
         if not await asyncio.to_thread(practice.is_visible, entry_id):
             return "ungraded", _reply_for(

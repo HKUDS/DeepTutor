@@ -306,32 +306,32 @@ class CompanionInbox(EventQueue):
         """
         if not owner_id:
             return []
-        clauses = ["e.user_id=?", "(o.web_at_ms IS NOT NULL OR e.status='delivered')"]
         params: list[Any] = [owner_id]
+        sql = (
+            "SELECT e.event_id,e.user_id,e.companion_id,e.session_key,e.topic,e.turn_content,"
+            " e.learning_events_json,e.delivery_status,e.status,"
+            " o.message_id,o.web_at_ms,o.channel AS delivery_channel"
+            " FROM events e JOIN outbox o ON o.event_id=e.event_id"
+            " WHERE e.user_id=? AND (o.web_at_ms IS NOT NULL OR e.status='delivered')"
+        )
         if session_key:
-            clauses.append("COALESCE(NULLIF(e.session_key, ''), e.topic)=?")
+            sql += " AND COALESCE(NULLIF(e.session_key, ''), e.topic)=?"
             params.append(session_key)
         if message_id:
-            clauses.append("o.message_id=?")
+            sql += " AND o.message_id=?"
             params.append(message_id)
         if kind:
-            clauses.append(
-                "EXISTS (SELECT 1 FROM json_each(e.learning_events_json) AS je"
+            sql += (
+                " AND EXISTS (SELECT 1 FROM json_each(e.learning_events_json) AS je"
                 " WHERE json_extract(je.value, '$.kind')=?)"
             )
             params.append(kind)
-        params.append(max(1, min(int(limit), 100)))
-        rows = self._store.query(
-            f"""SELECT e.event_id,e.user_id,e.companion_id,e.session_key,e.topic,e.turn_content,
-                       e.learning_events_json,e.delivery_status,e.status,
-                       o.message_id,o.web_at_ms,o.channel AS delivery_channel
-                FROM events e JOIN outbox o ON o.event_id=e.event_id
-                WHERE {" AND ".join(clauses)}
-                ORDER BY COALESCE(o.web_at_ms, e.finished_at_ms, e.scheduled_at_ms) DESC,
-                         e.rowid DESC
-                LIMIT ?""",
-            tuple(params),
+        sql += (
+            " ORDER BY COALESCE(o.web_at_ms, e.finished_at_ms, e.scheduled_at_ms) DESC,"
+            " e.rowid DESC LIMIT ?"
         )
+        params.append(max(1, min(int(limit), 100)))
+        rows = self._store.query(sql, tuple(params))
         return [
             {
                 "event_id": row["event_id"],
