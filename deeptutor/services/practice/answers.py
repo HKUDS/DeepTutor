@@ -42,12 +42,8 @@ def check_answer(entry: dict, answer: str) -> bool | None:
 
     # Label first: an option whose text equals another option's label must not
     # win through the legacy text branch (issue #4110).
-    ordered = [(key, key) for key in options] + [
-        (key, text) for key, text in options.items()
-    ]
-    ordered += [
-        (key, f"{key}. {text}") for key, text in options.items()
-    ] + [
+    ordered = [(key, key) for key in options] + [(key, text) for key, text in options.items()]
+    ordered += [(key, f"{key}. {text}") for key, text in options.items()] + [
         (key, f"{key}) {text}") for key, text in options.items()
     ]
 
