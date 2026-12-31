@@ -15,6 +15,26 @@ test("video attachments use the native video preview", () => {
   assert.equal(previewKindFor({ filename: "clip.MOV" }), "video");
 });
 
+test("audio attachments use the native audio preview", () => {
+  assert.equal(previewKindFor({ filename: "lesson.mp3" }), "audio");
+  assert.equal(previewKindFor({ filename: "clip.WAV" }), "audio");
+  assert.equal(
+    previewKindFor({
+      filename: "generated-file",
+      mimeType: "audio/mpeg",
+    }),
+    "audio",
+  );
+  assert.equal(
+    previewKindFor({ filename: "recording.webm", mimeType: "audio/webm" }),
+    "audio",
+  );
+  assert.equal(
+    previewKindFor({ filename: "clip.ogg", mimeType: "video/ogg" }),
+    "video",
+  );
+});
+
 test("Office attachments retain their format-specific fallback renderers", () => {
   assert.equal(previewKindFor({ filename: "report.DOCX" }), "docx");
   assert.equal(previewKindFor({ filename: "report.docm" }), "docx");
