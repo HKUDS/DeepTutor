@@ -83,3 +83,26 @@ def test_model_level_ref_to_other_source_ignores_profile_wire_api_key() -> None:
     assert resolved["wire_api"] == "auto"
     runtime = resolve_llm_runtime_config(catalog)
     assert runtime.api_format == "auto"
+
+
+@pytest.mark.parametrize(
+    ("wire_api", "expected_format"),
+    [("responses", "openai_responses"), ("chat_completions", "openai_chat")],
+)
+def test_legacy_fixed_format_provider_matches_direct_selection(
+    wire_api: str, expected_format: str
+) -> None:
+    catalog, src, prof = _linked_catalog(
+        source={"binding": "azure_openai", "wire_api": wire_api},
+        profile={"api_format": "auto", "wire_api": "auto"},
+    )
+    resolved = resolve_profile_provider(catalog, "llm", prof, prof["models"][0])
+    assert "api_format" in resolved
+
+    direct = resolve_llm_runtime_config(
+        catalog, llm_selection={"profile_id": src["id"], "model_id": src["models"][0]["id"]}
+    )
+    linked = resolve_llm_runtime_config(catalog)
+    assert direct.provider_name == linked.provider_name == "azure_openai"
+    assert (direct.api_format, direct.wire_api) == (expected_format, "auto")
+    assert (linked.api_format, linked.wire_api) == (direct.api_format, direct.wire_api)
