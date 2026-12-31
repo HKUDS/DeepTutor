@@ -467,7 +467,9 @@ def _extract_pdf(data: bytes, filename: str) -> tuple[str, tuple[EmbeddedImage, 
         ) from exc
 
 
-def _extract_docx(data: bytes, filename: str) -> str:
+def _extract_docx(
+    data: bytes, filename: str, *, prepare_xml: Callable[[Any], None] | None = None
+) -> str:
     """Body text with inline ``[图片 N: name]`` markers where images sit.
 
     The rich OOXML walk is primary: it sees table text that ``doc.paragraphs``
@@ -476,7 +478,7 @@ def _extract_docx(data: bytes, filename: str) -> str:
     XML parser refuses.
     """
     try:
-        rich = extract_docx_rich(data)
+        rich = extract_docx_rich(data, prepare_xml=prepare_xml)
     except Exception as exc:
         rich = None
         logger.info("docx rich extraction failed on %s; falling back: %s", filename, exc)
@@ -509,7 +511,7 @@ def _extract_docx(data: bytes, filename: str) -> str:
             primary_error = exc
             logger.info("python-docx failed on %s; falling back to raw OOXML: %s", filename, exc)
 
-    fallback = _extract_docx_ooxml(data, filename)
+    fallback = _extract_docx_ooxml(data, filename, prepare_xml=prepare_xml)
     # The raw OOXML path shares the namespace-aware renderer used by rich
     # extraction, so it preserves native math and table content that
     # python-docx's ``Paragraph.text`` can silently flatten or omit. Prefer it
@@ -1183,7 +1185,9 @@ def _extract_paragraph_text(
     return [text] if text else []
 
 
-def _extract_docx_ooxml(data: bytes, filename: str) -> str:
+def _extract_docx_ooxml(
+    data: bytes, filename: str, *, prepare_xml: Callable[[Any], None] | None = None
+) -> str:
     with _open_ooxml(data, filename) as zf:
         names = zf.namelist()
         content_members = ["word/document.xml"]
@@ -1200,6 +1204,8 @@ def _extract_docx_ooxml(data: bytes, filename: str) -> str:
             root = _parse_xml_member(zf, member, filename)
             if root is None:
                 continue
+            if prepare_xml is not None:
+                prepare_xml(root)
             for paragraph in docx_paragraphs(root):
                 text = render_docx_text(paragraph, nested_paragraphs=False).strip()
                 if text:
