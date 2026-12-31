@@ -54,6 +54,10 @@ class LLMResponse:
     reasoning_content: str | None = None
     thinking_blocks: list[dict[str, Any]] | None = None
     provider_specific_fields: dict[str, Any] = field(default_factory=dict)
+    # Set on a ``finish_reason="error"`` response built from a raised exception,
+    # so the category survives once the exception itself is dropped. Only a
+    # fixed label, never the exception or its message: "transport".
+    error_category: str | None = None
 
     @property
     def has_tool_calls(self) -> bool:
@@ -356,6 +360,7 @@ class LLMProvider(ABC):
             strip_image_parts,
             strip_image_parts_inplace,
         )
+        from deeptutor.services.llm.request_compat import is_transient_transport_error
 
         raw_call = call
         emitted_output = False
@@ -413,6 +418,15 @@ class LLMProvider(ABC):
                 response = LLMResponse(
                     content=f"Error calling LLM: {exc}",
                     finish_reason="error",
+                    # The text may not say "connection" or "timeout" (Codex
+                    # raises "Codex transport request failed."), so keep the
+                    # category for the failover decision after retries end.
+                    error_category=(
+                        "transport"
+                        if is_transient_transport_error(exc)
+                        and not getattr(exc, "partial_response", False)
+                        else None
+                    ),
                 )
 
             if response.finish_reason != "error":

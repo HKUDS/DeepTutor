@@ -87,7 +87,9 @@ def _raise_for_error_response(
     never ran. The mapped error carries no HTTP status, so a failure the
     provider's retry policy treats as transient is raised as a transport error,
     which the failover classifier switches on (the agent loop's
-    ``_raise_for_error_response`` applies the same rule).
+    ``_raise_for_error_response`` applies the same rule). A response the retry
+    wrapper built from a raised transport error says so in ``error_category``,
+    since its text alone may not.
     """
     if str(getattr(response, "finish_reason", "") or "") != "error":
         return
@@ -97,7 +99,7 @@ def _raise_for_error_response(
         is_transient = getattr(provider, "_is_transient_error", None)
         if not callable(is_transient):
             is_transient = LLMProvider._is_transient_error
-        if is_transient(message):
+        if getattr(response, "error_category", None) == "transport" or is_transient(message):
             error = map_error(LLMProviderTransportError(message), provider=provider_name)
     if partial:
         error.partial_response = True
