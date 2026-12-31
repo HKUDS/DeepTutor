@@ -84,6 +84,7 @@ class LoopPromptAssembler:
         # The schemas already describe every mounted tool, so a text manifest
         # would only repeat them (and re-append on every tool change).
         self.native_tool_schemas = False
+        self.runtime_now: datetime | None = None
 
     def system_prompt(
         self,
@@ -312,7 +313,7 @@ class LoopPromptAssembler:
         time avoids appending an unchanged date on each turn.
         Resolving relative dates does not need sub-day precision.
         """
-        now = datetime.now().astimezone()
+        now = self.runtime_now or datetime.now().astimezone()
         # The date *format* is locale data, so it lives here; the guidance
         # prose around it is copy, so it lives in the per-language yaml like
         # every other block. The default below is only the invariant fact, not

@@ -24,7 +24,8 @@ follow_up_due: |-
   Give any help the learner requested for this visit now. If they are still stuck, offer one concrete hint. Otherwise call stay_quiet.
 custom: "Use the learning record to check this condition for reaching out — {content}"
 visible_focus: "Focus your message on the learner's learning goal and next step."
-late: "Briefly acknowledge that you are reaching them later than promised."
+late: "This turn started later than promised."
+late_start: "This turn started at {started} local time, {seconds} seconds later than promised."
 delivery: "Fulfill the agreement now. Write the message the learner can act on."
 offer_follow_up: "The learner agreed to one check-in. First use set_follow_up to propose when to return and what to check. The learner receives your final reply. Put the full task in that reply, matching the scope and quantity they requested."
 optional_check: "If the condition holds, write directly to the learner. Otherwise call stay_quiet to finish this check."

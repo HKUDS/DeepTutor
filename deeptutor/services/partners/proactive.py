@@ -33,10 +33,12 @@ class CandidateError(RuntimeError):
         self.partial_response = terminal.get("partial_response")
 
 
-def verified_brief(trigger: Trigger, language: str) -> str:
+def verified_brief(trigger: Trigger, language: str) -> tuple[str, datetime]:
     """用已领取的事件核实本次触发，用当前约定核实授权和用户时区。"""
     if trigger.agreement_id is None and trigger.trigger_type == "custom":
-        return brief_for_trigger(trigger, "UTC", language=language)
+        return brief_for_trigger(trigger, "UTC", language=language), trigger.fired_at.astimezone(
+            zone("UTC")
+        )
     if not trigger.agreement_id:
         raise PermissionError("This check requires a learning agreement.")
     scheduler = get_scheduler()
@@ -55,10 +57,11 @@ def verified_brief(trigger: Trigger, language: str) -> str:
         or not scheduler.queue.matches_agreement(trigger, agreement.revision)
     ):
         raise PermissionError("This event no longer matches the learning agreement.")
-    return brief_for_trigger(trigger, agreement.spec.schedule.tz, language=language)
+    tz = agreement.spec.schedule.tz
+    return brief_for_trigger(trigger, tz, language=language), trigger.fired_at.astimezone(zone(tz))
 
 
-def verified_attention(trigger: Trigger, language: str) -> tuple[str, int]:
+def verified_attention(trigger: Trigger, language: str) -> tuple[str, int, datetime]:
     scheduler = get_scheduler()
     source = scheduler.attention.source(trigger.event_id, trigger.lease_token)
     if (
@@ -91,9 +94,10 @@ def verified_attention(trigger: Trigger, language: str) -> tuple[str, int]:
         )
     else:
         lines.append(prompts["periodic_check"])
+    local_now = trigger.fired_at.astimezone(tz)
     lines.append(
         prompts["observation_time"].format(
-            now=trigger.fired_at.astimezone(tz).isoformat(timespec="minutes"),
+            now=local_now.isoformat(timespec="minutes"),
             granted=stamp(source["granted_ms"]),
             until=stamp(source["until_ms"]),
         )
@@ -109,10 +113,10 @@ def verified_attention(trigger: Trigger, language: str) -> tuple[str, int]:
     if plans:
         lines.append(prompts["existing_plans"])
         lines.extend(f"- {stamp(item.next_run_at_ms)} · {item.spec.content}" for item in plans[:5])
-    return "\n".join(lines), scheduler.attention.revisit_limit(source)
+    return "\n".join(lines), scheduler.attention.revisit_limit(source), local_now
 
 
-def verified_follow_up(trigger: Trigger, language: str) -> tuple[str, str]:
+def verified_follow_up(trigger: Trigger, language: str) -> tuple[str, str, datetime]:
     source = get_scheduler().follow_ups.source(trigger.event_id)
     if (
         not source
@@ -126,7 +130,11 @@ def verified_follow_up(trigger: Trigger, language: str) -> tuple[str, str]:
     ):
         raise PermissionError("A matching follow-up is required.")
     brief = brief_for_trigger(trigger, source["timezone"], language=language)
-    return brief, delivery_message_id(source["origin_ref"])
+    return (
+        brief,
+        delivery_message_id(source["origin_ref"]),
+        trigger.fired_at.astimezone(zone(source["timezone"])),
+    )
 
 
 async def collect_candidate(events: AsyncIterator[StreamEvent]) -> PartnerCandidate:
