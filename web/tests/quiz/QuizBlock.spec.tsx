@@ -82,3 +82,21 @@ it("grades a partial book multiple_select answer incorrect", async () => {
   await user.click(screen.getByRole("button", { name: "Reveal answer" }));
   await waitFor(() => expect(onAttempt).toHaveBeenCalledWith(block, expect.objectContaining({ questionId: "q1", userAnswer: "A", isCorrect: false })));
 });
+
+it("grades only the selection captured at reveal time", async () => {
+  const user = userEvent.setup();
+  const onAttempt = vi.fn();
+  const block = multipleSelectBlock();
+  render(<QuizBlock block={block} onAttempt={onAttempt} />);
+  // Reveal with nothing selected, then pick the correct set while the
+  // answer is showing: no attempt may be recorded for this reveal.
+  await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+  await user.click(screen.getByRole("button", { name: /2/ }));
+  await user.click(screen.getByRole("button", { name: /5/ }));
+  expect(onAttempt).not.toHaveBeenCalled();
+  // Hide and reveal again with A+C selected: exactly one correct attempt.
+  await user.click(screen.getByRole("button", { name: "Hide answer" }));
+  await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+  await waitFor(() => expect(onAttempt).toHaveBeenCalledTimes(1));
+  expect(onAttempt).toHaveBeenLastCalledWith(block, expect.objectContaining({ questionId: "q1", userAnswer: "A,C", isCorrect: true }));
+});

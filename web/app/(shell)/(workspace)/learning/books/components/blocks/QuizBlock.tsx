@@ -160,14 +160,21 @@ function QuizQuestionCard({
   // their answers — the attempts were always persisted, just never read back.
   // Multiple-select selections ride in the same string slot as the canonical
   // comma-joined key set (``"A,C"``), matching ``correct_answer``.
-  const [selected, setSelected] = useState<string | null>(
+  const initialSelected =
     previous && hasOptions
       ? isMultipleSelect
         ? parseOptionKeys(previous.user_answer || "").join(",") || null
         : previous.user_answer || null
-      : null,
-  );
+      : null;
+  const [selected, setSelected] = useState<string | null>(initialSelected);
   const [revealed, setRevealed] = useState(!!previous);
+  // The selection as it stood when the answer was revealed. Grading reads
+  // only this snapshot: picking options after revealing (e.g. reveal with
+  // nothing selected, then tap A, then C) must not record an attempt for a
+  // selection the reader made while looking at the answer.
+  const [revealedSelection, setRevealedSelection] = useState<string | null>(
+    previous ? initialSelected : null,
+  );
   const [selfGraded, setSelfGraded] = useState<boolean | null>(
     previous && !hasOptions ? previous.is_correct : null,
   );
@@ -185,25 +192,26 @@ function QuizQuestionCard({
       reportedRef.current = false;
       return;
     }
-    if (!hasOptions || !selected || !onAttempt) return;
+    if (!hasOptions || !revealedSelection || !onAttempt) return;
     if (reportedRef.current) return;
     reportedRef.current = true;
     onAttempt({
       questionId,
-      userAnswer: selected,
+      userAnswer: revealedSelection,
       isCorrect: isMultipleSelect
         ? correctKeys.length > 0
-          ? parseOptionKeys(selected).join(",") === correctKeys.join(",")
+          ? parseOptionKeys(revealedSelection).join(",") ===
+            correctKeys.join(",")
           : undefined
         : correctChoiceKey
-          ? selected.toUpperCase() === correctChoiceKey
+          ? revealedSelection.toUpperCase() === correctChoiceKey
           : undefined,
     });
   }, [
     hasOptions,
     isMultipleSelect,
     revealed,
-    selected,
+    revealedSelection,
     onAttempt,
     questionId,
     correctChoiceKey,
@@ -322,7 +330,10 @@ function QuizQuestionCard({
 
       <div className="mt-3 flex items-center justify-between gap-2">
         <button
-          onClick={() => setRevealed((v) => !v)}
+          onClick={() => {
+            if (!revealed) setRevealedSelection(selected);
+            setRevealed((v) => !v);
+          }}
           className="inline-flex items-center gap-1.5 rounded-md bg-[rgb(var(--dt-ink,55_53_47)/0.05)] px-2.5 py-1 transition-colors hover:bg-[rgb(var(--dt-ink,55_53_47)/0.085)] text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--primary)]"
         >
           {revealed ? (

@@ -2469,6 +2469,61 @@ def test_mixed_batch_publishes_only_valid_and_counts_failed(monkeypatch) -> None
     assert "Which are prime?" not in payload["response"]
 
 
+def test_all_questions_failed_tells_the_user_and_suggests_retrying() -> None:
+    """Custom mode, single question, generation and repair both invalid.
+
+    The streamed introduction ("Here's a quiz...") must not be the whole
+    final reply when no usable question survives: the learner needs explicit
+    feedback that generation failed and a suggestion to retry, not a quiz
+    announcement with no card behind it.
+    """
+    pipeline = _make_pipeline()
+    plan = QuizPlan(
+        analysis="primes",
+        templates=[
+            QuizTemplate(
+                question_id="q_1",
+                topic="primes",
+                question_type="multiple_select",
+                difficulty="easy",
+            )
+        ],
+    )
+    payload = pipeline._build_result_payload(
+        plan,
+        [],
+        is_mimic=False,
+        finish_text="Here's a quiz on prime numbers.",
+        failed_count=1,
+    )
+
+    summary = payload["summary"]
+    assert summary["completed"] == 0
+    assert summary["failed"] == 1
+    assert summary["success"] is False
+    assert summary["results"] == []
+    response = payload["response"]
+    assert "Here's a quiz on prime numbers." in response
+    assert "couldn't generate" in response
+    assert "try again" in response.lower()
+
+
+@pytest.mark.parametrize(
+    ("language", "skipped", "retry"),
+    [("en", "skipped", "try again"), ("zh", "跳过", "重试")],
+)
+def test_failed_question_notices_say_skipped_and_suggest_retry(
+    language: str, skipped: str, retry: str
+) -> None:
+    """The repair warning must not imply a failed question is still shown,
+    and the all-failed notice must suggest retrying, in both languages."""
+    pipeline = _make_pipeline(language)
+    assert skipped in pipeline._t("notices.repair_failed")
+    notice = pipeline._t("notices.all_questions_failed")
+    assert skipped in notice
+    assert retry in notice.lower()
+
+
 def _quiz_pair(question: str, *, issues: list[str]) -> QuizPair:
     return QuizPair(
         question_id="q1",

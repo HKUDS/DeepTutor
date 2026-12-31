@@ -217,6 +217,29 @@ describe("QuizViewer smoke", () => {
     );
   });
 
+  it("paints a wrong multiple_select pick red, unlike an unselected option", async () => {
+    const user = userEvent.setup();
+    renderViewer([multipleSelectQuestion]);
+    // A,B,C against correct A,C: B is a wrong pick, D merely unselected.
+    await user.click(screen.getByRole("button", { name: /2/ }));
+    await user.click(screen.getByRole("button", { name: /4/ }));
+    await user.click(screen.getByRole("button", { name: /5/ }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    expect(screen.getByText("Incorrect")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /4/ }).className).toContain(
+      "border-red-400",
+    );
+    expect(screen.getByRole("button", { name: /9/ }).className).not.toContain(
+      "border-red-400",
+    );
+    expect(screen.getByRole("button", { name: /2/ }).className).toContain(
+      "border-green-500",
+    );
+    expect(screen.getByRole("button", { name: /5/ }).className).toContain(
+      "border-green-500",
+    );
+  });
+
   it("marks a wrong choice selection as incorrect and highlights both options", async () => {
     const user = userEvent.setup();
     renderViewer([choiceQuestion]);

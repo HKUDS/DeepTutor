@@ -346,7 +346,8 @@ notices:
   plan_reasoning_retry: "The planner spent its whole budget reasoning and produced no plan; asking again with less thinking."
   repair_attempted: "The previous question payload was invalid; repairing the schema once."
   repair_reasoning_retry: "The repair round spent its whole budget reasoning; asking again with less thinking."
-  repair_failed: "Repair did not fully fix the question; emitting the best-effort version."
+  repair_failed: "Repair did not fully fix the question; the failed question is skipped."
+  all_questions_failed: "I couldn't generate a usable question this time — the generated question failed validation and was skipped. Please try again, or narrow the topic."
   tool_summarizer_failed: "Tool summarizer could not produce a summary ({error}); passing raw tool result forward."
 
 empty:

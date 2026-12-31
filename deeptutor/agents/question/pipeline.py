@@ -1501,7 +1501,21 @@ class QuestionPipeline:
         successful = len(valid_pairs)
         markdown = self._render_summary_markdown(valid_pairs)
         finish_block = finish_text.strip()
-        if finish_block:
+        if not valid_pairs:
+            # Every question failed validation (and repair): there is no
+            # quiz card to show, so the introduction must not stand alone
+            # as the final reply. Say plainly that generation failed and
+            # suggest retrying, keeping the streamed preface above it.
+            notice = self._t(
+                "notices.all_questions_failed",
+                default=(
+                    "I couldn't generate a usable question this time — "
+                    "the generated question failed validation and was "
+                    "skipped. Please try again, or narrow the topic."
+                ),
+            )
+            response_body = f"{finish_block}\n\n{notice}" if finish_block else notice
+        elif finish_block:
             # Custom mode: the user already watched FINISH stream into the
             # bubble. Keep that as the bubble's body so it doesn't disappear
             # when QuizViewer mounts. Question markdown lives in QuizViewer

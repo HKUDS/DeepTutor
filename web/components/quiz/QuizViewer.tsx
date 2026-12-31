@@ -1127,8 +1127,19 @@ export default function QuizViewer({
                 ? selectedKeys.includes(key.toUpperCase())
                 : ans.selected === key;
               const correctKey = resolveObjectiveChoiceKey(q);
+              // Multiple-select has no single correctKey; feedback styling
+              // keys off the validated answer set instead, so a wrong pick
+              // (B against A,C) paints red while an unselected option (D)
+              // stays neutral. An unvalidated set paints nothing wrong.
+              const correctKeys = isMultiSelect
+                ? parseOptionKeys(q.correct_answer)
+                : [];
+              const hasValidatedAnswer = isMultiSelect
+                ? correctKeys.length >= 2 &&
+                  correctKeys.every((k) => k in (q.options ?? {}))
+                : !!correctKey;
               const isCorrectOption = isMultiSelect
-                ? parseOptionKeys(q.correct_answer).includes(key.toUpperCase())
+                ? correctKeys.includes(key.toUpperCase())
                 : key.toUpperCase() === correctKey;
               const showFeedback = ans.submitted;
 
@@ -1141,7 +1152,7 @@ export default function QuizViewer({
               } else if (showFeedback && isCorrectOption) {
                 optionClass =
                   "border-green-500 bg-green-50 text-green-800 dark:bg-green-950/20 dark:text-green-300 dark:border-green-700";
-              } else if (showFeedback && correctKey && isSelected && !isCorrectOption) {
+              } else if (showFeedback && hasValidatedAnswer && isSelected && !isCorrectOption) {
                 optionClass =
                   "border-red-400 bg-red-50 text-red-700 dark:bg-red-950/20 dark:text-red-300 dark:border-red-700";
               }
@@ -1171,7 +1182,7 @@ export default function QuizViewer({
                         ? "border-[var(--primary)] bg-[var(--primary)] text-white"
                         : showFeedback && isCorrectOption
                           ? "border-green-500 bg-green-500 text-white"
-                          : showFeedback && correctKey && isSelected && !isCorrectOption
+                          : showFeedback && hasValidatedAnswer && isSelected && !isCorrectOption
                             ? "border-red-400 bg-red-400 text-white"
                             : "border-[var(--border)] text-[var(--muted-foreground)]"
                     }`}

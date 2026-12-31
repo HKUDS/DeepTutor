@@ -327,7 +327,8 @@ notices:
   plan_reasoning_retry: "规划阶段把预算全部用在思考上，没有产出方案；正在降低思考强度重试。"
   repair_attempted: "上一轮题目载荷不合法；做一次 schema 修复。"
   repair_reasoning_retry: "修复轮次把预算全部用在思考上；正在降低思考强度重试。"
-  repair_failed: "修复未能完全修正题目；使用尽力版本输出。"
+  repair_failed: "修复未能完全修正题目；该题将被跳过。"
+  all_questions_failed: "这次没能生成可用的题目——生成的题目未通过校验，已被跳过。请重试，或缩小主题范围。"
   tool_summarizer_failed: "工具结果概括失败（{error}）；将把原始工具结果传给下一轮。"
 
 empty:
