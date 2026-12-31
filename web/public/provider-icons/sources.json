@@ -208,6 +208,12 @@
       "url": "https://www.searchapi.io/favicon.svg",
       "sha256": "5ef13fedc55abb407621cb0219a563ab400735b8ba6228b52d0629990d922ca0",
       "source": "Official website favicon; verified 2026-11-14"
+    },
+    "quicksilverpro.svg": {
+      "url": "https://quicksilverpro.io/qs-logo-new.svg",
+      "sha256": "dfaf6c902f83c432138a540ece8b2ac2bee7beb51a975331c520eef484296f4e",
+      "source": "Official website asset",
+      "note": "Icon-only crop, single color; mark shape unchanged."
     }
   },
   "chinese_names": {

@@ -1593,3 +1593,60 @@ def test_opencode_gateway_profiles_pick_distinct_endpoints() -> None:
         assert config.provider_name == config.binding == name
         assert config.effective_url == endpoint
         assert config.provider_mode == "gateway"
+
+
+def test_llm_quicksilverpro_binding_uses_default_openai_compatible_endpoint() -> None:
+    catalog = _build_catalog(
+        llm_profile={
+            "id": "llm-p",
+            "name": "QuickSilver Pro",
+            "binding": "quicksilverpro",
+            "base_url": "",
+            "api_key": "quicksilverpro-key",
+            "api_version": "",
+            "extra_headers": {},
+            "models": [
+                {
+                    "id": "llm-m",
+                    "name": "DeepSeek V4.1 Flash 1214",
+                    "model": "deepseek-v4.1-flash-1214",
+                }
+            ],
+        }
+    )
+
+    resolved = resolve_llm_runtime_config(catalog=catalog)
+
+    assert resolved.provider_name == "quicksilverpro"
+    assert resolved.provider_mode == "gateway"
+    assert resolved.binding == "quicksilverpro"
+    assert resolved.model == "deepseek-v4.1-flash-1214"
+    assert resolved.api_key == "quicksilverpro-key"
+    assert resolved.effective_url == "https://api.quicksilverpro.io/v1"
+
+
+def test_llm_quicksilverpro_base_url_detection_preserves_openai_binding_compatibility() -> None:
+    catalog = _build_catalog(
+        llm_profile={
+            "id": "llm-p",
+            "name": "OpenAI Compatible",
+            "binding": "openai",
+            "base_url": "https://api.quicksilverpro.io/v1",
+            "api_key": "quicksilverpro-key",
+            "api_version": "",
+            "extra_headers": {},
+            "models": [
+                {
+                    "id": "llm-m",
+                    "name": "DeepSeek V4.1 Flash 1214",
+                    "model": "deepseek-v4.1-flash-1214",
+                }
+            ],
+        }
+    )
+
+    resolved = resolve_llm_runtime_config(catalog=catalog)
+
+    assert resolved.provider_name == "quicksilverpro"
+    assert resolved.provider_mode == "gateway"
+    assert resolved.effective_url == "https://api.quicksilverpro.io/v1"

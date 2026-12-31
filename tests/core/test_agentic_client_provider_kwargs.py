@@ -649,6 +649,7 @@ def test_registered_cloud_openai_compat_providers_enable_native_tools() -> None:
         "standardcompute",
         "opencode_go",
         "opencode_zen",
+        "quicksilverpro",
         "edenai",
         "novita",
         "volcengine_coding_plan",

@@ -60,6 +60,7 @@ export const PROVIDER_ICONS: Readonly<Record<string, ProviderIconSpec>> = {
   perplexity: { file: "perplexity-color.svg" },
   perplexity_search: { file: "perplexity-color.svg" },
   qianfan: { file: "baiducloud-color.svg" },
+  quicksilverpro: { file: "quicksilverpro.svg", mono: true },
   requesty: { file: "requesty.png" },
   runcrate: { file: "runcrate.png" },
   searchapi: { file: "searchapi.svg" },
