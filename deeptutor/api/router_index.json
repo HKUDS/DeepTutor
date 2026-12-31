@@ -1,5 +1,5 @@
 {
-  "fingerprint": "859f09bd5d117e9641bddb3ea92bbbb97edb389d6b97f77743127eb4bdfaa8a9",
+  "fingerprint": "63cbb7aaae8d3ed84beb0423d1808de18b7074d61e38c5196339211781c91626",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3623,6 +3623,14 @@
         "kind": "http",
         "methods": [
           "DELETE"
+        ]
+      },
+      {
+        "path": "/{session_id}/attachments/{attachment_id}/skill",
+        "name": "install_skill_from_attachment",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       },
       {
