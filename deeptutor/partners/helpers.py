@@ -7,6 +7,8 @@ import re
 from deeptutor.utils.filenames import safe_filename as safe_filename
 
 _TABLE_PIPE_RE = re.compile(r"(?<!\\)(\\*)\|")
+# Whitespace dropped at a message cut; the next line keeps its indentation.
+_CUT_SPACE_RE = re.compile(r"\s*\Z|\s*\n|\s*")
 
 
 def detect_image_mime(data: bytes) -> str | None:
@@ -61,10 +63,11 @@ def split_message(content: str, max_len: int = 2000) -> list[str]:
         pos = cut.rfind("\n")
         if pos <= 0:
             pos = cut.rfind(" ")
-        if pos <= 0:
+        # Cutting inside the indentation would send a blank message
+        if pos <= 0 or cut[:pos].isspace():
             pos = max_len
         chunks.append(content[:pos])
-        content = content[pos:].lstrip()
+        content = _CUT_SPACE_RE.sub("", content[pos:], count=1)
     return chunks
 
 
