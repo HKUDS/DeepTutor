@@ -634,6 +634,9 @@ class CodexOAuthService:
             self._last_snapshot = snapshot
             operation.activated = sync_result.activated
             operation.operation_state = "completed"
+            from deeptutor.services.llm.failover import REGISTRY as FAILOVER_REGISTRY
+
+            FAILOVER_REGISTRY.clear_disabled()
         except CodexAuthError as exc:
             operation.error_code = exc.code
             if exc.code == "login_cancelled":
