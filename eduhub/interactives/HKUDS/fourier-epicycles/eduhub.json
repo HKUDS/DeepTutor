@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Fourier series & epicycles",
+  "name_zh": "傅里叶级数与旋转圆",
+  "summary": "Stack rotating circles to synthesize square, sawtooth and triangle waves and inspect their spectrum.",
+  "summary_zh": "叠加旋转圆合成方波、锯齿波与三角波，直观观察傅里叶级数与频谱分布。",
+  "category": "stem",
+  "tags": ["math", "fourier", "signals", "physics", "数学", "傅里叶", "信号"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

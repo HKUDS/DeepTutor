@@ -1,0 +1,607 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mortgage amortization &amp; payoff lab · 房贷等额本息与等额本金</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --prin: #185fa5;
+  --prin-fill: rgba(24, 95, 165, 0.22);
+  --intr: #b0501e;
+  --intr-fill: rgba(176, 80, 30, 0.20);
+  --teal: #0f6e56;
+  --purple: #534ab7;
+  --grid: #f1efe9;
+  --axis: #d8d4ca;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --prin: #85b7eb;
+    --prin-fill: rgba(133, 183, 235, 0.24);
+    --intr: #e0825b;
+    --intr-fill: rgba(224, 130, 91, 0.24);
+    --teal: #5dcaa5;
+    --purple: #afa9ec;
+    --grid: #2b2825;
+    --axis: #46423d;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(16px, 2.1vw, 22px) clamp(16px, 2.8vw, 32px) clamp(18px, 2.1vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.2px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 14px 18px 12px;
+}
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-weight: 450;
+}
+.box { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.dash { width: 15px; height: 2.5px; display: inline-block; background: repeating-linear-gradient(90deg, var(--purple) 0 4px, transparent 4px 7px); }
+svg#chart { display: block; width: 100%; height: auto; }
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.32fr 1fr;
+  gap: 13px;
+  align-items: stretch;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  min-width: 0;
+}
+.sliders-2x2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px 18px;
+}
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 8px;
+  align-items: center;
+}
+.ctrl label { font-size: 12.2px; font-weight: 500; }
+.ctrl output {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-col, var(--prin));
+}
+.ctrl input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+.ctrl input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--prin));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--prin));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl.c-loan { --accent-col: var(--prin); }
+.ctrl.c-rate { --accent-col: var(--intr); }
+.ctrl.c-term { --accent-col: var(--purple); }
+.ctrl.c-extra { --accent-col: var(--teal); }
+.cmp-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted-ink);
+  flex-wrap: wrap;
+}
+.cmp-bar strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label { font-size: 11.2px; color: var(--muted-ink); }
+.kpi-val {
+  margin-top: 3px;
+  font-size: clamp(18px, 1.9vw, 22px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.insight {
+  margin-top: auto;
+  font-size: 12.5px;
+  line-height: 1.54;
+  color: var(--muted-ink);
+}
+@media (max-width: 820px) {
+  .bottom-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 540px) {
+  .sliders-2x2 { grid-template-columns: 1fr; }
+  .kpi-strip { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Mortgage amortization &amp; payoff lab</h1>
+      <p class="subtitle" data-i18n="subtitle">Compare Equal Payment vs Equal Principal schedules, stacked monthly principal &amp; interest, and extra-payment savings.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Amortization method">
+        <button type="button" data-mode="equal_payment" aria-pressed="true" data-i18n="mPay">Equal Payment</button>
+        <button type="button" data-mode="equal_principal" aria-pressed="false" data-i18n="mPrin">Equal Principal</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="surface">
+    <div class="stage-head">
+      <div class="legend">
+        <span><i class="box" style="background:var(--prin-fill);border:1.3px solid var(--prin)"></i><span data-i18n="legPrin">Principal portion</span></span>
+        <span><i class="box" style="background:var(--intr-fill);border:1.3px solid var(--intr)"></i><span data-i18n="legIntr">Interest portion</span></span>
+        <span><i class="dash"></i><span id="legAlt">Equal Principal monthly total</span></span>
+      </div>
+      <span id="payoffTag">Paid off in 24.4 yrs</span>
+    </div>
+    <svg id="chart" viewBox="0 0 1000 300" role="img" aria-label="Stacked mortgage principal and interest amortization chart"></svg>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="sliders-2x2">
+        <div class="ctrl c-loan">
+          <label for="loanEl" data-i18n="lblLoan">Loan amount</label>
+          <output id="outLoan">$400k</output>
+          <input id="loanEl" type="range" min="100" max="1000" step="20" value="400">
+        </div>
+        <div class="ctrl c-rate">
+          <label for="rateEl" data-i18n="lblRate">Annual interest rate</label>
+          <output id="outRate">4.5%</output>
+          <input id="rateEl" type="range" min="2.0" max="8.0" step="0.1" value="4.5">
+        </div>
+        <div class="ctrl c-term">
+          <label for="termEl" data-i18n="lblTerm">Loan term</label>
+          <output id="outTerm">30 yrs</output>
+          <input id="termEl" type="range" min="10" max="30" step="5" value="30">
+        </div>
+        <div class="ctrl c-extra">
+          <label for="extraEl" data-i18n="lblExtra">Extra monthly principal</label>
+          <output id="outExtra">+$250</output>
+          <input id="extraEl" type="range" min="0" max="1500" step="50" value="250">
+        </div>
+      </div>
+      <div class="cmp-bar">
+        <span data-i18n="cmpLbl">Equal Payment vs Equal Principal (base interest)</span>
+        <strong id="cmpVal"></strong>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label" data-i18n="kFirst">Month 1 payment</div>
+          <div class="kpi-val" style="color:var(--prin)" id="valFirst">$2,277</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kIntr">Total interest</div>
+          <div class="kpi-val" style="color:var(--intr)" id="valIntr">$261k</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kSaved">Interest saved</div>
+          <div class="kpi-val" style="color:var(--teal)" id="valSaved">$69k</div>
+        </div>
+      </div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const W = 1000, H = 300;
+  const PAD = { l: 64, r: 28, t: 22, b: 36 };
+  const PW = W - PAD.l - PAD.r;
+  const PH = H - PAD.t - PAD.b;
+
+  const I18N = {
+    en: {
+      title: "Mortgage amortization & payoff lab",
+      subtitle: "Compare Equal Payment vs Equal Principal schedules, stacked monthly principal & interest, and extra-payment savings.",
+      mPay: "Equal Payment", mPrin: "Equal Principal",
+      legPrin: "Principal portion", legIntr: "Interest portion",
+      altPrin: "Equal Principal (comparison)", altPay: "Equal Payment (comparison)",
+      lblLoan: "Loan amount", lblRate: "Annual interest rate", lblTerm: "Loan term", lblExtra: "Extra monthly principal",
+      cmpLbl: "Base total interest · Equal Payment vs Equal Principal",
+      kFirst: "Month 1 payment", kIntr: "Total interest", kSaved: "Extra-pay savings",
+      axisX: "Loan year", yrUnit: "yrs",
+      payoffFull: (y) => `Full ${y}-yr schedule`,
+      payoffEarly: (y, savedY) => `Paid off in ${y} yrs (${savedY} yrs early)`,
+      earlyMarker: (y) => `Paid off Y${y}`,
+      prinLbl: "Principal", intrLbl: "Interest",
+      insExtra: (ex, sav, yrs) => `Adding $${ex}/mo straight to principal saves ${sav} in total interest and cuts ${yrs} years off the mortgage.`,
+      insPay: (pct, diff) => `Under Equal Payment, ${pct}% of Year-1 payments go to interest; Equal Principal starts higher but saves ${diff} in total interest.`,
+      insPrin: (m1, ml, diff) => `Equal Principal reduces your payment steadily from ${m1} to ${ml}, saving ${diff} in total interest compared to Equal Payment.`
+    },
+    zh: {
+      title: "房贷等额本息与等额本金",
+      subtitle: "直观拆解每月还款中的本金与利息占比，对比等额本息与等额本金，并测算每月额外提前还本节省的总利息。",
+      mPay: "等额本息", mPrin: "等额本金",
+      legPrin: "偿还本金部分", legIntr: "偿还利息部分",
+      altPrin: "对比参考：等额本金月供", altPay: "对比参考：等额本息月供",
+      lblLoan: "贷款总额", lblRate: "贷款年利率", lblTerm: "贷款年限", lblExtra: "每月额外提前还本",
+      cmpLbl: "无提前还款总利息对比（等额本息 vs 等额本金）",
+      kFirst: "首月总月供", kIntr: "累计总利息", kSaved: "额外还本省息",
+      axisX: "还款经过年数", yrUnit: "年",
+      payoffFull: (y) => `按期 ${y} 年还清`,
+      payoffEarly: (y, savedY) => `提前至第 ${y} 年还清（缩短 ${savedY} 年）`,
+      earlyMarker: (y) => `第${y}年结清`,
+      prinLbl: "本金", intrLbl: "利息",
+      insExtra: (ex, sav, yrs) => `每月多还 $${ex} 本金，可少付 ${sav} 总利息，并将房贷结清时间整整提前 ${yrs} 年。`,
+      insPay: (pct, diff) => `等额本息首年月供中有 ${pct}% 是利息；若换作等额本金，前期压力稍大但总利息可省 ${diff}。`,
+      insPrin: (m1, ml, diff) => `等额本金月供从首月 ${m1} 逐月递减至末月 ${ml}，全周期比等额本息少付 ${diff} 利息。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let mode = "equal_payment";
+  let loanK = 400;
+  let rate = 4.5;
+  let termYears = 30;
+  let extraMo = 250;
+
+  const svg = document.getElementById("chart");
+  const loanEl = document.getElementById("loanEl");
+  const rateEl = document.getElementById("rateEl");
+  const termEl = document.getElementById("termEl");
+  const extraEl = document.getElementById("extraEl");
+  const outLoan = document.getElementById("outLoan");
+  const outRate = document.getElementById("outRate");
+  const outTerm = document.getElementById("outTerm");
+  const outExtra = document.getElementById("outExtra");
+  const legAlt = document.getElementById("legAlt");
+  const payoffTag = document.getElementById("payoffTag");
+  const cmpVal = document.getElementById("cmpVal");
+  const valFirst = document.getElementById("valFirst");
+  const valIntr = document.getElementById("valIntr");
+  const valSaved = document.getElementById("valSaved");
+  const insightEl = document.getElementById("insight");
+
+  const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function fmtK(v) {
+    if (v >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
+    if (v >= 10000) return `$${Math.round(v / 1000)}k`;
+    return `$${Math.round(v).toLocaleString("en-US")}`;
+  }
+  function fmtMo(v) { return `$${Math.round(v).toLocaleString("en-US")}`; }
+
+  function amortize(which, principal, annualRate, years, extra) {
+    const n = years * 12;
+    const r = annualRate / 100 / 12;
+    let bal = principal;
+    let totalIntr = 0;
+    const fixedPmt = r > 0 ? (principal * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1) : principal / n;
+    const fixedPrin = principal / n;
+    const series = [];
+    let payoffMonth = n;
+
+    for (let m = 1; m <= n; m++) {
+      if (bal <= 0.01) {
+        if (m % 3 === 0 || m === n) series.push({ m, prin: 0, intr: 0, total: 0 });
+        continue;
+      }
+      const intr = bal * r;
+      let prin = which === "equal_payment" ? Math.max(0, fixedPmt - intr) : fixedPrin;
+      prin += extra;
+      if (prin > bal) prin = bal;
+      bal -= prin;
+      totalIntr += intr;
+      if (bal <= 0.01 && payoffMonth === n) payoffMonth = m;
+      if (m === 1 || m % 3 === 0 || bal <= 0.01) {
+        series.push({ m, prin, intr, total: prin + intr });
+      }
+    }
+    return {
+      series,
+      totalIntr,
+      firstPmt: series[0] ? series[0].total : 0,
+      firstIntrShare: series[0] ? series[0].intr / Math.max(1, series[0].total) : 0,
+      lastPmt: series.filter(s => s.total > 0).slice(-1)[0]?.total || 0,
+      payoffYears: payoffMonth / 12
+    };
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const colPrin = cssVar("--prin");
+    const colPrinFill = cssVar("--prin-fill");
+    const colIntr = cssVar("--intr");
+    const colIntrFill = cssVar("--intr-fill");
+    const colTeal = cssVar("--teal");
+    const colPurple = cssVar("--purple");
+    const colGrid = cssVar("--grid");
+    const colAxis = cssVar("--axis");
+    const colMuted = cssVar("--muted-ink");
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+    legAlt.textContent = mode === "equal_payment" ? t.altPrin : t.altPay;
+
+    const principal = loanK * 1000;
+    outLoan.textContent = `$${loanK}k`;
+    outRate.textContent = `${rate.toFixed(1)}%`;
+    outTerm.textContent = `${termYears} ${t.yrUnit}`;
+    outExtra.textContent = extraMo > 0 ? `+$${extraMo}` : "$0";
+
+    const cur = amortize(mode, principal, rate, termYears, extraMo);
+    const curBase = amortize(mode, principal, rate, termYears, 0);
+    const altMode = mode === "equal_payment" ? "equal_principal" : "equal_payment";
+    const altBase = amortize(altMode, principal, rate, termYears, 0);
+    const payBase = mode === "equal_payment" ? curBase : altBase;
+    const prinBase = mode === "equal_principal" ? curBase : altBase;
+
+    const savedIntr = Math.max(0, curBase.totalIntr - cur.totalIntr);
+    const savedYrs = Math.max(0, termYears - cur.payoffYears);
+    const methodDiff = Math.max(0, payBase.totalIntr - prinBase.totalIntr);
+
+    payoffTag.textContent = savedYrs >= 0.2
+      ? t.payoffEarly(cur.payoffYears.toFixed(1), savedYrs.toFixed(1))
+      : t.payoffFull(termYears);
+    cmpVal.textContent = `${fmtK(payBase.totalIntr)} vs ${fmtK(prinBase.totalIntr)}`;
+
+    valFirst.textContent = fmtMo(cur.firstPmt);
+    valIntr.textContent = fmtK(cur.totalIntr);
+    valSaved.textContent = fmtK(savedIntr);
+
+    if (extraMo > 0) {
+      insightEl.textContent = t.insExtra(extraMo, fmtK(savedIntr), savedYrs.toFixed(1));
+    } else if (mode === "equal_payment") {
+      insightEl.textContent = t.insPay(Math.round(cur.firstIntrShare * 100), fmtK(methodDiff));
+    } else {
+      insightEl.textContent = t.insPrin(fmtMo(cur.firstPmt), fmtMo(cur.lastPmt), fmtK(methodDiff));
+    }
+
+    // Build SVG stacked area chart
+    const maxY = Math.max(cur.firstPmt, altBase.firstPmt) * 1.14;
+    const nMonths = termYears * 12;
+    const xOf = (m) => PAD.l + (m / nMonths) * PW;
+    const yOf = (v) => PAD.t + (1 - v / maxY) * PH;
+
+    svg.replaceChildren();
+
+    // Grid lines
+    for (let i = 0; i <= 4; i++) {
+      const v = (maxY / 4) * i;
+      const y = yOf(v);
+      svg.append(svgEl("line", { x1: PAD.l, y1: y, x2: W - PAD.r, y2: y, stroke: i === 0 ? colAxis : colGrid, "stroke-width": 1 }));
+      svg.append(svgEl("text", { x: PAD.l - 9, y: y + 4, "text-anchor": "end", fill: colMuted, "font-size": 11 }, fmtMo(v)));
+    }
+    const yStep = termYears <= 15 ? 3 : 5;
+    for (let yr = 0; yr <= termYears; yr += yStep) {
+      const x = xOf(yr * 12);
+      svg.append(svgEl("line", { x1: x, y1: PAD.t, x2: x, y2: H - PAD.b, stroke: yr === 0 ? colAxis : colGrid, "stroke-width": 1 }));
+      svg.append(svgEl("text", { x, y: H - PAD.b + 17, "text-anchor": "middle", fill: colMuted, "font-size": 11 }, lang === "zh" ? `${yr}年` : `Y${yr}`));
+    }
+    svg.append(svgEl("text", { x: PAD.l + PW / 2, y: H - 2, "text-anchor": "middle", fill: colMuted, "font-size": 11 }, t.axisX));
+
+    const activePts = cur.series.filter(s => s.total > 0);
+    if (activePts.length > 1) {
+      const lastM = activePts[activePts.length - 1].m;
+      // Principal area (bottom layer: 0 -> prin)
+      const prinTop = activePts.map((p, i) => `${i ? "L" : "M"}${xOf(p.m).toFixed(1)} ${yOf(p.prin).toFixed(1)}`).join(" ");
+      const prinArea = `${prinTop} L${xOf(lastM).toFixed(1)} ${yOf(0)} L${xOf(activePts[0].m).toFixed(1)} ${yOf(0)} Z`;
+      svg.append(svgEl("path", { d: prinArea, fill: colPrinFill }));
+
+      // Interest area (stacked layer: prin -> total)
+      const totTop = activePts.map((p, i) => `${i ? "L" : "M"}${xOf(p.m).toFixed(1)} ${yOf(p.total).toFixed(1)}`).join(" ");
+      const prinRev = [...activePts].reverse().map(p => `L${xOf(p.m).toFixed(1)} ${yOf(p.prin).toFixed(1)}`).join(" ");
+      svg.append(svgEl("path", { d: `${totTop} ${prinRev} Z`, fill: colIntrFill }));
+
+      // Crisp stroke lines
+      svg.append(svgEl("path", { d: prinTop, fill: "none", stroke: colPrin, "stroke-width": 2.2 }));
+      svg.append(svgEl("path", { d: totTop, fill: "none", stroke: colIntr, "stroke-width": 2.4 }));
+
+      // In-band labels
+      const pMid = activePts[Math.floor(activePts.length * 0.65)];
+      const iMid = activePts[Math.floor(activePts.length * 0.22)];
+      if (pMid && pMid.prin > maxY * 0.14) {
+        svg.append(svgEl("text", {
+          x: xOf(pMid.m), y: yOf(pMid.prin * 0.48), "text-anchor": "middle",
+          fill: colPrin, "font-size": 12.5, "font-weight": 650
+        }, t.prinLbl));
+      }
+      if (iMid && iMid.intr > maxY * 0.14) {
+        svg.append(svgEl("text", {
+          x: xOf(iMid.m), y: yOf(iMid.prin + iMid.intr * 0.5), "text-anchor": "middle",
+          fill: colIntr, "font-size": 12.5, "font-weight": 650
+        }, t.intrLbl));
+      }
+    }
+
+    // Comparison curve (other method, base schedule without extra)
+    const altPts = altBase.series.filter(s => s.total > 0);
+    if (altPts.length > 1) {
+      const altD = altPts.map((p, i) => `${i ? "L" : "M"}${xOf(p.m).toFixed(1)} ${yOf(p.total).toFixed(1)}`).join(" ");
+      svg.append(svgEl("path", { d: altD, fill: "none", stroke: colPurple, "stroke-width": 2, "stroke-dasharray": "6 5" }));
+    }
+
+    // Early payoff vertical marker
+    if (savedYrs >= 0.4) {
+      const ex = xOf(cur.payoffYears * 12);
+      svg.append(svgEl("line", { x1: ex, y1: PAD.t, x2: ex, y2: H - PAD.b, stroke: colTeal, "stroke-width": 1.8, "stroke-dasharray": "4 3" }));
+      svg.append(svgEl("text", {
+        x: Math.min(W - PAD.r - 4, ex + 7), y: PAD.t + 15,
+        fill: colTeal, "font-size": 11.5, "font-weight": 650
+      }, t.earlyMarker(cur.payoffYears.toFixed(1))));
+    }
+  }
+
+  loanEl.oninput = () => { loanK = Number(loanEl.value); render(); };
+  rateEl.oninput = () => { rate = Number(rateEl.value); render(); };
+  termEl.oninput = () => { termYears = Number(termEl.value); render(); };
+  extraEl.oninput = () => { extraMo = Number(extraEl.value); render(); };
+  document.querySelectorAll("[data-mode]").forEach(b => { b.onclick = () => { mode = b.dataset.mode; render(); }; });
+  document.querySelectorAll("[data-lang]").forEach(b => { b.onclick = () => { lang = b.dataset.lang; render(); }; });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

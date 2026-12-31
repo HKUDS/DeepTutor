@@ -88,17 +88,19 @@ def reciprocal_rank(hits: Hits, k: int | None = None) -> float:
 
 
 def average_precision(hits: Hits, gold_count: int, k: int | None = None) -> float:
-    """Mean of the precision measured each time a *new* gold passage appears."""
+    """Credit each new passage at the precision of ranks that add new evidence."""
     if gold_count <= 0:
         return 0.0
     seen: set[int] = set()
+    relevant_ranks = 0
     total = 0.0
     for rank, matched in enumerate(_window(hits, k), start=1):
         fresh = {index for index in matched if index not in seen}
         if not fresh:
             continue
         seen.update(fresh)
-        total += len(seen) / rank
+        relevant_ranks += 1
+        total += len(fresh) * (relevant_ranks / rank)
     return min(1.0, total / gold_count)
 
 

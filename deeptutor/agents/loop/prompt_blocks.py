@@ -190,6 +190,11 @@ class LoopPromptAssembler:
         # one selection to the next: a runtime snapshot (see RUNTIME_BLOCK_NAMES).
         if context.sidebar_context:
             blocks.append(PromptBlock("sidebar_tutor_context", context.sidebar_context))
+        # Who the reader says they are. It changes only when they edit it, so it
+        # stays in the system prompt itself.
+        user_profile = str((context.metadata or {}).get("user_profile_prompt") or "")
+        if user_profile:
+            blocks.append(PromptBlock("user_profile", user_profile))
         learner_profile = str((context.metadata or {}).get("learner_profile_prompt") or "")
         if learner_profile:
             blocks.append(PromptBlock("learner_profile", learner_profile))

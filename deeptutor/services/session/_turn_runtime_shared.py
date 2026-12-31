@@ -891,6 +891,7 @@ def _request_snapshot_metadata(
         if payload_key in payload:
             snapshot[snapshot_key] = payload[payload_key]
     for payload_key, snapshot_key in (
+        ("subagent_consult_budget", "subagentConsultBudget"),
         ("consult_partner_id", "consultPartnerId"),
         ("partner_discussion_group_id", "partnerDiscussionGroupId"),
         ("answer_by", "answerBy"),
@@ -1127,7 +1128,7 @@ def _coerce_leaf_message_id(value: Any) -> int | None:
     if isinstance(value, int):
         return value if value > 0 else None
     text = str(value).strip()
-    if not text.isdigit():
+    if not text.isdecimal():
         return None
     number = int(text)
     return number if number > 0 else None
@@ -1146,7 +1147,7 @@ def _coerce_quoted_message_id(value: Any) -> int | str | None:
     if value is None or isinstance(value, (bool, int)):
         return None
     text = str(value).strip()
-    if not text or text.lstrip("-").isdigit():
+    if not text or text.lstrip("-").isdecimal():
         return None
     return text
 

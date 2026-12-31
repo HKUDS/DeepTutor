@@ -197,6 +197,24 @@ async def hub_detail(slug: str, hub: str = "eduhub") -> dict[str, object]:
     return detail
 
 
+@router.get("/hub/lesson")
+async def hub_lesson(owner: str, slug: str) -> dict[str, str]:
+    """HTML of one EduHub interactive lesson.
+
+    Community code: the web app must only run it in a sandboxed frame, so it is
+    returned as JSON and never served as a document on this origin.
+    """
+    import asyncio
+
+    from deeptutor.services.skill.eduhub_catalog import fetch_lesson_html
+    from deeptutor.services.skill.hub import HubError
+
+    try:
+        return {"html": await asyncio.to_thread(fetch_lesson_html, owner, slug)}
+    except HubError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
 @router.get("/{name}")
 async def get_skill(name: str) -> dict[str, object]:
     service = get_skill_service()
