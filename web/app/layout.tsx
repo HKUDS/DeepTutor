@@ -10,6 +10,7 @@ import ToastViewport from "@/components/common/ToastViewport";
 import MotionProvider from "@/components/common/MotionProvider";
 import PageBehindSettings from "@/components/layout/PageBehindSettings";
 import SettingsReturnTracker from "@/components/settings/SettingsReturnTracker";
+import CircadianLayer from "@/components/theme/CircadianLayer";
 import { WorkspaceNavigation } from "@/components/workspaces/WorkspaceNavigation";
 import { Suspense } from "react";
 import { AppShellProvider } from "@/context/AppShellContext";
@@ -113,6 +114,7 @@ export default function RootLayout({
           </MotionProvider>
           <ToastViewport />
         </AppShellProvider>
+        <CircadianLayer />
       </body>
     </html>
   );
