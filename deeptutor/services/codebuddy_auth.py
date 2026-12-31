@@ -483,6 +483,9 @@ class CodeBuddyAuthService:
         self._authorize_url = None
         self._user_label = _userinfo_label(userinfo)
         self._error_code = None
+        from deeptutor.services.llm.failover import REGISTRY as FAILOVER_REGISTRY
+
+        FAILOVER_REGISTRY.clear_disabled()
 
     def _mark_error(self, exc: Exception) -> None:
         message = str(exc).lower()
