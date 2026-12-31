@@ -572,3 +572,110 @@ async def test_stream_failover_retries_primary_once_then_switches_before_output(
     assert primary.calls == 2
     assert backup.calls == 1
     assert sleeps == [0.5]
+
+
+@pytest.mark.asyncio
+async def test_codex_exhausted_transport_error_stays_switchable_before_output(
+    monkeypatch,
+) -> None:
+    from unittest.mock import patch
+
+    from deeptutor.services.llm.exceptions import LLMProviderTransportError
+    from deeptutor.services.llm.provider_core.openai_codex_provider import OpenAICodexProvider
+
+    provider = OpenAICodexProvider()
+    error = LLMProviderTransportError("Codex transport request failed.")
+    with patch.object(provider, "chat", side_effect=error):
+        result = await provider.chat_with_retry(
+            messages=[{"role": "user", "content": "ping"}], retry_delays=()
+        )
+
+    assert result.finish_reason == "error"
+    assert result.provider_specific_fields == {"error_category": "transport"}
+
+    with pytest.raises(LLMProviderTransportError) as exc_info:
+        factory._raise_for_error_response(result, provider, "openai_codex")
+    assert failover.is_switchable(exc_info.value) is True
+
+    with pytest.raises(LLMProviderTransportError) as partial_info:
+        factory._raise_for_error_response(result, provider, "openai_codex", partial=True)
+    assert failover.is_switchable(partial_info.value) is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status_code,expected_type,expected_switchable",
+    [
+        (401, "LLMAuthenticationError", True),
+        (429, "LLMRateLimitError", True),
+        (503, "LLMAPIError", True),
+    ],
+)
+async def test_codex_http_error_preserves_status_code_for_failover(
+    monkeypatch,
+    status_code: int,
+    expected_type: str,
+    expected_switchable: bool,
+) -> None:
+    from unittest.mock import AsyncMock, patch
+
+    from deeptutor.services.llm.provider_core.openai_codex_provider import (
+        CodexHTTPError,
+        OpenAICodexProvider,
+    )
+
+    provider = OpenAICodexProvider()
+    fake_token = type("Tok", (), {"access_token": "tok", "account_id": "acc", "generation": 1})()
+    fake_service = type(
+        "Svc",
+        (),
+        {
+            "inference_guard": staticmethod(contextlib.nullcontext),
+            "validate_runtime_profile": lambda self, *a, **k: None,
+            "get_token": AsyncMock(return_value=fake_token),
+            "recover_after_unauthorized": AsyncMock(),
+        },
+    )()
+    with (
+        patch(
+            "deeptutor.services.llm.provider_core.openai_codex_provider.get_codex_oauth_service",
+            return_value=fake_service,
+        ),
+        patch(
+            "deeptutor.services.llm.provider_core.openai_codex_provider._request_codex",
+            side_effect=CodexHTTPError(status_code, f"Codex returned HTTP {status_code}."),
+        ),
+    ):
+        result = await provider.chat_with_retry(
+            messages=[{"role": "user", "content": "ping"}], retry_delays=()
+        )
+
+    assert result.finish_reason == "error"
+    assert result.provider_specific_fields == {"status_code": status_code}
+
+    with pytest.raises(LLMError) as exc_info:
+        factory._raise_for_error_response(result, provider, "openai_codex")
+    assert type(exc_info.value).__name__ == expected_type
+    assert failover.is_switchable(exc_info.value) is expected_switchable
+
+
+def test_agent_loop_preserves_transport_category_from_error_response() -> None:
+    from deeptutor.runtime.agentic.client import _ProviderOpenAIStream
+    from deeptutor.services.llm.exceptions import LLMProviderTransportError
+
+    adapter = _ProviderOpenAIStream.__new__(_ProviderOpenAIStream)
+    adapter._provider = object()
+    adapter._emitted_content = False
+    response = LLMResponse(
+        content="Error calling LLM: Codex transport request failed.",
+        finish_reason="error",
+        provider_specific_fields={"error_category": "transport"},
+    )
+    with pytest.raises(LLMProviderTransportError) as exc_info:
+        adapter._raise_for_error_response(response)
+    assert exc_info.value.partial_response is False
+
+    adapter._emitted_content = True
+    with pytest.raises(LLMProviderTransportError) as partial_info:
+        adapter._raise_for_error_response(response)
+    assert partial_info.value.partial_response is True

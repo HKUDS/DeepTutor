@@ -335,6 +335,29 @@ class LLMProvider(ABC):
             return True
         return any(marker in err for marker in cls._TRANSIENT_ERROR_MARKERS)
 
+    @staticmethod
+    def _error_response_meta(exc: Exception, *, status_code: int | None = None) -> dict[str, Any]:
+        """Carry scalar error metadata across retry exhaustion without raw exceptions."""
+        from deeptutor.services.llm.exceptions import (
+            LLMAuthenticationError,
+            LLMProviderTransportError,
+            LLMRateLimitError,
+            LLMTimeoutError,
+        )
+
+        meta: dict[str, Any] = {}
+        if isinstance(status_code, int) and not isinstance(status_code, bool):
+            meta["status_code"] = status_code
+        if isinstance(exc, LLMProviderTransportError):
+            meta["error_category"] = "transport"
+        elif isinstance(exc, LLMTimeoutError):
+            meta["error_category"] = "timeout"
+        elif isinstance(exc, LLMRateLimitError):
+            meta["error_category"] = "rate_limit"
+        elif isinstance(exc, LLMAuthenticationError):
+            meta["error_category"] = "auth"
+        return meta
+
     async def _call_with_retry(
         self,
         call: Callable[..., Awaitable[LLMResponse]],
@@ -413,6 +436,9 @@ class LLMProvider(ABC):
                 response = LLMResponse(
                     content=f"Error calling LLM: {exc}",
                     finish_reason="error",
+                    provider_specific_fields=self._error_response_meta(
+                        exc, status_code=status_code
+                    ),
                 )
 
             if response.finish_reason != "error":
