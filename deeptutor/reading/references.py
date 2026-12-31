@@ -168,7 +168,7 @@ def _positive_integer(value: Any) -> int | None:
         return None
     if isinstance(value, int):
         return value if value > 0 else None
-    if isinstance(value, str) and value.strip().isdigit():
+    if isinstance(value, str) and value.strip().isdecimal():
         parsed = int(value.strip())
         return parsed if parsed > 0 else None
     return None

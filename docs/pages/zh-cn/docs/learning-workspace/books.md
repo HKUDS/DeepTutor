@@ -8,7 +8,7 @@ quadrant: how-to
 
 ## 它在哪里
 
-从左侧栏的**学习 → 书籍**进入。书库同时展示个人书与获准访问的管理员共享书；学习者账号需明确获得书籍入口权限，共享书还需对应的书籍权限。只有获准创建个人书时才显示 **New book**。
+从左侧栏的**学习 → 书籍**（**学习**顶部标签页之一，或 `/learning/books`）进入。书库同时展示个人书与获准访问的管理员共享书；学习者账号需明确获得书籍入口权限，共享书还需对应的书籍权限。只有获准创建个人书时才显示 **New book**。
 
 ![当前工作区的书籍](/screenshots/dev/books.png)
 
@@ -37,7 +37,7 @@ quadrant: how-to
 
 **交互块**是实时的 HTML 组件。这里，滑块会实时改变采样频率比例——读者是在「操作模型」中学习，而不只是「读到」它。
 
-Figure 与 interactive 块使用和主页 Visualize 相同的 `deeptutor.visualization/v1` 结果封装与沙箱 viewer，因此 SVG、Mermaid、图表和 HTML 交互在书页与独立可视化之间保持一致。
+Figure 与 interactive 块使用和聊天 Visualize 能力（[创建模式与多模态工作室](/zh-cn/docs/multimodal-studio/)）相同的 `deeptutor.visualization/v1` 结果封装与沙箱 viewer，因此 SVG、Mermaid、图表和 HTML 交互在书页与独立可视化之间保持一致。
 
 ![交互式书籍页面](/screenshots/dev/book-widget.png)
 
@@ -76,11 +76,11 @@ deeptutor book refresh-fingerprints <book_id>
 ## 另见
 
 - [知识中心](/zh-cn/docs/learning-workspace/knowledge/)——构建书所编译自的文档库
-- [主页](/zh-cn/docs/learning-workspace/chat/)——结合上下文讨论书页
+- [聊天](/zh-cn/docs/learning-workspace/chat/)——结合上下文讨论书页
 - [CLI 命令](/zh-cn/docs/developers/reference/cli/)——书的维护命令
 
 ## 工作区与第一本书
 
 书籍属于当前工作区。可以新建 `概率论要点`，选择实际需要的讲义知识库和保存记录，编译前检查章节结构。先生成第一章，确认深度、符号与来源覆盖后再决定是否生成全书。阅读时向页面导师询问不清楚的推导，把精炼解释放进收藏夹；回忆训练交给练习，需要能力证明时使用精通之路。
 
-来源选择器可能仍用 **Notebook** 指收藏夹的保存集合，与 `/co-writer` 中可编辑的学习笔记本不同。生成书籍是新写出的读物，选择了来源不代表每句都准确；重要结论应检查引用并对照原文。
+来源选择器可能仍用 **Notebook** 指收藏夹的保存集合，与**资料 → 笔记本**（`/co-writer`）中可编辑的学习笔记本不同。生成书籍是新写出的读物，选择了来源不代表每句都准确；重要结论应检查引用并对照原文。

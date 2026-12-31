@@ -171,3 +171,83 @@ def test_annotation_leaves_non_provider_errors_alone() -> None:
         annotate_provider_failure(raw, _translate({}), provider="openai", model="m", fallbacks=0)
         is raw
     )
+
+
+class _BadRequest(Exception):
+    """Stands in for ``openai.BadRequestError`` from a compatible gateway."""
+
+    status_code = 400
+
+    def __init__(self, message: str, *, code: str = "invalid_request", request_id: str = "req-1"):
+        self.body = {"message": message, "type": "invalid_request_error", "code": code}
+        self.code = code
+        self.request_id = request_id
+        super().__init__(f"Error code: 400 - {{'error': {self.body}}}")
+
+
+def _annotate(exc: Exception, language: str = "en", **kwargs) -> LLMAPIError:
+    pack = yaml.safe_load((PROMPTS / language / "agentic_chat.yaml").read_text(encoding="utf-8"))
+    typed = annotate_provider_failure(
+        exc,
+        _translate(pack["notices"]),
+        provider="deeptutor (api.deeptutor.studio)",
+        model="qwen3-8-flash",
+        fallbacks=0,
+        **kwargs,
+    )
+    assert isinstance(typed, LLMAPIError)
+    return typed
+
+
+@pytest.mark.parametrize("language", ["en", "zh"])
+def test_rejected_request_says_once_who_refused_and_what_to_do(language: str) -> None:
+    typed = _annotate(_BadRequest("Invalid request body or parameters."), language)
+
+    message = typed.user_message
+    assert message.count("api.deeptutor.studio") == 1
+    assert message.count("HTTP 400") == 1
+    assert message.count("Invalid request body or parameters.") == 1
+    assert "qwen3-8-flash" in message
+    assert "Error code" not in message and "{" not in message
+    assert ("another model" if language == "en" else "换一个模型") in message
+    assert typed.error_code == "provider_request_rejected"
+    assert typed.retryable is False
+    assert typed.provider_failure == {
+        "provider": "deeptutor (api.deeptutor.studio)",
+        "model": "qwen3-8-flash",
+        "http_status": 400,
+        "code": "invalid_request",
+        "request_id": "req-1",
+    }
+
+
+def test_already_mapped_error_does_not_repeat_its_prefix() -> None:
+    mapped = LLMAPIError("Unsupported tool", status_code=409, provider="deeptutor")
+
+    message = _annotate(mapped).user_message
+
+    assert message == (
+        "The model provider call failed (deeptutor (api.deeptutor.studio)): Unsupported tool."
+    )
+
+
+def test_provider_echo_never_carries_credentials() -> None:
+    echoed = _BadRequest(
+        "Bad header Bearer abcdef123456 for key sk-dt-secret-value and plain-secret " + "x" * 1000,
+        code="plain-secret",
+        request_id="not an id <script>",
+    )
+
+    typed = _annotate(echoed, api_key=["plain-secret", "other"])
+
+    shown = f"{typed.user_message} {typed.provider_failure}"
+    for secret in ("abcdef123456", "secret-value", "plain-secret", "<script>"):
+        assert secret not in shown
+    assert len(typed.user_message) < 600
+
+
+def test_transient_failures_are_not_marked_as_rejected() -> None:
+    typed = _annotate(_StatusError(502))
+
+    assert getattr(typed, "error_code", None) is None
+    assert typed.provider_failure["http_status"] == 502

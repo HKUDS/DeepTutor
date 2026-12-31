@@ -8,7 +8,7 @@ MCP Services bring tools from outside DeepTutor into the same agent loop as buil
 
 ## Browse the store
 
-Open **Personalization → MCP Services**. **Installed** shows what your account has connected. **Store** exposes 39 hosted servers; the full 46-entry catalog also includes seven administrator-only `stdio` definitions, which are deliberately filtered out of the self-service store.
+Open **Account Menu → Apps and extensions → MCP Services** (`/space/mcp`). **Installed** shows what your account has connected. **Store** exposes 39 hosted servers; the full 46-entry catalog also includes seven administrator-only `stdio` definitions, which are deliberately filtered out of the self-service store.
 
 ![MCP Services catalog](/screenshots/dev/mcp.png)
 
@@ -38,7 +38,7 @@ Account-scoped MCP credentials live under `data/system`, which the code sandbox 
 
 ## Allow a connection in a workspace
 
-After connecting a service, open **Settings → Workspace** and include it in the intended workspace's MCP resource selection. Return to that workspace's Home and select the service in the composer if only this conversation needs it. A conversation can narrow the workspace selection, but cannot widen it or override the user's tool grants.
+After connecting a service, open **Settings → Workspace** and include it in the intended workspace's MCP resource selection. Return to that workspace's **Chat** and select the service in the composer (`+` / `@`) if only this conversation needs it. A conversation can narrow the workspace selection, but cannot widen it or override the user's tool grants.
 
 This lets one account connect a reference service once and make it available in both a literature workspace and a thesis workspace, while keeping it out of an unrelated course. Files and learning materials remain workspace resources; the service's authorization remains account-level.
 
@@ -46,7 +46,7 @@ This lets one account connect a reference service once and make it available in 
 
 Check **Installed** for connection state before debugging a chat prompt. Reconnect **needs auth** services, correct an endpoint or API-key configuration at its source, and test again. If tools are connected but absent from a turn, check the workspace selection and per-user grants before reconnecting repeatedly.
 
-Disabling or removing a server makes its tools unavailable. Review its referenced workspaces before removing it; selecting a stale entry does not recreate a connection or supply a missing credential. For Partner use, configure the Partner's MCP tools and workspace binding explicitly rather than assuming the active Home conversation's selection carries over.
+Disabling or removing a server makes its tools unavailable. Review its referenced workspaces before removing it; selecting a stale entry does not recreate a connection or supply a missing credential. For Partner use, configure the Partner's MCP tools and workspace binding explicitly rather than assuming the active Chat conversation's selection carries over.
 
 ## See also
 
