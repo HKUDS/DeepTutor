@@ -1,5 +1,3 @@
-import { choiceAnswerKeys } from "./question-editor";
-
 /** Prefer the recorded assessment result over the legacy binary projection. */
 export function questionResult(entry: { result?: string; is_correct: boolean }): string {
   return entry.result || (entry.is_correct ? "correct" : "incorrect");
@@ -46,8 +44,8 @@ export function questionBankAnswerKeys(
   const labels = choices.filter(({ label }) => label === needle);
   if (labels.length) return labels.length === 1 ? [labels[0].key] : [];
 
-  if (mode === "explicit-multiple") {
-    // Only a complete sequence of labels can override a literal option body.
+  let sequence: string[] = [];
+  if (mode !== "single") {
     const delimited = needle.split(/[,;，；\s]+/);
     const parts = delimited.length === 1 ? [...needle] : delimited;
     if (parts.length > 1 && parts.length <= choices.length) {
@@ -55,20 +53,24 @@ export function questionBankAnswerKeys(
         const matches = choices.filter(({ label }) => label === part);
         return matches.length === 1 ? matches[0].key : undefined;
       });
-      if (keys.every(key => key !== undefined)) return [...new Set(keys)];
+      if (keys.every(key => key !== undefined)) sequence = [...new Set(keys)];
     }
   }
-
-  const combined = choices.filter(
-    ({ label, body }) => body && (needle === `${label}. ${body}` || needle === `${label}) ${body}`),
-  );
-  if (combined.length) return combined.length === 1 ? [combined[0].key] : [];
+  if (mode === "explicit-multiple" && sequence.length) return sequence;
 
   const text = choices.filter(({ body }) => body === needle);
+  const prefix = needle.match(/^(?:\(([A-Z])\)|([A-Z])\s*[).:\-])\s*(.*)$/);
+  if (prefix) {
+    const [, parenLabel, label, body] = prefix;
+    const matches = choices.filter(choice => choice.label === (parenLabel || label));
+    if (matches.length === 1) {
+      const choice = matches[0];
+      if ((body && choice.body === body) || (!body && text.every(match => match.key === choice.key))) {
+        return [choice.key];
+      }
+    }
+  }
   if (text.length) return text.length === 1 ? [text[0].key] : [];
 
-  // Keep compact and delimited keys in recorded multi-select answers.
-  if (mode === "single") return [];
-  const keys = choiceAnswerKeys(answer, options, true);
-  return mode !== "infer" || keys.length > 1 ? keys : [];
+  return sequence.length > 1 ? sequence : [];
 }

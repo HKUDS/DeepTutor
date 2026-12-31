@@ -16,6 +16,9 @@ test("choice matching accepts stored option text and full label-text answers", (
   assert.deepEqual(questionBankAnswerKeys("O", options, "infer"), ["C"]);
   assert.deepEqual(questionBankAnswerKeys(" C. O ", options, "infer"), ["C"]);
   assert.deepEqual(questionBankAnswerKeys("b)  Shade pavement", options, "single"), ["B"]);
+  assert.deepEqual(questionBankAnswerKeys("B: Shade pavement", options, "explicit-multiple"), ["B"]);
+  assert.deepEqual(questionBankAnswerKeys("(B) Shade pavement", options, "explicit-multiple"), ["B"]);
+  assert.deepEqual(questionBankAnswerKeys("B: Atlantic ocean", options, "explicit-multiple"), []);
 });
 
 test("ambiguous legacy text requires a label to identify the choice", () => {

@@ -33,7 +33,12 @@ def multi_select_labels(value: str, labels: dict[str, str]) -> set[str]:
 
 
 def _choice_keys(
-    value: str, options: dict[str, str], *, explicit_multi: bool, allow_multiple: bool
+    value: str,
+    options: dict[str, str],
+    *,
+    explicit_multi: bool,
+    allow_multiple: bool,
+    submitted: bool = False,
 ) -> set[str]:
     needle = _fold(value)
     if not needle:
@@ -47,21 +52,28 @@ def _choice_keys(
         for key, label, _ in choices
         if sum(other == label for _, other, _ in choices) == 1
     }
+    # The live UI serializes selected labels with commas, even for inferred multi-select.
+    if submitted and allow_multiple and "," in needle:
+        selected = [part.strip() for part in needle.split(",")]
+        if all(label in labels for label in selected):
+            return {labels[label] for label in selected}
     if explicit_multi:
         sequence = multi_select_labels(needle, labels)
         if sequence:
             return sequence
-    combined = {
-        key
-        for key, label, body in choices
-        if body and needle in {f"{label}. {body}", f"{label}) {body}"}
-    }
-    if combined:
-        return combined if len(combined) == 1 else set()
     texts = {key for key, _, body in choices if needle == body}
+    prefixed = re.fullmatch(r"(?:\(([A-Z])\)|([A-Z])\s*[).:\-])\s*(.*)", needle)
+    if prefixed:
+        label = prefixed[1] or prefixed[2]
+        body = prefixed[3]
+        if label in labels:
+            key = labels[label]
+            if (body and _fold(options[key]) == body) or (not body and not texts - {key}):
+                return {key}
     if texts:
         return texts if len(texts) == 1 else set()
-    return multi_select_labels(needle, labels) if allow_multiple else set()
+    sequence = multi_select_labels(needle, labels) if allow_multiple else set()
+    return sequence if len(sequence) > 1 else set()
 
 
 def check_bank_answer(entry: dict, answer: str) -> bool | None:
@@ -89,5 +101,6 @@ def check_bank_answer(entry: dict, answer: str) -> bool | None:
         options,
         explicit_multi=explicit_multi,
         allow_multiple=explicit_multi or len(expected) > 1,
+        submitted=True,
     )
     return actual == expected
