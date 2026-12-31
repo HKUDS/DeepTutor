@@ -9,8 +9,10 @@ async function mockSettings(
     restricted?: boolean;
     language?: "en" | "zh";
     theme?: "light" | "dark";
+    service?: "llm" | "embedding";
   } = {},
 ) {
+  const targetService = options.service ?? "llm";
   const profile = (id: string, model: string) => ({
     id,
     name: id === "legacy" ? "My existing provider" : "Other provider",
@@ -56,7 +58,7 @@ async function mockSettings(
         "videogen",
       ].map((service) => [
         service,
-        service === "llm"
+        service === targetService
           ? {
               active_profile_id: "legacy",
               active_model_id: "legacy-model",
@@ -81,7 +83,8 @@ async function mockSettings(
       }
     : null;
   if (parked)
-    parked.catalog.services.llm.profiles[1].models[0].model = "parked-model";
+    parked.catalog.services[targetService].profiles[1].models[0].model =
+      "parked-model";
   let failWrites = false;
   const writes: { path: string; body: any }[] = [];
   await page.route("**/api/**", async (route) => {
@@ -95,6 +98,7 @@ async function mockSettings(
       ![
         "/api/settings/model-capabilities",
         "/api/settings/test-provider",
+        "/api/settings/probe-provider",
       ].includes(path);
     if (write) {
       writes.push({ path, body });
@@ -134,6 +138,15 @@ async function mockSettings(
               default_api_format: "auto",
             },
           ],
+          embedding: [
+            {
+              value: "openai",
+              label: "OpenAI",
+              base_url: "https://api.openai.com/v1",
+              api_formats: ["auto", "openai_chat"],
+              default_api_format: "auto",
+            },
+          ],
         },
         connection_targets: [],
       };
@@ -164,6 +177,7 @@ async function mockSettings(
         rows: [],
         notices: [],
       };
+    else if (path === "/api/knowledge-bases/embedding-usage") json = [];
     else if (path.includes("llm/options")) json = { options: [] };
     else return route.fulfill({ status: 404, json: {} });
     return route.fulfill({ status: 200, json });
@@ -186,9 +200,9 @@ test.describe("Independent settings", () => {
   test("loads existing configuration without writes, separates pages, and keeps edits across navigation", async ({
     page,
   }) => {
-    const state = await mockSettings(page);
-    await page.goto("/settings#llm", { waitUntil: "domcontentloaded" });
-    await expect(page).toHaveURL(/\/settings\/llm(?:\?|$)/);
+    const state = await mockSettings(page, { service: "embedding" });
+    await page.goto("/settings#embedding", { waitUntil: "domcontentloaded" });
+    await expect(page).toHaveURL(/\/settings\/embedding(?:\?|$)/);
     await page.getByRole("button", { name: /existing-model/ }).click();
     await expect(page.getByLabel("Model ID", { exact: true })).toHaveValue(
       "existing-model",
@@ -207,7 +221,7 @@ test.describe("Independent settings", () => {
     await expect(page).toHaveURL((url) => url.pathname === "/settings/appearance");
     await expect(page.getByLabel("Model ID", { exact: true })).toHaveCount(0);
     await nav(page)
-      .getByRole("link", { name: "Language models", exact: true })
+      .getByRole("link", { name: "Embedding models", exact: true })
       .click();
     await page.getByRole("button", { name: /updated-model/ }).click();
     await expect(page.getByLabel("Model ID", { exact: true })).toHaveValue(
@@ -219,13 +233,8 @@ test.describe("Independent settings", () => {
     ).toBeVisible();
     expect(state.catalog()).toEqual(state.original);
     const expected = structuredClone(state.original);
-    expected.services.llm.profiles[1].models[0].model = "updated-model";
-    expected.services.llm.profiles[1].models[0].name = "updated-model";
-    // The old model's window says nothing about the new one.
-    Reflect.deleteProperty(
-      expected.services.llm.profiles[1].models[0],
-      "context_window",
-    );
+    expected.services.embedding.profiles[1].models[0].model = "updated-model";
+    expected.services.embedding.profiles[1].models[0].name = "updated-model";
     expect(state.draft().catalog).toEqual(expected);
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: /updated-model/ }).click();
@@ -250,8 +259,8 @@ test.describe("Independent settings", () => {
   test("preserves profile deep links and editing an inactive provider does not activate it", async ({
     page,
   }) => {
-    const state = await mockSettings(page);
-    await page.goto("/settings#llm?profile=other", { waitUntil: "domcontentloaded" });
+    const state = await mockSettings(page, { service: "embedding" });
+    await page.goto("/settings#embedding?profile=other", { waitUntil: "domcontentloaded" });
     await expect(page.getByLabel("Model ID", { exact: true })).toHaveValue(
       "other-model",
     );
@@ -262,25 +271,25 @@ test.describe("Independent settings", () => {
     await expect(
       page.getByText("Draft not applied yet", { exact: true }),
     ).toBeVisible();
-    expect(state.draft().catalog.services.llm.active_profile_id).toBe("legacy");
-    expect(state.draft().catalog.services.llm.active_model_id).toBe(
+    expect(state.draft().catalog.services.embedding.active_profile_id).toBe("legacy");
+    expect(state.draft().catalog.services.embedding.active_model_id).toBe(
       "legacy-model",
     );
-    expect(state.draft().catalog.services.llm.profiles[1]).toEqual(
-      state.original.services.llm.profiles[1],
+    expect(state.draft().catalog.services.embedding.profiles[1]).toEqual(
+      state.original.services.embedding.profiles[1],
     );
   });
 
   test("restores old drafts and preserves non-catalog edits when changing pages", async ({
     page,
   }) => {
-    const state = await mockSettings(page, { savedDraft: true });
+    const state = await mockSettings(page, { savedDraft: true, service: "embedding" });
     await page.goto("/settings/model-config", { waitUntil: "domcontentloaded" });
     const timeout = page.getByRole("spinbutton", { name: "Reconnect after (seconds)" });
     await expect(timeout).toHaveValue("678");
     await timeout.fill("789");
     await nav(page)
-      .getByRole("link", { name: "Language models", exact: true })
+      .getByRole("link", { name: "Embedding models", exact: true })
       .click();
     await page.getByRole("button", { name: /existing-model/ }).click();
     await expect(page.getByLabel("Model ID", { exact: true })).toHaveValue(
@@ -313,8 +322,8 @@ test.describe("Independent settings", () => {
   test("failed saves retain changes and returning offers to save a draft", async ({
     page,
   }) => {
-    const state = await mockSettings(page);
-    await page.goto("/settings/llm?profile=legacy", { waitUntil: "domcontentloaded" });
+    const state = await mockSettings(page, { service: "embedding" });
+    await page.goto("/settings/embedding?profile=legacy", { waitUntil: "domcontentloaded" });
     await page.getByLabel("Model ID", { exact: true }).fill("do-not-lose-me");
     state.fail(true);
     await page
@@ -329,7 +338,7 @@ test.describe("Independent settings", () => {
     await expect(page.getByRole("dialog").getByRole("alert")).toHaveText(
       /Could not save the draft:/,
     );
-    await expect(page).toHaveURL(/\/settings\/llm(?:\?|$)/);
+    await expect(page).toHaveURL(/\/settings\/embedding(?:\?|$)/);
     await page.getByRole("button", { name: "Keep editing" }).click();
     await expect(page.getByLabel("Model ID", { exact: true })).toHaveValue(
       "do-not-lose-me",
@@ -381,12 +390,11 @@ test.describe("Independent settings", () => {
       .click();
     await expect(page).toHaveURL(/\/settings\/llm(?:\?|$)/);
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await page.getByRole("button", { name: /existing-model/ }).click();
-    await expect(
-      page
-        .getByLabel("Model ID", { exact: true })
-        .or(page.getByLabel("模型 ID", { exact: true })),
-    ).toBeVisible();
+    await expect(page.getByText("existing-model").first()).toBeVisible();
+    await page
+      .getByRole("button", { name: "编辑 · My existing provider", exact: true })
+      .click();
+    await expect(page.getByRole("dialog")).toContainText("existing-model");
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -449,10 +457,9 @@ test("diagnostics target the provider being edited without changing the active c
     });
   });
   await page.goto("/settings/llm?profile=other", { waitUntil: "domcontentloaded" });
-  await expect(page.getByLabel("Model ID", { exact: true })).toHaveValue(
-    "other-model",
-  );
-  await page.getByRole("button", { name: "Test model", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("other-model");
+  await dialog.getByRole("button", { name: "Test connection", exact: true }).click();
   await expect
     .poll(() => diagnosticCatalog?.services.llm.active_profile_id)
     .toBe("other");
@@ -501,17 +508,17 @@ test("the chat setup link leads to quick setup", async ({ page }) => {
 });
 
 test("provider discovery stays staged and model choices preserve existing models", async ({ page }) => {
-  const state = await mockSettings(page);
+  const state = await mockSettings(page, { service: "embedding" });
   const probes: any[] = [];
   await page.route("**/api/settings/test-provider*", async route => {
     probes.push(route.request().postDataJSON());
     await route.fulfill({ json: { status: "connected", models: [{ id: "new-provider-model" }, { id: "existing-model" }] } });
   });
-  await page.goto("/settings/llm?profile=legacy", { waitUntil: "domcontentloaded" });
+  await page.goto("/settings/embedding?profile=legacy", { waitUntil: "domcontentloaded" });
   await page.getByLabel("API key", { exact: true }).fill("new-unsaved-key");
   await page.getByRole("button", { name: "Get model list", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "2 models available" })).toBeVisible();
-  expect(probes[0]).toMatchObject({ api_key: "new-unsaved-key", profile_id: "legacy", service: "llm", extra_headers: { "X-Custom-Header": "preserve-me" } });
+  expect(probes[0]).toMatchObject({ api_key: "new-unsaved-key", profile_id: "legacy", service: "embedding", extra_headers: { "X-Custom-Header": "preserve-me" } });
   expect(probes[0]).not.toHaveProperty("model");
   expect(state.writes).toEqual([]);
   const model = page.getByLabel("Model ID", { exact: true });
@@ -521,21 +528,24 @@ test("provider discovery stays staged and model choices preserve existing models
   await expect(model).toHaveValue("new-provider-model");
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page.getByText("Draft not applied yet", { exact: true })).toBeVisible();
-  const updated = state.draft().catalog.services.llm;
+  const updated = state.draft().catalog.services.embedding;
   expect(updated.active_profile_id).toBe("legacy");
   expect(updated.active_model_id).toBe("legacy-model");
   expect(updated.profiles[1].models).toHaveLength(1);
-  const { context_window: _oldWindow, ...kept } = state.original.services.llm.profiles[1].models[0];
-  expect(updated.profiles[1].models[0]).toEqual({ ...kept, model: "new-provider-model", name: "new-provider-model" });
-  expect(updated.profiles[0]).toEqual(state.original.services.llm.profiles[0]);
+  expect(updated.profiles[1].models[0]).toEqual({
+    ...state.original.services.embedding.profiles[1].models[0],
+    model: "new-provider-model",
+    name: "new-provider-model",
+  });
+  expect(updated.profiles[0]).toEqual(state.original.services.embedding.profiles[0]);
   expect(state.catalog()).toEqual(state.original);
 });
 
 test("provider errors and unsupported discovery keep manual entry available", async ({ page }) => {
-  await mockSettings(page);
+  await mockSettings(page, { service: "embedding" });
   let status = "auth_error";
   await page.route("**/api/settings/test-provider*", route => route.fulfill({ json: { status, models: [] } }));
-  await page.goto("/settings/llm?profile=legacy", { waitUntil: "domcontentloaded" });
+  await page.goto("/settings/embedding?profile=legacy", { waitUntil: "domcontentloaded" });
   const probe = page.getByRole("button", { name: "Get model list", exact: true });
   await probe.click();
   await expect(page.getByRole("status").filter({ hasText: "The provider rejected these credentials." })).toBeVisible();
@@ -551,13 +561,13 @@ test("provider errors and unsupported discovery keep manual entry available", as
 });
 
 test("a delayed probe cannot attach results to changed credentials or another provider", async ({ page }) => {
-  const state = await mockSettings(page);
+  const state = await mockSettings(page, { service: "embedding" });
   let finish: (() => void) | undefined;
   await page.route("**/api/settings/test-provider*", async route => {
     await new Promise<void>(resolve => { finish = resolve; });
     await route.fulfill({ json: { status: "connected", models: [{ id: "stale-model" }] } }).catch(() => {});
   });
-  await page.goto("/settings/llm?profile=legacy", { waitUntil: "domcontentloaded" });
+  await page.goto("/settings/embedding?profile=legacy", { waitUntil: "domcontentloaded" });
   const probe = page.getByRole("button", { name: "Get model list", exact: true });
   await probe.click();
   await expect.poll(() => Boolean(finish)).toBe(true);
@@ -569,7 +579,7 @@ test("a delayed probe cannot attach results to changed credentials or another pr
   await expect(page.getByText(/models available/)).toHaveCount(0);
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page.getByText("Draft not applied yet", { exact: true })).toBeVisible();
-  expect(state.draft().catalog.services.llm.profiles.every((profile: any) => !profile.discovery)).toBe(true);
+  expect(state.draft().catalog.services.embedding.profiles.every((profile: any) => !profile.discovery)).toBe(true);
 });
 
 test("dark tablet quick setup lists providers and stays usable by keyboard", async ({ page }) => {
@@ -600,13 +610,13 @@ test("dark tablet quick setup lists providers and stays usable by keyboard", asy
 });
 
 test("a model page sets up its own provider from a key alone", async ({ page }) => {
-  const state = await mockSettings(page);
+  const state = await mockSettings(page, { service: "embedding" });
   const probes: any[] = [];
   await page.route("**/api/settings/test-provider*", route => {
     probes.push(route.request().postDataJSON());
     return route.fulfill({ json: { status: "connected", models: [{ id: "chosen-model" }] } });
   });
-  await page.goto("/settings/llm", { waitUntil: "domcontentloaded" });
+  await page.goto("/settings/embedding", { waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: "Add model", exact: true }).click();
   await page.getByRole("button", { name: /^OpenAI/ }).click();
   await page.getByLabel("API key", { exact: true }).fill("new-key");
@@ -617,12 +627,12 @@ test("a model page sets up its own provider from a key alone", async ({ page }) 
   await expect(page.getByLabel("Model ID", { exact: true })).toHaveValue("chosen-model");
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page.getByText("Draft not applied yet", { exact: true })).toBeVisible();
-  const llm = state.draft().catalog.services.llm;
-  expect(llm.active_profile_id).toBe("legacy");
-  expect(llm.active_model_id).toBe("legacy-model");
-  expect(llm.profiles.slice(0, 2)).toEqual(state.original.services.llm.profiles);
-  expect(llm.profiles[2].models).toHaveLength(1);
-  expect(llm.profiles[2].models[0].model).toBe("chosen-model");
+  const embedding = state.draft().catalog.services.embedding;
+  expect(embedding.active_profile_id).toBe("legacy");
+  expect(embedding.active_model_id).toBe("legacy-model");
+  expect(embedding.profiles.slice(0, 2)).toEqual(state.original.services.embedding.profiles);
+  expect(embedding.profiles[2].models).toHaveLength(1);
+  expect(embedding.profiles[2].models[0].model).toBe("chosen-model");
 });
 
 test("preferences fit a phone and expose navigation on demand", async ({ page }) => {
