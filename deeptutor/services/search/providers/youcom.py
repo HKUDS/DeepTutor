@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any
 from urllib.parse import urlsplit
 
 import requests
 
-from ..base import BaseSearchProvider
-from ..types import Citation, SearchResult, WebSearchResponse
+from ..base import BaseSearchProvider, clamp, rows_of
+from ..types import SearchResult, WebSearchResponse
 from . import register_provider
 
 
@@ -32,67 +31,37 @@ class YouComProvider(BaseSearchProvider):
         if not self.api_key:
             raise ValueError("You.com requires an API key in Settings > Catalog > Search.")
         root = str(kwargs.get("base_url") or self.BASE_URL).rstrip("/")
-        count = max(1, min(int(max_results), 100))
-        params = {"query": query, "count": count}
-        headers = {
-            "Accept": "application/json",
-            "User-Agent": "deeptutor youdotcom-integration/hkuds-deeptutor",
-        }
-        if self.api_key:
-            headers["X-API-Key"] = self.api_key
-
-        request_kwargs: dict[str, Any] = {"params": params, "headers": headers}
-        if self.proxy:
-            request_kwargs["proxies"] = {"http": self.proxy, "https": self.proxy}
-
-        response = requests.get(f"{root}/search", timeout=timeout, **request_kwargs)
-        if response.status_code != 200:
-            raise Exception(f"You.com API error: {response.status_code} - {response.text}")
-        payload = response.json()
-        results = payload.get("results")
-        rows = results.get("web") if isinstance(results, dict) else None
-        rows = [row for row in rows or [] if isinstance(row, dict)][:count]
-
-        search_results = [_parse_row(row) for row in rows]
-        citations = [
-            Citation(
-                id=idx,
-                reference=f"[{idx}]",
-                url=result.url,
-                title=result.title,
-                snippet=result.snippet,
-                date=result.date,
-                source=result.source,
-            )
-            for idx, result in enumerate(search_results, 1)
-        ]
-        metadata = {"finish_reason": "stop"}
-        response_metadata = payload.get("metadata")
-        if isinstance(response_metadata, dict):
-            for key in ("search_uuid", "latency"):
-                if key in response_metadata:
-                    metadata[key] = response_metadata[key]
-
-        return WebSearchResponse(
-            query=query,
-            answer="",
-            provider="you",
-            timestamp=datetime.now().isoformat(),
+        count = clamp(max_results, 100)
+        response = requests.post(
+            f"{root}/search",
+            headers={
+                "Accept": "application/json",
+                "User-Agent": "deeptutor youdotcom-integration/hkuds-deeptutor",
+                "X-API-Key": self.api_key,
+            },
+            json={"query": query, "count": count},
+            timeout=timeout,
+            **self._transport(),
+        )
+        payload = self._read(response)
+        rows = rows_of((payload.get("results") or {}).get("web"))[:count]
+        reported = payload.get("metadata") or {}
+        return self._respond(
+            query,
+            [_parse_row(row) for row in rows],
             model="you-web-search",
-            citations=citations,
-            search_results=search_results,
-            metadata=metadata,
+            metadata={
+                "finish_reason": "stop",
+                **{key: reported[key] for key in ("search_uuid", "latency") if key in reported},
+            },
         )
 
 
 def _parse_row(row: dict[str, Any]) -> SearchResult:
     url = str(row.get("url", ""))
     snippets = row.get("snippets")
-    snippet = (
-        "\n".join(str(item) for item in snippets if str(item))
-        if isinstance(snippets, list)
-        else str(row.get("description", "") or "")
-    )
+    passages = [str(item) for item in snippets if item] if isinstance(snippets, list) else []
+    snippet = "\n".join(passages) or str(row.get("description") or "")
     host = urlsplit(url).hostname if url.startswith(("http://", "https://")) else ""
     return SearchResult(
         title=str(row.get("title", "") or ""),

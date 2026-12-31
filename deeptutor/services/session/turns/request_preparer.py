@@ -21,6 +21,7 @@ from deeptutor.services.session.protocol import (
     SUBMISSION_USER_FIELD,
     ActiveTurnConflict,
     NoLlmAccess,
+    ResearchAttempt,
 )
 from deeptutor.services.session.quote_attachments import is_quote
 from deeptutor.services.session.thread_attribution import (
@@ -93,6 +94,7 @@ _REPLAY_SNAPSHOT_FIELDS: dict[str, str] = {
     "reading_material_revision": "readingMaterialRevision",
     "reading_workspace_id": "readingWorkspaceId",
     "timed_media_id": "timedMediaId",
+    "subagent_consult_budget": "subagentConsultBudget",
     "consult_partner_id": "consultPartnerId",
     "partner_discussion_group_id": "partnerDiscussionGroupId",
     "answer_by": "answerBy",
@@ -146,6 +148,73 @@ def _tutor_thread_preferences(context: dict[str, Any]) -> dict[str, Any]:
         if source_message_id is not None:
             preferences["tutor_source_message_id"] = source_message_id
     return preferences
+
+
+def resolve_turn_model_selection(raw_llm_selection: Any) -> dict[str, str] | None:
+    """Apply the same account grants to a chat turn and a manual summary."""
+    from deeptutor.multi_user.context import get_current_user
+
+    try:
+        llm_selection = _llm_selection_dict(raw_llm_selection)
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from exc
+    from deeptutor.multi_user.model_access import (
+        apply_allowed_llm_selection,
+        has_capability_access,
+        redacted_model_access,
+    )
+
+    if llm_selection:
+        try:
+            llm_selection = apply_allowed_llm_selection(llm_selection) or {}
+        except PermissionError as exc:
+            if not has_capability_access("llm"):
+                raise NoLlmAccess() from exc
+            raise RuntimeError(str(exc)) from exc
+    else:
+        # Non-admin users MUST end up with a concrete llm_selection so we
+        # never silently fall through to the global LLM client (which is
+        # configured from admin runtime settings). Admin keeps the existing behavior
+        # (None llm_selection → default config from admin scope).
+        current_user = get_current_user()
+        if not current_user.is_admin:
+            # Single gate, shared with the frontend lock and any HTTP
+            # surface: no usable LLM grant → a clear terminal error here
+            # instead of a silent fall-through to the global client.
+            if not has_capability_access("llm"):
+                raise NoLlmAccess()
+            # Pin the first granted-and-available model as the selection.
+            assigned_llms = [
+                item
+                for item in redacted_model_access(current_user.id).get("llm", [])
+                if item.get("available")
+            ]
+            if not assigned_llms:
+                raise NoLlmAccess()
+            llm_selection = {
+                "profile_id": assigned_llms[0].get("profile_id"),
+                "model_id": assigned_llms[0].get("model_id"),
+            }
+    if llm_selection:
+        from deeptutor.multi_user.personal_models import merge_personal_llm_profiles
+        from deeptutor.services.config import get_model_catalog_service
+        from deeptutor.services.model_selection import (
+            LLMSelection,
+            apply_llm_selection_to_catalog,
+        )
+
+        try:
+            # Personal (owner-bound) profiles live in the user's own
+            # catalog, so validating against the shared one alone would
+            # reject a Codex model the user signed in for themselves —
+            # the same merge the resolution path performs (#781).
+            apply_llm_selection_to_catalog(
+                merge_personal_llm_profiles(get_model_catalog_service().load()),
+                LLMSelection.from_payload(llm_selection),
+            )
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from exc
+    return llm_selection
 
 
 class TurnRequestPreparer:
@@ -393,6 +462,42 @@ class TurnRequestPreparer:
             else preferences.get("workspace_mode"),
             capability=requested_capability,
         )
+        from deeptutor.multi_user.learning_access import current_learning_policy
+
+        # A reserved submission already has a session ID on its first turn.
+        # Never opt an old conversation, a side chat or a Partner into new defaults.
+        normal_chat = (
+            requested_capability == "chat"
+            and not workspace_mode
+            and not payload.get("create_target")
+            and not preferences.get("create_target")
+            and not payload.get("selection_tutor_context")
+            and not payload.get("followup_question_context")
+            and not payload.get("note_document_id")
+            and not payload.get("mastery_path_id")
+            and not payload.get("regenerate")
+            and not payload.get("preserve_session_preferences")
+            and not is_partner_user_id(get_current_user().id)
+            and current_learning_policy() is None
+        )
+        if normal_chat:
+            from deeptutor.services.settings.chat_consult import read_defaults, resolve_consult
+            from deeptutor.services.workspace.context import workspace_context
+
+            defaults = None
+            if "capability" not in preferences and "consult_partner_id" not in preferences:
+                if not payload.get("session_id") or not await self.store.get_last_message(
+                    session["id"]
+                ):
+                    defaults = await asyncio.to_thread(read_defaults)
+            if (
+                defaults
+                or preferences.get("consult_partner_id")
+                or preferences.get("subagent_consult_budget")
+            ):
+                with workspace_context(content_workspace_id):
+                    await asyncio.to_thread(resolve_consult, payload, preferences, defaults)
+
         capability_route = route_explicit_quiz_request(
             payload.get("content"),
             requested_capability,
@@ -523,6 +628,15 @@ class TurnRequestPreparer:
         raw_mastery_mode = payload.get("mastery_session_mode") or preferences.get(
             "mastery_session_mode"
         )
+        if workspace_mode == WORKSPACE_MODE_MASTERY and preferences.get("mastery_module_check_id"):
+            from deeptutor.learning.module_checks import session_has_open_check
+            from deeptutor.learning.storage import LearningStore
+
+            # A conversation reserved for an open module check retains its
+            # review mode, even when an older client submits a stale mode
+            # preference. Once the check has ended the learner may change it.
+            if await asyncio.to_thread(session_has_open_check, LearningStore(), session["id"]):
+                raw_mastery_mode = "review"
         # ``enforced_mode`` rather than ``normalize_mode``: a conversation that
         # never recorded a mode must stay unrecorded all the way down to the
         # tools, which read the absence as "enforce nothing".
@@ -564,64 +678,7 @@ class TurnRequestPreparer:
         raw_llm_selection = payload.get("llm_selection")
         if raw_llm_selection is None:
             raw_llm_selection = preferences.get("llm_selection")
-        try:
-            llm_selection = _llm_selection_dict(raw_llm_selection)
-        except ValueError as exc:
-            raise RuntimeError(str(exc)) from exc
-        from deeptutor.multi_user.model_access import (
-            apply_allowed_llm_selection,
-            has_capability_access,
-            redacted_model_access,
-        )
-
-        if llm_selection:
-            try:
-                llm_selection = apply_allowed_llm_selection(llm_selection) or {}
-            except PermissionError as exc:
-                if not has_capability_access("llm"):
-                    raise NoLlmAccess() from exc
-                raise RuntimeError(str(exc)) from exc
-        else:
-            # Non-admin users MUST end up with a concrete llm_selection so we
-            # never silently fall through to the global LLM client (which is
-            # configured from admin runtime settings). Admin keeps the existing behavior
-            # (None llm_selection → default config from admin scope).
-            current_user = get_current_user()
-            if not current_user.is_admin:
-                # Single gate, shared with the frontend lock and any HTTP
-                # surface: no usable LLM grant → a clear terminal error here
-                # instead of a silent fall-through to the global client.
-                if not has_capability_access("llm"):
-                    raise NoLlmAccess()
-                # Pin the first granted-and-available model as the selection.
-                assigned_llms = [
-                    item
-                    for item in redacted_model_access(current_user.id).get("llm", [])
-                    if item.get("available")
-                ]
-                llm_selection = {
-                    "profile_id": assigned_llms[0].get("profile_id"),
-                    "model_id": assigned_llms[0].get("model_id"),
-                }
-        if llm_selection:
-            from deeptutor.multi_user.personal_models import merge_personal_llm_profiles
-            from deeptutor.services.config import get_model_catalog_service
-            from deeptutor.services.model_selection import (
-                LLMSelection,
-                apply_llm_selection_to_catalog,
-            )
-
-            try:
-                # Personal (owner-bound) profiles live in the user's own
-                # catalog, so validating against the shared one alone would
-                # reject a Codex model the user signed in for themselves —
-                # the same merge the resolution path performs (#781).
-                apply_llm_selection_to_catalog(
-                    merge_personal_llm_profiles(get_model_catalog_service().load()),
-                    LLMSelection.from_payload(llm_selection),
-                )
-            except ValueError as exc:
-                raise RuntimeError(str(exc)) from exc
+        llm_selection = resolve_turn_model_selection(raw_llm_selection)
         # If the caller didn't pin a per-turn tool list (e.g. non-web
         # channels or the new web UI which sources tools from
         # /settings/tools), back-fill from the user's saved toggleable-tool
@@ -681,6 +738,16 @@ class TurnRequestPreparer:
             # The client restates it every turn, so the last one is current.
             "answer_by": str(payload.get("answer_by") or ""),
         }
+        if normal_chat:
+            keep_partner = (
+                not isinstance(resource_reuse, dict) or resource_reuse.get("partner") is not False
+            )
+            if payload.get("consult_partner_id") or preferences.get("consult_partner_id"):
+                preference_update["consult_partner_id"] = (
+                    (payload.get("consult_partner_id") or "") if keep_partner else ""
+                )
+            if payload.get("subagent_consult_budget") is not None:
+                preference_update["subagent_consult_budget"] = payload["subagent_consult_budget"]
         if payload.get("capability_once"):
             # One turn in another mode; the conversation keeps its own.
             preference_update.pop("capability")
@@ -860,11 +927,13 @@ class TurnRequestPreparer:
             submission_kwargs = {}
             if (
                 payload.get("client_submission_id")
-                and payload.get("persist_user_message", True)
                 and not payload.get("regenerate")
                 and callable(getattr(self.store, "reserve_submission", None))
             ):
                 submission_kwargs["submission_id"] = payload["client_submission_id"]
+                research_attempt = ResearchAttempt.from_payload(payload)
+                if research_attempt is not None:
+                    submission_kwargs["research_attempt"] = research_attempt
             if lease is None:
                 creation = self.store.create_turn(
                     session["id"], capability=capability, **submission_kwargs
@@ -1150,10 +1219,23 @@ class TurnRequestPreparer:
         # explicit conversation selector is applied by start_turn as usual.
         language = str(overrides.get("language") or get_response_language(default="en"))
 
-        config: dict[str, Any] = dict(overrides.get("config") or {})
-        consultation_fields = {}
         snapshot_config = snapshot.get("config") or {}
+        config: dict[str, Any] = dict(overrides.get("config") or {})
+        if (
+            capability == "deep_question"
+            and snapshot_config.get("mode") == "mimic"
+            and "config" not in overrides
+        ):
+            # The paper and question limit belong to this user message, even
+            # when Regenerate uses today's session preferences for other fields.
+            config = {
+                key: snapshot_config[key]
+                for key in ("mode", "paper_path", "max_questions")
+                if key in snapshot_config
+            }
+        consultation_fields = {}
         for field, snapshot_key in (
+            ("subagent_consult_budget", "subagentConsultBudget"),
             ("consult_partner_id", "consultPartnerId"),
             ("partner_discussion_group_id", "partnerDiscussionGroupId"),
             ("answer_by", "answerBy"),
@@ -1215,6 +1297,11 @@ class TurnRequestPreparer:
                 else snapshot.get("partnerGroupReferences")
                 or preferences.get("partner_group_references")
                 or []
+            ),
+            "question_notebook_references": (
+                overrides.get("question_notebook_references")
+                if overrides.get("question_notebook_references") is not None
+                else snapshot.get("questionNotebookReferences") or []
             ),
             "book_references": list(
                 overrides.get("book_references")

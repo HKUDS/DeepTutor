@@ -1423,6 +1423,7 @@ async def test_turn_runtime_injects_memory_and_refreshes_after_completion(
             captured["conversation_context_text"] = context.metadata.get(
                 "conversation_context_text"
             )
+            captured["user_profile_prompt"] = context.metadata.get("user_profile_prompt")
             yield StreamEvent(
                 type=StreamEventType.CONTENT,
                 source="chat",
@@ -1438,6 +1439,10 @@ async def test_turn_runtime_injects_memory_and_refreshes_after_completion(
         emit_calls.append(event)
         return None
 
+    monkeypatch.setattr(
+        "deeptutor.services.settings.user_profile.get_user_profile",
+        lambda: {"name": "Frank", "bio": ""},
+    )
     monkeypatch.setattr("deeptutor.services.llm.config.get_llm_config", lambda: SimpleNamespace())
     monkeypatch.setattr(
         "deeptutor.services.session.context_builder.ContextBuilder", FakeContextBuilder
@@ -1481,6 +1486,7 @@ async def test_turn_runtime_injects_memory_and_refreshes_after_completion(
     assert captured["learning_journal_context"] == ("# Learning journal\n## Mission\n- Topic: FFT")
     assert captured["conversation_history"] == []
     assert captured["conversation_context_text"] == "Recent chat summary"
+    assert '{"name": "Frank"}' in str(captured["user_profile_prompt"])
 
 
 @pytest.mark.asyncio

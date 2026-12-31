@@ -1,6 +1,9 @@
 "use client";
 
-import type { MessageId } from "@/lib/message-branches";
+import "@/app/fonts/noto-serif-sc/noto-serif-sc.css";
+import { isPageCovered } from "@/lib/page-cover";
+import { buildVisiblePath, type MessageId, tipMessageId } from "@/lib/message-branches";
+import { isPersistedMessageId } from "@/lib/optimistic-id";
 import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-delivery";
 
 import { useChatPartnerChoice } from "@/features/chat/controllers/useChatPartnerChoice";
@@ -21,6 +24,8 @@ import { useComposerResources } from "@/hooks/useComposerResources";
 import { useActiveWorkspaceId } from "@/hooks/useActiveWorkspaceId";
 import dynamic from "next/dynamic";
 import Image from "next/image";
+import { useSearchParams } from "next/navigation";
+import { useResourceMessageNavigation } from "@/features/chat/controllers/useResourceMessageNavigation";
 import {
   Suspense,
   lazy,
@@ -60,6 +65,7 @@ import {
   shouldSurfaceLoadFailure,
 } from "@/lib/session-load";
 import { PageCustomizeButton } from "@/components/customization/PageCustomizeButton";
+import { LayoutChatGreeting, LayoutChatResume } from "@/features/ui-layout/slots";
 import StarterSuggestions from "@/components/chat/home/StarterSuggestions";
 import { buildSessionActivity } from "@/lib/session-activity";
 import Tooltip from "@/shared/ui/Tooltip";
@@ -76,6 +82,7 @@ import {
 } from "@/context/GeogebraTabContext";
 import { Archive, PanelRight } from "lucide-react";
 import ChatSessionMenu from "@/features/chat/components/ChatSessionMenu";
+import ChatAnniversaryEffect from "@/features/chat/components/ChatAnniversaryEffect";
 import HeaderActionButton from "@/features/chat/components/HeaderActionButton";
 import { ChatLocation } from "@/features/chat/components/ChatLocation";
 import { CrumbRename } from "@/components/layout/LocationCrumbs";
@@ -98,6 +105,7 @@ import { RESPONSE_LANGUAGE_OPTIONS } from "@/features/settings/store/response-la
 import type { FilePreviewSource } from "@/components/chat/preview/previewerFor";
 import type { LLMSelection, StreamEvent } from "@/features/chat/model/protocol";
 import { selectAttachmentProcessing } from "@/features/chat/selectors/attachment-processing";
+import { readDroppedFiles } from "@/lib/dropped-files";
 import {
   extractBase64FromDataUrl,
   readFileAsDataUrl,
@@ -137,6 +145,11 @@ import {
   type DeepQuestionFormConfig,
 } from "@/lib/quiz-types";
 import {
+  hasPaperAttachment,
+  isPdfAttachment,
+  quizConfigIssues,
+} from "@/lib/quiz-config-validation";
+import {
   DEFAULT_VISUALIZE_CONFIG,
   buildVisualizeWSConfig,
   type VisualizeFormConfig,
@@ -149,8 +162,9 @@ import {
   type OutlineItem,
 } from "@/lib/research-types";
 import { listKnowledgeBases } from "@/features/knowledge/api/catalog";
-import { getSubagentSettings } from "@/lib/subagents-api";
+import { getChatConsult, unavailableConsult, type ConsultOptions } from "@/lib/chat-consult";
 import { useLLMOptions } from "@/hooks/useLLMOptions";
+import { subscribeLLMOptionsInvalidation } from "@/lib/llm-options";
 import {
   getEnabledOptionalTools,
   invalidateEnabledOptionalToolsCache,
@@ -163,10 +177,11 @@ import {
 import { useCapabilityCatalog } from "@/features/capabilities/useCapabilityCatalog";
 import { browserStorage } from "@/shared/storage";
 import { downloadChatMarkdown } from "@/lib/chat-export";
-import { buildChatOutline, scrollToChatTurn } from "@/lib/chat-outline";
+import { buildVisibleChatOutline, scrollToChatTurn } from "@/lib/chat-outline";
 import { hasMarkdownMath } from "@/lib/latex";
 import { buildConversationNotebookSave } from "@/lib/conversation-notebook-save";
 import { isPlaceholderSessionTitle } from "@/lib/session-title";
+import { isImeComposing } from "@/lib/composer-keyboard";
 import type { SpaceMemoryFile } from "@/lib/space-items";
 import {
   selectedBooksToPayload,
@@ -241,9 +256,6 @@ const QuestionBankPicker = dynamic(
     ssr: false,
   },
 );
-const MemoryPicker = dynamic(() => import("@/components/chat/MemoryPicker"), {
-  ssr: false,
-});
 const BookReferencePicker = dynamic(
   () => import("@/components/chat/BookReferencePicker"),
   {
@@ -339,8 +351,30 @@ function capabilityRequiresConfig(value: string | null | undefined): boolean {
 /*  Chat page                                                         */
 /* ------------------------------------------------------------------ */
 
+/** One paper the server could mimic: a file as picked, or a folder's name. */
+type QuizPaper = File | PendingAttachment | string;
+
+/** What Mimic would read, in the server's order: the first PDF, then the
+ *  parsed folder, then every attached document. */
+function mimicPaper(
+  pdf: File | null,
+  attachments: PendingAttachment[],
+  folder: string,
+): QuizPaper[] {
+  const first = pdf ?? attachments.find(isPdfAttachment);
+  if (first) return [first];
+  return folder.trim()
+    ? [folder.trim()]
+    : attachments.filter((item) => hasPaperAttachment([item]));
+}
+
 export default function ChatWorkspace() {
   const { router, sessionId: sessionIdParam } = useChatRouteSession();
+  const targetMessageId = useSearchParams().get("message_id");
+  const targetMessageIdRef = useRef(targetMessageId);
+  useLayoutEffect(() => {
+    targetMessageIdRef.current = targetMessageId;
+  }, [targetMessageId]);
   const requestedWorkspaceId = useActiveWorkspaceId() || null;
   const { t } = useTranslation();
   const storedResponseLanguage = useSyncExternalStore(
@@ -393,6 +427,7 @@ export default function ChatWorkspace() {
     retryFailedSubmission,
     editMessage,
     switchBranch,
+    setNavigationBranches,
     newSession,
     loadSession,
     showCachedSession,
@@ -583,6 +618,11 @@ export default function ChatWorkspace() {
   // adjusted settings. Capability switches also reset this flag.
   const [capabilityConfigConfirmed, setCapabilityConfigConfirmed] =
     useState(false);
+  // What Confirm was pressed on. Null when the flag came from storage.
+  const [confirmedQuiz, setConfirmedQuiz] = useState<{
+    sessionKey: string;
+    paper: QuizPaper[];
+  } | null>(null);
   // Per-session persistence of the capability-config form. The form lives
   // in local React state, so anything that remounts the page (browser
   // back/forward to /chat/<id>, URL-driven session swap, etc.) would
@@ -590,7 +630,9 @@ export default function ChatWorkspace() {
   // Storing the form by sessionId in localStorage keeps the selections —
   // and the Confirmed badge — stable for the rest of the session.
   const capabilityConfigStorageKey = useMemo(() => {
-    const sid = state.sessionId || sessionIdParam || "";
+    // The route first: until its session loads, the adapter still shows the
+    // one before, whose form and confirmation belong to it alone.
+    const sid = sessionIdParam || state.sessionId || "";
     return sid ? `dt:chat:capability-config:${sid}` : null;
   }, [state.sessionId, sessionIdParam]);
   const lastHydratedConfigKeyRef = useRef<string | null>(null);
@@ -615,33 +657,12 @@ export default function ChatWorkspace() {
       if (parsed.researchConfig) setResearchConfig(parsed.researchConfig);
       if (typeof parsed.capabilityConfigConfirmed === "boolean") {
         setCapabilityConfigConfirmed(parsed.capabilityConfigConfirmed);
+        setConfirmedQuiz(null);
       }
     } catch {
       /* corrupted entry — ignore */
     }
   }, [capabilityConfigStorageKey]);
-  // Persist on every change. Write is synchronous and small, and
-  // localStorage already de-dupes identical writes at the browser level.
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (!capabilityConfigStorageKey) return;
-    browserStorage.writeRaw(
-      "local",
-      capabilityConfigStorageKey,
-      JSON.stringify({
-        quizConfig,
-        visualizeConfig,
-        researchConfig,
-        capabilityConfigConfirmed,
-      }),
-    );
-  }, [
-    capabilityConfigStorageKey,
-    quizConfig,
-    visualizeConfig,
-    researchConfig,
-    capabilityConfigConfirmed,
-  ]);
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [showNotebookPicker, setShowNotebookPicker] = useState(false);
   const [showBookPicker, setShowBookPicker] = useState(false);
@@ -653,7 +674,6 @@ export default function ChatWorkspace() {
   // open the same dropdown). The selection itself lives in the unified chat
   // context (state.personaSelection) so it follows the session.
   const [personaSelectorOpen, setPersonaSelectorOpen] = useState(false);
-  const [showMemoryPicker, setShowMemoryPicker] = useState(false);
   const [spaceMenuOpen, setSpaceMenuOpen] = useState(false);
   const [selectedNotebookRecords, setSelectedNotebookRecords] = useState<
     SelectedRecord[]
@@ -691,6 +711,7 @@ export default function ChatWorkspace() {
   // session URL starts in this state so the first client paint is the session
   // shell, not the empty-chat home screen (that swap was the CLS source).
   const [sessionLoading, setSessionLoading] = useState(Boolean(sessionIdParam));
+  const [loadedSessionId, setLoadedSessionId] = useState<string | null>(null);
   // The transcript and rich-markdown chunks start loading with the session
   // fetch. Keep the loading shell up until both are resident so the message
   // list paints once at full height, instead of growing after the shell drops.
@@ -795,6 +816,65 @@ export default function ChatWorkspace() {
     }
   }, [state.activeCapability, state.sessionId, state.workspaceId, sessionIdParam, router]);
   const capabilityNeedsConfig = capabilityRequiresConfig(activeCap.value);
+  const quizPaperAttached = hasPaperAttachment(attachments);
+  const attachedPdfName = attachments.find(isPdfAttachment)?.filename ?? null;
+  const quizConfigValid =
+    quizConfigIssues(quizConfig, Boolean(quizPdf) || quizPaperAttached)
+      .length === 0;
+  const quizPaper = useMemo(
+    () =>
+      isQuizMode && quizConfig.mode === "mimic"
+        ? mimicPaper(quizPdf, attachments, quizConfig.paper_path)
+        : [],
+    [attachments, isQuizMode, quizConfig.mode, quizConfig.paper_path, quizPdf],
+  );
+  // Confirm covers one paper. Files are compared as picked, not by name: a
+  // replacement can share it. A reload restores the folder but no file, so a
+  // stored confirmation speaks only for a folder.
+  const quizPaperRestorable = quizPaper.every((item) => typeof item === "string");
+  const quizPaperConfirmed = confirmedQuiz
+    ? confirmedQuiz.paper.length === quizPaper.length &&
+      confirmedQuiz.paper.every((item, index) => item === quizPaper[index])
+    : quizPaperRestorable;
+  // A new draft replaces another without a remount. The first send does too,
+  // but gives the same conversation its session id.
+  const quizConversationConfirmed =
+    Boolean(sessionIdParam || state.sessionId) ||
+    confirmedQuiz?.sessionKey === state.sessionKey;
+  // Dropped, not only hidden: the first paper coming back is a change too.
+  const confirmedAnotherQuiz =
+    capabilityConfigConfirmed &&
+    isQuizMode &&
+    !(quizPaperConfirmed && quizConversationConfirmed);
+  if (confirmedAnotherQuiz) setCapabilityConfigConfirmed(false);
+  const configConfirmed =
+    capabilityConfigConfirmed &&
+    !confirmedAnotherQuiz &&
+    (!isQuizMode || quizConfigValid);
+  const restorableConfirmation =
+    configConfirmed && (!isQuizMode || quizPaperRestorable);
+  // Persist on every change. Write is synchronous and small, and
+  // localStorage already de-dupes identical writes at the browser level.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!capabilityConfigStorageKey) return;
+    browserStorage.writeRaw(
+      "local",
+      capabilityConfigStorageKey,
+      JSON.stringify({
+        quizConfig,
+        visualizeConfig,
+        researchConfig,
+        capabilityConfigConfirmed: restorableConfirmation,
+      }),
+    );
+  }, [
+    capabilityConfigStorageKey,
+    quizConfig,
+    visualizeConfig,
+    researchConfig,
+    restorableConfirmation,
+  ]);
   const returnedResearchTurnRef = useRef<string | null>(null);
 
   // Deep Research is a one-shot workflow: once its confirmed-outline turn
@@ -857,7 +937,8 @@ export default function ChatWorkspace() {
   );
   const handleConfirmCapabilityConfig = useCallback(() => {
     setCapabilityConfigConfirmed(true);
-  }, []);
+    setConfirmedQuiz({ sessionKey: state.sessionKey, paper: quizPaper });
+  }, [quizPaper, state.sessionKey]);
 
   // Adopt UI preferences the assistant changed mid-conversation: the browser
   // otherwise keeps serving its own cached language/theme and the user is told
@@ -874,6 +955,10 @@ export default function ChatWorkspace() {
   // top until a later ResizeObserver frame snaps to the bottom.
   const transcriptVisible =
     hasMessages && transcriptReady && (!hasMathContent || mathReady) && transcriptSettled;
+  // Read from the conversation, not the URL. Starting a new chat empties the
+  // conversation before the route leaves the old session, and a layout keyed on
+  // the route paints that gap with the composer at the bottom, then jumps.
+  const emptyHome = !hasMessages && !sessionLoading && !sessionLoadFailed;
   const attachmentProcessing = useMemo(
     () => selectAttachmentProcessing(state.messages, state.isStreaming),
     [state.isStreaming, state.messages],
@@ -1044,6 +1129,7 @@ export default function ChatWorkspace() {
 
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
+      if (isPageCovered()) return;
       if (!matchesShortcut(event, SHORTCUTS.sideChat)) return;
       event.preventDefault();
       viewerPanelRef.current?.openSideChatTab();
@@ -1174,6 +1260,14 @@ export default function ChatWorkspace() {
   ]);
   const handleSessionTitleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLInputElement>) => {
+      // Half-typed pinyin: Enter and Escape belong to the input method. Drawn
+      // in place, this input has React's root, the document, as its first
+      // listener; the viewer panel's Escape is another one on the same node.
+      if (isImeComposing(event)) {
+        event.stopPropagation();
+        event.nativeEvent.stopImmediatePropagation();
+        return;
+      }
       if (event.key === "Enter") {
         event.preventDefault();
         void commitSessionTitleEdit();
@@ -1257,11 +1351,15 @@ export default function ChatWorkspace() {
           activeCapability: state.activeCapability,
           language: state.language,
           sessionId: state.sessionId,
+          selectedBranches: state.selectedBranches,
+          isStreaming: state.isStreaming,
         }),
       [
         state.activeCapability,
+        state.isStreaming,
         state.language,
         state.messages,
+        state.selectedBranches,
         state.sessionId,
       ],
     );
@@ -1281,15 +1379,36 @@ export default function ChatWorkspace() {
     lastEventCount: lastMessage?.events?.length,
   });
 
+  const onResourceMessageUnavailable = useCallback(() => {
+    notify(t("The original message could not be found."), { tone: "error" });
+  }, [t]);
+  useResourceMessageNavigation({
+    targetId: targetMessageId,
+    routeSessionId: sessionIdParam,
+    loadedSessionId: loadedSessionId === "" ? null :
+      sessionIdParam === state.sessionId && !sessionLoading && !sessionLoadFailed
+        ? sessionIdParam : loadedSessionId,
+    sessionId: state.sessionId,
+    sessionKey: state.sessionKey,
+    messages: state.messages,
+    selectedBranches: state.selectedBranches,
+    mounted: transcriptVisible && !sessionLoading && !sessionLoadFailed,
+    containerRef: messagesContainerRef,
+    shouldAutoScrollRef,
+    setNavigationBranches,
+    onUnavailable: onResourceMessageUnavailable,
+  });
+
   // ─── Turn navigator ───
   // One tick per question the user asked, rendered in the transcript's
   // left gutter (see ``TurnNavigator``). The outline is derived from the
   // same visible-path walk the message list uses, so switching an edit
   // branch reshapes both together.
-  const chatOutline = useMemo(
-    () => buildChatOutline(state.messages, state.selectedBranches),
+  const visiblePath = useMemo(
+    () => buildVisiblePath(state.messages, state.selectedBranches).messages,
     [state.messages, state.selectedBranches],
   );
+  const chatOutline = useMemo(() => buildVisibleChatOutline(visiblePath), [visiblePath]);
   /** Bring a question back on screen and mark where the user landed. */
   const jumpToTurn = useCallback(
     (key: string) => {
@@ -1377,6 +1496,8 @@ export default function ChatWorkspace() {
       const ctrl = new AbortController();
       loadAbortRef.current = ctrl;
       const cached = showCachedSession(sid);
+      // An empty id marks an in-flight revalidation, including cached sessions.
+      setLoadedSessionId("");
       setSessionLoading(!cached);
       setSessionLoadFailed(false);
 
@@ -1394,6 +1515,7 @@ export default function ChatWorkspace() {
           clearTimeout(timeout);
           if (!ctrl.signal.aborted) {
             loadAbortRef.current = null;
+            setLoadedSessionId(sid);
             setSessionLoading(false);
             // Settle at the bottom once the transcript is really laid out.
             // The layout-effect pin runs as the messages first render, when
@@ -1405,7 +1527,7 @@ export default function ChatWorkspace() {
             // Only on a cold open. A cached session is already painted at
             // the bottom and this resolves after a background revalidate —
             // re-arming there would yank a reader who had scrolled up.
-            if (!cached) {
+            if (!cached && targetMessageIdRef.current === null) {
               shouldAutoScrollRef.current = true;
               requestAnimationFrame(() => {
                 requestAnimationFrame(() => {
@@ -1426,7 +1548,10 @@ export default function ChatWorkspace() {
           });
           // A newer load (or the user's ✕) owns the state from here, and a
           // failed background refresh leaves the cached copy on screen.
-          if (!surface) return;
+          if (!surface) {
+            if (cached && (!ctrl.signal.aborted || timedOut)) setLoadedSessionId(sid);
+            return;
+          }
           loadAbortRef.current = null;
           setSessionLoading(false);
           setSessionLoadFailed(true);
@@ -1667,10 +1792,14 @@ export default function ChatWorkspace() {
     const refreshWhenVisible = () => {
       if (document.visibilityState === "visible") refresh();
     };
+    const unsubscribe = subscribeLLMOptionsInvalidation(() => {
+      void refreshLLMOptions({ background: true });
+    });
     window.addEventListener("focus", refresh);
     window.addEventListener("pageshow", refresh);
     document.addEventListener("visibilitychange", refreshWhenVisible);
     return () => {
+      unsubscribe();
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pageshow", refresh);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
@@ -1764,10 +1893,8 @@ export default function ChatWorkspace() {
       // the new capability has its own form that needs explicit confirm.
       setCapabilityConfigConfirmed(false);
       setCapMenuOpen(false);
-      // Create mode only makes sense on the plain chat loop (`cap.value`
-      // empty); any other mode drops it. Picking Create itself goes through
-      // `setCreateTarget` → the tray's `onChange`, which calls back here
-      // with `""` — a no-op for this guard.
+      // A saved create mode only works on the plain chat loop (`cap.value`
+      // empty); any other mode drops it.
       if (cap.value) setCreateTarget(null);
     },
     [
@@ -1913,7 +2040,8 @@ export default function ChatWorkspace() {
   // while a new turn streams — the in-flight assistant message has no result
   // event yet, so the walk falls through to the last completed turn and the
   // chip flips exactly once, when the new measurement lands.
-  const contextBudget = useContextBudget(state.messages);
+  const contextBudget = useContextBudget(visiblePath);
+  const budgetLeaf = tipMessageId(visiblePath);
 
   /**
    * Capability-config card rendered at the bottom of the Activity panel.
@@ -1933,8 +2061,8 @@ export default function ChatWorkspace() {
       return (
         <CapabilityConfigCard
           capability="deep_question"
-          confirmed={capabilityConfigConfirmed}
-          canConfirm={quizValidationErrors.length === 0}
+          confirmed={configConfirmed}
+          canConfirm={quizConfigValid && quizValidationErrors.length === 0}
           validationErrors={quizValidationErrors}
           onConfirm={handleConfirmCapabilityConfig}
         >
@@ -1943,6 +2071,8 @@ export default function ChatWorkspace() {
             onChange={handleChangeQuizConfig}
             uploadedPdf={quizPdf}
             onUploadPdf={handleUploadQuizPdf}
+            paperAttached={quizPaperAttached}
+            attachedPdfName={attachedPdfName}
           />
         </CapabilityConfigCard>
       );
@@ -1986,8 +2116,12 @@ export default function ChatWorkspace() {
     isQuizMode,
     isVisualizeMode,
     capabilityConfigConfirmed,
+    configConfirmed,
     handleConfirmCapabilityConfig,
     quizConfig,
+    quizConfigValid,
+    quizPaperAttached,
+    attachedPdfName,
     quizValidationErrors,
     quizPdf,
     handleChangeQuizConfig,
@@ -2175,20 +2309,6 @@ export default function ChatWorkspace() {
     e.stopPropagation();
   }, []);
 
-  const handleDrop = useCallback(
-    async (e: React.DragEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      setDragging(false);
-      dragCounter.current = 0;
-      const accepted = filterAndReportFiles(Array.from(e.dataTransfer.files));
-      if (!accepted.length) return;
-      const next = await Promise.all(accepted.map(fileToAttachment));
-      setAttachments((prev) => [...prev, ...next]);
-    },
-    [fileToAttachment, filterAndReportFiles],
-  );
-
   const handleAddFiles = useCallback(
     async (files: File[]) => {
       const accepted = filterAndReportFiles(files);
@@ -2197,6 +2317,24 @@ export default function ChatWorkspace() {
       setAttachments((prev) => [...prev, ...next]);
     },
     [fileToAttachment, filterAndReportFiles],
+  );
+
+  const handleDrop = useCallback(
+    async (e: React.DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setDragging(false);
+      dragCounter.current = 0;
+      const { files, unreadable } = await readDroppedFiles(e.dataTransfer);
+      if (unreadable.length)
+        showAttachmentError(
+          t("This folder is empty or too large: {{name}}", {
+            name: unreadable[0],
+          }),
+        );
+      await handleAddFiles(files);
+    },
+    [handleAddFiles, showAttachmentError, t],
   );
 
   // Connected subagents are stored as ``type: subagent`` KBs. Derive the
@@ -2218,7 +2356,7 @@ export default function ChatWorkspace() {
   );
   // How many times DeepTutor may consult the selected agent this turn. Seeded
   // from the configured default; the composer's stepper overrides it per turn.
-  const [subagentBudget, setSubagentBudget] = useState<number | null>(null);
+  const [roundOverride, setRoundOverride] = useState<{ key: string; value: number } | null>(null);
   const { selectedPartner, selectedPartnerGroup, setChoice: setPartnerChoice } =
     useChatPartnerChoice(state, resourceReuse.policy);
   // Who answers instead of DeepTutor. The conversation holds it, so a
@@ -2226,11 +2364,48 @@ export default function ChatWorkspace() {
   // becoming a session, and never follows them to another chat.
   const answerBy = selectedPartner || selectedPartnerGroup ? null : state.answerBy;
 
+  // Apply once after the draft's workspace sources have loaded. Never let a
+  // late settings response replace a manual choice or a different chat.
+  const consultTouched = useRef<string | null>(null);
+  const [consultWarning, setConsultWarning] = useState(false);
+  const consultKey = state.boundFromKey || state.sessionKey;
+  const [consultLoad, setConsultLoad] = useState<{ key: string; options: ConsultOptions | null } | null>(null);
+  const consultOptions = consultLoad?.key === consultKey ? consultLoad.options : null;
+  const consultLoadFailed = consultLoad?.key === consultKey && !consultOptions;
+  const newChat = !state.sessionId && !sessionIdParam && !state.createTarget &&
+    !state.workspaceMode && !state.noteDocumentId && !state.masteryPathId;
+  const subagentBudget = roundOverride?.key === consultKey ? roundOverride.value :
+    state.subagentConsultBudget ?? (newChat ? consultOptions?.settings.subagent_consult_budget : null) ??
+    consultOptions?.system_budget ?? null;
   useEffect(() => {
-    void getSubagentSettings()
-      .then((settings) => setSubagentBudget(settings.consult_budget))
-      .catch(() => undefined);
-  }, []);
+    let cancelled = false;
+    setConsultWarning(false);
+    void getChatConsult().then((options) => {
+      if (!cancelled) setConsultLoad({ key: consultKey, options });
+    }).catch(() => { if (!cancelled) setConsultLoad({ key: consultKey, options: null }); });
+    return () => { cancelled = true; };
+  }, [consultKey]);
+
+  useEffect(() => {
+    if (!newChat || !consultOptions || !knowledgeBasesLoaded ||
+        knowledgeBasesWorkspace !== state.workspaceId || !state.knowledgeBasesInitialized ||
+        consultTouched.current === consultKey) return;
+    consultTouched.current = consultKey;
+    if (selectedAgent || selectedPartner || selectedPartnerGroup || answerBy ||
+        (pendingAgentRef.current && !agentPreselectDoneRef.current)) return;
+    const choice = consultOptions.settings;
+    const ref = choice.knowledge_bases[0];
+    const agent = ref && agents.find((item) => sameKnowledgeBase(item.ref, ref));
+    if (unavailableConsult(consultOptions) || (ref && !agent)) {
+      setConsultWarning(true);
+    } else if (choice.consult_partner_id) {
+      setPartnerChoice(`partner:${choice.consult_partner_id}`);
+    } else if (agent) {
+      setKBs([...state.knowledgeBases, agent.ref]);
+    }
+  }, [newChat, consultOptions, knowledgeBasesLoaded, knowledgeBasesWorkspace, state.workspaceId,
+    state.knowledgeBasesInitialized, state.knowledgeBases, consultKey, selectedAgent, selectedPartner,
+    selectedPartnerGroup, answerBy, agents, setKBs, setPartnerChoice]);
 
   // Retry creates a sibling turn. Reply quotes an answer on the current
   // branch instead, so the two actions must never be active together.
@@ -2302,11 +2477,20 @@ export default function ChatWorkspace() {
       const targetKey = state.sessionKey;
       // An existing session saves its selector before the next turn starts.
       // The composer may be used immediately after changing the dropdown.
-      if (!(await waitForReplyLanguageSave(
+      const pendingReplyLanguageSave =
         replyLanguageSaveRef.current?.key === state.sessionKey
           ? replyLanguageSaveRef.current.pending
-          : null,
-      ))) return false;
+          : null;
+      if (
+        pendingReplyLanguageSave &&
+        !(await waitForReplyLanguageSave(pendingReplyLanguageSave))
+      ) {
+        return false;
+      }
+      if (newChat && !consultOptions && !consultLoadFailed) {
+        notify(t("Loading..."));
+        return false;
+      }
       if (!state.sessionId && !state.knowledgeBasesInitialized) {
         if (knowledgeBasesFailed) void refreshKnowledgeBases();
         notify(t(knowledgeBasesFailed ? "guidedLearning.loadKbFailed" : "Loading..."), { tone: "error" });
@@ -2338,6 +2522,12 @@ export default function ChatWorkspace() {
           !selectedMemoryFiles.length)
       )
         return false;
+
+      // A reply to a question that has since closed skips the composer's gate.
+      if (isQuizMode && !configConfirmed) {
+        ensureActivityPanelOpen();
+        return false;
+      }
 
       const quizPrompt = content.trim().toLowerCase();
       const isPlaceholderQuizPrompt = new Set([
@@ -2385,14 +2575,16 @@ export default function ChatWorkspace() {
           const b64 = extractBase64FromDataUrl(
             await readFileAsDataUrl(quizPdf),
           );
+          // The server mimics the first PDF it finds, so the paper chosen in
+          // the form goes ahead of any PDF attached to the message.
           extraAttachments = [
-            ...extraAttachments,
             {
               type: "pdf",
               filename: quizPdf.name,
               base64: b64,
               mime_type: "application/pdf",
             },
+            ...extraAttachments,
           ];
         }
       }
@@ -2403,12 +2595,15 @@ export default function ChatWorkspace() {
       }
       // When a connected agent is selected, carry the per-turn consult budget
       // (how many times DeepTutor may ask it) so the subagent capability uses it.
-      if (selectedAgent && subagentBudget) {
+      if ((selectedAgent || selectedPartner || (newChat && consultOptions?.settings.subagent_consult_budget)) && subagentBudget) {
         config = { ...(config ?? {}), subagent_consult_budget: subagentBudget };
       }
-      if (selectedPartner) config = { ...(config ?? {}), consult_partner_id: selectedPartner, answer_by: "" };
+      if (selectedPartner) config = { ...(config ?? {}), answer_by: "" };
       if (selectedPartnerGroup) config = { ...(config ?? {}), partner_discussion_group_id: selectedPartnerGroup, answer_by: "" };
       config = { ...(config ?? {}),
+        // Explicit empty means the composer has no Partner, including when a
+        // suggested target was cleared. Never re-apply it behind the user's back.
+        consult_partner_id: selectedPartner ?? "",
         _resource_reuse: resourceReuse.policy,
         _persistent_knowledge_bases: retainedKnowledgeBases(state.knowledgeBases, agentRefSet, resourceReuse.policy),
       };
@@ -2513,6 +2708,7 @@ export default function ChatWorkspace() {
       notebookReferencesPayload,
       questionNotebookReferencesPayload,
       quizConfig,
+      configConfirmed,
       quizPdf,
       researchConfig,
       researchValidation,
@@ -2537,6 +2733,9 @@ export default function ChatWorkspace() {
       knowledgeBasesFailed,
       refreshKnowledgeBases,
       subagentBudget,
+      newChat,
+      consultOptions,
+      consultLoadFailed,
       selectedPartnerGroup,
       selectedPartner,
       setPartnerChoice,
@@ -2562,6 +2761,7 @@ export default function ChatWorkspace() {
       _topic: string,
       originalConfig?: Record<string, unknown> | null,
       originalSnapshot?: MessageRequestSnapshot | null,
+      researchOutlineId?: MessageId,
     ) => {
       const config: Record<string, unknown> = {
         ...(originalConfig ?? {
@@ -2589,6 +2789,7 @@ export default function ChatWorkspace() {
           displayUserMessage: false,
           persistUserMessage: false,
           requestSnapshotOverride,
+          researchOutlineId,
           bookReferences: originalSnapshot?.bookReferences,
           readingReferences: originalSnapshot?.readingReferences,
         },
@@ -2661,6 +2862,20 @@ export default function ChatWorkspace() {
     resendLastMessage();
   }, [resendLastMessage]);
 
+  // After a provider refuses a request the way out is another model, and Resend
+  // sends with whichever one is selected.
+  const handleChangeModel = useCallback(() => {
+    const trigger = composerRef.current?.querySelector<HTMLButtonElement>(
+      "button[data-model-selector]",
+    );
+    if (trigger && !trigger.disabled) {
+      trigger.focus();
+      trigger.click();
+    } else {
+      router.push("/settings/llm");
+    }
+  }, [router]);
+
   const handleToggleKB = useCallback(
     (name: string) => {
       const current = state.knowledgeBases;
@@ -2702,6 +2917,8 @@ export default function ChatWorkspace() {
   );
   const handleSelectAgent = useCallback(
     (name: string | null) => {
+      consultTouched.current = consultKey;
+      setConsultWarning(false);
       // Single-select: clear any selected agent, then set the new one (if any).
       const withoutAgents = state.knowledgeBases.filter(
         (n) => !knowledgeBaseSetHas(agentRefSet, n),
@@ -2709,7 +2926,7 @@ export default function ChatWorkspace() {
       const ref = agents.find((agent) => agent.name === name)?.ref ?? name;
       setKBs(ref ? [...withoutAgents, ref] : withoutAgents);
     },
-    [setKBs, state.knowledgeBases, agentRefSet, agents],
+    [setKBs, state.knowledgeBases, agentRefSet, agents, consultKey],
   );
   // Asking someone and handing the turn to someone exclude each other, and
   // so do the three ways of asking: one helper per turn.
@@ -2756,9 +2973,6 @@ export default function ChatWorkspace() {
   const handleSelectPersonaPicker = useCallback(() => {
     // The @space "Persona" entry now opens the session persona selector.
     setPersonaSelectorOpen(true);
-  }, []);
-  const handleSelectMemoryPicker = useCallback(() => {
-    setShowMemoryPicker(true);
   }, []);
   const handleRemoveHistory = useCallback((sessionId: string) => {
     setSelectedHistorySessions((prev) =>
@@ -2862,13 +3076,6 @@ export default function ChatWorkspace() {
     },
     [],
   );
-  const handleCloseMemoryPicker = useCallback(() => {
-    setShowMemoryPicker(false);
-    setSpaceMenuOpen(true);
-  }, []);
-  const handleApplyMemoryFiles = useCallback((files: SpaceMemoryFile[]) => {
-    setSelectedMemoryFiles(files);
-  }, []);
   const handleCloseSaveModal = useCallback(() => {
     setShowSaveModal(false);
   }, []);
@@ -3041,25 +3248,29 @@ export default function ChatWorkspace() {
                   </div>
                 </div>
               ) : !hasMessages ? (
-                // Clipped rather than pushed under the header when a short
-                // window leaves the greeting no room.
+                // The greeting is bottom-aligned inside the space above the
+                // composer. Its mobile padding/type lives in modern.css so
+                // the composer and starters keep their original placement.
                 <div
                   data-chat-empty-state="true"
-                  className="flex w-full flex-1 min-h-0 items-end justify-center overflow-hidden pb-14 px-6"
+                  className="dt-chat-empty-state flex w-full flex-1 min-h-0 items-end justify-center overflow-hidden pb-14 px-6"
                 >
-                  <div className="w-full max-w-[960px] flex items-center justify-center gap-4">
-                    <Image
-                      src="/brand/black-logo.png"
-                      alt="DeepTutor"
-                      width={40}
-                      height={40}
-                      sizes="40px"
-                      className="h-10 w-10 select-none dark:invert"
-                      draggable={false}
-                    />
-                    <h1 className="font-serif text-[40px] font-medium leading-[1.1] tracking-[-0.015em] text-[var(--foreground)]">
-                      {t(welcomeGreeting)}
-                    </h1>
+                  <div className="dt-chat-empty-greeting flex w-full max-w-[960px] flex-col items-center justify-center gap-2.5">
+                    <div className="dt-chat-empty-heading relative z-[1] flex w-full items-center justify-center gap-4">
+                      <Image
+                        src="/brand/black-logo.png"
+                        alt="DeepTutor"
+                        width={40}
+                        height={40}
+                        sizes="40px"
+                        className="h-10 w-10 select-none dark:invert"
+                        draggable={false}
+                      />
+                      <h1 className="dt-chat-empty-title font-serif text-[40px] font-medium leading-[1.1] tracking-[-0.015em] text-[var(--foreground)]">
+                        <LayoutChatGreeting fallback={t(welcomeGreeting)} />
+                      </h1>
+                    </div>
+                    <ChatAnniversaryEffect hasMessages={hasMessages} />
                   </div>
                 </div>
               ) : (
@@ -3120,6 +3331,7 @@ export default function ChatWorkspace() {
                         canResendLastTurn={state.lastTurnFailed}
                         onResendLastTurn={handleResendMessage}
                         onRetryTurn={handleRetryTurn}
+                        onChangeModel={handleChangeModel}
                         onConfirmOutline={handleConfirmOutline}
                         onPreviewAttachment={handlePreviewMessageAttachment}
                         onOpenConsultation={(events) => {
@@ -3191,7 +3403,10 @@ export default function ChatWorkspace() {
                  the message, so the error belongs next to the composer — not
                  rendered as an assistant reply — with the message's text kept
                  above, marked unsent, and retryable. */}
-              {state.submissionFailed ? (
+              {/* Until the session in the URL loads, the adapter still
+                 selects a draft: its failure, and its Resend, are not this
+                 conversation's. */}
+              {state.submissionFailed && !sessionLoading && !sessionLoadFailed ? (
                 <div
                   role="alert"
                   data-submission-error="true"
@@ -3217,6 +3432,10 @@ export default function ChatWorkspace() {
                         ? t("Message text was saved, but its attachments or settings could not be restored. Copy it and send again.")
                         : state.submissionNoLlmAccess
                         ? null
+                        : state.submissionUnconfirmed
+                        // No promise here: not every server recognises a repeat,
+                        // and none reruns a failed turn for free.
+                        ? t("It isn't known whether the server received this message. It may still be working on it. Resending may repeat the message or be billed again.")
                         // An admission rejection carries the server's own
                         // reason (#2637): show it rather than claiming a
                         // network failure the server never reported.
@@ -3235,9 +3454,24 @@ export default function ChatWorkspace() {
                   </div>
                 </div>
               ) : null}
+              {consultLoadFailed && newChat && (
+                <p role="alert" className="mx-auto max-w-[960px] px-6 text-sm text-[var(--destructive)]">
+                  {t("Failed to load settings")}
+                </p>
+              )}
+              {(consultWarning || (selectedPartner && consultOptions && !Object.hasOwn(consultOptions.partners, selectedPartner))) && (
+                <p role="alert" className="mx-auto max-w-[960px] px-6 pb-1 text-sm text-[var(--destructive)]">
+                  {t("consult.unavailable")}{" "}
+                  <button type="button" className="underline" onClick={() => {
+                    consultTouched.current = consultKey;
+                    setConsultWarning(false);
+                    setPartnerChoice(null);
+                  }}>{t("Clear")}</button>
+                </p>
+              )}
               <ChatComposer
                 customizable
-                inputDisabled={sessionLoading || sessionLoadFailed || sendPreflight}
+                inputDisabled={sessionLoading || sessionLoadFailed || sendPreflight || (newChat && !consultOptions && !consultLoadFailed)}
                 composerRef={composerRef}
                 capMenuRef={capMenuRef}
                 capBtnRef={capBtnRef}
@@ -3249,7 +3483,7 @@ export default function ChatWorkspace() {
                 workspaceId={state.workspaceId || ""}
                 spaceMenuOpen={spaceMenuOpen}
                 hasMessages={hasMessages}
-                conversationShell={Boolean(sessionIdParam)}
+                conversationShell={Boolean(sessionIdParam) && !emptyHome}
                 attachments={attachments}
                 attachmentError={attachmentError}
                 attachmentProcessing={attachmentProcessing}
@@ -3265,7 +3499,7 @@ export default function ChatWorkspace() {
         selectedPartner={selectedPartner}
         onSelectPartner={handleSelectPartner}
                 subagentBudget={subagentBudget}
-                onSubagentBudgetChange={setSubagentBudget}
+                onSubagentBudgetChange={(value) => setRoundOverride({ key: consultKey, value })}
                 llmOptions={llmOptions}
                 activeLLMDefault={activeLLMDefault}
                 llmSelection={state.llmSelection}
@@ -3275,6 +3509,10 @@ export default function ChatWorkspace() {
                   void refreshLLMOptions({ force: true })
                 }
                 contextBudget={contextBudget}
+                previewDraftBudget
+                contextBranch={state.sessionId && isPersistedMessageId(budgetLeaf) && !sessionLoading && !sessionLoadFailed
+                  ? { sessionId: state.sessionId, leafMessageId: budgetLeaf, language: state.language, workspaceId: sessionStoreId }
+                  : undefined}
                 selectedBookReferences={selectedBookReferences}
                 selectedReadingReferences={selectedReadingReferences}
                 selectedNotebookRecords={selectedNotebookRecords}
@@ -3288,7 +3526,7 @@ export default function ChatWorkspace() {
                 isStreaming={state.isStreaming}
                 isVisualizeMode={isVisualizeMode}
                 capabilityNeedsConfig={capabilityNeedsConfig}
-                capabilityConfigConfirmed={capabilityConfigConfirmed}
+                capabilityConfigConfirmed={configConfirmed}
                 onRequestConfigConfirm={ensureActivityPanelOpen}
                 capabilities={visibleCapabilities}
                 onSetCapMenuOpen={setCapMenuOpen}
@@ -3306,7 +3544,6 @@ export default function ChatWorkspace() {
                 onSelectAgentsPicker={handleSelectAgentsPicker}
                 onSelectQuestionBankPicker={handleSelectQuestionBankPicker}
                 onSelectPersonaPicker={handleSelectPersonaPicker}
-                onSelectMemoryPicker={handleSelectMemoryPicker}
                 onClearPersona={handleClearPersona}
                 personaSelection={state.personaSelection}
                 onPersonaSelectionChange={setPersonaSelection}
@@ -3389,23 +3626,20 @@ export default function ChatWorkspace() {
                 inputPlaceholder={askHint || undefined}
                 inputPlaceholderCompletion={askHint}
               />
-              {/* Starters sit between the composer and the spacer, so they ride
-                up with the composer on the empty screen and disappear the
-                moment the conversation has a first message. Picking one only
-                writes it into the composer: sending stays the learner's. */}
-              {!hasMessages && !sessionLoading && !sessionLoadFailed ? (
-                <StarterSuggestions
-                  workspaceId={state.workspaceId || ""}
-                  onPick={handlePrefillComposer}
-                  disabled={state.isStreaming}
-                />
-              ) : null}
-              {!sessionIdParam ? (
-                <div
-                  aria-hidden="true"
-                  className="shrink-0"
-                  style={{ flexGrow: hasMessages ? 0 : 1.4 }}
-                />
+              {/* The ways in disappear the moment the conversation has a first
+                message. Picking one only writes it into the composer: sending
+                stays the learner's. Their box takes a fixed share of the page
+                (basis 0), so cards that arrive late fill it instead of pushing
+                the composer out from under the pointer. */}
+              {emptyHome ? (
+                <div className="dt-chat-home-ways w-full" style={{ flex: "2.2 0 0px" }}>
+                  <StarterSuggestions
+                    workspaceId={state.workspaceId || ""}
+                    onPick={handlePrefillComposer}
+                    disabled={state.isStreaming}
+                  />
+                  <LayoutChatResume />
+                </div>
               ) : null}
             </div>
             <NotebookRecordPicker
@@ -3440,12 +3674,6 @@ export default function ChatWorkspace() {
               initialSelected={selectedQuestionEntries}
               onClose={handleCloseQuestionBankPicker}
               onApply={handleApplyQuestionEntries}
-            />
-            <MemoryPicker
-              open={showMemoryPicker}
-              initialFiles={selectedMemoryFiles}
-              onClose={handleCloseMemoryPicker}
-              onApply={handleApplyMemoryFiles}
             />
             <SaveToNotebookModal
               open={showSaveModal}

@@ -1,68 +1,93 @@
 ---
-title: Skill 扩展
-description: 使用内置 Skill、本地创作、ClawHub 或 EduHub 社区目录，为 DeepTutor 加入可复用的 SKILL.md 工作手册。
+title: 技能、HTML 网页与 EduHub
+description: 通过对话创建模式编写开放标准 SKILL.md 工作手册与离线互动 HTML 网页，经安全闸门从 EduHub 导入资源，或一键向社区贡献。
 quadrant: how-to
 ---
 
-Skill 是模型按需读取的 **`SKILL.md` 工作手册**。它不用增加新的可执行服务，就能教给 DeepTutor 一套流程、风格或领域行为。
+**技能（Skill）**是模型按需读取的 **`SKILL.md` 工作手册**，无需额外部署可执行服务即可教会 DeepTutor 一套评审标准、解题套路或学科工作流。DeepTutor 完整兼容开放的 [Agent Skills](https://agentskills.io/specification) 规范（可与 Claude Code、Codex 等智能体双向直接通用），配合归属账号的**互动 HTML 网页**（`/space/html`），并在应用内原生集成了 [EduHub](/zh-cn/eduhub/) 开源社区目录。
 
-## 浏览与管理 Skill
+## 1. 浏览、创建与管理技能作用域
 
-打开**个性化 → Skills**。Skill 支持标签与搜索；内置 office skill（`docx`、`pdf`、`pptx`、`xlsx`）和预设为只读，你自己的 Skill 则可以随着工作流持续演进。
+打开**账号菜单 → 应用与扩展 → 技能**（`/space/skills`），即可检索内置只读技能（`docx`、`pdf`、`pptx`、`xlsx` 及辅助编写技能的 `skill-creator`）与你自建的可编辑技能。
 
 ![技能库](/screenshots/dev/skills.png)
 
-一个实用的 Skill 应说明**什么时候使用**、需要哪些输入、哪些步骤或约束不可忽略，以及成功输出是什么样子。内置的 `skill-creator` 会帮助你写出这套结构，不必从空文件开始。
-
-## Skill 格式
-
-DeepTutor 的 Skill 遵循开放的 [Agent Skills](https://agentskills.io/specification) 规范，与 Claude、Codex 等兼容 Agent 使用同一种格式。把其他 Agent 的 Skill 文件夹复制进你的技能库即可直接使用；在 DeepTutor 里写的 Skill 也能在这些 Agent 中使用。
-
 ```markdown
 ---
-name: my-skill              # a-z、0-9 和单个连字符；与文件夹同名
-description: 做什么、什么时候用。
-metadata:                   # 可选，值都是字符串
+name: my-skill              # 小写字母、数字与单连字符；与文件夹同名
+description: 做什么、什么时候触发使用。
+metadata:                   # 可选，键值均为字符串
   tags: study, recall       # DeepTutor 技能库标签
-  deeptutor-always: "true"  # 每轮都注入，而不是按需读取
+  deeptutor-always: "true"  # 每轮固定注入，而非按需读取
 ---
 ```
 
-frontmatter 只包含 `name`、`description`、`license`、`compatibility`、`allowed-tools` 和 `metadata`。DeepTutor 自己的设置放在 `metadata` 下（`tags`、`deeptutor-always`、`deeptutor-requires-bins`、`deeptutor-requires-env`、`deeptutor-requires-sandbox`）。仍使用旧的顶层 `tags`、`always`、`requires` 字段的 Skill 照常可用，下次保存时会自动转换。
+1. 在 **Skill library** 选择写入目标（通用流程放**账号共享技能**，特定课程变体放对应**工作区技能库**）。
+2. 新建技能并写清触发时机、输入要素、关键约束与输出格式（配套参考文档可并排放在同一目录下）。
+3. 在**设置 → 工作区**中勾选允许该工作区使用此技能，再回到对话中用真实小任务验证效果。
 
-## 从 EduHub 导入
+同名技能按 **工作区本地 → 账号自有 → 管理员分配 → 内置预设** 的优先级解析，方便针对单门课程微调而不影响全局共享版本。
 
-选择 **Import from EduHub**，可以直接浏览社区 Skill 并下载到自己的库里。导入内容通过安全闸门后才会可用。发现、审阅、安全检查、发布与版本管理详见 [EduHub](/zh-cn/docs/customize/eduhub/)。
+### 在对话里创建技能或 HTML 网页
 
-## 从 CLI 安装
+在输入框下方的**模式**旁边点击**创建**，选择**技能**或 **HTML**，再描述你想要的内容。创建模式是叠加运行的——普通对话的工具、知识库和附件都会保持可用，方便基于现有材料边聊边打磨。
 
-CLI 可以从 EduHub 和其他目录安装 Skill：
+DeepTutor 会输出一张内联**草稿卡片**（`CreationDraftCard`），支持直接编辑字段、查看参考材料，HTML 草稿还能在卡片里实时沙盒运行预览。点击**确认并保存**之前不会写入磁盘；想修改草稿，直接说哪里要改即可查看更新后的卡片。
+
+保存后的技能会出现在**账号菜单 → 应用与扩展 → 技能**（`/space/skills`），保存后的互动网页会出现在**账号菜单 → 个性化 → HTML 网页**（`/space/html`），随时可以打开、下载、分享或删除。
+
+#### 离线沙盒 HTML 校验
+
+互动 HTML 网页属于你的账号，且始终在无网络、与 DeepTutor 数据隔离的沙盒中运行。在草稿允许保存之前，DeepTutor 的校验器（`check_page()`）会检查文档是否完全自包含：
+
+- 必须以 `<!doctype html>` 开头、包含 `<html>` 根节点，并提供非空 `<title>`（用作网页显示名称）。
+- 禁止无法在离线沙盒安全运行的标签（`<base>`、`<iframe>`、`<object>`、`<embed>`、`<form>` 与 `<meta http-equiv="refresh">`）。
+- 脚本、样式和媒体资源必须全部内联——指向外部文件的 `src`/`href`/`srcset` 属性以及 CSS `@import`、`url(...)` 会被拒绝（仅允许页内 `#` 锚点与 `data:` URI）。
+
+### 把技能拖进对话安装
+
+把技能文件夹、ZIP 压缩包或单个 `SKILL.md` 拖进输入框，说一句“装上这个”，或者直接发送。DeepTutor 会先读内容，告诉你这个技能做什么、有什么要留意的，再给出一张安装卡片，写明文件数量、是否带脚本，以及哪些文件不会装进来。
+
+- 只有你点击**安装**后才会写入账号技能库，而且是原样复制文件，不经过模型改写。
+- 一个压缩包里有多个技能时，告诉 DeepTutor 要装哪几个，每个技能一张卡片。
+- 已有同名技能时，按钮会变成**替换**，点击后才会覆盖。
+- 如果当前工作区限定了可用技能，新技能会一并加进它的可用列表。从下一条消息起就能使用。
+- 技能自带的脚本可以被读取，但不能直接运行；图片、PDF 等文件不会装进来。
+
+只想了解一个技能是否可靠，也可以拖进来直接问，不必安装。伙伴的对话不支持这样安装，请在伙伴设置里选择技能；受限的学习账号也不能安装技能。
+
+<a id="eduhub"></a>
+
+## 2. 从 EduHub 与 CLI 导入社区技能与课件
+
+在**账号菜单 → 应用与扩展 → 技能 → Import from EduHub**（或网页端 [EduHub](/zh-cn/eduhub/)）可按分类检索社区技能、查看版本说明并一键导入目标技能库；也可通过 CLI 从默认 EduHub 或外部目录安装：
 
 ```bash
-deeptutor skill install <slug>            # 默认目录 EduHub
-deeptutor skill install clawhub:<slug>
+deeptutor skill install <slug>            # 默认从 EduHub 安装
+deeptutor skill install clawhub:<slug>    # 通过前缀从 ClawHub 安装
 ```
 
-要把 Skill 分享到 EduHub，请提交一个添加该 Skill 文件夹的 Pull Request，详见 [EduHub](/zh-cn/docs/customize/eduhub/)。全部 `deeptutor skill` 命令见 [CLI 参考](/zh-cn/docs/developers/reference/cli/)。
+### 五步安装安全闸门
 
-## 创建、测试与维护技能
+外部技能包正式启用前，DeepTutor 会自动执行五道安全校验：
 
-1. 打开**个性化 → 技能**，在 **Skill library（技能库）**选择账号共享技能或某个工作区。这里的选择决定写入位置，不取决于打开个性化之前正在查看哪个工作区。
-2. 创建技能，填写明确的名字与说明，编写 `SKILL.md`。写清输入、重要约束与输出形式；需要的配套文件放在指令旁边。
-3. 在**设置 → 工作区**中允许目标工作区使用该技能；回到主页，再用输入框的技能选择缩小当前对话的范围，以真实小任务测试。
-4. 根据结果修改指令。删除前检查使用提示列出的工作区，替换或移除相应选择，以免后续流程缺少技能。
+1. 校验目录元数据与审核状态；
+2. 防路径穿越解压至受控目录；
+3. 拦截二进制程序与不安全归档内容；
+4. 扫描提示词自注入风险模式；
+5. 记录来源与版本号以便后续升级（在敏感工作流中启用前，仍建议亲自审阅一遍 `SKILL.md` 正文）。
 
-运行时的同名技能优先级是：工作区本地、账号自有、管理员分配、内置。工作区允许列表仍然生效，因此本地版本能定制一个已启用技能，而不改变其他课程的共享版本。
+### 在对话中使用 EduHub
 
-## 技能如何连接学习
+告诉 DeepTutor 你想学什么，它可以搜索 EduHub，并在回答下方展示合适的资源卡片。点击课件卡片的**打开**，互动 HTML 就在对话里展开运行；技能卡片带有**安装**按钮，点击后才会装进你的技能库。课件在隔离的沙箱中运行，无法联网，也无法读取你的 DeepTutor 数据。搜索到某个资源时，DeepTutor 会把它的编号发给 EduHub，让它公开显示的搜索次数加一；你的问题不会发送。
 
-评分表技能可以指导资源中文档的反馈，复习技能可以指导主页围绕同一课程的对话。引导式学习的学习输入框也使用工作区允许的技能。技能提供流程，不保存学习进度，也不替代课程来源材料。
+## 3. 一键向 EduHub 贡献技能或互动 HTML 课件
 
-把通用流程放在账号库，把课程变体放在工作区库。复制到 Partner 私有库的技能是快照；绑定工作区的 Partner 则读取该工作区的实时资源。
+在 DeepTutor 里打开你自己写的技能（`/space/skills`）或已保存的 HTML 网页（`/space/html`），点击**贡献到 EduHub**。应用内弹窗支持直接下载打包文件，并一键复制给 AI 编程助手的提示词，由它与你一起准备 Pull Request。也可以查看官网的[参与共建](https://deeptutor.info/zh-cn/contribute/)页面。
 
-## 另见
+所有 EduHub 条目均以纯文件形式存放在主仓中：
 
-- [个性化](/zh-cn/docs/customize/)——账号资源架与工作区选择
-- [EduHub](/zh-cn/docs/customize/eduhub/)——发现并发布社区 Skill
-- [MCP 扩展](/zh-cn/docs/customize/mcp/)——连接运行在 DeepTutor 之外的工具
-- [CLI 命令](/zh-cn/docs/developers/reference/cli/)——完整命令参考
+- **技能**位于 `eduhub/skills/<你的 GitHub 用户名>/<技能名>/` ——包含标准 `SKILL.md`（及可选附属文件）与一张 `eduhub.json` 目录卡片（将 `category` 归入 `academics`、`skills-interests`、`educators` 或 `companions`，并填写 `tags` 与 `version`）。
+- **互动 HTML 课件**位于 `eduhub/interactives/<你的 GitHub 用户名>/<课件名>/` ——包含自包含的 `index.html` 与对应的 `eduhub.json` 目录卡片。
+
+向 `dev` 分支提交 PR 即可由自动化脚本校验作者归属与离线 HTML 安全性，详见[技能提交说明](https://github.com/HKUDS/DeepTutor/tree/dev/eduhub#how-to-submit-a-skill)与 [CLI 命令参考](/zh-cn/docs/developers/reference/cli/)。

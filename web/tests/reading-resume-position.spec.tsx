@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
 const view = vi.hoisted(() => ({
   jump: undefined as undefined | null | { locator: number; nonce: number },
   locate: null as null | ((locator: number) => void),
+  navigate: null as null | ((locator: number, nonce?: number) => void),
 }))
 
 vi.mock('@/lib/reading-api', async importOriginal => ({
@@ -27,12 +28,15 @@ vi.mock('@/components/reading/PdfDocumentView', () => ({
   PdfDocumentView: ({
     jump,
     onVisibleLocatorChange,
+    onPositionChange,
   }: {
     jump: null | { locator: number; nonce: number }
     onVisibleLocatorChange: (locator: number) => void
+    onPositionChange: (locator: number, nonce?: number) => void
   }) => {
     view.jump = jump
     view.locate = onVisibleLocatorChange
+    view.navigate = onPositionChange
     return <div data-testid="doc" />
   },
 }))
@@ -85,7 +89,9 @@ describe('resuming the stored reading position', () => {
   beforeEach(() => {
     view.jump = undefined
     view.locate = null
+    view.navigate = null
     api.getReadingPosition.mockClear()
+    api.saveReadingPosition.mockClear()
   })
 
   it('keeps the resume jump when the chat session arrives after it', async () => {
@@ -111,5 +117,30 @@ describe('resuming the stored reading position', () => {
     await act(async () => undefined)
 
     expect(view.jump ?? null).toBeNull()
+  })
+
+  it('only starts confirmed writes within the existing mount debounce', async () => {
+    vi.useFakeTimers()
+    try {
+      const first = render(<ReaderPane onClose={() => undefined} sessionId="first" />)
+      act(() => view.locate?.(1))
+      await act(() => vi.advanceTimersByTimeAsync(400))
+      expect(api.saveReadingPosition).not.toHaveBeenCalled()
+
+      act(() => view.navigate?.(4))
+      first.unmount()
+      await act(() => vi.advanceTimersByTimeAsync(400))
+      expect(api.saveReadingPosition).not.toHaveBeenCalled()
+
+      const next = render(<ReaderPane onClose={() => undefined} sessionId="next" />)
+      act(() => view.navigate?.(1))
+      await act(() => vi.advanceTimersByTimeAsync(400))
+      expect(api.saveReadingPosition).toHaveBeenCalledExactlyOnceWith("m1", {
+        locator: 1, source_anchor: "", percentage: 0.01,
+      })
+      next.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
