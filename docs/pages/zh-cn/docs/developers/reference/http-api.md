@@ -1195,6 +1195,7 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `DELETE` | `/api/sessions/{session_id}/purge` |
 | `PUT` | `/api/sessions/{session_id}/branch-selection` |
 | `DELETE` | `/api/sessions/{session_id}/messages/{message_id}` |
+| `POST` | `/api/sessions/{session_id}/attachments/{attachment_id}/skill` |
 | `POST` | `/api/sessions/{session_id}/quiz-results` |
 
 #### `settings:public_router` — `/api/settings` · public

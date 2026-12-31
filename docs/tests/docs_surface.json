@@ -575,6 +575,7 @@
     "/api/sessions/submission-replacement",
     "/api/sessions/{session_id}",
     "/api/sessions/{session_id}/ask-hint",
+    "/api/sessions/{session_id}/attachments/{attachment_id}/skill",
     "/api/sessions/{session_id}/branch-selection",
     "/api/sessions/{session_id}/compact",
     "/api/sessions/{session_id}/context-summary",

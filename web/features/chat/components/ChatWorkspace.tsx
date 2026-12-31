@@ -105,6 +105,7 @@ import { RESPONSE_LANGUAGE_OPTIONS } from "@/features/settings/store/response-la
 import type { FilePreviewSource } from "@/components/chat/preview/previewerFor";
 import type { LLMSelection, StreamEvent } from "@/features/chat/model/protocol";
 import { selectAttachmentProcessing } from "@/features/chat/selectors/attachment-processing";
+import { readDroppedFiles } from "@/lib/dropped-files";
 import {
   extractBase64FromDataUrl,
   readFileAsDataUrl,
@@ -2308,20 +2309,6 @@ export default function ChatWorkspace() {
     e.stopPropagation();
   }, []);
 
-  const handleDrop = useCallback(
-    async (e: React.DragEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      setDragging(false);
-      dragCounter.current = 0;
-      const accepted = filterAndReportFiles(Array.from(e.dataTransfer.files));
-      if (!accepted.length) return;
-      const next = await Promise.all(accepted.map(fileToAttachment));
-      setAttachments((prev) => [...prev, ...next]);
-    },
-    [fileToAttachment, filterAndReportFiles],
-  );
-
   const handleAddFiles = useCallback(
     async (files: File[]) => {
       const accepted = filterAndReportFiles(files);
@@ -2330,6 +2317,24 @@ export default function ChatWorkspace() {
       setAttachments((prev) => [...prev, ...next]);
     },
     [fileToAttachment, filterAndReportFiles],
+  );
+
+  const handleDrop = useCallback(
+    async (e: React.DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setDragging(false);
+      dragCounter.current = 0;
+      const { files, unreadable } = await readDroppedFiles(e.dataTransfer);
+      if (unreadable.length)
+        showAttachmentError(
+          t("This folder is empty or too large: {{name}}", {
+            name: unreadable[0],
+          }),
+        );
+      await handleAddFiles(files);
+    },
+    [handleAddFiles, showAttachmentError, t],
   );
 
   // Connected subagents are stored as ``type: subagent`` KBs. Derive the

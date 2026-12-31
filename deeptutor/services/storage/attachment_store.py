@@ -113,6 +113,9 @@ class AttachmentStore(Protocol):
         return ``None`` and the router will then fall back to a redirect.
         """
 
+    def find(self, session_id: str, attachment_id: str) -> tuple[Path, str] | None:
+        """Return ``(path, filename)`` of an attachment known only by its id."""
+
 
 class LocalDiskAttachmentStore:
     """Default :class:`AttachmentStore` backend writing to local disk.
@@ -254,6 +257,21 @@ class LocalDiskAttachmentStore:
         legacy = LocalDiskAttachmentStore(self._legacy_root)
         target = legacy._safe_join(session_id, stored)
         return target if target is not None and target.is_file() else None
+
+    def find(self, session_id: str, attachment_id: str) -> tuple[Path, str] | None:
+        if not attachment_id:
+            return None
+        prefix = f"{attachment_id}_"
+        for root in filter(None, (self._root, self._legacy_root)):
+            store = LocalDiskAttachmentStore(root)
+            session_dir = store._session_dir(session_id)
+            if not session_dir.is_dir() or session_dir.is_symlink():
+                continue
+            for entry in sorted(session_dir.iterdir()):
+                if entry.name.startswith(prefix) and store._safe_join(session_id, entry.name):
+                    if entry.is_file():
+                        return entry, entry.name[len(prefix) :]
+        return None
 
     async def materialize_session(self, session_id: str) -> None:
         """Move earlier uploads into the selected workspace before tool discovery."""
