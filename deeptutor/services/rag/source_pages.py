@@ -136,7 +136,10 @@ def _list_item_pieces(value: Any) -> list[str]:
 def _block_text(block: dict[str, Any]) -> str:
     """Readable text of one content_list block, including list entries."""
     pieces = [str(block.get(k) or "") for k in ("text", "content", "table_body")]
-    for name in ("image_caption", "table_caption", "table_footnote"):
+    fields = ["image_caption", "table_caption", "table_footnote"]
+    if str(block.get("code_body") or "").strip():
+        fields.extend(("code_caption", "code_body", "code_footnote"))
+    for name in fields:
         value = block.get(name) or []
         if isinstance(value, list):
             pieces.extend(str(v) for v in value)
