@@ -102,6 +102,69 @@ def test_server_rejects_incorrect_answer_with_success_rating(bank):
     assert repo.state(entry["id"])["review_count"] == 0
 
 
+def test_question_bank_editor_round_trips_explicit_keys_over_matching_text(bank):
+    _, _, client = bank
+    payload = {
+        "question": "Pick two",
+        "question_type": "multi_choice",
+        "options": {"A": "Alpha", "B": "A,C", "C": "Gamma"},
+        "correct_answer": "A,C",
+    }
+    # Plain import keeps its existing interpretation.
+    assert normalize_question(payload)["correct_answer"] == "B"
+    created = client.post("/practice/questions", json=payload)
+    assert created.status_code == 201 and created.json()["correct_answer"] == "A,C"
+    entry_id = created.json()["id"]
+    updated = client.put(
+        f"/practice/questions/{entry_id}", json={**payload, "correct_answer": "C,A"}
+    )
+    assert updated.status_code == 200 and updated.json()["correct_answer"] == "A,C"
+    assert client.get(f"/bank/entries/{entry_id}").json()["correct_answer"] == "A,C"
+
+
+@pytest.mark.parametrize(
+    ("reference", "pick", "bank_correct", "practice_correct"),
+    [
+        ("C", "B", False, True),
+        ("C", "C", True, True),
+        ("O", "C", True, False),
+        ("C. O", "C", True, False),
+    ],
+)
+def test_question_bank_check_and_saved_review_share_scoped_choice_grading(
+    bank, reference, pick, bank_correct, practice_correct
+):
+    store, _, client = bank
+    entry = seed(
+        store,
+        options={"A": "H", "B": "C", "C": "O"},
+        correct_answer=reference,
+        result="ungraded",
+    )
+    endpoint = f"/practice/questions/{entry['id']}"
+    for version, (query, correct) in enumerate(
+        [("?question_bank=true", bank_correct), ("", practice_correct)]
+    ):
+        assert client.post(endpoint + "/check" + query, json={"answer": pick}).json() == {
+            "correct": correct
+        }
+        payload = {
+            "request_id": f"review_mode_0000{version}",
+            "version": version,
+            "rating": "good" if correct else "again",
+            "answer": pick,
+        }
+        if not correct:
+            rejected = client.post(endpoint + "/review" + query, json={**payload, "rating": "good"})
+            assert rejected.status_code == 422
+        saved = client.post(endpoint + "/review" + query, json=payload)
+        assert saved.status_code == 200 and saved.json()["correct"] is correct
+        assert client.post(endpoint + "/review" + query, json=payload).json() == saved.json()
+        other_query = "" if query else "?question_bank=true"
+        assert client.post(endpoint + "/review" + other_query, json=payload).status_code == 409
+    assert client.get(f"/bank/entries/{entry['id']}").json()["correct_answer"] == reference
+
+
 @pytest.mark.parametrize("kind", ["concept", "true_false"])
 def test_true_false_checks_and_reviews_use_the_reference_answer(bank, kind):
     store, repo, client = bank

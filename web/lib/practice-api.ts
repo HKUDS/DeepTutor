@@ -100,8 +100,12 @@ export const createBankQuestion = (payload: BankQuestionInput) =>
   request<NotebookEntry>('/questions', json(payload))
 export const updateBankQuestion = (id: number, payload: BankQuestionInput) =>
   request<NotebookEntry>(`/questions/${id}`, { ...json(payload), method: 'PUT' })
-export const checkPracticeAnswer = (id: number, answer: string, workspaceId?: string) =>
-  request<{ correct: boolean | null }>(`/questions/${id}/check`, json({ answer }), workspaceId)
+export const checkPracticeAnswer = (id: number, answer: string, workspaceId?: string, questionBank = false) =>
+  request<{ correct: boolean | null }>(
+    `/questions/${id}/check${questionBank ? '?question_bank=true' : ''}`,
+    json({ answer }),
+    workspaceId
+  )
 export const savePracticeReview = (
   id: number,
   body: {
@@ -111,10 +115,11 @@ export const savePracticeReview = (
     answer: string
     self_report?: boolean
   },
-  workspaceId?: string
+  workspaceId?: string,
+  questionBank = false
 ) =>
   request<{ due_at: number; correct: boolean | null; rating: PracticeRating; is_mistake: boolean }>(
-    `/questions/${id}/review`,
+    `/questions/${id}/review${questionBank ? '?question_bank=true' : ''}`,
     json(body),
     workspaceId
   )

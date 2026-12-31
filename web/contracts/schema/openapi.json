@@ -53095,6 +53095,16 @@
             }
           },
           {
+            "in": "query",
+            "name": "question_bank",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Question Bank",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "header",
             "name": "Authorization",
             "required": false,
@@ -53174,6 +53184,16 @@
             "schema": {
               "title": "Entry Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "question_bank",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Question Bank",
+              "type": "boolean"
             }
           },
           {

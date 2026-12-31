@@ -38550,7 +38550,9 @@ export interface operations {
   };
   readonly check_api_question_notebook_practice_questions__entry_id__check_post: {
     readonly parameters: {
-      readonly query?: never;
+      readonly query?: {
+        readonly question_bank?: boolean;
+      };
       readonly header?: {
         readonly Authorization?: string | null;
       };
@@ -38589,7 +38591,9 @@ export interface operations {
   };
   readonly review_api_question_notebook_practice_questions__entry_id__review_post: {
     readonly parameters: {
-      readonly query?: never;
+      readonly query?: {
+        readonly question_bank?: boolean;
+      };
       readonly header?: {
         readonly Authorization?: string | null;
       };
