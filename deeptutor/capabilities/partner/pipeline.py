@@ -44,7 +44,7 @@ class PartnerLoopPipeline(AgenticLoopPipeline):
         registry = ToolRegistry()
         from deeptutor.services.companion.daily_question import is_daily_question
 
-        names = ["partner_read"]
+        names = ["partner_read", "partner_search"]
         daily = is_daily_question(self.check.trigger)
         if daily:
             names.append("select_daily_question")

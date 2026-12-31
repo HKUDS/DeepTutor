@@ -168,7 +168,7 @@ async def test_background_request_restricts_tools_to_proactive_reads(owner, due,
 
     assert result.outcome == "reply"
     tools = {tool["function"]["name"] for tool in client.calls[0]["tools"]}
-    assert tools == {"partner_read"}
+    assert tools == {"partner_read", "partner_search"}
     assert tools.isdisjoint({"write_note", "learning_update", "cron"})
 
 
