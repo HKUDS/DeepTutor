@@ -1,3 +1,5 @@
+import { choiceAnswerKeys } from "./question-editor";
+
 /** Prefer the recorded assessment result over the legacy binary projection. */
 export function questionResult(entry: { result?: string; is_correct: boolean }): string {
   return entry.result || (entry.is_correct ? "correct" : "incorrect");
@@ -21,27 +23,39 @@ export function questionResultBadge(entry: { result?: string; is_correct: boolea
 }
 
 /** Fold letters and option text so choice matching is not whitespace-sensitive. */
-export function foldedAnswer(value: string): string {
+function foldedAnswer(value: string): string {
   return value.trim().replace(/\s+/g, " ").toUpperCase();
 }
 
 /**
- * Choice records store either the option letter (Book / Deep Question) or
- * the option text (Immersive Reading). Match both so a review card can mark
- * the learner's pick and the reference answer.
+ * Match across the whole card so an option label takes precedence over legacy
+ * answer text. Ambiguous text does not identify a choice.
  */
-export function optionIsAnswer(
-  key: string,
-  text: string,
-  answer: string,
-): boolean {
+export function questionBankAnswerKeys(
+  answer: string | null | undefined,
+  options: Record<string, string>,
+  mode: "single" | "multiple" | "infer",
+): string[] {
+  if (!answer?.trim()) return [];
   const needle = foldedAnswer(answer);
-  if (!needle) return false;
-  const label = foldedAnswer(key);
-  const body = foldedAnswer(text);
-  if (needle === label || needle === body) return true;
-  return Boolean(
-    body &&
-      (needle === `${label}. ${body}` || needle === `${label}) ${body}`),
+  const choices = Object.entries(options).map(([key, text]) => ({
+    key,
+    label: foldedAnswer(key),
+    body: foldedAnswer(text),
+  }));
+  const labels = choices.filter(({ label }) => label === needle);
+  if (labels.length) return labels.length === 1 ? [labels[0].key] : [];
+
+  const combined = choices.filter(
+    ({ label, body }) => body && (needle === `${label}. ${body}` || needle === `${label}) ${body}`),
   );
+  if (combined.length) return combined.length === 1 ? [combined[0].key] : [];
+
+  const text = choices.filter(({ body }) => body === needle);
+  if (text.length) return text.length === 1 ? [text[0].key] : [];
+
+  // Keep compact and delimited keys in recorded multi-select answers.
+  if (mode === "single") return [];
+  const keys = choiceAnswerKeys(answer, options, true);
+  return mode === "multiple" || keys.length > 1 ? keys : [];
 }

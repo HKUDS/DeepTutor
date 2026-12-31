@@ -15,8 +15,7 @@ import {
   X,
 } from "lucide-react";
 import type { NotebookCategory, NotebookEntry } from "@/lib/notebook-api";
-import { optionIsAnswer, questionResult, questionResultBadge } from "@/lib/question-bank-answers";
-import { choiceAnswerKeys } from "@/lib/question-editor";
+import { questionBankAnswerKeys, questionResult, questionResultBadge } from "@/lib/question-bank-answers";
 import { scopedUrl } from "@/lib/workspace-scope";
 import { bookRoute, masterySessionRoute } from "@/lib/learning-routes";
 import CategoryMenu from "./CategoryMenu";
@@ -162,14 +161,20 @@ export default function QuestionCard({
   const [answersVisible, setAnswersVisible] = useState(!collapseAnswers);
   const options = entry.options || {};
   const hasOptions = Object.keys(options).length > 0;
+  const explicitMulti =
+    entry.question_type === "multi_choice" || entry.question_type === "multiple_select";
   const answers =
-    answersVisible && hasOptions ? choiceAnswerKeys(entry.correct_answer || "", options, true) : [];
-  const multi =
-    entry.question_type === "multi_choice" ||
-    entry.question_type === "multiple_select" ||
-    answers.length > 1;
+    answersVisible && hasOptions
+      ? questionBankAnswerKeys(entry.correct_answer, options, explicitMulti ? "multiple" : "infer")
+      : [];
   const picks =
-    multi && answersVisible ? choiceAnswerKeys(entry.user_answer || "", options, true) : [];
+    answersVisible && hasOptions
+      ? questionBankAnswerKeys(
+          entry.user_answer,
+          options,
+          explicitMulti || answers.length > 1 ? "multiple" : "single",
+        )
+      : [];
   const isCode = entry.question_type === "coding";
   const filed = entry.categories || [];
   const result = questionResult(entry);
@@ -355,13 +360,9 @@ export default function QuestionCard({
         {hasOptions && (
           <div className="space-y-1">
             {Object.entries(options).map(([key, text]) => {
-              const isUserAnswer =
-                answersVisible &&
-                (multi ? picks.includes(key) : optionIsAnswer(key, text, entry.user_answer || ""));
-              const isCorrectAnswer =
-                answersVisible &&
-                (multi ? answers.includes(key) : optionIsAnswer(key, text, entry.correct_answer || ""));
-              const isWrongPick = isUserAnswer && result === "incorrect";
+              const isUserAnswer = picks.includes(key);
+              const isCorrectAnswer = answers.includes(key);
+              const isWrongPick = isUserAnswer && !isCorrectAnswer && result === "incorrect";
               return (
                 <div
                   key={key}
@@ -404,9 +405,11 @@ export default function QuestionCard({
                       ✓ {t("Correct")}
                     </span>
                   )}
-                  {isWrongPick && (
-                    <span className="mt-px shrink-0 text-[10px] font-medium text-red-600 dark:text-red-400">
-                      ✗ {t("Your pick")}
+                  {isUserAnswer && (
+                    <span className={`mt-px shrink-0 text-[10px] font-medium ${
+                      isWrongPick ? "text-red-600 dark:text-red-400" : "text-[var(--muted-foreground)]"
+                    }`}>
+                      {isWrongPick && "✗ "}{t("Your pick")}
                     </span>
                   )}
                 </div>
