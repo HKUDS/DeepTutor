@@ -6989,6 +6989,36 @@
         "title": "InsertBlockRequest",
         "type": "object"
       },
+      "InstallAttachedSkillRequest": {
+        "description": "One card shown by ``propose_skill_install``, confirmed by the user.",
+        "properties": {
+          "fallback_description": {
+            "default": "",
+            "maxLength": 1024,
+            "title": "Fallback Description",
+            "type": "string"
+          },
+          "folder": {
+            "default": "",
+            "maxLength": 1024,
+            "title": "Folder",
+            "type": "string"
+          },
+          "rename_to": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Rename To",
+            "type": "string"
+          },
+          "replace": {
+            "default": false,
+            "title": "Replace",
+            "type": "boolean"
+          }
+        },
+        "title": "InstallAttachedSkillRequest",
+        "type": "object"
+      },
       "InstallPayload": {
         "description": "Install a catalog entry, optionally under a different local name.",
         "properties": {
@@ -7060,6 +7090,37 @@
           "ref"
         ],
         "title": "InstallSkillRequest",
+        "type": "object"
+      },
+      "InstalledAttachedSkill": {
+        "properties": {
+          "added_to_workspace": {
+            "title": "Added To Workspace",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "skipped": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "skipped",
+          "added_to_workspace"
+        ],
+        "title": "InstalledAttachedSkill",
         "type": "object"
       },
       "InvidiousSettings": {
@@ -58761,6 +58822,100 @@
           }
         },
         "summary": "Get Session Ask Hint",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/api/sessions/{session_id}/attachments/{attachment_id}/skill": {
+      "post": {
+        "description": "Install a skill the user attached to this conversation into their library.\n\nThe bytes come from the stored attachment, never from the request, and an\nexisting skill of the same name is only replaced when ``replace`` is set.",
+        "operationId": "install_skill_from_attachment_api_sessions__session_id__attachments__attachment_id__skill_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attachment_id",
+            "required": true,
+            "schema": {
+              "title": "Attachment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallAttachedSkillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstalledAttachedSkill"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Install Skill From Attachment",
         "tags": [
           "sessions"
         ]

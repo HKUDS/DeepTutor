@@ -8653,6 +8653,29 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/sessions/{session_id}/attachments/{attachment_id}/skill": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /**
+     * Install Skill From Attachment
+     * @description Install a skill the user attached to this conversation into their library.
+     *
+     *     The bytes come from the stored attachment, never from the request, and an
+     *     existing skill of the same name is only replaced when ``replace`` is set.
+     */
+    readonly post: operations["install_skill_from_attachment_api_sessions__session_id__attachments__attachment_id__skill_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/sessions/{session_id}/branch-selection": {
     readonly parameters: {
       readonly query?: never;
@@ -15947,6 +15970,43 @@ export interface components {
       readonly position?: number | null;
     };
     /**
+     * InstallAttachedSkillRequest
+     * @description One card shown by ``propose_skill_install``, confirmed by the user.
+     */
+    readonly InstallAttachedSkillRequest: {
+      /**
+       * Fallback Description
+       * @default
+       */
+      readonly fallback_description: string;
+      /**
+       * Folder
+       * @default
+       */
+      readonly folder: string;
+      /**
+       * Rename To
+       * @default
+       */
+      readonly rename_to: string;
+      /**
+       * Replace
+       * @default false
+       */
+      readonly replace: boolean;
+    };
+    /** InstalledAttachedSkill */
+    readonly InstalledAttachedSkill: {
+      /** Added To Workspace */
+      readonly added_to_workspace: boolean;
+      /** Description */
+      readonly description: string;
+      /** Name */
+      readonly name: string;
+      /** Skipped */
+      readonly skipped: readonly string[];
+    };
+    /**
      * InstallPayload
      * @description Install a catalog entry, optionally under a different local name.
      */
@@ -21047,6 +21107,10 @@ export type SchemaInitModulesRequest =
   components["schemas"]["InitModulesRequest"];
 export type SchemaInsertBlockRequest =
   components["schemas"]["InsertBlockRequest"];
+export type SchemaInstallAttachedSkillRequest =
+  components["schemas"]["InstallAttachedSkillRequest"];
+export type SchemaInstalledAttachedSkill =
+  components["schemas"]["InstalledAttachedSkill"];
 export type SchemaInstallPayload = components["schemas"]["InstallPayload"];
 export type SchemaInstallRequest = components["schemas"]["InstallRequest"];
 export type SchemaInstallSkillRequest =
@@ -40973,6 +41037,46 @@ export interface operations {
           readonly "application/json": {
             readonly [key: string]: unknown;
           };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly install_skill_from_attachment_api_sessions__session_id__attachments__attachment_id__skill_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly attachment_id: string;
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["InstallAttachedSkillRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["InstalledAttachedSkill"];
         };
       };
       /** @description Validation Error */
