@@ -17,6 +17,7 @@
 | 引用的消息属于哪个频道？ | [飞书适配器](../../deeptutor/partners/channels/feishu.py) 保留 `parent_id`，由投递服务的 `quoted_message` 查原消息回执。 |
 | 学伴能查哪些历史？ | [partner_search](../../deeptutor/tools/partner_memory.py) 根据当前账户、来源、频道和历史检索开关选择可读内容。 |
 | 单次跟进和持续关注有什么区别？ | [单次跟进](../../deeptutor/services/companion/follow_ups.py) 绑定一次交付。[持续关注](../../deeptutor/services/companion/attention.py) 按目的和截止时间授权。 |
+| 怎样追加或取消后台工作？ | [任务工具](../../deeptutor/capabilities/partner/tasks.py) 根据任务编号调用 [TaskService](../../deeptutor/services/companion/tasks.py)，完成后由原频道回信。 |
 
 ## 本地验证
 

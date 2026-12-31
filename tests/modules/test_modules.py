@@ -83,6 +83,9 @@ def test_private_companion_follows_partners_module():
         assert (tools.get("stay_quiet") is not None) is enabled
         assert (tools.get("set_follow_up") is not None) is enabled
         assert (tools.get("check_later") is not None) is enabled
+        for name in ("delegate_task", "list_tasks", "update_task", "cancel_task"):
+            assert (tools.get(name) is not None) is enabled
+        assert ("partner_tasks" in extensions) is enabled
         assert ("partner_core" in extensions) is enabled
         assert ("partner_proactive" in extensions) is enabled
         assert registry.get("chat") is not None

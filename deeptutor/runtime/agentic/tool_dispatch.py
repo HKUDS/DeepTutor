@@ -607,6 +607,7 @@ RESERVED_ARGUMENT_NAMES = frozenset(
         "_partner_authoring_context",
         "_partner_check",
         "_agreement_context",
+        "_task_context",
         "_partner_group_context",
         "_present_mastery_sources",
         "_profile_recorded",
