@@ -179,11 +179,15 @@ def join_audio_path(base_url: str, suffix: str) -> str:
     base = (base_url or "").strip()
     if not base:
         raise VoiceProviderError("No endpoint URL configured for this provider.")
-    head, sep, query = base.partition("?")
+    split_at = min(
+        (index for index in (base.find("?"), base.find("#")) if index >= 0),
+        default=len(base),
+    )
+    head, tail = base[:split_at], base[split_at:]
     if "/audio/" in head or head.rstrip("/").endswith("/" + suffix.strip("/")):
         return base
     joined = f"{head.rstrip('/')}/{suffix.lstrip('/')}"
-    return f"{joined}?{query}" if sep else joined
+    return f"{joined}{tail}"
 
 
 # Content blocks that should never be spoken aloud, stripped before synthesis.
