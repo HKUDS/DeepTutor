@@ -89,12 +89,13 @@ function value(groups: string[], frac: string): [Q, number] {
 
 // U+066C is always grouping and U+066B always the decimal mark: unlike "," and ".",
 // they carry no locale ambiguity, so "١٬٢٥٠" is 1250 and never 1.250.
-function arabicMarks(raw: string): [Record<Mark, Reading>, Mark] {
+function arabicMarks(raw: string): [Record<Mark, Reading>, null] {
   if (/[.,]/.test(raw)) throw new Error('mixed separators')
   const [whole, ...rest] = raw.split('\u066b')
   if (rest.length > 1 || !/^[0-9]*$/.test(rest[0] ?? '')) throw new Error('invalid decimal part')
   const v = value(whole.split(/[\u066c' ]/), rest[0] ?? '')
-  return [{ '.': v, ',': v }, '.']
+  // No convention is implied: Arabic marks say nothing about how a separate Latin token is written
+  return [{ '.': v, ',': v }, null]
 }
 
 function readings(raw: string): [Record<Mark, Reading>, Mark | null] {

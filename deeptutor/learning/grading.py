@@ -139,7 +139,7 @@ def _value(groups: list[str], frac: str) -> tuple[Fraction, int]:
     return Fraction(int("".join(groups) + frac), 10 ** len(frac)), len(frac)
 
 
-def _arabic_marks(raw: str) -> tuple[dict[str, tuple[Fraction, int]], str]:
+def _arabic_marks(raw: str) -> tuple[dict[str, tuple[Fraction, int]], None]:
     """U+066C is always grouping and U+066B always the decimal mark.
 
     Unlike "," and ".", they carry no locale ambiguity, so "١٬٢٥٠" is 1250 and never 1.250.
@@ -150,7 +150,9 @@ def _arabic_marks(raw: str) -> tuple[dict[str, tuple[Fraction, int]], str]:
     if not re.fullmatch(r"[0-9]*", frac):
         raise ValueError("invalid decimal part")
     value = _value(re.split(r"[\u066c' ]", whole), frac)
-    return {".": value, ",": value}, "."
+    # Both marks map to the one explicit reading; no convention is implied, since
+    # Arabic marks say nothing about how a separate Latin token is written
+    return {".": value, ",": value}, None
 
 
 def _readings(raw: str) -> tuple[dict[str, tuple[Fraction, int]], str | None]:
