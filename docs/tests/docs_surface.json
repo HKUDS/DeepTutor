@@ -625,6 +625,8 @@
     "/api/settings/mineru/models/download/status",
     "/api/settings/mineru/test",
     "/api/settings/model-capabilities",
+    "/api/settings/model-catalog/refresh",
+    "/api/settings/model-catalog/status",
     "/api/settings/network",
     "/api/settings/page-customization",
     "/api/settings/page-customization/chat",
