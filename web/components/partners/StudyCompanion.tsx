@@ -7,6 +7,7 @@ import { ArrowLeft, CalendarDays, ChevronDown, Loader2, Moon, Plus, X } from 'lu
 import { browserStorage } from '@/shared/storage'
 import { ChannelBar, ChannelNotes } from '@/components/partners/StudyChannels'
 import PartnerChat from '@/components/partners/PartnerChat'
+import { CheckIns } from '@/components/partners/CheckIns'
 import {
   companionApi,
   type Agreement,
@@ -48,6 +49,11 @@ function AgreementEditor({
         onSave({
           ...(item ? { agreement_id: item.agreement_id } : {}),
           content: String(form.get('content')).trim(),
+          ...(form.get('conditional')
+            ? { delivery: 'conditional' }
+            : item?.delivery === 'conditional'
+              ? { delivery: 'required' }
+              : {}),
           frequency,
           at: String(form.get('at')),
           timezone: String(form.get('timezone')).trim(),
@@ -66,6 +72,15 @@ function AgreementEditor({
           rows={2}
           placeholder={t('One practice question on matrix rank')}
         />
+      </label>
+      <label className="flex items-start gap-2 leading-4">
+        <input
+          className="mt-0.5"
+          type="checkbox"
+          name="conditional"
+          defaultChecked={item?.delivery === 'conditional'}
+        />
+        {t('Notify only when needed')}
       </label>
       <label>
         {t('Repeat')}
@@ -294,7 +309,7 @@ function Plan({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [confirm, setConfirm] = useState('')
-  const save = async (work: () => Promise<unknown>, close = true) => {
+  const save = async (work: () => Promise<unknown>, close = true, permission = false) => {
     setBusy(true)
     setError('')
     setNotice('')
@@ -313,7 +328,9 @@ function Plan({
     } catch (e) {
       setError(
         e instanceof Error && e.message === '409'
-          ? t('An existing scheduled task already covers this agreement.')
+          ? permission
+            ? t('Could not save this permission. Refresh and try again.')
+            : t('An existing scheduled task already covers this agreement.')
           : close
             ? t('Check the time and time zone, then try again.')
             : t('Failed to save.')
@@ -338,6 +355,7 @@ function Plan({
   return (
     <>
       <ChannelNotes channel={channel} refresh={refresh} />
+      <CheckIns state={state} channel={channel} refresh={refresh} />
       {tasks.length > 0 && (
         <section className="mb-5 border-b border-[var(--border)] pb-3">
           <h2 className="mb-2 text-sm font-semibold">{t('Scheduled tasks')}</h2>
@@ -427,6 +445,7 @@ function Plan({
                 }
               />
               {labels[item.frequency]} · {sources[item.source]} {source(item.topic)}
+              {item.delivery === 'conditional' && <> · {t('Notify only when needed')}</>}
             </div>
             <h3 className="my-1 break-words text-sm font-medium">{item.content}</h3>
             <p className={muted + ' tabular-nums'}>
@@ -449,6 +468,19 @@ function Plan({
                 </>
               ) : (
                 <>
+                  {active &&
+                    item.next_run &&
+                    item.revision !== undefined &&
+                    item.topic === channel.topic &&
+                    item.can_authorize_once && (
+                      <button
+                        disabled={busy}
+                        className={link}
+                        onClick={() => save(() => companionApi.allowOnce(item), false, true)}
+                      >
+                        {t('Allow one follow-up next time')}
+                      </button>
+                    )}
                   <button disabled={busy} className={link} onClick={() => begin(item)}>
                     {t('Edit')}
                   </button>
