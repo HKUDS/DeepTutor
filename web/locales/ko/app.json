@@ -1290,6 +1290,8 @@
   "settings.modelConnection.change": "제공업체 변경",
   "settings.modelConnection.detect": "모델 감지",
   "settings.modelConnection.manual": "모델 ID 입력",
+  "settings.modelConnection.syncDiscovered": "검색된 모델 동기화 ({{count}})",
+  "settings.modelConnection.syncDiscoveredHint": "이 공급자가 이 서비스에 대해 나열한 아직 저장되지 않은 모든 모델을 추가합니다. 기존 모델과 기본 모델은 그대로 유지됩니다.",
   "settings.modelConnection.signedIn": "계정으로 로그인됨",
   "settings.modelConnection.own": "이 모델에서만 사용",
   "settings.modelConnection.shared": "다른 모델과 공유({{count}}개)",

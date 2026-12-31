@@ -6834,6 +6834,8 @@
   "settings.modelConnection.change": "Change provider",
   "settings.modelConnection.detect": "Detect models",
   "settings.modelConnection.manual": "Enter a model ID",
+  "settings.modelConnection.syncDiscovered": "Sync discovered models ({{count}})",
+  "settings.modelConnection.syncDiscoveredHint": "Adds every model this provider lists for this service that is not saved yet. Existing models and the default stay unchanged.",
   "settings.modelConnection.signedIn": "Signed in with an account",
   "settings.modelConnection.own": "Used only by this model",
   "settings.modelConnection.shared": "Shared with other models ({{count}})",

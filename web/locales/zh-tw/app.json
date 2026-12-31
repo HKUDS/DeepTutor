@@ -6805,6 +6805,8 @@
   "settings.modelConnection.change": "更換供應商",
   "settings.modelConnection.detect": "偵測模型",
   "settings.modelConnection.manual": "手動填寫模型 ID",
+  "settings.modelConnection.syncDiscovered": "同步已發現的模型（{{count}}）",
+  "settings.modelConnection.syncDiscoveredHint": "把此供應商為目前服務列出、尚未儲存的模型全部加入；既有模型與預設模型維持不變。",
   "settings.modelConnection.signedIn": "透過帳號登入使用",
   "settings.modelConnection.own": "僅供這個模型使用",
   "settings.modelConnection.shared": "與其他 {{count}} 個模型共用",

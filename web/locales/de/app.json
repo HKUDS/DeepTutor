@@ -6814,6 +6814,8 @@
   "settings.modelConnection.change": "Anbieter wechseln",
   "settings.modelConnection.detect": "Modelle erkennen",
   "settings.modelConnection.manual": "Modell-ID eingeben",
+  "settings.modelConnection.syncDiscovered": "Erkannte Modelle synchronisieren ({{count}})",
+  "settings.modelConnection.syncDiscoveredHint": "Fügt alle von diesem Anbieter für diesen Dienst aufgeführten Modelle hinzu, die noch nicht gespeichert sind. Bestehende Modelle und die Standardauswahl bleiben unverändert.",
   "settings.modelConnection.signedIn": "Mit einem Konto angemeldet",
   "settings.modelConnection.own": "Nur für dieses Modell",
   "settings.modelConnection.shared": "Auch von anderen Modellen genutzt ({{count}})",

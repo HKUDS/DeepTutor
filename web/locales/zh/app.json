@@ -6833,6 +6833,8 @@
   "settings.modelConnection.change": "更换供应商",
   "settings.modelConnection.detect": "检测模型",
   "settings.modelConnection.manual": "手动填写模型 ID",
+  "settings.modelConnection.syncDiscovered": "同步已发现的模型（{{count}}）",
+  "settings.modelConnection.syncDiscoveredHint": "把该服务商为当前服务列出、尚未保存的模型全部加入；已有模型和默认模型保持不变。",
   "settings.modelConnection.signedIn": "通过账号登录使用",
   "settings.modelConnection.own": "仅供这个模型使用",
   "settings.modelConnection.shared": "与其他 {{count}} 个模型共用",

@@ -28,6 +28,7 @@ import { clearWindow } from "@/lib/context-window-settings";
 import { voiceModelOptions } from "@/lib/voice-settings";
 import { sourceBaseUrl } from "@/lib/provider-catalog";
 import { AddModelPanel } from "./AddModelPanel";
+import { DiscoveredModelsSync } from "./DiscoveredModelsSync";
 import { ModelConnection } from "./ModelConnection";
 import { VoiceDiscoveryField } from "./VoiceDiscoveryField";
 import { VoiceModelFields } from "./VoiceModelFields";
@@ -593,6 +594,7 @@ function ModelEditor({
               }
             }}
           />
+          <DiscoveredModelsSync service={service} profile={profile} provider={provider} />
           </details>
         )}
         {service === "tts" && model && <VoiceDiscoveryField profileId={profile.id} modelId={model.id} value={model.voice || ""} update={value => update("voice", value)} disabled={managed} />}
