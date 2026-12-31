@@ -148,6 +148,7 @@ const SEARCH_KEY_URLS: Readonly<Record<string, string>> = {
   jina: "https://jina.ai/api-key/",
   kagi: "https://kagi.com/api",
   linkup: "https://app.linkup.so/",
+  openai_responses: "https://platform.openai.com/api-keys",
   parallel: "https://platform.parallel.ai/",
   perplexity: "https://console.perplexity.ai/project/keys",
   perplexity_search: "https://console.perplexity.ai/project/keys",
