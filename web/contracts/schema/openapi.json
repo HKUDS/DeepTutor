@@ -6599,6 +6599,32 @@
             ],
             "title": "Llm Chat Max Retries"
           },
+          "llm_connect_timeout_seconds": {
+            "anyOf": [
+              {
+                "maximum": 300.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Connect Timeout Seconds"
+          },
+          "llm_pool_timeout_seconds": {
+            "anyOf": [
+              {
+                "maximum": 300.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Pool Timeout Seconds"
+          },
           "llm_stream_idle_timeout_seconds": {
             "anyOf": [
               {
@@ -6624,6 +6650,19 @@
               }
             ],
             "title": "Llm Task Max Retries"
+          },
+          "llm_write_timeout_seconds": {
+            "anyOf": [
+              {
+                "maximum": 300.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Write Timeout Seconds"
           },
           "videogen_timeout_seconds": {
             "anyOf": [

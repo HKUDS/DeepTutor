@@ -15826,10 +15826,16 @@ export interface components {
       readonly imagegen_timeout_seconds?: number | null;
       /** Llm Chat Max Retries */
       readonly llm_chat_max_retries?: number | null;
+      /** Llm Connect Timeout Seconds */
+      readonly llm_connect_timeout_seconds?: number | null;
+      /** Llm Pool Timeout Seconds */
+      readonly llm_pool_timeout_seconds?: number | null;
       /** Llm Stream Idle Timeout Seconds */
       readonly llm_stream_idle_timeout_seconds?: number | null;
       /** Llm Task Max Retries */
       readonly llm_task_max_retries?: number | null;
+      /** Llm Write Timeout Seconds */
+      readonly llm_write_timeout_seconds?: number | null;
       /** Videogen Timeout Seconds */
       readonly videogen_timeout_seconds?: number | null;
       /** Web Search Max Results */
