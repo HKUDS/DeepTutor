@@ -62,7 +62,6 @@ def test_extract_json_object_skips_nested_json_in_brace_prose(text: str) -> None
 @pytest.mark.parametrize(
     "text",
     [
-        'Template {example = {"value": 0}. Result: {"value": 3}',
         'Template {12" board, example = {"value": 0}}. Result: {"value": 3}',
         'Use {"left", "right"} as labels. Result: {"value": 3}',
         'For {x : 0 < x, x < 5}, return {"value": 3}',
@@ -71,7 +70,6 @@ def test_extract_json_object_skips_nested_json_in_brace_prose(text: str) -> None
         'Meeting {12:30, 13:00}. Result: {"value": 3}',
     ],
     ids=[
-        "unclosed-template-before-answer",
         "inch-mark-before-nested-example",
         "quoted-label-set",
         "set-builder-with-comma",
@@ -88,10 +86,20 @@ def test_extract_json_object_reviewer_brace_prose_regressions(text: str) -> None
     "text",
     [
         'Template {example = {"value": 0}',
+        'Template {example = {"value": 0}. Result: {"value": 3}',
+        'Template {example = {"value": 0}, example 2 = {"value": 1}',
+        'Template {example = {"value": 0}, example 2 = {"value": 1}. Result: {"value": 3}',
         '{-1: broken, nested: {"k": 1}',
         '{1.5: broken, nested: {"k": 1}',
     ],
-    ids=["truncated-template", "negative-key", "decimal-key"],
+    ids=[
+        "truncated-template",
+        "unclosed-template-before-answer",
+        "unclosed-template-with-second-example",
+        "unclosed-template-with-second-example-before-answer",
+        "negative-key",
+        "decimal-key",
+    ],
 )
 def test_extract_json_object_rejects_reviewer_malformed_groups(text: str) -> None:
     with pytest.raises(json.JSONDecodeError, match="No JSON object found"):

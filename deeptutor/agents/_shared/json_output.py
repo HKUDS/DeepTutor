@@ -4,15 +4,10 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, NamedTuple
+from typing import Any
 
 _QUOTED_LABEL_RE = re.compile(r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\s*[,}]""")
 _BARE_OR_NUMBER_KEY_RE = re.compile(r"(?:[^\W\d][\w-]*|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\s*:")
-
-
-class _BraceGroup(NamedTuple):
-    end: int | None
-    first_nested_end: int | None
 
 
 def extract_json_object(text: str) -> dict[str, Any]:
@@ -88,16 +83,13 @@ def _decode_first_json_object(text: str) -> dict[str, Any] | None:
                 return None
             if bare_or_number_key and start == 0:
                 return None
-            group = _after_brace_group(stripped, start)
             # The brace group is prose, not JSON: anything object-shaped
             # nested inside it is an example, not the answer, so resume
-            # after its matching brace instead of inside it.
-            if group.end is not None:
-                pos = group.end
-            elif group.first_nested_end is not None:
-                pos = group.first_nested_end
-            else:
+            # only after its matching brace.
+            end = _after_brace_group(stripped, start)
+            if end is None:
                 return None
+            pos = end
             continue
         if isinstance(parsed, dict):
             return parsed
@@ -105,11 +97,10 @@ def _decode_first_json_object(text: str) -> dict[str, Any] | None:
     return None
 
 
-def _after_brace_group(text: str, start: int) -> _BraceGroup:
-    """Describe the prose brace group beginning at ``start``."""
+def _after_brace_group(text: str, start: int) -> int | None:
+    """Return the index after the prose brace group beginning at ``start``."""
     decoder = json.JSONDecoder()
     depth = 1
-    first_nested_end = None
     index = start + 1
     while index < len(text):
         char = text[index]
@@ -120,23 +111,16 @@ def _after_brace_group(text: str, start: int) -> _BraceGroup:
             try:
                 _parsed, nested_end = decoder.raw_decode(text[index:])
             except json.JSONDecodeError:
-                pass
+                depth += 1
             else:
-                nested_end += index
-                if depth == 1 and first_nested_end is None:
-                    first_nested_end = nested_end
-                index = nested_end
+                index += nested_end
                 continue
-        if char == "{":
-            depth += 1
         elif char == "}":
             depth -= 1
-            if depth == 1 and first_nested_end is None:
-                first_nested_end = index + 1
             if depth == 0:
-                return _BraceGroup(index + 1, first_nested_end)
+                return index + 1
         index += 1
-    return _BraceGroup(None, first_nested_end)
+    return None
 
 
 __all__ = ["extract_json_object"]
