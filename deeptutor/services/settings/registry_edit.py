@@ -7,6 +7,7 @@ from deeptutor.services.config.provider_links import (
     CREDENTIAL_FIELDS,
     PROVIDER_FIELDS,
     is_profile_provider_enabled,
+    is_profile_selectable,
     provider_source,
     referenced_models,
 )
@@ -16,9 +17,8 @@ def _select_remaining(bucket, service, catalog=None):
     candidates = [
         p
         for p in bucket["profiles"]
-        if not p.get("provider_only")
-        and (service == "search" or p.get("models"))
-        and (catalog is None or is_profile_provider_enabled(catalog, p))
+        if (service == "search" or p.get("models"))
+        and (catalog is None or is_profile_selectable(catalog, service, p))
     ]
     profile = next(
         (p for p in candidates if p["id"] == bucket.get("active_profile_id")),
@@ -78,6 +78,30 @@ def _remove_models(result, used):
         _select_remaining(result["services"][service], service, result)
 
 
+def _task_choice_uses_model(choice, service, profile_id, model_id):
+    """Whether a stored task choice (global or override) pins this model."""
+    if not isinstance(choice, dict):
+        return False
+    if service == "llm" and choice.get("mode") == "reference":
+        selection = choice.get("selection") or {}
+        return selection.get("profile_id") == profile_id and selection.get("model_id") == model_id
+    if service == "task" and choice.get("mode") == "profiles":
+        return (
+            choice.get("active_profile_id") == profile_id
+            and choice.get("active_model_id") == model_id
+        )
+    return False
+
+
+def _task_references_model(result, service, profile_id, model_id):
+    task = result.get("services", {}).get("task", {})
+    choices = [task]
+    overrides = task.get("overrides")
+    if isinstance(overrides, dict):
+        choices.extend(overrides.values())
+    return any(_task_choice_uses_model(choice, service, profile_id, model_id) for choice in choices)
+
+
 def _task_choice(result, bucket, choice):
     """Validate one task model choice — the global one or a single task's.
 
@@ -99,9 +123,15 @@ def _task_choice(result, bucket, choice):
         profile = next(
             (p for p in bucket["profiles"] if p["id"] == choice.get("active_profile_id")), None
         )
-        if not profile or not any(
-            m.get("id") == choice.get("active_model_id") for m in profile.get("models", [])
-        ):
+        model = next(
+            (
+                m
+                for m in (profile or {}).get("models", [])
+                if m.get("id") == choice.get("active_model_id")
+            ),
+            None,
+        )
+        if not profile or not model or not is_profile_provider_enabled(result, profile, model):
             raise ValueError("Choose a configured task model.")
         return {
             "mode": mode,
@@ -269,12 +299,7 @@ def merge_registry_edit(current, edit, *, stored_draft=None):
             if kind == "model":
                 if deleting:
                     if existing:
-                        if (
-                            service == "llm"
-                            and result["services"].get("task", {}).get("mode") == "reference"
-                            and result["services"]["task"].get("selection")
-                            == {"profile_id": profile_id, "model_id": model_id}
-                        ):
+                        if _task_references_model(result, service, profile_id, model_id):
                             raise ValueError(
                                 "This model is assigned to background tasks. Choose another task model first."
                             )

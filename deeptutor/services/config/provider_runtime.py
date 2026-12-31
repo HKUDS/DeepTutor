@@ -775,9 +775,13 @@ def _active_profile_and_model(
 
 
 def _collect_provider_pool(catalog: dict[str, Any]) -> dict[str, NormalizedProviderConfig]:
+    from .provider_links import is_profile_provider_enabled
+
     providers: dict[str, NormalizedProviderConfig] = {}
     llm_profiles = catalog.get("services", {}).get("llm", {}).get("profiles", [])
     for raw in llm_profiles:
+        if not is_profile_provider_enabled(catalog, raw):
+            continue
         profile = resolve_profile_provider(
             catalog, "llm", raw, next(iter(raw.get("models", [])), None)
         )
@@ -967,9 +971,13 @@ def _canonical_embedding_provider_name(name: str | None) -> str | None:
 def _collect_embedding_provider_pool(
     catalog: dict[str, Any],
 ) -> dict[str, NormalizedProviderConfig]:
+    from .provider_links import is_profile_provider_enabled
+
     providers: dict[str, NormalizedProviderConfig] = {}
     embedding_profiles = catalog.get("services", {}).get("embedding", {}).get("profiles", [])
     for raw in embedding_profiles:
+        if not is_profile_provider_enabled(catalog, raw):
+            continue
         profile = resolve_profile_provider(
             catalog, "embedding", raw, next(iter(raw.get("models", [])), None)
         )

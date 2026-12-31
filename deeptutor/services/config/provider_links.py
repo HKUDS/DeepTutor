@@ -45,6 +45,24 @@ def is_profile_provider_enabled(catalog: dict, profile: dict, model: dict | None
     return True
 
 
+def is_profile_selectable(catalog: dict, service: str, profile: dict) -> bool:
+    """Whether *profile* can currently be chosen for *service*.
+
+    A disabled provider keeps its credentials and models so it can be turned
+    back on, but it is never a selectable default while disabled.  A profile
+    whose every model points at a disabled source is not selectable either.
+    """
+    if profile.get("provider_only") or not is_profile_provider_enabled(catalog, profile):
+        return False
+    if service == "search":
+        return True
+    return any(
+        is_profile_provider_enabled(catalog, profile, model)
+        for model in profile.get("models", [])
+        if isinstance(model, dict)
+    )
+
+
 def provider_source(catalog: dict, ref: dict) -> tuple[dict, str | None]:
     if ref.get("connection_id"):
         for source in catalog.get("connections", []):

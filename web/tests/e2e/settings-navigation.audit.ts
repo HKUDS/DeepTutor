@@ -98,7 +98,6 @@ async function mockSettings(
       ![
         "/api/settings/model-capabilities",
         "/api/settings/test-provider",
-        "/api/settings/probe-provider",
       ].includes(path);
     if (write) {
       writes.push({ path, body });

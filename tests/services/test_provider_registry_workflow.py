@@ -863,3 +863,100 @@ def test_disabling_provider_switches_active_default_and_hides_models_from_option
     )
     assert {o["profile_id"] for o in list_llm_options(reenabled)["options"]} == {"llm", "second"}
     assert configured_fallbacks(reenabled) == [{"profile_id": "second", "model_id": "m2"}]
+
+
+def test_disabling_the_only_provider_stays_disabled_after_normalization(tmp_path):
+    from deeptutor.services.model_selection.llm import (
+        apply_llm_selection_to_catalog,
+        list_llm_options,
+    )
+
+    store, catalog = fixture(tmp_path)
+    catalog["connections"] = [
+        {
+            "id": "only",
+            "name": "Only provider",
+            "provider": "custom",
+            "api_key": "secret-key",
+            "base_url": "https://only.test/v1",
+        }
+    ]
+    catalog["services"]["llm"] = {
+        "active_profile_id": "only-profile",
+        "active_model_id": "only-model",
+        "profiles": [
+            {
+                "id": "only-profile",
+                "name": "Only provider",
+                "binding": "custom",
+                "provider_ref": {"connection_id": "only"},
+                "api_key": "secret-key",
+                "base_url": "https://only.test/v1",
+                "models": [{"id": "only-model", "model": "gpt-only", "name": "gpt-only"}],
+            }
+        ],
+    }
+    catalog = store.save(catalog)
+
+    disabled = store.save(
+        merge_registry_edit(
+            catalog,
+            {
+                "kind": "provider",
+                "ref": {"connection_id": "only"},
+                "fields": {"enabled": False},
+            },
+        )
+    )
+
+    assert disabled["services"]["llm"]["active_profile_id"] is None
+    assert disabled["services"]["llm"]["active_model_id"] is None
+    assert list_llm_options(disabled)["options"] == []
+    assert disabled["connections"][0]["api_key"] == "secret-key"
+    assert disabled["services"]["llm"]["profiles"][0]["models"][0]["id"] == "only-model"
+    assert resolve_llm_runtime_config(disabled, service=store).api_key == ""
+    with pytest.raises(ValueError, match="disabled"):
+        apply_llm_selection_to_catalog(
+            disabled, {"profile_id": "only-profile", "model_id": "only-model"}
+        )
+
+    reenabled = store.save(
+        merge_registry_edit(
+            disabled,
+            {
+                "kind": "provider",
+                "ref": {"connection_id": "only"},
+                "fields": {"enabled": True},
+            },
+        )
+    )
+    assert reenabled["services"]["llm"]["active_profile_id"] == "only-profile"
+    assert reenabled["services"]["llm"]["active_model_id"] == "only-model"
+    assert resolve_llm_runtime_config(reenabled, service=store).api_key == "secret-key"
+
+
+def test_removing_a_model_pinned_by_a_task_override_is_rejected(tmp_path):
+    _, catalog = fixture(tmp_path)
+    catalog = merge_registry_edit(
+        catalog,
+        {
+            "kind": "task_choice",
+            "task": {
+                "task_kind": "session_title",
+                "mode": "reference",
+                "selection": {"profile_id": "llm", "model_id": "llm-two"},
+            },
+        },
+    )
+
+    with pytest.raises(ValueError, match="assigned to background tasks"):
+        merge_registry_edit(
+            catalog,
+            {
+                "kind": "model",
+                "service": "llm",
+                "profile_id": "llm",
+                "model_id": "llm-two",
+                "delete": True,
+            },
+        )

@@ -1,6 +1,6 @@
 import { apiFetch, apiUrl } from "./api";
-import type { Catalog, Discovery } from "./model-catalog-types";
-import type { ProviderProbeInput } from "./provider-probe";
+import type { Catalog } from "./model-catalog-types";
+import { probeProvider, type ProviderProbeInput } from "./provider-probe";
 
 export type ProviderTestResult = {
   ok: boolean;
@@ -124,23 +124,23 @@ export async function runProviderConnectionTest(params: {
     }
   }
 
-  // Fallback when no model is chosen yet: verify endpoint & API key via probe-provider
+  // Fallback when no model is chosen yet: verify endpoint & API key via the probe helper
   try {
-    const res = await apiFetch(apiUrl("/api/settings/probe-provider"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(probeInput),
-    });
-    const payload = (await res.json()) as Discovery & { detail?: string };
+    const payload = await probeProvider(probeInput);
+    if (!payload) {
+      return {
+        ok: false,
+        latencyMs: Date.now() - startedAt,
+        error: "cancelled",
+      };
+    }
     const ok =
-      res.ok &&
-      (payload.status === "connected" || payload.status === "unavailable");
+      payload.status === "connected" || payload.status === "unavailable";
     return {
       ok,
       latencyMs: Date.now() - startedAt,
       modelCount: payload.models?.length,
       status: payload.status,
-      error: !ok ? payload.detail : undefined,
     };
   } catch (err) {
     return {

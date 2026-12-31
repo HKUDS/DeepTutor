@@ -229,9 +229,17 @@ def list_llm_options(catalog: dict[str, Any]) -> dict[str, Any]:
             )
             options.append(option)
 
+    active_option = next(
+        (
+            option
+            for option in options
+            if option["profile_id"] == active_profile_id and option["model_id"] == active_model_id
+        ),
+        None,
+    )
     return {
         "active": {"profile_id": active_profile_id, "model_id": active_model_id}
-        if active_profile_id and active_model_id
+        if active_option
         else None,
         "options": options,
     }
@@ -248,11 +256,15 @@ def apply_llm_selection_to_catalog(
         return selected
 
     service = _llm_service(selected)
+    from deeptutor.services.config.provider_links import is_profile_provider_enabled
+
     for profile in service.get("profiles", []) or []:
         if not isinstance(profile, dict) or profile.get("id") != resolved.profile_id:
             continue
         for model in profile.get("models", []) or []:
             if isinstance(model, dict) and model.get("id") == resolved.model_id:
+                if not is_profile_provider_enabled(selected, profile, model):
+                    raise ValueError("Invalid LLM selection: the selected provider is disabled.")
                 service["active_profile_id"] = resolved.profile_id
                 service["active_model_id"] = resolved.model_id
                 return selected

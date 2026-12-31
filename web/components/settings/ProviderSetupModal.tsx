@@ -25,6 +25,7 @@ import { useSettings } from "@/features/settings/store/SettingsStore";
 import { apiFetch, apiUrl } from "@/lib/api";
 import type {
   ApiFormat,
+  Catalog,
   CatalogModel,
   Discovery,
   ModelCapabilities,
@@ -156,6 +157,8 @@ type CapabilityDefaults = {
 
 type DraftModelItem = {
   catalogId: string;
+  /** Original profile for an existing model, so shared providers keep each model in place. */
+  profileId?: string;
   wireId: string;
   displayName: string;
   /** Manual override typed by the user; empty string means follow read-out metadata/catalog window. */
@@ -164,6 +167,43 @@ type DraftModelItem = {
   capabilities: ModelCapabilities;
   preserved?: Partial<CatalogModel>;
 };
+
+/** Keep key pools as arrays; String(array) would turn ["***","***"] into "***,***". */
+function preservedApiKey(value: unknown): string {
+  return (Array.isArray(value) ? value : String(value ?? "")) as unknown as string;
+}
+
+function modelAssignedToTask(
+  catalog: Catalog,
+  profileId: string,
+  modelId: string,
+): boolean {
+  const task = catalog.services.task as unknown as {
+    mode?: string;
+    selection?: { profile_id?: string; model_id?: string };
+    active_profile_id?: string;
+    active_model_id?: string;
+    overrides?: Record<
+      string,
+      {
+        mode?: string;
+        selection?: { profile_id?: string; model_id?: string };
+        active_profile_id?: string;
+        active_model_id?: string;
+      }
+    >;
+  };
+  const choices = [task, ...Object.values(task.overrides ?? {})];
+  return choices.some(
+    (choice) =>
+      (choice?.mode === "reference" &&
+        choice.selection?.profile_id === profileId &&
+        choice.selection?.model_id === modelId) ||
+      (choice?.mode === "profiles" &&
+        choice.active_profile_id === profileId &&
+        choice.active_model_id === modelId),
+  );
+}
 
 function formatTokenBadge(tokens?: number | string): string | null {
   const num = typeof tokens === "string" ? Number(tokens) : tokens;
@@ -368,6 +408,7 @@ function ProviderSetupModalInner({
         (!m.context_window_source || m.context_window_source === "manual");
       return {
         catalogId: m.id,
+        profileId: row.profile.id,
         wireId: m.model,
         displayName: m.name && m.name !== m.model ? m.name : "",
         contextWindow: isManualWindow ? String(m.context_window) : "",
@@ -765,9 +806,10 @@ function ProviderSetupModalInner({
       }
       if (expandedWireId?.toLowerCase() === lower) setExpandedWireId(null);
     } else {
-      const existingSaved = existingLlmRows.find(
+      const existingRow = existingLlmRows.find(
         (r) => r.model?.model.toLowerCase() === lower,
-      )?.model;
+      );
+      const existingSaved = existingRow?.model;
       const isManualSaved =
         Boolean(existingSaved?.context_window) &&
         (!existingSaved?.context_window_source ||
@@ -775,6 +817,7 @@ function ProviderSetupModalInner({
       const nextItem: DraftModelItem = existingSaved
         ? {
             catalogId: existingSaved.id,
+            profileId: existingRow?.profile.id,
             wireId: existingSaved.model,
             displayName:
               existingSaved.name && existingSaved.name !== existingSaved.model
@@ -821,6 +864,32 @@ function ProviderSetupModalInner({
       const additions: DraftModelItem[] = [];
       for (const row of filteredAvailableRows) {
         if (currentSet.has(row.id.toLowerCase())) continue;
+        const existingRow = existingLlmRows.find(
+          (r) => r.model?.model.toLowerCase() === row.id.toLowerCase(),
+        );
+        const existingSaved = existingRow?.model;
+        if (existingSaved) {
+          const isManualSaved =
+            Boolean(existingSaved.context_window) &&
+            (!existingSaved.context_window_source ||
+              existingSaved.context_window_source === "manual");
+          additions.push({
+            catalogId: existingSaved.id,
+            profileId: existingRow?.profile.id,
+            wireId: existingSaved.model,
+            displayName:
+              existingSaved.name && existingSaved.name !== existingSaved.model
+                ? existingSaved.name
+                : "",
+            contextWindow: isManualSaved
+              ? String(existingSaved.context_window)
+              : "",
+            reasoningEffort: existingSaved.reasoning_effort ?? "",
+            capabilities: { ...(existingSaved.capabilities ?? {}) },
+            preserved: existingSaved,
+          });
+          continue;
+        }
         additions.push({
           catalogId: `llm-model-${randomUuid()}`,
           wireId: row.id,
@@ -920,7 +989,7 @@ function ProviderSetupModalInner({
           id: diagProfileId,
           name: String(fields.name || vendorOption.label),
           binding: vendorOption.value,
-          api_key: String(fields.api_key || ""),
+          api_key: preservedApiKey(fields.api_key),
           base_url: String(
             fields.base_url || defaultBaseUrl(vendorOption, values.api_format),
           ),
@@ -955,7 +1024,7 @@ function ProviderSetupModalInner({
           );
           if (conn) {
             Object.assign(conn, {
-              api_key: String(fields.api_key || ""),
+              api_key: preservedApiKey(fields.api_key),
               base_url: String(fields.base_url || ""),
               api_version: values.api_version || "",
               api_format: values.api_format || "auto",
@@ -1023,6 +1092,23 @@ function ProviderSetupModalInner({
       const providerRef = source?.ref ?? { connection_id: connectionId! };
       const targetSourceId = source?.id ?? `connection:${connectionId!}`;
 
+      const chosenCatalogIds = new Set(selectedModels.map((m) => m.catalogId));
+      const removedRows = existingLlmRows.filter(
+        (row) => row.model && !chosenCatalogIds.has(row.model.id),
+      );
+      if (
+        removedRows.some(
+          (row) =>
+            row.model &&
+            modelAssignedToTask(catalog, row.profile.id, row.model.id),
+        )
+      ) {
+        setSaveError(
+          t("Choose another background task model before removing this model."),
+        );
+        return;
+      }
+
       const okProvider = await saveRegistry({
         kind: "provider",
         ref: providerRef,
@@ -1046,7 +1132,7 @@ function ProviderSetupModalInner({
           id: connectionId!,
           name: String(fields.name || vendorOption.label),
           provider: vendorOption.value,
-          api_key: String(fields.api_key || ""),
+          api_key: preservedApiKey(fields.api_key),
           base_url: String(fields.base_url || ""),
           api_version: values.api_version || "",
           ...(discovery ? { discovery } : {}),
@@ -1070,19 +1156,7 @@ function ProviderSetupModalInner({
           ? source.ref.profile_id
           : (existingProfile?.id ?? `llm-profile-${randomUuid()}`);
 
-      const chosenCatalogIds = new Set(selectedModels.map((m) => m.catalogId));
-      const removedRows = existingLlmRows.filter(
-        (row) => row.model && !chosenCatalogIds.has(row.model.id),
-      );
       for (const removed of removedRows) {
-        const task = catalog.services.task;
-        if (
-          task.mode === "reference" &&
-          task.selection?.profile_id === removed.profile.id &&
-          task.selection?.model_id === removed.model?.id
-        ) {
-          await saveRegistry({ kind: "task_choice", task: { mode: "inherit" } });
-        }
         const okDel = await saveRegistry({
           kind: "model",
           service: "llm",
@@ -1131,20 +1205,38 @@ function ProviderSetupModalInner({
               )
             : undefined;
 
-        const okModels = await saveRegistry({
-          kind: "model",
-          service: "llm",
-          profile_id: profileId,
-          models: catalogModels,
-          default_id: chosenDefaultModel?.id,
+        const targetProfileByModelId = new Map<string, string>();
+        const modelsByProfile = new Map<string, CatalogModel[]>();
+        selectedModels.forEach((item, index) => {
+          const model = catalogModels[index];
+          const targetProfileId = item.profileId ?? profileId;
+          targetProfileByModelId.set(model.id, targetProfileId);
+          const group = modelsByProfile.get(targetProfileId) ?? [];
+          group.push(model);
+          modelsByProfile.set(targetProfileId, group);
         });
-        if (!okModels) return;
+        const chosenDefaultProfileId = chosenDefaultModel
+          ? targetProfileByModelId.get(chosenDefaultModel.id)
+          : undefined;
 
-        if (chosenDefaultModel) {
+        for (const [targetProfileId, models] of modelsByProfile) {
+          const okModels = await saveRegistry({
+            kind: "model",
+            service: "llm",
+            profile_id: targetProfileId,
+            models,
+            default_id: models.some((m) => m.id === chosenDefaultModel?.id)
+              ? chosenDefaultModel?.id
+              : undefined,
+          });
+          if (!okModels) return;
+        }
+
+        if (chosenDefaultModel && chosenDefaultProfileId) {
           await saveRegistry({
             kind: "default",
             service: "llm",
-            profile_id: profileId,
+            profile_id: chosenDefaultProfileId,
             model_id: chosenDefaultModel.id,
           });
         }

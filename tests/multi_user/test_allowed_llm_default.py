@@ -7,6 +7,8 @@ first granted model — the user had to pick a model the server had chosen
 anyway (#2438).
 """
 
+import pytest
+
 from deeptutor.multi_user import model_access
 from deeptutor.multi_user.context import reset_current_user, set_current_user
 from deeptutor.multi_user.models import CurrentUser, UserScope
@@ -180,3 +182,37 @@ def test_non_admin_allowed_llm_options_includes_reasoning_control(tmp_path, monk
         "mode": "levels",
         "levels": ["low", "high"],
     }
+
+
+def test_disabled_provider_hides_granted_model_without_removing_the_grant(tmp_path, monkeypatch):
+    profile = _profile(SHARED_PROFILE, ["m-one"])
+    profile["provider_ref"] = {"connection_id": "account"}
+    catalog = _catalog(active=(SHARED_PROFILE, "m-one"), profiles=[profile])
+    catalog["connections"] = [
+        {
+            "id": "account",
+            "name": "Account",
+            "provider": "openai",
+            "api_key": "secret",
+            "base_url": "",
+            "enabled": False,
+        }
+    ]
+    grant = _grant((SHARED_PROFILE, ["m-one"]))
+    monkeypatch.setattr(model_access, "admin_catalog", lambda: catalog)
+    monkeypatch.setattr(model_access, "load_grant", grant)
+    token = set_current_user(make_user(tmp_path))
+    try:
+        assert model_access.redacted_model_access()["llm"] == []
+        allowed = model_access.allowed_llm_options()
+        assert allowed["options"] == []
+        assert allowed["active"] is None
+        assert model_access.has_capability_access("llm") is False
+        with pytest.raises(PermissionError):
+            model_access.apply_allowed_llm_selection(
+                {"profile_id": SHARED_PROFILE, "model_id": "m-one"}
+            )
+        # The grant itself is kept so re-enabling the provider restores access.
+        assert grant()["models"]["llm"] == [{"profile_id": SHARED_PROFILE, "model_ids": ["m-one"]}]
+    finally:
+        reset_current_user(token)
