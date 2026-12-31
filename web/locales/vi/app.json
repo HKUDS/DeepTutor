@@ -7454,5 +7454,14 @@
   "Read a table or graph": "Đọc bảng hoặc biểu đồ",
   "Selected knowledge points": "Các kiến thức đã chọn",
   "One year of DeepTutor. Thank you for learning with us.": "Một năm cùng DeepTutor. Cảm ơn bạn đã đồng hành học tập cùng chúng tôi.",
-  "Hide the anniversary effect": "Ẩn hiệu ứng kỷ niệm"
+  "Hide the anniversary effect": "Ẩn hiệu ứng kỷ niệm",
+  "settings.modelCatalog.title": "Danh mục siêu dữ liệu mô hình",
+  "settings.modelCatalog.description": "Cung cấp dung lượng ngữ cảnh, khả năng đa phương thức và gợi ý mô hình.",
+  "settings.modelCatalog.bundledSource": "Bản chụp tích hợp ({{date}})",
+  "settings.modelCatalog.remoteSource": "Đã đồng bộ trực tuyến ({{date}})",
+  "settings.modelCatalog.counts": "{{providers}} nhà cung cấp · {{models}} mô hình",
+  "settings.modelCatalog.refresh": "Làm mới danh mục mô hình",
+  "settings.modelCatalog.refreshing": "Đang làm mới",
+  "settings.modelCatalog.refreshed": "Đã cập nhật danh mục",
+  "settings.modelCatalog.refreshFailed": "Không thể làm mới danh mục mô hình."
 }

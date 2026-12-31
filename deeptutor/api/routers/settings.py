@@ -398,6 +398,16 @@ class ModelCapabilitiesQuery(BaseModel):
     model: str = ""
 
 
+class ModelCatalogStatusResponse(BaseModel):
+    source: Literal["bundled", "remote"]
+    url: str
+    snapshot_date: str
+    fetched_at: str | None = None
+    provider_count: int
+    model_count: int
+    last_error: str | None = None
+
+
 class ProviderProbePayload(BaseModel):
     binding: str = "openai"
     base_url: str = ""
@@ -745,41 +755,44 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
         TTS_PROVIDERS,
         VIDEOGEN_PROVIDERS,
     )
+    from deeptutor.services.llm.models_dev_catalog import recommended_models_for_binding
     from deeptutor.services.provider_registry import PROVIDERS
 
-    llm = sorted(
-        [
-            {
-                "value": s.name,
-                "label": (
-                    "Custom (OpenAI API)"
-                    if s.name == "custom"
-                    else "Custom (Anthropic API)"
-                    if s.name == "custom_anthropic"
-                    else s.label
-                ),
-                "base_url": s.default_api_base,
-                "auth_mode": s.auth_mode,
-                "requires_api_key": _requires_api_key(s),
-                "supports_wire_api_selection": s.supports_wire_api_selection,
-                # Which protocols a profile on this vendor may pick, and the
-                # vendor endpoint each one lives at when that differs.
-                "api_formats": list(s.api_formats),
-                "default_api_format": s.default_api_format,
-                "base_urls": {
-                    api_format: s.default_api_base_for(api_format)
-                    for api_format in s.api_formats
-                    if s.default_api_base_for(api_format)
-                },
-                # Legacy entries stay resolvable for stored catalogs but are
-                # not offered for new profiles; the same thing is expressed
-                # today as a provider plus an API format.
-                "status": "legacy" if s.is_legacy else "supported",
-            }
-            for s in PROVIDERS
-        ],
-        key=lambda p: p["label"].lower(),
-    )
+    llm_entries: list[dict[str, Any]] = []
+    for s in PROVIDERS:
+        row: dict[str, Any] = {
+            "value": s.name,
+            "label": (
+                "Custom (OpenAI API)"
+                if s.name == "custom"
+                else "Custom (Anthropic API)"
+                if s.name == "custom_anthropic"
+                else s.label
+            ),
+            "base_url": s.default_api_base,
+            "auth_mode": s.auth_mode,
+            "requires_api_key": _requires_api_key(s),
+            "supports_wire_api_selection": s.supports_wire_api_selection,
+            # Which protocols a profile on this vendor may pick, and the
+            # vendor endpoint each one lives at when that differs.
+            "api_formats": list(s.api_formats),
+            "default_api_format": s.default_api_format,
+            "base_urls": {
+                api_format: s.default_api_base_for(api_format)
+                for api_format in s.api_formats
+                if s.default_api_base_for(api_format)
+            },
+            # Legacy entries stay resolvable for stored catalogs but are
+            # not offered for new profiles; the same thing is expressed
+            # today as a provider plus an API format.
+            "status": "legacy" if s.is_legacy else "supported",
+        }
+        if not s.is_oauth:
+            if recommended := recommended_models_for_binding(s.name):
+                row["recommended_models"] = recommended
+        llm_entries.append(row)
+
+    llm = sorted(llm_entries, key=lambda p: p["label"].lower())
     embedding = sorted(
         [
             {
@@ -2508,6 +2521,34 @@ async def resolve_model_capabilities(payload: ModelCapabilitiesQuery):
             "tools": native_tools_by_default(binding=binding, model=model),
         },
     }
+
+
+@router.get("/model-catalog/status", response_model=ModelCatalogStatusResponse)
+async def get_model_catalog_status() -> ModelCatalogStatusResponse:
+    """Report metadata for the active offline/online models.dev registry."""
+    _require_settings_admin()
+    from deeptutor.services.llm.models_dev_catalog import get_models_dev_catalog_status
+
+    return ModelCatalogStatusResponse.model_validate(get_models_dev_catalog_status())
+
+
+@router.post("/model-catalog/refresh", response_model=ModelCatalogStatusResponse)
+async def refresh_model_catalog_online() -> ModelCatalogStatusResponse:
+    """Fetch the latest models.dev catalog online into memory for this process."""
+    _require_settings_admin()
+    from deeptutor.services.llm.models_dev_catalog import (
+        ModelsDevRefreshError,
+        refresh_models_dev_catalog,
+    )
+
+    try:
+        updated = await refresh_models_dev_catalog()
+    except ModelsDevRefreshError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+    return ModelCatalogStatusResponse.model_validate(updated)
 
 
 @router.put("/theme")

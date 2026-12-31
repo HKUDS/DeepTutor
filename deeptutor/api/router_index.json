@@ -1,5 +1,5 @@
 {
-  "fingerprint": "7bf76cc780169ff315061748cdd239be1e4af23c87ddc2f34ffff6f3c481aae2",
+  "fingerprint": "cca4d7f496fc482a626ac01f55585428fa3cb8c57d063573d5ed24e2f416294f",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -4356,6 +4356,22 @@
       {
         "path": "/model-capabilities",
         "name": "resolve_model_capabilities",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/model-catalog/status",
+        "name": "get_model_catalog_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/model-catalog/refresh",
+        "name": "refresh_model_catalog_online",
         "kind": "http",
         "methods": [
           "POST"

@@ -7454,5 +7454,14 @@
   "Loading prerequisite checks…": "Loading prerequisite checks…",
   "Assessment limited to covered material": "Assessment limited to covered material",
   "One year of DeepTutor. Thank you for learning with us.": "One year of DeepTutor. Thank you for learning with us.",
-  "Hide the anniversary effect": "Hide the anniversary effect"
+  "Hide the anniversary effect": "Hide the anniversary effect",
+  "settings.modelCatalog.title": "Model metadata catalog",
+  "settings.modelCatalog.description": "Provides context capacities, multimodal capabilities, and model recommendations.",
+  "settings.modelCatalog.bundledSource": "Bundled snapshot ({{date}})",
+  "settings.modelCatalog.remoteSource": "Synced online ({{date}})",
+  "settings.modelCatalog.counts": "{{providers}} providers · {{models}} models",
+  "settings.modelCatalog.refresh": "Refresh model catalog",
+  "settings.modelCatalog.refreshing": "Refreshing",
+  "settings.modelCatalog.refreshed": "Catalog updated",
+  "settings.modelCatalog.refreshFailed": "Could not refresh the model catalog."
 }

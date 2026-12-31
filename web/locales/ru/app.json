@@ -7490,5 +7490,14 @@
   "Read a table or graph": "Прочитать таблицу или график",
   "Selected knowledge points": "Выбранные знания",
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor исполнился год. Спасибо, что учитесь с нами.",
-  "Hide the anniversary effect": "Скрыть эффект годовщины"
+  "Hide the anniversary effect": "Скрыть эффект годовщины",
+  "settings.modelCatalog.title": "Каталог метаданных моделей",
+  "settings.modelCatalog.description": "Предоставляет размеры контекста, мультимодальные возможности и рекомендации моделей.",
+  "settings.modelCatalog.bundledSource": "Встроенный снимок ({{date}})",
+  "settings.modelCatalog.remoteSource": "Синхронизировано по сети ({{date}})",
+  "settings.modelCatalog.counts": "{{providers}} провайдеров · {{models}} моделей",
+  "settings.modelCatalog.refresh": "Обновить каталог моделей",
+  "settings.modelCatalog.refreshing": "Обновление",
+  "settings.modelCatalog.refreshed": "Каталог обновлён",
+  "settings.modelCatalog.refreshFailed": "Не удалось обновить каталог моделей."
 }

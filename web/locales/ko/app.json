@@ -1457,5 +1457,14 @@
   "{{folders}} folders · {{items}} item": "{{folders}}개 폴더 · {{items}}개 항목",
   "{{folders}} folders · {{items}} items": "{{folders}}개 폴더 · {{items}}개 항목",
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor 1주년입니다. 함께 배워 주셔서 감사합니다.",
-  "Hide the anniversary effect": "기념 효과 숨기기"
+  "Hide the anniversary effect": "기념 효과 숨기기",
+  "settings.modelCatalog.title": "모델 메타데이터 카탈로그",
+  "settings.modelCatalog.description": "컨텍스트 용량, 멀티모달 기능 및 추천 모델 순위를 제공합니다.",
+  "settings.modelCatalog.bundledSource": "내장 스냅샷 ({{date}})",
+  "settings.modelCatalog.remoteSource": "온라인 동기화됨 ({{date}})",
+  "settings.modelCatalog.counts": "제공자 {{providers}}개 · 모델 {{models}}개",
+  "settings.modelCatalog.refresh": "모델 카탈로그 새로고침",
+  "settings.modelCatalog.refreshing": "새로고침 중",
+  "settings.modelCatalog.refreshed": "카탈로그가 업데이트되었습니다",
+  "settings.modelCatalog.refreshFailed": "모델 카탈로그를 새로고침하지 못했습니다."
 }

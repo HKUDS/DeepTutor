@@ -7454,5 +7454,14 @@
   "Read a table or graph": "表やグラフを読み取る",
   "Selected knowledge points": "選択した知識項目",
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor は1周年を迎えました。一緒に学んでいただきありがとうございます。",
-  "Hide the anniversary effect": "1周年エフェクトを非表示"
+  "Hide the anniversary effect": "1周年エフェクトを非表示",
+  "settings.modelCatalog.title": "モデルメタデータカタログ",
+  "settings.modelCatalog.description": "コンテキスト容量、マルチモーダル機能、推奨モデルの並び順を提供します。",
+  "settings.modelCatalog.bundledSource": "同梱スナップショット（{{date}}）",
+  "settings.modelCatalog.remoteSource": "オンライン同期済み（{{date}}）",
+  "settings.modelCatalog.counts": "{{providers}} プロバイダー · {{models}} モデル",
+  "settings.modelCatalog.refresh": "モデルカタログを更新",
+  "settings.modelCatalog.refreshing": "更新中",
+  "settings.modelCatalog.refreshed": "カタログを更新しました",
+  "settings.modelCatalog.refreshFailed": "モデルカタログを更新できませんでした。"
 }

@@ -7472,5 +7472,14 @@
   "Read a table or graph": "Ler uma tabela ou um gráfico",
   "Selected knowledge points": "Pontos de conhecimento selecionados",
   "One year of DeepTutor. Thank you for learning with us.": "Um ano de DeepTutor. Obrigado por aprender conosco.",
-  "Hide the anniversary effect": "Ocultar o efeito de aniversário"
+  "Hide the anniversary effect": "Ocultar o efeito de aniversário",
+  "settings.modelCatalog.title": "Catálogo de metadados de modelos",
+  "settings.modelCatalog.description": "Fornece tamanhos de contexto, capacidades multimodais e recomendações de modelos.",
+  "settings.modelCatalog.bundledSource": "Instantâneo integrado ({{date}})",
+  "settings.modelCatalog.remoteSource": "Sincronizado pela rede ({{date}})",
+  "settings.modelCatalog.counts": "{{providers}} provedores · {{models}} modelos",
+  "settings.modelCatalog.refresh": "Atualizar catálogo de modelos",
+  "settings.modelCatalog.refreshing": "Atualizando",
+  "settings.modelCatalog.refreshed": "Catálogo atualizado",
+  "settings.modelCatalog.refreshFailed": "Não foi possível atualizar o catálogo de modelos."
 }

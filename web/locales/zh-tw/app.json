@@ -7454,5 +7454,14 @@
   "Read a table or graph": "解讀表格或圖表",
   "Selected knowledge points": "已選知識點",
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor 一週年，謝謝你一路同行",
-  "Hide the anniversary effect": "隱藏週年特效"
+  "Hide the anniversary effect": "隱藏週年特效",
+  "settings.modelCatalog.title": "模型中繼資料目錄",
+  "settings.modelCatalog.description": "提供上下文視窗容量、多模態能力識別與推薦模型排序。",
+  "settings.modelCatalog.bundledSource": "內建快照（{{date}}）",
+  "settings.modelCatalog.remoteSource": "已線上同步（{{date}}）",
+  "settings.modelCatalog.counts": "{{providers}} 個服務商 · {{models}} 個模型",
+  "settings.modelCatalog.refresh": "重新整理模型目錄",
+  "settings.modelCatalog.refreshing": "正在重新整理",
+  "settings.modelCatalog.refreshed": "模型目錄已更新",
+  "settings.modelCatalog.refreshFailed": "無法線上重新整理模型目錄。"
 }

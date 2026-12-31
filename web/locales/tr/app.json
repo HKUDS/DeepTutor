@@ -7454,5 +7454,14 @@
   "Read a table or graph": "Tablo veya grafik oku",
   "Selected knowledge points": "Seçilen bilgi noktaları",
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor bir yaşında. Bizimle öğrendiğiniz için teşekkürler.",
-  "Hide the anniversary effect": "Yıl dönümü efektini gizle"
+  "Hide the anniversary effect": "Yıl dönümü efektini gizle",
+  "settings.modelCatalog.title": "Model üst veri kataloğu",
+  "settings.modelCatalog.description": "Bağlam kapasitelerini, çok kipli yetenekleri ve önerilen modelleri sağlar.",
+  "settings.modelCatalog.bundledSource": "Yerleşik anlık görüntü ({{date}})",
+  "settings.modelCatalog.remoteSource": "Çevrim içi eşitlendi ({{date}})",
+  "settings.modelCatalog.counts": "{{providers}} sağlayıcı · {{models}} model",
+  "settings.modelCatalog.refresh": "Model kataloğunu yenile",
+  "settings.modelCatalog.refreshing": "Yenileniyor",
+  "settings.modelCatalog.refreshed": "Katalog güncellendi",
+  "settings.modelCatalog.refreshFailed": "Model kataloğu yenilenemedi."
 }
