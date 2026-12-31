@@ -7434,5 +7434,6 @@
   "Selected knowledge points": "Connaissances sélectionnées",
   "One year of DeepTutor. Thank you for learning with us.": "Un an de DeepTutor. Merci d’apprendre avec nous.",
   "Hide the anniversary effect": "Masquer l’effet d’anniversaire",
-  "This turn has already finished.": "Ce tour est déjà terminé."
+  "This turn has already finished.": "Ce tour est déjà terminé.",
+  "Stop wasn't confirmed. The turn is still running.": "L’arrêt n’a pas été confirmé. Le tour continue."
 }

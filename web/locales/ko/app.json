@@ -1422,5 +1422,6 @@
   "{{folders}} folders · {{items}} items": "{{folders}}개 폴더 · {{items}}개 항목",
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor 1주년입니다. 함께 배워 주셔서 감사합니다.",
   "Hide the anniversary effect": "기념 효과 숨기기",
-  "This turn has already finished.": "이 턴은 이미 종료되었습니다."
+  "This turn has already finished.": "이 턴은 이미 종료되었습니다.",
+  "Stop wasn't confirmed. The turn is still running.": "중지를 확인하지 못했습니다. 턴이 계속 실행 중입니다."
 }

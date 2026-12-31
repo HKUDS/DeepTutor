@@ -7416,5 +7416,6 @@
   "Selected knowledge points": "選択した知識項目",
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor は1周年を迎えました。一緒に学んでいただきありがとうございます。",
   "Hide the anniversary effect": "1周年エフェクトを非表示",
-  "This turn has already finished.": "このターンはすでに終了しています。"
+  "This turn has already finished.": "このターンはすでに終了しています。",
+  "Stop wasn't confirmed. The turn is still running.": "停止が確認されませんでした。ターンは継続中です。"
 }

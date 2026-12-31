@@ -510,6 +510,11 @@ interface RunnerRecord {
   frameCount: number;
   /** Stop was pressed and the server has not confirmed it. */
   stopRequested?: boolean;
+  /** A Stop was attempted for the current turn, to explain a natural finish. */
+  stopAttempted?: boolean;
+  /** A terminal frame for the current turn has settled the stream. */
+  ended?: boolean;
+  endedStatus?: string;
   postDone?: boolean;
   replyCommand?: { fingerprint: string; commandId: string };
 }
@@ -2666,6 +2671,13 @@ export function ChatStateAdapterProvider({
           (event.metadata as { status?: string } | undefined)?.status ||
             "completed",
         );
+        origin.ended = true;
+        origin.endedStatus = status;
+        if (origin.stopAttempted && status === "completed") {
+          // Stop did not cancel anything: the turn completed on its own while
+          // the click was in flight. Say so only now that DONE proves it.
+          notify(i18n.t("This turn has already finished."), { tone: "info" });
+        }
         // DONE identifies a persisted user row. Clear only this submission;
         // earlier failed sends in the same conversation remain recoverable.
         const pendingSubmission = pendingSubmissionIdsRef.current.get(effectiveKey);
@@ -2832,6 +2844,8 @@ export function ChatStateAdapterProvider({
           (event.metadata as { status?: string } | undefined)?.status ||
             "failed",
         );
+        origin.ended = true;
+        origin.endedStatus = status;
         dispatch({
           type: "STREAM_END",
           key: effectiveKey,
@@ -3053,6 +3067,14 @@ export function ChatStateAdapterProvider({
         });
       }
       if (options.start) latestStartRef.current.delete(key);
+      const messageType = typeof (msg as { type?: unknown }).type === "string"
+        ? (msg as { type: string }).type
+        : "";
+      if (messageType === "start_turn" || messageType === "message" || messageType === "regenerate") {
+        runner.stopAttempted = false;
+        runner.ended = false;
+        runner.endedStatus = undefined;
+      }
       runner.client.send(msg);
       return Promise.resolve(true);
     },
@@ -4123,6 +4145,7 @@ export function ChatStateAdapterProvider({
     if (runner) {
       notify(i18n.t("Cancelling…"), { tone: "info" });
       runner.stopRequested = true;
+      runner.stopAttempted = true;
       let accepted: boolean;
       try {
         accepted = await runner.client.cancelCurrentTurn();
@@ -4133,15 +4156,77 @@ export function ChatStateAdapterProvider({
         runner.stopRequested = false;
       }
       if (generation !== runtimeGeneration.current) return;
-      if (!accepted) {
-        // The server's only refusal for a cancel is turn_not_active: the turn
-        // ended while the click was in flight. This is a successful Stop, not
-        // a connection failure. The ACK can still race the terminal DONE, so
-        // keep the runner and stream alive until that frame carries the final
-        // content and completed status.
-        notify(i18n.t("This turn has already finished."), { tone: "info" });
-        if (stateRef.current.sessions[runner.key]?.isStreaming) return;
+
+      const stoppedKey = runner.key;
+      const stoppedSession = stateRef.current.sessions[stoppedKey] ?? session;
+      const cursor = (runner.client as {
+        cursor?: { turnId: string | null; afterSeq: number };
+      }).cursor;
+      const turnId = stoppedSession.activeTurnId ?? cursor?.turnId ?? null;
+      const wasStreaming = session.isStreaming || stoppedSession.isStreaming;
+      if (runnersRef.current.get(stoppedKey) !== runner) return;
+      if (runner.ended) {
+        // A terminal frame was released while the Stop ACK was pending. Its
+        // outcome stands; DONE moved the runner to the post-DONE grace set.
+        if (!runner.postDone) {
+          runner.client.disconnect();
+          runnersRef.current.delete(stoppedKey);
+        }
+        return;
       }
+
+      if (turnId && wasStreaming) {
+        // The cancel ACK is not the turn's terminal frame. Final content and
+        // DONE can still be in flight after an accepted ACK; a refused ACK can
+        // also mean the server timed out or lost the turn while it keeps
+        // streaming. Keep the stream open for the authoritative outcome
+        // instead of synthesizing a cancelled end.
+        const research = pendingResearchRef.current.get(stoppedKey);
+        if (research) {
+          pendingResearchRef.current.delete(stoppedKey);
+          holdOpenResearch(research.marker.sessionId);
+          scheduleSettle(stoppedKey, { stop: research.marker.submissionId });
+        }
+        if (!accepted) {
+          const sessionId = stoppedSession.sessionId ?? session.sessionId;
+          const unconfirmed = () =>
+            notify(i18n.t("Stop wasn't confirmed. The turn is still running."), { tone: "info" });
+          if (!sessionId) {
+            unconfirmed();
+          } else {
+            void (async () => {
+              try {
+                const remote = await getSession(sessionId);
+                if (generation !== runtimeGeneration.current) return;
+                if (runner.ended || runnersRef.current.get(stoppedKey) !== runner) return;
+                const active = Array.isArray(remote.active_turns)
+                  ? remote.active_turns[0]
+                  : undefined;
+                const activeId = String(active?.turn_id || active?.id || "");
+                if (String(remote.status || "") === "running" || activeId) {
+                  // Still owned on the server: the Stop was not confirmed.
+                  unconfirmed();
+                  return;
+                }
+                // No active turn persists: the turn already ended. Refresh the
+                // transcript/status and settle the dead runner.
+                if (runnersRef.current.get(stoppedKey) === runner) {
+                  runnersRef.current.delete(stoppedKey);
+                  runner.client.disconnect();
+                }
+                await loadSessionRef.current?.(sessionId);
+                if (generation === runtimeGeneration.current) {
+                  notify(i18n.t("This turn has already finished."), { tone: "info" });
+                }
+              } catch {
+                if (generation === runtimeGeneration.current) unconfirmed();
+              }
+            })();
+          }
+        }
+        return;
+      }
+
       runner.client.disconnect();
       runnersRef.current.delete(runner.key);
     }
@@ -4173,7 +4258,6 @@ export function ChatStateAdapterProvider({
       });
     }
   }, [scheduleSettle]);
-
   // Only reads, apart from finishing a Stop the reader already asked for.
   const recoverUnconfirmedStart = useCallback(async (
     key: string, submissionId: string | undefined, stopped: boolean,

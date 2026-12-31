@@ -7416,5 +7416,6 @@
   "Selected knowledge points": "已選知識點",
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor 一週年，謝謝你一路同行",
   "Hide the anniversary effect": "隱藏週年特效",
-  "This turn has already finished.": "本輪已經結束。"
+  "This turn has already finished.": "本輪已經結束。",
+  "Stop wasn't confirmed. The turn is still running.": "未能確認停止。本輪仍在進行。"
 }

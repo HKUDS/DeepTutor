@@ -7452,5 +7452,6 @@
   "Selected knowledge points": "Выбранные знания",
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor исполнился год. Спасибо, что учитесь с нами.",
   "Hide the anniversary effect": "Скрыть эффект годовщины",
-  "This turn has already finished.": "Этот ход уже завершён."
+  "This turn has already finished.": "Этот ход уже завершён.",
+  "Stop wasn't confirmed. The turn is still running.": "Остановка не подтверждена. Ход всё ещё выполняется."
 }
