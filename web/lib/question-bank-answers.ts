@@ -34,7 +34,7 @@ function foldedAnswer(value: string): string {
 export function questionBankAnswerKeys(
   answer: string | null | undefined,
   options: Record<string, string>,
-  mode: "single" | "multiple" | "infer",
+  mode: "single" | "multiple" | "explicit-multiple" | "infer",
 ): string[] {
   if (!answer?.trim()) return [];
   const needle = foldedAnswer(answer);
@@ -45,6 +45,19 @@ export function questionBankAnswerKeys(
   }));
   const labels = choices.filter(({ label }) => label === needle);
   if (labels.length) return labels.length === 1 ? [labels[0].key] : [];
+
+  if (mode === "explicit-multiple") {
+    // Only a complete sequence of labels can override a literal option body.
+    const delimited = needle.split(/[,;，；\s]+/);
+    const parts = delimited.length === 1 ? [...needle] : delimited;
+    if (parts.length > 1 && parts.length <= choices.length) {
+      const keys = parts.map(part => {
+        const matches = choices.filter(({ label }) => label === part);
+        return matches.length === 1 ? matches[0].key : undefined;
+      });
+      if (keys.every(key => key !== undefined)) return [...new Set(keys)];
+    }
+  }
 
   const combined = choices.filter(
     ({ label, body }) => body && (needle === `${label}. ${body}` || needle === `${label}) ${body}`),
@@ -57,5 +70,5 @@ export function questionBankAnswerKeys(
   // Keep compact and delimited keys in recorded multi-select answers.
   if (mode === "single") return [];
   const keys = choiceAnswerKeys(answer, options, true);
-  return mode === "multiple" || keys.length > 1 ? keys : [];
+  return mode !== "infer" || keys.length > 1 ? keys : [];
 }

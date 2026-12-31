@@ -165,14 +165,14 @@ export default function QuestionCard({
     entry.question_type === "multi_choice" || entry.question_type === "multiple_select";
   const answers =
     answersVisible && hasOptions
-      ? questionBankAnswerKeys(entry.correct_answer, options, explicitMulti ? "multiple" : "infer")
+      ? questionBankAnswerKeys(entry.correct_answer, options, explicitMulti ? "explicit-multiple" : "infer")
       : [];
   const picks =
     answersVisible && hasOptions
       ? questionBankAnswerKeys(
           entry.user_answer,
           options,
-          explicitMulti || answers.length > 1 ? "multiple" : "single",
+          explicitMulti ? "explicit-multiple" : answers.length > 1 ? "multiple" : "single",
         )
       : [];
   const isCode = entry.question_type === "coding";
