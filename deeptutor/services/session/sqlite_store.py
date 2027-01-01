@@ -5441,6 +5441,11 @@ class SQLiteSessionStore:
             "resolved",
         }
         fields = {k: v for k, v in updates.items() if k in allowed}
+        verdict = fields.get("ai_verdict")
+        feedback_only = (
+            fields.keys() <= {"ai_judgment", "ai_verdict"}
+            and (verdict is None or (isinstance(verdict, dict) and verdict.get("final") is False))
+        )
         if "ai_verdict" in fields:
             fields["ai_verdict_json"] = _json_dumps(fields.pop("ai_verdict"))
         if "result" in fields and fields["result"] not in ASSESSMENT_RESULTS:
@@ -5457,6 +5462,15 @@ class SQLiteSessionStore:
         if "resolved" in fields:
             fields["resolved"] = 1 if fields["resolved"] else 0
         clauses = [f"{k} = ?" for k in fields]
+        if feedback_only:
+            # Keep the final assessment and its supporting prose together.
+            # Test finality inside the write so concurrently arriving feedback
+            # cannot erase a final verdict that just committed.
+            has_final = (
+                "CASE WHEN json_valid(ai_verdict_json) "
+                "THEN json_type(ai_verdict_json, '$.final') = 'true' END"
+            )
+            clauses = [f"{k} = CASE WHEN {has_final} THEN {k} ELSE ? END" for k in fields]
         values = list(fields.values())
         if "is_correct" in fields and "resolved" not in fields:
             # Same resolution rule as the upsert path.

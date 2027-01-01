@@ -694,3 +694,56 @@ def test_quiz_summary_and_retry_keep_judgment_on_its_own_submission(
         assert reloaded["result"] == "ungraded"
         assert not reloaded["ai_judgment"]
         assert reloaded["ai_verdict"] is None
+
+
+@pytest.mark.parametrize("feedback_first", [True, False])
+@pytest.mark.parametrize("with_verdict", [True, False])
+def test_quiz_feedback_cannot_replace_final_grade_on_reload(
+    store: SQLiteSessionStore, feedback_first: bool, with_verdict: bool
+) -> None:
+    session = asyncio.run(store.create_session())
+    sid = session["id"]
+    answer = {
+        **_quiz_answers()[0],
+        "turn_id": "quiz-attempt",
+        "user_answer": "x=3; 4",
+        "is_correct": False,
+        "result": "ungraded",
+    }
+    asyncio.run(store.upsert_notebook_entries(sid, [answer]))
+    entry = asyncio.run(store.find_notebook_entry(sid, answer["question_id"], answer["turn_id"]))
+    assert entry is not None
+    entry_id = entry["id"]
+    final = {
+        "ai_judgment": "Earlier final feedback.",
+        "ai_verdict": {"final": True, "result": "correct"},
+        "result": "correct",
+    }
+    feedback: dict[str, object] = {"ai_judgment": "The re-judge could not decide."}
+    if with_verdict:
+        feedback["ai_verdict"] = {"final": False, "result": "ungraded"}
+
+    ordered_updates = (feedback, final) if feedback_first else (final, feedback)
+    with TestClient(_build_app(store)) as client:
+        for update in ordered_updates:
+            response = client.patch(f"/api/question-notebook/entries/{entry_id}", json=update)
+            assert response.status_code == 200
+
+    reopened = SQLiteSessionStore(db_path=store.db_path)
+    asyncio.run(reopened.upsert_notebook_entries(sid, [answer]))
+    restored = asyncio.run(reopened.get_notebook_entry(entry_id))
+    assert restored is not None
+    assert restored["result"] == "correct"
+    assert restored["is_correct"] is True
+    assert restored["ai_verdict"] == final["ai_verdict"]
+    assert restored["ai_judgment"] == final["ai_judgment"]
+
+    asyncio.run(reopened.upsert_notebook_entries(sid, [{
+        **answer, "user_answer": "y=3; 4", "user_answer_images": [],
+    }]))
+    retried = asyncio.run(SQLiteSessionStore(db_path=store.db_path).get_notebook_entry(entry_id))
+    assert retried is not None
+    assert retried["user_answer"] == "y=3; 4"
+    assert retried["result"] == "ungraded"
+    assert retried["ai_verdict"] is None
+    assert retried["ai_judgment"] == ""
