@@ -1572,3 +1572,91 @@ def test_llm_standardcompute_base_url_detection_preserves_openai_binding_compati
     assert resolved.provider_name == "standardcompute"
     assert resolved.provider_mode == "gateway"
     assert resolved.effective_url == "https://api.stdcmpt.com/v1"
+
+
+def test_llm_ainestra_binding_uses_default_openai_compatible_endpoint() -> None:
+    catalog = _build_catalog(
+        llm_profile={
+            "id": "llm-p",
+            "name": "Ainestra Cloud",
+            "binding": "ainestra",
+            "base_url": "",
+            "api_key": "ainestra-key",
+            "api_version": "",
+            "extra_headers": {},
+            "models": [
+                {
+                    "id": "llm-m",
+                    "name": "DeepSeek V4 Pro",
+                    "model": "deepseek-v4-pro",
+                }
+            ],
+        }
+    )
+
+    resolved = resolve_llm_runtime_config(catalog=catalog)
+
+    assert resolved.provider_name == "ainestra"
+    assert resolved.provider_mode == "gateway"
+    assert resolved.binding == "ainestra"
+    assert resolved.model == "deepseek-v4-pro"
+    assert resolved.api_key == "ainestra-key"
+    assert resolved.effective_url == "https://api.ainestracloud.com/v1"
+
+
+def test_llm_ainestra_anthropic_format_uses_root_endpoint() -> None:
+    catalog = _build_catalog(
+        llm_profile={
+            "id": "llm-p",
+            "name": "Ainestra Cloud",
+            "binding": "ainestra",
+            "api_format": "anthropic",
+            "base_url": "",
+            "api_key": "ainestra-key",
+            "api_version": "",
+            "extra_headers": {},
+            "models": [
+                {
+                    "id": "llm-m",
+                    "name": "Claude Opus 5.6",
+                    "model": "claude-opus-5-6",
+                }
+            ],
+        }
+    )
+
+    resolved = resolve_llm_runtime_config(catalog=catalog)
+
+    assert resolved.provider_name == "ainestra"
+    assert resolved.provider_mode == "gateway"
+    assert resolved.binding == "ainestra"
+    assert resolved.api_format == "anthropic"
+    assert resolved.effective_url == "https://api.ainestracloud.com"
+
+
+def test_llm_ainestra_base_url_detection_preserves_openai_binding_compatibility() -> None:
+    catalog = _build_catalog(
+        llm_profile={
+            "id": "llm-p",
+            "name": "OpenAI Compatible",
+            "binding": "openai",
+            "base_url": "https://api.ainestracloud.com/v1",
+            "api_key": "ainestra-key",
+            "api_version": "",
+            "extra_headers": {},
+            "models": [
+                {
+                    "id": "llm-m",
+                    "name": "GPT 6.3 Astra (Multi-Group)",
+                    "model": "chatgpt-plus/gpt-6.3-astra",
+                }
+            ],
+        }
+    )
+
+    resolved = resolve_llm_runtime_config(catalog=catalog)
+
+    assert resolved.provider_name == "ainestra"
+    assert resolved.provider_mode == "gateway"
+    assert resolved.model == "chatgpt-plus/gpt-6.3-astra"
+    assert resolved.effective_url == "https://api.ainestracloud.com/v1"

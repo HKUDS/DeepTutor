@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 from pydantic.alias_generators import to_snake
 
@@ -165,6 +166,10 @@ PROVIDER_ALIASES = {
     "model_flare": "modelflare",
     "y-api": "y_api",
     "yapi": "y_api",
+    "ainestra_cloud": "ainestra",
+    "ainestra-cloud": "ainestra",
+    "ainestra cloud": "ainestra",
+    "ainestracloud": "ainestra",
 }
 
 
@@ -496,6 +501,17 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         is_gateway=True,
         detect_by_base_keyword="stdcmpt",
         default_api_base="https://api.stdcmpt.com/v1",
+    ),
+    ProviderSpec(
+        name="ainestra",
+        keywords=("ainestra", "ainestracloud", "ainestra cloud"),
+        env_key="AINESTRA_API_KEY",
+        display_name="Ainestra Cloud",
+        backend="openai_compat",
+        is_gateway=True,
+        detect_by_base_keyword="api.ainestracloud.com",
+        default_api_base="https://api.ainestracloud.com/v1",
+        api_base_by_format=(("anthropic", "https://api.ainestracloud.com"),),
     ),
     ProviderSpec(
         name="volcengine",
@@ -1034,6 +1050,22 @@ def model_overrides_for(model: str | None, spec: ProviderSpec | None) -> dict[st
     return _matching_overrides(vendor, model_lower)
 
 
+def _matches_base_keyword(api_base: str, keyword: str) -> bool:
+    """Match *api_base* against *keyword*.
+
+    Hostname-shaped keywords (containing ``.``) are matched against the parsed
+    URL hostname (exact match or dot-delimited subdomain) rather than an
+    arbitrary substring so lookalike hosts or path segments cannot spoof them.
+    """
+    kw = keyword.lower()
+    if "." in kw:
+        candidate = api_base.strip()
+        parsed = urlparse(candidate if "://" in candidate else f"https://{candidate}")
+        hostname = (parsed.hostname or "").lower()
+        return hostname == kw or hostname.endswith(f".{kw}")
+    return kw in api_base.lower()
+
+
 def find_gateway(
     provider_name: str | None = None,
     api_key: str | None = None,
@@ -1046,7 +1078,11 @@ def find_gateway(
     for spec in PROVIDERS:
         if spec.detect_by_key_prefix and api_key and api_key.startswith(spec.detect_by_key_prefix):
             return spec
-        if spec.detect_by_base_keyword and api_base and spec.detect_by_base_keyword in api_base:
+        if (
+            spec.detect_by_base_keyword
+            and api_base
+            and _matches_base_keyword(api_base, spec.detect_by_base_keyword)
+        ):
             return spec
     return None
 

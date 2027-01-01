@@ -1,4 +1,8 @@
-from deeptutor.services.provider_registry import find_by_name, find_gateway
+from deeptutor.services.provider_registry import (
+    find_by_name,
+    find_gateway,
+    strip_provider_prefix,
+)
 
 
 def test_nvidia_nim_gateway_detection_by_key_and_base() -> None:
@@ -221,3 +225,36 @@ def test_orcarouter_is_not_a_builtin_provider() -> None:
     assert find_gateway(api_key="sk-orca-test-key") is None
     assert find_gateway(api_base="https://api.orcarouter.ai/v1") is None
     assert find_gateway(api_key="sk-or-v1-abcdef") == find_by_name("openrouter")
+
+
+def test_ainestra_provider_lookup_aliases_and_protocol_endpoints() -> None:
+    spec = find_by_name("ainestra")
+
+    assert spec is not None
+    assert spec.display_name == "Ainestra Cloud"
+    assert spec.env_key == "AINESTRA_API_KEY"
+    assert spec.backend == "openai_compat"
+    assert spec.mode == "gateway"
+    assert spec.default_api_base == "https://api.ainestracloud.com/v1"
+    assert spec.default_api_base_for("anthropic") == "https://api.ainestracloud.com"
+    assert "anthropic" in spec.api_formats
+    assert find_by_name("Ainestra Cloud") == spec
+    assert find_by_name("ainestra-cloud") == spec
+    assert find_by_name("ainestra_cloud") == spec
+    assert find_by_name("ainestracloud") == spec
+    assert find_gateway(api_base="https://api.ainestracloud.com/v1") == spec
+    assert find_gateway(api_base="https://api.ainestracloud.com") == spec
+    assert find_gateway(api_base="https://API.AINESTRACLOUD.COM:443/v1") == spec
+    assert find_gateway(api_base="https://my-ainestra.example.com/v1") is None
+    assert find_gateway(api_base="https://evil.example/api.ainestracloud.com/v1") is None
+    assert find_gateway(api_base="https://api.ainestracloud.com.evil.example/v1") is None
+    assert find_gateway(api_base="https://api.ainestracloud.com@evil.example/v1") is None
+    assert strip_provider_prefix("chatgpt-plus/gpt-6.3-astra", spec) == "chatgpt-plus/gpt-6.3-astra"
+
+
+def test_dotted_base_keyword_hostname_matching_preserves_subdomains_and_blocks_spoofing() -> None:
+    assert find_gateway(api_base="https://global.api-route.com/v1") == find_by_name("api_route")
+    assert find_gateway(api_base="https://evil-api-route.com/v1") is None
+    assert find_gateway(api_base="https://evil.example/api-route.com/v1") is None
+    assert find_gateway(api_base="https://api.opper.ai/v1") == find_by_name("opper")
+    assert find_gateway(api_base="https://evil.example/api.opper.ai/v1") is None
