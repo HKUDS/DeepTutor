@@ -58,6 +58,7 @@ RUNTIME_BLOCK_NAMES = frozenset(
         "extended_tools",
         "skills",
         "sidebar_tutor_context",
+        "reply_language",
     }
 )
 
@@ -189,6 +190,11 @@ class LoopPromptAssembler:
         # one selection to the next: a runtime snapshot (see RUNTIME_BLOCK_NAMES).
         if context.sidebar_context:
             blocks.append(PromptBlock("sidebar_tutor_context", context.sidebar_context))
+        # Who the reader says they are. It changes only when they edit it, so it
+        # stays in the system prompt itself.
+        user_profile = str((context.metadata or {}).get("user_profile_prompt") or "")
+        if user_profile:
+            blocks.append(PromptBlock("user_profile", user_profile))
         learner_profile = str((context.metadata or {}).get("learner_profile_prompt") or "")
         if learner_profile:
             blocks.append(PromptBlock("learner_profile", learner_profile))
@@ -236,6 +242,18 @@ class LoopPromptAssembler:
         if workspace_note:
             blocks.append(PromptBlock("workspace", workspace_note))
         blocks.extend(runtime_blocks or [])
+        # Replay the current selection after history. Otherwise a long answer
+        # in the previous language can outweigh the standing default on retry.
+        blocks.append(
+            PromptBlock(
+                "reply_language",
+                append_language_directive(
+                    "",
+                    self.output_language,
+                    allow_user_override=not bool(context.metadata.get("reply_language_fixed")),
+                ),
+            )
+        )
         # Volatile content deliberately gets NO system block: the KB seed
         # rides in the trailing user message, so the system prompt stays
         # byte-stable for the whole turn (every loop round shares one prefix).

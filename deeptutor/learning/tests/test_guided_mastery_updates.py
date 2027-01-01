@@ -60,6 +60,15 @@ def test_compute_mastery_empty_is_zero():
     assert compute_mastery([]) == 0.0
 
 
+def test_compute_mastery_treats_nan_as_zero():
+    """Python's min(1.0, nan) evaluates to 1.0, so NaN must not grant credit."""
+    assert compute_mastery([float("nan")]) == 0.0
+    assert compute_mastery([float("nan")] * 3) == 0.0
+    assert compute_mastery([True, float("nan"), True]) == compute_mastery([True, False, True])
+    assert compute_mastery([float("-inf")]) == 0.0
+    assert compute_mastery([float("inf")] * 3) == pytest.approx(1.0)
+
+
 def test_compute_mastery_partial_correctness_scales():
     """More correct answers within the recency window yield a higher score
     (below the cap, where attempt count no longer clamps the result)."""
@@ -286,11 +295,18 @@ def test_record_qualitative_pass_and_fail_drive_display_mastery(tmp_path):
     assert progress.learning_evidence[-1].result == "correct"
     assert progress.learning_evidence[-1].quality == 1.0
 
+    # A failed re-assessment is recorded as evidence but keeps an earned pass (#2458).
     service.record_qualitative(progress, "kp1", passed=False)
-    assert progress.qualitative_mastery["kp1"] is False
-    assert progress.mastery_levels["kp1"] <= 0.4
+    assert progress.qualitative_mastery["kp1"] is True
+    assert progress.mastery_levels["kp1"] == 1.0
     assert progress.learning_evidence[-1].result == "partial"
     assert progress.learning_evidence[-1].quality == 0.2
+
+    # Without an earlier pass a failure still shows as not passed.
+    fresh = _make_progress("book2")
+    service.record_qualitative(fresh, "kp1", passed=False)
+    assert fresh.qualitative_mastery["kp1"] is False
+    assert fresh.mastery_levels["kp1"] <= 0.4
 
 
 @pytest.mark.parametrize(

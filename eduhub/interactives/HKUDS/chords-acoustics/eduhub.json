@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Chords, intervals & acoustics",
+  "name_zh": "和弦、音程与声学波形",
+  "summary": "Play chords on an interactive keyboard to hear harmony and see how frequency ratios shape sound waves.",
+  "summary_zh": "在互动琴键上弹奏与切换和弦，边听声音边观察简单频率比如何形成和谐的合成声波。",
+  "category": "arts-design",
+  "tags": ["music", "chords", "acoustics", "audio", "音乐", "和弦", "乐理", "声学"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

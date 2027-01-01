@@ -9,7 +9,6 @@ from typing import Any
 from urllib.parse import urlparse
 
 from deeptutor.services.generation_http import (
-    DEFAULT_IMAGEGEN_REQUEST_TIMEOUT,
     DEFAULT_VIDEOGEN_REQUEST_TIMEOUT,
     resolve_generation_request_timeout,
 )
@@ -33,6 +32,7 @@ from deeptutor.services.videogen.config import VideogenConfig
 from deeptutor.services.voice.config import (
     AUTH_API_KEY_HEADER,
     AUTH_BEARER,
+    DEFAULT_MAX_INPUT_CHARS,
     STT_BASE64_JSON,
     STT_MULTIPART,
     STTConfig,
@@ -40,6 +40,7 @@ from deeptutor.services.voice.config import (
     resolve_tts_request_timeout,
 )
 
+from .context_settings import configured_model_window
 from .embedding_endpoint import (
     EMBEDDING_PROVIDER_ALIASES,
     EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS,
@@ -47,7 +48,15 @@ from .embedding_endpoint import (
     embedding_endpoint_validation_error,
     gemini_default_embedding_endpoint,
     normalize_embedding_endpoint_for_display,
+    volcengine_embedding_endpoint,
 )
+from .generation_providers import (
+    IMAGEGEN_PROVIDERS,
+    VIDEOGEN_PROVIDERS,
+    GenerationProviderSpec,
+    _canonical_generation_provider,
+)
+from .harness_limits import harness_limit
 from .loader import load_config_with_main
 from .model_catalog import (
     LLM_SHAPED_SERVICES,
@@ -56,104 +65,15 @@ from .model_catalog import (
     get_model_catalog_service,
 )
 from .provider_links import resolve_profile_provider
-
-
-@dataclass(frozen=True)
-class SearchProviderSpec:
-    """Single web-search-provider metadata entry.
-
-    This table is the ONE place that decides what a search provider is: which
-    connection fields it consumes (``requires_api_key`` / ``requires_base_url``),
-    what happens when one is missing (``soft_fallback``), and whether it writes
-    its own answer or needs :mod:`deeptutor.services.search.consolidation` to
-    synthesize one (``supports_answer``).
-
-    ``soft_fallback=False`` marks the paid providers: when their credentials are
-    missing we raise instead of quietly running the query through a different
-    search engine, so a configured-and-billed provider never turns into
-    DuckDuckGo behind the user's back. It also marks the China-hosted providers,
-    where the fallback is not merely surprising but unreachable — DuckDuckGo is
-    blocked on the networks those are chosen for, so a silent fallback would
-    turn "no API key" into a mystery timeout.
-
-    The provider registry (``deeptutor/services/search/providers``), the
-    Settings dropdown (``deeptutor/api/routers/settings.py``) and the web
-    connection-field form all derive from this table — keep new providers here
-    and they show up everywhere at once.
-    """
-
-    label: str
-    requires_api_key: bool = False
-    requires_base_url: bool = False
-    soft_fallback: bool = True
-    supports_answer: bool = False
-
-
-# Insertion order is the Settings dropdown order.
-SEARCH_PROVIDERS: dict[str, SearchProviderSpec] = {
-    "none": SearchProviderSpec(label="None"),
-    "brave": SearchProviderSpec(label="Brave", requires_api_key=True),
-    "tavily": SearchProviderSpec(label="Tavily", requires_api_key=True, supports_answer=True),
-    "jina": SearchProviderSpec(label="Jina", requires_api_key=True),
-    "searxng": SearchProviderSpec(label="SearXNG", requires_base_url=True),
-    "google_browser_scraper": SearchProviderSpec(
-        label="Google Browser Scraper", requires_base_url=True
-    ),
-    "duckduckgo": SearchProviderSpec(label="DuckDuckGo"),
-    "you": SearchProviderSpec(label="You.com", requires_api_key=True),
-    "webrouter": SearchProviderSpec(label="WebRouter (no proxy support)"),
-    "perplexity": SearchProviderSpec(
-        label="Perplexity",
-        requires_api_key=True,
-        soft_fallback=False,
-        supports_answer=True,
-    ),
-    "serper": SearchProviderSpec(label="Serper", requires_api_key=True, soft_fallback=False),
-    "serply": SearchProviderSpec(label="Serply", requires_api_key=True, soft_fallback=False),
-    "searchapi": SearchProviderSpec(label="SearchApi", requires_api_key=True, soft_fallback=False),
-    "firecrawl": SearchProviderSpec(label="Firecrawl", requires_api_key=True, soft_fallback=False),
-    # China-hosted engines. Doubao is the one that writes its own answer: Ark
-    # exposes web search only as a tool on a Doubao model, never standalone.
-    "doubao": SearchProviderSpec(
-        label="Doubao",
-        requires_api_key=True,
-        soft_fallback=False,
-        supports_answer=True,
-    ),
-    "bocha": SearchProviderSpec(label="Bocha", requires_api_key=True, soft_fallback=False),
-    "zhipu": SearchProviderSpec(label="Zhipu", requires_api_key=True, soft_fallback=False),
-    "qianfan": SearchProviderSpec(
-        label="Baidu Qianfan", requires_api_key=True, soft_fallback=False
-    ),
-    "aliyun_iqs": SearchProviderSpec(
-        label="Aliyun IQS", requires_api_key=True, soft_fallback=False
-    ),
-    # DeepSeek's standalone SERP engine (``POST /v1/tools/search``) — usable
-    # with any chat LLM, unlike the model-side web_search tool mapping.
-    "deepseek": SearchProviderSpec(label="DeepSeek", requires_api_key=True, soft_fallback=False),
-    "specstream": SearchProviderSpec(
-        label="SpecStream",
-        requires_api_key=True,
-        soft_fallback=False,
-        supports_answer=True,
-    ),
-}
-
-# The credential-free provider every soft fallback lands on.
-SEARCH_FALLBACK_PROVIDER = "duckduckgo"
-
-SUPPORTED_SEARCH_PROVIDERS = frozenset(SEARCH_PROVIDERS)
-DEPRECATED_SEARCH_PROVIDERS = frozenset({"exa", "baidu", "openrouter"})
-
-
-def search_provider_spec(provider: str | None) -> SearchProviderSpec | None:
-    """Look up a provider's spec, or ``None`` for unknown/deprecated names."""
-    return SEARCH_PROVIDERS.get((provider or "").strip().lower())
-
-
-def supported_search_providers_hint() -> str:
-    """Human-readable provider list for error messages and CLI output."""
-    return ", ".join(name for name in SEARCH_PROVIDERS if name != "none")
+from .search_providers import (
+    DEPRECATED_SEARCH_PROVIDERS,
+    SEARCH_FALLBACK_PROVIDER,
+    SEARCH_PROVIDERS,
+    SUPPORTED_SEARCH_PROVIDERS,
+    SearchProviderSpec,
+    search_provider_spec,
+    supported_search_providers_hint,
+)
 
 
 @dataclass(frozen=True)
@@ -181,6 +101,7 @@ class FetchProviderSpec:
 FETCH_PROVIDERS: dict[str, FetchProviderSpec] = {
     "local": FetchProviderSpec(label="Local"),
     "deepseek": FetchProviderSpec(label="DeepSeek Fetch", requires_api_key=True),
+    "webrouter": FetchProviderSpec(label="WebRouter"),
 }
 
 # The credential-free backend every unconfigured install keeps using.
@@ -219,12 +140,14 @@ class EmbeddingProviderSpec:
     mode: str = "standard"
     default_model: str = ""
     default_dim: int = 0
-    # Per-provider cap on items per embedding request batch. Adapters/clients
-    # clamp `batch_size` against this. SiliconFlow Qwen3 family caps at 32;
-    # DashScope caps at 20; most others have generous limits.
+    # Most items one request may carry, whatever `batch_size` is configured. A
+    # careful guess where the vendor publishes no number; models that accept less
+    # are listed in `embedding/limits.py`.
     max_batch_items: int = 256
     # Whether the active default model supports multimodal `contents` input.
     multimodal: bool = False
+    # Other documented model IDs, offered when the vendor lists none itself.
+    models: tuple[str, ...] = ()
 
 
 EMBEDDING_PROVIDERS: dict[str, EmbeddingProviderSpec] = {
@@ -240,7 +163,7 @@ EMBEDDING_PROVIDERS: dict[str, EmbeddingProviderSpec] = {
     "openai": EmbeddingProviderSpec(
         label="OpenAI",
         default_api_base=EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS["openai"],
-        keywords=("openai", "text-embedding", "ada-002", "embedding-3"),
+        keywords=("openai", "text-embedding", "ada-002"),
         is_local=False,
         default_model="text-embedding-3-large",
         default_dim=3072,
@@ -278,7 +201,9 @@ EMBEDDING_PROVIDERS: dict[str, EmbeddingProviderSpec] = {
         is_local=False,
         default_model="embed-v4.0",
         default_dim=1024,
+        max_batch_items=96,
         multimodal=True,
+        models=("embed-v5.0-pro", "embed-v5.0-fast"),
     ),
     "jina": EmbeddingProviderSpec(
         label="Jina",
@@ -341,6 +266,46 @@ EMBEDDING_PROVIDERS: dict[str, EmbeddingProviderSpec] = {
         max_batch_items=20,
         multimodal=True,
     ),
+    "volcengine": EmbeddingProviderSpec(
+        label="Volcengine Ark",
+        adapter="volcengine",
+        default_api_base=EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS["volcengine"],
+        keywords=("volcengine", "doubao", "doubao-embedding", "火山引擎", "方舟"),
+        is_local=False,
+        default_model="doubao-embedding-vision-251215",
+        default_dim=2048,
+        max_batch_items=16,
+        multimodal=True,
+    ),
+    "zhipu": EmbeddingProviderSpec(
+        label="Zhipu AI",
+        default_api_base=EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS["zhipu"],
+        keywords=("zhipu", "bigmodel", "embedding-3"),
+        is_local=False,
+        default_model="embedding-3",
+        default_dim=2048,
+        max_batch_items=64,
+    ),
+    "qianfan": EmbeddingProviderSpec(
+        label="Baidu Qianfan",
+        default_api_base=EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS["qianfan"],
+        keywords=("qianfan",),
+        is_local=False,
+        default_model="qwen3-embedding-8b",
+        default_dim=4096,
+        max_batch_items=16,
+        models=("qwen3-embedding-4b", "qwen3-embedding-0.6b", "bge-large-zh", "tao-8k"),
+    ),
+    "tencent_tokenhub": EmbeddingProviderSpec(
+        label="Tencent TokenHub",
+        default_api_base=EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS["tencent_tokenhub"],
+        keywords=("tokenhub", "kinfra"),
+        is_local=False,
+        default_model="kinfra-text-embedding-4b",
+        default_dim=2560,
+        max_batch_items=128,
+        models=("kinfra-text-embedding-0.6b",),
+    ),
     "custom": EmbeddingProviderSpec(
         label="OpenAI Compatible",
         mode="direct",
@@ -397,6 +362,8 @@ class VoiceProviderSpec:
     default_voice: str = ""  # TTS only
     request_style: str = STT_MULTIPART  # STT only
     is_local: bool = False
+    # Other documented model IDs, offered when the vendor lists none itself.
+    models: tuple[str, ...] = ()
 
 
 # Voice providers either use the shared OpenAI-compatible adapter or a native
@@ -407,6 +374,7 @@ TTS_PROVIDERS: dict[str, VoiceProviderSpec] = {
         default_api_base="https://api.xiaomimimo.com/v1",
         adapter="mimo_tts",
         default_model="mimo-v2.5-tts",
+        default_voice="mimo_default",
     ),
     "minimax": VoiceProviderSpec(
         label="MiniMax",
@@ -419,23 +387,35 @@ TTS_PROVIDERS: dict[str, VoiceProviderSpec] = {
         default_api_base="https://openspeech.bytedance.com/api/v3",
         adapter="volcengine",
         default_model="seed-tts-2.0",
+        default_voice="zh_female_vv_uranus_bigtts",
     ),
     "dashscope": VoiceProviderSpec(
         label="Aliyun DashScope",
         default_api_base="https://dashscope.aliyuncs.com/api/v1",
         adapter="dashscope",
         default_model="qwen3-tts-flash",
+        default_voice="Cherry",
+    ),
+    "deepseek": VoiceProviderSpec(
+        label="DeepSeek",
+        default_api_base="https://api.deepseek.com/v1",
+        adapter="deepseek_tts",
+        default_model="deepseek-tts",
+        default_voice="stella",
     ),
     "openai": VoiceProviderSpec(
         label="OpenAI",
         default_api_base="https://api.openai.com/v1",
-        default_model="gpt-4o-mini-tts",
+        adapter="openai_tts",
+        default_model="gpt-realtime-2.1-mini",
+        default_voice="marin",
     ),
     "mistral": VoiceProviderSpec(
         label="Mistral (Voxtral TTS)",
         default_api_base="https://api.mistral.ai/v1",
         adapter="mistral_tts",
-        default_model="voxtral-mini-tts-2603",
+        default_model="voxtral-mini-tts-3-0",
+        default_voice="gb_jane_neutral",
     ),
     "xai": VoiceProviderSpec(
         label="xAI (Grok Voice)",
@@ -450,29 +430,45 @@ TTS_PROVIDERS: dict[str, VoiceProviderSpec] = {
         label="Google Gemini",
         default_api_base="https://generativelanguage.googleapis.com/v1beta",
         adapter="gemini",
-        default_model="gemini-2.5-flash-preview-tts",
+        default_model="gemini-3.8-flash-tts",
+        default_voice="Kore",
     ),
     "openrouter": VoiceProviderSpec(
         label="OpenRouter",
         default_api_base="https://openrouter.ai/api/v1",
         adapter="openrouter_tts",
-        default_model="openai/gpt-4o-mini-tts",
+        default_model="elevenlabs/eleven-v3",
+        default_voice="george",
     ),
     "groq": VoiceProviderSpec(
         label="Groq",
         default_api_base="https://api.groq.com/openai/v1",
         default_model="canopylabs/orpheus-v1-english",
+        default_voice="troy",
     ),
     "siliconflow": VoiceProviderSpec(
         label="SiliconFlow",
         default_api_base="https://api.siliconflow.cn/v1",
         default_model="FunAudioLLM/CosyVoice2-0.5B",
+        default_voice="FunAudioLLM/CosyVoice2-0.5B:alex",
     ),
     "azure_openai": VoiceProviderSpec(
         label="Azure OpenAI",
         default_api_base="",
         auth_style=AUTH_API_KEY_HEADER,
-        default_model="tts-1",
+        default_voice="alloy",
+    ),
+    "zhipu": VoiceProviderSpec(
+        label="Zhipu AI",
+        default_api_base="https://open.bigmodel.cn/api/paas/v4",
+        default_model="glm-tts",
+        default_voice="tongtong",
+    ),
+    "stepfun": VoiceProviderSpec(
+        label="StepFun",
+        default_api_base="https://api.stepfun.com/v1",
+        default_model="stepaudio-3-tts",
+        default_voice="zhixingjiejie",
     ),
     "vllm": VoiceProviderSpec(
         label="vLLM / Local",
@@ -515,13 +511,13 @@ STT_PROVIDERS: dict[str, VoiceProviderSpec] = {
     "openai": VoiceProviderSpec(
         label="OpenAI",
         default_api_base="https://api.openai.com/v1",
-        default_model="gpt-4o-mini-transcribe",
+        default_model="gpt-transcribe",
     ),
     "mistral": VoiceProviderSpec(
         label="Mistral (Voxtral)",
         default_api_base="https://api.mistral.ai/v1",
         adapter="mistral_stt",
-        default_model="voxtral-mini-latest",
+        default_model="voxtral-mini-transcribe-3-0",
     ),
     "xai": VoiceProviderSpec(
         label="xAI (Grok Voice)",
@@ -549,7 +545,6 @@ STT_PROVIDERS: dict[str, VoiceProviderSpec] = {
         label="Azure OpenAI",
         default_api_base="",
         auth_style=AUTH_API_KEY_HEADER,
-        default_model="whisper-1",
     ),
     "vllm": VoiceProviderSpec(
         label="vLLM / Local",
@@ -577,143 +572,17 @@ VOICE_PROVIDER_ALIASES = {
     "voxtral": "mistral",
     "x_ai": "xai",
     "grok": "xai",
+    "bigmodel": "zhipu",
+    "zhipuai": "zhipu",
+    "step": "stepfun",
+    "atlas": "atlascloud",
+    "atlas_cloud": "atlascloud",
 }
 
 
 def _canonical_voice_provider(name: str | None, table: dict[str, VoiceProviderSpec]) -> str:
     key = (name or "").strip().lower().replace("-", "_")
     key = VOICE_PROVIDER_ALIASES.get(key, key)
-    return key if key in table else "custom"
-
-
-@dataclass(frozen=True)
-class GenerationProviderSpec:
-    """Metadata for one image- or video-generation provider entry.
-
-    ``default_api_base`` is the provider's **API base** (e.g.
-    ``https://api.openai.com/v1`` or ``https://ark.cn-beijing.volces.com/api/v3``);
-    the adapter appends the relative path (``images/generations`` or
-    ``contents/generations/tasks``). ``adapter`` selects the HTTP adapter:
-    imagegen providers share ``openai_compat``; videogen task-style providers
-    use ``async_task``.
-    """
-
-    label: str
-    default_api_base: str
-    adapter: str = "openai_compat"
-    auth_style: str = AUTH_BEARER
-    default_model: str = ""
-    is_local: bool = False
-
-
-# Image-generation providers in the OpenAI-compatible cluster. A single adapter
-# covers all of these; ``default_model`` is only a Settings prefill hint.
-IMAGEGEN_PROVIDERS: dict[str, GenerationProviderSpec] = {
-    "dashscope": GenerationProviderSpec(
-        label="Aliyun DashScope",
-        default_api_base="https://dashscope.aliyuncs.com/api/v1",
-        adapter="dashscope",
-        default_model="wanx2.1-t2i-turbo",
-    ),
-    "openai": GenerationProviderSpec(
-        label="OpenAI",
-        default_api_base="https://api.openai.com/v1",
-        default_model="gpt-image-2.6-flare",
-    ),
-    "xai": GenerationProviderSpec(
-        label="xAI (Grok Imagine)",
-        default_api_base="https://api.x.ai/v1",
-        default_model="grok-imagine-image-2.0",
-    ),
-    "volcengine": GenerationProviderSpec(
-        label="Volcengine Ark (Seedream)",
-        default_api_base="https://ark.cn-beijing.volces.com/api/v3",
-        default_model="doubao-seedream-3-0-t2i-250415",
-    ),
-    "siliconflow": GenerationProviderSpec(
-        label="SiliconFlow",
-        default_api_base="https://api.siliconflow.cn/v1",
-        default_model="Kwai-Kolors/Kolors",
-    ),
-    # OpenRouter generates images through /chat/completions (modalities), not the
-    # OpenAI Images API — so it uses the chat_completions adapter, not openai_compat.
-    "openrouter": GenerationProviderSpec(
-        label="OpenRouter",
-        default_api_base="https://openrouter.ai/api/v1",
-        adapter="chat_completions",
-        default_model="google/gemini-3.1-flash-image",
-    ),
-    "azure_openai": GenerationProviderSpec(
-        label="Azure OpenAI",
-        default_api_base="",
-        auth_style=AUTH_API_KEY_HEADER,
-        default_model="dall-e-3",
-    ),
-    "custom": GenerationProviderSpec(
-        label="OpenAI Compatible",
-        default_api_base="",
-        default_model="",
-    ),
-    # Generic chat-completions image output (any OpenRouter-style gateway).
-    "custom_chat": GenerationProviderSpec(
-        label="Chat Completions (Custom)",
-        default_api_base="",
-        adapter="chat_completions",
-        default_model="",
-    ),
-}
-
-# Video-generation providers. Text-to-video has no synchronous standard; these
-# all use the async-task adapter (submit → poll → download).
-VIDEOGEN_PROVIDERS: dict[str, GenerationProviderSpec] = {
-    "dashscope": GenerationProviderSpec(
-        label="Aliyun DashScope",
-        default_api_base="https://dashscope.aliyuncs.com/api/v1",
-        adapter="dashscope",
-        default_model="wanx2.1-t2v-turbo",
-    ),
-    "volcengine": GenerationProviderSpec(
-        label="Volcengine Ark (Seedance)",
-        default_api_base="https://ark.cn-beijing.volces.com/api/v3",
-        adapter="async_task",
-        default_model="doubao-seedance-1-0-pro-250528",
-    ),
-    "xai": GenerationProviderSpec(
-        label="xAI (Grok Imagine Video)",
-        default_api_base="https://api.x.ai/v1",
-        adapter="xai",
-        default_model="grok-imagine-video-1.5",
-    ),
-    "custom": GenerationProviderSpec(
-        label="Async Task (Custom)",
-        default_api_base="",
-        adapter="async_task",
-        default_model="",
-    ),
-}
-
-# Provider-name aliases accepted from older/loose catalog values.
-GENERATION_PROVIDER_ALIASES = {
-    "aliyun": "dashscope",
-    "bailian": "dashscope",
-    "ark": "volcengine",
-    "volces": "volcengine",
-    "doubao": "volcengine",
-    "seedream": "volcengine",
-    "seedance": "volcengine",
-    "azure": "azure_openai",
-    "aoai": "azure_openai",
-    "openai_compatible": "custom",
-    "x_ai": "xai",
-    "grok": "xai",
-}
-
-
-def _canonical_generation_provider(
-    name: str | None, table: dict[str, GenerationProviderSpec]
-) -> str:
-    key = (name or "").strip().lower().replace("-", "_")
-    key = GENERATION_PROVIDER_ALIASES.get(key, key)
     return key if key in table else "custom"
 
 
@@ -748,6 +617,8 @@ class ResolvedLLMConfig:
     context_window: int | None = None
     # The active model's explicit capability overrides (see MODEL_CAPABILITY_KEYS).
     capabilities: dict[str, bool] = field(default_factory=dict)
+    context_window_source: str | None = None
+    catalog_selection: LLMSelection | None = None
 
 
 @dataclass(slots=True)
@@ -1026,14 +897,7 @@ def resolve_llm_runtime_config(
     if selection is not None and selection.reasoning_effort:
         reasoning_effort = selection.reasoning_effort
     active_extra_headers = _to_headers((profile or {}).get("extra_headers"))
-    context_window = _coerce_optional_int((model or {}).get("context_window"))
-    if context_window is None:
-        context_window = _coerce_optional_int((model or {}).get("context_window_tokens"))
-
-    # Old diagnostics allowed users to adopt a guessed budget as model capacity.
-    # Preserve manual/provider values, but retire those explicitly marked fallback.
-    if (model or {}).get("context_window_source") == "default":
-        context_window = None
+    context_window, context_window_source = configured_model_window(model or {})
 
     provider_pool = _collect_provider_pool(loaded)
     spec = _choose_resolved_provider(
@@ -1067,6 +931,28 @@ def resolve_llm_runtime_config(
     extra_headers = active_extra_headers or ((mapped.extra_headers or {}) if mapped else {})
     _register_catalog_capabilities(loaded)
 
+    # A provider-name fallback can borrow connection settings from a different
+    # profile. Do not advertise a catalog identity for such a mixed result.
+    profile_id = (profile or {}).get("id")
+    model_id = (model or {}).get("id")
+    uses_provider_pool = mapped and (
+        (not active_api_key and mapped.api_key)
+        or (not active_api_base and mapped.api_base)
+        or (not active_api_version and mapped.api_version)
+        or (not active_extra_headers and mapped.extra_headers)
+    )
+    catalog_selection = None
+    llm_bucket = loaded.get("services", {}).get("llm", {})
+    if (
+        service_name == "llm"
+        and profile_id
+        and model_id
+        and profile_id == llm_bucket.get("active_profile_id")
+        and model_id == llm_bucket.get("active_model_id")
+        and not uses_provider_pool
+    ):
+        catalog_selection = LLMSelection(profile_id=profile_id, model_id=model_id)
+
     return ResolvedLLMConfig(
         model=resolved_model,
         provider_name=spec.name,
@@ -1082,7 +968,9 @@ def resolve_llm_runtime_config(
         api_format=api_format,
         reasoning_effort=reasoning_effort,
         context_window=context_window,
+        context_window_source=context_window_source,
         capabilities=_model_capabilities(model),
+        catalog_selection=catalog_selection,
     )
 
 
@@ -1318,6 +1206,8 @@ def resolve_embedding_runtime_config(
             # and only Embedding 2 defaults to it — see
             # gemini_default_embedding_endpoint for why 001 stays where it was.
             api_base = gemini_default_embedding_endpoint(resolved_model)
+        elif provider_name == "volcengine":
+            api_base = volcengine_embedding_endpoint(resolved_model)
         elif spec.default_api_base:
             api_base = spec.default_api_base
     if provider_name == "lemonade" and api_base:
@@ -1326,11 +1216,9 @@ def resolve_embedding_runtime_config(
         # ``/embeddings`` path or the client rejects them after the key check.
         api_base = normalize_embedding_endpoint_for_display("lemonade", api_base)
     if provider_name == "aliyun":
-        # DashScope's SDK derives the endpoint from the model id and ignores any
-        # configured URL, so a saved multimodal endpoint would mislead the
-        # diagnostic for a text model (issue #660). Surface the true per-model
-        # endpoint the SDK will actually POST to.
-        api_base = dashscope_embedding_endpoint(resolved_model)
+        # The path depends on the model (issue #660), so a saved multimodal
+        # endpoint would be wrong for a text model. Only the host is the user's.
+        api_base = dashscope_embedding_endpoint(resolved_model, api_base)
     api_version = active_api_version or ((mapped.api_version or "") if mapped else "")
     extra_headers = active_extra_headers or ((mapped.extra_headers or {}) if mapped else {})
 
@@ -1417,7 +1305,8 @@ def resolve_tts_runtime_config(
         language=_as_str((model or {}).get("language")) or None,
         sample_rate=int((model or {}).get("sample_rate") or 24000),
         instructions=_as_str((model or {}).get("instructions")),
-        max_input_chars=options.get("max_input_chars", 4096),
+        max_input_chars=options.get("max_input_chars", DEFAULT_MAX_INPUT_CHARS),
+        wide_char_cost=options.get("wide_char_cost", 1),
         request_timeout=resolve_tts_request_timeout((model or {}).get("request_timeout")),
     )
 
@@ -1483,6 +1372,7 @@ def resolve_imagegen_runtime_config(
     if not api_key and spec.is_local:
         api_key = "sk-no-key-required"
 
+    wait = harness_limit("imagegen_timeout_seconds")
     return ImagegenConfig(
         model=resolved_model,
         provider_name=provider,
@@ -1497,10 +1387,9 @@ def resolve_imagegen_runtime_config(
         style=_as_str((model or {}).get("style")),
         response_format=_as_str((model or {}).get("response_format")),
         request_timeout=resolve_generation_request_timeout(
-            (model or {}).get("request_timeout"),
-            default=DEFAULT_IMAGEGEN_REQUEST_TIMEOUT,
-            label="Image generation",
+            (model or {}).get("request_timeout"), default=wait, label="Image generation"
         ),
+        poll_timeout=wait,
     )
 
 
@@ -1546,48 +1435,46 @@ def resolve_videogen_runtime_config(
             default=DEFAULT_VIDEOGEN_REQUEST_TIMEOUT,
             label="Video generation",
         ),
+        poll_timeout=harness_limit("videogen_timeout_seconds"),
     )
 
 
-def _resolve_search_max_results(catalog: dict[str, Any], default: int = 5) -> int:
+def resolve_search_max_results(catalog: dict[str, Any], default: int = 5) -> int:
+    """How many results one search returns, whichever engine runs it.
+
+    The system setting decides. Without one, a count saved with the active
+    search account, or in ``main.yaml``, keeps applying as it always has.
+    """
+    chosen = harness_limit("web_search_max_results")
+    if chosen is not None:
+        return chosen
     profile = get_model_catalog_service().get_active_profile(catalog, "search") or {}
-    raw = profile.get("max_results")
-    if raw is not None:
-        try:
-            value = int(raw)
-            return max(1, min(value, 10))
-        except (TypeError, ValueError):
-            pass
     try:
         settings = load_config_with_main("main.yaml")
     except Exception:
-        return default
-    tools = settings.get("tools", {}) if isinstance(settings, dict) else {}
-    web_search = tools.get("web_search", {}) if isinstance(tools, dict) else {}
-    if isinstance(web_search, dict):
-        raw = web_search.get("max_results")
-        if raw is not None:
-            try:
-                value = int(raw)
-                return max(1, min(value, 10))
-            except (TypeError, ValueError):
-                pass
-    web = tools.get("web", {}) if isinstance(tools, dict) else {}
-    search = web.get("search", {}) if isinstance(web, dict) else {}
-    raw = search.get("max_results") if isinstance(search, dict) else None
-    if raw is None:
-        return default
-    try:
-        value = int(raw)
-        return max(1, min(value, 10))
-    except (TypeError, ValueError):
-        return default
+        settings = {}
+    tools = settings.get("tools") if isinstance(settings, dict) else None
+    tools = tools if isinstance(tools, dict) else {}
+    web = tools.get("web")
+    for source in (
+        profile,
+        tools.get("web_search"),
+        web.get("search") if isinstance(web, dict) else None,
+    ):
+        raw = source.get("max_results") if isinstance(source, dict) else None
+        if raw is None:
+            continue
+        try:
+            return max(1, min(int(raw), 10))
+        except (TypeError, ValueError):
+            continue
+    return default
 
 
 def _resolve_search_engine(catalog: dict[str, Any]) -> str | None:
     """Engine the active search profile pins, for providers that take one.
 
-    Mirrors :func:`_resolve_search_max_results`: the active search profile
+    Mirrors :func:`resolve_search_max_results`: the active search profile
     wins, then ``tools.web_search`` in main.yaml. Only the value is resolved
     here -- validating it is the provider's job, since only it knows which
     engines its API accepts.
@@ -1703,7 +1590,7 @@ def resolve_search_runtime_config(
     api_key = _as_str(profile.get("api_key"))
     base_url = _as_str(profile.get("base_url"))
     proxy = _as_str(profile.get("proxy")) or None
-    max_results = _resolve_search_max_results(loaded)
+    max_results = resolve_search_max_results(loaded)
 
     spec = search_provider_spec(provider)
     if spec is None:
@@ -1749,6 +1636,16 @@ def resolve_search_runtime_config(
         missing_credentials=bool(missing) and not spec.soft_fallback,
         fallback_reason=fallback_reason,
     )
+
+
+def selected_search_provider(catalog: dict[str, Any] | None = None) -> str | None:
+    """Return the engine picked in Settings > Search, or ``None`` if none was.
+
+    Unlike :func:`resolve_search_runtime_config`, this tells an explicit
+    DuckDuckGo choice apart from the default used when nothing is configured.
+    """
+    profile = get_model_catalog_service().get_active_profile(_load_catalog(catalog), "search")
+    return _as_str((profile or {}).get("provider")).lower() or None
 
 
 def search_provider_state(provider: str | None) -> str:
@@ -1805,6 +1702,7 @@ __all__ = [
     "resolve_embedding_runtime_config",
     "resolve_search_runtime_config",
     "search_provider_state",
+    "selected_search_provider",
 ]
 
 

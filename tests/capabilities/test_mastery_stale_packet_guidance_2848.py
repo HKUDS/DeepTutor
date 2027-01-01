@@ -16,17 +16,21 @@ import pytest
 
 from deeptutor.capabilities.mastery.pipeline import MasteryLoopPipeline
 from deeptutor.core.context import UnifiedContext
-from deeptutor.learning import lesson_evidence, policy, storage
+from deeptutor.learning import lesson_evidence, prerequisite_check, storage
 
 
 @pytest.fixture
 def preparation(monkeypatch):
-    progress = SimpleNamespace(book_id="path", modules=[object()], lesson_evidence={})
+    progress = SimpleNamespace(
+        book_id="path",
+        modules=[object()],
+        lesson_evidence={},
+        pending_question=None,
+        assessment_evidence={},
+    )
     store = SimpleNamespace(load=Mock(return_value=progress), get_topic=Mock(return_value=object()))
     monkeypatch.setattr(storage, "LearningStore", lambda: store)
-    monkeypatch.setattr(
-        policy, "next_objective", lambda _: SimpleNamespace(knowledge_point_id="next")
-    )
+    monkeypatch.setattr(prerequisite_check, "lesson_objective_id", lambda *_: "next")
     monkeypatch.setattr(lesson_evidence, "objective_fingerprint", lambda *args: "current")
     cache = Mock(return_value=None)
     scope = Mock(return_value={"selected": ["lesson.pdf"]})

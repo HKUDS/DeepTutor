@@ -34,6 +34,7 @@ import {
   FavoriteKindIcon,
   favoriteLabel,
 } from "@/components/notebook/favorite-kinds";
+import { isImeComposing } from "@/lib/composer-keyboard";
 import { favoriteKind } from "@/lib/favorite-content";
 import { RecordTime } from "@/components/sidebar/RecordList";
 import { useNotebookLibrary } from "@/components/notebook/useNotebookLibrary";
@@ -273,10 +274,19 @@ function NotebookList({
             />
           </label>
           <span className="dt-fav-home-count">
-            {t("{{folders}} folders · {{items}} items", {
-              folders: notebooks.length,
-              items: total,
-            })}
+            {t(
+              notebooks.length === 1 && total === 1
+                ? "{{folders}} folder · {{items}} item"
+                : notebooks.length === 1
+                  ? "{{folders}} folder · {{items}} items"
+                  : total === 1
+                    ? "{{folders}} folders · {{items}} item"
+                    : "{{folders}} folders · {{items}} items",
+              {
+                folders: notebooks.length,
+                items: total,
+              },
+            )}
           </span>
         </div>
       )}
@@ -849,11 +859,28 @@ function NotebookMetaDialog({
   const [color, setColor] = useState(initial?.color ?? DEFAULT_COLOR);
   const [busy, setBusy] = useState(false);
   const swatches = SWATCHES.includes(color) ? SWATCHES : [color, ...SWATCHES];
+  // Read during the first render, before the name field takes focus.
+  const [opener] = useState(() => document.activeElement);
+  // This closes by unmounting, so PickerShell never sees `open` turn false and
+  // cannot hand focus back. Leave it alone if something else already holds it.
+  useEffect(
+    () => () => {
+      const focused = document.activeElement;
+      if (focused && focused !== document.body) return;
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    },
+    [opener],
+  );
   return (
     <PickerShell open onClose={onCancel} ariaLabel={label}>
       <form
         aria-label={label}
         className="dt-fav-dialog"
+        // Escape while composing dismisses the candidates; PickerShell would
+        // take it as closing the dialog. The key itself is left to the IME.
+        onKeyDown={(event) => {
+          if (isImeComposing(event)) event.stopPropagation();
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           if (!name.trim() || busy) return;

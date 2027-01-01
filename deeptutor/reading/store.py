@@ -61,7 +61,7 @@ from deeptutor.reading.models import (
 from deeptutor.services.file_io import atomic_write_text as _atomic_write
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.session.selection_grounding import rendered_markdown_text
-from deeptutor.utils.filenames import fit_filename_bytes
+from deeptutor.utils.filenames import file_mime_type, fit_filename_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -369,7 +369,7 @@ class ReadingStore:
                 filename=display_name,
                 unit=extraction.unit,
                 unit_count=len(extraction.units),
-                mime=_guess_mime(display_name),
+                mime=file_mime_type(display_name),
                 title=extraction.title or Path(display_name).stem,
                 source_hash=material_id,
                 extractor=extraction.extractor,
@@ -871,12 +871,15 @@ class ReadingStore:
     def unit_text(self, material_id: str, locator: int) -> str:
         """Text of one unit. Raises when the locator is out of range."""
         manifest = self.manifest(material_id)
+        return self._read_unit(self._dir(material_id), manifest, locator)
+
+    def _read_unit(self, directory: Path, manifest: MaterialManifest, locator: int) -> str:
         if not 1 <= locator <= manifest.unit_count:
             raise ReadingError(
                 f"{manifest.unit} {locator} is out of range — "
                 f"this material has {manifest.unit_count}."
             )
-        path = self._unit_file(self._dir(material_id), locator)
+        path = self._unit_file(directory, locator)
         try:
             return path.read_text(encoding="utf-8")
         except FileNotFoundError:
@@ -899,12 +902,13 @@ class ReadingStore:
         dropping evidence.
         """
         manifest = self.manifest(material_id)
+        directory = self._dir(material_id)
         wanted = sorted({int(loc) for loc in locators if 1 <= int(loc) <= manifest.unit_count})
         rows: list[tuple[int, str]] = []
         budget = max(0, int(max_chars))
         truncated = False
         for locator in wanted:
-            text = self.unit_text(material_id, locator)
+            text = self._read_unit(directory, manifest, locator)
             if len(text) > budget:
                 if budget > 0:
                     rows.append((locator, text[:budget]))
@@ -1004,8 +1008,9 @@ class ReadingStore:
     def iter_units(self, material_id: str) -> Iterator[tuple[int, str]]:
         """Stream every unit in order — for search and export."""
         manifest = self.manifest(material_id)
+        directory = self._dir(material_id)
         for locator in range(1, manifest.unit_count + 1):
-            yield locator, self.unit_text(material_id, locator)
+            yield locator, self._read_unit(directory, manifest, locator)
 
     def raw_path(self, material_id: str) -> Path | None:
         """The stored original file, or None for text-only materials."""
@@ -1587,13 +1592,6 @@ def _safe_filename(name: str, *, fallback: str) -> str:
     fitted = fit_filename_bytes(stem + suffix, suffix=suffix)
     head = fitted[: len(fitted) - len(suffix)] if suffix else fitted
     return head.rstrip(". ") + suffix
-
-
-def _guess_mime(filename: str) -> str:
-    import mimetypes
-
-    mime, _ = mimetypes.guess_type(filename)
-    return mime or "application/octet-stream"
 
 
 __all__ = [

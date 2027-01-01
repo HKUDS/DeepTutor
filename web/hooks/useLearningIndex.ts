@@ -19,8 +19,14 @@ export function useLearningIndex(enabled = true) {
     () => readClientCache<LearningIndex>(CACHE_KEY)?.failed ?? []
   )
   const [loading, setLoading] = useState(() => !readClientCache<LearningIndex>(CACHE_KEY))
+  // `loading` is false as soon as a cached snapshot can be drawn; `settled` waits
+  // for this mount's own request, so "not found" is never said of an old list.
+  const [settled, setSettled] = useState(false)
   const [revision, setRevision] = useState(0)
-  const retry = useCallback(() => setRevision(value => value + 1), [])
+  const retry = useCallback(() => {
+    setSettled(false)
+    setRevision(value => value + 1)
+  }, [])
   useEffect(() => {
     if (!enabled) return
     let alive = true
@@ -63,7 +69,10 @@ export function useLearningIndex(enabled = true) {
       } catch {
         if (alive) setFailed(Object.keys(EMPTY) as LearningKind[])
       } finally {
-        if (alive) setLoading(false)
+        if (alive) {
+          setLoading(false)
+          setSettled(true)
+        }
         busy = false
       }
     }
@@ -80,5 +89,5 @@ export function useLearningIndex(enabled = true) {
       document.removeEventListener('visibilitychange', refresh)
     }
   }, [enabled, pathname, revision])
-  return { sources, failed, loading, retry }
+  return { sources, failed, loading, settled, retry }
 }

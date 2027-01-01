@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "quiz-generator",
+  "summary": "Generate quizzes and assessments from any topic or content. Create questions of varying difficulty (easy, medium, hard), multiple formats (multiple choice, true/false, fill-in-blank), with answers and detailed explanations. Use when the user asks to create a quiz, test knowledge, generate questions, or build assessments.",
+  "category": "educators",
+  "tags": [
+    "quiz",
+    "assessment",
+    "questions",
+    "answers",
+    "explanations"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1785384792010,
+  "updated_at": 1785384792010,
+  "stats": {
+    "downloads": 387,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-quiz-creator",
+    "version": "1.0.0",
+    "sha256": "2ff35fe43f36d4e0ed2a7d1640b4b7d2fad76836b783f4250ab24ec299be2b3f",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

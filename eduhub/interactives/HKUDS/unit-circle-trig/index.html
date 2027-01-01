@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Unit circle &amp; trigonometric waves · 单位圆与三角函数</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --sin: #b0501e;
+  --cos: #185fa5;
+  --tan: #0f6e56;
+  --purple: #534ab7;
+  --grid: #f1efe9;
+  --axis: #cfc9bd;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --sin: #d4734b;
+    --cos: #85b7eb;
+    --tan: #5dcaa5;
+    --purple: #a79ff0;
+    --grid: #2d2a27;
+    --axis: #4a4640;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(14px, 2vw, 22px) clamp(14px, 2.6vw, 30px) clamp(16px, 2vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.2px/1 inherit;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px 12px;
+}
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.legend-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font: 500 12px/1 inherit;
+  padding: 3px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: opacity 120ms, background-color 120ms;
+}
+.legend-toggle:hover { background: var(--secondary); }
+.legend-toggle[aria-pressed="false"] { opacity: 0.4; }
+.swatch {
+  width: 14px;
+  height: 2.8px;
+  border-radius: 99px;
+  display: inline-block;
+}
+.stage-wrap {
+  width: 100%;
+  touch-action: none;
+  user-select: none;
+}
+svg#stage {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.angle-handle { cursor: grab; }
+.angle-handle:active { cursor: grabbing; }
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 13px;
+  align-items: stretch;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.slider-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 12px;
+  align-items: center;
+}
+.slider-row label { font-size: 12.5px; font-weight: 500; }
+.slider-row output {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--sin);
+}
+input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--sin);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--sin);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.chips-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.btn {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--ink);
+  font: 500 12px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background-color 120ms;
+}
+.btn:hover { background: var(--secondary); }
+.btn.primary {
+  background: var(--sin);
+  border-color: var(--sin);
+  color: #ffffff;
+}
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label { font-size: 11.5px; color: var(--muted-ink); }
+.kpi-val {
+  margin-top: 2px;
+  font-size: clamp(18px, 2vw, 23px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.insight {
+  margin-top: auto;
+  font-size: 12.5px;
+  line-height: 1.52;
+  color: var(--muted-ink);
+}
+@media (max-width: 780px) {
+  .bottom-grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Unit circle &amp; trigonometric waves</h1>
+      <p class="subtitle" data-i18n="subtitle">Drag the angle point on the unit circle to see live projections onto sin, cos, and tan curves.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Angle unit">
+        <button type="button" data-unit="deg" aria-pressed="true" data-i18n="uDeg">Degrees</button>
+        <button type="button" data-unit="rad" aria-pressed="false" data-i18n="uRad">Radians</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="surface">
+    <div class="stage-head">
+      <div class="legend">
+        <button type="button" class="legend-toggle" data-curve="sin" aria-pressed="true"><span class="swatch" style="background:var(--sin)"></span>sin(θ)</button>
+        <button type="button" class="legend-toggle" data-curve="cos" aria-pressed="true"><span class="swatch" style="background:var(--cos)"></span>cos(θ)</button>
+        <button type="button" class="legend-toggle" data-curve="tan" aria-pressed="true"><span class="swatch" style="background:var(--tan)"></span>tan(θ)</button>
+      </div>
+      <span data-i18n="hint">Drag dot around circle · Click waves to toggle</span>
+    </div>
+    <div class="stage-wrap">
+      <svg id="stage" viewBox="0 0 1000 320" role="img" aria-label="Unit circle projecting onto sine, cosine, and tangent waves"></svg>
+    </div>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="slider-row">
+        <label for="angleSlider" data-i18n="lblAngle">Angle θ</label>
+        <output id="outAngle">60° (π/3)</output>
+        <input id="angleSlider" type="range" min="0" max="360" step="1" value="60">
+      </div>
+      <div class="chips-row">
+        <button type="button" class="btn primary" id="playBtn">Play</button>
+        <button type="button" class="btn" data-ang="30">30°</button>
+        <button type="button" class="btn" data-ang="45">45°</button>
+        <button type="button" class="btn" data-ang="60">60°</button>
+        <button type="button" class="btn" data-ang="135">135°</button>
+        <button type="button" class="btn" data-ang="210">210°</button>
+        <button type="button" class="btn" data-ang="315">315°</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label">sin(θ)</div>
+          <div class="kpi-val" style="color:var(--sin)" id="valSin">0.866</div>
+        </div>
+        <div>
+          <div class="kpi-label">cos(θ)</div>
+          <div class="kpi-val" style="color:var(--cos)" id="valCos">0.500</div>
+        </div>
+        <div>
+          <div class="kpi-label">tan(θ)</div>
+          <div class="kpi-val" style="color:var(--tan)" id="valTan">1.732</div>
+        </div>
+      </div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const W = 1000, H = 320;
+  const CX = 165, CY = 166, R = 78;
+  const WX0 = 376, WX1 = 972, WY_MID = 166, WY_SCALE = 78;
+
+  const I18N = {
+    en: {
+      title: "Unit circle & trigonometric waves",
+      subtitle: "Drag the angle point on the unit circle to see live projections onto sin, cos, and tan curves.",
+      uDeg: "Degrees", uRad: "Radians",
+      hint: "Drag point on circle · Click legend to toggle curves",
+      lblAngle: "Angle θ",
+      play: "Animate", pause: "Pause",
+      undef: "∞ (undef)",
+      quad: ["Quadrant I", "Quadrant II", "Quadrant III", "Quadrant IV"],
+      ins: (q, s, c, id) => `In ${q}, the point P(${c}, ${s}) lies on the unit circle where cos²θ + sin²θ = ${id}.`,
+      insAsym: (ang) => `At ${ang}, cos(θ) = 0 so the tangent line is parallel to the y-axis and tan(θ) diverges to an asymptote.`
+    },
+    zh: {
+      title: "单位圆与三角函数",
+      subtitle: "在单位圆上拖动角度点，实时投射到正弦、余弦与正切曲线，直观理解周期与象限符号。",
+      uDeg: "角度制 °", uRad: "弧度制 rad",
+      hint: "拖动圆上橙点 · 点击图例可开关对应曲线",
+      lblAngle: "旋转角 θ",
+      play: "自动旋转", pause: "暂停",
+      undef: "∞（无定义）",
+      quad: ["第一象限", "第二象限", "第三象限", "第四象限"],
+      ins: (q, s, c, id) => `位于${q}，点 P(${c}, ${s}) 满足单位圆恒等式 cos²θ + sin²θ = ${id}。`,
+      insAsym: (ang) => `当 θ = ${ang} 时 cos(θ) = 0，切线与 y 轴平行，tan(θ) 出现垂直渐近线。`
+    }
+  };
+
+  const SPECIAL_RAD = {
+    0: "0", 30: "π/6", 45: "π/4", 60: "π/3", 90: "π/2",
+    120: "2π/3", 135: "3π/4", 150: "5π/6", 180: "π",
+    210: "7π/6", 225: "5π/4", 240: "4π/3", 270: "3π/2",
+    300: "5π/3", 315: "7π/4", 330: "11π/6", 360: "2π"
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let unit = "deg";
+  let deg = 60;
+  let playing = false;
+  let dragging = false;
+  const show = { sin: true, cos: true, tan: true };
+
+  const svg = document.getElementById("stage");
+  const slider = document.getElementById("angleSlider");
+  const outAngle = document.getElementById("outAngle");
+  const playBtn = document.getElementById("playBtn");
+  const valSin = document.getElementById("valSin");
+  const valCos = document.getElementById("valCos");
+  const valTan = document.getElementById("valTan");
+  const insightEl = document.getElementById("insight");
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function fmtAngle(d) {
+    const rd = Math.round(d) % 360;
+    const radVal = (d * Math.PI) / 180;
+    const radTxt = SPECIAL_RAD[Math.round(d)] || `${(d / 180).toFixed(2)}π`;
+    if (unit === "rad") return `${radTxt} (${radVal.toFixed(2)} rad)`;
+    return `${Math.round(d)}°${SPECIAL_RAD[Math.round(d)] ? ` (${SPECIAL_RAD[Math.round(d)]})` : ""}`;
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const colSin = cssVar("--sin");
+    const colCos = cssVar("--cos");
+    const colTan = cssVar("--tan");
+    const colPurple = cssVar("--purple");
+    const colGrid = cssVar("--grid");
+    const colAxis = cssVar("--axis");
+    const colInk = cssVar("--ink");
+    const colMuted = cssVar("--muted-ink");
+    const colCard = cssVar("--card");
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-unit]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.unit === unit)));
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    document.querySelectorAll("[data-curve]").forEach(b => b.setAttribute("aria-pressed", String(show[b.dataset.curve])));
+    document.querySelectorAll("[data-ang]").forEach(b => {
+      const a = Number(b.dataset.ang);
+      b.textContent = unit === "rad" ? SPECIAL_RAD[a] : `${a}°`;
+    });
+    playBtn.textContent = playing ? t.pause : t.play;
+
+    const rad = (deg * Math.PI) / 180;
+    const s = Math.sin(rad);
+    const c = Math.cos(rad);
+    const nearAsym = Math.abs(c) < 0.025;
+    const tn = nearAsym ? NaN : s / c;
+
+    outAngle.textContent = fmtAngle(deg);
+    valSin.textContent = s.toFixed(3).replace("-", "−");
+    valCos.textContent = c.toFixed(3).replace("-", "−");
+    valTan.textContent = nearAsym ? t.undef : tn.toFixed(3).replace("-", "−");
+
+    const normDeg = ((deg % 360) + 360) % 360;
+    const qIdx = normDeg < 90 ? 0 : normDeg < 180 ? 1 : normDeg < 270 ? 2 : 3;
+    if (nearAsym) insightEl.textContent = t.insAsym(unit === "rad" ? (normDeg < 180 ? "π/2" : "3π/2") : `${Math.round(normDeg)}°`);
+    else insightEl.textContent = t.ins(t.quad[qIdx], s.toFixed(2).replace("-", "−"), c.toFixed(2).replace("-", "−"), (s * s + c * c).toFixed(2));
+
+    svg.replaceChildren();
+    const defs = svgEl("defs");
+    const waveClip = svgEl("clipPath", { id: "waveClip" });
+    waveClip.append(svgEl("rect", { x: WX0, y: 14, width: WX1 - WX0, height: H - 28 }));
+    defs.append(waveClip);
+    svg.append(defs);
+
+    // --- Left: Unit circle ---
+    svg.append(svgEl("line", { x1: CX - R - 26, y1: CY, x2: CX + R + 32, y2: CY, stroke: colAxis, "stroke-width": 1.2 }));
+    svg.append(svgEl("line", { x1: CX, y1: CY - R - 26, x2: CX, y2: CY + R + 26, stroke: colAxis, "stroke-width": 1.2 }));
+    svg.append(svgEl("circle", { cx: CX, cy: CY, r: R, fill: "none", stroke: colAxis, "stroke-width": 1.6 }));
+
+    // Axis ticks on unit circle
+    svg.append(svgEl("text", { x: CX + R + 7, y: CY + 13, fill: colMuted, "font-size": 10.5 }, "1"));
+    svg.append(svgEl("text", { x: CX - R - 14, y: CY + 13, fill: colMuted, "font-size": 10.5 }, "−1"));
+    svg.append(svgEl("text", { x: CX + 6, y: CY - R - 6, fill: colMuted, "font-size": 10.5 }, "1"));
+    svg.append(svgEl("text", { x: CX + 6, y: CY + R + 14, fill: colMuted, "font-size": 10.5 }, "−1"));
+
+    const px = CX + c * R;
+    const py = CY - s * R;
+
+    // Angle arc
+    if (deg > 1) {
+      const ar = 26;
+      const ax = CX + Math.cos(rad) * ar;
+      const ay = CY - Math.sin(rad) * ar;
+      const large = deg > 180 ? 1 : 0;
+      const arcPath = deg >= 359.5
+        ? `M ${CX + ar} ${CY} A ${ar} ${ar} 0 1 0 ${CX + ar - 0.1} ${CY}`
+        : `M ${CX + ar} ${CY} A ${ar} ${ar} 0 ${large} 0 ${ax.toFixed(1)} ${ay.toFixed(1)}`;
+      svg.append(svgEl("path", { d: arcPath, fill: "none", stroke: colPurple, "stroke-width": 2 }));
+    }
+
+    // Cos segment (horizontal) & Sin segment (vertical)
+    if (show.cos) {
+      svg.append(svgEl("line", { x1: CX, y1: CY, x2: px, y2: CY, stroke: colCos, "stroke-width": 3.2, "stroke-linecap": "round" }));
+    }
+    if (show.sin) {
+      svg.append(svgEl("line", { x1: px, y1: CY, x2: px, y2: py, stroke: colSin, "stroke-width": 3.2, "stroke-linecap": "round" }));
+    }
+
+    // Tangent geometric segment on x = 1 line (clamped visually)
+    if (show.tan && !nearAsym && Math.abs(tn) <= 2.4) {
+      const tx = CX + R;
+      const ty = CY - tn * R;
+      svg.append(svgEl("line", { x1: CX, y1: CY, x2: tx, y2: ty, stroke: colTan, "stroke-opacity": 0.35, "stroke-width": 1.2, "stroke-dasharray": "3 3" }));
+      svg.append(svgEl("line", { x1: tx, y1: CY, x2: tx, y2: ty, stroke: colTan, "stroke-width": 3, "stroke-linecap": "round" }));
+      svg.append(svgEl("circle", { cx: tx, cy: ty, r: 3.5, fill: colTan }));
+    }
+
+    // Radius line
+    svg.append(svgEl("line", { x1: CX, y1: CY, x2: px, y2: py, stroke: colInk, "stroke-width": 2 }));
+
+    // --- Right: Wave graph ---
+    const WW = WX1 - WX0;
+    const xOfDeg = (d) => WX0 + (d / 360) * WW;
+    const yOfVal = (v) => WY_MID - v * WY_SCALE;
+
+    // Horizontal grid lines at -1, 0, 1
+    [-1, 0, 1].forEach(val => {
+      const gy = yOfVal(val);
+      svg.append(svgEl("line", {
+        x1: WX0, y1: gy, x2: WX1, y2: gy,
+        stroke: val === 0 ? colAxis : colGrid, "stroke-width": val === 0 ? 1.3 : 1
+      }));
+      svg.append(svgEl("text", {
+        x: WX0 - 8, y: gy + 4, "text-anchor": "end",
+        fill: colMuted, "font-size": 10.5
+      }, val === -1 ? "−1" : String(val)));
+    });
+
+    // Vertical ticks every 90 deg
+    [0, 90, 180, 270, 360].forEach(d => {
+      const gx = xOfDeg(d);
+      const isAsym = d === 90 || d === 270;
+      svg.append(svgEl("line", {
+        x1: gx, y1: 20, x2: gx, y2: H - 28,
+        stroke: isAsym && show.tan ? colTan : (d === 0 ? colAxis : colGrid),
+        "stroke-opacity": isAsym && show.tan ? 0.25 : 1,
+        "stroke-dasharray": isAsym && show.tan ? "4 4" : "none",
+        "stroke-width": d === 0 ? 1.3 : 1
+      }));
+      const lbl = unit === "rad" ? SPECIAL_RAD[d] : `${d}°`;
+      svg.append(svgEl("text", {
+        x: gx, y: H - 10, "text-anchor": "middle",
+        fill: colMuted, "font-size": 11
+      }, lbl));
+    });
+
+    const waveG = svgEl("g", { "clip-path": "url(#waveClip)" });
+
+    // Tan curve segments (split at asymptotes 90, 270)
+    if (show.tan) {
+      [[0, 86], [94, 266], [274, 360]].forEach(([a0, a1]) => {
+        const pts = [];
+        for (let d = a0; d <= a1; d += 2) {
+          const val = Math.tan((d * Math.PI) / 180);
+          pts.push(`${pts.length ? "L" : "M"}${xOfDeg(d).toFixed(1)} ${yOfVal(val).toFixed(1)}`);
+        }
+        waveG.append(svgEl("path", { d: pts.join(" "), fill: "none", stroke: colTan, "stroke-width": 1.8, "stroke-opacity": 0.78 }));
+      });
+    }
+
+    // Cos curve
+    if (show.cos) {
+      const pts = [];
+      for (let d = 0; d <= 360; d += 3) {
+        pts.push(`${pts.length ? "L" : "M"}${xOfDeg(d).toFixed(1)} ${yOfVal(Math.cos((d * Math.PI) / 180)).toFixed(1)}`);
+      }
+      waveG.append(svgEl("path", { d: pts.join(" "), fill: "none", stroke: colCos, "stroke-width": 2.2 }));
+    }
+
+    // Sin curve
+    if (show.sin) {
+      const pts = [];
+      for (let d = 0; d <= 360; d += 3) {
+        pts.push(`${pts.length ? "L" : "M"}${xOfDeg(d).toFixed(1)} ${yOfVal(Math.sin((d * Math.PI) / 180)).toFixed(1)}`);
+      }
+      waveG.append(svgEl("path", { d: pts.join(" "), fill: "none", stroke: colSin, "stroke-width": 2.6 }));
+    }
+
+    svg.append(waveG);
+
+    // Current angle vertical guide on wave graph
+    const curX = xOfDeg(deg);
+    svg.append(svgEl("line", {
+      x1: curX, y1: 20, x2: curX, y2: H - 28,
+      stroke: colInk, "stroke-opacity": 0.25, "stroke-width": 1.2, "stroke-dasharray": "4 3"
+    }));
+
+    // Horizontal projection line from unit circle point P to sin(θ) on wave
+    if (show.sin) {
+      svg.append(svgEl("line", {
+        x1: px, y1: py, x2: curX, y2: yOfVal(s),
+        stroke: colSin, "stroke-opacity": 0.55, "stroke-width": 1.4, "stroke-dasharray": "4 4"
+      }));
+      svg.append(svgEl("circle", { cx: curX, cy: yOfVal(s), r: 5, fill: colSin, stroke: colCard, "stroke-width": 2 }));
+    }
+    if (show.cos) {
+      svg.append(svgEl("circle", { cx: curX, cy: yOfVal(c), r: 4.5, fill: colCos, stroke: colCard, "stroke-width": 2 }));
+    }
+    if (show.tan && !nearAsym && Math.abs(tn) <= 1.85) {
+      svg.append(svgEl("circle", { cx: curX, cy: yOfVal(tn), r: 4.5, fill: colTan, stroke: colCard, "stroke-width": 2 }));
+    }
+
+    // Draggable handle on unit circle
+    const handleG = svgEl("g", { class: "angle-handle" });
+    handleG.append(svgEl("circle", { cx: px, cy: py, r: 16, fill: "transparent" }));
+    handleG.append(svgEl("circle", { cx: px, cy: py, r: 6.5, fill: colSin, stroke: colCard, "stroke-width": 2.4 }));
+    handleG.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+      playing = false;
+      dragging = true;
+      svg.setPointerCapture(e.pointerId);
+    });
+    svg.append(handleG);
+
+    // Compact P label outside circle
+    const lx = CX + c * (R + 22);
+    const ly = CY - s * (R + 20) + 4;
+    svg.append(svgEl("text", {
+      x: lx, y: ly, "text-anchor": "middle",
+      fill: colInk, stroke: colCard, "stroke-width": 3.5, "paint-order": "stroke",
+      "font-size": 11.5, "font-weight": 650
+    }, "P"));
+  }
+
+  function updateAngleFromPointer(e) {
+    const rect = svg.getBoundingClientRect();
+    const sx = ((e.clientX - rect.left) / rect.width) * W;
+    const sy = ((e.clientY - rect.top) / rect.height) * H;
+    let a = (Math.atan2(CY - sy, sx - CX) * 180) / Math.PI;
+    if (a < 0) a += 360;
+    deg = Math.round(a);
+    slider.value = String(deg);
+    render();
+  }
+
+  svg.addEventListener("pointermove", (e) => { if (dragging) updateAngleFromPointer(e); });
+  svg.addEventListener("pointerup", () => { dragging = false; });
+
+  slider.oninput = () => { playing = false; deg = Number(slider.value); render(); };
+  playBtn.onclick = () => { playing = !playing; render(); };
+
+  document.querySelectorAll("[data-ang]").forEach(btn => {
+    btn.onclick = () => { playing = false; deg = Number(btn.dataset.ang); slider.value = String(deg); render(); };
+  });
+  document.querySelectorAll("[data-unit]").forEach(btn => {
+    btn.onclick = () => { unit = btn.dataset.unit; render(); };
+  });
+  document.querySelectorAll("[data-lang]").forEach(btn => {
+    btn.onclick = () => { lang = btn.dataset.lang; render(); };
+  });
+  document.querySelectorAll("[data-curve]").forEach(btn => {
+    btn.onclick = () => { show[btn.dataset.curve] = !show[btn.dataset.curve]; render(); };
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+
+  let lastTs = performance.now();
+  function tick(ts) {
+    const dt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+    if (playing) {
+      deg = (deg + dt * 42) % 360;
+      slider.value = String(Math.round(deg));
+      render();
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

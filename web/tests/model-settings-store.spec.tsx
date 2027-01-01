@@ -161,6 +161,44 @@ it("probes the addressed task model, keeps edits made during SSE, and ignores la
   expect(Stream.latest.close).toHaveBeenCalledOnce();
 });
 
+it("adopts confirmed capacity in the background without changing the active model or other drafts", async () => {
+  await mount();
+  await act(async () => settings.runDetailedTest("llm", {
+    profileId: "llm-second", modelId: "llm-second-model",
+  }));
+  act(() => settings.mutateCatalog((next) => {
+    next.services.llm.profiles[0].name = "Unsaved";
+  }));
+  act(() => Stream.latest.emit({
+    type: "context_window", context_window: 16384, source: "metadata",
+  }));
+  expect(settings.draft.services.llm.profiles[1].models[0].context_window).toBeUndefined();
+  act(() => Stream.latest.emit({ type: "completed", context_window_saved: true }));
+  for (const current of [settings.catalog, settings.draft]) {
+    expect(current.services.llm.profiles[1].models[0]).toMatchObject({
+      context_window: "16384", context_window_source: "metadata",
+    });
+    expect(current.services.llm.active_model_id).toBe("llm-first-model");
+  }
+  expect(settings.draft.services.llm.profiles[0].name).toBe("Unsaved");
+  expect(settings.catalog.services.llm.profiles[0].name).toBe("first");
+});
+
+it.each(["stale", "default", "failed"])("does not adopt %s test metadata", async (scenario) => {
+  await mount();
+  await act(async () => settings.runDetailedTest("llm"));
+  if (scenario === "stale") act(() => settings.mutateCatalog((next) => {
+    next.services.llm.profiles[0].api_key = "changed";
+  }));
+  act(() => {
+    Stream.latest.emit({
+      type: "context_window", context_window: 8192, source: scenario === "default" ? "default" : "metadata",
+    });
+    Stream.latest.emit({ type: scenario === "failed" ? "failed" : "completed" });
+  });
+  expect(settings.draft.services.llm.profiles[0].models[0].context_window).toBeUndefined();
+});
+
 it("saving rebases a successful test onto masked credentials without promoting other drafts", async () => {
   await mount();
   await act(async () =>

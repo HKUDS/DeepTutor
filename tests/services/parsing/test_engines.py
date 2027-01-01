@@ -30,6 +30,7 @@ def test_known_engines() -> None:
         "pymupdf4llm",
         "liteparse",
         "tika",
+        "paddle",
     }
 
 
@@ -43,6 +44,7 @@ def test_list_engines_reports_metadata_and_availability() -> None:
         "pymupdf4llm",
         "liteparse",
         "tika",
+        "paddle",
     }
     assert engines["text_only"]["available"] is True
     assert engines["text_only"]["needs_local_models"] is False
@@ -55,6 +57,9 @@ def test_list_engines_reports_metadata_and_availability() -> None:
     assert engines["liteparse"]["needs_local_models"] is False
     assert engines["tika"]["available"] is True
     assert engines["tika"]["needs_local_models"] is False
+    # PaddleOCR is a cloud backend — always available, no local models.
+    assert engines["paddle"]["available"] is True
+    assert engines["paddle"]["needs_local_models"] is False
 
 
 def test_get_parser_unknown_raises() -> None:
@@ -754,6 +759,38 @@ def test_pymupdf4llm_readiness_requires_current_package(monkeypatch) -> None:
     assert report.ready is False
     assert report.reason == "update_required"
     assert "1.28.2" in report.message
+
+
+def test_pymupdf4llm_retries_epub_without_pdf_ocr(tmp_path, monkeypatch) -> None:
+    parser = factory.get_parser("pymupdf4llm")
+    calls = []
+
+    def convert(path, **kwargs):
+        calls.append(kwargs)
+        if kwargs.get("use_ocr", True):
+            raise ValueError("is no PDF")
+        return "EPUB content"
+
+    monkeypatch.setattr(parser, "_resolve_to_markdown", lambda: convert)
+    parser.parse(tmp_path / "lesson.EPUB", tmp_path, config=parser.resolve_config())
+
+    assert (tmp_path / "lesson.md").read_text(encoding="utf-8") == "EPUB content"
+    first, retry = calls
+    assert "use_ocr" not in first
+    assert retry == {**first, "use_ocr": False}
+
+
+@pytest.mark.parametrize(("suffix", "message"), [(".pdf", "is no PDF"), (".epub", "bad file")])
+def test_pymupdf4llm_preserves_other_conversion_errors(tmp_path, monkeypatch, suffix, message):
+    parser = factory.get_parser("pymupdf4llm")
+
+    def convert(path, **kwargs):
+        assert "use_ocr" not in kwargs
+        raise ValueError(message)
+
+    monkeypatch.setattr(parser, "_resolve_to_markdown", lambda: convert)
+    with pytest.raises(ParserError, match=message):
+        parser.parse(tmp_path / f"lesson{suffix}", tmp_path, config=parser.resolve_config())
 
 
 def test_pymupdf4llm_parses_pdf_and_extracts_images(tmp_path) -> None:

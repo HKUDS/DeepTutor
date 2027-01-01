@@ -309,6 +309,17 @@
       "order": 772
     },
     {
+      "reference": "deeptutor.api.routers.feedback:router",
+      "options": {
+        "prefix": "/api/feedback",
+        "tags": [
+          "feedback"
+        ]
+      },
+      "auth": "learning",
+      "order": 780
+    },
+    {
       "reference": "deeptutor.api.routers.agent_config:router",
       "options": {
         "prefix": "/api/agent-config",
@@ -357,6 +368,7 @@
   "services": [],
   "requirements": [
     "fastapi>=0.100.0",
+    "opentelemetry-api>=1.1,<1.46",
     "uvicorn[standard]>=0.24.0",
     "websockets>=12.0",
     "python-multipart>=0.0.6",
