@@ -79,6 +79,7 @@ function parseStrategyForm(form: StrategyForm): ReviewStrategyInput | null {
 }
 
 export function ReviewTrail({
+  questionReview,
   reviews,
   desiredRetention,
   retentionBusy,
@@ -98,6 +99,7 @@ export function ReviewTrail({
   onSelect,
   onStartReview,
 }: {
+  questionReview?: React.ReactNode;
   reviews: TopicReview[];
   desiredRetention: number;
   retentionBusy: boolean;
@@ -177,6 +179,7 @@ export function ReviewTrail({
             {t("Review plan")}
           </h2>
         </Tooltip>
+        {questionReview}
         <div className="flex min-w-0 flex-wrap items-center gap-2.5">
           <label className="flex items-center gap-1.5 text-[11px] text-[var(--muted-foreground)]">
             <span>{t("Strategy")}</span>
