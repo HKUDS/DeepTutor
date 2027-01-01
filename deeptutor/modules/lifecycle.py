@@ -19,7 +19,7 @@ import subprocess
 import sys
 import tempfile
 
-from deeptutor.runtime.process import no_window_kwargs
+from deeptutor.utils.process import no_window_kwargs
 
 from .catalog import (
     dependency_order,

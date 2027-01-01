@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from deeptutor.runtime import process as runtime_process
 from deeptutor.services.sandbox import backends
 from deeptutor.services.sandbox.spec import ExecRequest, ExecResult
+from deeptutor.utils import process as runtime_process
 
 CREATE_NO_WINDOW = 0x08000000
 

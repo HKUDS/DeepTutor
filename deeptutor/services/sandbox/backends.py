@@ -27,12 +27,12 @@ import sys
 
 import httpx
 
-from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.sandbox.spec import (
     ExecRequest,
     ExecResult,
     IsolationLevel,
 )
+from deeptutor.utils.process import no_window_kwargs
 
 
 class SandboxBackend:

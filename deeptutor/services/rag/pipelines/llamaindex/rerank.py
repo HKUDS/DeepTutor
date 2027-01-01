@@ -19,7 +19,7 @@ from typing import Any, Callable
 
 from llama_index.core.schema import MetadataMode, NodeWithScore
 
-from deeptutor.runtime.process import no_window_kwargs
+from deeptutor.utils.process import no_window_kwargs
 
 logger = logging.getLogger(__name__)
 

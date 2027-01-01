@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Awaitable, Callable
 
 from deeptutor.core.context import Attachment
-from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.path_service import get_path_service
+from deeptutor.utils.process import no_window_kwargs
 
 from .models import RenderResult
 from .renderer import ManimRenderError

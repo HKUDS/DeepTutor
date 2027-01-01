@@ -32,7 +32,7 @@ import re
 import shutil
 from typing import Awaitable, Callable
 
-from deeptutor.runtime.process import no_window_kwargs
+from deeptutor.utils.process import no_window_kwargs
 
 logger = logging.getLogger(__name__)
 

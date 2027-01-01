@@ -38,7 +38,7 @@ from deeptutor.plugins.registry import (
     _manifest_files,
     get_plugin_registry,
 )
-from deeptutor.runtime.process import no_window_kwargs
+from deeptutor.utils.process import no_window_kwargs
 
 logger = logging.getLogger(__name__)
 _worker_cancellation: ContextVar[threading.Event | None] = ContextVar(

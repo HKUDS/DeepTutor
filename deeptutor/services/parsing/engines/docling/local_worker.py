@@ -17,7 +17,7 @@ import subprocess  # nosec B404 - fixed module command, never a shell
 import sys
 from typing import Callable, Optional, Sequence
 
-from deeptutor.runtime.process import no_window_kwargs
+from deeptutor.utils.process import no_window_kwargs
 
 from ...types import ParserError
 from .config import DoclingConfig

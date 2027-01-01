@@ -17,9 +17,9 @@ import tempfile
 import time
 from uuid import uuid4
 
-from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.file_io import atomic_write_json
 from deeptutor.services.parsing.cache import load_ir
+from deeptutor.utils.process import no_window_kwargs
 
 from ._process import ProcessTreeNotSettled, cli_process
 from .formats import MINERU_SUPPORTED_FORMATS

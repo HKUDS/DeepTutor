@@ -10,9 +10,9 @@ import subprocess
 import threading
 from typing import Awaitable, Callable
 
-from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.manim_runtime import ManimRuntime, resolve_manim_runtime
 from deeptutor.services.path_service import get_path_service
+from deeptutor.utils.process import no_window_kwargs
 
 from .models import RenderedArtifact, RenderResult
 from .utils import build_repair_error_message, slugify_filename, trim_error_message

@@ -32,7 +32,6 @@ from deeptutor.reading.catalog_store import ReadingCatalogStore
 from deeptutor.reading.extract import split_markdown_by_headings
 from deeptutor.reading.models import OutlineEntry, ReadingError, UnitReference
 from deeptutor.reading.store import ReadingStore, content_hash
-from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.web_source.markdown import strip_leading_snapshot_provenance
 from deeptutor.services.web_source.snapshot_assets import (
     ImageFetcher,
@@ -40,6 +39,7 @@ from deeptutor.services.web_source.snapshot_assets import (
 )
 from deeptutor.services.workspace.activity import workspace_writer
 from deeptutor.tools.web_fetch import FetchOutcome, fetch_url_as_markdown
+from deeptutor.utils.process import no_window_kwargs
 
 logger = logging.getLogger(__name__)
 

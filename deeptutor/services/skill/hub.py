@@ -58,10 +58,10 @@ import zipfile
 
 import httpx
 
-from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.subagent.process import resolve_cli_command
 from deeptutor.utils.archive_digest import member_path
+from deeptutor.utils.process import no_window_kwargs
 
 from .service import SkillImportError, SkillInstallResult, SkillService
 

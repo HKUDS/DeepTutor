@@ -11,8 +11,9 @@ import time
 from typing import Callable
 
 from deeptutor.runtime.launcher import BACKEND_READY_TIMEOUT, FRONTEND_READY_TIMEOUT
-from deeptutor.runtime.process import is_process_alive, no_window_kwargs
+from deeptutor.runtime.process import is_process_alive
 from deeptutor.services.app_update import UpdateJob, UpdateJobStore
+from deeptutor.utils.process import no_window_kwargs
 
 
 def build_update_command(target_version: str) -> list[str]:

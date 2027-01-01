@@ -17,7 +17,7 @@ import shutil
 from typing import Any, Protocol
 import uuid
 
-from deeptutor.runtime.process import no_window_kwargs
+from deeptutor.utils.process import no_window_kwargs
 
 _MAX_FRAME = 48 * 1024 * 1024
 _MAX_RUNS = 128

@@ -30,8 +30,8 @@ from deeptutor.plugins.registry import (
     PluginStateError,
 )
 from deeptutor.plugins.transactions import serialized
-from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.path_service import get_path_service
+from deeptutor.utils.process import no_window_kwargs
 
 
 class PluginLifecycleError(ValueError):

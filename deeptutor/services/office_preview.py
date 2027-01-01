@@ -17,13 +17,13 @@ import subprocess
 import tempfile
 import time
 
-from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.pptx_fonts import (
     PPTX_SUFFIXES,
     chinese_font_substitutions,
     pptx_for_rendering,
     pptx_render_environment,
 )
+from deeptutor.utils.process import no_window_kwargs
 
 MAX_OFFICE_BYTES = 25 * 1024 * 1024
 MAX_PREVIEW_PDF_BYTES = 60 * 1024 * 1024

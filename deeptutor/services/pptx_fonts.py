@@ -19,7 +19,7 @@ from zipfile import BadZipFile, ZipFile
 from defusedxml import minidom
 from defusedxml.common import DefusedXmlException
 
-from deeptutor.runtime.process import no_window_kwargs
+from deeptutor.utils.process import no_window_kwargs
 
 _DRAWING_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 _PRESENTATION_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"

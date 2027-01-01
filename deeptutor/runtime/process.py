@@ -3,31 +3,9 @@
 from __future__ import annotations
 
 import os
-import subprocess
-import sys
 from typing import Literal
 
 from deeptutor.utils.process import kill_process_tree
-
-
-def no_window_kwargs() -> dict[str, int]:
-    """Return ``Popen`` keywords that keep a Windows console child windowless.
-
-    The launcher starts the backend and frontend with ``CREATE_NO_WINDOW``, so
-    they own no console. Every console program they spawn (PowerShell, ffmpeg,
-    Manim, a CLI agent, ...) allocates a new visible console window unless the
-    child is also created with ``CREATE_NO_WINDOW``. Spread these keywords into
-    ``subprocess.Popen``/``run`` and ``asyncio.create_subprocess_exec`` calls
-    to keep those helper processes off the desktop.
-
-    Empty on non-Windows platforms, where there is no console window to
-    suppress.
-    """
-
-    if sys.platform != "win32":
-        return {}
-    flag = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    return {"creationflags": flag} if flag else {}
 
 
 def _is_windows_process_alive(pid: int) -> bool:

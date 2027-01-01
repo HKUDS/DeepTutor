@@ -19,7 +19,7 @@ import shutil
 import subprocess
 from typing import Any
 
-from deeptutor.runtime.process import no_window_kwargs
+from deeptutor.utils.process import no_window_kwargs
 
 from .config import (
     MinerUConfig,

@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import wave
 
-from deeptutor.runtime.process import no_window_kwargs
+from deeptutor.utils.process import no_window_kwargs
 
 from .base import VoiceProviderError
 

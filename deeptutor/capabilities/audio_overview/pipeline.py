@@ -16,8 +16,8 @@ import wave
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from deeptutor.capabilities.audio_overview.request_config import AudioOverviewRequestConfig
-from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.utils.json_parser import parse_json_response
+from deeptutor.utils.process import no_window_kwargs
 
 
 class AudioOverviewError(ValueError):

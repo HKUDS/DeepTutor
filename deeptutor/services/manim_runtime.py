@@ -21,7 +21,7 @@ import time
 from packaging.requirements import Requirement
 from packaging.version import InvalidVersion
 
-from deeptutor.runtime.process import no_window_kwargs
+from deeptutor.utils.process import no_window_kwargs
 
 ENV_NAME = "DEEPTUTOR_MANIM_PYTHON"
 PROBE_TIMEOUT = 60

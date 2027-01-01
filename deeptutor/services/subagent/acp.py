@@ -84,7 +84,6 @@ import shlex
 import shutil
 from typing import Any
 
-from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.subagent.base import OnEvent, SubagentBackend
 from deeptutor.services.subagent.config import BackendConfig, load_subagent_settings
 from deeptutor.services.subagent.process import (
@@ -106,6 +105,7 @@ from deeptutor.services.subagent.types import (
     DetectResult,
     SubagentEvent,
 )
+from deeptutor.utils.process import no_window_kwargs
 
 logger = logging.getLogger(__name__)
 

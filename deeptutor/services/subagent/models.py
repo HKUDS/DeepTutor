@@ -41,7 +41,6 @@ import signal
 import time
 from typing import Any
 
-from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.subagent.process import (
     env_with_user_bins,
     not_found_detail,
@@ -49,6 +48,7 @@ from deeptutor.services.subagent.process import (
     resolve_cli_command,
 )
 from deeptutor.services.subagent.registry import get_backend
+from deeptutor.utils.process import no_window_kwargs
 
 logger = logging.getLogger(__name__)
 

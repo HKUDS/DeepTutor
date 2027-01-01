@@ -32,9 +32,8 @@ import time
 
 import httpx
 
-from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.subagent.process import env_with_user_bins, resolve_cli_command
-from deeptutor.utils.process import kill_process_tree
+from deeptutor.utils.process import kill_process_tree, no_window_kwargs
 
 logger = logging.getLogger(__name__)
 

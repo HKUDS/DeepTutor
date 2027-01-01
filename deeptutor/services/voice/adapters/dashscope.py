@@ -14,7 +14,6 @@ import uuid
 import aiohttp
 import httpx
 
-from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.voice.audio import FFMPEG_STT_INSTALL_HINT
 from deeptutor.services.voice.base import (
     BaseSTTAdapter,
@@ -27,6 +26,7 @@ from deeptutor.services.voice.base import (
 )
 from deeptutor.services.voice.config import STTConfig, TTSConfig
 from deeptutor.services.voice.options import is_qwen_audio_tts
+from deeptutor.utils.process import no_window_kwargs
 
 _TTS_PATH = "services/aigc/multimodal-generation/generation"
 _QWEN_AUDIO_TTS_PATH = "services/audio/tts/SpeechSynthesizer"

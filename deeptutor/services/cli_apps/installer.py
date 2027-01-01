@@ -42,7 +42,6 @@ import shutil
 import subprocess
 import sys
 
-from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.cli_apps.models import (
     AppRuntime,
     CliAppEntry,
@@ -64,6 +63,7 @@ from deeptutor.services.cli_apps.state import (
     now_stamp,
     record_install,
 )
+from deeptutor.utils.process import no_window_kwargs
 
 logger = logging.getLogger(__name__)
 
