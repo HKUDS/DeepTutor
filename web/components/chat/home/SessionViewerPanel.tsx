@@ -123,6 +123,9 @@ const SvgPreview = dynamic(
 const MarkdownPreview = dynamic(
   () => import("@/components/chat/preview/previewers/MarkdownPreview"),
 );
+const HtmlPreview = dynamic(
+  () => import("@/components/chat/preview/previewers/HtmlPreview"),
+);
 const TextPreview = dynamic(
   () => import("@/components/chat/preview/previewers/TextPreview"),
 );
@@ -1911,6 +1914,8 @@ const PreviewBody = memo(function PreviewBody({
       return <AudioPreview url={previewUrl} filename={filename} />;
     case "svg":
       return <SvgPreview url={previewUrl} filename={filename} />;
+    case "html":
+      return <HtmlPreview url={previewUrl} filename={filename} />;
     case "markdown":
       return (
         <div className="h-full overflow-y-auto">

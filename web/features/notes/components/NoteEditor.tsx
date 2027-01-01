@@ -870,6 +870,10 @@ export default function NoteEditor({
           $from.depth === 3 && $from.parent.type.name === 'paragraph' && $from.sameParent($to)
         )
         if (!intoTopLevelParagraph) return defaultPasteHandler()
+        const inline = (parts: Extract<(typeof selection)[number], { kind: 'paragraph' }>['parts']) =>
+          parts.map(part => part.kind === 'inlineMath'
+            ? { type: 'inlineMath' as const, props: { formula: part.value } }
+            : { type: 'text' as const, text: part.value, styles: part.kind === 'code' ? { code: true } : {} })
         const blocks = selection.map((block): NonNullable<Parameters<typeof editor.blocksToFullHTML>[0]>[number] => {
           switch (block.kind) {
             case 'displayMath':
@@ -877,11 +881,21 @@ export default function NoteEditor({
             case 'codeBlock':
               return { type: 'codeBlock', props: { language: block.language }, content: block.value }
             case 'paragraph':
+              return { type: 'paragraph', content: inline(block.parts) }
+            case 'table':
               return {
-                type: 'paragraph',
-                content: block.parts.map(part => part.kind === 'inlineMath'
-                  ? { type: 'inlineMath', props: { formula: part.value } }
-                  : { type: 'text', text: part.value, styles: part.kind === 'code' ? { code: true } : {} }),
+                type: 'table',
+                content: {
+                  type: 'tableContent',
+                  headerRows: 1,
+                  rows: block.rows.map(row => ({
+                    cells: block.alignments ? row.map((parts, column) => ({
+                      type: 'tableCell' as const,
+                      props: { textAlignment: block.alignments?.[column] ?? 'left' },
+                      content: inline(parts),
+                    })) : row.map(inline),
+                  })),
+                },
               }
           }
         })
@@ -1341,7 +1355,7 @@ export default function NoteEditor({
   const pageItems = async (query: string): Promise<NoteMenuItem[]> => {
     const { documents } = await listNotes()
     return documents
-      .filter(d => d.id !== page.id && d.title.toLowerCase().includes(query.toLowerCase()))
+      .filter(d => !d.archived && d.id !== page.id && d.title.toLowerCase().includes(query.toLowerCase()))
       .slice(0, 15)
       .map(d => ({
         title: d.title,

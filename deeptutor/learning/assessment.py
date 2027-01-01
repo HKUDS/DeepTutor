@@ -111,6 +111,8 @@ class AssessmentRecord(BaseModel):
     visual_context: dict[str, Any] = Field(default_factory=dict)
     resolved: bool | None = None
     attempt_id: str = ""
+    # Revision of the committed Mastery Path repair; zero for ordinary submissions.
+    repair_revision: int = Field(default=0, ge=0)
 
     @field_validator("source", mode="before")
     @classmethod
@@ -221,6 +223,8 @@ class AssessmentRecord(BaseModel):
         """
         if self.attempt_id:
             return self.attempt_id
+        if self.repair_revision:
+            return f"mastery-repair:{self.assessment_id}:{self.repair_revision}"
         owner = (
             self.session_id
             if self.origin_type == "conversation"
@@ -420,6 +424,7 @@ def to_notebook_item(record: AssessmentRecord, diagnostics: list[str]) -> dict[s
         "confidence": record.confidence,
         "response_time": record.response_time,
         "quality": record.quality,
+        "repair_revision": record.repair_revision,
     }
     return item
 

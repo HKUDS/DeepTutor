@@ -16,6 +16,7 @@ export type PreviewKind =
   | "video"
   | "audio"
   | "svg"
+  | "html"
   | "markdown"
   | "code"
   | "text"
@@ -126,6 +127,11 @@ export function previewKindFor(source: FilePreviewSource): PreviewKind {
   if (mime.startsWith("audio/")) return "audio";
   if (VIDEO_EXTS.has(ext) || mime.startsWith("video/")) return "video";
   if (AUDIO_MIME_BY_EXT.has(ext)) return "audio";
+  // HTML gets its own renderer: static by default, with an explicit
+  // opt-in to run its scripts in an opaque-origin sandbox (#3604). This
+  // must precede the code-language check, which maps .html to markup.
+  if (ext === ".html" || ext === ".htm" || mime === "text/html")
+    return "html";
   if (MARKDOWN_EXTS.has(ext) || mime === "text/markdown") return "markdown";
   if (
     DOCX_EXTS.has(ext) ||

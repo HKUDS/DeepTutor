@@ -74,3 +74,16 @@ it('strips pagination even when the caller passes both limit and offset', async 
   })
   expect(filenames).toEqual(['question-bank.csv'])
 })
+
+it.each([
+  ['Excel (.xlsx)', 'xlsx'],
+  ['Markdown', 'md'],
+])('offers %s and saves it with its own extension', async (label, format) => {
+  vi.mocked(apiFetch).mockResolvedValueOnce(new Response('file'))
+  render(<BankExport bank={bank} mistakesOnly={false} />)
+  expect(screen.getByRole('option', { name: label })).toHaveValue(format)
+  fireEvent.change(screen.getByLabelText('Export format'), { target: { value: format } })
+  fireEvent.click(screen.getByRole('button', { name: 'Export results (145)' }))
+  await waitFor(() => expect(filenames).toEqual([`question-bank.${format}`]))
+  expect(JSON.parse(String(vi.mocked(apiFetch).mock.calls[0][1]?.body)).format).toBe(format)
+})

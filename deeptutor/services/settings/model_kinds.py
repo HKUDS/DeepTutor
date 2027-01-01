@@ -478,7 +478,19 @@ def kind_from_name(model_id: str) -> str | None:
     name = _spelled(model_id)
     if has_no_service(name):
         return None
-    return next((service for service, words in _NAMES if words.search(name)), None)
+    matched = next((service for service, words in _NAMES if words.search(name)), None)
+    if matched == "imagegen":
+        from deeptutor.services.llm.models_dev_catalog import lookup_catalog_model
+
+        record = lookup_catalog_model(model_id)
+        if (
+            record is not None
+            and "text" in record.outputs
+            and "image" not in record.outputs
+            and record.tool_call is True
+        ):
+            return "llm"
+    return matched
 
 
 def infer_services(model_id: str) -> tuple[list[str], str] | None:

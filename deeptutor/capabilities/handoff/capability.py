@@ -366,12 +366,15 @@ class HandoffCapability(TurnCapability):
         from deeptutor.multi_user.knowledge_access import resolve_kb_metadata
         from deeptutor.services.subagent import get_backend, load_subagent_settings
         from deeptutor.services.subagent.sessions import (
-            get_session,
+            connection_generation,
+            get_session_for_connection,
+            lifecycle_epoch,
             remember_session,
             session_key,
             session_lock,
         )
 
+        epoch_before = lifecycle_epoch()
         meta = resolve_kb_metadata(connection)
         if not meta or meta.get("type") != SUBAGENT_KB_TYPE:
             raise HandoffError(f"'{connection}' is not a connected agent you can use.")
@@ -381,6 +384,19 @@ class HandoffCapability(TurnCapability):
             raise HandoffError(f"No agent backend for '{connection}' ({kind or 'unknown'}).")
         name = str(meta.get("name") or connection)
         cwd = str(meta.get("cwd") or "").strip()
+        connection_id = str(meta.get("connection_id") or "")
+        expected_generation = connection_generation(name)
+        if lifecycle_epoch() != epoch_before:
+            meta2 = resolve_kb_metadata(connection)
+            if (
+                not meta2
+                or meta2.get("type") != SUBAGENT_KB_TYPE
+                or str(meta2.get("name") or connection) != name
+                or str(meta2.get("connection_id") or "") != connection_id
+                or str(meta2.get("agent_kind") or "").strip() != kind
+                or str(meta2.get("cwd") or "").strip() != cwd
+            ):
+                raise HandoffError(f"'{name}' was disconnected.")
         writer = _Writer(stream, _delegate("subagent", connection, name, agent=kind))
 
         settings = load_subagent_settings()
@@ -391,11 +407,17 @@ class HandoffCapability(TurnCapability):
         registry_key = session_key(chat_sid, name) if chat_sid else ""
         relay = _AgentRelay(writer)
         async with session_lock(registry_key):
-            session_id = get_session(registry_key) if registry_key else None
+            if connection_generation(name) != expected_generation:
+                raise HandoffError(f"'{name}' was disconnected.")
+            session_id = (
+                get_session_for_connection(registry_key, connection_id) if registry_key else None
+            )
             image_dir, images = (
                 _stage_images(context) if getattr(config, "forward_images", False) else (None, [])
             )
             try:
+                if connection_generation(name) != expected_generation:
+                    raise HandoffError(f"'{name}' was disconnected.")
                 result = await backend.consult(
                     context.user_message,
                     on_event=relay,
@@ -407,7 +429,15 @@ class HandoffCapability(TurnCapability):
             finally:
                 _drop_images(image_dir)
             if result.session_id and registry_key:
-                remember_session(registry_key, result.session_id, kind=kind, cwd=cwd)
+                remember_session(
+                    registry_key,
+                    result.session_id,
+                    kind=kind,
+                    cwd=cwd,
+                    connection=name,
+                    expected_generation=expected_generation,
+                    connection_id=connection_id,
+                )
         await relay.flush()
         reply = (result.final_text or "").strip()
         if not reply and not writer.wrote:

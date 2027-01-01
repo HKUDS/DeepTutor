@@ -243,6 +243,37 @@ def test_html_extractor_still_removes_labelled_chrome(block: str) -> None:
     assert "Intro." in markdown and "End." in markdown
 
 
+def test_table_cells_with_several_lines_stay_in_one_markdown_row() -> None:
+    _, markdown = extract_article_markdown(
+        """<main><h1>Doc</h1><table>
+        <tr><th>Option</th><th>Meaning</th></tr>
+        <tr><td><p>--a</p></td><td>
+            <p>First, wrapped
+               in the source.</p>
+            <p>Second.</p>
+        </td></tr>
+        <tr><td>b<br>c</td><td><ul><li>one</li><li>two</li></ul></td></tr>
+        </table></main>"""
+    )
+
+    assert markdown == (
+        "# Doc\n\n"
+        "| Option | Meaning |\n"
+        "| --- | --- |\n"
+        "| --a | First, wrapped in the source. Second. |\n"
+        "| b c | one two |"
+    )
+
+
+def test_table_header_with_a_pipe_gets_one_separator_per_column() -> None:
+    _, markdown = extract_article_markdown(
+        "<main><h1>Doc</h1><table><tr><th>a|b</th><th>c</th></tr>"
+        "<tr><td>1</td><td><b>2</b> or 3</td></tr></table></main>"
+    )
+
+    assert markdown == "# Doc\n\n| a\\|b | c |\n| --- | --- |\n| 1 | 2 or 3 |"
+
+
 @pytest.mark.asyncio
 async def test_localizes_safe_images_and_never_leaves_failed_hotlinks() -> None:
     png = b"\x89PNG\r\n\x1a\n" + b"safe"

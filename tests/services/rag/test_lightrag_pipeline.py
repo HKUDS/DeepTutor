@@ -6,6 +6,7 @@ import inspect
 import json
 from pathlib import Path
 import sys
+import threading
 import types
 
 import pytest
@@ -1447,3 +1448,576 @@ def test_legacy_search_requires_reindex_without_mutating_files(tmp_path: Path) -
 
     assert result["needs_reindex"] is True
     assert {path.name: path.read_bytes() for path in version.iterdir()} == before
+
+
+@pytest.mark.asyncio
+async def test_worker_and_search_stay_responsive_while_parsing_blocks(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from deeptutor.services.rag.pipelines.lightrag import roles as lr_roles
+    from deeptutor.services.rag.pipelines.lightrag.worker import run_in_worker_loop
+
+    source = tmp_path / "source" / "slow.md"
+    source.parent.mkdir()
+    source.write_text("slow document body", encoding="utf-8")
+    working = tmp_path / "kb-indexing" / "version-1"
+
+    other_kb = tmp_path / "kb-search"
+    _write_published_version(other_kb / "version-1")
+
+    loop = asyncio.get_running_loop()
+    parse_started = asyncio.Event()
+    release_parse = threading.Event()
+    fallback_timed_out = False
+
+    class BlockingParseService:
+        def parse(self, _path):
+            nonlocal fallback_timed_out
+            loop.call_soon_threadsafe(parse_started.set)
+            if not release_parse.wait(timeout=10.0):
+                fallback_timed_out = True
+            return ParsedDocument(markdown="slow document body", engine="text_only")
+
+    class FakeIndexRag:
+        working_dir = str(working)
+
+        async def apipeline_process_enqueue_documents(self):
+            return None
+
+        async def aget_docs_by_track_id(self, _track_id):
+            return {"doc-1": types.SimpleNamespace(file_path="slow.md", status="processed")}
+
+    query_calls = 0
+
+    def fake_build_rag(target_dir, **_kwargs):
+        if Path(target_dir) == working:
+            return FakeIndexRag()
+        return types.SimpleNamespace(working_dir=str(target_dir))
+
+    async def no_op(*_args, **_kwargs):
+        return None
+
+    async def fake_enqueue(*_args, **_kwargs):
+        return "track-1"
+
+    async def fake_query(_rag, _query, _mode):
+        nonlocal query_calls
+        query_calls += 1
+        return "grounded answer", [{"kind": "chunk", "content": "chunk"}]
+
+    pipeline = LightRagPipeline(kb_base_dir=str(tmp_path))
+    monkeypatch.setattr("deeptutor.services.parsing.get_parse_service", BlockingParseService)
+    monkeypatch.setattr(pipeline, "_ensure_available", lambda: None)
+    monkeypatch.setattr(pipeline, "_resolve_mode", lambda *_args: "hybrid")
+    monkeypatch.setattr(lr_roles, "resolve_query_roles", lambda: {})
+    monkeypatch.setattr(engine, "build_rag", fake_build_rag)
+    monkeypatch.setattr(engine, "initialize", no_op)
+    monkeypatch.setattr(engine, "enqueue", fake_enqueue)
+    monkeypatch.setattr(engine, "query_with_sources", fake_query)
+    monkeypatch.setattr(engine, "finalize", no_op)
+
+    index_task = asyncio.create_task(
+        pipeline._run_indexing(working, [str(source)], None, _indexing_snapshot())
+    )
+    try:
+        await asyncio.wait_for(parse_started.wait(), timeout=3.0)
+        assert not index_task.done()
+
+        pong = await asyncio.wait_for(
+            run_in_worker_loop(lambda _bridge: asyncio.sleep(0, result="pong")),
+            timeout=2.0,
+        )
+        assert pong == "pong"
+
+        search_result = await asyncio.wait_for(
+            pipeline.search("question", "kb-search"),
+            timeout=2.0,
+        )
+        assert query_calls == 1
+        assert search_result["answer"] == "grounded answer"
+        assert "error_type" not in search_result
+        assert not release_parse.is_set()
+    finally:
+        release_parse.set()
+        outcome = await asyncio.wait_for(index_task, timeout=5.0)
+
+    assert fallback_timed_out is False
+    assert outcome.complete is True
+
+
+@pytest.mark.asyncio
+async def test_concurrent_identical_content_indexing_preserves_parse_cache_and_allows_queued_cancel(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from deeptutor.services.parsing.base import ParserSignature, ReadinessReport
+    import deeptutor.services.parsing.service as parsing_service_module
+    from deeptutor.services.parsing.service import ParseService
+    import deeptutor.services.rag.pipelines.lightrag.pipeline as pipeline_module
+    from deeptutor.services.rag.pipelines.lightrag.worker import run_in_worker_loop
+
+    src_a = tmp_path / "src_a" / "shared.md"
+    src_b = tmp_path / "src_b" / "shared.md"
+    src_c = tmp_path / "src_c" / "shared.md"
+    for src in (src_a, src_b, src_c):
+        src.parent.mkdir()
+        src.write_text("identical bytes across KBs", encoding="utf-8")
+
+    cache_root = tmp_path / "parse_cache"
+    parse_service = ParseService(cache_root=cache_root)
+    loop = asyncio.get_running_loop()
+    parse_entered = asyncio.Event()
+    release_parse = threading.Event()
+    fallback_timed_out = False
+    parse_calls = 0
+    active_sentinel: list[Path] = []
+
+    class BlockingFakeParser:
+        def resolve_config(self):
+            return {}
+
+        def supported_formats(self):
+            return frozenset({".md"})
+
+        def signature(self, _config):
+            return ParserSignature.build("fake_slow", "1", {})
+
+        def is_ready(self, _config):
+            return ReadinessReport(ready=True)
+
+        def parse(self, source_path: Path, workdir: Path, **_kwargs):
+            nonlocal fallback_timed_out, parse_calls
+            parse_calls += 1
+            sentinel = workdir / ".active-parse-sentinel"
+            sentinel.write_text("alive", encoding="utf-8")
+            active_sentinel.append(sentinel)
+            (workdir / f"{source_path.stem}.md").write_text(
+                "parsed identical content", encoding="utf-8"
+            )
+            loop.call_soon_threadsafe(parse_entered.set)
+            if not release_parse.wait(timeout=10.0):
+                fallback_timed_out = True
+            assert sentinel.is_file(), "parse cache workdir was displaced during active parse"
+
+    monkeypatch.setattr(parse_service, "active_engine", lambda: "fake_slow")
+    monkeypatch.setattr(parsing_service_module, "get_parser", lambda _name: BlockingFakeParser())
+    monkeypatch.setattr("deeptutor.services.parsing.get_parse_service", lambda: parse_service)
+
+    real_executor = pipeline_module._staging_executor()
+    submit_events = [asyncio.Event(), asyncio.Event(), asyncio.Event()]
+    submit_count = 0
+
+    class TrackingExecutor:
+        def submit(self, fn, *args, **kwargs):
+            nonlocal submit_count
+            idx = submit_count
+            submit_count += 1
+            fut = real_executor.submit(fn, *args, **kwargs)
+            if idx < len(submit_events):
+                submit_events[idx].set()
+            return fut
+
+    monkeypatch.setattr(pipeline_module, "_staging_executor", lambda: TrackingExecutor())
+
+    class FakeRag:
+        def __init__(self, working_dir: Path) -> None:
+            self.working_dir = str(working_dir)
+
+        async def apipeline_process_enqueue_documents(self):
+            return None
+
+        async def aget_docs_by_track_id(self, _track_id):
+            return {"doc-1": types.SimpleNamespace(file_path="shared.md", status="processed")}
+
+    async def no_op(*_args, **_kwargs):
+        return None
+
+    async def fake_enqueue(*_args, **_kwargs):
+        return "track-1"
+
+    monkeypatch.setattr(engine, "build_rag", lambda working_dir, **_k: FakeRag(working_dir))
+    monkeypatch.setattr(engine, "initialize", no_op)
+    monkeypatch.setattr(engine, "enqueue", fake_enqueue)
+    monkeypatch.setattr(engine, "finalize", no_op)
+
+    pipeline = LightRagPipeline(kb_base_dir=str(tmp_path))
+    work_a = tmp_path / "kb-a" / "version-1"
+    work_b = tmp_path / "kb-b" / "version-1"
+    work_c = tmp_path / "kb-c" / "version-1"
+
+    task_a = asyncio.create_task(
+        pipeline._run_indexing(work_a, [str(src_a)], None, _indexing_snapshot())
+    )
+    task_b: asyncio.Task[BatchOutcome] | None = None
+    task_c: asyncio.Task[BatchOutcome] | None = None
+    try:
+        await asyncio.wait_for(parse_entered.wait(), timeout=3.0)
+        task_b = asyncio.create_task(
+            pipeline._run_indexing(work_b, [str(src_b)], None, _indexing_snapshot())
+        )
+        await asyncio.wait_for(submit_events[1].wait(), timeout=3.0)
+        task_c = asyncio.create_task(
+            pipeline._run_indexing(work_c, [str(src_c)], None, _indexing_snapshot())
+        )
+        await asyncio.wait_for(submit_events[2].wait(), timeout=3.0)
+
+        # While A is actively parsing and B/C are queued, cache dir is intact and worker is free.
+        assert active_sentinel[0].is_file()
+        assert list(cache_root.rglob(".*.failed-*")) == []
+        assert (
+            await asyncio.wait_for(
+                run_in_worker_loop(lambda _b: asyncio.sleep(0, result="ok")), timeout=2.0
+            )
+            == "ok"
+        )
+
+        # Cancelling queued C unwinds immediately without waiting for A's parse to finish.
+        task_c.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task_c, timeout=2.0)
+        assert not task_a.done()
+    finally:
+        release_parse.set()
+        outcome_a = await asyncio.wait_for(task_a, timeout=5.0)
+        outcome_b = await asyncio.wait_for(task_b, timeout=5.0) if task_b is not None else None
+
+    assert fallback_timed_out is False
+    assert parse_calls == 1
+    assert outcome_a.complete is True
+    assert outcome_b is not None and outcome_b.complete is True
+    assert list(cache_root.rglob(".*.failed-*")) == []
+    assert not (pending_root(work_c) / "shared.md").exists()
+
+
+@pytest.mark.asyncio
+async def test_off_loop_staging_preserves_contextvars_without_stale_leakage(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from deeptutor.services.parsing import progress as parsing_progress
+    from deeptutor.services.rag.pipelines.lightrag.worker import run_in_worker_loop
+
+    owner_tid = threading.get_ident()
+    worker_tid = await run_in_worker_loop(
+        lambda _bridge: asyncio.sleep(0, result=threading.get_ident())
+    )
+    observed: list[tuple[str | None, object, int]] = []
+
+    class RecordingParseService:
+        def parse(self, _path):
+            user = get_current_user_or_none()
+            observed.append(
+                (user.id if user else None, parsing_progress.current_run(), threading.get_ident())
+            )
+            return ParsedDocument(markdown="body", engine="text_only")
+
+    class FakeRag:
+        def __init__(self, working_dir: Path) -> None:
+            self.working_dir = str(working_dir)
+
+        async def apipeline_process_enqueue_documents(self):
+            return None
+
+        async def aget_docs_by_track_id(self, _track_id):
+            return {"doc-1": types.SimpleNamespace(file_path="doc.md", status="processed")}
+
+    async def no_op(*_args, **_kwargs):
+        return None
+
+    async def fake_enqueue(*_args, **_kwargs):
+        return "track-1"
+
+    monkeypatch.setattr("deeptutor.services.parsing.get_parse_service", RecordingParseService)
+    monkeypatch.setattr(engine, "build_rag", lambda working_dir, **_k: FakeRag(working_dir))
+    monkeypatch.setattr(engine, "initialize", no_op)
+    monkeypatch.setattr(engine, "enqueue", fake_enqueue)
+    monkeypatch.setattr(engine, "finalize", no_op)
+
+    pipeline = LightRagPipeline(kb_base_dir=str(tmp_path))
+    source = tmp_path / "doc.md"
+    source.write_text("body", encoding="utf-8")
+
+    class DummyRun:
+        def check(self) -> None:
+            return None
+
+    run_a = DummyRun()
+    run_b = DummyRun()
+    user_a = CurrentUser(
+        id="alice",
+        username="alice",
+        role="user",
+        scope=UserScope(kind="user", user_id="alice", root=tmp_path / "alice"),
+    )
+    user_b = CurrentUser(
+        id="bob",
+        username="bob",
+        role="user",
+        scope=UserScope(kind="user", user_id="bob", root=tmp_path / "bob"),
+    )
+
+    for idx, (user, run_obj) in enumerate(((user_a, run_a), (user_b, run_b), (None, None))):
+        user_token = set_current_user(user) if user is not None else None
+        run_token = parsing_progress._CURRENT.set(run_obj) if run_obj is not None else None
+        try:
+            outcome = await pipeline._run_indexing(
+                tmp_path / f"version-{idx}", [str(source)], None, _indexing_snapshot()
+            )
+            assert outcome.complete is True
+        finally:
+            if run_token is not None:
+                parsing_progress._CURRENT.reset(run_token)
+            if user_token is not None:
+                reset_current_user(user_token)
+
+    assert [(u, r) for u, r, _ in observed] == [
+        ("alice", run_a),
+        ("bob", run_b),
+        (None, None),
+    ]
+    staging_tids = {tid for _, _, tid in observed}
+    assert len(staging_tids) == 1
+    staging_tid = next(iter(staging_tids))
+    assert staging_tid != owner_tid
+    assert staging_tid != worker_tid
+
+
+@pytest.mark.asyncio
+async def test_public_initialize_cancellation_holds_write_lock_and_cleans_ingress(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from deeptutor.services.rag.pipelines.lightrag import ingress as lr_ingress
+    from deeptutor.services.rag.pipelines.lightrag.worker import run_in_worker_loop
+    from deeptutor.services.rag.pipelines.lightrag.write_lock import write_ownership
+
+    files = []
+    for name in ("a.md", "b.md", "c.md"):
+        path = tmp_path / "raw" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(f"content-{name}", encoding="utf-8")
+        files.append(str(path))
+
+    loop = asyncio.get_running_loop()
+    second_started = asyncio.Event()
+    release_second = threading.Event()
+    fallback_timed_out = False
+    parsed_names: list[str] = []
+
+    class BlockingSecondParseService:
+        def parse(self, path: Path):
+            nonlocal fallback_timed_out
+            name = Path(path).name
+            parsed_names.append(name)
+            if name == "b.md":
+                loop.call_soon_threadsafe(second_started.set)
+                if not release_second.wait(timeout=10.0):
+                    fallback_timed_out = True
+            return ParsedDocument(markdown=f"parsed-{name}", engine="text_only")
+
+    pipeline = LightRagPipeline(kb_base_dir=str(tmp_path))
+    monkeypatch.setattr(pipeline, "_ensure_available", lambda: None)
+    monkeypatch.setattr("deeptutor.services.parsing.get_parse_service", BlockingSecondParseService)
+
+    init_task = asyncio.create_task(
+        pipeline.initialize("kb", files, indexing_snapshot=_indexing_snapshot())
+    )
+    try:
+        await asyncio.wait_for(second_started.wait(), timeout=3.0)
+        # Repeated cancellation must keep waiting for the active staging thread.
+        init_task.cancel()
+        await asyncio.sleep(0)
+        init_task.cancel()
+        await asyncio.sleep(0)
+        assert not init_task.done()
+
+        # Real write_ownership flock must still block a competing writer on the same KB.
+        with pytest.raises(indexing_policy.IndexingPolicyError, match="Another indexing"):
+            await pipeline.initialize("kb", [files[0]], indexing_snapshot=_indexing_snapshot())
+
+        # Unrelated worker loop work stays responsive during cancellation wait.
+        assert (
+            await asyncio.wait_for(
+                run_in_worker_loop(lambda _b: asyncio.sleep(0, result="alive")), timeout=2.0
+            )
+            == "alive"
+        )
+    finally:
+        release_second.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(init_task, timeout=5.0)
+
+    assert fallback_timed_out is False
+    assert parsed_names == ["a.md", "b.md"]
+    version_dir = tmp_path / "kb" / "version-1"
+    assert not (pending_root(version_dir) / "a.md").exists()
+    assert not (bundles_root(version_dir) / "a.md.bundle").exists()
+    assert not (pending_root(version_dir) / "b.md").exists()
+    assert not (bundles_root(version_dir) / "b.md.bundle").exists()
+    # Once confirmed completion returns, write_ownership is cleanly released.
+    with write_ownership(tmp_path / "kb"):
+        pass
+
+    # Sub-case: cancellation arriving while the final file is inside freeze_document().
+    freeze_started = asyncio.Event()
+    release_freeze = threading.Event()
+    real_freeze = lr_ingress.freeze_document
+
+    def slow_freeze(working_dir: Path, source: Path, parsed: ParsedDocument):
+        loop.call_soon_threadsafe(freeze_started.set)
+        release_freeze.wait(timeout=10.0)
+        return real_freeze(working_dir, source, parsed)
+
+    monkeypatch.setattr(lr_ingress, "freeze_document", slow_freeze)
+    monkeypatch.setattr(
+        "deeptutor.services.parsing.get_parse_service",
+        lambda: types.SimpleNamespace(
+            parse=lambda _p: ParsedDocument(markdown="final", engine="text_only")
+        ),
+    )
+    final_working = tmp_path / "final-freeze" / "version-1"
+    freeze_task = asyncio.create_task(
+        pipeline._run_indexing(final_working, [files[0]], None, _indexing_snapshot())
+    )
+    try:
+        await asyncio.wait_for(freeze_started.wait(), timeout=3.0)
+        freeze_task.cancel()
+        await asyncio.sleep(0)
+        assert not freeze_task.done()
+    finally:
+        release_freeze.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(freeze_task, timeout=5.0)
+
+    assert not (pending_root(final_working) / "a.md").exists()
+    assert not (bundles_root(final_working) / "a.md.bundle").exists()
+
+
+@pytest.mark.asyncio
+async def test_cooperative_indexing_cancelled_aborts_before_worker_and_cleans_ingress(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from deeptutor.services.parsing import progress as parsing_progress
+    from deeptutor.services.parsing.progress import IndexingCancelled
+    import deeptutor.services.rag.pipelines.lightrag.pipeline as pipeline_module
+
+    files = []
+    for name in ("a.md", "b.md", "c.md"):
+        path = tmp_path / "raw" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(f"body-{name}", encoding="utf-8")
+        files.append(str(path))
+
+    parsed_names: list[str] = []
+
+    class CancellingParseService:
+        def parse(self, path: Path):
+            name = Path(path).name
+            parsed_names.append(name)
+            if name == "b.md":
+                raise IndexingCancelled("user requested cancellation")
+            return ParsedDocument(markdown=f"parsed-{name}", engine="text_only")
+
+    async def fail_worker(*_args, **_kwargs):
+        raise AssertionError("worker loop must not run after IndexingCancelled")
+
+    pipeline = LightRagPipeline(kb_base_dir=str(tmp_path))
+    monkeypatch.setattr("deeptutor.services.parsing.get_parse_service", CancellingParseService)
+    monkeypatch.setattr(pipeline_module, "run_in_worker_loop", fail_worker)
+
+    working = tmp_path / "kb" / "version-1"
+    with pytest.raises(IndexingCancelled, match="user requested cancellation"):
+        await pipeline._run_indexing(working, files, None, _indexing_snapshot())
+
+    assert parsed_names == ["a.md", "b.md"]
+    assert not (pending_root(working) / "a.md").exists()
+    assert not (bundles_root(working) / "a.md.bundle").exists()
+
+    # Sub-case: cooperative cancellation detected by final run.check() after last freeze.
+    checks = 0
+
+    class FinalCheckRun:
+        def check(self) -> None:
+            nonlocal checks
+            checks += 1
+            if checks >= 2:
+                raise IndexingCancelled("ownership lost during final freeze")
+
+    monkeypatch.setattr(
+        "deeptutor.services.parsing.get_parse_service",
+        lambda: types.SimpleNamespace(
+            parse=lambda _p: ParsedDocument(markdown="ok", engine="text_only")
+        ),
+    )
+    working_final = tmp_path / "kb-final" / "version-1"
+    token = parsing_progress._CURRENT.set(FinalCheckRun())
+    try:
+        with pytest.raises(IndexingCancelled, match="ownership lost"):
+            await pipeline._run_indexing(working_final, [files[0]], None, _indexing_snapshot())
+    finally:
+        parsing_progress._CURRENT.reset(token)
+
+    assert not (pending_root(working_final) / "a.md").exists()
+    assert not (bundles_root(working_final) / "a.md.bundle").exists()
+
+
+@pytest.mark.asyncio
+async def test_pre_handoff_failure_and_empty_or_preflight_failed_batches(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from deeptutor.services.rag.pipelines.lightrag import ingress as lr_ingress
+    import deeptutor.services.rag.pipelines.lightrag.pipeline as pipeline_module
+
+    source = tmp_path / "doc.md"
+    source.write_text("body", encoding="utf-8")
+    pipeline = LightRagPipeline(kb_base_dir=str(tmp_path))
+
+    # 1. Pre-handoff worker failure cleans up staged ingress exactly once.
+    removed: list[str] = []
+    real_remove = lr_ingress.remove_unaccepted
+
+    def tracking_remove(item):
+        removed.append(item.canonical_name)
+        real_remove(item)
+
+    async def fail_before_job(_job):
+        raise RuntimeError("worker unavailable")
+
+    monkeypatch.setattr(
+        "deeptutor.services.parsing.get_parse_service",
+        lambda: types.SimpleNamespace(
+            parse=lambda _p: ParsedDocument(markdown="body", engine="text_only")
+        ),
+    )
+    monkeypatch.setattr(lr_ingress, "remove_unaccepted", tracking_remove)
+    monkeypatch.setattr(pipeline_module, "run_in_worker_loop", fail_before_job)
+
+    working = tmp_path / "handoff-fail" / "version-1"
+    with pytest.raises(RuntimeError, match="worker unavailable"):
+        await pipeline._run_indexing(working, [str(source)], None, _indexing_snapshot())
+
+    assert removed == ["doc.md"]
+    assert not (pending_root(working) / "doc.md").exists()
+    assert not (bundles_root(working) / "doc.md.bundle").exists()
+
+    # 2. Empty and all-preflight-failed batches raise LightRagBatchError without entering worker.
+    async def unexpected_worker(_job):
+        raise AssertionError("worker loop must not be entered when nothing was staged")
+
+    monkeypatch.setattr(pipeline_module, "run_in_worker_loop", unexpected_worker)
+
+    with pytest.raises(LightRagBatchError) as empty_exc:
+        await pipeline._run_indexing(tmp_path / "empty", [], None, _indexing_snapshot())
+    assert empty_exc.value.outcome.requested == 0
+    assert empty_exc.value.outcome.accepted == 0
+    assert empty_exc.value.outcome.preflight_failed == {}
+
+    class FailingParseService:
+        def parse(self, _path):
+            raise RuntimeError("corrupt pdf")
+
+    monkeypatch.setattr("deeptutor.services.parsing.get_parse_service", FailingParseService)
+    with pytest.raises(LightRagBatchError) as fail_exc:
+        await pipeline._run_indexing(
+            tmp_path / "all-fail", [str(source)], None, _indexing_snapshot()
+        )
+    assert fail_exc.value.outcome.requested == 1
+    assert fail_exc.value.outcome.accepted == 0
+    assert fail_exc.value.outcome.preflight_failed == {"doc.md": "corrupt pdf"}

@@ -1,4 +1,4 @@
-import { act, configure, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useSyncExternalStore } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import SpaceQuestionsPage from '@/app/(shell)/(utility)/space/questions/page'
@@ -149,6 +149,34 @@ it('round-trips every part of the list and ignores what it does not know', () =>
 })
 
 const query = 'show=bookmarked&q=synthetic&sort=oldest&page=2'
+
+it.each([
+  { options: { A: 'Alpha', B: 'Beta', C: 'A   B' }, key: 'A B', marked: ['A.', 'B.'] },
+  { options: { C: 'A   B', B: 'Beta', A: 'Alpha' }, key: 'A B', marked: ['B.', 'A.'] },
+  { options: { C: 'Gamma', B: 'A,C', A: 'Alpha' }, key: 'A,C', marked: ['C.', 'A.'] },
+])('marks stored multi-select labels on both sides for $key', async ({ options, key, marked }) => {
+  list().mockResolvedValue({
+    items: [{
+      ...entry,
+      question_type: 'multiple_select',
+      options,
+      correct_answer: key,
+      user_answer: key,
+      result: 'correct',
+      is_correct: true,
+    }],
+    total: 1,
+  })
+  render(<SpaceQuestionsPage />)
+  const card = (await screen.findByText('Synthetic question')).closest('li')!
+  const summary = within(card).getByText('Answer and explanation')
+  if (!summary.closest('details')?.open) fireEvent.click(summary)
+  const markedLabels = (marker: RegExp) => within(card).queryAllByText(marker)
+    .map(node => node.parentElement?.firstElementChild?.textContent)
+  await within(card).findAllByText(/Your pick/)
+  expect.soft(markedLabels(/✓ Correct/), 'reference answer').toEqual(marked)
+  expect.soft(markedLabels(/Your pick/), 'user answer').toEqual(marked)
+})
 
 it('writes the view, search, sort and page into the address and the editor links', async () => {
   render(<SpaceQuestionsPage />)
