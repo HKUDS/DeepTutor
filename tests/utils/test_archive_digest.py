@@ -59,6 +59,22 @@ def test_binaries_are_listed_but_hidden_files_are_not() -> None:
     assert "Agent Skill" not in digest
 
 
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-32"])
+def test_digest_distinguishes_encoded_text_from_embedded_nulls(encoding: str) -> None:
+    digest = describe_zip(
+        _zip(
+            {
+                "notes.txt": "Lesson 1: 質量".encode(encoding),
+                "binary.txt": "text\x00with a null".encode(encoding),
+            }
+        ),
+        max_chars=10_000,
+    )
+
+    assert "=== notes.txt ===\nLesson 1: 質量" in digest
+    assert "- binary.txt" in digest and "=== binary.txt" not in digest
+
+
 def test_digest_stays_within_the_budget() -> None:
     files = {f"part-{index}.txt": "x" * 5_000 for index in range(20)}
     assert len(describe_zip(_zip(files), max_chars=3_000)) == 3_000

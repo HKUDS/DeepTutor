@@ -85,11 +85,30 @@ Tell DeepTutor what you want to learn. It can search EduHub and show matching re
 
 ## 3. Contribute a Skill or Interactive HTML Lesson to EduHub
 
-Open any skill you wrote (`/space/skills`) or any saved HTML page (`/space/html`) and click **Contribute to EduHub**. The in-app contribution modal lets you download the packaged file and copy a ready-to-run prompt for your AI coding agent so it can prepare the pull request with you. See also the [Contribute page](https://deeptutor.info/contribute/).
+### Share a skill from DeepTutor
+
+1. Open a skill you wrote (`/space/skills`) and click **Share to EduHub**. Your model reads the skill and writes the name, the English introduction, the category and the tags. You can change all of them.
+2. Look through the lists of files. The first one becomes public. The second one stays out, because EduHub only takes common text files.
+3. Click **Connect GitHub** and approve it on GitHub. You do this once; feedback uses the same connection. The skill is published under your GitHub name.
+4. Choose a license, confirm that you may share the files and click **Share**.
+
+DeepTutor files an issue under your name in the main repository. A workflow checks it, opens the pull request and replies with the link. After a maintainer merges it, the skill appears on EduHub with the next site update.
+
+- **Update a skill**: edit it in DeepTutor and share it again. The version goes up by itself, and only the account that published the skill can update it.
+- **What cannot be shared from here**: built-in and assigned skills, skills imported from someone else, and skills larger than about 45 KB after compression. DeepTutor also stops when it finds something that looks like a key.
+- **Waiting for review**: you can have three skills waiting at a time.
+
+For a larger skill, or if you prefer to prepare it with your own AI coding agent, click **Use my AI coding agent instead** in the same window.
+
+### Contribute an HTML page
+
+Open a saved page (`/space/html`) and click **Contribute to EduHub**. Download the page and copy the prompt for your AI coding agent, which prepares the pull request with you. See also the [Contribute page](https://deeptutor.info/contribute/).
+
+### Where entries live
 
 Every EduHub entry lives transparently in the main repository:
 
 - **Skills** at `eduhub/skills/<your-github-username>/<skill-name>/` — your standard `SKILL.md` folder plus an `eduhub.json` catalog card (`category` set to `academics`, `skills-interests`, `educators`, or `companions`, plus `tags` and `version`).
 - **Interactive HTML Lessons** at `eduhub/interactives/<your-github-username>/<lesson-name>/` — your self-contained `index.html` plus its `eduhub.json` catalog card.
 
-Open a Pull Request against `dev`—automated checks verify your GitHub ownership and offline HTML safety. See the [EduHub submission guide](https://github.com/HKUDS/DeepTutor/tree/dev/eduhub#how-to-submit-a-skill) and [CLI command reference](/docs/developers/reference/cli/).
+To open the pull request yourself, target `dev`. Automated checks verify your GitHub ownership and offline HTML safety. See the [EduHub submission guide](https://github.com/HKUDS/DeepTutor/tree/dev/eduhub#how-to-submit-a-skill) and [CLI command reference](/docs/developers/reference/cli/).

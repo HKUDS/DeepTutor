@@ -6,6 +6,7 @@ import {
   modelChoices,
   newConnectionValues,
   providerCatalog,
+  suggestedModels,
   type ProviderCatalogOption,
 } from '../lib/provider-catalog'
 import { copyConnection } from '../lib/own-connection'
@@ -34,6 +35,42 @@ describe('modelChoices', () => {
   it('offers the known models when the listing names none for this service', () => {
     const rows = modelChoices('tts', connected([{ id: 'chat-1', services: ['llm'] }]), ['voice-1'])
     expect(rows).toEqual([{ id: 'voice-1', recommended: true, unsorted: false }])
+  })
+
+  it('pins live backend recommended_models in ranked order ahead of remaining chat models', () => {
+    const discovery: Discovery = {
+      status: 'connected',
+      models: [
+        { id: 'Qwen/Qwen3.5-9B', services: ['llm'] },
+        { id: 'Qwen/Qwen3.8-27B', services: ['llm'] },
+        { id: 'deepseek-ai/DeepSeek-V4.1-Flash', services: ['llm'] },
+        { id: 'zai-org/GLM-5.3-Flash', services: ['llm'] },
+      ],
+      recommended_models: [
+        'deepseek-ai/DeepSeek-V4.1-Flash',
+        'zai-org/GLM-5.3-Flash',
+        'Qwen/Qwen3.8-27B',
+      ],
+    }
+    const rows = modelChoices('llm', discovery, ['Qwen/Qwen3.5-9B'])
+    expect(rows.filter(r => r.recommended).map(r => r.id)).toEqual([
+      'deepseek-ai/DeepSeek-V4.1-Flash',
+      'zai-org/GLM-5.3-Flash',
+      'Qwen/Qwen3.8-27B',
+    ])
+    expect(rows.find(r => r.id === 'Qwen/Qwen3.5-9B')?.recommended).toBe(false)
+  })
+
+  it('prefers backend option.recommended_models in suggestedModels over static presets', () => {
+    const option: ProviderOption = {
+      value: 'siliconflow',
+      label: 'SiliconFlow',
+      recommended_models: ['deepseek-ai/DeepSeek-V4.1-Flash', 'Qwen/Qwen3.8-27B'],
+    }
+    expect(suggestedModels('llm', 'siliconflow', option)).toEqual([
+      'deepseek-ai/DeepSeek-V4.1-Flash',
+      'Qwen/Qwen3.8-27B',
+    ])
   })
 })
 

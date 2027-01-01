@@ -140,6 +140,13 @@ def _load_users() -> dict[str, dict]:
     return load_users(AUTH_USERNAME, AUTH_PASSWORD_HASH)
 
 
+def _load_user(username: str) -> dict[str, Any] | None:
+    """Load one account by username without copying the whole store."""
+    from deeptutor.multi_user.identity import load_user
+
+    return load_user(username, AUTH_USERNAME, AUTH_PASSWORD_HASH)
+
+
 def is_first_user() -> bool:
     """Return True when no users exist yet (first registration will become admin)."""
     return len(_load_users()) == 0
@@ -234,7 +241,7 @@ def get_user_info(username: str) -> dict | None:
     """Return the public info dict for a single user, or None if unknown."""
     from deeptutor.multi_user.identity import public_user_info
 
-    record = _load_users().get(username)
+    record = _load_user(username)
     return public_user_info(username, record) if record is not None else None
 
 
@@ -268,7 +275,7 @@ def create_token(
     from jose import jwt
 
     if not user_id:
-        record = _load_users().get(username) or {}
+        record = _load_user(username) or {}
         user_id = str(record.get("id") or "")
 
     payload = {
@@ -323,7 +330,7 @@ def decode_token(token: str) -> TokenPayload | None:
         # authoritative for current privileges and scope. In particular, an
         # old administrator token must stop granting admin access after a role
         # change, and a removed account cannot be revived by reusing its name.
-        record = _load_users().get(str(username))
+        record = _load_user(str(username))
         if not record or record.get("disabled"):
             return None
         user_id = str(record.get("id") or "")

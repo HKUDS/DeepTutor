@@ -29,6 +29,7 @@ interface ClaudeRecord {
   cwd?: string;
   isSidechain?: boolean;
   isMeta?: boolean;
+  isCompactSummary?: boolean;
   aiTitle?: string;
   message?: { role?: string; content?: unknown };
 }
@@ -57,13 +58,40 @@ function flattenContent(content: unknown): {
   return { text: parts.join("\n").trim(), hadImages };
 }
 
+// Claude Code writes commands, their output and background-task notices under
+// the user role, wrapped in these tags.
+const HARNESS_TAG_RE =
+  /<(command-name|command-message|command-args|local-command-stdout|local-command-stderr|bash-input|bash-stdout|bash-stderr|task-notification)>([\s\S]*?)<\/\1>/g;
+const INTERRUPT_RE = /^\[Request interrupted by user[^\]\n]*\]$/;
+
+/** What the person typed: `/name args` or `!command` for a command, "" for a
+ *  turn that is only Claude Code's own output. */
+function typedByUser(content: string): string {
+  if (INTERRUPT_RE.test(content)) return "";
+  const tags = new Map<string, string>();
+  const rest = content.replace(HARNESS_TAG_RE, (_match, tag, body) => {
+    tags.set(tag, body.trim());
+    return "";
+  });
+  if (rest.trim()) return content;
+  const shell = tags.get("bash-input");
+  if (shell) return `!${shell}`;
+  const args = tags.get("command-args");
+  return args ? `${tags.get("command-name") ?? ""} ${args}`.trim() : "";
+}
+
 function toMessage(rec: ClaudeRecord): NormalizedMessage | null {
-  // Sub-agent branches and harness-injected meta turns aren't human dialogue.
-  if (rec.isSidechain || rec.isMeta) return null;
+  // Other record types can hold a message too, e.g. "api-request-blob", which
+  // repeats what was sent to the model.
+  if (rec.type !== "user" && rec.type !== "assistant") return null;
+  // Sub-agent branches, harness-injected meta turns and compaction summaries
+  // aren't human dialogue.
+  if (rec.isSidechain || rec.isMeta || rec.isCompactSummary) return null;
   const role = rec.message?.role;
   if (role !== "user" && role !== "assistant") return null;
   const { text, hadImages } = flattenContent(rec.message?.content);
-  const content = cleanText(text);
+  const cleaned = cleanText(text);
+  const content = role === "user" ? typedByUser(cleaned) : cleaned;
   if (!content) return null;
   const created = isoToEpochSeconds(rec.timestamp, 0);
   return {

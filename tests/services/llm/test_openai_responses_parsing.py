@@ -1196,3 +1196,37 @@ async def test_nonstream_responses_retry_classifies_failed_but_not_cancelled(
     assert len(calls) == expected_calls
     assert result.finish_reason == "error"
     assert result.content == expected_content
+
+
+@pytest.mark.asyncio
+async def test_stream_events_reach_an_observer_once_each_in_order() -> None:
+    events = [
+        {"type": "response.created"},
+        {"type": "response.output_text.delta", "delta": "hel"},
+        {"type": "response.output_text.delta", "delta": "lo"},
+        {"type": "response.completed"},
+    ]
+    seen: list[dict] = []
+    # The observer is told first, so it can tell how far a request had got when
+    # a later event never arrives.
+    order: list[str] = []
+
+    async def on_content_delta(delta: str) -> None:
+        order.append(f"delta:{delta}")
+
+    content, _, _ = await consume_sse(
+        _SSEFixture(events),
+        on_content_delta,
+        on_event=lambda event: (seen.append(event), order.append(event["type"])),
+    )
+
+    assert content == "hello"
+    assert seen == events
+    assert order == [
+        "response.created",
+        "response.output_text.delta",
+        "delta:hel",
+        "response.output_text.delta",
+        "delta:lo",
+        "response.completed",
+    ]

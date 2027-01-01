@@ -9,6 +9,7 @@ import asyncio
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
+import errno
 import json
 import logging
 import mimetypes
@@ -899,6 +900,29 @@ def _sanitize_rel_subdir(rel_path: str | None) -> str:
         return DocumentValidator.sanitize_relative_dir(rel_path, normalize=False)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid folder path") from exc
+
+
+def _normalize_source_rel_path(rel_path: str | None) -> str:
+    """Return a safe POSIX relative source path without altering stored names.
+
+    Unlike ``_sanitize_rel_subdir`` (used when creating destination folders),
+    moving an existing entry must preserve leading/trailing spaces, leading
+    dots, exact Unicode spelling, and full filename length so lookup and
+    journal retries address the exact stored path rather than a sibling.
+    """
+    if not rel_path or not str(rel_path).strip():
+        return ""
+    raw = str(rel_path)
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in raw):
+        raise HTTPException(status_code=400, detail="Invalid source path")
+    parts: list[str] = []
+    for seg in raw.replace("\\", "/").split("/"):
+        if seg in ("", "."):
+            continue
+        if seg.strip() in ("", ".", ".."):
+            raise HTTPException(status_code=400, detail="Invalid source path")
+        parts.append(seg)
+    return "/".join(parts)
 
 
 def _safe_join_raw(raw_dir: Path, rel_path: str) -> Path:
@@ -3599,10 +3623,18 @@ async def connect_ima_route(payload: ConnectImaRequest):
 
 def _resource_knowledge_bases() -> list[KnowledgeBaseInfo]:
     result = []
+    defaults: dict[Path, str] = {}
     for access in list_visible_kb_access():
         try:
             resource = resolve_kb(access["id"])
-            info = manager_for_resource(resource).get_info(resource.name, refresh_config=False)
+            manager = manager_for_resource(resource)
+            if manager.base_dir not in defaults:
+                # Use the full catalog even for a filtered view. None would trigger
+                # another lookup in get_info, and an empty name cannot be a KB.
+                defaults[manager.base_dir] = manager.get_default() or ""
+            info = manager.get_info(
+                resource.name, refresh_config=False, default_name=defaults[manager.base_dir]
+            )
             result.append(
                 KnowledgeBaseInfo(
                     **{
@@ -4077,7 +4109,7 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
 
     raw_dir = kb_dir / "raw"
 
-    source_rel = _sanitize_rel_subdir(payload.source)
+    source_rel = _normalize_source_rel_path(payload.source)
     if not source_rel:
         raise HTTPException(status_code=400, detail="Source path is required")
     requested_dest = _sanitize_rel_subdir(payload.dest_folder)
@@ -4100,8 +4132,14 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
         # A fresh move names its source exactly. Once that path is gone, a
         # retry must not pick a sibling that differs only in Unicode form.
         dest_folder = _existing_rel_path(raw_dir, requested_dest)
-    src = _safe_join_raw(raw_dir, source_rel)
-    if pending is None and src.exists():
+    try:
+        src = _safe_join_raw(raw_dir, source_rel)
+        source_exists = src.exists()
+    except OSError as exc:
+        if exc.errno == errno.ENAMETOOLONG:
+            raise HTTPException(status_code=404, detail="Source not found") from exc
+        raise
+    if pending is None and source_exists:
         _existing_rel_path(raw_dir, source_rel, exact=True)
 
     dest_dir = _safe_join_raw(raw_dir, dest_folder) if dest_folder else raw_dir.resolve()
@@ -4311,9 +4349,28 @@ def _delete_kb_file_locked(kb_dir: Path, filename: str, provider: str, kb_name: 
 
 def _delete_kb(kb_name: str) -> dict[str, str]:
     """Delete ``kb_name``, whichever route addressed it."""
+    from deeptutor.knowledge.kb_types import SUBAGENT_KB_TYPE
+
     try:
         manager, resolved_name, _ = _writable_kb(kb_name)
-        success = manager.delete_knowledge_base(resolved_name, confirm=True)
+        meta = manager.get_metadata(resolved_name) if hasattr(manager, "get_metadata") else None
+        if isinstance(meta, dict) and meta.get("type") == SUBAGENT_KB_TYPE:
+            success = manager.delete_knowledge_base(
+                resolved_name,
+                confirm=True,
+                expected_type=SUBAGENT_KB_TYPE,
+                expected_connection_id=meta.get("connection_id"),
+            )
+        elif isinstance(meta, dict):
+            # Bind to the observed type (None for ordinary or missing config entries)
+            # so a same-name replacement subagent cannot be deleted unconditionally.
+            success = manager.delete_knowledge_base(
+                resolved_name,
+                confirm=True,
+                expected_type=meta.get("type"),
+            )
+        else:
+            success = manager.delete_knowledge_base(resolved_name, confirm=True)
     except (HTTPException, AccessError):
         # Re-raised before the catch-all below, which used to turn a 404 from
         # ``_writable_kb`` into a 500 whose detail read "404: ... not found".

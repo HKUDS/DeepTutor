@@ -738,3 +738,32 @@ class TestQualitativeRepairFollowups:
         assert fail_state.lapse_count == 2
         assert fail_state.stability < post_repair_stability
         assert fail_state.scheduled_after_failure is True
+
+
+def test_resolved_quality_treats_nan_as_zero():
+    from deeptutor.learning.scheduler import _resolved_quality
+
+    evidence = LearningEvidence(
+        knowledge_point_id="kp1",
+        assessment_type="review",
+        result="incorrect",
+        quality=float("nan"),
+    )
+    assert _resolved_quality(evidence) == 0.0
+
+
+def test_schedule_review_treats_nan_quality_as_lapse(scheduler):
+    start = 1_700_000_000.0
+    state = scheduler.get_initial_state(KnowledgeType.CONCEPT, now=start)
+    evidence = LearningEvidence(
+        knowledge_point_id="kp1",
+        timestamp=start,
+        assessment_type="review",
+        result="incorrect",
+        quality=float("nan"),
+    )
+    scheduler.schedule_review(state, KnowledgeType.CONCEPT, evidence, now=start)
+    assert state.lapse_count == 1
+    assert state.scheduled_after_failure is True
+    assert math.isfinite(state.stability)
+    assert math.isfinite(state.difficulty)

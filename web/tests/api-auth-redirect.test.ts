@@ -25,7 +25,13 @@ function installWindow(
   redirectedTo: () => string | null;
 } {
   let redirect: string | null = null;
-  const location = { pathname, search, hash, href: "" };
+  const location = {
+    origin: "http://localhost:3782",
+    pathname,
+    search,
+    hash,
+    href: "",
+};
   Object.defineProperty(location, "href", {
     get: () => redirect ?? "",
     set: (value: string) => {
@@ -42,9 +48,15 @@ function clearWindow(): void {
 }
 
 // Replace global fetch with one that always yields the given response.
-function stubFetch(response: Response): () => void {
+function stubFetch(
+  response: Response,
+  onCall?: () => void,
+): () => void {
   const original = globalThis.fetch;
-  (globalThis as { fetch: typeof fetch }).fetch = async () => response;
+  (globalThis as { fetch: typeof fetch }).fetch = async () => {
+    onCall?.();
+    return response;
+  };
   return () => {
     (globalThis as { fetch: typeof fetch }).fetch = original;
   };
@@ -101,6 +113,25 @@ test("apiFetch does NOT redirect on 401 when auth is disabled (default)", async 
   }
 });
 
+test("partner directory and navigation requests keep the existing 401 redirect once auth is enabled", async () => {
+  const { requestJson, setRuntimeAuthEnabled } = await loadApiModule();
+  setRuntimeAuthEnabled(true);
+  const restore = stubFetch(jsonResponse(401, { detail: "unauthorized" }));
+  try {
+    for (const endpoint of ["/api/partners", "/api/partner-groups", "/api/partners/navigation"]) {
+      const win = installWindow("/partners", "?view=all", "#groups");
+      let rejected: unknown;
+      void requestJson(endpoint).catch((error) => { rejected = error; });
+      await tick();
+      assert.equal(rejected, undefined);
+      assert.equal(win.redirectedTo(), "/login?next=%2Fpartners%3Fview%3Dall%23groups");
+    }
+  } finally {
+    restore();
+    clearWindow();
+  }
+});
+
 test("apiFetch does NOT redirect on 401 when skipAuthRedirect is set", async () => {
   // Regression guard: the login endpoint returns 401 for wrong credentials, and
   // that must reach the caller as an inline error instead of reloading the page.
@@ -148,11 +179,17 @@ test("apiFetch does NOT redirect on 401 when already on /login or /register", as
     ["/register", ""],
   ]) {
     const win = installWindow(pathname, search);
-    const restore = stubFetch(jsonResponse(401, { detail: "unauthorized" }));
+    let fetchCalls = 0;
+    const restore = stubFetch(jsonResponse(401, { detail: "unauthorized" }), () => {
+      fetchCalls += 1;
+    });
     try {
-      const res = await apiFetch("http://localhost:8001/api/auth/status");
-      assert.equal(res.status, 401);
+      const pending = apiFetch("http://localhost:8001/api/auth/status");
+      await tick();
+      assert.equal(fetchCalls, 1);
       assert.equal(win.redirectedTo(), null);
+      const res = await pending;
+      assert.equal(res.status, 401);
     } finally {
       restore();
       clearWindow();
@@ -165,11 +202,17 @@ test("checkIsFirstUser passes skipAuthRedirect and does not redirect on 401", as
   const { checkIsFirstUser } = await import("../lib/auth");
   setRuntimeAuthEnabled(true);
   const win = installWindow("/dashboard");
-  const restore = stubFetch(jsonResponse(401, { detail: "unauthorized" }));
+  let fetchCalls = 0;
+  const restore = stubFetch(jsonResponse(401, { detail: "unauthorized" }), () => {
+    fetchCalls += 1;
+  });
   try {
-    const isFirst = await checkIsFirstUser();
-    assert.equal(isFirst, false);
+    const pending = checkIsFirstUser();
+    await tick();
+    assert.equal(fetchCalls, 1);
     assert.equal(win.redirectedTo(), null);
+    const isFirst = await pending;
+    assert.equal(isFirst, false);
   } finally {
     restore();
     clearWindow();
@@ -180,11 +223,19 @@ test("expectJson does NOT redirect on 401 while on /login, and rejects cleanly",
   const { expectJson } = await import("../lib/session-api");
   const win = installWindow("/login", "?next=%2Fchat");
   try {
-    await assert.rejects(
-      () => expectJson(jsonResponse(401, { detail: "unauthorized" })),
-      /Request failed: 401/,
+    // Settle the rejection into an outcome object immediately so Node doesn't
+    // report an unhandled rejection during `await tick()`.
+    const outcomePromise = expectJson(
+      jsonResponse(401, { detail: "unauthorized" }),
+    ).then(
+      () => ({ rejected: false as const, error: null }),
+      (error: unknown) => ({ rejected: true as const, error }),
     );
+    await tick();
     assert.equal(win.redirectedTo(), null);
+    const outcome = await outcomePromise;
+    assert.equal(outcome.rejected, true);
+    assert.match(String(outcome.error), /Request failed: 401/);
   } finally {
     clearWindow();
   }
