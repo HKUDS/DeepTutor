@@ -38,6 +38,7 @@ it.each([
   ['stars', '$X_*$, $f^*$ and $W^*$', ['X_*', 'f^*', 'W^*']],
   ['braces', '$\\{x_1, x_2\\}$', ['\\{x_1, x_2\\}']],
   ['LaTeX that was escaped for Markdown', '$\\\\hat{x}\\_1 + y\\_2$', ['\\hat{x}_1 + y_2']],
+  ['a Word equation in the same line', `$${Y}$, \\(\\relax {x}_{1}\\)`, [Y, '{x}_{1}']],
   ['an escaped pipe in a table', '| a |\n| --- |\n| $P(A\\|B)$ |', ['P(A|B)']],
 ])('reads %s', (_, markdown, expected) => {
   expect(formulas(markdown)).toEqual(expected)
