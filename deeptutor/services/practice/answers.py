@@ -50,7 +50,7 @@ def check_answer(entry: dict, answer: str) -> bool | None:
         if label in labels:
             return {labels[label]}
         if multi:
-            parts = [part for part in re.split(r"[,;，；\s]+", label) if part]
+            parts = [part for part in re.split(r"[,;，、；\s]+", label) if part]
             if parts and all(part in labels for part in parts):
                 return {labels[part] for part in parts}
             if len(label) > 1 and len(set(label)) == len(label) and set(label) <= labels.keys():

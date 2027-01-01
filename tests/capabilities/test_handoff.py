@@ -137,6 +137,37 @@ async def test_an_agent_run_is_written_as_rounds_and_tool_rows(monkeypatch) -> N
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [({"step": 0}, {"step": 1}), ({"message_id": "a"}, {"message_id": "b"})],
+)
+async def test_handoff_joins_partial_text_within_a_block(first, second) -> None:
+    writer = handoff._Writer(StreamBus(), {"name": "Tutor"})
+    relay = handoff._AgentRelay(writer)
+
+    for text in ("ha", "ha", "!"):
+        await relay(SubagentEvent("text", text, meta={"partial": True, **first}))
+    await relay(SubagentEvent("text", "Next", meta={"partial": True, **second}))
+
+    assert "".join(writer.answer) == "haha!\n\nNext"
+
+
+@pytest.mark.asyncio
+async def test_handoff_splits_anonymous_partial_text_at_tools_not_chunks() -> None:
+    writer = handoff._Writer(StreamBus(), {"name": "Tutor"})
+    relay = handoff._AgentRelay(writer)
+    meta = {"partial": True, "message_id": None}
+
+    await relay(SubagentEvent("text", "Look", meta=meta))
+    await relay(SubagentEvent("text", "ing", meta=meta))
+    await relay(SubagentEvent("tool", "Search: docs"))
+    await relay(SubagentEvent("tool_result", "result"))
+    await relay(SubagentEvent("text", "Found it.", meta=meta))
+
+    assert "".join(writer.answer) == "Looking\n\nFound it."
+
+
+@pytest.mark.asyncio
 async def test_a_partner_reply_is_forwarded_as_its_own_work(monkeypatch) -> None:
     """The partner already speaks this protocol: its events pass through,
     tagged with who wrote them, and its own turn frames stay behind."""

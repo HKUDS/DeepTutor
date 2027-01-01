@@ -119,3 +119,12 @@ def test_legacy_choice_body_must_resolve_uniquely():
     entry["correct_answer"] = "lyon"
     assert check_answer(entry, "C") is True
     assert check_answer(entry, "Paris") is None
+
+
+def test_multi_choice_keys_allow_chinese_separators() -> None:
+    row = {
+        "question_type": "multiple_select",
+        "options": {"A": "x", "B": "y", "C": "z"},
+        "correct_answer": "AB",
+    }
+    assert check_answer(row, "b、a") is True
