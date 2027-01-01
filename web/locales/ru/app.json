@@ -7458,6 +7458,13 @@
   "Explain relationships": "Объяснить связи",
   "Read a table or graph": "Прочитать таблицу или график",
   "Selected knowledge points": "Выбранные знания",
+  "Mark area": "Выделить область",
+  "Mark an area on the page to ask about it": "Выделите область на странице, чтобы задать о ней вопрос",
+  "Drag to mark an area": "Перетащите, чтобы выделить область",
+  "Ask about this area": "Спросить об этой области",
+  "Explain this area": "Объясни эту область",
+  "Remove marked area": "Удалить выделенную область",
+  "Area on page {{page}}": "Область на странице {{page}}",
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor исполнился год. Спасибо, что учитесь с нами.",
   "Hide the anniversary effect": "Скрыть эффект годовщины"
 }
