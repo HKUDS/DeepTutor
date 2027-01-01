@@ -195,3 +195,20 @@ def test_a_turn_left_with_nothing_keeps_a_placeholder() -> None:
     assert retry is not None
     assert retry["messages"][1]["content"] == [{"type": "text", "text": "(empty)"}]
     assert request["messages"][1]["content"] == [_thinking("only")]
+
+
+@pytest.mark.asyncio
+async def test_signature_failure_after_stream_open_does_not_replay() -> None:
+    provider, client = _provider([])
+    seen = []
+
+    async def on_content(text: str) -> None:
+        seen.append(text)
+        raise _Refused(REFUSAL)
+
+    response = await provider.chat_stream(
+        _history(), reasoning_effort="high", on_content_delta=on_content
+    )
+    assert response.finish_reason == "error"
+    assert seen == ["Done"]
+    assert len(client.requests) == 1

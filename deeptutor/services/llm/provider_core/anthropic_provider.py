@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import base64
 from collections.abc import Awaitable, Callable
+from contextlib import AsyncExitStack
 import re
 import secrets
 import string
@@ -729,7 +730,15 @@ class AnthropicProvider(LLMProvider):
         on_content_delta: Callable[[str], Awaitable[None]] | None,
         on_reasoning_delta: Callable[[str], Awaitable[None]] | None,
     ) -> LLMResponse:
-        async with self._client.messages.stream(**kwargs) as stream:
+        async with AsyncExitStack() as stack:
+            # Only a refusal while opening the request is safe to replay.
+            try:
+                stream = await stack.enter_async_context(self._client.messages.stream(**kwargs))
+            except Exception as exc:
+                retry = self._without_rejected_thinking(kwargs, exc)
+                if retry is None:
+                    raise
+                stream = await stack.enter_async_context(self._client.messages.stream(**retry))
             # The SDK's accumulated message can be returned after EOF
             # even if the server never finished sending it.
             stream_iter = stream.__aiter__()
@@ -789,21 +798,9 @@ class AnthropicProvider(LLMProvider):
         kwargs.update({k: v for k, v in extra_kwargs.items() if v is not None})
         idle_timeout_s = get_stream_idle_timeout_seconds()
         try:
-            try:
-                return await self._stream_once(
-                    kwargs, idle_timeout_s, on_content_delta, on_reasoning_delta
-                )
-            except asyncio.TimeoutError:
-                raise
-            except Exception as e:
-                # The refusal is a 400 on the request itself, so nothing has
-                # been streamed to the callbacks yet and a second pass is safe.
-                retry = self._without_rejected_thinking(kwargs, e)
-                if retry is None:
-                    raise
-                return await self._stream_once(
-                    retry, idle_timeout_s, on_content_delta, on_reasoning_delta
-                )
+            return await self._stream_once(
+                kwargs, idle_timeout_s, on_content_delta, on_reasoning_delta
+            )
         except asyncio.TimeoutError:
             return LLMResponse(
                 content=f"Error calling LLM: stream stalled for more than {idle_timeout_s} seconds",
