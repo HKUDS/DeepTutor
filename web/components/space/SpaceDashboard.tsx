@@ -92,7 +92,7 @@ export default function SpaceDashboard({
       <div className="space-y-9">
         {groups.map(group => (
           <section key={group.label.en}>
-            <h2 className={`mb-3 ${PAGE_SECTION_TITLE_CLASS}`}>
+            <h2 data-page-extra={groups.length === 1 || undefined} className={`mb-3 ${PAGE_SECTION_TITLE_CLASS}`}>
               {tr(group.label)}
             </h2>
             <div className={pageGridClass(2)}>

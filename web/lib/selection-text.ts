@@ -8,7 +8,7 @@
 
 import { truncateAtCodePointBoundary } from "@/lib/text-codepoints";
 
-const MAX_SELECTED_TEXT_LENGTH = 12_000;
+export const MAX_SELECTED_TEXT_LENGTH = 12_000;
 
 /** Collapse selection-only whitespace while preserving paragraph breaks. */
 export function normalizeSelectedText(value: string): string {

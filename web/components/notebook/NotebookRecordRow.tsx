@@ -490,7 +490,7 @@ function RecordEditor({
               onClick={() => {
                 if (!tab.active) onTogglePreview();
               }}
-              className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition-[background-color,color] duration-150 ${
+              className={`rounded-md px-2.5 py-1 text-[11.5px] font-medium transition-[background-color,color] duration-150 ${
                 tab.active
                   ? "bg-[var(--background)] text-[var(--foreground)] shadow-sm"
                   : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"

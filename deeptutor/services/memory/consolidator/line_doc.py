@@ -35,6 +35,7 @@ import logging
 import re
 from typing import Iterable, Literal, Union
 
+from deeptutor.services.memory.consolidator.parse import extract_json_object
 from deeptutor.services.memory.document import Document, Entry
 from deeptutor.services.memory.ids import is_entry_id, new_entry_id
 
@@ -347,7 +348,7 @@ def parse_edits_payload(raw: str, *, layer: str | None = None) -> list[Edit]:
     can't or shouldn't filter by layer; refs are still stripped of
     wrapper characters.
     """
-    snippet = _extract_json(raw)
+    snippet = extract_json_object(raw, key="edits")
     if snippet is None:
         return []
     try:
@@ -445,30 +446,6 @@ def _short(edit: Edit) -> str:
     if isinstance(edit, InsertAfterOp):
         return f"insert@L{edit.after_line}"
     return repr(edit)
-
-
-_FENCE_RE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$")
-
-
-def _extract_json(raw: str) -> str | None:
-    text = _FENCE_RE.sub("", raw.strip())
-    # First {...} or [...] via raw_decode so trailing prose braces cannot
-    # extend the slice past the real JSON value.
-    obj_start = text.find("{")
-    arr_start = text.find("[")
-    if obj_start == -1 and arr_start == -1:
-        return None
-    if obj_start == -1:
-        start = arr_start
-    elif arr_start == -1:
-        start = obj_start
-    else:
-        start = min(obj_start, arr_start)
-    try:
-        _parsed, end = json.JSONDecoder().raw_decode(text[start:])
-    except json.JSONDecodeError:
-        return None
-    return text[start : start + end]
 
 
 __all__ = [

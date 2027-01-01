@@ -129,9 +129,12 @@ it("excludes subagents and non-retrievable connections while keeping real remote
     expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
   }
   fireEvent.click(screen.getByRole("button", { name: "Textbook" }));
-  expect(onChange).toHaveBeenCalledWith({
-    knowledge_bases: ["Textbook"],
-    skills: [],
-    notebooks: [],
-  });
+  expect(onChange).toHaveBeenCalledWith(
+    {
+      knowledge_bases: ["Textbook"],
+      skills: [],
+      notebooks: [],
+    },
+    { "knowledge_bases:Textbook": "Textbook" },
+  );
 });
