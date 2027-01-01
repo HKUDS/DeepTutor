@@ -233,6 +233,7 @@ export default function NoteLearningContent({
                 origin_ref: window.location.pathname + '#' + id,
                 question_id: args.questionId || `${id}:${index + 1}`,
                 question: String(question.question || ''),
+                question_type: String(question.question_type || ''),
                 options: question.options as Record<string, string>,
                 correct_answer: String(question.correct_answer || ''),
                 explanation: String(question.explanation || ''),
