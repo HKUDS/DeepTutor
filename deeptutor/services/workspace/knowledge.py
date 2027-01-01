@@ -12,8 +12,8 @@ from deeptutor.core.errors import AccessError
 
 library_request: ContextVar[bool] = ContextVar("knowledge_library_request", default=False)
 # The workspace whose library page made a library request. Library requests
-# run unscoped so qualified ids resolve into any store, but the page lists only
-# the knowledge bases stored in the workspace it is opened in.
+# run unscoped so qualified ids resolve into any store, but the page lists the
+# workspace's own knowledge bases plus those its resource selection mounts.
 library_viewer: ContextVar[str | None] = ContextVar("knowledge_library_viewer", default=None)
 
 

@@ -223,7 +223,7 @@ def manager_for_resource(resource: KnowledgeResource) -> KnowledgeBaseManager:
 
 
 def list_visible_knowledge_bases() -> list[dict[str, Any]]:
-    from deeptutor.services.workspace.context import current_workspace_id
+    from deeptutor.services.workspace.context import current_workspace_id, workspace_context
     from deeptutor.services.workspace.knowledge import (
         canonical_kb_id,
         knowledge_catalog,
@@ -232,6 +232,7 @@ def list_visible_knowledge_bases() -> list[dict[str, Any]]:
         move_aliases,
         parse_kb_id,
     )
+    from deeptutor.services.workspace.models import WorkspaceError
     from deeptutor.services.workspace.resources import current_resources
 
     if library_request.get():
@@ -239,7 +240,23 @@ def list_visible_knowledge_bases() -> list[dict[str, Any]]:
         catalog_rows = knowledge_catalog()
         if viewer is None:
             return catalog_rows
-        return [item for item in catalog_rows if item["workspace_id"] == viewer]
+
+        own_rows = [item for item in catalog_rows if item["workspace_id"] == viewer]
+        try:
+            with workspace_context(viewer):
+                selected = current_resources().knowledge_bases
+        except WorkspaceError:
+            # A viewer whose workspace is gone keeps the old owned-only listing.
+            return own_rows
+        if selected is None:
+            return own_rows
+        allowed = {canonical_kb_id(ref) for ref in selected}
+        return [
+            item
+            for item in catalog_rows
+            if item["workspace_id"] == viewer
+            or (item["workspace_id"] == "" and canonical_kb_id(item["id"]) in allowed)
+        ]
     selected = current_resources().knowledge_bases
     if selected is None:
         own = _list_visible_knowledge_bases()
