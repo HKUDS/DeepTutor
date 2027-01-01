@@ -176,10 +176,18 @@ async def detect_context_window(
 
     known_window = known_context_window(llm_config.model)
     if known_window is not None:
+        from deeptutor.services.llm.models_dev_catalog import get_models_dev_catalog_status
+
+        snapshot_date = get_models_dev_catalog_status().get("snapshot_date") or ""
+        detail = (
+            f"Matched exact model context capacity from models.dev (snapshot {snapshot_date})."
+            if snapshot_date
+            else "Matched exact model context capacity from models.dev."
+        )
         return ContextWindowDetectionResult(
             context_window=known_window,
             source="known_model",
-            detail="Matched exact model context capacity from models.dev (snapshot 2026-09-17).",
+            detail=detail,
             detected_at=detected_at,
         )
 

@@ -43,10 +43,9 @@ class SubagentEvent:
     rendered in the sidebar; ``raw`` keeps the original parsed JSON object so
     nothing the CLI emitted is discarded.
 
-    ``meta`` carries optional UI hints surfaced to the frontend. The only one
-    today is ``merge_id``: a stable id correlating a tool's start/finish events
-    so the transcript collapses them into one evolving row (e.g. a web search
-    that shows "web search" on start, then fills in its query on completion).
+    ``meta.merge_id`` groups snapshots of one block or a tool's start/finish.
+    With ``partial=True``, text is a delta, not a snapshot: append it verbatim
+    within the same ``step`` (Antigravity) or ``message_id`` (ACP, optional).
     """
 
     kind: str

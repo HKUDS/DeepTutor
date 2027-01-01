@@ -9,13 +9,13 @@ from pathlib import Path
 INDEX_PATH = Path(__file__).with_name("router_index.json")
 
 
-def source_fingerprint() -> str:
-    digest = hashlib.sha256()
-    root = Path(__file__).with_name("routers")
-    for path in sorted(root.rglob("*.py")):
-        digest.update(str(path.relative_to(root)).encode())
-        digest.update(path.read_bytes())
-    return digest.hexdigest()
+def source_fingerprint() -> dict[str, dict[str, str]]:
+    root = INDEX_PATH.with_name("routers")
+    paths = sorted(path.relative_to(root).as_posix() for path in root.rglob("*.py"))
+    # Separate digest lines so Git can merge edits to adjacent source entries.
+    return {
+        path: {"sha256": hashlib.sha256((root / path).read_bytes()).hexdigest()} for path in paths
+    }
 
 
 def main() -> None:

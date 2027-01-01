@@ -22,6 +22,10 @@ You are done with this pass when that waypoint shows a recorded result: an asses
 
 Open **Learning → Mastery Path** (the **Mastery Path** top tab under **Learning**, or visit `/learning/mastery`). The map shows this workspace's topics, the next waypoint, and the overall progress. **Resources** holds workspace materials you can reuse (Knowledge Center, Notebook, Favorites), while **Personalization** belongs to your Account Menu.
 
+To resume a topic, search for part of its name and select **In progress**. Sort by last update, creation time, name, or the share of knowledge points mastered. Use the pin on a card to keep it first in its folder, or in the grid if you have no folders. Pinned topics still follow your filters.
+
+A completed topic can have reviews due. Searching, sorting, and pinning leave the review count and order unchanged.
+
 ![Mastery Path library](/screenshots/dev/mastery.png)
 
 ## Study one waypoint
@@ -30,9 +34,13 @@ The study screen keeps the current topic, waypoint, progress ring, outline, tran
 
 Questions arrive one at a time, or in groups of two to four. The card ends that turn. Each question is graded on its own, including an answer you submit in parts. A concept card and a design card are practice. Showing mastery on those still takes an explanation in your own words. The assessed **mastery gate** decides when you move on. You can also mark a point mastered yourself. That mark is stored apart from an assessment. A finished point comes back through **spaced review** when it is due.
 
+The objective report highlights an objective when at least two of your last five distinct, independently answered questions were wrong or partially correct. If you answer a follow-up without help and it is wrong or still incomplete, it counts as a second attempt. A correct follow-up counts as practice. In the review plan, **Suggested review order** optionally prioritizes due objectives with repeated failures among similarly risky items. Review deadlines, memory risk, and mastery records retain their existing calculations.
+
 ![Mastery Path topic and study workspace](/screenshots/dev/mastery-detail.png)
 
 After a turn settles, the configured **Task Model** can write a suggested next question from the waypoint and the recent transcript. With an empty composer, press **Tab** to accept the suggestion. It stays in the box until you send it.
+
+When original quiz cards are due, choose **Review due questions from this path** in the review plan or a Review conversation. You can do this even if no knowledge points are due. Check your answer or compare it with the reference, then rate your recall. [Practice](/docs/learning-workspace/questions/) counts the review and reschedules the same card. Your mastery evidence stays unchanged. You can still ask the tutor for a new question.
 
 ## Review a folder
 

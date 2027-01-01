@@ -1,5 +1,9 @@
 *.mp4 filter=lfs diff=lfs merge=lfs -text
 
+# The web contract generator and notebook palette test compare against LF text.
+web/contracts/generated/*.ts text eol=lf
+web/features/notes/components/notes.css text eol=lf
+
 # Force critical build and script files to use LF line endings for cross-platform compatibility
 # This prevents CRLF-related security issues in Docker containers and shell scripts
 Dockerfile text eol=lf

@@ -16,6 +16,8 @@ const fixtures = vi.hoisted(() => ({
   configure: vi.fn(),
   list: vi.fn(),
   save: vi.fn(),
+  preview: vi.fn(),
+  remove: vi.fn(),
   move: vi.fn(),
   catalog: vi.fn(),
   migrate: vi.fn(),
@@ -25,7 +27,11 @@ const fixtures = vi.hoisted(() => ({
   settingsAccess: { resolved: false, hideAdminOnly: true, showLearnerOnly: false, showGuardianOnly: false, showDataMigration: false },
   browse: vi.fn(),
 }))
-vi.mock('@/lib/workspace-scope', () => ({ selectWorkspace: fixtures.navigateWorkspace, onWorkspaceArchived: fixtures.archiveWorkspace }))
+vi.mock('@/lib/workspace-scope', () => ({
+  onWorkspaceArchived: fixtures.archiveWorkspace,
+  selectWorkspace: fixtures.navigateWorkspace,
+  activeWorkspaceId: () => new URLSearchParams(window.location.search).get('dt_workspace') ?? '',
+}))
 vi.mock('@/hooks/useAuthStatus', () => ({ useAuthStatus: () => ({ enabled: false, isAdmin: true, statusAvailable: true }) }))
 vi.mock('@/features/settings/navigation/SettingsAccessProvider', () => ({ useSettingsAccess: () => fixtures.settingsAccess }))
 vi.mock('@/features/chat/ChatStateAdapter', () => ({
@@ -41,6 +47,8 @@ vi.mock('@/lib/workspaces-api', () => ({
   getSystemWorkspaceSnapshot: fixtures.snapshot,
   workspaceLabel: (row: { display_name: string }) => row.display_name,
   saveWorkspace: fixtures.save,
+  previewWorkspaceRemoval: fixtures.preview,
+  removeWorkspace: fixtures.remove,
   workspaceChatHref: (id: string) => `/chat?workspace=${id}`,
 }))
 vi.mock('@/lib/session-api', () => ({ updateSessionOrganization: fixtures.move }))
@@ -257,7 +265,10 @@ it('moves archived workspaces into a collapsed section and restores them to the 
   const archiveSection = archiveToggle.closest('section')!
   const archivedAlgebra = within(archiveSection).getByRole('article', { name: 'Algebra' })
   expect(archivedAlgebra).toHaveTextContent('/materials/algebra')
-  expect(within(archivedAlgebra).getAllByRole('button')).toEqual([within(archivedAlgebra).getByRole('button', { name: 'Restore workspace' })])
+  expect(within(archivedAlgebra).getAllByRole('button')).toEqual([
+    within(archivedAlgebra).getByRole('button', { name: 'Restore workspace' }),
+    within(archivedAlgebra).getByRole('button', { name: 'Remove workspace' }),
+  ])
   expect(within(archivedAlgebra).queryByRole('link')).toBeNull()
   expect(within(activeSection).queryByRole('article', { name: 'Algebra' })).toBeNull()
   fireEvent.click(archiveToggle)
@@ -308,6 +319,7 @@ it('keeps personal workspace actions while hiding the server storage surface', a
   expect(screen.getAllByRole('button', { name: 'Assigned resources' }).length).toBeGreaterThan(0)
   fireEvent.click(screen.getByRole('button', { name: 'Archived workspaces (1)' }))
   expect(screen.queryByText('/private/archive')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Remove workspace' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Restore workspace' })).toBeEnabled()
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'New workspace' })) })
   expect(screen.queryByLabelText('Existing folder path (optional)')).toBeNull()
@@ -408,4 +420,50 @@ it('saves an explicit empty resource selection without changing other resource t
   fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'selected' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(fixtures.save).toHaveBeenCalledWith({ resources: { skills: [], mcp: null, knowledge_bases: null } }, 'ws_a'))
+})
+
+it('previews archived workspace removal, cancels, then confirms and refreshes', async () => {
+  const archived = { ...workspace, archived: true }
+  fixtures.catalog.mockResolvedValueOnce({ root: '/root', capabilities: adminCapabilities, workspaces: [archived] })
+  const preview = { display_name: 'Algebra', path: '/materials/algebra', conversations: 3, files: 12 }
+  fixtures.preview.mockResolvedValue(preview)
+  render(<WorkspaceSettingsSection />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Archived workspaces (1)' }))
+  const button = await screen.findByRole('button', { name: 'Remove workspace' })
+  fireEvent.click(button)
+  const dialog = within(await screen.findByRole('alertdialog'))
+  expect(fixtures.preview).toHaveBeenCalledWith('ws_a')
+  for (const text of ['Algebra', '/materials/algebra', '3', '12']) expect(dialog.getByText(text)).toBeVisible()
+  expect(dialog.getByText(/stay on disk.*History or Archive/)).toBeVisible()
+  fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+  expect(fixtures.remove).not.toHaveBeenCalled()
+  fireEvent.click(button)
+  fixtures.catalog.mockResolvedValueOnce({ root: '/root', capabilities: adminCapabilities, workspaces: [] })
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(screen.queryByText('Algebra')).toBeNull())
+  expect(fixtures.remove).toHaveBeenCalledWith('ws_a', preview)
+})
+
+it('hides removal for active, unarchived and built-in workspaces', async () => {
+  window.history.replaceState(null, '', '/settings?dt_workspace=ws_a')
+  fixtures.catalog.mockResolvedValueOnce({ root: '/root', capabilities: adminCapabilities, workspaces: [
+    { ...workspace, archived: true },
+    { ...workspace, workspace_id: 'ws_b', display_name: 'Course' },
+    { ...workspace, workspace_id: 'ws_general', kind: 'general', archived: true },
+  ] })
+  render(<WorkspaceSettingsSection />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Archived workspaces (1)' }))
+  await screen.findByText('Course')
+  expect(screen.queryByRole('button', { name: 'Remove workspace' })).toBeNull()
+})
+
+it('keeps the workspace registered when the removal preview fails', async () => {
+  fixtures.catalog.mockResolvedValueOnce({ root: '/root', capabilities: adminCapabilities, workspaces: [{ ...workspace, archived: true }] })
+  fixtures.preview.mockRejectedValueOnce(new Error('Workspace data is busy'))
+  render(<WorkspaceSettingsSection />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Archived workspaces (1)' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove workspace' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Workspace data is busy')
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+  expect(fixtures.remove).not.toHaveBeenCalled()
 })
