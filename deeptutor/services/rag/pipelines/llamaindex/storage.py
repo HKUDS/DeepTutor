@@ -36,6 +36,8 @@ from .config import (
 
 _EMBEDDING_CHECKPOINT_SOURCE_LIMIT = 16
 _EMBEDDING_CHECKPOINT_INTERVAL_SECONDS = 30.0
+_EMBEDDING_WINDOW_CHAR_LIMIT = 64_000
+_EMBEDDING_WINDOW_DOC_LIMIT = 64
 
 # Candidate top-k for the persisted BM25 sidecar. The sidecar is a retrieval
 # accelerator only: it is rebuilt from the docstore when missing, so checkpoints
@@ -468,6 +470,89 @@ def _persist_bm25_sidecar(index: Any, storage_dir: Path, *, record_snapshot: boo
         shutil.rmtree(staging, ignore_errors=True)
 
 
+@dataclass(frozen=True)
+class _SourceWorkItem:
+    key: str
+    documents: list[Any]
+    text_docs: int
+    text_chars: int
+
+
+def _source_text_budget(document_group: list[Any]) -> tuple[int, int]:
+    """Return heuristic ``(text_doc_count, text_chars)`` for non-preembedded docs."""
+    text_docs = 0
+    text_chars = 0
+    for document in document_group:
+        if ingestion._has_precomputed_embedding(document):
+            continue
+        text_docs += 1
+        text = getattr(document, "text", None)
+        if isinstance(text, str):
+            text_chars += len(text)
+            continue
+        get_content = getattr(document, "get_content", None)
+        if callable(get_content):
+            try:
+                text_chars += len(str(get_content()))
+                continue
+            except Exception:
+                pass
+        # Conservatively isolate sources whose text length cannot be inspected.
+        return 0, _EMBEDDING_WINDOW_CHAR_LIMIT + 1
+    return text_docs, text_chars
+
+
+def _take_embedding_window(
+    items: list[_SourceWorkItem],
+    cursor: int,
+    *,
+    has_completed_checkpoint: bool,
+    max_sources: int,
+) -> tuple[list[_SourceWorkItem], int]:
+    """Select the next bounded cross-file embedding window starting at ``cursor``."""
+    first = items[cursor]
+    if not has_completed_checkpoint or max_sources <= 1:
+        return [first], cursor + 1
+
+    window = [first]
+    window_docs = first.text_docs
+    window_chars = first.text_chars
+    end = cursor + 1
+    while end < len(items) and len(window) < max_sources:
+        candidate = items[end]
+        if (
+            window_docs + candidate.text_docs > _EMBEDDING_WINDOW_DOC_LIMIT
+            or window_chars + candidate.text_chars > _EMBEDDING_WINDOW_CHAR_LIMIT
+        ):
+            break
+        window.append(candidate)
+        window_docs += candidate.text_docs
+        window_chars += candidate.text_chars
+        end += 1
+    return window, end
+
+
+def _indexed_window_keys(
+    nodes: list[Any],
+    window_keys: list[str],
+    source_records: dict[str, EmbeddingSourceRecord],
+) -> list[str]:
+    """Return window keys that emitted at least one docstore node with ``file_path``."""
+    raw_paths: set[str] = set()
+    for node in nodes:
+        metadata = getattr(node, "metadata", None)
+        file_path = metadata.get("file_path") if isinstance(metadata, dict) else None
+        if isinstance(file_path, str) and file_path:
+            raw_paths.add(file_path)
+    indexed_paths: set[str] = set()
+    for file_path in raw_paths:
+        try:
+            indexed_paths.add(str(Path(file_path).resolve()))
+        except OSError:
+            continue
+    return [key for key in window_keys if str(source_records[key].path.resolve()) in indexed_paths]
+
+
 def create_resumable_index(
     documents: list[Any],
     storage_dir: Path,
@@ -477,7 +562,7 @@ def create_resumable_index(
     show_progress: bool | None = None,
     checkpoint_callback: Callable[[Path, bool], None] | None = None,
 ) -> int:
-    """Embed sources individually and persist bounded batches as restart checkpoints."""
+    """Embed bounded source windows together and persist restart checkpoints."""
     if show_progress is None:
         show_progress = should_show_progress()
     if (storage_dir / "meta.json").exists():
@@ -494,35 +579,63 @@ def create_resumable_index(
         for key in sorted(completed_keys):
             checkpoint_callback(source_records[key].path, True)
 
-    remaining = [(key, group) for key, group in grouped.items() if key not in completed_keys]
+    remaining_items = [
+        _SourceWorkItem(
+            key=key,
+            documents=group,
+            text_docs=budget[0],
+            text_chars=budget[1],
+        )
+        for key, group in grouped.items()
+        if key not in completed_keys
+        for budget in (_source_text_budget(group),)
+    ]
     checkpoint_keys: list[str] = []
     checkpoint_documents: list[Any] = []
     checkpointed_at = time.monotonic()
-    for position, (key, document_group) in enumerate(remaining, start=1):
-        nodes = ingestion.documents_to_nodes(document_group, show_progress=show_progress)
-        if index is None:
-            storage_context = vector_store.storage_context_for_nodes(
-                nodes, vector_index_config_from_settings()
+    cursor = 0
+    while cursor < len(remaining_items):
+        max_sources = max(1, _EMBEDDING_CHECKPOINT_SOURCE_LIMIT - len(checkpoint_keys))
+        window, cursor = _take_embedding_window(
+            remaining_items,
+            cursor,
+            has_completed_checkpoint=bool(completed_keys),
+            max_sources=max_sources,
+        )
+        window_keys = [item.key for item in window]
+        window_documents = [doc for item in window for doc in item.documents]
+
+        nodes = ingestion.documents_to_nodes(window_documents, show_progress=show_progress)
+        indexed_keys = _indexed_window_keys(nodes, window_keys, source_records)
+        if nodes:
+            if index is None:
+                storage_context = vector_store.storage_context_for_nodes(
+                    nodes, vector_index_config_from_settings()
+                )
+                index = VectorStoreIndex(
+                    nodes=nodes,
+                    storage_context=storage_context,
+                    show_progress=show_progress,
+                    embed_model=ingestion.current_embedding(),
+                )
+            else:
+                index.insert_nodes(nodes)
+        if indexed_keys:
+            indexed_key_set = set(indexed_keys)
+            completed_keys.update(indexed_keys)
+            checkpoint_keys.extend(indexed_keys)
+            checkpoint_documents.extend(
+                doc for item in window if item.key in indexed_key_set for doc in item.documents
             )
-            index = VectorStoreIndex(
-                nodes=nodes,
-                storage_context=storage_context,
-                show_progress=show_progress,
-                embed_model=ingestion.current_embedding(),
-            )
-        else:
-            index.insert_nodes(nodes)
-        completed_keys.add(key)
-        checkpoint_keys.append(key)
-        checkpoint_documents.extend(document_group)
+
         # A new rebuild gets an early restart point; a resumed one already has it.
         checkpoint_due = (
             len(completed_keys) == 1
-            or position == len(remaining)
+            or cursor == len(remaining_items)
             or len(checkpoint_keys) >= _EMBEDDING_CHECKPOINT_SOURCE_LIMIT
             or time.monotonic() - checkpointed_at >= _EMBEDDING_CHECKPOINT_INTERVAL_SECONDS
         )
-        if not checkpoint_due:
+        if not checkpoint_due or not checkpoint_keys or index is None:
             continue
 
         _write_embedding_snapshot(
@@ -540,13 +653,12 @@ def create_resumable_index(
         checkpoint_documents.clear()
         checkpointed_at = time.monotonic()
     if index is not None:
-        # A Vector-profile rebuild has to drop a sidecar that an earlier Hybrid
-        # pass left behind, and that decision must come before the reuse check:
-        # reusing a complete sidecar skips _persist_bm25_sidecar, which is where
-        # the Vector guard lives.
-        if retrieval_config_from_settings().profile == VECTOR_PROFILE:
-            _persist_bm25_sidecar(index, storage_dir, record_snapshot=True)
-        elif not remaining and retrievers.has_complete_bm25_sidecar(index, storage_dir):
+        # A Vector rebuild must remove a previously complete Hybrid sidecar.
+        if (
+            not remaining_items
+            and retrieval_config_from_settings().profile != VECTOR_PROFILE
+            and retrievers.has_complete_bm25_sidecar(index, storage_dir)
+        ):
             _discard_sidecar_debris(storage_dir, storage_dir / retrievers.BM25_PERSIST_DIRNAME)
         else:
             _persist_bm25_sidecar(index, storage_dir, record_snapshot=True)

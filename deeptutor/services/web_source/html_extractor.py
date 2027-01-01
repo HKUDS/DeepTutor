@@ -108,6 +108,11 @@ _LINE_NUMBER_CLASSES = frozenset(
     }
 )
 
+# Elements whose text is not joined to its neighbours inside a table cell.
+_CELL_BREAK_TAGS = frozenset(
+    {"br", "p", "div", "li", "ul", "ol", "dt", "dd", "pre", "blockquote", "table", "tr"}
+)
+
 
 # ── Navigation extraction ────────────────────────────────────────────
 
@@ -659,19 +664,28 @@ def _code_table_to_markdown(el, base_url: str) -> str | None:
     return _element_to_markdown(el, base_url=base_url)
 
 
+def _cell_text(node) -> str:
+    """Text of a table cell, with a space where a line or block ends."""
+    text = (node.text or "") if _tag_name(node) else ""
+    text += "".join(_cell_text(child) + (child.tail or "") for child in node)
+    return f" {text} " if _tag_name(node) in _CELL_BREAK_TAGS else text
+
+
 def _table_to_markdown(el) -> str:
     """Best-effort conversion of a <table> to markdown table."""
     rows = []
+    header_cols = 0
     for tr in el.xpath(".//tr"):
         cells = []
         for cell in tr.xpath(".//td | .//th"):
-            cells.append(cell.text_content().strip().replace("|", "\\|"))
+            # A Markdown table row cannot span lines.
+            cells.append(" ".join(_cell_text(cell).split()).replace("|", "\\|"))
         if cells:
+            header_cols = header_cols or len(cells)
             rows.append("| " + " | ".join(cells) + " |")
     if not rows:
         return ""
     # Add header separator after first row
-    header_cols = rows[0].count("|") - 1
     separator = "| " + " | ".join(["---"] * header_cols) + " |"
     rows.insert(1, separator)
     return "\n".join(rows)
