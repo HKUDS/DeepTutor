@@ -188,7 +188,7 @@ trayBtn.addEventListener('click', () => void window.desktop.minimizeToTray());
 retryBtn.addEventListener('click', () => {
   slowHint.hidden = true;
   currentProgress = 8;
-  void window.desktop.restart();
+  void window.desktop.restart().catch(showUnreachableShell);
 });
 logsBtn.addEventListener('click', () => void window.desktop.logs());
 slowLogsBtn.addEventListener('click', () => void window.desktop.logs());
@@ -200,6 +200,8 @@ const showUnreachableShell = () => {
   root.dataset.phase = 'error';
   loading.hidden = true;
   problem.hidden = false;
+  retryBtn.textContent ||= 'Retry';
+  logsBtn.textContent ||= 'Logs';
   problemTitle.textContent = 'Desktop shell unavailable';
   problemBody.textContent = 'The start page could not reach the desktop process.';
   problemDetail.textContent = 'Retry, and check the runtime log if this repeats.';

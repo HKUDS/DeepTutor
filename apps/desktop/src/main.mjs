@@ -834,10 +834,13 @@ async function startupManifest() {
   if (replaceUntrusted) return { manifestFile: seed, replaceUntrusted: true };
   if (seedError) console.error(seedError);
   const installed = path.join(userRoot, 'runtimes', current.runtimeId, 'installed.json');
+  const verified = await verifiedInstalledManifest(installed, publicKey);
+  if (!verified || verified.signature !== current.signature) {
+    // A fallback seed may be older than the manually installed runtime.
+    // Preserve the workspace before it opens the data, just like an upgrade.
+    return { manifestFile: seed, replaceUntrusted: true };
+  }
   if (upgrade) return { manifestFile: seed, previous: current, installed };
-  // A damaged or missing installed manifest is reinstalled from the signed seed
-  // instead of failing startup; the saved manifest above only named the runtime.
-  if (!await verifiedInstalledManifest(installed, publicKey)) return { manifestFile: seed };
   return { manifestFile: installed };
 }
 
