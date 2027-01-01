@@ -132,7 +132,7 @@ class TestAssertProviderSupported:
 
     def test_deprecated_provider_raises(self) -> None:
         with pytest.raises(ValueError, match="deprecated"):
-            _assert_provider_supported("exa")
+            _assert_provider_supported("baidu")
 
     def test_unknown_provider_raises(self) -> None:
         with pytest.raises(ValueError, match="Unknown search provider"):

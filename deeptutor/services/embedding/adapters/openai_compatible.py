@@ -6,7 +6,10 @@ from typing import Any, Dict
 
 import httpx
 
-from deeptutor.services.embedding.request_options import should_send_embedding_dimensions
+from deeptutor.services.embedding.request_options import (
+    embedding_dimension_field,
+    should_send_embedding_dimensions,
+)
 from deeptutor.services.llm.error_mapping import parse_retry_after_seconds
 from deeptutor.services.llm.openai_http_client import disable_ssl_verify_enabled
 
@@ -190,7 +193,7 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
           Qwen3-Embedding, Qwen3-VL-Embedding.
         """
         return should_send_embedding_dimensions(
-            binding=None,
+            binding=self.binding,
             model=model_name,
             # ``embed`` only calls this hook when a request dimension exists.
             # Keep the historical one-argument override contract used by
@@ -233,7 +236,7 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
         # litellm gateway) return HTTP 400 if we send it.
         dim_value = request.dimensions or self.dimensions
         if dim_value and self._should_send_dimensions(model):
-            payload["dimensions"] = dim_value
+            payload[embedding_dimension_field(self.binding)] = dim_value
         return payload
 
     async def embed(self, request: EmbeddingRequest) -> EmbeddingResponse:
@@ -249,7 +252,7 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
         # URL transparency: hit `base_url` verbatim. Azure's `?api-version=...`
         # is a query param (not a path component) so we still append it.
         url = self.base_url
-        if self.api_version:
+        if self.api_version and "api-version=" not in url:
             if "?" not in url:
                 url += f"?api-version={self.api_version}"
             else:

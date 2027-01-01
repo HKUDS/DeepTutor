@@ -1,0 +1,628 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Compound interest, inflation &amp; time value · 复利、通胀与时间价值</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --nom: #185fa5;
+  --real: #0f6e56;
+  --simp: #b0501e;
+  --rose: #993556;
+  --purple: #534ab7;
+  --delay-fill: rgba(153, 53, 86, 0.07);
+  --grid: #f1efe9;
+  --axis: #d8d4ca;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --nom: #85b7eb;
+    --real: #5dcaa5;
+    --simp: #e0825b;
+    --rose: #ed93b1;
+    --purple: #afa9ec;
+    --delay-fill: rgba(237, 147, 177, 0.10);
+    --grid: #2b2825;
+    --axis: #46423d;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(16px, 2.1vw, 22px) clamp(16px, 2.8vw, 32px) clamp(18px, 2.1vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.2px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 14px 18px 12px;
+}
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-weight: 450;
+}
+.swatch { width: 15px; height: 2.5px; border-radius: 99px; display: inline-block; }
+.swatch.dash { background: repeating-linear-gradient(90deg, var(--simp) 0 4px, transparent 4px 7px); }
+.swatch.prin { background: repeating-linear-gradient(90deg, var(--muted-ink) 0 3px, transparent 3px 6px); }
+svg#chart { display: block; width: 100%; height: auto; }
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.32fr 1fr;
+  gap: 13px;
+  align-items: stretch;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  min-width: 0;
+}
+.sliders-2x2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px 18px;
+}
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 8px;
+  align-items: center;
+}
+.ctrl label { font-size: 12.2px; font-weight: 500; }
+.ctrl output {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-col, var(--nom));
+}
+.ctrl input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+.ctrl input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--nom));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--nom));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl.c-nom { --accent-col: var(--nom); }
+.ctrl.c-real { --accent-col: var(--real); }
+.ctrl.c-inf { --accent-col: var(--simp); }
+.ctrl.c-del { --accent-col: var(--rose); }
+.rule72-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted-ink);
+  flex-wrap: wrap;
+}
+.rule72-bar strong { color: var(--purple); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label { font-size: 11.2px; color: var(--muted-ink); }
+.kpi-val {
+  margin-top: 3px;
+  font-size: clamp(18px, 1.9vw, 22px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.insight {
+  margin-top: auto;
+  font-size: 12.5px;
+  line-height: 1.54;
+  color: var(--muted-ink);
+}
+@media (max-width: 820px) {
+  .bottom-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 540px) {
+  .sliders-2x2 { grid-template-columns: 1fr; }
+  .kpi-strip { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Compound interest, inflation &amp; time value</h1>
+      <p class="subtitle" data-i18n="subtitle">Compare nominal compounding, inflation-adjusted purchasing power, and simple interest over a 30-year horizon.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Investing scenarios">
+        <button type="button" data-preset="now" aria-pressed="false" data-i18n="pNow">Start Now</button>
+        <button type="button" data-preset="delay5" aria-pressed="true" data-i18n="pDelay">Delay 5 yrs</button>
+        <button type="button" data-preset="highInf" aria-pressed="false" data-i18n="pInf">High Inflation</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="surface">
+    <div class="stage-head">
+      <div class="legend">
+        <span><i class="swatch" style="background:var(--nom)"></i><span data-i18n="legNom">Nominal compound</span></span>
+        <span><i class="swatch" style="background:var(--real)"></i><span data-i18n="legReal">Real purchasing power</span></span>
+        <span><i class="swatch dash"></i><span data-i18n="legSimp">Simple interest</span></span>
+        <span><i class="swatch prin"></i><span data-i18n="legPrin">Principal paid</span></span>
+      </div>
+      <span id="horizonTag">30-year wealth trajectory</span>
+    </div>
+    <svg id="chart" viewBox="0 0 1000 302" role="img" aria-label="Compound interest vs inflation growth chart"></svg>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="sliders-2x2">
+        <div class="ctrl c-nom">
+          <label for="pmtEl" data-i18n="lblPmt">Monthly contribution</label>
+          <output id="outPmt">$500</output>
+          <input id="pmtEl" type="range" min="100" max="2000" step="50" value="500">
+        </div>
+        <div class="ctrl c-real">
+          <label for="retEl" data-i18n="lblRet">Annual return</label>
+          <output id="outRet">8.0%</output>
+          <input id="retEl" type="range" min="2" max="12" step="0.5" value="8">
+        </div>
+        <div class="ctrl c-inf">
+          <label for="infEl" data-i18n="lblInf">Annual inflation</label>
+          <output id="outInf">2.5%</output>
+          <input id="infEl" type="range" min="0" max="6" step="0.5" value="2.5">
+        </div>
+        <div class="ctrl c-del">
+          <label for="delEl" data-i18n="lblDel">Start delay</label>
+          <output id="outDel">5 yrs</output>
+          <input id="delEl" type="range" min="0" max="15" step="1" value="5">
+        </div>
+      </div>
+      <div class="rule72-bar">
+        <span data-i18n="r72Lbl">Rule of 72 doubling time</span>
+        <strong id="rule72Val">9.0 yrs nominal · 13.4 yrs real</strong>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label" data-i18n="kNom">Year 30 · Nominal</div>
+          <div class="kpi-val" style="color:var(--nom)" id="valNom">$475k</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kReal">Year 30 · Real ($)</div>
+          <div class="kpi-val" style="color:var(--real)" id="valReal">$227k</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kCost">Delay cost</div>
+          <div class="kpi-val" style="color:var(--rose)" id="valCost">-$270k</div>
+        </div>
+      </div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const YEARS = 30;
+  const W = 1000, H = 302;
+  const PAD = { l: 64, r: 108, t: 20, b: 36 };
+  const PW = W - PAD.l - PAD.r;
+  const PH = H - PAD.t - PAD.b;
+
+  const I18N = {
+    en: {
+      title: "Compound interest, inflation & time value",
+      subtitle: "Compare nominal compounding, inflation-adjusted purchasing power, and simple interest over a 30-year horizon.",
+      pNow: "Start Now", pDelay: "Delay 5 yrs", pInf: "High Inflation",
+      legNom: "Nominal compound", legReal: "Real purchasing power", legSimp: "Simple interest", legPrin: "Principal paid",
+      horizon: "30-year wealth trajectory",
+      lblPmt: "Monthly contribution", lblRet: "Annual return", lblInf: "Annual inflation", lblDel: "Start delay",
+      r72Lbl: "Rule of 72 doubling time",
+      kNom: "Year 30 · Nominal", kReal: "Year 30 · Real ($)", kCost: "Cost of delay",
+      axisX: "Years elapsed", delayBand: (y) => `Delayed ${y}y`,
+      nomTag: "Nominal", realTag: "Real", simpTag: "Simple", prinTag: "Paid",
+      yrUnit: "yrs", r72Fmt: (n, r) => `${n} yrs nominal · ${r} yrs real`,
+      insDelay: (d, cost, nom, real) => `Waiting ${d} years before starting costs ${cost} in lost final wealth—early contributions get the longest compounding runway.`,
+      insInf: (inf, nom, real, pct) => `At ${inf}% inflation, nominal wealth reaches ${nom}, yet real purchasing power is ${real} (${pct}% eroded over 30 years).`,
+      insZero: (nom, real, mult) => `Starting immediately multiplies your paid-in principal by ${mult}× to ${nom} nominal (${real} in today's purchasing power).`
+    },
+    zh: {
+      title: "复利、通胀与时间价值",
+      subtitle: "对比 30 年间的名义复利、扣除通胀后的真实购买力与单利曲线，用 72 法则量化延迟起步的代价。",
+      pNow: "立即定投", pDelay: "延迟 5 年", pInf: "高通胀情境",
+      legNom: "名义复利", legReal: "真实购买力（扣通胀）", legSimp: "单利增长", legPrin: "累计投入本金",
+      horizon: "30 年资产增长轨迹",
+      lblPmt: "每月定投金额", lblRet: "年化收益率", lblInf: "年通胀率", lblDel: "延迟起步年数",
+      r72Lbl: "72 法则翻倍周期",
+      kNom: "第 30 年 · 名义值", kReal: "第 30 年 · 真实购买力", kCost: "延迟起步损失",
+      axisX: "投资经过年数", delayBand: (y) => `推迟 ${y} 年起步`,
+      nomTag: "名义", realTag: "真实", simpTag: "单利", prinTag: "本金",
+      yrUnit: "年", r72Fmt: (n, r) => `名义 ${n} 年翻倍 · 真实 ${r} 年翻倍`,
+      insDelay: (d, cost, nom, real) => `仅仅延迟 ${d} 年起步，第 30 年名义资产就少赚了 ${cost}——复利最珍贵的燃料其实是早期的时间跑道。`,
+      insInf: (inf, nom, real, pct) => `在 ${inf}% 通胀下，账面名义资产虽达 ${nom}，但折算回今日真实购买力仅 ${real}（购买力被侵蚀 ${pct}%）。`,
+      insZero: (nom, real, mult) => `立即坚持定投 30 年，复利将本金放大了 ${mult} 倍至 ${nom}（扣除通胀后相当于今日 ${real} 购买力）。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let activePreset = "delay5";
+  let monthly = 500;
+  let rate = 8.0;
+  let inflation = 2.5;
+  let delay = 5;
+
+  const svg = document.getElementById("chart");
+  const pmtEl = document.getElementById("pmtEl");
+  const retEl = document.getElementById("retEl");
+  const infEl = document.getElementById("infEl");
+  const delEl = document.getElementById("delEl");
+  const outPmt = document.getElementById("outPmt");
+  const outRet = document.getElementById("outRet");
+  const outInf = document.getElementById("outInf");
+  const outDel = document.getElementById("outDel");
+  const rule72Val = document.getElementById("rule72Val");
+  const valNom = document.getElementById("valNom");
+  const valReal = document.getElementById("valReal");
+  const valCost = document.getElementById("valCost");
+  const horizonTag = document.getElementById("horizonTag");
+  const insightEl = document.getElementById("insight");
+
+  const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function fmtMoney(v) {
+    const sign = v < 0 ? "-" : "";
+    const a = Math.abs(v);
+    if (a >= 1e6) return `${sign}$${(a / 1e6).toFixed(2)}M`;
+    if (a >= 1e3) return `${sign}$${Math.round(a / 1e3)}k`;
+    return `${sign}$${Math.round(a)}`;
+  }
+
+  function simulate(dYears) {
+    const rm = rate / 100 / 12;
+    const im = inflation / 100 / 12;
+    const pts = [];
+    let nom = 0, simp = 0, prin = 0;
+    for (let y = 0; y <= YEARS; y++) {
+      if (y > 0) {
+        for (let m = 0; m < 12; m++) {
+          const monthIdx = (y - 1) * 12 + m;
+          const active = monthIdx >= dYears * 12;
+          nom = nom * (1 + rm) + (active ? monthly : 0);
+          if (active) {
+            prin += monthly;
+            simp += monthly;
+          }
+          // Simple interest accrues only on accumulated principal
+          simp += prin * rm;
+        }
+      }
+      const deflator = Math.pow(1 + inflation / 100, y);
+      pts.push({ y, nom, real: nom / deflator, simp, prin });
+    }
+    return pts;
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const colNom = cssVar("--nom");
+    const colReal = cssVar("--real");
+    const colSimp = cssVar("--simp");
+    const colRose = cssVar("--rose");
+    const colDelay = cssVar("--delay-fill");
+    const colGrid = cssVar("--grid");
+    const colAxis = cssVar("--axis");
+    const colMuted = cssVar("--muted-ink");
+    const colCard = cssVar("--card");
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    document.querySelectorAll("[data-preset]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.preset === activePreset)));
+    horizonTag.textContent = t.horizon;
+
+    outPmt.textContent = `$${monthly}`;
+    outRet.textContent = `${rate.toFixed(1)}%`;
+    outInf.textContent = `${inflation.toFixed(1)}%`;
+    outDel.textContent = `${delay} ${t.yrUnit}`;
+
+    const pts = simulate(delay);
+    const ptsZero = simulate(0);
+    const fin = pts[YEARS];
+    const finZero = ptsZero[YEARS];
+    const delayCost = Math.max(0, finZero.nom - fin.nom);
+
+    const realRate = ((1 + rate / 100) / (1 + inflation / 100) - 1) * 100;
+    const r72Nom = (72 / rate).toFixed(1);
+    const r72Real = realRate > 0.2 ? (72 / realRate).toFixed(1) : "∞";
+    rule72Val.textContent = t.r72Fmt(r72Nom, r72Real);
+
+    valNom.textContent = fmtMoney(fin.nom);
+    valReal.textContent = fmtMoney(fin.real);
+    valCost.textContent = delay > 0 ? fmtMoney(-delayCost) : "$0";
+
+    if (delay >= 2) {
+      insightEl.textContent = t.insDelay(delay, fmtMoney(delayCost), fmtMoney(fin.nom), fmtMoney(fin.real));
+    } else if (inflation >= 3.5) {
+      const eroded = Math.round((1 - fin.real / Math.max(1, fin.nom)) * 100);
+      insightEl.textContent = t.insInf(inflation.toFixed(1), fmtMoney(fin.nom), fmtMoney(fin.real), eroded);
+    } else {
+      const mult = (fin.nom / Math.max(1, fin.prin)).toFixed(1);
+      insightEl.textContent = t.insZero(fmtMoney(fin.nom), fmtMoney(fin.real), mult);
+    }
+
+    // Scale y-axis cleanly against zero-delay max so delay visibly shrinks the curve!
+    const maxVal = Math.max(100000, finZero.nom * 1.08);
+    const xOf = (y) => PAD.l + (y / YEARS) * PW;
+    const yOf = (v) => PAD.t + (1 - v / maxVal) * PH;
+
+    svg.replaceChildren();
+    const defs = svgEl("defs");
+    const grad = svgEl("linearGradient", { id: "nomFill", x1: "0", y1: "0", x2: "0", y2: "1" });
+    grad.append(
+      svgEl("stop", { offset: "0%", "stop-color": colNom, "stop-opacity": "0.14" }),
+      svgEl("stop", { offset: "100%", "stop-color": colNom, "stop-opacity": "0.01" })
+    );
+    defs.append(grad);
+    svg.append(defs);
+
+    // Delay shaded band
+    if (delay > 0) {
+      const dw = xOf(delay) - xOf(0);
+      svg.append(svgEl("rect", { x: xOf(0), y: PAD.t, width: dw, height: PH, fill: colDelay, rx: 4 }));
+      svg.append(svgEl("line", { x1: xOf(delay), y1: PAD.t, x2: xOf(delay), y2: H - PAD.b, stroke: colRose, "stroke-width": 1.2, "stroke-dasharray": "4 3", "stroke-opacity": 0.65 }));
+      svg.append(svgEl("text", {
+        x: xOf(delay / 2), y: PAD.t + 16, "text-anchor": "middle",
+        fill: colRose, "font-size": 11, "font-weight": 600
+      }, t.delayBand(delay)));
+    }
+
+    // Y grid
+    for (let i = 0; i <= 4; i++) {
+      const v = (maxVal / 4) * i;
+      const y = yOf(v);
+      svg.append(svgEl("line", { x1: PAD.l, y1: y, x2: W - PAD.r, y2: y, stroke: i === 0 ? colAxis : colGrid, "stroke-width": 1 }));
+      svg.append(svgEl("text", { x: PAD.l - 9, y: y + 4, "text-anchor": "end", fill: colMuted, "font-size": 11 }, fmtMoney(v)));
+    }
+    // X grid
+    for (let y = 0; y <= YEARS; y += 5) {
+      const x = xOf(y);
+      svg.append(svgEl("line", { x1: x, y1: PAD.t, x2: x, y2: H - PAD.b, stroke: y === 0 ? colAxis : colGrid, "stroke-width": 1 }));
+      svg.append(svgEl("text", { x, y: H - PAD.b + 17, "text-anchor": "middle", fill: colMuted, "font-size": 11 }, lang === "zh" ? `${y}年` : `Y${y}`));
+    }
+    svg.append(svgEl("text", { x: PAD.l + PW / 2, y: H - 2, "text-anchor": "middle", fill: colMuted, "font-size": 11 }, t.axisX));
+
+    const mkPath = (arr, fn) => arr.map((p, i) => `${i ? "L" : "M"}${xOf(p.y).toFixed(1)} ${yOf(fn(p)).toFixed(1)}`).join(" ");
+
+    // Ghost curve of starting at Year 0 when delayed
+    if (delay > 0) {
+      svg.append(svgEl("path", {
+        d: mkPath(ptsZero, p => p.nom), fill: "none",
+        stroke: colNom, "stroke-opacity": 0.24, "stroke-width": 1.6, "stroke-dasharray": "4 4"
+      }));
+    }
+
+    // Nominal area + line
+    const nomD = mkPath(pts, p => p.nom);
+    svg.append(svgEl("path", { d: `${nomD} L${xOf(YEARS)} ${yOf(0)} L${xOf(0)} ${yOf(0)} Z`, fill: "url(#nomFill)" }));
+
+    // Principal line
+    svg.append(svgEl("path", {
+      d: mkPath(pts, p => p.prin), fill: "none",
+      stroke: colMuted, "stroke-width": 1.6, "stroke-dasharray": "3 4"
+    }));
+    // Simple interest line
+    svg.append(svgEl("path", {
+      d: mkPath(pts, p => p.simp), fill: "none",
+      stroke: colSimp, "stroke-width": 2.1, "stroke-dasharray": "6 4"
+    }));
+    // Real purchasing power line
+    svg.append(svgEl("path", {
+      d: mkPath(pts, p => p.real), fill: "none",
+      stroke: colReal, "stroke-width": 2.6, "stroke-linecap": "round"
+    }));
+    // Nominal compound line
+    svg.append(svgEl("path", {
+      d: nomD, fill: "none",
+      stroke: colNom, "stroke-width": 2.9, "stroke-linecap": "round"
+    }));
+
+    // Anti-collision right-edge end callouts
+    const labels = [
+      { y: yOf(fin.nom), col: colNom, txt: `${t.nomTag} ${fmtMoney(fin.nom)}` },
+      { y: yOf(fin.simp), col: colSimp, txt: `${t.simpTag} ${fmtMoney(fin.simp)}` },
+      { y: yOf(fin.real), col: colReal, txt: `${t.realTag} ${fmtMoney(fin.real)}` },
+      { y: yOf(fin.prin), col: colMuted, txt: `${t.prinTag} ${fmtMoney(fin.prin)}` }
+    ].sort((a, b) => a.y - b.y);
+    for (let i = 1; i < labels.length; i++) {
+      if (labels[i].y - labels[i - 1].y < 16) labels[i].y = labels[i - 1].y + 16;
+    }
+    labels.forEach(lb => {
+      svg.append(svgEl("text", {
+        x: xOf(YEARS) + 9, y: Math.min(H - PAD.b, lb.y + 4),
+        fill: lb.col, "font-size": 11.2, "font-weight": 650
+      }, lb.txt));
+    });
+
+    [
+      [fin.nom, colNom], [fin.real, colReal], [fin.simp, colSimp], [fin.prin, colMuted]
+    ].forEach(([v, c]) => {
+      svg.append(svgEl("circle", { cx: xOf(YEARS), cy: yOf(v), r: 4.2, fill: c, stroke: colCard, "stroke-width": 2 }));
+    });
+  }
+
+  pmtEl.oninput = () => { monthly = Number(pmtEl.value); activePreset = ""; render(); };
+  retEl.oninput = () => { rate = Number(retEl.value); activePreset = ""; render(); };
+  infEl.oninput = () => { inflation = Number(infEl.value); activePreset = ""; render(); };
+  delEl.oninput = () => { delay = Number(delEl.value); activePreset = ""; render(); };
+
+  document.querySelectorAll("[data-preset]").forEach(btn => {
+    btn.onclick = () => {
+      activePreset = btn.dataset.preset;
+      if (activePreset === "now") { monthly = 500; rate = 8; inflation = 2.5; delay = 0; }
+      if (activePreset === "delay5") { monthly = 500; rate = 8; inflation = 2.5; delay = 5; }
+      if (activePreset === "highInf") { monthly = 500; rate = 8; inflation = 5.0; delay = 0; }
+      pmtEl.value = String(monthly); retEl.value = String(rate);
+      infEl.value = String(inflation); delEl.value = String(delay);
+      render();
+    };
+  });
+  document.querySelectorAll("[data-lang]").forEach(b => { b.onclick = () => { lang = b.dataset.lang; render(); }; });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

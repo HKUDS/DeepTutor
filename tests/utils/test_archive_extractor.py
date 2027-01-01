@@ -8,6 +8,7 @@ and the zip-bomb size/count/ratio limits.
 from __future__ import annotations
 
 from pathlib import Path
+import sys
 import zipfile
 
 import pytest
@@ -15,8 +16,11 @@ import pytest
 from deeptutor.utils.archive_extractor import (
     ArchiveTooLargeError,
     ZipExtractionLimits,
+    _member_path_error_reason,
+    make_dirs_recorded,
     safe_extract_zip,
 )
+from tests.legacy_zip_fixture import legacy_zip_bytes, unicode_path_field
 
 DOC_EXTS = {".txt", ".md", ".pdf", ".zip"}  # .zip is intentionally never extracted
 
@@ -391,8 +395,14 @@ def test_keep_subdirs_never_lets_a_member_escape(tmp_path: Path) -> None:
     # Absolute and drive-qualified names are re-rooted under the target.
     assert _extracted_rel(result, out) == ["C/Users/x/notes.txt", "abs/secret.txt"]
     # Traversal members are refused one by one, not silently flattened.
+    # On Windows, zipfile.ZipInfo normalizes ``\`` to ``/`` when reading or
+    # writing member names, so match what ZipInfo records on this platform.
     refused = {member for member, reason in result.skipped if reason == "unsafe path"}
-    assert refused == {"../../escape.txt", "ok/../../escape2.txt", "..\\..\\escape3.txt"}
+    assert refused == {
+        "../../escape.txt",
+        "ok/../../escape2.txt",
+        zipfile.ZipInfo("..\\..\\escape3.txt").filename,
+    }
     assert not list(tmp_path.glob("escape*"))
 
 
@@ -492,8 +502,12 @@ def test_keep_subdirs_keeps_an_ordinary_dot_folder(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "order",
-    [["a.pdf", "a.pdf/x.pdf"], ["a.pdf/x.pdf", "a.pdf"]],
-    ids=["file-first", "folder-first"],
+    [
+        ["a.pdf", "a.pdf/x.pdf"],
+        ["a.pdf", "a.pdf/sub/x.pdf"],
+        ["a.pdf/x.pdf", "a.pdf"],
+    ],
+    ids=["file-first", "file-first-nested", "folder-first"],
 )
 def test_keep_subdirs_file_and_folder_with_one_name_skip_only_the_member(
     tmp_path: Path, order: list[str]
@@ -507,6 +521,42 @@ def test_keep_subdirs_file_and_folder_with_one_name_skip_only_the_member(
     assert result.skipped == [(order[1], "path conflict")]
 
 
+def test_make_dirs_recorded_raises_not_a_directory_when_ancestor_is_a_file(tmp_path: Path) -> None:
+    blocker = tmp_path / "a.pdf"
+    blocker.write_bytes(b"file")
+    created: list[Path] = []
+
+    with pytest.raises(NotADirectoryError):
+        make_dirs_recorded(blocker / "sub", tmp_path, created)
+
+    assert created == []
+    assert blocker.read_bytes() == b"file"
+
+
+def test_member_path_error_reason_handles_windows_directory_and_long_path_errors(
+    tmp_path: Path,
+) -> None:
+    existing_dir = tmp_path / "folder"
+    existing_dir.mkdir()
+    existing_file = tmp_path / "file.txt"
+    existing_file.write_bytes(b"keep")
+
+    # On Windows, open(existing_dir, "xb") raises PermissionError (EACCES).
+    assert _member_path_error_reason(PermissionError(13, "Access denied"), existing_dir) == (
+        "path conflict"
+    )
+    # PermissionError on an existing regular file must still abort.
+    assert _member_path_error_reason(PermissionError(13, "Access denied"), existing_file) is None
+
+    # Windows MAX_PATH failure carries winerror=206 (ERROR_FILENAME_EXCED_RANGE).
+    class _WinLongPathError(OSError):
+        winerror = 206
+
+    assert _member_path_error_reason(_WinLongPathError("path too long"), tmp_path / "deep.txt") == (
+        "path too long"
+    )
+
+
 def test_keep_subdirs_merges_nfd_and_nfc_spellings_of_a_folder(tmp_path: Path) -> None:
     """A macOS-made zip spells \u00dc as U + combining diaeresis (NFD)."""
     src = _make_zip(
@@ -518,3 +568,80 @@ def test_keep_subdirs_merges_nfd_and_nfc_spellings_of_a_folder(tmp_path: Path) -
     result = safe_extract_zip(src, out, allowed_extensions=DOC_EXTS, keep_subdirs=True)
 
     assert _extracted_rel(result, out) == ["\u00dcbung/a.pdf", "\u00dcbung/b.pdf"]
+
+
+# Member-name encoding: a name stored without the UTF-8 flag carries no record
+# of its codec. The caller may name one; otherwise zipfile's reading stands.
+
+GBK_NAME = "讲义.md"
+CAFE_CP437 = b"caf\x82.md"  # "café.md" in CP437, not valid GBK or UTF-8
+
+
+def _legacy_zip(path: Path, members, extras=None) -> Path:
+    path.write_bytes(legacy_zip_bytes(members, extras))
+    return path
+
+
+def test_default_name_encoding_matches_zipfile(tmp_path: Path) -> None:
+    src = _legacy_zip(tmp_path / "a.zip", [(GBK_NAME.encode("gbk"), b"x"), ("第一章.md", b"y")])
+    with zipfile.ZipFile(src) as zf:
+        expected = sorted(zf.namelist())
+
+    result = safe_extract_zip(src, tmp_path / "out", allowed_extensions=DOC_EXTS)
+
+    assert sorted(p.name for p in result.extracted) == expected
+    assert "第一章.md" in expected and GBK_NAME not in expected
+
+
+@pytest.mark.parametrize(
+    ("encoding", "raw"),
+    [
+        ("gbk", GBK_NAME.encode("gbk")),
+        # 0x5C is the second byte of 乗, not a path separator.
+        ("gbk", "笔记乗要.md".encode("gbk")),
+        ("utf-8", "课程安排.md".encode()),
+    ],
+    ids=["gbk", "gbk-0x5c", "utf-8"],
+)
+def test_name_encoding_reads_unflagged_names(tmp_path: Path, encoding: str, raw: bytes) -> None:
+    src = _legacy_zip(tmp_path / "a.zip", [(raw, b"x"), ("第一章.md", b"y")])
+    out = tmp_path / "out"
+
+    result = safe_extract_zip(src, out, allowed_extensions=DOC_EXTS, name_encoding=encoding)
+
+    # The flagged UTF-8 name is read as UTF-8 whatever the choice.
+    assert sorted(p.name for p in result.extracted) == sorted([raw.decode(encoding), "第一章.md"])
+    assert (out / raw.decode(encoding)).read_bytes() == b"x"
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="zipfile reads 0x7075 from 3.12")
+def test_unicode_path_field_still_wins_over_the_chosen_encoding(tmp_path: Path) -> None:
+    raw = GBK_NAME.encode("gbk")
+    src = _legacy_zip(
+        tmp_path / "a.zip", [(raw, b"x")], {raw: unicode_path_field(raw, "第二章.md")}
+    )
+
+    result = safe_extract_zip(
+        src, tmp_path / "out", allowed_extensions=DOC_EXTS, name_encoding="gbk"
+    )
+
+    assert [p.name for p in result.extracted] == ["第二章.md"]
+
+
+@pytest.mark.parametrize("encoding", ["gbk", "utf-8"])
+def test_name_not_valid_in_chosen_encoding_raises_and_writes_nothing(
+    tmp_path: Path, encoding: str
+) -> None:
+    # The Unicode Path field holds the right name, but zipfile decodes the raw
+    # name first and fails before it can use the field.
+    src = _legacy_zip(
+        tmp_path / "a.zip",
+        [("ok.md", b"x"), (CAFE_CP437, b"y")],
+        {CAFE_CP437: unicode_path_field(CAFE_CP437, "café.md")},
+    )
+    out = tmp_path / "out"
+
+    with pytest.raises(UnicodeDecodeError):
+        safe_extract_zip(src, out, allowed_extensions=DOC_EXTS, name_encoding=encoding)
+
+    assert list(out.iterdir()) == []

@@ -147,3 +147,64 @@ describe("selection panel above 768px (desktop regression)", () => {
     expect(screen.getByRole("button", { name: "Ask about this" })).toBeVisible();
   });
 });
+
+describe("selection panel keyboard dismissal", () => {
+  beforeEach(() => {
+    device.isMobile = false;
+  });
+
+  it("returns focus to the document when Escape closes it from inside", async () => {
+    const user = userEvent.setup();
+    const reader = document.createElement("div");
+    reader.tabIndex = 0;
+    document.body.append(reader);
+    reader.focus();
+    const { onDismiss } = renderPopover();
+
+    // Choosing a colour only arms the next mark and moves focus to the swatch.
+    await user.click(screen.getByRole("button", { name: "Green" }));
+    expect(reader).not.toHaveFocus();
+    await user.keyboard("{Escape}");
+
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(reader).toHaveFocus();
+    reader.remove();
+  });
+
+  it("does not move focus that is outside the panel", () => {
+    const composer = document.createElement("textarea");
+    document.body.append(composer);
+    renderPopover();
+    composer.focus();
+
+    fireEvent.keyDown(composer, { key: "Escape" });
+
+    expect(composer).toHaveFocus();
+    composer.remove();
+  });
+
+  it("keeps a note open when Escape only cancels an IME composition", async () => {
+    const user = userEvent.setup();
+    const { onDismiss } = renderPopover();
+    await user.click(screen.getByRole("button", { name: "Add note" }));
+    const note = screen.getByPlaceholderText("Your note…");
+
+    fireEvent.keyDown(note, { key: "Escape", isComposing: true });
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(note, { key: "Escape" });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies the armed colour only when Highlight is pressed", async () => {
+    const user = userEvent.setup();
+    const onHighlight = vi.fn();
+    renderPopover({ onHighlight });
+
+    await user.click(screen.getByRole("button", { name: "Green" }));
+    expect(onHighlight).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Green" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Highlight" }));
+    expect(onHighlight).toHaveBeenCalledWith("green");
+  });
+});

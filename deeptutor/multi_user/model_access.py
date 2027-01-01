@@ -19,7 +19,12 @@ from typing import Any
 from deeptutor.services.config.model_catalog import ModelCatalogService
 from deeptutor.services.config.provider_links import resolve_profile_provider
 from deeptutor.services.model_selection import list_llm_options
-from deeptutor.services.model_selection.llm import declared_reasoning_levels
+from deeptutor.services.model_selection.llm import (
+    chat_request_limits,
+    declared_reasoning_levels,
+    saved_window_fields,
+    window_option,
+)
 
 from .context import get_current_user
 from .grants import load_grant
@@ -111,6 +116,7 @@ def redacted_model_access(user_id: str | None = None) -> dict[str, list[dict[str
                 "provider": effective.get("binding") or "",
                 "profile_name": effective.get("name") or profile_id,
                 "reasoning_effort": (model or {}).get("reasoning_effort"),
+                **saved_window_fields(model or {}),
                 **{
                     f"declared_{key}": value
                     for key, value in ((model or {}).get("capabilities") or {}).items()
@@ -149,6 +155,7 @@ def allowed_llm_options() -> dict[str, Any]:
     active_profile_id = str(llm_service.get("active_profile_id") or "")
     active_model_id = str(llm_service.get("active_model_id") or "")
     options = []
+    global_window, output_target = chat_request_limits()
     for item in redacted_model_access(user.id).get("llm", []):
         if not item.get("available"):
             continue
@@ -172,6 +179,7 @@ def allowed_llm_options() -> dict[str, Any]:
             "label": item.get("name") or model_name or item.get("model_id"),
             "model": model_name,
             "provider": provider,
+            **window_option(item, output_target, global_window),
             **{key: item[key] for key in ("declared_reasoning", "declared_vision") if key in item},
             "reasoning_control": resolve_reasoning_control(
                 provider,
