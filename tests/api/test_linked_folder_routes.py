@@ -70,14 +70,11 @@ class _FolderManager:
     def get_linked_folders(self, _kb_name: str) -> list[dict]:
         return [self.folder]
 
-    def link_folder(self, _kb_name: str, _folder_path: str) -> dict:
+    def record_linked_folder(self, _kb_name: str, _folder: Path, _file_count: int) -> dict:
         return self.folder
 
     def unlink_folder(self, _kb_name: str, _folder_id: str) -> bool:
         return True
-
-    def detect_folder_changes(self, _kb_name: str, _folder_id: str) -> dict:
-        return self.detect_result
 
     def update_folder_sync_state(
         self,
@@ -118,6 +115,14 @@ def _patch_manager(monkeypatch: pytest.MonkeyPatch, manager: _FolderManager) -> 
         knowledge_router_module,
         "manager_for_resource",
         lambda _resource: manager,
+    )
+    monkeypatch.setattr(
+        knowledge_router_module, "scan_link_target", lambda folder_path: (Path(folder_path), 2)
+    )
+    monkeypatch.setattr(
+        knowledge_router_module,
+        "find_folder_changes",
+        lambda _folder_path, _synced_files: manager.detect_result,
     )
 
 
@@ -160,6 +165,35 @@ def test_noop_sync_records_success_and_returns_sync_contract(
         "task_id": None,
     }
     assert manager.update_calls == [("kb", "folder-1", [])]
+
+
+@pytest.mark.parametrize("action", ["link", "sync"])
+def test_unavailable_folder_is_an_error_that_keeps_the_last_success(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, action: str
+) -> None:
+    manager = _FolderManager(tmp_path)
+    manager.folder["last_sync"] = "previous-success"
+    _patch_manager(monkeypatch, manager)
+    message = "DeepTutor does not have permission to read this folder: /notes."
+
+    def _unavailable(*_args):
+        raise knowledge_router_module.LinkedFolderUnavailableError(message)
+
+    monkeypatch.setattr(knowledge_router_module, "scan_link_target", _unavailable)
+    monkeypatch.setattr(knowledge_router_module, "find_folder_changes", _unavailable)
+
+    with TestClient(_build_app()) as client:
+        if action == "link":
+            response = client.post(
+                "/api/knowledge-bases/kb/link-folder", json={"folder_path": "/notes"}
+            )
+        else:
+            response = client.post("/api/knowledge-bases/kb/sync-folder/folder-1")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == message
+    assert manager.update_calls == []
+    assert manager.folder["last_sync"] == "previous-success"
 
 
 def test_queued_sync_returns_counts_and_task_id(

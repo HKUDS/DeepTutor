@@ -6,6 +6,17 @@ export type ResearchMode =
   | "learning_path";
 export type ResearchDepth = "" | "quick" | "standard" | "deep" | "manual";
 
+/** Most sub-topics one run accepts. Same as MAX_CONFIRMED_SUBTOPICS in
+ *  deeptutor/agents/research/request_config.py, which refuses a longer outline. */
+export const MAX_CONFIRMED_SUBTOPICS = 12;
+
+/** Presets whose round limit is below the one a sub-topic gets when the model
+ *  can use research tools. Same as `max_iterations` in request_config.py. */
+export const LOW_ROUND_PRESETS: Partial<Record<ResearchDepth, number>> = {
+  quick: 1,
+  standard: 3,
+};
+
 export interface OutlineItem {
   title: string;
   overview: string;
@@ -56,13 +67,15 @@ export function normalizeResearchConfig(
 export function validateResearchConfig(
   cfg: DeepResearchFormConfig,
 ): ResearchConfigValidationResult {
+  // Values are i18n keys. The confirm card lists them without their field, so
+  // each one names the field it belongs to.
   const errors: Record<string, string> = {};
 
   if (!cfg.mode) {
-    errors.mode = "Required";
+    errors.mode = "Choose a mode.";
   }
   if (!cfg.depth) {
-    errors.depth = "Required";
+    errors.depth = "Choose a depth.";
   }
 
   return { valid: Object.keys(errors).length === 0, errors };

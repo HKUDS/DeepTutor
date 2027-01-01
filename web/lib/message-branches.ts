@@ -217,6 +217,44 @@ export function buildVisiblePath<T extends BranchMessage>(
   return { messages: visible, siblingsByMessageId }
 }
 
+/** Select the ancestors of a persisted message without mutating saved preferences. */
+export function selectMessageBranch<T extends BranchMessage>(
+  messages: T[],
+  selectedBranches: BranchSelections | undefined,
+  targetId: string,
+): BranchSelections | null {
+  const byId = new Map<string, T>()
+  for (const message of messages) {
+    if (isPersistedMessageId(message.id)) byId.set(String(message.id), message)
+  }
+  let message = byId.get(targetId)
+  if (!message) return null
+  const selection = { ...selectedBranches }
+  const visited = new Set<string>()
+  while (message && message.id !== undefined) {
+    const id = String(message.id)
+    if (visited.has(id)) return null
+    visited.add(id)
+    selection[parentKey(message.parentMessageId)] = message.id
+    message = message.parentMessageId == null ? undefined : byId.get(String(message.parentMessageId))
+  }
+  return buildVisiblePath(messages, selection).messages.some(row =>
+    row.id !== undefined && String(row.id) === targetId
+  ) ? selection : null
+}
+
+/** The conversation on screen, for downloading it. The flat list also
+ *  holds edited-away branches. Rows without any parent ids (legacy sessions)
+ *  form no tree to choose from, so all of them are kept, as resend does. */
+export function onScreenMessages<T extends BranchMessage>(
+  messages: T[],
+  selectedBranches: BranchSelections | undefined,
+): T[] {
+  return messages.every(message => message.parentMessageId == null)
+    ? messages
+    : buildVisiblePath(messages, selectedBranches).messages
+}
+
 /** Match the server's deletion receipt. Parent links, not ID order or row
  *  adjacency, identify the nearest surviving ancestor of a removed turn. */
 export function spliceRemovedRows<

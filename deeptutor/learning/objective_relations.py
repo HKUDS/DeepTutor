@@ -50,11 +50,12 @@ def source_ref_map(
         if source.id in resolved:
             raise ObjectiveRelationError(f"Duplicate topic source id {source.id!r}")
         resolved[source.id] = source.id
+    durable_ids = set(resolved)
     for alias, source_id in (aliases or {}).items():
         alias = str(alias or "").strip()
         if not alias:
             continue
-        if source_id not in resolved:
+        if source_id not in durable_ids:
             raise ObjectiveRelationError(
                 f"Source alias {alias!r} names unknown source {source_id!r}"
             )

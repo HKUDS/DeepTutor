@@ -1,6 +1,8 @@
 """Deferred schemas preserve routing, dependency admission and OpenAPI."""
 
 import json
+import shutil
+import subprocess
 import sys
 from types import ModuleType
 
@@ -8,6 +10,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, WebSocket
 from fastapi.testclient import TestClient
 import pytest
 
+from deeptutor.api import router_index
 from deeptutor.api import router_loader as module
 
 
@@ -34,9 +37,15 @@ def fixture_router(monkeypatch, tmp_path):
         {"kind": "websocket", "path": "/socket", "name": "socket", "methods": []},
     ]
     path = tmp_path / "index.json"
-    path.write_text(json.dumps({"fingerprint": "fixture", "routers": {reference: patterns}}))
+    root = tmp_path / "routers"
+    root.mkdir()
+    (root / "fixture.py").write_text("original")
+    (root / "helper.py").write_text("shared")
+    monkeypatch.setattr(router_index, "INDEX_PATH", path)
+    path.write_text(
+        json.dumps({"fingerprint": module.source_fingerprint(), "routers": {reference: patterns}})
+    )
     monkeypatch.setattr(module, "INDEX_PATH", path)
-    monkeypatch.setattr(module, "source_fingerprint", lambda: "fixture")
     return reference, path
 
 
@@ -54,7 +63,8 @@ def test_lazy_routes_keep_validation_methods_redirects_url_generation_and_websoc
         assert client.get("/missing").status_code == 404
         assert deferred.loaded is None
         assert client.post("/api/items/7").status_code == 405
-        assert client.head("/api/items/7").status_code == 405
+        # FastAPI 0.169+ answers HEAD on GET routes; older versions return 405.
+        assert client.head("/api/items/7").status_code in {200, 405}
         loaded = deferred.loaded
         assert client.get("/api/items/7?q=value").json() == {"id": 7, "q": "value"}
         assert client.get("/api/items/bad").status_code == 422
@@ -87,10 +97,64 @@ def test_lazy_and_eager_openapi_identical_and_stale_index_loads_eagerly(fixture_
     module.RouterLoader(eager).include(ref, prefix="/api", tags=["fixture"])
     assert lazy.openapi() == eager.openapi()
     assert not any(isinstance(r, module.DeferredRouter) for r in lazy.routes)
-    path.write_text('{"fingerprint":"stale","routers":{}}')
+    (path.parent / "routers" / "fixture.py").write_text("changed")
     fallback = FastAPI()
     module.RouterLoader(fallback, lazy=True).include(ref, prefix="/api", tags=["fixture"])
+    assert not any(isinstance(r, module.DeferredRouter) for r in fallback.routes)
     assert fallback.openapi() == eager.openapi()
+
+
+@pytest.mark.parametrize("change", ["edit", "helper", "add", "delete", "rename", "legacy"])
+def test_source_change_invalidates_entire_index(fixture_router, change):
+    ref, path = fixture_router
+    root = path.parent / "routers"
+    source = root / "fixture.py"
+    router_index.main()
+    if change == "edit":
+        source.write_text("modified")
+    elif change == "helper":
+        (root / "helper.py").write_text("changed")
+    elif change == "add":
+        (root / "nested").mkdir()
+        (root / "nested" / "other.py").write_text("other")
+        assert list(module.source_fingerprint()) == ["fixture.py", "helper.py", "nested/other.py"]
+    elif change == "delete":
+        source.unlink()
+    elif change == "rename":
+        source.rename(root / "renamed.py")
+    else:
+        index = json.loads(path.read_text())
+        index["fingerprint"] = "a" * 64
+        path.write_text(json.dumps(index))
+
+    with pytest.raises(SystemExit, match="out of date"):
+        router_index.main()
+    loader = module.RouterLoader(FastAPI(), lazy=True)
+    assert not loader.index
+    loader.include(ref)
+    assert ref in loader.records
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="requires git merge-file")
+def test_adjacent_router_edits_merge_without_losing_either_digest(fixture_router):
+    _, index_path = fixture_router
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    root = index_path.parent / "routers"
+
+    def snapshot(name, left, right):
+        (root / "fixture.py").write_text(left)
+        (root / "helper.py").write_text(right)
+        index["fingerprint"] = router_index.source_fingerprint()
+        path = index_path.with_name(name)
+        path.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
+        return path
+
+    base = snapshot("base", "a", "b")
+    ours = snapshot("ours", "changed a", "b")
+    theirs = snapshot("theirs", "a", "changed b")
+    expected = snapshot("both", "changed a", "changed b")
+    merged = subprocess.check_output(["git", "merge-file", "-p", ours, base, theirs])
+    assert merged == expected.read_bytes()
 
 
 def test_repository_index_matches_router_sources():
@@ -108,38 +172,19 @@ def test_repository_index_matches_router_sources():
         assert expected == actual, reference
 
 
-def test_router_index_is_read_as_utf8_regardless_of_locale(tmp_path, monkeypatch):
+def test_router_index_is_read_as_utf8_regardless_of_locale(fixture_router, monkeypatch):
     from pathlib import Path
+
+    reference, path = fixture_router
+    index = json.loads(path.read_text(encoding="utf-8"))
+    index["routers"][reference][0]["name"] = "\u00c1LGEBRA"
+    path.write_text(json.dumps(index, ensure_ascii=False), encoding="utf-8")
 
     real = Path.read_text
 
-    def read_text(self, encoding=None, errors=None, *args, **kwargs):
-        return real(self, encoding=encoding or "cp1252", errors=errors, *args, **kwargs)
+    def read_text(self, encoding=None, errors=None):
+        return real(self, encoding=encoding or "cp1252", errors=errors)
 
     monkeypatch.setattr(Path, "read_text", read_text)
-    index_path = tmp_path / "router_index.json"
-    index_path.write_text(
-        json.dumps(
-            {
-                "fingerprint": "fixture",
-                "routers": {
-                    "fixture:router": [
-                        {
-                            "kind": "http",
-                            "path": "/x",
-                            "name": "\u00c1LGEBRA",
-                            "methods": ["GET"],
-                        }
-                    ]
-                },
-            },
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(module, "INDEX_PATH", index_path)
-    monkeypatch.setattr(module, "source_fingerprint", lambda: "fixture")
-
     loader = module.RouterLoader(FastAPI(), lazy=True)
-    assert "fixture:router" in loader.index
-    assert loader.index["fixture:router"][0]["name"] == "\u00c1LGEBRA"
+    assert loader.index[reference][0]["name"] == "\u00c1LGEBRA"

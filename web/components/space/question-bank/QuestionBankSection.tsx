@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { AlertTriangle, ClipboardList, Inbox, Loader2, Search } from "lucide-react";
 import SpaceSectionHeader from "@/components/space/SpaceSectionHeader";
 import BankScopeRail from "./BankScopeRail";
+import BankExport from "./BankExport";
 import BankSelectionBar from "./BankSelectionBar";
 import BankToolbar from "./BankToolbar";
 import CategoryManager from "./CategoryManager";
@@ -84,15 +85,14 @@ export default function QuestionBankSection({
         />
       )}
 
-      {onPractice && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-[var(--muted-foreground)]">
-            {mistakesOnly
-              ? t(
-                  "Mistakes stay here after review. Mark a question resolved to pause its daily reviews.",
-                )
-              : t("Questions from every source, together with your own imports.")}
-          </p>
+      {mistakesOnly && (
+        <p className="text-sm text-muted-foreground">
+          {t("Mistakes stay here after review. Mark a question resolved to pause its daily reviews.")}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <BankExport bank={bank} mistakesOnly={mistakesOnly} />
+        {onPractice && (
           <button
             type="button"
             disabled={bank.loading || bank.refreshing || !bank.items.length}
@@ -105,8 +105,8 @@ export default function QuestionBankSection({
               ? t("Practice selected ({{count}})", { count: selectedIds.length })
               : t("Practice this page")}
           </button>
-        </div>
-      )}
+        )}
+      </div>
 
       <BankToolbar
         search={bank.searchInput}
@@ -212,6 +212,7 @@ export default function QuestionBankSection({
                 key={entry.id}
                 entry={entry}
                 mistakesOnly={mistakesOnly}
+                listQuery={bank.listQuery}
                 collapseAnswers={embedded}
                 categories={bank.categories}
                 selected={bank.selectedIds.has(entry.id)}
