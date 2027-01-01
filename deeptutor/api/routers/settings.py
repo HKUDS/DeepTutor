@@ -1711,6 +1711,19 @@ async def get_settings_presets():
     }
 
 
+def _merge_draft(proposed: dict[str, Any], stored: dict[str, Any]) -> dict[str, Any]:
+    """Resolve an incoming draft's masked credentials; refuse one built on defaults.
+
+    A draft holds the whole catalog, and Apply promotes it as it is. While the
+    live catalog is unreadable the page shows the defaults, so a draft of that
+    page would delete every provider once the file is repaired and Apply runs.
+    """
+    service = get_model_catalog_service()
+    if proposed.get("catalog") is not None:
+        service.require_readable()
+    return merge_draft_secrets(proposed, stored, service.load())
+
+
 async def _stage_settings_preset(
     preset_id: str,
     payload: SettingsPresetDraftRequest,
@@ -1731,11 +1744,7 @@ async def _stage_settings_preset(
     extensions.update(deepcopy(incoming.get("extensions") or {}))
     incoming["extensions"] = extensions
 
-    merged = merge_draft_secrets(
-        incoming,
-        stored,
-        get_model_catalog_service().load(),
-    )
+    merged = _merge_draft(incoming, stored)
     preset_draft = preset.draft_extensions()
     tools = preset_draft["tools"]["enabled_tools"]
     preset_draft["tools"]["enabled_tools"] = sanitize_enabled_tools(tools)
@@ -2301,11 +2310,7 @@ async def update_settings_draft(payload: SettingsDraftPayload):
         _require_settings_admin()
     service = get_settings_draft_service()
     stored = service.load()
-    merged = merge_draft_secrets(
-        payload.model_dump(),
-        stored,
-        get_model_catalog_service().load(),
-    )
+    merged = _merge_draft(payload.model_dump(), stored)
     if is_empty_draft(merged):
         service.clear()
         return {"draft": None}
