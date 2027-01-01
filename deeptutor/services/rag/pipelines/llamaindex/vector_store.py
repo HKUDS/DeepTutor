@@ -56,6 +56,10 @@ DEFAULT_VECTOR_STORE_FILENAME = f"{DEFAULT_VECTOR_STORE}{NAMESPACE_SEP}vector_st
 _COSINE_FAISS_CLS: Optional[type] = None
 
 
+class FaissIndexReadError(RuntimeError):
+    """FAISS could not deserialize the persisted index bytes."""
+
+
 def _faiss_modules() -> tuple[Any, Any]:
     """Return ``(faiss, FaissVectorStore)`` or ``(None, None)`` when unavailable."""
     try:
@@ -112,7 +116,10 @@ def faiss_read_index(persist_path: str) -> Any:
 
     with open(persist_path, "rb") as handle:
         buffer = np.frombuffer(handle.read(), dtype="uint8")
-    return faiss.deserialize_index(buffer)
+    try:
+        return faiss.deserialize_index(buffer)
+    except RuntimeError as exc:
+        raise FaissIndexReadError(str(exc)) from exc
 
 
 def _cosine_faiss_cls() -> Optional[type]:
@@ -366,6 +373,7 @@ __all__ = [
     "BACKEND_FAISS",
     "BACKEND_SIMPLE",
     "DEFAULT_VECTOR_STORE_FILENAME",
+    "FaissIndexReadError",
     "detect_backend",
     "faiss_available",
     "faiss_read_index",

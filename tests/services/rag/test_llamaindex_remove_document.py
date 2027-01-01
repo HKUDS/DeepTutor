@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from llama_index.core import Document, Settings, VectorStoreIndex
 from llama_index.core.embeddings import BaseEmbedding
-from llama_index.core.schema import ImageNode, TextNode
+from llama_index.core.schema import ImageNode, NodeRelationship, RelatedNodeInfo, TextNode
 import numpy as np
 import pytest
 
@@ -422,6 +422,86 @@ def test_delete_kb_file_api_prunes_vectors_and_reloads_cleanly_for_vector_and_hy
 
         deleted_hits = retriever.retrieve("beta unique deleted postulate")
         assert all("unique deleted postulate" not in h.node.get_content() for h in deleted_hits)
+
+
+@pytest.mark.parametrize(
+    ("broken_file", "contents", "was_indexed"),
+    [
+        ("docstore.json", b"{", False),
+        ("docstore.json", b"{", True),
+        ("docstore.json", b"false", False),
+        ("docstore.json", b'{"docstore/data": {"n-keep": {}}}', False),
+        (
+            "index_store.json",
+            b'{"index_store/data": {"bad": {"__type__": "unsupported", "__data__": "{}"}}}',
+            False,
+        ),
+        (vector_store.DEFAULT_VECTOR_STORE_FILENAME, b"invalid FAISS index", False),
+    ],
+)
+def test_delete_kb_file_api_falls_back_when_source_index_is_unreadable(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    broken_file: str,
+    contents: bytes,
+    was_indexed: bool,
+) -> None:
+    files = {"keep.md": ("n-keep", "alpha")}
+    if was_indexed:
+        files["drop.md"] = ("n-drop", "beta")
+    app, kb_dir = _seed_api_kb(monkeypatch, tmp_path, files)
+    target = kb_dir / "raw" / "drop.md"
+    if not was_indexed:
+        target.write_text("never indexed", encoding="utf-8")
+    broken_source = kb_dir / "version-1" / broken_file
+    broken_source.write_bytes(contents)
+
+    with TestClient(app) as client:
+        response = client.delete("/api/knowledge-bases/kb/files/drop.md")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"status": "ok", "path": "drop.md", "was_indexed": was_indexed}
+    assert not target.exists()
+    assert (kb_dir / "raw" / "keep.md").is_file()
+    assert json.loads((kb_dir / "metadata.json").read_text(encoding="utf-8"))["file_hashes"] == {
+        "keep.md": "h-n-keep"
+    }
+    assert broken_source.read_bytes() == contents
+    assert not (kb_dir / "version-2").exists()
+
+
+@pytest.mark.parametrize(
+    "broken_field", ["source_relationship", "docstore/ref_doc_info", "docstore/metadata"]
+)
+def test_delete_kb_file_api_falls_back_when_source_document_metadata_is_unreadable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, broken_field: str
+) -> None:
+    app, kb_dir = _seed_api_kb(
+        monkeypatch, tmp_path, {"keep.md": ("n-keep", "alpha"), "drop.md": ("n-drop", "beta")}
+    )
+    source = kb_dir / "version-1" / "docstore.json"
+    persisted = json.loads(source.read_bytes())
+    ref_info = RelatedNodeInfo(node_id="kept-ref").to_dict()
+    source_relationship = [ref_info] if broken_field == "source_relationship" else ref_info
+    persisted["docstore/data"]["n-keep"]["__data__"]["relationships"] = {
+        NodeRelationship.SOURCE.value: source_relationship
+    }
+    if broken_field != "source_relationship":
+        persisted[broken_field] = {"kept-ref": []}
+    contents = json.dumps(persisted)
+    source.write_text(contents, encoding="utf-8")
+
+    with TestClient(app) as client:
+        response = client.delete("/api/knowledge-bases/kb/files/drop.md")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"status": "ok", "path": "drop.md", "was_indexed": True}
+    assert not (kb_dir / "raw" / "drop.md").exists()
+    assert json.loads((kb_dir / "metadata.json").read_bytes())["file_hashes"] == {
+        "keep.md": "h-n-keep"
+    }
+    assert source.read_text(encoding="utf-8") == contents
+    assert not (kb_dir / "version-2").exists()
 
 
 def test_delete_kb_file_api_failure_and_lock_conflict_preserve_file_and_index(

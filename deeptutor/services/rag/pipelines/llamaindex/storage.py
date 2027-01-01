@@ -800,7 +800,7 @@ def delete_kb_dir(kb_dir: Path) -> bool:
 
 def _document_matcher(
     file_name: str, raw_resolved: Path, ref_doc_info_map: dict[str, Any]
-) -> tuple[str, Callable[[Any], bool]]:
+) -> tuple[str, Callable[[Any, str | None], bool]]:
     """Build an exact document matcher backed by ``retrievers._scope_matcher``."""
     from types import SimpleNamespace
 
@@ -818,9 +818,9 @@ def _document_matcher(
 
     in_scope = retrievers._scope_matcher((target_rel,), raw_resolved)
 
-    def matches(node: Any) -> bool:
+    def matches(node: Any, ref_doc_id: str | None) -> bool:
         meta = node.metadata if isinstance(getattr(node, "metadata", None), dict) else {}
-        ref_info = ref_doc_info_map.get(getattr(node, "ref_doc_id", None))
+        ref_info = ref_doc_info_map.get(ref_doc_id) if ref_doc_id is not None else None
         ref_meta = (
             ref_info.metadata if isinstance(getattr(ref_info, "metadata", None), dict) else {}
         )
@@ -925,6 +925,11 @@ def _validate_pruned_candidate(
         raise ValueError("Pruned BM25 sidecar failed verification.")
 
 
+def _unreadable_prune_source(storage_dir: Path, exc: Exception) -> FaissPruneResult:
+    logger.warning("Cannot read source index at %s for document pruning: %s", storage_dir, exc)
+    return FaissPruneResult(status="unsupported")
+
+
 def prune_faiss_flat_document(
     existing_storage: Path,
     candidate_dir: Path,
@@ -951,7 +956,12 @@ def prune_faiss_flat_document(
     from llama_index.core.storage.index_store import SimpleIndexStore
     import numpy as np
 
-    index = vector_store.load_index(existing_storage, embed_model=MockEmbedding(embed_dim=1))
+    # LlamaIndex decodes persisted mappings both on load and on docstore access.
+    source_decode_errors = (AttributeError, KeyError, TypeError, ValueError)
+    try:
+        index = vector_store.load_index(existing_storage, embed_model=MockEmbedding(embed_dim=1))
+    except (*source_decode_errors, OSError, vector_store.FaissIndexReadError) as exc:
+        return _unreadable_prune_source(existing_storage, exc)
     client = getattr(index.vector_store, "client", None)
     if type(client) is not faiss.IndexFlatIP or int(client.d) <= 0:
         return FaissPruneResult(status="unsupported")
@@ -961,7 +971,12 @@ def prune_faiss_flat_document(
         return FaissPruneResult(status="not_found", dimension=dimension)
 
     index_struct = getattr(index, "index_struct", None)
-    docs = getattr(getattr(index, "docstore", None), "docs", None)
+    try:
+        docstore = index.docstore
+        docs = docstore.docs
+        ref_doc_info = docstore.get_all_ref_doc_info()
+    except source_decode_errors as exc:
+        return _unreadable_prune_source(existing_storage, exc)
     ordered = (
         _ordered_flat_positions(getattr(index_struct, "nodes_dict", None), ntotal, docs)
         if index_struct is not None and isinstance(docs, dict)
@@ -970,21 +985,34 @@ def prune_faiss_flat_document(
     if ordered is None:
         return FaissPruneResult(status="unsupported")
 
-    target_rel, matches = _document_matcher(
-        file_name, Path(raw_dir).resolve(), index.docstore.get_all_ref_doc_info() or {}
-    )
+    target_rel, matches = _document_matcher(file_name, Path(raw_dir).resolve(), ref_doc_info or {})
     if not target_rel:
         return FaissPruneResult(status="not_found", remaining_nodes=ntotal, dimension=dimension)
 
     kept_positions: list[int] = []
     kept_node_ids: list[str] = []
+    kept_ref_ids: set[str] = set()
     for pos, node_id in ordered:
-        if not matches(docs[node_id]):
+        node = docs[node_id]
+        # BaseNode accepts lists in relationships, but SOURCE must be a single node.
+        try:
+            ref_doc_id = node.ref_doc_id
+        except source_decode_errors as exc:
+            return _unreadable_prune_source(existing_storage, exc)
+        if not matches(node, ref_doc_id):
             kept_positions.append(pos)
             kept_node_ids.append(node_id)
+            if isinstance(ref_doc_id, str):
+                kept_ref_ids.add(ref_doc_id)
     removed_count = ntotal - len(kept_node_ids)
     if removed_count == 0:
         return FaissPruneResult(status="not_found", remaining_nodes=ntotal, dimension=dimension)
+
+    kept_nodes = [docs[node_id] for node_id in kept_node_ids]
+    try:
+        kept_hashes = {ref_id: docstore.get_document_hash(ref_id) for ref_id in kept_ref_ids}
+    except source_decode_errors as exc:
+        return _unreadable_prune_source(existing_storage, exc)
 
     cosine_cls = vector_store._cosine_faiss_cls()
     if cosine_cls is None:
@@ -996,14 +1024,11 @@ def prune_faiss_flat_document(
         new_faiss.add(np.ascontiguousarray(all_vectors[kept_positions], dtype="float32"))
 
     new_docstore = SimpleDocumentStore()
-    kept_nodes = [docs[node_id] for node_id in kept_node_ids]
     if kept_nodes:
         new_docstore.add_documents(kept_nodes)
-        for ref_id in {
-            n.ref_doc_id for n in kept_nodes if isinstance(getattr(n, "ref_doc_id", None), str)
-        }:
-            if (doc_hash := index.docstore.get_document_hash(ref_id)) is not None:
-                new_docstore.set_document_hash(ref_id, doc_hash)
+    for ref_id, doc_hash in kept_hashes.items():
+        if doc_hash is not None:
+            new_docstore.set_document_hash(ref_id, doc_hash)
 
     expected_nodes_dict = {str(i): node_id for i, node_id in enumerate(kept_node_ids)}
     new_index_struct = IndexDict(
