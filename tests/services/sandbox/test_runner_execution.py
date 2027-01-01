@@ -13,6 +13,8 @@ import subprocess
 import sys
 import threading
 import time
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -479,7 +481,8 @@ def test_runner_cleanup_deadline_exhausted_does_not_reopen_budget(
 
     monkeypatch.setattr(runner_server.subprocess, "Popen", lambda *a, **kw: fake_proc)
     monkeypatch.setattr(runner_server.selectors, "DefaultSelector", _FakeSelector)
-    monkeypatch.setattr(runner_server.os, "set_blocking", lambda _fd, _flag: None)
+    # This simulated POSIX drain also runs on Windows 3.11, which lacks set_blocking.
+    monkeypatch.setattr(runner_server.os, "set_blocking", lambda _fd, _flag: None, raising=False)
     monkeypatch.setattr(runner_server, "_terminate_process_group", lambda _p, **kw: None)
     monkeypatch.setattr(runner_server.time, "monotonic", lambda: next(clock_values, 10.0))
 
@@ -652,6 +655,29 @@ def test_runner_threaded_reader_start_failure_cleans_up_child_and_pipes(
     assert proc.returncode is not None
     assert proc.stdout is not None and proc.stdout.closed
     assert proc.stderr is not None and proc.stderr.closed
+
+
+def test_posix_runner_requires_nonblocking_pipes_before_spawn(monkeypatch) -> None:
+    monkeypatch.setattr(runner_server, "_POSIX", True)
+    monkeypatch.delattr(runner_server.os, "set_blocking", raising=False)
+    spawn = Mock()
+    monkeypatch.setattr(runner_server.subprocess, "Popen", spawn)
+
+    result = runner_server.execute({"command": "fake", "argv": ["fake"]})
+
+    assert "set_blocking" in result["error"]
+    spawn.assert_not_called()
+
+
+def test_posix_cleanup_without_killpg_still_kills_child(monkeypatch) -> None:
+    proc = Mock(pid=123)
+    proc.poll.return_value = None
+    monkeypatch.setattr(runner_server, "_POSIX", True)
+    monkeypatch.setattr(runner_server, "os", SimpleNamespace())
+
+    runner_server._terminate_process_group(proc)
+
+    proc.kill.assert_called_once_with()
 
 
 def test_terminate_process_group_windows_falls_back_to_kill_on_nonzero_taskkill(

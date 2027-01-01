@@ -110,7 +110,6 @@ async function openCalendar(page: Page, baseURL: string | undefined) {
   await page.addInitScript(() => {
     localStorage.setItem('deeptutor-theme', 'light')
     localStorage.setItem('deeptutor-language', 'en')
-    localStorage.setItem('deeptutor.modelgo_sidebar_promo_dismissed_v1', '1')
   })
   const calendarReads: Record<string, unknown> = {
     '/api/calendar/calendars': { calendars: [calendar], revision: 1 },

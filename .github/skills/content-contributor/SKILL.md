@@ -265,6 +265,10 @@ An EduHub skill is a standard [Agent Skills](https://agentskills.io/specificatio
 folder plus a catalog card. A skill written for Claude, Codex or another
 compatible agent can be copied in as it is.
 
+If the skill is in the contributor's DeepTutor library, **Share to EduHub** there
+does all of this section for them. Use the steps below when they work outside
+DeepTutor or the skill is too large to share from it.
+
 **Path:** `eduhub/skills/<your-github-username>/<skill-name>/`. Use the
 contributor's GitHub username **exactly as GitHub shows it** (the namespace
 folder must match the `owner` field). See `eduhub/skills/HKUDS/deep-study-starter/`.

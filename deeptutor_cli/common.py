@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from enum import Enum
 import json
 from pathlib import Path
 import signal
@@ -22,6 +23,12 @@ from deeptutor.app import DeepTutorApp, TurnRequest
 from ._tool_result import ToolResultBuffer, ToolResultEntry
 
 console = Console()
+
+
+class OutputFormat(str, Enum):
+    rich = "rich"
+    json = "json"
+
 
 # Process-wide buffer that backs the ``/show`` REPL command. The buffer
 # lives at module scope so a single ``deeptutor chat`` session shares one
