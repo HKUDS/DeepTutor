@@ -883,7 +883,9 @@ def _json_response(text: str) -> dict[str, Any]:
     return result
 
 
-async def _complete_json(config: Any, **request: Any) -> dict[str, Any]:
+async def _complete_json(
+    config: Any, *, retry_instruction: str | None = None, **request: Any
+) -> dict[str, Any]:
     """Request one JSON object, allowing reasoning and JSON on one bounded retry.
 
     A reasoning model pays for hidden tokens out of ``max_tokens``. At a high
@@ -907,6 +909,11 @@ async def _complete_json(config: Any, **request: Any) -> dict[str, Any]:
             }
         )
         retry_request = {**request, "max_tokens": max(request.get("max_tokens") or 0, 8192)}
+        if retry_instruction:
+            retry_request["messages"] = [
+                *request["messages"],
+                {"role": "user", "content": retry_instruction},
+            ]
         return _json_response(await complete_with_config(config=retry, prompt="", **retry_request))
 
 
