@@ -325,6 +325,7 @@
   "The three lines under the composer on an empty home screen, generated from your long-term memory and what you have been working on lately.": "Boş ana ekranda giriş alanının altındaki üç satır; uzun süreli belleğinizden ve son zamanlarda üzerinde çalıştığınız konulardan oluşturulur.",
   "Material": "Materyal",
   "Your consolidated memory is always included. This controls how much raw recent activity goes with it — conversations, practice questions, searches, documents, in one list ordered by time.": "Birleştirilmiş belleğiniz her zaman dahil edilir. Bu ayar, yanına ne kadar ham güncel etkinliğin ekleneceğini belirler: sohbetler, alıştırma soruları, aramalar ve belgeler, zamana göre sıralanmış tek bir listede.",
+  "Jump to latest": "Son mesaja git",
   "Recent activities": "Son etkinlikler",
   "More gives the model a longer view of what you have touched; fewer keeps it focused on this week. Takes effect the next time the lines are regenerated.": "Daha yüksek değer, modele dokunduğunuz şeylere daha uzun bir bakış verir; daha düşük değer onu bu haftaya odaklı tutar. Satırlar bir sonraki yeniden oluşturulduğunda geçerli olur.",
   "Loading starter settings...": "Başlangıç ayarları yükleniyor...",

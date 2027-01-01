@@ -324,6 +324,7 @@
   "Your consolidated memory is always included. This controls how much raw recent activity goes with it — conversations, practice questions, searches, documents, in one list ordered by time.": "統合されたメモリは常に含まれます。ここでは、会話、練習問題、検索、ドキュメントなど、最近のアクティビティを時系列の一覧にしてどれだけ加えるかを調整します。",
   "Recent activities": "最近のアクティビティ",
   "More gives the model a longer view of what you have touched; fewer keeps it focused on this week. Takes effect the next time the lines are regenerated.": "多いほどモデルはあなたの取り組みを長期的に把握でき、少ないと今週に集中します。次回これらの行を再生成するときに反映されます。",
+  "Jump to latest": "最新のメッセージへ",
   "Loading starter settings...": "スターター設定を読み込み中...",
   "Failed to load starter settings.": "スターター設定を読み込めませんでした。",
   "Failed to save starter settings.": "スターター設定を保存できませんでした。",

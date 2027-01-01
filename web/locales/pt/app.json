@@ -324,6 +324,7 @@
   "Recent activities": "Atividades recentes",
   "More gives the model a longer view of what you have touched; fewer keeps it focused on this week. Takes effect the next time the lines are regenerated.": "Uma quantidade maior dá ao modelo uma visão mais ampla do que você explorou; uma quantidade menor mantém o foco nesta semana. A alteração entra em vigor na próxima geração das sugestões.",
   "Loading starter settings...": "Carregando configurações dos pontos de partida...",
+  "Jump to latest": "Ir para a mensagem mais recente",
   "Failed to load starter settings.": "Falha ao carregar as configurações dos pontos de partida.",
   "Failed to save starter settings.": "Falha ao salvar as configurações dos pontos de partida.",
   "Suggest what to explore next": "Sugerir o que explorar a seguir",

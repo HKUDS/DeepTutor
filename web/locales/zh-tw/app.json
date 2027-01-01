@@ -324,6 +324,7 @@
   "Guardian relationships": "監護關係",
   "Authorize ordinary accounts to supervise {{username}}.": "授權普通帳號監護 {{username}}。",
   "No active guardian relationships.": "暫無有效監護關係。",
+  "Jump to latest": "回到最新",
   "Select a guardian": "選擇監護人",
   "Authorize guardian": "授權監護人",
   "Guardian relationship added.": "監護關係已新增。",

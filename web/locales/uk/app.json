@@ -325,6 +325,7 @@
   "Recent activities": "Нещодавні дії",
   "More gives the model a longer view of what you have touched; fewer keeps it focused on this week. Takes effect the next time the lines are regenerated.": "Більше дає моделі ширше уявлення про те, з чим ви взаємодіяли; менше — зосереджує її на цьому тижні. Набуває чинності під час наступної регенерації рядків.",
   "Composer": "Поле введення",
+  "Jump to latest": "До останнього повідомлення",
   "Suggest my next message": "Підказувати моє наступне повідомлення",
   "After each reply, the input box shows a guess at what you might type next; Tab accepts it. Turn this off when practicing in chat — the likeliest next message to a question is its answer.": "Після кожної відповіді поле введення показує здогадку про те, що ви можете написати далі; Tab приймає її. Вимкніть це, коли тренуєтеся в чаті: найімовірнішим наступним повідомленням на запитання є відповідь на нього.",
   "Loading starter settings...": "Завантаження початкових налаштувань...",
