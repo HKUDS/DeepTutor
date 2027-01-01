@@ -115,7 +115,7 @@
       "sha256": "6cb78392e1d44eb9293e57b476d8247e4936647f70ec0854c555932f344ca1bc"
     },
     "settings.py": {
-      "sha256": "d37f1774d5d489553e23b657a09d6862ecbdd87e992d3044f3894fe0c4be1576"
+      "sha256": "ef27f31146df8197b4f35332560c5950df781976eef5d5409923da9fd7bde76a"
     },
     "skills.py": {
       "sha256": "e77c9a0b48f83db2f0003ca45b4651ddb5a4a24f70f5d7aadefa828ea99559eb"
@@ -4553,6 +4553,22 @@
       {
         "path": "/model-capabilities",
         "name": "resolve_model_capabilities",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/model-catalog/status",
+        "name": "get_model_catalog_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/model-catalog/refresh",
+        "name": "refresh_model_catalog_online",
         "kind": "http",
         "methods": [
           "POST"

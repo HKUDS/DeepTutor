@@ -497,6 +497,29 @@ def get_capability(
     return _static_capability(binding, capability, model, default)
 
 
+# Broad vendor catch-all prefixes in MODEL_OVERRIDES that supply fail-closed
+# fallbacks for unknown models, consulted after exact models.dev metadata.
+_GENERIC_VENDOR_OVERRIDE_PREFIXES: frozenset[str] = frozenset({"deepseek", "qwen", "gemma"})
+
+# Local, custom, or synthetic bindings where user-supplied model names can alias
+# arbitrary deployments; only explicit overrides apply there.
+_NON_CATALOG_CAPABILITY_BINDINGS: frozenset[str] = frozenset(
+    {
+        "custom",
+        "custom_anthropic",
+        "unknown",
+        "ollama",
+        "lm_studio",
+        "vllm",
+        "llama_cpp",
+        "litellm",
+        "lemonade",
+        "ovms",
+        "codebuddy",
+    }
+)
+
+
 def _static_capability(
     binding: str,
     capability: str,
@@ -518,11 +541,31 @@ def _static_capability(
         ):
             return True
 
-        # Sort by pattern length descending to match most specific first
-        for pattern, overrides in sorted(MODEL_OVERRIDES.items(), key=lambda x: -len(x[0])):
-            if model_lower.startswith(pattern):
-                if capability in overrides:
-                    return overrides[capability]
+        ordered_overrides = sorted(MODEL_OVERRIDES.items(), key=lambda x: -len(x[0]))
+        for pattern, overrides in ordered_overrides:
+            if pattern in _GENERIC_VENDOR_OVERRIDE_PREFIXES:
+                continue
+            if model_lower.startswith(pattern) and capability in overrides:
+                return overrides[capability]
+
+        if (
+            capability in {"supports_vision", "supports_tools"}
+            and binding_lower not in _NON_CATALOG_CAPABILITY_BINDINGS
+        ):
+            from deeptutor.services.llm.models_dev_catalog import lookup_catalog_model
+
+            record = lookup_catalog_model(model, binding=binding_lower)
+            if record is not None:
+                if capability == "supports_vision":
+                    return record.supports_vision
+                if capability == "supports_tools" and record.tool_call is not None:
+                    return record.tool_call
+
+        for pattern, overrides in ordered_overrides:
+            if pattern not in _GENERIC_VENDOR_OVERRIDE_PREFIXES:
+                continue
+            if model_lower.startswith(pattern) and capability in overrides:
+                return overrides[capability]
 
     # Check provider capabilities
     provider_caps = PROVIDER_CAPABILITIES.get(binding_lower, {})
