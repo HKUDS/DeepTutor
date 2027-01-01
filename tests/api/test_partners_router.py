@@ -379,8 +379,8 @@ class TestChannelOnboarding:
         monkeypatch.setattr(auth_service, "POCKETBASE_ENABLED", False)
         monkeypatch.setattr(
             auth_service,
-            "_load_users",
-            lambda: {"not-an-admin": {"id": "u-1", "role": "user"}},
+            "_load_user",
+            {"not-an-admin": {"id": "u-1", "role": "user"}}.get,
         )
         token = auth_service.create_token("not-an-admin", role="user", user_id="u-1")
         # No context manager: this must not run the app's lifespan.
