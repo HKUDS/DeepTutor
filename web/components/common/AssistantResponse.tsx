@@ -48,6 +48,7 @@ function precedingQuestion(parts: AnswerMarkerPart[], index: number): string {
 interface AssistantResponseProps {
   content: string;
   className?: string;
+  variant?: "prose" | "compact";
   /**
    * When true, the renderer drives the visible text through a rAF
    * typewriter (``useSmoothStreamText``) so the markdown grows at a
@@ -68,6 +69,7 @@ interface AssistantResponseProps {
 function AssistantResponseImpl({
   content,
   className = "text-[16px] leading-[1.75]",
+  variant = "prose",
   isStreaming = false,
   readingMaterialId,
   readingMaterialRevision,
@@ -195,8 +197,8 @@ function AssistantResponseImpl({
                 <MarkdownRenderer
                   key={`text-${index}-${partIndex}`}
                   content={part.content}
-                  variant="prose"
-                  learningTextSize={16}
+                  variant={variant}
+                  learningTextSize={variant === "prose" ? 16 : undefined}
                   className="text-[var(--foreground)]"
                 />
               ) : null,

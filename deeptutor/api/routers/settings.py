@@ -45,6 +45,7 @@ from deeptutor.services.config.runtime_settings import (
     CHAT_ATTACHMENT_CHARS_RANGE,
     CHAT_ATTACHMENT_MAX_FILE_MB_RANGE,
     CHAT_ATTACHMENT_MAX_TOTAL_MB_RANGE,
+    HARNESS_LIMIT_RANGES,
     compute_ws_max_size,
 )
 from deeptutor.services.config.settings_draft import (
@@ -68,6 +69,7 @@ from deeptutor.services.llm.config import clear_llm_config_cache
 from deeptutor.services.model_selection import list_llm_options
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.session.usage_statistics import UsageStatistics
+from deeptutor.services.settings.chat_consult import ChatConsultSettings
 from deeptutor.services.settings.interface_settings import (
     DEFAULT_UI_SETTINGS as INTERFACE_DEFAULTS,
 )
@@ -88,6 +90,12 @@ from deeptutor.services.settings.page_customization import (
 )
 from deeptutor.services.settings.starter_settings import (
     TRACE_COUNT_RANGE as STARTER_TRACE_COUNT_RANGE,
+)
+from deeptutor.services.settings.user_profile import (
+    BIO_MAX,
+    NAME_MAX,
+    get_user_profile,
+    save_user_profile,
 )
 from deeptutor.tools.builtin import USER_TOGGLEABLE_TOOL_NAMES
 
@@ -182,6 +190,17 @@ CHAT_RESPONSE_TIMEOUT_MAX = 1800
 class SidebarNavOrder(BaseModel):
     start: List[str]
     learnResearch: List[str]
+
+
+class UserProfile(BaseModel):
+    """What the reader says about themselves; reaches the system prompt."""
+
+    name: str = Field(default="", max_length=NAME_MAX)
+    bio: str = Field(default="", max_length=BIO_MAX)
+
+
+class UserProfileResponse(BaseModel):
+    profile: UserProfile | None = None
 
 
 class DisplaySettings(BaseModel):
@@ -313,8 +332,14 @@ class RegistryEditPayload(BaseModel):
     profile_id: str | None = None
     model_id: str | None = None
     model: dict[str, Any] | None = None
+    # Several models for one profile, and which of them (or which search
+    # configuration) becomes the default. Without it the default stays put.
+    models: list[dict[str, Any]] | None = None
+    default_id: str | None = None
     config: dict[str, Any] | None = None
     delete: bool = False
+    # Deleting a provider only: also remove the models that use it.
+    cascade: bool = False
 
 
 class CatalogServicePayload(BaseModel):
@@ -373,6 +398,16 @@ class ModelCapabilitiesQuery(BaseModel):
     model: str = ""
 
 
+class ModelCatalogStatusResponse(BaseModel):
+    source: Literal["bundled", "remote"]
+    url: str
+    snapshot_date: str
+    fetched_at: str | None = None
+    provider_count: int
+    model_count: int
+    last_error: str | None = None
+
+
 class ProviderProbePayload(BaseModel):
     binding: str = "openai"
     base_url: str = ""
@@ -386,6 +421,8 @@ class ProviderProbePayload(BaseModel):
     )
     profile_id: str | None = None
     connection_id: str | None = None
+    # Whose stored key a masked one stands for, when that is another provider's.
+    credentials_from: dict[str, Any] | None = None
 
 
 class NetworkSettingsUpdate(BaseModel):
@@ -433,6 +470,32 @@ class ChatStarterSettingsUpdate(BaseModel):
 
     trace_count: int = Field(ge=STARTER_TRACE_COUNT_RANGE[0], le=STARTER_TRACE_COUNT_RANGE[1])
     ask_hint_enabled: Optional[bool] = None
+
+
+def _harness_limit_field(name: str) -> Any:
+    low, high = HARNESS_LIMIT_RANGES[name]
+    return Field(default=None, ge=low, le=high)
+
+
+class HarnessSettingsUpdate(BaseModel):
+    """Waits, retries and result counts that hold for every vendor.
+
+    One field per ``HARNESS_LIMIT_RANGES`` entry; one left out keeps its value.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    llm_stream_idle_timeout_seconds: Optional[int] = _harness_limit_field(
+        "llm_stream_idle_timeout_seconds"
+    )
+    llm_connect_timeout_seconds: Optional[int] = _harness_limit_field("llm_connect_timeout_seconds")
+    llm_write_timeout_seconds: Optional[int] = _harness_limit_field("llm_write_timeout_seconds")
+    llm_pool_timeout_seconds: Optional[int] = _harness_limit_field("llm_pool_timeout_seconds")
+    llm_chat_max_retries: Optional[int] = _harness_limit_field("llm_chat_max_retries")
+    llm_task_max_retries: Optional[int] = _harness_limit_field("llm_task_max_retries")
+    imagegen_timeout_seconds: Optional[int] = _harness_limit_field("imagegen_timeout_seconds")
+    videogen_timeout_seconds: Optional[int] = _harness_limit_field("videogen_timeout_seconds")
+    web_search_max_results: Optional[int] = _harness_limit_field("web_search_max_results")
 
 
 class WebFetchSettingsUpdate(BaseModel):
@@ -674,6 +737,16 @@ def _codex_http_exception(error: CodexAuthError) -> HTTPException:
     )
 
 
+def _suggested_models(spec: Any) -> list[str]:
+    """Model IDs to offer when a vendor's listing omits this service, default first."""
+    return list(dict.fromkeys(m for m in (spec.default_model, *spec.models) if m))
+
+
+def _requires_api_key(spec: Any) -> bool:
+    """Whether setup should ask for a key. Local servers and sign-ins need none."""
+    return not (spec.is_local or getattr(spec, "is_oauth", False))
+
+
 def _provider_choices() -> dict[str, list[dict[str, Any]]]:
     """Build dropdown options for provider selection, keyed by service type."""
     from deeptutor.services.config.provider_runtime import (
@@ -685,40 +758,44 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
         TTS_PROVIDERS,
         VIDEOGEN_PROVIDERS,
     )
+    from deeptutor.services.llm.models_dev_catalog import recommended_models_for_binding
     from deeptutor.services.provider_registry import PROVIDERS
 
-    llm = sorted(
-        [
-            {
-                "value": s.name,
-                "label": (
-                    "Custom (OpenAI API)"
-                    if s.name == "custom"
-                    else "Custom (Anthropic API)"
-                    if s.name == "custom_anthropic"
-                    else s.label
-                ),
-                "base_url": s.default_api_base,
-                "auth_mode": s.auth_mode,
-                "supports_wire_api_selection": s.supports_wire_api_selection,
-                # Which protocols a profile on this vendor may pick, and the
-                # vendor endpoint each one lives at when that differs.
-                "api_formats": list(s.api_formats),
-                "default_api_format": s.default_api_format,
-                "base_urls": {
-                    api_format: s.default_api_base_for(api_format)
-                    for api_format in s.api_formats
-                    if s.default_api_base_for(api_format)
-                },
-                # Legacy entries stay resolvable for stored catalogs but are
-                # not offered for new profiles; the same thing is expressed
-                # today as a provider plus an API format.
-                "status": "legacy" if s.is_legacy else "supported",
-            }
-            for s in PROVIDERS
-        ],
-        key=lambda p: p["label"].lower(),
-    )
+    llm_entries: list[dict[str, Any]] = []
+    for s in PROVIDERS:
+        row: dict[str, Any] = {
+            "value": s.name,
+            "label": (
+                "Custom (OpenAI API)"
+                if s.name == "custom"
+                else "Custom (Anthropic API)"
+                if s.name == "custom_anthropic"
+                else s.label
+            ),
+            "base_url": s.default_api_base,
+            "auth_mode": s.auth_mode,
+            "requires_api_key": _requires_api_key(s),
+            "supports_wire_api_selection": s.supports_wire_api_selection,
+            # Which protocols a profile on this vendor may pick, and the
+            # vendor endpoint each one lives at when that differs.
+            "api_formats": list(s.api_formats),
+            "default_api_format": s.default_api_format,
+            "base_urls": {
+                api_format: s.default_api_base_for(api_format)
+                for api_format in s.api_formats
+                if s.default_api_base_for(api_format)
+            },
+            # Legacy entries stay resolvable for stored catalogs but are
+            # not offered for new profiles; the same thing is expressed
+            # today as a provider plus an API format.
+            "status": "legacy" if s.is_legacy else "supported",
+        }
+        if not s.is_oauth:
+            if recommended := recommended_models_for_binding(s.name):
+                row["recommended_models"] = recommended
+        llm_entries.append(row)
+
+    llm = sorted(llm_entries, key=lambda p: p["label"].lower())
     embedding = sorted(
         [
             {
@@ -726,6 +803,8 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
                 "label": spec.label,
                 "base_url": spec.default_api_base,
                 "default_dim": str(spec.default_dim) if spec.default_dim else "",
+                "models": _suggested_models(spec),
+                "requires_api_key": _requires_api_key(spec),
             }
             for name, spec in EMBEDDING_PROVIDERS.items()
             if name != "custom_openai_sdk"
@@ -772,6 +851,8 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
                 "label": spec.label,
                 "base_url": spec.default_api_base,
                 "default_model": spec.default_model,
+                "models": _suggested_models(spec),
+                "requires_api_key": _requires_api_key(spec),
                 "default_voice": spec.default_voice,
                 "voice_options": voice_options(name, "tts"),
             }
@@ -786,6 +867,8 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
                 "label": spec.label,
                 "base_url": spec.default_api_base,
                 "default_model": spec.default_model,
+                "models": _suggested_models(spec),
+                "requires_api_key": _requires_api_key(spec),
                 "voice_options": voice_options(name, "stt"),
             }
             for name, spec in STT_PROVIDERS.items()
@@ -799,6 +882,8 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
                 "label": spec.label,
                 "base_url": spec.default_api_base,
                 "default_model": spec.default_model,
+                "models": _suggested_models(spec),
+                "requires_api_key": _requires_api_key(spec),
             }
             for name, spec in IMAGEGEN_PROVIDERS.items()
         ],
@@ -811,6 +896,8 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
                 "label": spec.label,
                 "base_url": spec.default_api_base,
                 "default_model": spec.default_model,
+                "models": _suggested_models(spec),
+                "requires_api_key": _requires_api_key(spec),
             }
             for name, spec in VIDEOGEN_PROVIDERS.items()
         ],
@@ -1321,6 +1408,45 @@ async def update_web_fetch_settings(payload: WebFetchSettingsUpdate):
     return _web_fetch_settings_payload()
 
 
+def _harness_settings_payload() -> dict[str, Any]:
+    from deeptutor.services.config.provider_runtime import resolve_search_max_results
+
+    service = get_runtime_settings_service()
+    stored = service.load_system(include_process_overrides=False)
+    effective = service.load_system(include_process_overrides=True)
+    values = {name: effective[name] for name in HARNESS_LIMIT_RANGES}
+    values["web_search_max_results"] = resolve_search_max_results(
+        get_model_catalog_service().load()
+    )
+    return {
+        "settings": values,
+        "bounds": {name: list(bounds) for name, bounds in HARNESS_LIMIT_RANGES.items()},
+        # Set by the deployment's environment, so saving here would not change them.
+        "locked": [name for name in HARNESS_LIMIT_RANGES if stored[name] != effective[name]],
+    }
+
+
+@router.get("/harness")
+async def get_harness_settings():
+    _require_settings_admin()
+    return _harness_settings_payload()
+
+
+@router.put("/harness")
+async def update_harness_settings(payload: HarnessSettingsUpdate):
+    _require_settings_admin()
+    service = get_runtime_settings_service()
+    current = service.load_system(include_process_overrides=False)
+    locked = _harness_settings_payload()["locked"]
+    changes = {
+        name: value
+        for name, value in payload.model_dump(exclude_none=True).items()
+        if name not in locked
+    }
+    service.save_system({**current, **changes})
+    return _harness_settings_payload()
+
+
 def _chat_attachments_payload() -> dict[str, Any]:
     service = get_runtime_settings_service()
     stored = service.load_system(include_process_overrides=False)
@@ -1350,6 +1476,41 @@ def _chat_attachments_payload() -> dict[str, Any]:
         # old ceiling need a backend restart to actually go through.
         "restart_required_for_larger_uploads": True,
     }
+
+
+@router.get("/chat-consult")
+def get_chat_consult():
+    """Account-owned connections and visible Partners, without connection details."""
+    from deeptutor.services.settings.chat_consult import (
+        account_agents,
+        partner_choices,
+        read_defaults,
+    )
+    from deeptutor.services.subagent.config import (
+        CONSULT_BUDGET_MAX,
+        CONSULT_BUDGET_MIN,
+        get_consult_budget,
+    )
+
+    return {
+        "settings": read_defaults(),
+        "agents": account_agents(),
+        "partners": partner_choices(),
+        "bounds": [CONSULT_BUDGET_MIN, CONSULT_BUDGET_MAX],
+        "system_budget": get_consult_budget(),
+    }
+
+
+@router.put("/chat-consult")
+def update_chat_consult(payload: ChatConsultSettings):
+    from deeptutor.services.settings.chat_consult import account_agents, partner_choices
+
+    if (payload.knowledge_bases and payload.knowledge_bases[0] not in account_agents()) or (
+        payload.consult_partner_id and payload.consult_partner_id not in partner_choices()
+    ):
+        raise HTTPException(status_code=422, detail="Consult target unavailable.")
+    patch_ui_settings(chat_consult=payload.model_dump())
+    return payload
 
 
 @router.get("/chat-attachments")
@@ -1493,10 +1654,21 @@ async def get_mineru_settings():
 
 @router.put("/mineru")
 async def update_mineru_settings(payload: MinerUSettingsUpdate):
+    """Merge explicitly provided fields into stored MinerU settings.
+
+    Uses ``model_fields_set`` semantics like ``PUT /settings/ui``: omitted
+    fields keep their stored values instead of being reset to schema defaults.
+    """
     _require_settings_admin()
     service = get_runtime_settings_service()
     current = service.load_mineru(include_process_overrides=False)
-    # Tri-state token: None keeps the stored value, anything else replaces it.
+    merged = dict(current)
+    for name in payload.model_fields_set:
+        if name == "api_token" or not hasattr(payload, name):
+            continue
+        merged[name] = getattr(payload, name)
+    # Tri-state token: omitted or None keeps the stored value, "" clears it,
+    # and a non-empty string or string array replaces it.
     token = current.get("api_token", "")
     if payload.api_token is not None:
         token = (
@@ -1504,24 +1676,8 @@ async def update_mineru_settings(payload: MinerUSettingsUpdate):
             if isinstance(payload.api_token, list)
             else payload.api_token.strip()
         )
-    service.save_mineru(
-        {
-            "mode": payload.mode,
-            "api_base_url": payload.api_base_url,
-            "api_token": token,
-            "local_cli_path": payload.local_cli_path,
-            "model_download_source": payload.model_download_source,
-            "model_download_endpoint": payload.model_download_endpoint,
-            "model_version": payload.model_version,
-            "language": payload.language,
-            "enable_formula": payload.enable_formula,
-            "enable_table": payload.enable_table,
-            "is_ocr": payload.is_ocr,
-            "max_pages_per_part": current.get("max_pages_per_part", 180),
-            "normalize_tiny_scans": current.get("normalize_tiny_scans", False),
-            "allow_local_model_download": payload.allow_local_model_download,
-        }
-    )
+    merged["api_token"] = token
+    service.save_mineru(merged)
     return _mineru_settings_payload()
 
 
@@ -1571,6 +1727,19 @@ async def get_settings_presets():
     }
 
 
+def _merge_draft(proposed: dict[str, Any], stored: dict[str, Any]) -> dict[str, Any]:
+    """Resolve an incoming draft's masked credentials; refuse one built on defaults.
+
+    A draft holds the whole catalog, and Apply promotes it as it is. While the
+    live catalog is unreadable the page shows the defaults, so a draft of that
+    page would delete every provider once the file is repaired and Apply runs.
+    """
+    service = get_model_catalog_service()
+    if proposed.get("catalog") is not None:
+        service.require_readable()
+    return merge_draft_secrets(proposed, stored, service.load())
+
+
 async def _stage_settings_preset(
     preset_id: str,
     payload: SettingsPresetDraftRequest,
@@ -1591,11 +1760,7 @@ async def _stage_settings_preset(
     extensions.update(deepcopy(incoming.get("extensions") or {}))
     incoming["extensions"] = extensions
 
-    merged = merge_draft_secrets(
-        incoming,
-        stored,
-        get_model_catalog_service().load(),
-    )
+    merged = _merge_draft(incoming, stored)
     preset_draft = preset.draft_extensions()
     tools = preset_draft["tools"]["enabled_tools"]
     preset_draft["tools"]["enabled_tools"] = sanitize_enabled_tools(tools)
@@ -2161,11 +2326,7 @@ async def update_settings_draft(payload: SettingsDraftPayload):
         _require_settings_admin()
     service = get_settings_draft_service()
     stored = service.load()
-    merged = merge_draft_secrets(
-        payload.model_dump(),
-        stored,
-        get_model_catalog_service().load(),
-    )
+    merged = _merge_draft(payload.model_dump(), stored)
     if is_empty_draft(merged):
         service.clear()
         return {"draft": None}
@@ -2349,6 +2510,7 @@ async def resolve_model_capabilities(payload: ModelCapabilitiesQuery):
     per-model override, so a user can see what they are overriding.
     """
     _require_settings_admin()
+    from deeptutor.runtime.agentic.client import native_tools_by_default
     from deeptutor.services.llm.capabilities import effective_capabilities
 
     binding = (payload.binding or "").strip().lower() or "openai"
@@ -2356,8 +2518,40 @@ async def resolve_model_capabilities(payload: ModelCapabilitiesQuery):
     return {
         "binding": binding,
         "model": model,
-        "defaults": effective_capabilities(binding, model),
+        "defaults": {
+            **effective_capabilities(binding, model),
+            # Chat decides this by more than the tables: a cloud vendor is taken to have tools.
+            "tools": native_tools_by_default(binding=binding, model=model),
+        },
     }
+
+
+@router.get("/model-catalog/status", response_model=ModelCatalogStatusResponse)
+async def get_model_catalog_status() -> ModelCatalogStatusResponse:
+    """Report metadata for the active offline/online models.dev registry."""
+    _require_settings_admin()
+    from deeptutor.services.llm.models_dev_catalog import get_models_dev_catalog_status
+
+    return ModelCatalogStatusResponse.model_validate(get_models_dev_catalog_status())
+
+
+@router.post("/model-catalog/refresh", response_model=ModelCatalogStatusResponse)
+async def refresh_model_catalog_online() -> ModelCatalogStatusResponse:
+    """Fetch the latest models.dev catalog online into memory for this process."""
+    _require_settings_admin()
+    from deeptutor.services.llm.models_dev_catalog import (
+        ModelsDevRefreshError,
+        refresh_models_dev_catalog,
+    )
+
+    try:
+        updated = await refresh_models_dev_catalog()
+    except ModelsDevRefreshError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+    return ModelCatalogStatusResponse.model_validate(updated)
 
 
 @router.put("/theme")
@@ -2465,6 +2659,19 @@ async def update_learning_page_customization(update: LearningPageCustomization):
 async def get_display_settings() -> DisplaySettings:
     """Read learning typography through the authenticated, request-scoped router."""
     return DisplaySettings(**resolve_display_settings(load_ui_settings()))
+
+
+# Private: a name and bio must never enter the public /ui payload.
+@router.get("/user-profile", response_model=UserProfileResponse)
+async def read_user_profile() -> UserProfileResponse:
+    return UserProfileResponse.model_validate({"profile": get_user_profile()})
+
+
+@router.put("/user-profile", response_model=UserProfileResponse)
+async def update_user_profile(update: UserProfile) -> UserProfileResponse:
+    return UserProfileResponse.model_validate(
+        {"profile": save_user_profile(update.name, update.bio)}
+    )
 
 
 @router.put("/ui")

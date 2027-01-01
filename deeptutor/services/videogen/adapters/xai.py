@@ -16,54 +16,58 @@ from typing import Any
 
 import httpx
 
-from deeptutor.services.generation_http import GenerationProviderError, join_api_path
-from deeptutor.services.videogen.adapters.async_task import AsyncTaskVideogenAdapter
+from deeptutor.services.generation_http import GenerationProviderError, json_object
+from deeptutor.services.generation_shapes import VideoLimits
+from deeptutor.services.videogen.adapters.async_task import AsyncTaskVideogenAdapter, error_text
 from deeptutor.services.videogen.config import VideogenConfig
+
+_RATIOS = ("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9", "5:2")
+_GROK_1_5 = VideoLimits(("480p", "720p", "1080p"), _RATIOS, range(1, 16))
 
 
 class XaiVideogenAdapter(AsyncTaskVideogenAdapter):
     """Submit a Grok Imagine video task, poll it, and download the result."""
 
-    @staticmethod
-    def _submit_path() -> str:
+    label = "xAI video"
+    limits = {
+        "grok-imagine-video-1.5": _GROK_1_5,
+        "grok-imagine-video-1.5-lite": _GROK_1_5,
+        "grok-imagine-video": VideoLimits(("480p", "720p"), _RATIOS, range(1, 16)),
+    }
+
+    def _submit_path(self, config: VideogenConfig) -> str:
         return "videos/generations"
 
-    @staticmethod
-    def _status_url(config: VideogenConfig, task_id: str) -> str:
-        return join_api_path(config.base_url, f"videos/{task_id}")
+    def _status_path(self, config: VideogenConfig, task_id: str) -> str:
+        return f"videos/{task_id}"
 
-    @staticmethod
-    def _build_submit_payload(prompt: str, config: VideogenConfig) -> dict[str, Any]:
-        payload: dict[str, Any] = {"model": config.model, "prompt": prompt}
-        if config.duration:
-            try:
-                payload["duration"] = int(config.duration)
-            except ValueError:
-                payload["duration"] = config.duration
-        if config.aspect_ratio:
-            payload["aspect_ratio"] = config.aspect_ratio
-        if config.resolution:
-            payload["resolution"] = config.resolution
-        return payload
+    @classmethod
+    def _payload(cls, prompt: str, config: VideogenConfig) -> dict[str, Any]:
+        ask = cls._ask(config)
+        fields = {"duration": ask.seconds, "aspect_ratio": ask.ratio, "resolution": ask.tier}
+        return {
+            "model": config.model,
+            "prompt": prompt,
+            **{name: value for name, value in fields.items() if value},
+        }
 
     @staticmethod
     def _extract_task_id(resp: httpx.Response) -> str:
-        data = resp.json()
-        request_id = data.get("request_id") if isinstance(data, dict) else None
+        request_id = json_object(resp, "xAI video submission").get("request_id")
         if not isinstance(request_id, str) or not request_id:
             raise GenerationProviderError("xAI video submission returned no request_id.")
         return request_id
 
     @staticmethod
     def _extract_status(resp: httpx.Response) -> tuple[str, str, str]:
-        data = resp.json()
-        if not isinstance(data, dict):
-            raise GenerationProviderError("xAI video status returned an invalid payload.")
-        status = str(data.get("status") or "")
+        data = json_object(resp, "xAI video status")
         video = data.get("video")
-        url = video.get("url") if isinstance(video, dict) else None
-        error = data.get("error") or data.get("message") or ""
-        return status, url if isinstance(url, str) else "", str(error)
+        video = video if isinstance(video, dict) else {}
+        if video.get("respect_moderation") is False:
+            raise GenerationProviderError("xAI withheld the video because of its content rules.")
+        url = video.get("url")
+        error = error_text(data.get("error")) or str(data.get("message") or "")
+        return str(data.get("status") or ""), url if isinstance(url, str) else "", error
 
 
 __all__ = ["XaiVideogenAdapter"]

@@ -57,7 +57,13 @@ class TestResponsesReasoningReplayFallback:
         assert OpenAICompatProvider._should_fallback_from_responses_error(exc) is False
 
     @pytest.mark.asyncio
-    async def test_automatic_responses_mode_retries_through_chat_completions(self) -> None:
+    async def test_automatic_responses_mode_retries_through_chat_completions(
+        self, monkeypatch
+    ) -> None:
+        # Native search, hence Responses, needs no other engine to be selected.
+        monkeypatch.setattr(
+            "deeptutor.services.config.provider_runtime.selected_search_provider", lambda: None
+        )
         calls = {"responses": 0, "chat": 0}
 
         class FailingResponses:
@@ -84,7 +90,7 @@ class TestResponsesReasoningReplayFallback:
 
         provider = OpenAICompatProvider(
             api_key="test-key",
-            default_model="deepseek-v4-flash",
+            default_model="deepseek-v4-pro",
             spec=find_by_name("deepseek"),
             provider_name="deepseek",
             wire_api="auto",
@@ -96,7 +102,7 @@ class TestResponsesReasoningReplayFallback:
 
         result = await provider.chat(
             messages=[{"role": "user", "content": "search"}],
-            model="deepseek-v4-flash",
+            model="deepseek-v4-pro",
             tools=[
                 {
                     "type": "function",

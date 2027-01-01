@@ -135,6 +135,57 @@ def validate_subagent_cwd(
     )
 
 
+# Well-known user-local CLI install dirs. Daemon/service environments
+# (launchd LaunchAgents, systemd user units) typically inherit a PATH without
+# them, so a CLI the user installed there reports as not installed (#4200).
+_USER_BIN_DIRS: tuple[str, ...] = (
+    ".local/bin",
+    ".opencode/bin",
+    ".grok/bin",
+    ".bun/bin",
+    ".cargo/bin",
+)
+
+
+def _user_bin_search_path() -> str | None:
+    """PATH-style string of the well-known user-local bin dirs that exist."""
+    dirs = [
+        expanded
+        for rel in _USER_BIN_DIRS
+        if os.path.isdir(expanded := os.path.expanduser(os.path.join("~", rel)))
+    ]
+    return os.pathsep.join(dirs) or None
+
+
+def with_user_bin_path(path: str | None) -> str | None:
+    """Return ``path`` with the existing well-known user bin dirs appended.
+
+    Used to build the child environment's PATH (#4200): a background service
+    PATH (launchd, systemd) usually drops the user-local bin dirs, and a CLI
+    found there may be a shim whose ``#!/usr/bin/env <interpreter>`` resolves
+    from the same directory. Resolution and spawn must see the same PATH.
+    """
+    extra = _user_bin_search_path()
+    if not extra or not path:
+        return path
+    parts = [part for part in path.split(os.pathsep) if part]
+    seen = {os.path.normcase(os.path.normpath(part)) for part in parts}
+    for directory in extra.split(os.pathsep):
+        key = os.path.normcase(os.path.normpath(directory))
+        if key not in seen:
+            parts.append(directory)
+            seen.add(key)
+    return os.pathsep.join(parts)
+
+
+def env_with_user_bins(env: dict[str, str]) -> dict[str, str]:
+    """Extend ``env["PATH"]`` with the existing user-local bin dirs (#4200)."""
+    path = env.get("PATH")
+    if path:
+        env["PATH"] = with_user_bin_path(path) or path
+    return env
+
+
 def resolve_cli_command(cmd: Sequence[str], *, path: str | None = None) -> list[str]:
     """Resolve ``cmd[0]`` to a full path via PATH/PATHEXT before spawning.
 
@@ -147,9 +198,14 @@ def resolve_cli_command(cmd: Sequence[str], *, path: str | None = None) -> list[
     caller-supplied PATH) and returns the shim's full path, so the spawn
     finds it.
 
+    There is no hidden fallback outside ``path``: spawn sites extend the
+    child environment's PATH with the user-local bin dirs via
+    ``env_with_user_bins`` and resolve against that same PATH, so
+    resolution and spawn always agree on which PATH is authoritative (#4200).
+
     Returns the command unchanged when ``cmd`` is empty, when ``cmd[0]`` is
-    already an absolute path (resolved back to itself), or when nothing on
-    PATH matches — in that last case the OS spawn behaves exactly as before,
+    already an absolute path (resolved back to itself), or when nothing
+    matches — in that last case the OS spawn behaves exactly as before,
     preserving the existing ``FileNotFoundError`` semantics callers handle.
     """
     if not cmd:
@@ -180,7 +236,7 @@ async def stream_process_lines(
     clean finish from an early break. stdout and stderr are interleaved in
     arrival order via a shared queue.
     """
-    full_env = scrubbed_parent_env(env)
+    full_env = env_with_user_bins(scrubbed_parent_env(env))
     validated_cwd = validate_subagent_cwd(cwd, allowed_roots=allowed_roots)
     resolved_cmd = resolve_cli_command(cmd, path=full_env.get("PATH"))
     spawn_kwargs: dict[str, Any] = {
@@ -244,7 +300,7 @@ async def stream_process_lines(
 
 def _signal_process_tree(process: asyncio.subprocess.Process, sig: int) -> None:
     """Signal the isolated POSIX process group when available, else the child itself."""
-    if os.name == "posix" and process.pid:
+    if os.name == "posix" and process.pid and hasattr(os, "killpg"):
         try:
             os.killpg(process.pid, sig)
             return
@@ -294,7 +350,7 @@ async def probe_version(cmd: Sequence[str], *, timeout: float = 8.0) -> tuple[bo
     the no-timeout consult semantics — a probe that hangs is a failed probe.
     """
     try:
-        full_env = scrubbed_parent_env()
+        full_env = env_with_user_bins(scrubbed_parent_env())
         resolved_cmd = resolve_cli_command(cmd, path=full_env.get("PATH"))
         spawn_kwargs: dict[str, Any] = {
             "env": full_env,
@@ -345,6 +401,7 @@ __all__ = [
     "ProcessLine",
     "SubagentBoundaryError",
     "compact_field",
+    "env_with_user_bins",
     "not_found_detail",
     "probe_version",
     "resolve_cli_command",
@@ -352,4 +409,5 @@ __all__ = [
     "stream_process_lines",
     "truncate_field",
     "validate_subagent_cwd",
+    "with_user_bin_path",
 ]

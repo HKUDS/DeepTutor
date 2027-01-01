@@ -178,7 +178,7 @@ describe("provider/model settings", () => {
     expect(catalog.connections).toHaveLength(1);
   });
 
-  it("tests the inactive model on screen and applies metadata to that model only", () => {
+  it("tests inactive models without exposing per-model context controls", () => {
     const draft = fixture();
     const profile = draft.services.llm.profiles[1];
     const model = profile.models[0];
@@ -209,10 +209,8 @@ describe("provider/model settings", () => {
     view.rerender(
       <ModelTestPanel service="llm" profile={profile} model={model} />,
     );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Use detected value" }),
-    );
-    expect(model.context_window).toBe("128000");
+    expect(screen.queryByRole("button", { name: "Use detected value" })).toBeNull();
+    expect(model.context_window).toBe("65536");
     expect(draft.services.llm.profiles[0].models[0].context_window).toBe(
       "65536",
     );
