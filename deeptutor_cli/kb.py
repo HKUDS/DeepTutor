@@ -24,6 +24,8 @@ from deeptutor.services.path_service import get_path_service
 from deeptutor.services.rag.factory import DEFAULT_PROVIDER
 from deeptutor.services.rag.file_routing import FileTypeRouter
 
+from .common import OutputFormat
+
 if TYPE_CHECKING:  # pragma: no cover - imported for type annotations only
     from deeptutor.services.rag.eval import EvalDataset, EvalReport, ProgressFn, QueryEvaluation
 
@@ -209,7 +211,9 @@ def _load_eval_report(path: str) -> dict:
 def register(app: typer.Typer) -> None:
     @app.command("list")
     def kb_list(
-        fmt: str = typer.Option("rich", "--format", "-f", help="Output format: rich | json."),
+        fmt: OutputFormat = typer.Option(
+            OutputFormat.rich, "--format", "-f", help="Output format: rich | json."
+        ),
     ) -> None:
         """List all knowledge bases."""
         mgr = _get_kb_manager()
@@ -267,9 +271,19 @@ def register(app: typer.Typer) -> None:
         """Show details of a knowledge base."""
         mgr = _get_kb_manager()
         try:
-            info = mgr.get_info(name)
+            kb_names = mgr.list_knowledge_bases()
+            if name not in kb_names:
+                typer.echo(f"Knowledge base '{name}' not found.", err=True)
+                raise typer.Exit(code=1)
+            info = mgr.get_info(
+                name,
+                refresh_config=False,
+                default_name=mgr.get_default(available_names=kb_names),
+            )
+        except typer.Exit:
+            raise
         except Exception as exc:
-            console.print(f"[red]Knowledge base '{name}' not found: {exc}[/]")
+            typer.echo(f"Could not read knowledge base '{name}': {exc}", err=True)
             raise typer.Exit(code=1) from exc
         console.print_json(json.dumps(info, indent=2, ensure_ascii=False, default=str))
 
@@ -421,7 +435,9 @@ def register(app: typer.Typer) -> None:
         name: str = typer.Argument(..., help="KB name."),
         query: str = typer.Argument(..., help="Search query."),
         mode: str = typer.Option("hybrid", help="Search mode."),
-        fmt: str = typer.Option("rich", "--format", "-f", help="Output format: rich | json."),
+        fmt: OutputFormat = typer.Option(
+            OutputFormat.rich, "--format", "-f", help="Output format: rich | json."
+        ),
     ) -> None:
         """Search a knowledge base."""
         from deeptutor.tools.rag_tool import rag_search
@@ -497,7 +513,9 @@ def register(app: typer.Typer) -> None:
             0.5, "--min-ratio", help="Token coverage a retrieved chunk needs to count as a match."
         ),
         save: Optional[str] = typer.Option(None, "--save", help="Write the JSON report to a file."),
-        fmt: str = typer.Option("rich", "--format", "-f", help="Output format: rich | json."),
+        fmt: OutputFormat = typer.Option(
+            OutputFormat.rich, "--format", "-f", help="Output format: rich | json."
+        ),
         rewrite: Optional[str] = typer.Option(
             None,
             "--rewrite",
@@ -567,7 +585,9 @@ def register(app: typer.Typer) -> None:
     def kb_eval_diff(
         baseline: str = typer.Argument(..., help="Baseline report JSON (from `kb eval --save`)."),
         candidate: str = typer.Argument(..., help="Candidate report JSON (from `kb eval --save`)."),
-        fmt: str = typer.Option("rich", "--format", "-f", help="Output format: rich | json."),
+        fmt: OutputFormat = typer.Option(
+            OutputFormat.rich, "--format", "-f", help="Output format: rich | json."
+        ),
     ) -> None:
         """Diff two `kb eval` reports to quantify a retrieval change.
 
@@ -594,7 +614,7 @@ def register(app: typer.Typer) -> None:
             console.print_json(data=diff.to_dict())
         else:
             for line in diff.summary_lines():
-                console.print(line)
+                console.print(Text(line))
 
         if diff.has_regression:
             raise typer.Exit(code=2)

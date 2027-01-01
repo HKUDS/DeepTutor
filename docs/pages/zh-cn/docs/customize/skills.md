@@ -44,6 +44,18 @@ DeepTutor 会输出一张内联**草稿卡片**（`CreationDraftCard`），支�
 - 禁止无法在离线沙盒安全运行的标签（`<base>`、`<iframe>`、`<object>`、`<embed>`、`<form>` 与 `<meta http-equiv="refresh">`）。
 - 脚本、样式和媒体资源必须全部内联——指向外部文件的 `src`/`href`/`srcset` 属性以及 CSS `@import`、`url(...)` 会被拒绝（仅允许页内 `#` 锚点与 `data:` URI）。
 
+### 把技能拖进对话安装
+
+把技能文件夹、ZIP 压缩包或单个 `SKILL.md` 拖进输入框，说一句“装上这个”，或者直接发送。DeepTutor 会先读内容，告诉你这个技能做什么、有什么要留意的，再给出一张安装卡片，写明文件数量、是否带脚本，以及哪些文件不会装进来。
+
+- 只有你点击**安装**后才会写入账号技能库，而且是原样复制文件，不经过模型改写。
+- 一个压缩包里有多个技能时，告诉 DeepTutor 要装哪几个，每个技能一张卡片。
+- 已有同名技能时，按钮会变成**替换**，点击后才会覆盖。
+- 如果当前工作区限定了可用技能，新技能会一并加进它的可用列表。从下一条消息起就能使用。
+- 技能自带的脚本可以被读取，但不能直接运行；图片、PDF 等文件不会装进来。
+
+只想了解一个技能是否可靠，也可以拖进来直接问，不必安装。伙伴的对话不支持这样安装，请在伙伴设置里选择技能；受限的学习账号也不能安装技能。
+
 <a id="eduhub"></a>
 
 ## 2. 从 EduHub 与 CLI 导入社区技能与课件
@@ -71,11 +83,30 @@ deeptutor skill install clawhub:<slug>    # 通过前缀从 ClawHub 安装
 
 ## 3. 一键向 EduHub 贡献技能或互动 HTML 课件
 
-在 DeepTutor 里打开你自己写的技能（`/space/skills`）或已保存的 HTML 网页（`/space/html`），点击**贡献到 EduHub**。应用内弹窗支持直接下载打包文件，并一键复制给 AI 编程助手的提示词，由它与你一起准备 Pull Request。也可以查看官网的[参与共建](https://deeptutor.info/zh-cn/contribute/)页面。
+### 在 DeepTutor 里分享技能
+
+1. 打开你自己写的技能（`/space/skills`），点击**分享到 EduHub**。模型会读一遍技能，写好名称、英文介绍、分类和标签，你都可以修改。
+2. 看一遍文件清单：第一份会公开；第二份不会带上，因为 EduHub 只收常见的文本文件。
+3. 点击**关联 GitHub**，并在 GitHub 上授权。只需要做一次，和提交反馈用的是同一个关联。技能会以你的 GitHub 名义发布。
+4. 选好许可证，确认自己有权分享，再点击**分享**。
+
+DeepTutor 会以你的名义在主仓库提一个 issue。工作流检查通过后自动创建 PR，并在 issue 里回复链接。维护者合并后，技能会在 EduHub 网站下次更新时上架。
+
+- **更新技能**：在 DeepTutor 里改好，再分享一次。版本号会自动增加，只有发布这个技能的账号能更新它。
+- **不能从这里分享的**：内置技能、管理员分配的技能、导入的别人的技能，以及压缩后超过约 45 KB 的技能。发现看起来像密钥的内容时，也会先停下来提醒你。
+- **等待审核**：同一个人最多同时有三个技能在等待审核。
+
+技能较大，或者想让自己的 AI 编程助手来准备，可以在同一个窗口里点击**改用我的 AI 编程助手**。
+
+### 贡献 HTML 网页
+
+打开已保存的网页（`/space/html`），点击**贡献到 EduHub**，下载网页并复制提示词，交给你的 AI 编程助手，由它和你一起准备 Pull Request。也可以查看官网的[参与共建](https://deeptutor.info/zh-cn/contribute/)页面。
+
+### 条目存放在哪里
 
 所有 EduHub 条目均以纯文件形式存放在主仓中：
 
 - **技能**位于 `eduhub/skills/<你的 GitHub 用户名>/<技能名>/` ——包含标准 `SKILL.md`（及可选附属文件）与一张 `eduhub.json` 目录卡片（将 `category` 归入 `academics`、`skills-interests`、`educators` 或 `companions`，并填写 `tags` 与 `version`）。
 - **互动 HTML 课件**位于 `eduhub/interactives/<你的 GitHub 用户名>/<课件名>/` ——包含自包含的 `index.html` 与对应的 `eduhub.json` 目录卡片。
 
-向 `dev` 分支提交 PR 即可由自动化脚本校验作者归属与离线 HTML 安全性，详见[技能提交说明](https://github.com/HKUDS/DeepTutor/tree/dev/eduhub#how-to-submit-a-skill)与 [CLI 命令参考](/zh-cn/docs/developers/reference/cli/)。
+想自己提交 PR，请以 `dev` 为目标分支，自动化脚本会校验作者归属与离线 HTML 安全性，详见[技能提交说明](https://github.com/HKUDS/DeepTutor/tree/dev/eduhub#how-to-submit-a-skill)与 [CLI 命令参考](/zh-cn/docs/developers/reference/cli/)。

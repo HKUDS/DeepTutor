@@ -43,7 +43,7 @@ export type ProviderCatalogOption = ProviderOption & {
 export const serviceKind = (service: ServiceName): ServiceName =>
   service === 'task' ? 'llm' : service
 
-const PARTNER_ORDER = ['deeptutor', 'modelgo', 'siliconflow']
+const PARTNER_ORDER = ['deeptutor', 'modelgo', 'modelflare', 'siliconflow']
 
 /**
  * The vendors to offer, from the same tables the runtime resolves against.

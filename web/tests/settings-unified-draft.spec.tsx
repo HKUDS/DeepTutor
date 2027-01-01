@@ -763,8 +763,12 @@ it("preserves invalid input across pages and prevents applying it from another p
   view.rerender(<App page="capabilities" />);
   expect(await screen.findByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" })).toHaveValue(3601);
   expect(screen.getByRole("alert")).toHaveTextContent("Enter a whole number between 1 and 3600 seconds for code repair.");
-  await act(() => settings.discardDraft());
+  // Use the toolbar so the remounted page registers its pending edit before discard.
+  fireEvent.click(screen.getByRole("button", { name: "Discard" }));
   await waitFor(() => expect(screen.getByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" })).toHaveValue(180));
+  expect(settings.draftState).toBe("clean");
+  expect(settings.pendingExtensionPayload("capabilities")).toBeUndefined();
+  expect(writes("/api/capabilities/settings")).toHaveLength(0);
 });
 
 it.each(["1", "3600", "1e3"])("normalizes valid raw timeout %s when applying from another page", async (value) => {
