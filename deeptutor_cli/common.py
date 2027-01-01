@@ -153,7 +153,9 @@ async def run_turn_and_render(
     summary, status = await render_turn_stream(
         app=app, turn_id=turn["id"], executed_out=executed_out
     )
-    executed = executed_out[-1] if executed_out else str(turn.get("capability") or request.capability)
+    executed = (
+        executed_out[-1] if executed_out else str(turn.get("capability") or request.capability)
+    )
     console.print(
         f"[dim]session={session['id']} turn={turn['id']} capability={executed}{summary}[/]",
         highlight=False,
