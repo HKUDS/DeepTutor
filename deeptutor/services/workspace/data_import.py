@@ -28,9 +28,10 @@ import zipfile
 from packaging.version import InvalidVersion, Version
 
 from deeptutor.__version__ import __version__
-from deeptutor.multi_user.context import get_current_user
-from deeptutor.multi_user.paths import get_account_path_service
+from deeptutor.core.identities import LOCAL_ADMIN_ID
 from deeptutor.services.file_io import atomic_write_json, atomic_write_text, read_text
+from deeptutor.services.path_service import PathService, get_path_service
+from deeptutor.services.request_access import get_current_user_or_none
 from deeptutor.services.workspace.activity import data_activity
 from deeptutor.services.workspace.context import WorkspacePathService, WorkspaceScope
 from deeptutor.services.workspace.data_migration import (
@@ -138,11 +139,18 @@ def _now() -> datetime:
 
 
 def _owner() -> str:
-    return get_current_user().id
+    user = get_current_user_or_none()
+    return user.id if user is not None else LOCAL_ADMIN_ID
+
+
+def _account_paths() -> PathService:
+    """Account-level paths, even while a workspace is active."""
+    paths = get_path_service()
+    return paths.account if isinstance(paths, WorkspacePathService) else paths
 
 
 def _imports_dir() -> Path:
-    return get_account_path_service().get_runtime_state_dir() / "data-imports"
+    return _account_paths().get_runtime_state_dir() / "data-imports"
 
 
 def _imports_root() -> Path:
@@ -665,7 +673,7 @@ def _build(bundle: Path, stage: Path, workspace_id: str, operation_id: str) -> N
     marker = stage / ".deeptutor" / _MARKER
     marker.parent.mkdir()
     marker.write_text(operation_id, encoding="utf-8")
-    account = get_account_path_service()
+    account = _account_paths()
     paths = WorkspacePathService(
         account, WorkspaceScope(workspace_id, account.workspace_root, stage)
     )
