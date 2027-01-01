@@ -14,7 +14,7 @@ This guide explains what those terms mean, which single model you need on day on
 
 | Term | Where you see it | What it means |
 | --- | --- | --- |
-| **Provider** | **Quick setup** | **Where your AI comes from**—for example **DeepTutor**, **ModelGo**, **SiliconFlow**, OpenAI, DeepSeek, DashScope (Qwen), OpenRouter, or a local Ollama server. Save credentials once through Quick setup's three-stage **Provider → Connect → Models** wizard, and every service that vendor supports can reuse the same saved connection. |
+| **Provider** | **Quick setup** | **Where your AI comes from**—for example **DeepTutor**, **ModelGo**, **Modelflare**, **SiliconFlow**, OpenAI, DeepSeek, DashScope (Qwen), OpenRouter, or a local Ollama server. Save credentials once through Quick setup's three-stage **Provider → Connect → Models** wizard, and every service that vendor supports can reuse the same saved connection. |
 | **Model** | **Language models**, etc. | **The specific AI model doing the work.** One provider usually offers multiple models—some optimize for fast chat, some for step-by-step reasoning, and some for reading images. |
 | **API key** | **API key** | **An access credential for programs.** It is a token issued by a platform (often starting with `sk-`) used to authenticate requests and bill usage. It is **not** your website login password. |
 | **Base URL** | **Provider URL / Base URL** | **The server address where DeepTutor sends requests.** Leave it blank for official cloud defaults; enter the platform's documented API endpoint only for gateways or self-hosted servers (never the vendor's marketing homepage). |
@@ -49,7 +49,7 @@ Reading an uploaded problem photo, screenshot, or PDF figure relies on your **La
 | Path | Best for | Cost & setup | Examples |
 | --- | --- | --- | --- |
 | **Account sign-in (OAuth)** | Readers who already have an eligible subscription and prefer browser login over API keys | Uses your existing account permissions and allowance | **OpenAI Codex** (ChatGPT account), **GitHub Copilot**, **CodeBuddy / WorkBuddy** |
-| **Cloud API key (pay-as-you-go)** | Most learners; flexible access to strong models with no local GPU required | Create a key in the provider's developer console and add credit; billed by actual usage | **DeepTutor**, **ModelGo**, **SiliconFlow**, **OpenAI**, **Anthropic**, **Gemini**, **DeepSeek**, **DashScope (Qwen)**, **Zhipu AI**, **OpenRouter** |
+| **Cloud API key (pay-as-you-go)** | Most learners; flexible access to strong models with no local GPU required | Create a key in the provider's developer console and add credit; billed by actual usage | **DeepTutor**, **ModelGo**, **Modelflare**, **SiliconFlow**, **OpenAI**, **Anthropic**, **Gemini**, **DeepSeek**, **DashScope (Qwen)**, **Zhipu AI**, **OpenRouter** |
 | **Local models** | Privacy-focused or offline study on a computer with enough RAM or GPU | Free, no API key required; speed and quality depend on your hardware | **Ollama**, **LM Studio**, **llama.cpp**, **Lemonade**, **vLLM** |
 
 :::caution[A chat web subscription is not the same as API credit]

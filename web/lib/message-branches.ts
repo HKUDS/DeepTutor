@@ -269,6 +269,18 @@ export function selectMessageBranch<T extends BranchMessage>(
   ) ? selection : null
 }
 
+/** The conversation on screen, for downloading it. The flat list also
+ *  holds edited-away branches. Rows without any parent ids (legacy sessions)
+ *  form no tree to choose from, so all of them are kept, as resend does. */
+export function onScreenMessages<T extends BranchMessage>(
+  messages: T[],
+  selectedBranches: BranchSelections | undefined,
+): T[] {
+  return messages.every(message => message.parentMessageId == null)
+    ? messages
+    : buildVisiblePath(messages, selectedBranches).messages
+}
+
 /** Match the server's deletion receipt. Parent links, not ID order or row
  *  adjacency, identify the nearest surviving ancestor of a removed turn. */
 export function spliceRemovedRows<

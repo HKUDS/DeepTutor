@@ -128,6 +128,7 @@ import { extractPartnerDraft } from "@/lib/partner-draft";
 import { extractCreationDraft } from "@/lib/creation-draft";
 import { extractMasteryHandoffs } from "@/lib/mastery-handoff";
 import { extractEduHubResources } from "@/lib/eduhub-resources";
+import { extractSkillInstallOffers } from "@/lib/skill-install";
 import ContextReferenceTree, {
   type ContextTreeItem,
 } from "@/components/chat/home/ContextReferenceTree";
@@ -204,6 +205,10 @@ const SetupCredentialCard = dynamic(
 
 const EduHubResourceCards = dynamic(
   () => import("@/components/chat/home/EduHubResourceCards").then(module => module.EduHubResourceCards),
+  { ssr: false },
+);
+const SkillInstallCards = dynamic(
+  () => import("@/components/chat/home/SkillInstallCards").then(module => module.SkillInstallCards),
   { ssr: false },
 );
 
@@ -916,6 +921,11 @@ export const AssistantMessage = memo(function AssistantMessage({
     [msg.events],
   );
 
+  const skillOffers = useMemo(
+    () => extractSkillInstallOffers(msg.events),
+    [msg.events],
+  );
+
   const body = msg.content;
 
   // Interleaved segments for the default chat surface: the message is laid
@@ -1291,6 +1301,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       {creationDraft ? <CreationDraftCard data={creationDraft} /> : null}
       {masteryHandoffs.length > 0 && <MasteryHandoffCards handoffs={masteryHandoffs} />}
       {eduHubResources ? <EduHubResourceCards resources={eduHubResources} /> : null}
+      {skillOffers.length > 0 && <SkillInstallCards offers={skillOffers} />}
     </>
   );
 });
