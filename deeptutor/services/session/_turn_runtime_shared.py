@@ -903,6 +903,8 @@ def _request_snapshot_metadata(
     if payload.get("capability_once"):
         # Kept so a regenerate runs in this mode again without adopting it.
         snapshot["capabilityOnce"] = True
+    if payload.get("select_branch_on_success"):
+        snapshot["selectBranchOnSuccess"] = True
     if attachments:
         snapshot["attachments"] = attachments
     capability_route = payload.get("capability_route")
