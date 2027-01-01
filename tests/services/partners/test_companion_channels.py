@@ -312,12 +312,15 @@ def test_global_tasks_use_existing_owner_and_channel(owner, runner, api, tmp_pat
 
 
 @pytest.mark.asyncio
-async def test_read_notes_only_for_requested_channel(owner, runner, api, model):
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_read_notes_only_for_requested_channel(owner, runner, api, model, enabled):
     from deeptutor.partners.bus.events import InboundMessage
 
     math, thesis = create(api, "线代"), create(api, "毕设")
     api.patch(BASE + "/channels/" + math, json={"notes": "矩阵进度已到第二章"})
     api.patch(BASE + "/channels/" + thesis, json={"notes": "第三组实验"})
+    if enabled:
+        assert api.patch(BASE + "/settings", json={"history_search": True}).is_success
     client = model(
         tool_round("partner_search", '{"query":"进度","channel":"线代"}'), answer("第二章")
     )
@@ -331,7 +334,7 @@ async def test_read_notes_only_for_requested_channel(owner, runner, api, model):
     )
     assert "第三组实验" in str(client.calls[0]["messages"])
     assert "矩阵进度已到第二章" not in str(client.calls[0]["messages"])
-    assert "矩阵进度已到第二章" in str(client.calls[1]["messages"])
+    assert ("矩阵进度已到第二章" in str(client.calls[1]["messages"])) is enabled
 
 
 @pytest.mark.asyncio

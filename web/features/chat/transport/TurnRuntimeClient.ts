@@ -47,6 +47,11 @@ export interface TurnRuntimeClientOptions {
   onStateChange?: (state: RuntimeConnectionState) => void;
   onDiagnostic?: (diagnostic: string) => void;
   onReconcile?: (cursor: { turnId: string; afterSeq: number }) => void;
+  /** After a dropped socket, do not repeat a start nothing has answered. The
+   *  same submission id joins a live or finished turn, but one that failed or
+   *  was stopped meanwhile would run again. The surface must look the turn up
+   *  and offer the reader a retry. */
+  abandonUnconfirmedStarts?: boolean;
 }
 
 interface PendingCommand {
@@ -65,6 +70,14 @@ const ACKNOWLEDGED_COMMAND_TYPES = new Set([
   "cancel_turn",
   "submit_user_reply",
   "user_input",
+]);
+
+const ADMISSION_COMMANDS = new Set(["start_turn", "message", "regenerate"]);
+const INVALID_COMMAND_ERRORS = new Set([
+  "invalid_command",
+  "invalid_json",
+  "unsupported_protocol_version",
+  "unknown_message_type",
 ]);
 
 function prepareCommand(command: ClientCommand): {
@@ -194,10 +207,12 @@ export class TurnRuntimeClient {
     if (!Number.isInteger(afterSeq) || afterSeq < 0)
       throw new TypeError("afterSeq is invalid");
     const nextTurnId = turnId?.trim() || null;
-    if (nextTurnId !== this.turnId) {
+    if (!nextTurnId || nextTurnId !== this.turnId) {
       this.clearReplayProbe();
       this.turnId = nextTurnId;
-      this.lastSeq = afterSeq;
+      // An empty cursor always starts at zero, even if React still has the
+      // previous turn's sequence number.
+      this.lastSeq = nextTurnId ? afterSeq : 0;
       this.buffered.clear();
       this.terminalObserved = false;
       return;
@@ -262,6 +277,10 @@ export class TurnRuntimeClient {
   }
 
   private enqueue(command: ClientCommand): PendingCommand {
+    if (this.terminalObserved && ADMISSION_COMMANDS.has(String(command.type))) {
+      // BookChat and Whisper can reuse a socket across turns.
+      this.setResumeCursor(null, 0);
+    }
     const prepared = prepareCommand(command);
     const pending: PendingCommand = {
       ...prepared,
@@ -285,7 +304,7 @@ export class TurnRuntimeClient {
     const starts = this.pending.filter(
       (item) =>
         typeof item.command.type === "string" &&
-        ["start_turn", "message", "regenerate"].includes(item.command.type),
+        ADMISSION_COMMANDS.has(item.command.type),
     );
     if (!this.turnId && !starts.some((item) => item.sentGeneration >= 0)) {
       this.pending = this.pending.filter((item) => !starts.includes(item));
@@ -308,11 +327,28 @@ export class TurnRuntimeClient {
     this.cancellation = flight;
     flight.timer = this.options.scheduler.setTimeout(() => {
       if (this.cancellation !== flight) return;
-      this.cancellation = null;
-      reject(new CommandDeliveryError());
+      this.failCancellation(new CommandDeliveryError());
     }, this.options.commandAckTimeoutMs);
     this.dispatchCancellation();
     return promise;
+  }
+
+  /** A Stop we could not confirm must not fence terminal frames forever.
+   *  Either the server refused it or the ACK never came; in both cases the
+   *  turn keeps running and its next DONE still has to reach the UI. */
+  private failCancellation(error: Error): void {
+    const flight = this.cancellation;
+    if (!flight) return;
+    this.options.scheduler.clearTimeout(flight.timer);
+    this.cancellation = null;
+    this.releaseStoppedFrames();
+    flight.reject(error);
+  }
+
+  private releaseStoppedFrames(): void {
+    this.stoppingTurn = false;
+    for (const event of this.stoppedFrames.splice(0))
+      this.options.onEvent(event);
   }
 
   private dispatchCancellation(): void {
@@ -326,9 +362,7 @@ export class TurnRuntimeClient {
       },
       (error) => {
         if (this.cancellation !== flight) return;
-        this.options.scheduler.clearTimeout(flight.timer);
-        this.cancellation = null;
-        flight.reject(error);
+        this.failCancellation(error);
       },
     );
   }
@@ -338,11 +372,9 @@ export class TurnRuntimeClient {
     if (!flight) return;
     this.options.scheduler.clearTimeout(flight.timer);
     this.cancellation = null;
-    if (accepted) {
-      this.stoppingTurn = false;
-      for (const event of this.stoppedFrames.splice(0))
-        this.options.onEvent(event);
-    }
+    // Accepted or refused, the fence is over. A refused Stop leaves the turn
+    // running; its already-received terminal frames must still be delivered.
+    this.releaseStoppedFrames();
     flight.resolve(accepted);
   }
 
@@ -357,9 +389,16 @@ export class TurnRuntimeClient {
   manualRetry(): void {
     if (this.stopped) return;
     this.reconnectAttempt = 0;
-    if (this.socket?.readyState === SOCKET_CONNECTING) return;
-    this.socket?.close();
-    this.socket = null;
+    const previous = this.socket;
+    if (previous?.readyState === SOCKET_CONNECTING) return;
+    if (previous) {
+      // The close must run while this is still the current socket: it is what
+      // drops starts that were sent and never answered.
+      this.handleClose(previous);
+      previous.close();
+      this.clearReconnect();
+      if (this.connectionState === "idle") return;
+    }
     this.connect();
   }
 
@@ -391,9 +430,13 @@ export class TurnRuntimeClient {
   private handleOpen(socket: TurnSocket): void {
     if (socket !== this.socket || this.stopped) return;
     this.generation += 1;
-    this.reconnectAttempt = 0;
+    // Do not reset the retry streak on open alone: a server that accepts then
+    // closes immediately (or a rejected handshake) would loop at 250 ms.
+    // A received frame proves the connection is healthy and resets it.
     this.setState("connected");
-    if (this.turnId) {
+    // A terminal turn has nothing to resume. Reconnecting it would make the
+    // server synthesize a second DONE for an already-closed stream.
+    if (this.turnId && !this.terminalObserved) {
       this.sendNow(
         buildResumeTurn({ turnId: this.turnId, afterSeq: this.lastSeq }),
       );
@@ -409,6 +452,7 @@ export class TurnRuntimeClient {
         this.options.onDiagnostic?.(parsed.diagnostic);
       return;
     }
+    this.reconnectAttempt = 0;
     const event = parsed.value;
     if (event.type === "command_ack") {
       const remaining: PendingCommand[] = [];
@@ -428,13 +472,11 @@ export class TurnRuntimeClient {
       return;
     }
     if (event.type === "protocol_error") {
-      if (!this.turnId &&
-          (event.error_code === "start_turn_rejected" || event.error_code === NO_LLM_ACCESS))
-        this.finishCancellation(true);
+      const code = this.settleRejectedAdmission(event.error_code, event.turn_id);
       this.options.onDiagnostic?.(
         `turn protocol error; code=${event.error_code}; retryable=${String(event.retryable)}`,
       );
-      this.options.onEvent(event);
+      this.options.onEvent(code === event.error_code ? event : { ...event, error_code: code });
       return;
     }
     if (event.type === "active_turn_info") {
@@ -447,8 +489,41 @@ export class TurnRuntimeClient {
     this.acceptStreamEvent(event as StreamEvent);
   }
 
+  private settleRejectedAdmission(errorCode: string, eventTurnId?: string): string {
+    // Schema validation happens before the server knows the turn ID. Only
+    // attribute that error to a sent start when there is no live turn.
+    const invalidStart = !eventTurnId && !this.turnId && INVALID_COMMAND_ERRORS.has(errorCode);
+    const index = this.pending.findIndex((item) => {
+      const type = String(item.command.type);
+      if (item.sentGeneration < 0 || !ADMISSION_COMMANDS.has(type)) return false;
+      if (invalidStart || errorCode === NO_LLM_ACCESS) return true;
+      return type === "regenerate"
+        ? errorCode === "regenerate_rejected"
+        : errorCode === "start_turn_rejected";
+    });
+    if (index === -1) return errorCode;
+    const [rejected] = this.pending.splice(index, 1);
+    this.clearCommandTimeout(rejected);
+    rejected.fail?.(new CommandDeliveryError());
+    if (!this.turnId) this.finishCancellation(true);
+    if (!invalidStart) return errorCode;
+    return rejected.command.type === "regenerate" ? "regenerate_rejected" : "start_turn_rejected";
+  }
+
   private acceptStreamEvent(event: StreamEvent): void {
     const eventTurnId = event.turn_id?.trim() || null;
+    // A closed turn can still publish its title/mastery metadata after the
+    // next turn started on a client reused across turns (BookChat, Whisper).
+    // Deliver it, but do not move the cursor or replay the old stream.
+    if (
+      event.type === "session_meta" &&
+      eventTurnId &&
+      eventTurnId !== this.turnId &&
+      (this.turnId || this.pending.some((item) => ADMISSION_COMMANDS.has(String(item.command.type))))
+    ) {
+      this.options.onEvent(event);
+      return;
+    }
     if (eventTurnId && eventTurnId !== this.turnId) {
       this.clearReplayProbe();
       this.turnId = eventTurnId;
@@ -513,8 +588,31 @@ export class TurnRuntimeClient {
     this.socket = null;
     this.clearReplayProbe();
     if (this.stopped) return;
+    if (this.abandonUnconfirmedStarts() && !this.turnId) {
+      // It may be running, finished, or never have arrived. Only the reader,
+      // after a look at the server's transcript, may start it again.
+      this.failCancellation(new CommandDeliveryError());
+      this.setState("idle");
+      return;
+    }
+    if (this.terminalObserved) {
+      // Post-DONE grace socket: keep it for session_meta while it lives, but
+      // do not reopen a terminal stream after a network flap.
+      this.setState("idle");
+      return;
+    }
     this.setState(this.turnId ? "recovering" : "connecting");
     this.scheduleReconnect();
+  }
+
+  private abandonUnconfirmedStarts(): boolean {
+    if (!this.options.abandonUnconfirmedStarts) return false;
+    const kept = this.pending.filter((item) =>
+      item.sentGeneration < 0 ||
+      !ADMISSION_COMMANDS.has(String(item.command.type)));
+    const abandoned = kept.length < this.pending.length;
+    this.pending = kept;
+    return abandoned;
   }
 
   private scheduleReconnect(): void {

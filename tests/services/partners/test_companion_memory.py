@@ -164,27 +164,27 @@ async def test_corrected_name_crosses_channels_but_does_not_change_account_or_no
     assert notes == {MAIN: "", math: "", thesis: "第三章已完成"}
 
 
-def test_history_search_starts_on_and_survives_restart_per_companion(owner, api):
+def test_history_search_starts_off_and_survives_restart_per_companion(owner, api):
     from deeptutor.services.companion.module_service import reset_scheduler
 
     first = api.post(BASE + "/open", json={}).json()
-    assert first["settings"]["history_search"] is True
-    changed = api.patch(BASE + "/settings", json={"history_search": False})
-    assert changed.json()["settings"] == {**first["settings"], "history_search": False}
+    assert first["settings"]["history_search"] is False
+    changed = api.patch(BASE + "/settings", json={"history_search": True})
+    assert changed.json()["settings"] == {**first["settings"], "history_search": True}
     reset_scheduler()
-    assert api.get(BASE + "/state").json()["settings"]["history_search"] is False
+    assert api.get(BASE + "/state").json()["settings"]["history_search"] is True
     other = actor_for_account(identity.save_user("bob", "dummy", "user")["id"])
     with paths.user_context(other):
-        assert api.post(BASE + "/open", json={}).json()["settings"]["history_search"] is True
+        assert api.post(BASE + "/open", json={}).json()["settings"]["history_search"] is False
     assert (
         api.patch(BASE + "/settings", json={"paused": True}).json()["settings"]["history_search"]
-        is False
+        is True
     )
     assert (
-        api.patch(BASE + "/settings", json={"history_search": True}).json()["settings"][
+        api.patch(BASE + "/settings", json={"history_search": False}).json()["settings"][
             "history_search"
         ]
-        is True
+        is False
     )
 
 
@@ -192,6 +192,7 @@ def test_saving_contact_settings_does_not_restore_revoked_search(owner, api, mon
     from deeptutor.services.companion.companion_inbox import CompanionInbox
 
     api.post(BASE + "/open", json={}).raise_for_status()
+    api.patch(BASE + "/settings", json={"history_search": True}).raise_for_status()
     patch = CompanionInbox.patch_settings
 
     def save_while_other_tab_revokes_search(self, companion_id, **changes):
@@ -233,6 +234,9 @@ async def test_search_only_returns_accessible_sources_and_keeps_current_context(
         await runner.process_message(message(owner, math, "查一下代号"))
         return tool_output(client)
 
+    assert "off" in await lookup(source="chat")
+    assert "已到第三章" not in await lookup(channel=thesis)
+    assert api.patch(BASE + "/settings", json={"history_search": True}).is_success
     text = await lookup(source="chat")
     assert "青松815" in text and "选题讨论" in text and "Chat" in text and chat_id in text
     assert "红叶404" not in text and "苍山191" not in text
@@ -241,7 +245,7 @@ async def test_search_only_returns_accessible_sources_and_keeps_current_context(
     assert api.patch(BASE + "/settings", json={"history_search": False}).is_success
     assert "青松815" not in await lookup(source="chat")
     text = await lookup(channel=thesis)
-    assert "白鹭203" not in text and "已到第三章" in text
+    assert "白鹭203" not in text and "已到第三章" not in text
     assert "苍山191" in await lookup()
     assert api.patch(BASE + "/settings", json={"history_search": True}).is_success
     assert api.patch(f"{BASE}/channels/{thesis}", json={"archived": True}).is_success
@@ -263,8 +267,7 @@ async def test_due_search_uses_original_channel_and_current_permission(
     history.append(math, "user", "代号同题427", metadata={"web_at_ms": clock()})
     history.append(thesis, "user", "代号毕设123")
     await add_chat("选题讨论", "代号原题928")
-    if not enabled:
-        assert api.patch(BASE + "/settings", json={"history_search": False}).is_success
+    assert api.patch(BASE + "/settings", json={"history_search": enabled}).is_success
     client = model(search(), search(channel="毕设"), search(source="chat"), answer("试算矩阵的秩"))
     clock.advance(minutes=1)
     (delivery,) = await restart().tick()
@@ -307,6 +310,7 @@ async def test_same_channel_name_and_other_partner_cannot_cross_private_boundari
         other = get_or_create_companion(bob)
         second = PartnerRunner(other.partner_id, other.config, MessageBus())
         other_topic = create(api, "线代")
+        api.patch(BASE + "/settings", json={"history_search": True}).raise_for_status()
         session_store_for(other.partner_id, bob).append(other_topic, "user", "代号乙的线代题")
         await add_chat("乙的普通对话", "代号乙的聊天")
         client = model(
@@ -336,6 +340,7 @@ async def test_search_tracks_available_chat_workspaces(owner, runner, api, model
     from deeptutor.services.workspace import get_content_workspace_service
     from deeptutor.services.workspace.context import workspace_context
 
+    api.patch(BASE + "/settings", json={"history_search": True}).raise_for_status()
     service = get_content_workspace_service()
     custom = service.create_workspace("课外阅读")["workspace_id"]
     with workspace_context(custom):
@@ -357,6 +362,7 @@ async def test_revoke_access_while_chat_store_is_returning(
     from deeptutor.services.workspace import get_content_workspace_service
     from deeptutor.services.workspace.context import workspace_context
 
+    api.patch(BASE + "/settings", json={"history_search": True}).raise_for_status()
     service = get_content_workspace_service()
     workspace = service.create_workspace("期末复习")["workspace_id"]
     with workspace_context(workspace):
@@ -380,7 +386,7 @@ async def test_revoke_access_while_chat_store_is_returning(
     assert ("off" if revoke == "switch" else "No past messages") in tool_output(client)
 
 
-def test_old_settings_preserve_quiet_hours_and_offer_history_search(tmp_path):
+def test_old_settings_preserve_quiet_hours_without_enabling_history_search(tmp_path):
     from dataclasses import replace
     import sqlite3
 
@@ -396,11 +402,11 @@ def test_old_settings_preserve_quiet_hours_and_offer_history_search(tmp_path):
         conn.execute("INSERT INTO settings VALUES ('old', 1, '22:00', '07:00', 'UTC', 42)")
     queue = CompanionInbox(CompanionStore(path))
     settings = queue.get_settings("old")
-    assert settings.history_search and settings.paused
+    assert not settings.history_search and settings.paused
     assert (settings.quiet_start, settings.quiet_end, settings.timezone) == (
         "22:00",
         "07:00",
         "UTC",
     )
-    queue.save_settings(replace(settings, history_search=False))
-    assert not CompanionInbox(CompanionStore(path)).get_settings("old").history_search
+    queue.save_settings(replace(settings, history_search=True))
+    assert CompanionInbox(CompanionStore(path)).get_settings("old").history_search

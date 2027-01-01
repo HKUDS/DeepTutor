@@ -388,6 +388,19 @@ async def _close_runtime_clients():
     except Exception as e:
         logger.warning(f"Failed to close agentic LLM client pool: {e}")
 
+    # The Codex provider shares one HTTP client per event loop between the
+    # pools above and providers built for a single request, which nobody
+    # closes. Retire what is left so those sockets are released as well.
+    try:
+        from deeptutor.services.llm.provider_core.openai_codex_provider import (
+            close_codex_transports,
+        )
+
+        await close_codex_transports()
+        logger.info("Codex HTTP clients closed")
+    except Exception as e:
+        logger.warning(f"Failed to close Codex HTTP clients: {e}")
+
 
 from deeptutor.services.workspace.activity import WorkspaceActivityMiddleware
 
@@ -404,6 +417,7 @@ app = FastAPI(
 
 from deeptutor.core.errors import AccessError
 from deeptutor.modules.catalog import ModuleUnavailable
+from deeptutor.services.config.kb_catalog import KnowledgeBaseCatalogError
 
 
 @app.exception_handler(AccessError)
@@ -414,6 +428,12 @@ async def access_error_handler(request: Request, exc: AccessError):
 @app.exception_handler(ModuleUnavailable)
 async def module_unavailable_handler(request: Request, exc: ModuleUnavailable):
     return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+
+@app.exception_handler(KnowledgeBaseCatalogError)
+async def knowledge_base_catalog_error_handler(request: Request, exc: KnowledgeBaseCatalogError):
+    logger.error("Unreadable knowledge base catalog on %s: %s", request.url.path, exc.__cause__)
+    return JSONResponse(status_code=500, content={"detail": str(exc)})
 
 
 app.add_middleware(WorkspaceActivityMiddleware)

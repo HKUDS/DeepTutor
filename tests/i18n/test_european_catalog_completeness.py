@@ -1,7 +1,7 @@
 """Completeness and regression checks for European web locale catalogs.
 
-Guards the seven European first-class locales (``de``, ``pl``, ``uk``, ``fr``,
-``it``, ``hu``, ``tr``) against missing keys, stale non-plural entries,
+Guards the eight European first-class locales (``de``, ``pl``, ``uk``, ``fr``,
+``it``, ``hu``, ``tr``, ``ru``) against missing keys, stale non-plural entries,
 missing CLDR plural forms, placeholder multiplicity drift, and recent English
 copy left verbatim in localized catalogs.
 """
@@ -20,7 +20,7 @@ LOCALES_DIR = WEB / "locales"
 PLACEHOLDER_RE = re.compile(r"\{\{[^}]+\}\}")
 PLURAL_SUFFIX_RE = re.compile(r"_(zero|one|two|few|many|other)$")
 
-EUROPEAN_LOCALES = ("de", "pl", "uk", "fr", "it", "hu", "tr")
+EUROPEAN_LOCALES = ("de", "pl", "uk", "fr", "it", "hu", "tr", "ru")
 LOCALES_WITH_COMMON = ("de", "fr", "it", "tr")
 
 EXTRA_PLURAL_SUFFIXES: dict[str, tuple[str, ...]] = {
@@ -31,6 +31,7 @@ EXTRA_PLURAL_SUFFIXES: dict[str, tuple[str, ...]] = {
     "it": ("many",),
     "pl": ("few", "many"),
     "uk": ("few", "many"),
+    "ru": ("few", "many"),
 }
 
 SHARED_RECENT_KEYS = (

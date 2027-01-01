@@ -72,6 +72,8 @@ async def test_delivery_baseline(companion, monkeypatch, simultaneous):
 
     runtime = module_service.create_scheduler(now_ms=now, candidate=generate, task_runner=work)
     monkeypatch.setattr(module_service, "_scheduler", runtime)
+    # Run delegated tasks in the same daytime window as the scheduled exercises.
+    runtime.queue.patch_settings(pid, timezone="Asia/Shanghai")
     bind_feishu(companion, monkeypatch, Receipts())
     channels = Channels(runtime.store, uid, pid)
     topics = [channels.create(f"频道 {i}") for i in range(4)]

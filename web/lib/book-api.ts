@@ -96,7 +96,10 @@ export interface CreateBookPayload {
   source_refs?: import("@/lib/learning-api").TopicSourceInput[];
   user_intent: string;
   chat_session_id?: string;
-  chat_selections?: Array<{ session_id: string; message_ids: number[] }>;
+  chat_selections?: Array<{
+    session_id: string;
+    message_ids: Array<number | string>;
+  }>;
   notebook_refs?: Array<Record<string, unknown>>;
   knowledge_bases?: string[];
   question_categories?: number[];

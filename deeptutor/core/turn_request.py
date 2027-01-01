@@ -227,11 +227,18 @@ class TurnRequest(BaseModel):
     reading_viewport: ReadingViewport | None = None
     timed_media_id: str | None = None
     timed_media_viewport: TimedMediaViewport | None = None
-    parent_message_id: int | None = None
+    # SQLite rowid (int) or PocketBase opaque record id (str).
+    parent_message_id: int | str | None = None
 
     # Runtime options are explicit and never passed to a capability schema.
     persist_user_message: bool = True
     regenerate: bool = False
+    # Binds a confirmed research run to the saved outline message it executes,
+    # so the store admits one run at a time for that outline, on any device.
+    # Once an attempt has been admitted, another must name the latest one in
+    # ``research_restart_of``; a late or stale request cannot, and is refused.
+    research_outline_message_id: int | None = Field(default=None, ge=1)
+    research_restart_of: str | None = Field(default=None, min_length=1, max_length=100)
     # A saved failed-turn Resend repeats the old request without changing the
     # conversation's current settings for future turns.
     preserve_session_preferences: bool = False
@@ -294,6 +301,27 @@ class TurnRequest(BaseModel):
                 stacklevel=3,
             )
         return result
+
+    @model_validator(mode="after")
+    def _check_research_attempt(self) -> TurnRequest:
+        if self.research_outline_message_id is None:
+            if self.research_restart_of:
+                raise ValueError("A research restart requires research_outline_message_id")
+            return self
+        if (
+            self.capability != "deep_research"
+            or not self.client_submission_id
+            or not self.session_id
+            or self.persist_user_message
+            or self.regenerate
+        ):
+            raise ValueError(
+                "research_outline_message_id requires a hidden deep_research request "
+                "with a session and a submission ID"
+            )
+        if self.research_restart_of == self.client_submission_id:
+            raise ValueError("A research restart requires a new submission ID")
+        return self
 
     def to_payload(self) -> dict[str, Any]:
         """Return an execution payload while preserving omitted-field semantics."""

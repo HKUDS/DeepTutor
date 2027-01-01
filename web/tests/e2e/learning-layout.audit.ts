@@ -303,6 +303,8 @@ async function installFixtures(page: Page) {
     if (path.endsWith("/learning-captures")) return json({ captures: [] });
     if (path.endsWith("/progress/visit")) return json({ progress });
 
+    if (path === "/api/mastery-paths/review-strategies")
+      return json({ strategies: [] });
     if (path === `/api/mastery-paths/topics/${MASTERY_ID}`)
       return json(masteryTopic);
     if (path === `/api/mastery-paths/topics/${MASTERY_ID}/sessions`)
@@ -439,6 +441,36 @@ test.describe("book reader layout", () => {
       .evaluate((element) => getComputedStyle(element).transitionDuration);
     expect(Number.parseFloat(duration)).toBeLessThanOrEqual(0.001);
   });
+});
+
+test("long mastery goals leave the profile and first session readable", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await installFixtures(page);
+  await page.route(
+    (url) => url.pathname === `/api/mastery-paths/topics/${MASTERY_ID}`,
+    (route) => route.fulfill({
+      json: {
+        ...masteryTopic,
+        metadata: {
+          ...masteryTopic.metadata,
+          goal: "Explain how repeated practice changes synaptic strength. ".repeat(30),
+        },
+        learner_profile: {
+          prior_knowledge: "Basic neuroscience",
+          target_level: "Explain long-term potentiation",
+          time_budget: "One hour per week",
+          preferences: "Use worked examples",
+          notes: "",
+        },
+      },
+    }),
+  );
+  await page.goto(`/learning/mastery/${MASTERY_ID}`, { waitUntil: "domcontentloaded" });
+
+  await expect(page.getByText("Basic neuroscience")).toBeInViewport({ ratio: 0.99 });
+  await expect(
+    page.locator("aside").getByRole("button", { name: /Long-term potentiation/ }),
+  ).toBeInViewport({ ratio: 0.99 });
 });
 
 test.describe("mastery study layout", () => {

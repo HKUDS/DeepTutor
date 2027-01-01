@@ -53,6 +53,7 @@ _RESPONSE_LANGUAGE_ALIASES: dict[str, str] = {
     "francais": "fr",
     "german": "de",
     "russian": "ru",
+    "русский": "ru",
     "portuguese": "pt",
     "português": "pt",
     "turkish": "tr",

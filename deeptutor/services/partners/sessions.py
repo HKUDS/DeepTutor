@@ -18,6 +18,7 @@ import threading
 from typing import Any
 
 from deeptutor.partners.helpers import safe_filename
+from deeptutor.services.partners.turn_failure import present_saved_failure, saved_failure
 
 logger = logging.getLogger(__name__)
 
@@ -321,6 +322,7 @@ class PartnerSessionStore:
                     except (UnicodeDecodeError, json.JSONDecodeError):
                         continue
                     if _is_message_record(data):
+                        present_saved_failure(data)
                         records.append(data)
         except OSError:
             if strict_io:
@@ -443,6 +445,8 @@ class PartnerSessionStore:
         end = total if cursor is None else min(cursor, total)
         start = max(0, end - capped_limit)
         page = list(window)
+        for record in page:
+            present_saved_failure(record)
         redact_private_message_metadata(page)
         return {
             "messages": page,
@@ -529,6 +533,7 @@ class PartnerSessionStore:
             "message_count": len(records),
             "updated_at": datetime.fromtimestamp(path.stat().st_mtime).isoformat(),
             "last_message": str(last.get("content", ""))[:200],
+            **({"last_failure": failure} if (failure := saved_failure(last)) else {}),
             "archived": archived,
             **self._origin(records),
         }

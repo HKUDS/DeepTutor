@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from deeptutor.knowledge.manager import KnowledgeBaseManager
 from deeptutor.multi_user.knowledge_access import resolve_kb_manifest
 
@@ -68,3 +70,36 @@ def test_empty_reference_yields_no_manifest(mu_isolated_root, as_user) -> None:
     with as_user("u_alice", role="user"):
         assert resolve_kb_manifest("") is None
         assert resolve_kb_manifest(None) is None
+
+
+@pytest.mark.asyncio
+async def test_kb_config_access_respects_grants_and_same_name_libraries(
+    mu_isolated_root, as_user, monkeypatch
+):
+    from deeptutor.api.routers import knowledge
+    from deeptutor.core.errors import AccessError
+    from deeptutor.multi_user.grants import save_grant
+    from deeptutor.multi_user.knowledge_access import admin_kb_manager, current_kb_manager
+
+    with as_user("u_admin", role="admin"):
+        admin = admin_kb_manager()
+        _make_kb(admin, "demo", "shared.pdf")
+        admin.config_service.set_search_mode("demo", "global")
+    with as_user("u_alice", role="user"):
+        _make_kb(current_kb_manager(), "demo", "personal.pdf")
+        with pytest.raises(AccessError) as denied:
+            await knowledge.get_kb_config("admin:kb:demo")
+        assert denied.value.status_code == 403
+    with as_user("u_admin", role="admin"):
+        monkeypatch.setattr(
+            "deeptutor.multi_user.grants.get_user_by_id",
+            lambda uid: ("alice", {"role": "user"}) if uid == "u_alice" else None,
+        )
+        save_grant("u_alice", {"knowledge_bases": [{"resource_id": "admin:kb:demo"}]})
+    with as_user("u_alice", role="user"):
+        await knowledge.update_kb_config("demo", {"search_mode": "local"})
+        assert (await knowledge.get_kb_config("demo"))["config"]["search_mode"] == "local"
+        assert (await knowledge.get_kb_config("admin:kb:demo"))["config"]["search_mode"] == "global"
+        with pytest.raises(AccessError) as denied:
+            await knowledge.update_kb_config("admin:kb:demo", {"search_mode": "local"})
+        assert denied.value.status_code == 403

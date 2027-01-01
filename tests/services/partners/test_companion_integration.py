@@ -25,6 +25,8 @@ async def test_quote_and_chat_while_two_timers_and_a_task_finish(
     scenario, api, owner, runner, model, monkeypatch
 ):
     clock, runtime, original, restart = scenario
+    # The fixture delivers at 20:00 UTC, which can be quiet hours on the host.
+    runtime.queue.patch_settings(runner.partner_id, timezone="UTC")
     pid = runner.partner_id
     runtime.agreements.delete(owner.id, original.agreement_id)
     math, thesis = create(api, "线代"), create(api, "毕设")

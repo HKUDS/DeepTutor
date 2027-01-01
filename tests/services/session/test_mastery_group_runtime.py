@@ -77,7 +77,9 @@ async def test_runtime_forwards_group_map_not_display_summary(monkeypatch):
     adapter = LearningTurnAdapter()
     adapter._publish_live_event = publish
     result = await adapter._grade_submitted_card_answer(
-        SimpleNamespace(session_id="session", turn_id="turn"),
+        SimpleNamespace(
+            session_id="session", turn_id="turn", payload={"mastery_session_mode": "review"}
+        ),
         path_id="path",
         answer={
             "question_id": "group",
@@ -87,6 +89,7 @@ async def test_runtime_forwards_group_map_not_display_summary(monkeypatch):
     )
     assert result["question_id"] == "group"
     assert calls[0]["answers"] == {"first": "A", "second": "B"}
+    assert calls[0]["_mastery_session_mode"] == "review"
     assert calls[0].get("answer", "") != "display only"
     assert len(published) == 2
 
@@ -193,7 +196,7 @@ async def test_rejected_group_answer_emits_card_recovery_event(monkeypatch, grou
     adapter = LearningTurnAdapter()
     adapter._publish_live_event = publish
     result = await adapter._grade_submitted_card_answer(
-        SimpleNamespace(session_id="session", turn_id="turn"),
+        SimpleNamespace(session_id="session", turn_id="turn", payload={}),
         path_id="path",
         answer={
             "question_id": "group",
@@ -312,7 +315,9 @@ async def test_old_card_replay_checks_actual_submission_without_changing_history
     active_before = store.get_active_interaction("path").model_dump()
     revision = store.load("path").version
     result = await adapter._grade_submitted_card_answer(
-        SimpleNamespace(session_id="review", turn_id="reply"),
+        SimpleNamespace(
+            session_id="review", turn_id="reply", payload={"mastery_session_mode": "review"}
+        ),
         path_id="path",
         answer={
             "question_id": "old",

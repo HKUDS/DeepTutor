@@ -1,0 +1,694 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bias-variance &amp; regularization · 偏差-方差权衡与过拟合</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --primary: #b0501e;
+  --primary-soft: #faece7;
+  --blue: #185fa5;
+  --blue-soft: #e6f1fb;
+  --teal: #0f6e56;
+  --teal-soft: rgba(15, 110, 86, 0.10);
+  --purple: #534ab7;
+  --canvas-bg: #fcfbf8;
+  --grid: #efede7;
+  --axis: #d8d4ca;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --primary: #d4734b;
+    --primary-soft: rgba(212, 115, 75, 0.18);
+    --blue: #85b7eb;
+    --blue-soft: rgba(133, 183, 235, 0.16);
+    --teal: #5dcaa5;
+    --teal-soft: rgba(93, 202, 165, 0.12);
+    --purple: #afa9ec;
+    --canvas-bg: #1e1c1a;
+    --grid: #2b2825;
+    --axis: #46423d;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(14px, 2vw, 20px) clamp(14px, 2.6vw, 28px) clamp(16px, 2vw, 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle { margin: 3px 0 0; color: var(--muted-ink); font-size: 13px; }
+.toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.5px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+  white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px 12px;
+}
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 9px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.swatch { width: 14px; height: 2.5px; border-radius: 99px; display: inline-block; }
+.regime-pill {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 7px;
+}
+.regime-pill.sweet { background: var(--teal-soft); color: var(--teal); }
+.regime-pill.under { background: var(--blue-soft); color: var(--blue); }
+.regime-pill.over { background: var(--primary-soft); color: var(--primary); }
+.stage-grid {
+  display: grid;
+  grid-template-columns: 1.24fr 1fr;
+  gap: 14px;
+  align-items: stretch;
+}
+.viz-box {
+  min-width: 0;
+  background: var(--canvas-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px 6px;
+  display: flex;
+  flex-direction: column;
+}
+.viz-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--muted-ink);
+  margin-bottom: 4px;
+}
+.viz-head strong { color: var(--ink); font-weight: 550; }
+svg#fitSvg, svg#uSvg { display: block; width: 100%; height: auto; }
+svg#uSvg { cursor: pointer; }
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.24fr 1fr;
+  gap: 12px;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.ctrl-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 10px;
+  align-items: center;
+}
+.ctrl-row label { font-size: 12.5px; font-weight: 500; }
+.ctrl-row output {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+}
+input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label { font-size: 11.5px; color: var(--muted-ink); }
+.kpi-val {
+  margin-top: 2px;
+  font-size: clamp(18px, 2vw, 22px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.kpi-val.blue { color: var(--blue); }
+.kpi-val.primary { color: var(--primary); }
+.kpi-val.purple { color: var(--purple); }
+.btn-mini {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--ink);
+  font: 500 11.5px/1 inherit;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.btn-mini:hover { background: var(--secondary); }
+.insight { margin-top: auto; font-size: 12.5px; line-height: 1.5; color: var(--muted-ink); }
+@media (max-width: 780px) {
+  .stage-grid, .bottom-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  .kpi-strip { grid-template-columns: 1fr; gap: 6px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Bias-variance &amp; regularization</h1>
+      <p class="subtitle" data-i18n="subtitle">Compare polynomial complexity and L2 weight decay against the U-shaped train vs. test error curve.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Model regime">
+        <button type="button" data-preset="under" aria-pressed="false" data-i18n="pUnder">Underfit</button>
+        <button type="button" data-preset="sweet" aria-pressed="true" data-i18n="pSweet">Sweet Spot</button>
+        <button type="button" data-preset="over" aria-pressed="false" data-i18n="pOver">Overfit</button>
+        <button type="button" data-preset="ridge" aria-pressed="false" data-i18n="pRidge">Ridge L2</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="surface">
+    <div class="stage-head">
+      <div class="legend">
+        <span class="legend-item"><span class="swatch" style="background:var(--primary)"></span><span data-i18n="legFit">Fitted model ŷ(x)</span></span>
+        <span class="legend-item"><span class="swatch" style="background:var(--muted-ink);opacity:.55"></span><span data-i18n="legTrue">True sin(x)</span></span>
+        <span class="legend-item"><i class="dot" style="background:var(--blue)"></i><span data-i18n="legTr">Train (14)</span></span>
+        <span class="legend-item"><i class="dot" style="background:var(--teal)"></i><span data-i18n="legTe">Test (14)</span></span>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <button type="button" class="btn-mini" id="resampleBtn" data-i18n="btnResample">Resample Data</button>
+        <span class="regime-pill sweet" id="regimePill">Sweet Spot</span>
+      </div>
+    </div>
+
+    <div class="stage-grid">
+      <div class="viz-box">
+        <div class="viz-head">
+          <strong data-i18n="fitTitle">Polynomial Fit on Noisy Sinusoid</strong>
+          <span id="degBadge" style="font-variant-numeric:tabular-nums"></span>
+        </div>
+        <svg id="fitSvg" viewBox="0 0 520 264" role="img" aria-label="Fitted polynomial curve over train and test points"></svg>
+      </div>
+
+      <div class="viz-box">
+        <div class="viz-head">
+          <strong data-i18n="uTitle">Train vs. Test MSE (U-Curve)</strong>
+          <span data-i18n="uHint">Click any degree d</span>
+        </div>
+        <svg id="uSvg" viewBox="0 0 420 264" role="img" aria-label="U-shaped bias-variance train versus test MSE chart"></svg>
+      </div>
+    </div>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="ctrl-row">
+        <label for="degEl" data-i18n="lblDeg">Polynomial degree (d)</label>
+        <output id="outDeg">4</output>
+        <input id="degEl" type="range" min="1" max="12" step="1" value="4">
+      </div>
+      <div class="ctrl-row">
+        <label for="noiseEl" data-i18n="lblNoise">Data noise level (σ)</label>
+        <output id="outNoise">0.20</output>
+        <input id="noiseEl" type="range" min="0.04" max="0.44" step="0.02" value="0.20">
+      </div>
+      <div class="ctrl-row">
+        <label for="lamEl" data-i18n="lblLam">L2 Regularization (λ)</label>
+        <output id="outLam">0</output>
+        <input id="lamEl" type="range" min="0" max="100" step="1" value="0">
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label" data-i18n="kpiTr">Train MSE</div>
+          <div class="kpi-val blue" id="valTr">0.032</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiTe">Test MSE</div>
+          <div class="kpi-val primary" id="valTe">0.045</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiNorm">Weight Norm ‖w‖₂</div>
+          <div class="kpi-val purple" id="valNorm">2.4</div>
+        </div>
+      </div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const I18N = {
+    en: {
+      title: "Bias-variance & regularization",
+      subtitle: "Vary polynomial degree, noise, and L2 weight decay to inspect underfitting, generalization, and overfitting.",
+      pUnder: "Underfit", pSweet: "Sweet Spot", pOver: "Overfit", pRidge: "Ridge L2",
+      legFit: "Fitted ŷ(x)", legTrue: "True f(x)", legTr: "Train", legTe: "Test",
+      btnResample: "Resample Data",
+      fitTitle: "Polynomial Fit on Noisy Sinusoid", uTitle: "Train vs. Test MSE (U-Curve)", uHint: "Click any degree d",
+      lblDeg: "Polynomial degree (d)", lblNoise: "Data noise level (σ)", lblLam: "L2 Regularization (λ)",
+      kpiTr: "Train MSE", kpiTe: "Test MSE", kpiNorm: "Weight Norm ‖w‖₂",
+      rUnder: "High Bias · Underfitting", rSweet: "Sweet Spot · Generalizes", rOver: "High Variance · Overfitting",
+      insUnder: (d, te) => `Degree d = ${d} is too stiff to follow the sine wave (high bias), leaving both Train and Test MSE elevated (${te}).`,
+      insOver: (d, tr, te) => `At d = ${d}, the curve memorizes training noise (Train MSE ${tr}) while oscillating wildly on unseen test points (${te}). Raise λ to tame it!`,
+      insRidge: (d, lam, w) => `L2 penalty λ = ${lam} shrinks high-degree (d = ${d}) weights down to ‖w‖₂ = ${w}, smoothing out wild variance without dropping degree.`,
+      insSweet: (d, te) => `Degree d = ${d} hits the bottom of the U-curve (Test MSE ${te}), capturing true curvature without chasing observation noise.`
+    },
+    zh: {
+      title: "偏差-方差权衡与过拟合",
+      subtitle: "调节多项式阶数、噪声水平与 L2 正则化强度，直观对比欠拟合、最佳泛化与过拟合的 U 型误差曲线。",
+      pUnder: "欠拟合", pSweet: "最佳平衡", pOver: "过拟合", pRidge: "L2 正则化",
+      legFit: "多项式拟合 ŷ(x)", legTrue: "真实曲线 f(x)", legTr: "训练集", legTe: "测试集",
+      btnResample: "重新采样数据",
+      fitTitle: "含噪正弦数据多项式拟合", uTitle: "训练 vs 测试 MSE（U 型曲线）", uHint: "点击任意阶数 d",
+      lblDeg: "多项式阶数 (d)", lblNoise: "样本噪声强度 (σ)", lblLam: "L2 正则化系数 (λ)",
+      kpiTr: "训练集 MSE", kpiTe: "测试集 MSE", kpiNorm: "权重范数 ‖w‖₂",
+      rUnder: "高偏差 · 欠拟合", rSweet: "黄金平衡 · 泛化良好", rOver: "高方差 · 严重过拟合",
+      insUnder: (d, te) => `d = ${d} 阶模型表达力不足（高偏差），无法贴合正弦波动，训练与测试误差双高（Test MSE = ${te}）。`,
+      insOver: (d, tr, te) => `d = ${d} 阶曲线死记硬背训练噪声（Train MSE = ${tr}），在测试点上剧烈震荡（Test MSE = ${te}）；试试调高 L2 正则化 λ！`,
+      insRidge: (d, lam, w) => `L2 正则化 λ = ${lam} 将高阶（d = ${d}）权重压缩至 ‖w‖₂ = ${w}，在不降阶的情况下有效抚平震荡、降低方差。`,
+      insSweet: (d, te) => `d = ${d} 阶落在 U 型测试误差曲线谷底（Test MSE = ${te}），精准捕获真实规律而不过度追逐噪声。`
+    }
+  };
+
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0; a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  const trueFn = (x) => Math.sin(1.25 * Math.PI * x);
+
+  function generateRawSamples(seed) {
+    const rng = mulberry32(seed);
+    const randn = () => Math.sqrt(-2 * Math.log(Math.max(1e-7, rng()))) * Math.cos(2 * Math.PI * rng());
+    const train = [], test = [];
+    for (let i = 0; i < 14; i++) {
+      const x = -0.94 + (i / 13) * 1.88 + (rng() - 0.5) * 0.05;
+      train.push({ x: Math.max(-0.98, Math.min(0.98, x)), eps: randn() });
+    }
+    for (let i = 0; i < 14; i++) {
+      const x = -0.90 + (i / 13) * 1.80 + (rng() - 0.5) * 0.07;
+      test.push({ x: Math.max(-0.98, Math.min(0.98, x)), eps: randn() });
+    }
+    return { train, test };
+  }
+
+  // Fit polynomial of degree d with Ridge penalty lambda (unpenalized intercept)
+  function fitPoly(trainPts, d, lam) {
+    const m = d + 1;
+    const A = Array.from({ length: m }, () => new Array(m).fill(0));
+    const b = new Array(m).fill(0);
+    for (const pt of trainPts) {
+      const powers = new Array(m);
+      powers[0] = 1;
+      for (let j = 1; j < m; j++) powers[j] = powers[j - 1] * pt.x;
+      for (let r = 0; r < m; r++) {
+        b[r] += powers[r] * pt.y;
+        for (let c = 0; c < m; c++) A[r][c] += powers[r] * powers[c];
+      }
+    }
+    for (let j = 1; j < m; j++) A[j][j] += lam + 1e-10;
+    A[0][0] += 1e-10;
+
+    // Gaussian elimination with partial pivoting
+    for (let i = 0; i < m; i++) {
+      let piv = i;
+      for (let r = i + 1; r < m; r++) if (Math.abs(A[r][i]) > Math.abs(A[piv][i])) piv = r;
+      if (piv !== i) { [A[i], A[piv]] = [A[piv], A[i]]; [b[i], b[piv]] = [b[piv], b[i]]; }
+      const diag = A[i][i] || 1e-12;
+      for (let r = i + 1; r < m; r++) {
+        const f = A[r][i] / diag;
+        for (let c = i; c < m; c++) A[r][c] -= f * A[i][c];
+        b[r] -= f * b[i];
+      }
+    }
+    const w = new Array(m).fill(0);
+    for (let i = m - 1; i >= 0; i--) {
+      let s = b[i];
+      for (let c = i + 1; c < m; c++) s -= A[i][c] * w[c];
+      w[i] = s / (A[i][i] || 1e-12);
+    }
+    return w;
+  }
+
+  function evalPoly(w, x) {
+    let y = 0, p = 1;
+    for (let i = 0; i < w.length; i++) { y += w[i] * p; p *= x; }
+    return y;
+  }
+
+  function mse(pts, w) {
+    let s = 0;
+    for (const pt of pts) { const e = evalPoly(w, pt.x) - pt.y; s += e * e; }
+    return s / pts.length;
+  }
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let seed = 42;
+  let rawSamples = generateRawSamples(seed);
+  let degree = 4;
+  let noise = 0.20;
+  let lamSlider = 0;
+  let activePreset = "sweet";
+
+  const fitSvg = document.getElementById("fitSvg");
+  const uSvg = document.getElementById("uSvg");
+  const degEl = document.getElementById("degEl");
+  const noiseEl = document.getElementById("noiseEl");
+  const lamEl = document.getElementById("lamEl");
+  const outDeg = document.getElementById("outDeg");
+  const outNoise = document.getElementById("outNoise");
+  const outLam = document.getElementById("outLam");
+  const degBadge = document.getElementById("degBadge");
+  const regimePill = document.getElementById("regimePill");
+  const valTr = document.getElementById("valTr");
+  const valTe = document.getElementById("valTe");
+  const valNorm = document.getElementById("valNorm");
+  const insightEl = document.getElementById("insight");
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function getLambda() {
+    if (lamSlider === 0) return 0;
+    return Math.pow(10, -5 + (lamSlider / 100) * 5.2);
+  }
+  function fmtLam(v) {
+    if (v === 0) return "0";
+    if (v < 0.001) return v.toExponential(1);
+    if (v < 0.1) return v.toFixed(4);
+    return v.toFixed(2);
+  }
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const colPri = cssVar("--primary");
+    const colBlue = cssVar("--blue");
+    const colTeal = cssVar("--teal");
+    const colGrid = cssVar("--grid");
+    const colAxis = cssVar("--axis");
+    const colMuted = cssVar("--muted-ink");
+    const colCard = cssVar("--card");
+
+    const lam = getLambda();
+    const trainPts = rawSamples.train.map(p => ({ x: p.x, y: trueFn(p.x) + p.eps * noise }));
+    const testPts = rawSamples.test.map(p => ({ x: p.x, y: trueFn(p.x) + p.eps * noise }));
+
+    const allFits = [];
+    for (let d = 1; d <= 12; d++) {
+      const w = fitPoly(trainPts, d, lam);
+      allFits.push({ d, w, tr: mse(trainPts, w), te: mse(testPts, w) });
+    }
+    const cur = allFits[degree - 1];
+    const bestTest = allFits.reduce((b, it) => (it.te < b.te ? it : b), allFits[0]);
+    const wNorm = Math.sqrt(cur.w.slice(1).reduce((a, v) => a + v * v, 0));
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-preset]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.preset === activePreset)));
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+
+    outDeg.textContent = String(degree);
+    outNoise.textContent = noise.toFixed(2);
+    outLam.textContent = fmtLam(lam);
+    degBadge.textContent = `d = ${degree} · λ = ${fmtLam(lam)}`;
+
+    valTr.textContent = cur.tr.toFixed(3);
+    valTe.textContent = cur.te > 9.99 ? ">9.99" : cur.te.toFixed(3);
+    valNorm.textContent = wNorm > 999 ? wNorm.toExponential(1) : wNorm.toFixed(1);
+
+    const isUnder = degree <= 2;
+    const isOver = !isUnder && cur.te > Math.max(bestTest.te * 1.65, cur.tr * 2.6 + 0.04);
+    if (isUnder) {
+      regimePill.className = "regime-pill under";
+      regimePill.textContent = t.rUnder;
+      insightEl.textContent = t.insUnder(degree, cur.te.toFixed(3));
+    } else if (isOver) {
+      regimePill.className = "regime-pill over";
+      regimePill.textContent = t.rOver;
+      insightEl.textContent = t.insOver(degree, cur.tr.toFixed(3), cur.te > 9.99 ? ">9.99" : cur.te.toFixed(3));
+    } else if (degree >= 8 && lam > 0) {
+      regimePill.className = "regime-pill sweet";
+      regimePill.textContent = t.rSweet;
+      insightEl.textContent = t.insRidge(degree, fmtLam(lam), wNorm.toFixed(1));
+    } else {
+      regimePill.className = "regime-pill sweet";
+      regimePill.textContent = t.rSweet;
+      insightEl.textContent = t.insSweet(degree, cur.te.toFixed(3));
+    }
+
+    // 1. Fit SVG
+    fitSvg.replaceChildren();
+    const FW = 520, FH = 264;
+    const fPad = { l: 38, r: 16, t: 16, b: 26 };
+    const fpw = FW - fPad.l - fPad.r, fph = FH - fPad.t - fPad.b;
+    const fxOf = (x) => fPad.l + ((x + 1.05) / 2.1) * fpw;
+    const fyOf = (y) => fPad.t + ((1.7 - Math.max(-1.7, Math.min(1.7, y))) / 3.4) * fph;
+
+    [-1.5, -1, 0, 1, 1.5].forEach(yv => {
+      const y = fyOf(yv);
+      fitSvg.append(svgEl("line", { x1: fPad.l, y1: y, x2: FW - fPad.r, y2: y, stroke: yv === 0 ? colAxis : colGrid, "stroke-width": 1 }));
+      fitSvg.append(svgEl("text", { x: fPad.l - 6, y: y + 3.5, "text-anchor": "end", fill: colMuted, "font-size": 10 }, yv.toFixed(1)));
+    });
+    [-1, -0.5, 0, 0.5, 1].forEach(xv => {
+      const x = fxOf(xv);
+      fitSvg.append(svgEl("line", { x1: x, y1: fPad.t, x2: x, y2: FH - fPad.b, stroke: xv === 0 ? colAxis : colGrid, "stroke-width": 1 }));
+      fitSvg.append(svgEl("text", { x, y: FH - fPad.b + 15, "text-anchor": "middle", fill: colMuted, "font-size": 10 }, String(xv)));
+    });
+
+    // True sine curve
+    const truePts = [];
+    for (let i = 0; i <= 120; i++) {
+      const x = -1.0 + (i / 120) * 2.0;
+      truePts.push(`${i ? "L" : "M"}${fxOf(x).toFixed(1)} ${fyOf(trueFn(x)).toFixed(1)}`);
+    }
+    fitSvg.append(svgEl("path", { d: truePts.join(" "), fill: "none", stroke: colMuted, "stroke-width": 1.6, "stroke-dasharray": "5 4", "stroke-opacity": 0.7 }));
+
+    // Fitted curve
+    const fitPts = [];
+    for (let i = 0; i <= 140; i++) {
+      const x = -1.0 + (i / 140) * 2.0;
+      fitPts.push(`${i ? "L" : "M"}${fxOf(x).toFixed(1)} ${fyOf(evalPoly(cur.w, x)).toFixed(1)}`);
+    }
+    fitSvg.append(svgEl("path", { d: fitPts.join(" "), fill: "none", stroke: colPri, "stroke-width": 2.6, "stroke-linecap": "round" }));
+
+    // Test then train points
+    for (const pt of testPts) {
+      fitSvg.append(svgEl("circle", { cx: fxOf(pt.x), cy: fyOf(pt.y), r: 4.1, fill: colTeal, stroke: colCard, "stroke-width": 1.4, opacity: 0.9 }));
+    }
+    for (const pt of trainPts) {
+      fitSvg.append(svgEl("circle", { cx: fxOf(pt.x), cy: fyOf(pt.y), r: 4.5, fill: colBlue, stroke: colCard, "stroke-width": 1.6 }));
+    }
+
+    // 2. U-curve SVG
+    uSvg.replaceChildren();
+    const UW = 420, UH = 264;
+    const uPad = { l: 42, r: 16, t: 18, b: 30 };
+    const upw = UW - uPad.l - uPad.r, uph = UH - uPad.t - uPad.b;
+    const uxOf = (d) => uPad.l + ((d - 1) / 11) * upw;
+    const yCap = Math.min(1.6, Math.max(0.55, Math.max(...allFits.slice(0, 10).map(f => Math.min(1.6, f.te))) * 1.12));
+    const uyOf = (v) => uPad.t + (1 - Math.min(yCap, v) / yCap) * uph;
+
+    // Sweet-spot band around bestTest.d
+    const bx = uxOf(bestTest.d);
+    uSvg.append(svgEl("rect", {
+      x: Math.max(uPad.l, bx - 16), y: uPad.t, width: 32, height: uph, rx: 4,
+      fill: colTeal, "fill-opacity": 0.10
+    }));
+
+    [0, 0.25, 0.5, 0.75, 1].forEach(frac => {
+      const y = uPad.t + (1 - frac) * uph;
+      uSvg.append(svgEl("line", { x1: uPad.l, y1: y, x2: UW - uPad.r, y2: y, stroke: frac === 0 ? colAxis : colGrid, "stroke-width": 1 }));
+      uSvg.append(svgEl("text", { x: uPad.l - 6, y: y + 3.5, "text-anchor": "end", fill: colMuted, "font-size": 9.5 }, (frac * yCap).toFixed(2)));
+    });
+    for (let d = 1; d <= 12; d++) {
+      const x = uxOf(d);
+      if (d === 1 || d % 2 === 0 || d === degree) {
+        uSvg.append(svgEl("text", { x, y: UH - uPad.b + 15, "text-anchor": "middle", fill: d === degree ? colPri : colMuted, "font-size": 10, "font-weight": d === degree ? 700 : 400 }, String(d)));
+      }
+    }
+    uSvg.append(svgEl("text", { x: uPad.l + upw / 2, y: UH - 2, "text-anchor": "middle", fill: colMuted, "font-size": 10 }, lang === "zh" ? "多项式阶数 d" : "Polynomial degree d"));
+
+    const trD = allFits.map((f, i) => `${i ? "L" : "M"}${uxOf(f.d).toFixed(1)} ${uyOf(f.tr).toFixed(1)}`).join(" ");
+    const teD = allFits.map((f, i) => `${i ? "L" : "M"}${uxOf(f.d).toFixed(1)} ${uyOf(f.te).toFixed(1)}`).join(" ");
+    uSvg.append(svgEl("path", { d: trD, fill: "none", stroke: colBlue, "stroke-width": 2.2, "stroke-dasharray": "5 3" }));
+    uSvg.append(svgEl("path", { d: teD, fill: "none", stroke: colPri, "stroke-width": 2.5 }));
+
+    // Active degree vertical guide & dots
+    const cx = uxOf(degree);
+    uSvg.append(svgEl("line", { x1: cx, y1: uPad.t, x2: cx, y2: UH - uPad.b, stroke: colPri, "stroke-width": 1.3, "stroke-dasharray": "3 3", "stroke-opacity": 0.65 }));
+    uSvg.append(svgEl("circle", { cx, cy: uyOf(cur.tr), r: 4.2, fill: colBlue, stroke: colCard, "stroke-width": 1.6 }));
+    uSvg.append(svgEl("circle", { cx, cy: uyOf(cur.te), r: 5.2, fill: colPri, stroke: colCard, "stroke-width": 2 }));
+
+    // Inline curve labels (placed cleanly in open center-right zone away from d=12 spike)
+    uSvg.append(svgEl("text", { x: uxOf(9.4), y: uPad.t + 12, "text-anchor": "end", fill: colPri, "font-size": 10.5, "font-weight": 650 }, lang === "zh" ? "— 测试 MSE" : "— Test MSE"));
+    uSvg.append(svgEl("text", { x: uxOf(9.4), y: uPad.t + 26, "text-anchor": "end", fill: colBlue, "font-size": 10.5, "font-weight": 600 }, lang === "zh" ? "┄ 训练 MSE" : "┄ Train MSE"));
+  }
+
+  uSvg.addEventListener("click", (e) => {
+    const rect = uSvg.getBoundingClientRect();
+    const sx = ((e.clientX - rect.left) / rect.width) * 420;
+    const d = Math.max(1, Math.min(12, Math.round(1 + ((sx - 42) / (420 - 58)) * 11)));
+    degree = d;
+    degEl.value = String(d);
+    activePreset = "";
+    render();
+  });
+
+  degEl.oninput = () => { degree = Number(degEl.value); activePreset = ""; render(); };
+  noiseEl.oninput = () => { noise = Number(noiseEl.value); activePreset = ""; render(); };
+  lamEl.oninput = () => { lamSlider = Number(lamEl.value); activePreset = ""; render(); };
+  document.getElementById("resampleBtn").onclick = () => { seed += 13; rawSamples = generateRawSamples(seed); render(); };
+
+  document.querySelectorAll("[data-preset]").forEach(b => b.onclick = () => {
+    activePreset = b.dataset.preset;
+    if (activePreset === "under") { degree = 1; lamSlider = 0; }
+    if (activePreset === "sweet") { degree = 4; lamSlider = 0; }
+    if (activePreset === "over") { degree = 11; lamSlider = 0; }
+    if (activePreset === "ridge") { degree = 11; lamSlider = 52; }
+    degEl.value = String(degree); lamEl.value = String(lamSlider);
+    render();
+  });
+  document.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => { lang = b.dataset.lang; render(); });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

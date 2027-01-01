@@ -18,15 +18,19 @@ def signature_from_config(config: Any) -> EmbeddingSignature:
     # already role-aware before signatures gained this field keep the blank
     # value to avoid invalidating compatible indexes.
     role_semantics = "jina-task" if binding == "jina" else ""
+    index_dimension = getattr(config, "index_dimension", None)
     return EmbeddingSignature(
         binding=binding,
         model=(getattr(config, "model", "") or "").strip(),
-        dimension=int(getattr(config, "dim", 0) or 0),
+        dimension=int(getattr(config, "dim", 0) or 0)
+        if index_dimension is None
+        else index_dimension,
         base_url=(
             getattr(config, "effective_url", None) or getattr(config, "base_url", None) or ""
         ).strip(),
         api_version=(getattr(config, "api_version", "") or "").strip(),
         role_semantics=role_semantics,
+        recovery_token=getattr(config, "index_inference_token", None),
     )
 
 

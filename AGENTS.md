@@ -77,8 +77,13 @@ Multi-stage pipelines that own the turn:
 | `visualize`      | analyzing → generating → reviewing (SVG / Chart.js / Mermaid / HTML; or routes to Manim sub-stages via `render_type`) |
 | `math_animator`  | concept_analysis → concept_design → code_generation → code_retry → summary → render_output |
 | `mastery_path`   | responding (Guided Learning — chat loop + mastery tools, gated per topic type) |
+| `partner`        | responding (internal companion for an authenticated Partner session) |
 | `immersive_reading` | responding (document- or timestamp-grounded media reading loop) |
 | `video_lesson`   | code_generation → render_check → render_output (Remotion lesson played live in the browser, with TTS narration) |
+| `audio_overview` | retrieving → script_writing → voice_generation → publishing (grounded two-voice audio overview + transcript from a knowledge base) |
+
+Capabilities are declared per module in `deeptutor/modules/manifests/*.json`
+(`capabilities` key); update this table when a manifest adds or renames one.
 
 All capabilities converge on `emit_capability_result()` in
 `deeptutor/agents/_shared/capability_result.py` so every turn emits the same envelope
@@ -120,7 +125,7 @@ deeptutor start                   # backend + frontend together
 Examples beyond core require their owning modules; use `deeptutor module list`
 to inspect installed/enabled/ready states and `deeptutor plugin list` to discover
 registered capabilities and tools. Source Web startup also needs Node.js 22 LTS
-and `npm ci --legacy-peer-deps` in `web/`. CLI-only source users can skip frontend
+and `npm ci` in `web/`. CLI-only source users can skip frontend
 setup, but still need the full Python dependencies. Follow
 [Agent Setup](docs-for-dev/AGENT_SETUP.md) for credentials and verification.
 

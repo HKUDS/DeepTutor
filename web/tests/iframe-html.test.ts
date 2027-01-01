@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { injectKaTeX, injectColorScheme, prepareIframeHtml } from "../lib/iframe-html";
+import { injectKaTeX, injectColorScheme, prepareIframeHtml, sanitizeIframeHtml } from "../lib/iframe-html";
 
 function bridgeSource(): string {
   const prepared = prepareIframeHtml(
@@ -121,4 +121,79 @@ test("injectColorScheme covers headless and head-less-markup fragments", () => {
     htmlOnly,
     /<head>\s*<meta name="color-scheme" content="light">/,
   );
+});
+
+test("sanitizeIframeHtml removes active URLs in quoted and unquoted forms", () => {
+  const inputs = [
+    '<a href=javascript:alert(1)>x</a>',
+    '<a href="java&#115;cript:alert(1)">x</a>',
+    '<a href="java&#x73;cript:alert(1)">x</a>',
+    '<a href="java&Tab;script:alert(1)">x</a>',
+    "<form action='vbscript:msgbox(1)'></form>",
+    '<image xlink:href="javascript:alert(1)" />',
+  ];
+  for (const input of inputs) {
+    const output = sanitizeIframeHtml(input);
+    assert.doesNotMatch(output, /\s(?:href|src|action|formaction|xlink:href)\s*=/i, input);
+  }
+});
+
+test("sanitizeIframeHtml rewrites unquoted parent targets", () => {
+  assert.equal(
+    sanitizeIframeHtml('<a target=_top href="/safe">x</a>'),
+    '<a target="_self" href="/safe">x</a>',
+  );
+  assert.equal(
+    sanitizeIframeHtml("<a target='_parent' href='/safe'>x</a>"),
+    '<a target="_self" href=\'/safe\'>x</a>',
+  );
+});
+
+test("sanitizeIframeHtml keeps ordinary URLs and targets", () => {
+  const input = '<a href="/docs" target="_blank">docs</a><img src="data:image/png;base64,AA">';
+  assert.equal(sanitizeIframeHtml(input), input);
+});
+
+test("sanitization preserves attribute-like literals in scripts, text and other attributes", () => {
+  const input = [
+    '<script>const label = " target=_top ";</script>',
+    '<p title=" target=_parent "> target=_top </p>',
+    '<style>a::after {content:" target=_parent "}</style>',
+    '<!-- <a target="_top"> -->',
+  ].join("\n");
+  assert.equal(sanitizeIframeHtml(input), input);
+});
+
+function bridgeIndex(html: string): number {
+  const index = html.indexOf("<script data-dt-bridge>");
+  assert.notEqual(index, -1, "prepared iframe HTML should contain the host bridge");
+  return index;
+}
+
+test("the bridge goes before the real closing body tag, not one inside a script string", () => {
+  const script = '<script>\n  const closingTag = "</body>";\n  const page = "</html>";\n</script>';
+  const prepared = prepareIframeHtml(
+    `<!doctype html><html><head></head><body><p id="result">Waiting</p>${script}</body></html><!-- </body> -->`,
+  );
+  assert.ok(prepared.includes(script), "the inline script must stay byte-for-byte intact");
+  const realBodyEnd = prepared.indexOf("</body></html>");
+  assert.ok(realBodyEnd > prepared.indexOf(script));
+  assert.ok(bridgeIndex(prepared) >= prepared.indexOf(script) + script.length);
+  assert.ok(bridgeIndex(prepared) < realBodyEnd);
+});
+
+test("without a body end tag the bridge goes before the real closing html tag", () => {
+  const script = '<script>const page = "</html>";</script>';
+  const prepared = prepareIframeHtml(`<html><head></head><body><p>x</p>${script}</html>`);
+  assert.ok(prepared.includes(script));
+  assert.ok(bridgeIndex(prepared) >= prepared.indexOf(script) + script.length);
+  assert.ok(prepared.trimEnd().endsWith("</html>"));
+});
+
+test("documents that omit both end tags get the bridge appended", () => {
+  const script = '<script>const closingTag = "</body>"; const page = "</html>";</script>';
+  const prepared = prepareIframeHtml(`<html><head></head><body><p>x</p>${script}`);
+  assert.ok(prepared.includes(script));
+  assert.ok(bridgeIndex(prepared) >= prepared.indexOf(script) + script.length);
+  assert.ok(prepared.trimEnd().endsWith("</script>"));
 });
