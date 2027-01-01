@@ -68,7 +68,6 @@ import { topicDisplayName } from "./format";
 
 import { ProgressRing } from "./ProgressRing";
 import { StudyOutline } from "./StudyOutline";
-import { PrerequisiteCheckPanel } from "./PrerequisiteCheckPanel";
 
 const OUTLINE_STORAGE_KEY = "dt.mastery.outline";
 
@@ -133,6 +132,10 @@ const SaveToNotebookModal = dynamic(
 );
 const ModuleCheckSession = dynamic(
   () => import("./ModuleCheckPanel").then(module => module.ModuleCheckSession),
+  { ssr: false },
+);
+const PrerequisiteCheckPanel = dynamic(
+  () => import("./PrerequisiteCheckPanel").then(module => module.PrerequisiteCheckPanel),
   { ssr: false },
 );
 
