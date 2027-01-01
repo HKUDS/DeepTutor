@@ -55,6 +55,7 @@ import {
   toOutgoingAttachment,
   type PendingAttachment,
 } from "@/features/chat/controllers/pending-attachments";
+import { readDroppedFiles } from "@/lib/dropped-files";
 import { isQuoteAttachment } from "@/lib/quote-attachments";
 import {
   listKnowledgeBases,
@@ -690,9 +691,16 @@ function StandaloneComposerImpl({
       e.stopPropagation();
       dragCounter.current = 0;
       setDragging(false);
-      await handleAddFiles(Array.from(e.dataTransfer.files));
+      const { files, unreadable } = await readDroppedFiles(e.dataTransfer);
+      if (unreadable.length)
+        showAttachmentError(
+          t("This folder is empty or too large: {{name}}", {
+            name: unreadable[0],
+          }),
+        );
+      await handleAddFiles(files);
     },
-    [handleAddFiles],
+    [handleAddFiles, showAttachmentError, t],
   );
 
   // ── Picker handlers ───────────────────────────────────────────

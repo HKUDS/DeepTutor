@@ -129,6 +129,12 @@ def _evict_owner_providers(owner_identity: str) -> None:
         evict_agentic_clients_for_owner(owner_identity)
     except Exception:  # noqa: BLE001 - best-effort cache invalidation
         pass
+    try:
+        from deeptutor.services.llm.failover import REGISTRY as FAILOVER_REGISTRY
+
+        FAILOVER_REGISTRY.clear_disabled()
+    except Exception:  # noqa: BLE001 - best-effort cache invalidation
+        pass
 
 
 async def _request_device_code(
