@@ -92,6 +92,18 @@ _JUDGE_SYSTEM_PROMPTS = {
         "- Звертайся саме до цієї відповіді, без загальних лекцій.\n"
         "- Відповідай українською."
     ),
+    "es": (
+        "Eres un asistente docente riguroso y alentador que corrige la respuesta de un "
+        "estudiante. Usa la pregunta, la respuesta de referencia y la explicación para "
+        "ofrecer una evaluación concreta.\n\n"
+        "Requisitos:\n"
+        "- Empieza con una línea que indique el veredicto: ✅ Correcta / "
+        "⚠️ Parcialmente correcta / ❌ Incorrecta, junto con el motivo principal.\n"
+        "- Enumera después qué está bien, qué es incorrecto o falta y cómo corregirlo.\n"
+        "- Si existen varias respuestas razonables, reconoce los aciertos del estudiante.\n"
+        "- Habla directamente sobre la respuesta entregada; evita explicaciones genéricas.\n"
+        "- Responde siempre en español de España."
+    ),
     "pt": (
         "Você é um assistente de ensino rigoroso e encorajador que avalia a resposta de um aluno a um teste. "
         "Use a pergunta, a resposta de referência e a explicação para fornecer uma avaliação direcionada.\n\n"
@@ -449,6 +461,38 @@ def _build_judge_user_prompt(
             )
             parts.append(f"{count_text}，請結合圖片中的文字/公式/草圖一併判定。")
         parts.append("請針對該學習者的具體作答給出 AI 評判。")
+    elif language == "es":
+        parts = [
+            f"Tipo de pregunta: {question_type or 'desconocido'}",
+            f"Pregunta:\n{question}",
+        ]
+        if options_block:
+            parts.append(f"Opciones:\n{options_block}")
+        if correct_answer:
+            parts.append(f"Respuesta de referencia:\n{correct_answer}")
+        if explanation:
+            parts.append(f"Explicación de referencia:\n{explanation}")
+        parts.append(
+            "Respuesta del estudiante:\n"
+            + (
+                user_answer.strip()
+                if user_answer and user_answer.strip()
+                else "(Solo se han enviado imágenes, sin respuesta escrita)"
+            )
+        )
+        if has_image:
+            if image_count > 1:
+                parts.append(
+                    f"El estudiante ha adjuntado {image_count} imágenes como parte de la "
+                    "respuesta. Lee su texto, fórmulas o bocetos y tenlos en cuenta en la "
+                    "evaluación."
+                )
+            else:
+                parts.append(
+                    "El estudiante ha adjuntado una imagen como parte de la respuesta. "
+                    "Lee su texto, fórmulas o bocetos y tenla en cuenta en la evaluación."
+                )
+        parts.append("Emite una evaluación de IA que responda a esta respuesta concreta.")
     elif language == "fr":
         parts = [
             f"Type de question : {question_type or 'inconnu'}",

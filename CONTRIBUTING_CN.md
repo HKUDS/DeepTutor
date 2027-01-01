@@ -68,10 +68,18 @@ Maintainer 也可能主动邀请表现出色的贡献者。
 | 有疑问或安装遇到问题 | 到 [Discussions](https://github.com/HKUDS/DeepTutor/discussions) 或 [Discord](https://discord.gg/eRsjPgMU4t) 提问。 |
 | 发现安全漏洞 | 通过 [GitHub security advisories](https://github.com/HKUDS/DeepTutor/security/advisories/new) 私下报告，不要公开提 issue。 |
 
-想找点事做？可以看看带
+想找点事做？可以看看还没人认领、带
+[`ready`](https://github.com/HKUDS/DeepTutor/issues?q=is%3Aissue+is%3Aopen+label%3Aready+no%3Aassignee)、
 [`good first issue`](https://github.com/HKUDS/DeepTutor/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 或 [`help wanted`](https://github.com/HKUDS/DeepTutor/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)
-标签的 issue，并留言告诉大家你在做。
+标签的 issue，或者 [Roadmap](https://github.com/HKUDS/DeepTutor/issues/498) 上的任务。
+
+### 一个 issue 会经过哪些状态
+
+1. **`needs-triage`（待分诊）**：我们核对问题，可能会请你补充信息（`needs-info`）。
+2. **`ready`（可开工）**：问题、范围和完成标准都已确定，谁都可以做。评论 `/claim` 就会指派给你，没空继续时评论 `/unclaim`。
+3. **提 PR**，写上 `Closes #123`。标签会显示现在轮到谁：`needs-review`（等我们审核）、`needs-author`（等你修改）或 `ready-to-merge`（可以合并）。
+4. **`awaiting-release`（待发版）**：PR 已合并，新版本发布后 issue 会自动关闭。
 
 ---
 
@@ -80,7 +88,7 @@ Maintainer 也可能主动邀请表现出色的贡献者。
 **目标分支选 `dev`。** `main` 只在发版时更新，提到 `main` 的 PR 会先被改到 `dev` 再审核。
 
 - **一个 PR 只做一件事。** 不要混入无关的修复、格式调整或重构。
-- **关联 issue**，写上 `Closes #123` 或 `Related to #123`。
+- **关联 issue**，写上 `Closes #123`；如果只完成了其中一部分，写 `Related to #123`。新功能需要先有标为 `ready` 的 issue。
 - **说明问题并给出证据。** 说清楚原来哪里有问题、改了什么，再证明它有效：测试输出、UI 改动的截图或录屏，或者日志。
 - **运行与改动相关的检查**（见 [Testing](docs-for-dev/TESTING.md)），以及 `pre-commit run --all-files`。CI 会跑完整测试。
 - **保持勾选 "Allow edits by maintainers"**，方便我们推送小修改，让你的 PR 更快合并。
@@ -104,11 +112,16 @@ Maintainer 也可能主动邀请表现出色的贡献者。
 
 ## 开发环境
 
-以[开发者手册](docs-for-dev/README.md)为准：安装和配置看 [Agent setup](docs-for-dev/AGENT_SETUP.md)，源码开发流程看 [Development](docs-for-dev/DEVELOPMENT.md)，代码结构看 [Architecture](docs-for-dev/ARCHITECTURE.md)。简要步骤如下（Python 3.11–3.14，Node.js 22 LTS）：
+以[开发者手册](docs-for-dev/README.md)为准：安装和配置看 [Agent setup](docs-for-dev/AGENT_SETUP.md)，源码开发流程看 [Development](docs-for-dev/DEVELOPMENT.md)，代码结构看 [Architecture](docs-for-dev/ARCHITECTURE.md)。以下步骤使用 Python 3.11–3.14 和 Node.js 22 LTS。
+
+先在 GitHub 上 [Fork DeepTutor](https://github.com/HKUDS/DeepTutor/fork)。你的 Fork（`origin`）可能只有 `main` 分支，所以要从上游仓库（`upstream`）获取 `dev`。请将 `YOUR-USERNAME` 和 `fix/short-name` 分别替换为你的 GitHub 用户名和工作分支名。
 
 ```bash
-git clone https://github.com/<you>/DeepTutor.git && cd DeepTutor
-git checkout dev
+git clone https://github.com/YOUR-USERNAME/DeepTutor.git
+cd DeepTutor
+git remote add upstream https://github.com/HKUDS/DeepTutor.git
+git fetch upstream dev
+git switch --no-track -c fix/short-name upstream/dev
 
 python -m pip install -r requirements/full.txt
 python -m pip install -e . --no-deps
@@ -118,4 +131,4 @@ python scripts/install_extras.py dev
 pre-commit install
 ```
 
-然后从 `dev` 拉分支（`git checkout -b fix/short-name`）。不要把构建产物、运行时数据和 `node_modules` 提交到 Git。
+不要把构建产物、运行时数据和 `node_modules` 提交到 Git。提交改动后，用 `git push -u origin fix/short-name` 将工作分支推送到你的 Fork。

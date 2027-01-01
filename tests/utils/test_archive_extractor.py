@@ -16,6 +16,8 @@ import pytest
 from deeptutor.utils.archive_extractor import (
     ArchiveTooLargeError,
     ZipExtractionLimits,
+    _member_path_error_reason,
+    make_dirs_recorded,
     safe_extract_zip,
 )
 from tests.legacy_zip_fixture import legacy_zip_bytes, unicode_path_field
@@ -393,8 +395,14 @@ def test_keep_subdirs_never_lets_a_member_escape(tmp_path: Path) -> None:
     # Absolute and drive-qualified names are re-rooted under the target.
     assert _extracted_rel(result, out) == ["C/Users/x/notes.txt", "abs/secret.txt"]
     # Traversal members are refused one by one, not silently flattened.
+    # On Windows, zipfile.ZipInfo normalizes ``\`` to ``/`` when reading or
+    # writing member names, so match what ZipInfo records on this platform.
     refused = {member for member, reason in result.skipped if reason == "unsafe path"}
-    assert refused == {"../../escape.txt", "ok/../../escape2.txt", "..\\..\\escape3.txt"}
+    assert refused == {
+        "../../escape.txt",
+        "ok/../../escape2.txt",
+        zipfile.ZipInfo("..\\..\\escape3.txt").filename,
+    }
     assert not list(tmp_path.glob("escape*"))
 
 
@@ -494,8 +502,12 @@ def test_keep_subdirs_keeps_an_ordinary_dot_folder(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "order",
-    [["a.pdf", "a.pdf/x.pdf"], ["a.pdf/x.pdf", "a.pdf"]],
-    ids=["file-first", "folder-first"],
+    [
+        ["a.pdf", "a.pdf/x.pdf"],
+        ["a.pdf", "a.pdf/sub/x.pdf"],
+        ["a.pdf/x.pdf", "a.pdf"],
+    ],
+    ids=["file-first", "file-first-nested", "folder-first"],
 )
 def test_keep_subdirs_file_and_folder_with_one_name_skip_only_the_member(
     tmp_path: Path, order: list[str]
@@ -507,6 +519,42 @@ def test_keep_subdirs_file_and_folder_with_one_name_skip_only_the_member(
 
     assert _extracted_rel(result, out) == sorted([order[0], "ok.md"])
     assert result.skipped == [(order[1], "path conflict")]
+
+
+def test_make_dirs_recorded_raises_not_a_directory_when_ancestor_is_a_file(tmp_path: Path) -> None:
+    blocker = tmp_path / "a.pdf"
+    blocker.write_bytes(b"file")
+    created: list[Path] = []
+
+    with pytest.raises(NotADirectoryError):
+        make_dirs_recorded(blocker / "sub", tmp_path, created)
+
+    assert created == []
+    assert blocker.read_bytes() == b"file"
+
+
+def test_member_path_error_reason_handles_windows_directory_and_long_path_errors(
+    tmp_path: Path,
+) -> None:
+    existing_dir = tmp_path / "folder"
+    existing_dir.mkdir()
+    existing_file = tmp_path / "file.txt"
+    existing_file.write_bytes(b"keep")
+
+    # On Windows, open(existing_dir, "xb") raises PermissionError (EACCES).
+    assert _member_path_error_reason(PermissionError(13, "Access denied"), existing_dir) == (
+        "path conflict"
+    )
+    # PermissionError on an existing regular file must still abort.
+    assert _member_path_error_reason(PermissionError(13, "Access denied"), existing_file) is None
+
+    # Windows MAX_PATH failure carries winerror=206 (ERROR_FILENAME_EXCED_RANGE).
+    class _WinLongPathError(OSError):
+        winerror = 206
+
+    assert _member_path_error_reason(_WinLongPathError("path too long"), tmp_path / "deep.txt") == (
+        "path too long"
+    )
 
 
 def test_keep_subdirs_merges_nfd_and_nfc_spellings_of_a_folder(tmp_path: Path) -> None:

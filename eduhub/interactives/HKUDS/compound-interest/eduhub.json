@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Compound interest, inflation & time value",
+  "name_zh": "复利、通胀与时间价值",
+  "summary": "Compare nominal compound growth, inflation-adjusted purchasing power, and simple interest across 30 years while testing the cost of starting late.",
+  "summary_zh": "对比 30 年间的名义复利、扣除通胀后的真实购买力与单利增长，并结合 72 法则量化延迟起步的时间成本。",
+  "category": "humanities-social",
+  "tags": ["finance", "compound-interest", "inflation", "economics", "investing", "复利", "通货膨胀", "理财"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

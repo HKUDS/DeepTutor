@@ -55,6 +55,7 @@ import {
   toOutgoingAttachment,
   type PendingAttachment,
 } from "@/features/chat/controllers/pending-attachments";
+import { readDroppedFiles } from "@/lib/dropped-files";
 import { isQuoteAttachment } from "@/lib/quote-attachments";
 import {
   listKnowledgeBases,
@@ -70,6 +71,12 @@ import {
   buildQuizWSConfig,
   type DeepQuestionFormConfig,
 } from "@/lib/quiz-types";
+import {
+  hasPaperAttachment,
+  isPdfAttachment,
+  quizConfigIssues,
+} from "@/lib/quiz-config-validation";
+import { currentWorkspaceDraftLocation } from "@/lib/workspace-drafts";
 import {
   DEFAULT_VISUALIZE_CONFIG,
   buildVisualizeWSConfig,
@@ -96,9 +103,6 @@ const QuestionBankPicker = dynamic(
   { ssr: false },
 );
 const PersonaPicker = dynamic(() => import("@/components/chat/PersonaPicker"), {
-  ssr: false,
-});
-const MemoryPicker = dynamic(() => import("@/components/chat/MemoryPicker"), {
   ssr: false,
 });
 const BookReferencePicker = dynamic(
@@ -159,6 +163,24 @@ const CHAT_ONLY_CAPABILITY = {
   allowedTools: [],
 } satisfies CapabilityDef;
 
+/**
+ * What the server will mimic, in its order: the panel's PDF, the first PDF on
+ * the message, the parsed folder, then every other readable document. Files
+ * are compared by identity, so the same file added again is a new paper.
+ */
+function mimicPaper(
+  config: DeepQuestionFormConfig,
+  panelPdf: File | null,
+  attachments: ReadonlyArray<PendingAttachment>,
+): ReadonlyArray<unknown> {
+  if (config.mode !== "mimic") return [];
+  const pdf = panelPdf ?? attachments.find(isPdfAttachment);
+  if (pdf) return [pdf];
+  const folder = config.paper_path.trim();
+  if (folder) return [folder];
+  return attachments.filter((item) => hasPaperAttachment([item]));
+}
+
 interface StandaloneComposerProps {
   /** Route a send. The composer clears its own transient selections after. */
   onSubmit: (submission: StandaloneComposerSubmission) => void;
@@ -195,7 +217,7 @@ interface StandaloneComposerProps {
   /**
    * The persona pinned for this conversation. Session-level like the KB scope
    * above: passing the pair mounts the toolbar's persona chip (and with it the
-   * `/persona` slash command), omitting it leaves persona as the one-shot the
+   * persona selector), omitting it leaves persona as the one-shot the
    * "+" menu offers. `ChatComposer` gates the chip on the setter's presence.
    */
   personaSelection?: string;
@@ -232,6 +254,8 @@ interface StandaloneComposerProps {
   contextBudget?: ContextBudget | null;
   /** At the foot of a narrow pane — see ``ChatComposer``'s ``docked``. */
   docked?: boolean;
+  /** Whether to restore/autosave the workspace draft — see ``ChatComposer``'s ``draftPersistence``. */
+  draftPersistence?: boolean;
   /** A surface's own control at the far end of the tray (who answers). */
   trayEnd?: React.ReactNode;
   /**
@@ -269,6 +293,7 @@ function StandaloneComposerImpl({
   answerDraft,
   contextBudget = null,
   docked = false,
+  draftPersistence = true,
   trayEnd,
   partnerControls = true,
 }: StandaloneComposerProps) {
@@ -321,6 +346,8 @@ function StandaloneComposerImpl({
   );
   const [capabilityConfigConfirmed, setCapabilityConfigConfirmed] =
     useState(false);
+  // The mode and paper the learner had in front of them when they confirmed.
+  const [confirmedFor, setConfirmedFor] = useState<ReadonlyArray<unknown>>([]);
 
   const [ownKnowledgeBases, setOwnKnowledgeBases] = useState<string[]>([]);
   const selectedKnowledgeBases = controlledKnowledgeBases ?? ownKnowledgeBases;
@@ -347,7 +374,6 @@ function StandaloneComposerImpl({
   const [showHistoryPicker, setShowHistoryPicker] = useState(false);
   const [showQuestionBankPicker, setShowQuestionBankPicker] = useState(false);
   const [showPersonaPicker, setShowPersonaPicker] = useState(false);
-  const [showMemoryPicker, setShowMemoryPicker] = useState(false);
   // Chrome for the toolbar's persona chip. Local even when the value itself is
   // the caller's: whether a dropdown is open is nobody else's business.
   const [personaSelectorOpen, setPersonaSelectorOpen] = useState(false);
@@ -665,9 +691,16 @@ function StandaloneComposerImpl({
       e.stopPropagation();
       dragCounter.current = 0;
       setDragging(false);
-      await handleAddFiles(Array.from(e.dataTransfer.files));
+      const { files, unreadable } = await readDroppedFiles(e.dataTransfer);
+      if (unreadable.length)
+        showAttachmentError(
+          t("This folder is empty or too large: {{name}}", {
+            name: unreadable[0],
+          }),
+        );
+      await handleAddFiles(files);
     },
-    [handleAddFiles],
+    [handleAddFiles, showAttachmentError, t],
   );
 
   // ── Picker handlers ───────────────────────────────────────────
@@ -835,10 +868,28 @@ function StandaloneComposerImpl({
     () => validateResearchConfig(researchConfig),
     [researchConfig],
   );
-  const quizValidationErrors =
-    quizConfig.mode === "mimic" && !quizPdf
-      ? [t("Upload a PDF to mimic its question style.")]
-      : [];
+  const quizPaperAttached = hasPaperAttachment(attachments);
+  const confirmable = [
+    activeCap.value,
+    ...(isQuizMode ? mimicPaper(quizConfig, quizPdf, attachments) : []),
+  ];
+  // Another paper was never confirmed. Dropping the flag, rather than only
+  // comparing, keeps it dropped if the first paper takes its place again.
+  const confirmedSomethingElse =
+    capabilityConfigConfirmed &&
+    (confirmable.length !== confirmedFor.length ||
+      confirmable.some((item, index) => item !== confirmedFor[index]));
+  if (confirmedSomethingElse) setCapabilityConfigConfirmed(false);
+  const confirmConfig = () => {
+    setConfirmedFor(confirmable);
+    setCapabilityConfigConfirmed(true);
+  };
+  const configConfirmed =
+    capabilityConfigConfirmed &&
+    !confirmedSomethingElse &&
+    (!isQuizMode ||
+      quizConfigIssues(quizConfig, Boolean(quizPdf) || quizPaperAttached)
+        .length === 0);
 
   const selectCapability = useCallback(
     (value: string) => {
@@ -867,15 +918,28 @@ function StandaloneComposerImpl({
       if (isQuizMode) {
         config = buildQuizWSConfig(quizConfig);
         if (quizConfig.mode === "mimic" && quizPdf) {
+          const sentFrom = currentWorkspaceDraftLocation();
           const raw = await readFileAsDataUrl(quizPdf);
+          // Reading takes a moment, and the host submits to whichever
+          // conversation is open by then. Keep the draft instead.
+          const now = currentWorkspaceDraftLocation();
+          if (
+            !mountedRef.current ||
+            now.workspaceId !== sentFrom.workspaceId ||
+            now.pathname !== sentFrom.pathname
+          ) {
+            return false;
+          }
+          // The server mimics the first PDF it finds, so the paper chosen in
+          // the form goes ahead of any PDF attached to the message.
           outgoingAttachments = [
-            ...outgoingAttachments,
             {
               type: "pdf",
               filename: quizPdf.name,
               base64: extractBase64FromDataUrl(raw),
               mime_type: "application/pdf",
             },
+            ...outgoingAttachments,
           ];
         }
       } else if (isVisualizeMode) {
@@ -962,10 +1026,9 @@ function StandaloneComposerImpl({
       {isQuizMode ? (
         <CapabilityConfigCard
           capability="deep_question"
-          confirmed={capabilityConfigConfirmed}
-          canConfirm={quizValidationErrors.length === 0}
-          validationErrors={quizValidationErrors}
-          onConfirm={() => setCapabilityConfigConfirmed(true)}
+          confirmed={configConfirmed}
+          canConfirm
+          onConfirm={confirmConfig}
         >
           <QuizConfigPanel
             value={quizConfig}
@@ -978,14 +1041,16 @@ function StandaloneComposerImpl({
               setQuizPdf(file);
               setCapabilityConfigConfirmed(false);
             }}
+            paperAttached={quizPaperAttached}
+            attachedPdfName={attachments.find(isPdfAttachment)?.filename ?? null}
           />
         </CapabilityConfigCard>
       ) : isVisualizeMode ? (
         <CapabilityConfigCard
           capability="visualize"
-          confirmed={capabilityConfigConfirmed}
+          confirmed={configConfirmed}
           canConfirm
-          onConfirm={() => setCapabilityConfigConfirmed(true)}
+          onConfirm={confirmConfig}
         >
           <VisualizeConfigPanel
             value={visualizeConfig}
@@ -998,10 +1063,10 @@ function StandaloneComposerImpl({
       ) : (
         <CapabilityConfigCard
           capability="deep_research"
-          confirmed={capabilityConfigConfirmed}
+          confirmed={configConfirmed}
           canConfirm={researchValidation.valid}
           validationErrors={Object.values(researchValidation.errors)}
-          onConfirm={() => setCapabilityConfigConfirmed(true)}
+          onConfirm={confirmConfig}
         >
           <ResearchConfigPanel
             value={researchConfig}
@@ -1069,7 +1134,7 @@ function StandaloneComposerImpl({
         awaitingUserReply={awaitingUserReply}
         isVisualizeMode={isVisualizeMode}
         capabilityNeedsConfig={capabilityNeedsConfig}
-        capabilityConfigConfirmed={capabilityConfigConfirmed}
+        capabilityConfigConfirmed={configConfirmed}
         onRequestConfigConfirm={() => setCapabilityConfigConfirmed(false)}
         capabilities={resolvedCapabilities}
         onSetCapMenuOpen={setCapMenuOpen}
@@ -1083,7 +1148,6 @@ function StandaloneComposerImpl({
         onSelectAgentsPicker={() => {}}
         onSelectQuestionBankPicker={() => setShowQuestionBankPicker(true)}
         onSelectPersonaPicker={() => setShowPersonaPicker(true)}
-        onSelectMemoryPicker={() => setShowMemoryPicker(true)}
         onClearPersona={handleClearPersona}
         onToggleMemoryFile={handleToggleMemoryFile}
         onSend={handleSend}
@@ -1102,6 +1166,7 @@ function StandaloneComposerImpl({
         onSelectCapability={selectCapability}
         showCapabilityChip={showCapabilityChip}
         docked={docked}
+        draftPersistence={draftPersistence}
         trayEnd={trayEnd}
         onCancelStreaming={onCancelStreaming}
         prefillInputRef={prefillInputRef}
@@ -1167,18 +1232,6 @@ function StandaloneComposerImpl({
         onApply={(persona: string | null) => {
           setSelectedPersona(persona);
           setShowPersonaPicker(false);
-        }}
-      />
-      <MemoryPicker
-        open={showMemoryPicker}
-        initialFiles={selectedMemoryFiles}
-        onClose={() => {
-          setShowMemoryPicker(false);
-          setSpaceMenuOpen(true);
-        }}
-        onApply={(files: SpaceMemoryFile[]) => {
-          setSelectedMemoryFiles(files);
-          setShowMemoryPicker(false);
         }}
       />
     </ResourceReuseContext.Provider>

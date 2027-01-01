@@ -53,7 +53,7 @@ export function MenuItem({
       disabled={disabled}
       role={active === undefined ? undefined : "menuitemcheckbox"}
       aria-checked={active}
-      className={`${mobileOnly ? "md:hidden " : ""}flex w-full items-start gap-2 rounded-md px-2.5 py-2 text-left text-[var(--foreground)] transition hover:bg-[var(--muted)] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent`}
+      className={`${mobileOnly ? "md:hidden " : ""}flex min-h-10 w-full items-start gap-2 rounded-md px-2.5 py-2 text-left text-[var(--foreground)] transition hover:bg-[var(--muted)] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent`}
     >
       <Icon
         size={13}
@@ -151,7 +151,7 @@ function SelectPassageMark() {
 export function EmptyWorkspace({ onAdd }: { onAdd: () => void }) {
   const { t } = useTranslation();
   return (
-    <div className="flex h-full flex-col items-center justify-center text-center">
+    <div className="flex h-full flex-col items-center justify-center px-6 text-center">
       <Library size={25} className="text-[var(--primary)]" />
       <p className="mt-3 font-serif text-[18px] font-medium">
         {t("Add material to begin")}
@@ -159,7 +159,7 @@ export function EmptyWorkspace({ onAdd }: { onAdd: () => void }) {
       <button
         type="button"
         onClick={onAdd}
-        className="mt-5 rounded-xl bg-[var(--primary)] px-4 py-2 text-[11px] font-semibold text-[var(--primary-foreground)]"
+        className="mt-5 inline-flex h-10 items-center rounded-xl bg-[var(--primary)] px-5 text-[12px] font-semibold text-[var(--primary-foreground)]"
       >
         {t("Add material")}
       </button>

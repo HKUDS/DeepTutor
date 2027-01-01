@@ -26,7 +26,7 @@ text keeps an unnumbered note so their existence is not silently erased.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 import io
 import logging
@@ -197,16 +197,16 @@ class ImageCollection:
         """One-line note for the extracted text describing what was dropped."""
         parts: list[str] = []
         if self.skipped_vector:
-            parts.append(f"{self.skipped_vector} 张矢量图(EMF/WMF)未提取")
+            parts.append(f"{self.skipped_vector} vector images (EMF/WMF) not extracted")
         if self.skipped_other:
-            parts.append(f"{self.skipped_other} 张不支持的图片格式未提取")
+            parts.append(f"{self.skipped_other} images in unsupported formats not extracted")
         if self.skipped_budget:
-            parts.append(f"{self.skipped_budget} 张图片超出数量/大小上限未提取")
+            parts.append(f"{self.skipped_budget} images over the count/size limit not extracted")
         if self.skipped_page_budget:
-            parts.append(f"{self.skipped_page_budget} 张超出单页上限未提取")
+            parts.append(f"{self.skipped_page_budget} images over the per-page limit not extracted")
         if not parts:
             return ""
-        return "[" + "，".join(parts) + "]"
+        return "[" + ", ".join(parts) + "]"
 
 
 @dataclass(frozen=True, slots=True)
@@ -429,12 +429,54 @@ def _render_omml(node: Any) -> str:
     return f"[unsupported equation: {flattened}]"
 
 
-def render_docx_text(node: Any, *, nested_paragraphs: bool = True) -> str:
+_SCRIPT_MARKS = {"superscript": "^", "subscript": "_"}
+
+
+def _docx_vertical_align(node: Any) -> str:
+    """Return a run's ``w:vertAlign`` value (superscript, subscript or baseline)."""
+    for child in node:
+        if _local_name(child.tag) != "rPr":
+            continue
+        for prop in child:
+            if _local_name(prop.tag) == "vertAlign":
+                return _attribute_with_local_name(prop, "val").lower()
+    return ""
+
+
+def _docx_script(node: Any) -> str:
+    """Return ``"^"`` or ``"_"`` for a script run, or ``""`` for an ordinary one."""
+    return _SCRIPT_MARKS.get(_docx_vertical_align(node), "") if _local_name(node.tag) == "r" else ""
+
+
+def _wrap_script(text: str, mark: str) -> str:
+    if not mark or not text.strip():
+        return text
+    return mark + _math_atom(text.strip(), script_operand=True)
+
+
+def render_docx_text(
+    node: Any,
+    *,
+    nested_paragraphs: bool = True,
+    image_placeholder: str | None = None,
+) -> str:
     """Render text below one DOCX node without flattening OMML structure.
 
     With
     ``nested_paragraphs=False`` a paragraph inside ``node``, such as a text
     box's, is left out: the caller reads it as a paragraph of its own.
+
+    Superscript and subscript runs (``w:vertAlign``) use the same ``^`` and
+    ``_`` notation as native Office Math, so ``3`` followed by a raised ``2``
+    renders as ``3^2`` instead of the different number ``32``. Consecutive
+    runs with the same script are merged before that, because Word often
+    splits one raised exponent into several runs (``a``, ``n``, ``+``, ``1``
+    all superscript) when their formatting differs.
+
+    With ``image_placeholder`` set, every embedded picture (DrawingML
+    ``w:drawing`` or legacy VML ``w:pict``) renders as that text instead of
+    disappearing. The default leaves pictures out, for callers that collect
+    them separately and add their own markers.
     """
     name = _local_name(node.tag)
     namespace = _namespace(node.tag)
@@ -446,11 +488,132 @@ def render_docx_text(node: Any, *, nested_paragraphs: bool = True) -> str:
         return "\t"
     if name in {"br", "cr"}:
         return "\n"
-    return "".join(
-        render_docx_text(child, nested_paragraphs=nested_paragraphs)
+    if image_placeholder is not None:
+        # A drawing can also hold a chart, a shape or a text box; its text is
+        # read as its own paragraphs, so only an embedded picture is marked.
+        if name == "drawing" and any(_local_name(item.tag) == "blip" for item in node.iter()):
+            if not any(_local_name(item.tag) == "p" for item in node.iter()):
+                return image_placeholder
+        if name == "pict" and any(
+            _local_name(item.tag) in {"imagedata", "blip"} for item in node.iter()
+        ):
+            if not any(_local_name(item.tag) == "p" for item in node.iter()):
+                return image_placeholder
+    children = [
+        child
         for child in _docx_children(node)
         if nested_paragraphs or _local_name(child.tag) != "p"
-    )
+    ]
+    if name == "r":
+        text = "".join(
+            render_docx_text(
+                child, nested_paragraphs=nested_paragraphs, image_placeholder=image_placeholder
+            )
+            for child in children
+        )
+        return _wrap_script(text, _docx_script(node))
+
+    # Merge adjacent runs carrying the same script mark into one script group.
+    parts: list[str] = []
+    index = 0
+    while index < len(children):
+        child = children[index]
+        mark = _docx_script(child)
+        if not mark:
+            parts.append(
+                render_docx_text(
+                    child, nested_paragraphs=nested_paragraphs, image_placeholder=image_placeholder
+                )
+            )
+            index += 1
+            continue
+        texts: list[str] = []
+        while index < len(children) and _docx_script(children[index]) == mark:
+            texts.extend(
+                render_docx_text(
+                    grandchild,
+                    nested_paragraphs=nested_paragraphs,
+                    image_placeholder=image_placeholder,
+                )
+                for grandchild in _docx_children(children[index])
+            )
+            index += 1
+        parts.append(_wrap_script("".join(texts), mark))
+    return "".join(parts)
+
+
+def docx_blocks(root: Any) -> Iterator[tuple[str, Any]]:
+    """Iterate body paragraphs and tables in document order.
+
+    Unlike :func:`docx_paragraphs`, a ``w:tbl`` is returned as one
+    ``("tbl", node)`` block and the paragraphs inside its cells are not
+    returned separately, so a caller can render the table with its columns
+    intact.
+
+    Args:
+        root: Parsed ``w:document`` (or any node to walk).
+
+    Yields:
+        ``("p", paragraph)`` or ``("tbl", table)`` in document order.
+    """
+    name = _local_name(root.tag)
+    if name == "tbl":
+        yield "tbl", root
+        return
+    if name == "p":
+        yield "p", root
+    for child in _docx_children(root):
+        yield from docx_blocks(child)
+
+
+def _docx_table_parts(node: Any, name: str) -> Iterator[Any]:
+    """Yield ``name`` (``tr`` or ``tc``) descendants, looking through wrappers.
+
+    OOXML lets rows and cells sit inside ``w:sdt``/``w:sdtContent`` (content
+    controls), ``w:ins``/``w:moveTo`` (tracked changes) or ``w:customXml``;
+    their content is visible, so the walk looks through those wrappers (the
+    same way :func:`_docx_children` does) but never enters a nested table.
+    """
+    for child in _docx_children(node):
+        child_name = _local_name(child.tag)
+        if child_name == name:
+            yield child
+        elif child_name not in {"tbl", "tr", "tc", "p"}:
+            yield from _docx_table_parts(child, name)
+
+
+def docx_table_rows(table: Any, *, image_placeholder: str | None = None) -> list[list[str]]:
+    """Render a DOCX ``w:tbl`` as rows of cell text, keeping empty cells.
+
+    ``docx_paragraphs`` flattens a table into its paragraphs, which loses the
+    column each value belongs to as soon as a cell is empty. Each row keeps
+    one entry per visible ``w:tc`` so an empty cell stays an empty string
+    between its neighbours; rows and cells wrapped in content controls or
+    tracked insertions are included. Lines inside one cell are joined with
+    ``\\n``.
+
+    Args:
+        table: A ``w:tbl`` element.
+        image_placeholder: Passed to :func:`render_docx_text` for each cell.
+
+    Returns:
+        One list of cell strings per ``w:tr`` row, in document order.
+    """
+    rows: list[list[str]] = []
+    for row in _docx_table_parts(table, "tr"):
+        cells = []
+        for cell in _docx_table_parts(row, "tc"):
+            lines = (
+                render_docx_text(
+                    paragraph,
+                    nested_paragraphs=False,
+                    image_placeholder=image_placeholder,
+                ).strip()
+                for paragraph in docx_paragraphs(cell)
+            )
+            cells.append("\n".join(line for line in lines if line).strip())
+        rows.append(cells)
+    return rows
 
 
 def fit_inline_image(ext: str, data: bytes, *, max_edge: int) -> tuple[str, bytes]:
@@ -523,7 +686,12 @@ def _normalise_ext(ext: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def extract_docx_rich(data: bytes, *, budget: ImageBudget | None = None) -> DocxRich:
+def extract_docx_rich(
+    data: bytes,
+    *,
+    budget: ImageBudget | None = None,
+    prepare_xml: Callable[[Any], None] | None = None,
+) -> DocxRich:
     """Walk ``word/document.xml`` once, collecting ordered paragraphs and images.
 
     Only the main body is mined (header/footer images are decoration). A
@@ -540,6 +708,8 @@ def extract_docx_rich(data: bytes, *, budget: ImageBudget | None = None) -> Docx
         names = set(zf.namelist())
         rel_targets = _office_rels(zf, "word/_rels/document.xml.rels")
         root = _parse_xml(zf.read("word/document.xml"))
+        if prepare_xml is not None:
+            prepare_xml(root)
 
         paragraphs: list[str] = []
         for node in docx_paragraphs(root):

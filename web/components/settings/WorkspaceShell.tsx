@@ -249,10 +249,12 @@ export function WorkspaceDetailEmpty({
   icon,
   title,
   hint,
+  action,
 }: {
   icon: ReactNode;
   title: string;
   hint?: string;
+  action?: ReactNode;
 }) {
   return (
     <div className="flex min-h-[18rem] flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-[var(--border)] px-8 py-12 text-center">
@@ -265,6 +267,7 @@ export function WorkspaceDetailEmpty({
           {hint}
         </p>
       )}
+      {action}
     </div>
   );
 }

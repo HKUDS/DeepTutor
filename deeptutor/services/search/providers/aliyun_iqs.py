@@ -11,12 +11,12 @@ IQS returns page bodies and a rerank score alongside the usual SERP fields.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import requests
 
-from ..base import BaseSearchProvider
+from ..base import BaseSearchProvider, clamp, rows_of
 from ..types import Citation, SearchResult, WebSearchResponse
 from . import register_provider
 
@@ -26,14 +26,15 @@ _INDUSTRY = ("finance", "law", "medical", "internet", "tax", "news_province", "n
 # IQS always returns a fixed page of 10; there is no count parameter, so the
 # cap has to be applied here or every query hands the model 10 full page bodies.
 _PAGE_SIZE = 10
+_BEIJING = timezone(timedelta(hours=8))
 
 
 def _publish_date(value: Any) -> str:
-    """Render IQS's millisecond epoch as an ISO date, or pass text through."""
+    """Render IQS's millisecond epoch as a Beijing date, or pass text through."""
     if value in (None, "", 0):
         return ""
     try:
-        return datetime.fromtimestamp(int(value) / 1000).strftime("%Y-%m-%d")
+        return datetime.fromtimestamp(int(value) / 1000, _BEIJING).strftime("%Y-%m-%d")
     except (TypeError, ValueError, OSError, OverflowError):
         return str(value)
 
@@ -66,7 +67,7 @@ class AliyunIQSProvider(BaseSearchProvider):
                 parameter and always returns a page of 10.
             time_range: One of ``NoLimit``, ``OneDay``, ``OneWeek``,
                 ``OneMonth``, ``OneYear``.
-            industry: Bias toward a vertical corpus; one of ``finance``,
+            industry: Bias toward vertical corpora, comma-separated; ``finance``,
                 ``law``, ``medical``, ``internet``, ``tax``, ``news_province``,
                 ``news_center``.
             return_main_text: Include each page's body text.
@@ -83,7 +84,7 @@ class AliyunIQSProvider(BaseSearchProvider):
             raise ValueError(
                 f"IQS time_range must be one of {list(_TIME_RANGE)}, got {time_range!r}."
             )
-        if industry is not None and industry not in _INDUSTRY:
+        if industry is not None and not set(industry.split(",")) <= set(_INDUSTRY):
             raise ValueError(f"IQS industry must be one of {list(_INDUSTRY)}, got {industry!r}.")
 
         endpoint = str(kwargs.get("base_url") or self.BASE_URL)
@@ -104,11 +105,8 @@ class AliyunIQSProvider(BaseSearchProvider):
         if self.proxy:
             request_kwargs["proxies"] = {"http": self.proxy, "https": self.proxy}
         resp = requests.get(endpoint, timeout=timeout, **request_kwargs)
-        if resp.status_code != 200:
-            raise Exception(f"Aliyun IQS API error: {resp.status_code} - {resp.text}")
-
-        data = resp.json()
-        rows = (data.get("pageItems") or [])[: max(1, min(int(max_results), _PAGE_SIZE))]
+        data = self._read(resp)
+        rows = rows_of(data.get("pageItems"))[: clamp(max_results, _PAGE_SIZE)]
 
         citations: list[Citation] = []
         search_results: list[SearchResult] = []

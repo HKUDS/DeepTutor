@@ -43,6 +43,24 @@ class ToolCallRequest:
         return tool_call
 
 
+# Private message key: everything up to and including this message is identical
+# in the caller's next related request, so a provider with explicit prompt
+# caching may place a breakpoint here. No provider sends the key itself.
+CACHE_BREAKPOINT_KEY = "_cache_breakpoint"
+
+
+def last_cache_breakpoint(messages: list[dict[str, Any]]) -> int | None:
+    """Index of the last message marked with :data:`CACHE_BREAKPOINT_KEY`.
+
+    Only one is honoured: providers cap explicit breakpoints at four, and the
+    system prompt, the last message and the tools already use the others.
+    """
+    for index in range(len(messages) - 1, -1, -1):
+        if messages[index].get(CACHE_BREAKPOINT_KEY):
+            return index
+    return None
+
+
 @dataclass
 class LLMResponse:
     """Response from an LLM provider."""
@@ -87,7 +105,7 @@ class LLMProvider(ABC):
     # ``chat_stream`` uses for its own stall guard, which is as retryable as
     # the timeouts above. Matched as a whole word so that "not installed" is not.
     _STALLED_PATTERN = re.compile(r"\bstalled\b")
-    _RETRYABLE_HTTP_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
+    _RETRYABLE_HTTP_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504, 520, 522, 524, 529})
     _HTTP_STATUS_PATTERNS = (
         re.compile(r"\bHTTP(?:/\d+(?:\.\d+)?)?\s+(?P<code>[1-5]\d{2})\b", re.IGNORECASE),
         re.compile(
@@ -235,7 +253,9 @@ class LLMProvider(ABC):
                 value = float(delay)
             except (TypeError, ValueError):
                 continue
-            if value > 0:
+            # Zero is a valid delay ("retry immediately"), not "skip this retry":
+            # an empty schedule means zero retries in `_call_with_retry`.
+            if value >= 0:
                 normalized.append(value)
         return tuple(normalized)
 
@@ -294,7 +314,7 @@ class LLMProvider(ABC):
                 continue
             if isinstance(value, int):
                 status_code = value
-            elif isinstance(value, str) and value.strip().isdigit():
+            elif isinstance(value, str) and value.strip().isdecimal():
                 status_code = int(value.strip())
             else:
                 continue
@@ -334,6 +354,33 @@ class LLMProvider(ABC):
         if cls._STALLED_PATTERN.search(err):
             return True
         return any(marker in err for marker in cls._TRANSIENT_ERROR_MARKERS)
+
+    @staticmethod
+    def _error_response_meta(exc: Exception, *, status_code: int | None = None) -> dict[str, Any]:
+        """Carry scalar error metadata across retry exhaustion without raw exceptions."""
+        from deeptutor.services.llm.exceptions import (
+            LLMAuthenticationError,
+            LLMProviderTransportError,
+            LLMRateLimitError,
+            LLMTimeoutError,
+        )
+
+        meta: dict[str, Any] = {}
+        if isinstance(status_code, int) and not isinstance(status_code, bool):
+            meta["status_code"] = status_code
+        from deeptutor.services.llm.request_compat import is_transient_transport_error
+
+        if isinstance(exc, LLMProviderTransportError):
+            meta["error_category"] = "transport"
+        elif isinstance(exc, LLMTimeoutError):
+            meta["error_category"] = "timeout"
+        elif isinstance(exc, LLMRateLimitError):
+            meta["error_category"] = "rate_limit"
+        elif isinstance(exc, LLMAuthenticationError):
+            meta["error_category"] = "auth"
+        elif is_transient_transport_error(exc):
+            meta["error_category"] = "transport"
+        return meta
 
     async def _call_with_retry(
         self,
@@ -406,13 +453,18 @@ class LLMProvider(ABC):
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                if getattr(exc, "retryable", None) is False:
+                if getattr(exc, "retryable", None) is False or getattr(
+                    exc, "partial_response", False
+                ):
                     raise
                 status_code = self._status_code_from_exception(exc)
                 caught_exception = exc
                 response = LLMResponse(
                     content=f"Error calling LLM: {exc}",
                     finish_reason="error",
+                    provider_specific_fields=self._error_response_meta(
+                        exc, status_code=status_code
+                    ),
                 )
 
             if response.finish_reason != "error":

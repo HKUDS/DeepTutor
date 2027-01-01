@@ -44,6 +44,49 @@ async def test_pdf_fallback_extraction_in_worker_preserves_batch_and_limits(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("with_fresh_pdf", [False, True])
+async def test_stored_pdf_keeps_its_place_among_new_uploads(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, with_fresh_pdf: bool
+) -> None:
+    from deeptutor.utils.document_extractor import extract_chat_documents
+
+    store = LocalDiskAttachmentStore(root=tmp_path / "attachments")
+    url = await store.put(
+        session_id="session", attachment_id="old", filename="old.PDF", data=b"Optics"
+    )
+    records = [
+        {"id": "old", "filename": "old.PDF", "url": url},
+        {"id": "text", "filename": "notes.txt", "base64": base64.b64encode(b"Notes").decode()},
+    ]
+    expected = ["[File: old.PDF]\nOptics", "[File: notes.txt]\nNotes"]
+    if with_fresh_pdf:
+        import pymupdf
+
+        with pymupdf.open() as pdf:
+            pdf.new_page().insert_text((40, 60), "Algebra")
+            data = pdf.tobytes()
+        await store.put(session_id="session", attachment_id="new", filename="new.pdf", data=data)
+        records.append(
+            {"id": "new", "filename": "new.pdf", "base64": base64.b64encode(data).decode()}
+        )
+        expected.append("[File: new.pdf]\nAlgebra")
+
+    class Parser:
+        def active_engine(self) -> str:
+            return "custom"
+
+        def parse(self, path: Path, **_: object) -> ParsedDocument:
+            return ParsedDocument(markdown="Algebra" if path.name.endswith("new.pdf") else "Optics")
+
+    monkeypatch.setattr("deeptutor.services.parsing.get_parse_service", lambda: Parser())
+    texts, updated = await extract_chat_documents(records)
+    _, contexts = await parse_chat_pdf_attachments(
+        updated, attachment_store=store, session_id="session", document_texts=texts
+    )
+    assert contexts == expected
+
+
+@pytest.mark.asyncio
 async def test_non_pdf_batch_does_not_read_parser_settings(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

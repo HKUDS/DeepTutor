@@ -135,22 +135,14 @@ jobs:
               raise SystemExit("Docker metadata produced no image tags")
           archive = os.environ["ARCHIVE"]
           auth = os.path.expanduser("~/.docker/config.json")
-          first, *rest = tags
-          subprocess.check_call(
-              [
-                  "skopeo", "copy", "--all",
-                  "--dest-authfile", auth,
-                  f"oci-archive:{archive}",
-                  f"docker://{first}",
-              ]
-          )
-          for tag in rest:
+          # Every tag comes from the same verified archive. Preserve the index,
+          # both platform manifests, and their attached provenance/SBOM.
+          for tag in tags:
               subprocess.check_call(
                   [
-                      "skopeo", "copy", "--all",
-                      "--src-authfile", auth,
+                      "skopeo", "copy", "--all", "--preserve-digests",
                       "--dest-authfile", auth,
-                      f"docker://{first}",
+                      f"oci-archive:{archive}",
                       f"docker://{tag}",
                   ]
               )

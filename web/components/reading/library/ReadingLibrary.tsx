@@ -24,7 +24,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -132,7 +132,7 @@ export function ReadingLibraryPage() {
     >
       <InvidiousAccountFeedback />
       <div className="mt-5 flex flex-col gap-3 border-b border-[var(--border)] pb-3 sm:flex-row sm:items-center">
-        <label className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--border)] px-2.5 sm:max-w-[330px]">
+        <label className="flex h-8 min-w-0 shrink-0 items-center gap-2 rounded-lg border sm:flex-1 border-[var(--border)] px-2.5 sm:max-w-[330px]">
           <Search
             size={13}
             className="shrink-0 text-[var(--muted-foreground)]"
@@ -487,13 +487,29 @@ export function DeleteCollectionDialog({
   onDeleted: () => Promise<void>;
 }) {
   const { t } = useTranslation();
+  const titleId = useId();
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
+  useEffect(() => {
+    if (working) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      onClose();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [onClose, working]);
 
   return (
     <div className="fixed inset-0 z-[110] flex items-center justify-center bg-[var(--overlay)] p-4">
-      <div className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-lg dark:bg-[var(--popover)]">
-        <h2 className="font-serif text-[17px] font-semibold">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-lg dark:bg-[var(--popover)]"
+      >
+        <h2 id={titleId} className="font-serif text-[17px] font-semibold">
           {t("Delete collection")}
         </h2>
         <p className="mt-2 text-[12px] leading-relaxed text-[var(--muted-foreground)]">

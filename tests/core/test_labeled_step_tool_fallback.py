@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
+from openai import AsyncOpenAI
 import pytest
 
 from deeptutor.core.stream import StreamEventType
@@ -110,3 +113,88 @@ async def test_labeled_step_retries_without_tools_on_provider_schema_error() -> 
         and (event.metadata or {}).get("trace_kind") == "warning"
     ]
     assert warnings
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "completion_kwargs",
+    [{}, {"reasoning_effort": "low"}, {"extra_body": {"reasoning_effort": "low", "other": 1}}],
+)
+async def test_labeled_step_disables_default_reasoning_without_dropping_tools(
+    completion_kwargs: dict[str, Any],
+) -> None:
+    requests = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        requests.append(payload)
+        if payload.get("reasoning_effort") != "none":
+            return httpx.Response(
+                400,
+                json={
+                    "error": {
+                        "message": "On this model, function tools conflict with the default "
+                        "'reasoning_effort' in Chat Completions. To disable reasoning in Chat, "
+                        "set 'reasoning_effort' to 'none'. For reasoning across tool turns, "
+                        "check whether /v1/responses supports your model and settings.",
+                        "type": "invalid_request_error",
+                    },
+                },
+            )
+        chunk = {
+            "id": "chatcmpl-test",
+            "object": "chat.completion.chunk",
+            "created": 1,
+            "model": "gpt-6.1-terra",
+            "choices": [
+                {"index": 0, "delta": {"content": "``FINISH``\nOK"}, "finish_reason": "stop"}
+            ],
+        }
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n",
+        )
+
+    bus = StreamBus()
+    tool_schemas = [
+        {
+            "type": "function",
+            "function": {
+                "name": "ask_user",
+                "description": "ask",
+                "parameters": {"type": "object", "properties": {}},
+            },
+        }
+    ]
+
+    async with AsyncOpenAI(
+        api_key="test-key",
+        base_url="https://example.invalid/v1",
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond)),
+        max_retries=0,
+    ) as client:
+
+        async def run():
+            return await run_labeled_step(
+                client=client,
+                model="gpt-6.1-terra",
+                messages=[{"role": "user", "content": "hi"}],
+                completion_kwargs=completion_kwargs,
+                tool_schemas=tool_schemas,
+                allowed_labels=("FINISH", "TOOL", "THINK", "PAUSE"),
+                final_labels=frozenset({"FINISH"}),
+                tool_label="TOOL",
+                stream=bus,
+                source="chat",
+                stage="responding",
+                iter_meta={"label": "Reasoning", "trace_id": "iter-1"},
+            )
+
+        _, result = await _collect_events(bus, run)
+
+    assert result.label == "FINISH"
+    assert result.text == "OK"
+    assert len(requests) == 2
+    assert requests[1] == {**requests[0], "reasoning_effort": "none"}
+    assert requests[1]["tools"] == tool_schemas
