@@ -7422,6 +7422,8 @@
   "Explain relationships": "Zusammenhänge erklären",
   "Read a table or graph": "Tabelle oder Diagramm lesen",
   "Selected knowledge points": "Ausgewählte Lernziele",
+  "Insert result {{result}}": "Ergebnis {{result}} einfügen",
+  "Copy result {{result}}": "Ergebnis {{result}} kopieren",
   "One year of DeepTutor. Thank you for learning with us.": "Ein Jahr DeepTutor. Danke, dass du mit uns lernst.",
   "Hide the anniversary effect": "Jubiläumseffekt ausblenden"
 }

@@ -7458,6 +7458,8 @@
   "Explain relationships": "Пояснити зв’язки",
   "Read a table or graph": "Прочитати таблицю або графік",
   "Selected knowledge points": "Вибрані знання",
+  "Insert result {{result}}": "Вставити результат {{result}}",
+  "Copy result {{result}}": "Копіювати результат {{result}}",
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor виповнився рік. Дякуємо, що навчаєтеся з нами.",
   "Hide the anniversary effect": "Приховати ефект річниці"
 }

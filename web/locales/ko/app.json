@@ -1426,6 +1426,8 @@
   "{{folders}} folder · {{items}} items": "{{folders}}개 폴더 · {{items}}개 항목",
   "{{folders}} folders · {{items}} item": "{{folders}}개 폴더 · {{items}}개 항목",
   "{{folders}} folders · {{items}} items": "{{folders}}개 폴더 · {{items}}개 항목",
+  "Insert result {{result}}": "결과 {{result}} 삽입",
+  "Copy result {{result}}": "결과 {{result}} 복사",
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor 1주년입니다. 함께 배워 주셔서 감사합니다.",
   "Hide the anniversary effect": "기념 효과 숨기기"
 }

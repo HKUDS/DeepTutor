@@ -3,19 +3,24 @@
 import { useEffect, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
+import { copyText } from '@/lib/clipboard'
+import { calculateSelection } from '@/lib/inline-calc'
 import { textFromDomSelection } from '@/lib/selection-text'
 import { PlayAudioButton } from './SpeechButton'
 
 type Passage = { text: string; left: number; top: number }
 
-/** A speech-only action for learning transcripts that have no quote toolbar. */
+/** Speech, and the result of a selected calculation, for learning transcripts
+ *  that have no quote toolbar. */
 export function SelectionSpeechToolbar({ rootRef }: { rootRef: RefObject<HTMLDivElement | null> }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [passage, setPassage] = useState<Passage | null>(null)
 
   useEffect(() => {
     const root = rootRef.current
     if (!root) return
+    const touch = window.matchMedia?.('(pointer: coarse)').matches ?? false
+    let settle = 0
     const update = () => {
       const selection = window.getSelection()
       const focused = document.activeElement
@@ -46,7 +51,10 @@ export function SelectionSpeechToolbar({ rootRef }: { rootRef: RefObject<HTMLDiv
         setPassage(null)
         return
       }
-      const top = rect.top >= 60 ? rect.top - 48 : rect.bottom + 8
+      // On touch the system's own menu and handles sit around the selection.
+      const top = touch
+        ? rect.bottom + 28
+        : rect.top >= 60 ? rect.top - 48 : rect.bottom + 8
       setPassage({
         text,
         left: Math.max(12, Math.min(rect.right - 40, window.innerWidth - 52)),
@@ -62,6 +70,11 @@ export function SelectionSpeechToolbar({ rootRef }: { rootRef: RefObject<HTMLDiv
         !root.contains(selection.getRangeAt(0).commonAncestorContainer)
       )
         setPassage(null)
+      else if (touch) {
+        // A long press ends without a pointerup once the browser takes over.
+        window.clearTimeout(settle)
+        settle = window.setTimeout(update, 250)
+      }
     }
     root.addEventListener('mouseup', update)
     root.addEventListener('keyup', update)
@@ -70,6 +83,7 @@ export function SelectionSpeechToolbar({ rootRef }: { rootRef: RefObject<HTMLDiv
     window.addEventListener('resize', update)
     document.addEventListener('selectionchange', clear)
     return () => {
+      window.clearTimeout(settle)
       root.removeEventListener('mouseup', update)
       root.removeEventListener('keyup', update)
       root.removeEventListener('pointerup', update)
@@ -92,14 +106,30 @@ export function SelectionSpeechToolbar({ rootRef }: { rootRef: RefObject<HTMLDiv
   }, [passage])
 
   if (!passage) return null
+  const calculated = calculateSelection(passage.text, i18n?.language ?? 'en')
   return createPortal(
     <div
       role="toolbar"
       aria-label={t('Selected text')}
       onPointerDown={event => event.preventDefault()}
-      className="fixed z-[70] size-10 rounded-xl bg-[var(--foreground)] text-[var(--background)] shadow-lg"
-      style={{ left: passage.left, top: passage.top }}
+      className="fixed z-[70] flex h-10 items-center rounded-xl bg-[var(--foreground)] text-[var(--background)] shadow-lg"
+      style={calculated
+        ? { right: Math.max(12, window.innerWidth - passage.left - 40), top: passage.top }
+        : { left: passage.left, top: passage.top }}
     >
+      {calculated && (
+        <button
+          type="button"
+          aria-label={t('Copy result {{result}}', { result: calculated.text })}
+          onClick={() => {
+            void copyText(calculated.text)
+            setPassage(null)
+          }}
+          className="h-10 whitespace-nowrap rounded-xl pl-3.5 pr-1 text-[13px] font-medium tabular-nums transition hover:opacity-80"
+        >
+          {calculated.rounded ? '≈' : '='} {calculated.text}
+        </button>
+      )}
       <PlayAudioButton
         key={passage.text}
         content={passage.text}
