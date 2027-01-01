@@ -81,7 +81,7 @@ export default function AddToNote({
           className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 hover:bg-[var(--secondary)]"
           onClick={() => {
             void listNotes()
-              .then(r => setPages(r.documents))
+              .then(r => setPages(r.documents.filter(p => !p.archived)))
               .catch(e => setError(String(e)))
           }}
         >

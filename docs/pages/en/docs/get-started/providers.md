@@ -13,7 +13,7 @@ DeepTutor's model catalog covers LLM, Task Models, Embedding, Search, Text-to-Sp
 
 Use **Settings → Models & services** for normal setup; it writes `data/user/settings/model_catalog.json` and applies changes. `deeptutor init` covers first-boot LLM, embedding, and search setup.
 
-**Quick setup (`/settings/quick-setup`).** Walks through a three-stage **Provider → Connect → Models** flow and shows one status row per service (`LLM`, `Embedding`, `Search`, `TTS`, `STT`, `Image Gen`, `Video Gen`) alongside saved provider connections. One saved key is reused across every service that vendor offers, and each service page can also keep its own connection. **DeepTutor** is listed first alongside **ModelGo** and **SiliconFlow**. OAuth sign-in supports **OpenAI Codex** (browser sign-in), **GitHub Copilot** (device login), and **CodeBuddy / WorkBuddy**, with owner-private credentials.
+**Quick setup (`/settings/quick-setup`).** Walks through a three-stage **Provider → Connect → Models** flow and shows one status row per service (`LLM`, `Embedding`, `Search`, `TTS`, `STT`, `Image Gen`, `Video Gen`) alongside saved provider connections. One saved key is reused across every service that vendor offers, and each service page can also keep its own connection. **DeepTutor** is listed first alongside **ModelGo**, **Modelflare**, and **SiliconFlow**. OAuth sign-in supports **OpenAI Codex** (browser sign-in), **GitHub Copilot** (device login), and **CodeBuddy / WorkBuddy**, with owner-private credentials.
 
 **Model configuration (`/settings/model-config`).** Picks the default model for every service, configures the background task model (**Follow the chat model** or a dedicated model, with foldable overrides for 10 individual background tasks), and manages **Fallback models** (up to 4 ordered fallback LLMs tried if the primary fails before output). The **Global context window** (`131,072` tokens by default), temperature, max rounds, and **Harness limits** (chat/task retries, stream idle timeout, search result count, image/video timeouts) live here and apply across providers.
 
@@ -45,6 +45,7 @@ Use **Settings → Models & services** for normal setup; it writes `data/user/se
 | <img src="/provider-icons/minimax-color.svg" alt="" width="16" height="16" /> MiniMax | `minimax` | `https://api.minimax.io/v1`                              |
 | <img src="/provider-icons/mistral-color.svg" alt="" width="16" height="16" /> Mistral | `mistral` | `https://api.mistral.ai/v1`                              |
 | ModelGo                 | `modelgo`             | `https://api.modelgo.ai/v1`                              |
+| Modelflare              | `modelflare`          | `https://modelflare.dev/v1`                              |
 | <img src="/provider-icons/moonshot.svg" alt="" width="16" height="16" /> Moonshot (Kimi) | `moonshot` | `https://api.moonshot.cn/v1`                             |
 | Novita AI               | `novita`              | `https://api.novita.ai/openai`                           |
 | <img src="/provider-icons/ollama.svg" alt="" width="16" height="16" /> Ollama | `ollama` | `http://localhost:11434/v1`                              |
@@ -183,8 +184,8 @@ The unified **Voice** (`/settings/voice`, with live voice discovery and audio te
 | :------ | :-------- | :-------------- |
 | **Text-to-Speech** | `openai`, `azure_openai`, `gemini`, `mistral`, `xai`, `groq`, `openrouter`, `siliconflow`, `dashscope`, `volcengine_speech`, `minimax`, `xiaomi_mimo`, `deepseek`, `zhipu`, `stepfun`, `deepgram`, `edge`, `vllm`, `custom` | Reply and reading-material read-aloud. |
 | **Speech-to-Text** | `openai`, `azure_openai`, `mistral`, `xai`, `groq`, `openrouter`, `siliconflow`, `dashscope`, `volcengine_speech`, `deepgram`, `vllm`, `custom` | The composer microphone. |
-| **Image Generation** | `openai`, `azure_openai`, `gemini`, `xai`, `volcengine` (Seedream), `dashscope` (Qwen-Image, Wan), `minimax`, `zhipu`, `tencent_tokenhub` (Hunyuan), `vidu`, `siliconflow`, `openrouter`, `atlascloud`, `custom`, `custom_chat` | The `imagegen` chat tool. |
-| **Video Generation** | `volcengine` (Seedance), `dashscope` (Wan, HappyHorse), `gemini`, `xai`, `minimax` (Hailuo), `zhipu` (CogVideoX), `tencent_tokenhub` (Hunyuan), `vidu`, `siliconflow`, `openrouter`, `atlascloud`, `custom` | The `videogen` chat tool. |
+| **Image Generation** | `openai`, `azure_openai`, `gemini`, `xai`, `volcengine` (Seedream), `dashscope` (Qwen-Image, Wan), `minimax`, `zhipu`, `tencent_tokenhub` (Hunyuan), `vidu`, `siliconflow`, `openrouter`, `atlascloud`, `modelflare`, `custom`, `custom_chat` | The `imagegen` chat tool. |
+| **Video Generation** | `volcengine` (Seedance), `dashscope` (Wan, HappyHorse), `gemini`, `xai`, `minimax` (Hailuo), `zhipu` (CogVideoX), `tencent_tokenhub` (Hunyuan), `vidu`, `siliconflow`, `openrouter`, `atlascloud`, `modelflare`, `custom` | The `videogen` chat tool. |
 
 Image and video generation are **tools, not modes**: once a model is configured, ask for a picture in plain language and the agent calls the tool, then previews the result inline with a downloadable file. Video generation runs as an asynchronous job, so the turn reports progress rather than blocking.
 

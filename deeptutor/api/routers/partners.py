@@ -465,6 +465,8 @@ def _validate_llm_selection_payload(
         # executes in the partner's synthetic scope, where the owner's grants
         # are no longer visible, so the check has to land here.
         return apply_allowed_llm_selection(selection)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from None
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
 
@@ -805,6 +807,7 @@ async def tool_options():
     to load. ``read_memory`` / ``write_memory`` are excluded: partners use the
     mandatory ``partner_read`` / ``partner_memorize`` / ``partner_search`` tools
     instead, which are always on and not owner-configurable.
+    ``propose_skill_install`` never mounts in a partner turn.
     """
     from deeptutor.agents._shared.tool_composition import admin_enabled_optional_tools
     from deeptutor.api.utils.tool_options import build_tool_options
@@ -812,7 +815,7 @@ async def tool_options():
 
     optional, mcp = _caller_tool_reach()
     options = await build_tool_options(
-        exclude_builtin={"read_memory", "write_memory"},
+        exclude_builtin={"read_memory", "write_memory", "propose_skill_install"},
         optional_tools=sorted(
             combine_whitelists(set(admin_enabled_optional_tools()), optional) or ()
         ),

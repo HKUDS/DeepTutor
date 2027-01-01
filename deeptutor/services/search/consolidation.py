@@ -172,12 +172,15 @@ class AnswerConsolidator:
         custom_template: str | None = None,
         llm_config: dict[str, Any] | None = None,
         max_results: int = 5,
-        autoescape: bool = True,
+        autoescape: bool | None = None,
     ):
         self.use_llm = use_llm
         self.custom_template = custom_template
         self.llm_config = llm_config or {}
         self.max_results = max_results
+        # The answer is Markdown for the model, so HTML escaping would corrupt URLs and text.
+        if autoescape is None:
+            autoescape = custom_template is not None
         self.jinja_env = Environment(loader=BaseLoader(), autoescape=autoescape)  # nosec B701
 
         if self.custom_template is not None and autoescape:
