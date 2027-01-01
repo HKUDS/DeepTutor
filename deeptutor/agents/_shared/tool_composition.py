@@ -54,6 +54,7 @@ _CONDITIONAL_MOUNT_FLAGS: dict[str, str] = {
     "knowledge_frontier": "has_kb",
     "read_source": "has_sources",
     "propose_book_edit": "has_book_authoring",
+    "propose_skill_install": "has_skill_attachment",
     "read_memory": "has_memory",
     "list_favorites": "has_notebooks",
     "save_favorite": "has_notebooks",
@@ -80,6 +81,8 @@ _ALWAYS_ON_TOOLS: tuple[str, ...] = (
     "learning_update",
     "web_fetch",
     "github",
+    "eduhub_search",
+    "eduhub_present",
     "ask_user",
     "cron",
 )
@@ -99,6 +102,15 @@ WORKSPACE_BASELINE_TOOLS: tuple[str, ...] = (
     "write_note",
     "search_notes",
 )
+
+
+def tools_gated_by(flag: str) -> frozenset[str]:
+    """The conditional auto-mounts a ``ToolMountFlags`` attribute controls.
+
+    Lets a caller that keeps a gate open for the rest of a conversation (the
+    chat loop's sticky surface) name the gated tools without restating them.
+    """
+    return frozenset(name for name, gate in _CONDITIONAL_MOUNT_FLAGS.items() if gate == flag)
 
 
 def default_optional_tools(excluded: Iterable[str] = ()) -> list[str]:
@@ -174,6 +186,8 @@ class ToolMountFlags:
     has_kb: bool = False
     has_sources: bool = False
     has_book_authoring: bool = False
+    #: The conversation holds an attachment a skill could be installed from.
+    has_skill_attachment: bool = False
     has_memory: bool = False
     has_notebooks: bool = False
     has_question_bank: bool = False
@@ -218,7 +232,7 @@ def compose_enabled_tools(
     3. Active loop capabilities' *owned* tools (``capability_owned``) — the
        capability's own tools, added on top.
     4. Always-on auto-mounts (``write_memory`` / ``learning_status`` / ``learning_update`` / ``web_fetch`` / ``github`` /
-       ``ask_user`` / ``cron``).
+       ``eduhub_search`` / ``eduhub_present`` / ``ask_user`` / ``cron``).
 
     A loop capability (solve, mastery) reuses the *full* chat surface and only
     *adds* its owned tools — it never curates or suppresses the reused
@@ -478,6 +492,7 @@ __all__ = [
     "compose_enabled_tools",
     "default_optional_tools",
     "partner_can_record_questions",
+    "tools_gated_by",
     "user_has_mastery_topics",
     "user_has_memory",
     "user_has_notebooks",

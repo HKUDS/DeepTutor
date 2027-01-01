@@ -75,6 +75,14 @@ class FakeScheduler implements RuntimeScheduler {
   }
 }
 
+function streamFor(
+  turnId: string,
+  seq: number,
+  type = "content",
+): Record<string, unknown> {
+  return { ...stream(seq, type), turn_id: turnId };
+}
+
 function stream(seq: number, type = "content"): Record<string, unknown> {
   return {
     type,
@@ -310,6 +318,22 @@ test("mutations survive unrelated events and reconnects until their matching ack
   );
 });
 
+test("a terminal turn does not reconnect or resume after DONE", () => {
+  const { client, scheduler, sockets } = harness();
+  client.setResumeCursor("turn-1", 0);
+  client.connect();
+  sockets[0].open();
+  sockets[0].message(stream(1, "content"));
+  sockets[0].message(stream(2, "done"));
+
+  sockets[0].close();
+  scheduler.runNext();
+
+  assert.equal(sockets.length, 1);
+  assert.equal(client.state, "idle");
+  client.stop();
+});
+
 test("stopping cancels retries and idle hidden sessions do not reconnect", () => {
   const { client, scheduler, sockets } = harness();
   client.connect();
@@ -488,6 +512,78 @@ test("Stop after dispatch waits for admission and keeps terminal frames fenced u
   client.stop();
 });
 
+test("a refused Stop releases the terminal frame it was fencing", async () => {
+  const { client, events, sockets } = harness();
+  client.connect();
+  sockets[0].open();
+  client.send({
+    type: "start_turn",
+    content: "first",
+    protocol_version: "2.0",
+  } as never);
+  const stopping = client.cancelCurrentTurn();
+  sockets[0].message(stream(1, "session"));
+  const cancel = sockets[0].sent.find((x) => x.type === "cancel_turn")!;
+  sockets[0].message({
+    ...stream(2, "done"),
+    metadata: { turn_terminal: true, status: "completed" },
+  });
+  assert.equal(
+    events.some((x) => x.type === "done"),
+    false,
+  );
+  sockets[0].message({
+    type: "command_ack",
+    protocol_version: "2.0",
+    command_id: cancel.command_id,
+    command_type: "cancel_turn",
+    turn_id: "turn-1",
+    accepted: false,
+    error_code: "turn_not_active",
+    message: "already terminal",
+  });
+  assert.equal(await stopping, false);
+  assert.equal(
+    events.some((x) => x.type === "done"),
+    true,
+  );
+  client.stop();
+});
+
+test("a refused start is not replayed on the next reconnect", async () => {
+  const { client, scheduler, sockets } = harness();
+  client.connect();
+  sockets[0].open();
+  client.send({
+    type: "start_turn",
+    content: "busy",
+    protocol_version: "2.0",
+  } as never);
+  assert.equal(
+    sockets[0].sent.filter((item) => item.type === "start_turn").length,
+    1,
+  );
+
+  sockets[0].message({
+    type: "protocol_error",
+    protocol_version: "2.0",
+    error_code: "start_turn_rejected",
+    message: "session busy",
+    retryable: false,
+    session_id: "session-1",
+    turn_id: "",
+  });
+  sockets[0].close();
+  scheduler.runNext();
+  sockets[1].open();
+
+  assert.equal(
+    sockets[1].sent.filter((item) => item.type === "start_turn").length,
+    0,
+  );
+  client.stop();
+});
+
 test("Stop of an undispatched start removes it without creating a backend turn", async () => {
   const { client, sockets } = harness();
   client.connect();
@@ -505,7 +601,7 @@ test("Stop of an undispatched start removes it without creating a backend turn",
   client.stop();
 });
 
-test("an unconfirmed Stop keeps terminal state fenced and can be retried", async () => {
+test("a Stop that timed out stops fencing terminal state and can be retried", async () => {
   const { client, events, scheduler, sockets } = harness();
   client.setResumeCursor("turn-1", 0);
   client.connect();
@@ -519,9 +615,11 @@ test("an unconfirmed Stop keeps terminal state fenced and can be retried", async
     ...stream(1, "done"),
     metadata: { status: "cancelled" },
   });
+  // We could not confirm the Stop, so the turn may still be alive. A DONE
+  // that arrives now must reach the UI instead of being fenced forever.
   assert.equal(
     events.some((x) => x.type === "done"),
-    false,
+    true,
   );
   const retry = client.cancelCurrentTurn();
   const cancel = sockets[0].sent
@@ -627,4 +725,148 @@ test("stopping cancels a scheduled factory-failure recovery", () => {
   client.stop();
   assert.equal(client.state, "stopped");
   assert.equal(scheduler.tasks.length, 0);
+});
+
+test("a late session_meta from the previous turn does not rewind the cursor", () => {
+  const { client, events, scheduler, sockets } = harness();
+  client.setResumeCursor("turn-A", 0);
+  client.connect();
+  sockets[0].open();
+  sockets[0].sent.length = 0;
+
+  sockets[0].message(streamFor("turn-B", 1, "session"));
+  sockets[0].message(streamFor("turn-B", 2, "content"));
+  sockets[0].message(streamFor("turn-A", 3, "session_meta"));
+  for (let attempt = 0; attempt < 3; attempt += 1) scheduler.runNext();
+
+  assert.equal(
+    events.some((event) => event.type === "session_meta"),
+    true,
+  );
+  assert.equal(
+    sockets[0].sent.filter(
+      (item) => item.type === "resume_from" && item.turn_id === "turn-A",
+    ).length,
+    0,
+  );
+  client.stop();
+});
+
+test("a null resume cursor does not replay the next start_turn", () => {
+  const { client, scheduler, sockets } = harness();
+  client.setResumeCursor("turn-A", 120);
+  client.setResumeCursor(null, 120);
+  client.connect();
+  sockets[0].open();
+  client.send({
+    type: "start_turn",
+    content: "next",
+    protocol_version: "2.0",
+  } as never);
+  sockets[0].message({
+    ...stream(1, "session"),
+    turn_id: "turn-B",
+  });
+  sockets[0].close();
+  scheduler.runNext();
+  sockets[1].open();
+
+  assert.equal(
+    sockets[1].sent.filter((item) => item.type === "start_turn").length,
+    0,
+  );
+  client.stop();
+});
+
+test("an active turn stops reconnecting after repeated handshake failures", () => {
+  const { client, scheduler } = harness({ factoryFailures: Infinity });
+  client.setResumeCursor("turn-1", 0);
+  client.connect();
+
+  for (let attempt = 0; attempt < 20; attempt += 1) scheduler.runNext();
+
+  assert.equal(client.state, "idle");
+});
+
+test("a malformed frame cannot reset the failed connection streak", () => {
+  const { client, scheduler, sockets } = harness();
+  client.setResumeCursor("turn-1", 0);
+  client.connect();
+  for (let i = 0; i < 12 && sockets[i]; i++) {
+    sockets[i].open();
+    sockets[i].message("not-json");
+    sockets[i].close();
+    scheduler.runNext();
+  }
+  assert.equal(sockets.length, 8);
+  assert.equal(client.state, "idle");
+  client.manualRetry();
+  sockets[8].open();
+  assert.equal(sockets[8].sent[0].turn_id, "turn-1");
+  client.stop();
+});
+
+for (const type of ["message", "start_turn", "regenerate"]) {
+  test(`a rejected ${type} is settled once even if validation precedes admission`, async () => {
+    const { client, events, scheduler, sockets } = harness();
+    client.connect();
+    sockets[0].open();
+    client.send({ type, content: "first", protocol_version: "2.0" } as never);
+    const stop = client.cancelCurrentTurn();
+    sockets[0].message({
+      type: "protocol_error",
+      protocol_version: "2.0",
+      error_code: type === "message" ? "start_turn_rejected" : "invalid_command",
+      message: "refused",
+      retryable: false,
+      turn_id: "",
+    });
+    assert.equal(await stop, true);
+    assert.equal(
+      (events[0] as { error_code: string }).error_code,
+      type === "regenerate" ? "regenerate_rejected" : "start_turn_rejected",
+    );
+    sockets[0].close();
+    scheduler.runNext();
+    sockets[1].open();
+    assert.equal(sockets[1].sent.length, 0);
+    client.stop();
+  });
+}
+
+test("a command validation failure on a live turn does not settle the turn", () => {
+  const { client, events, sockets } = harness();
+  client.setResumeCursor("turn-1", 1);
+  client.connect();
+  sockets[0].open();
+  sockets[0].message({
+    type: "protocol_error",
+    protocol_version: "2.0",
+    error_code: "invalid_command",
+    message: "bad command",
+    retryable: false,
+    turn_id: "",
+  });
+  assert.equal((events[0] as { error_code: string }).error_code, "invalid_command");
+  sockets[0].message(stream(2, "content"));
+  assert.equal(events.at(-1)?.type, "content");
+  client.stop();
+});
+
+test("a reused socket starts a new turn without the previous ACK threshold", () => {
+  const { client, scheduler, sockets } = harness();
+  client.setResumeCursor("turn-A", 120);
+  client.connect();
+  sockets[0].open();
+  sockets[0].message(streamFor("turn-A", 121, "done"));
+  client.send({ type: "start_turn", content: "next", protocol_version: "2.0" } as never);
+  sockets[0].message(streamFor("turn-A", 122, "session_meta"));
+  assert.equal(client.cursor.turnId, null);
+  sockets[0].message(streamFor("turn-B", 1, "session"));
+  sockets[0].close();
+  scheduler.runNext();
+  sockets[1].open();
+  assert.deepEqual(sockets[1].sent.map((item) => item.type), ["resume_from"]);
+  assert.equal(sockets[1].sent[0].turn_id, "turn-B");
+  client.stop();
 });

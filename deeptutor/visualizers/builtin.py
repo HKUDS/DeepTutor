@@ -22,13 +22,17 @@ Markdown fences around the payload passed to submit_visualization.
 
 def _text_validator(render_type: str):
     def validate(raw: str) -> tuple[bool, Any, str]:
-        from deeptutor.agents.visualize.utils import validate_visualization
+        from deeptutor.agents.visualize.utils import (
+            sanitize_mermaid_mindmap,
+            validate_visualization,
+        )
 
-        ok, error = validate_visualization(raw, render_type)
+        candidate = sanitize_mermaid_mindmap(raw) if render_type in ("mermaid", "mindmap") else raw
+        ok, error = validate_visualization(candidate, render_type)
         if not ok:
             return False, None, error
         if render_type == "svg":
-            lowered = raw.lower()
+            lowered = candidate.lower()
             if "<title" not in lowered or "<desc" not in lowered:
                 return (
                     False,
@@ -36,7 +40,7 @@ def _text_validator(render_type: str):
                     "SVG must include direct <title> and <desc> accessibility elements",
                 )
         if render_type == "html":
-            lowered = raw.lower()
+            lowered = candidate.lower()
             required = ("<!doctype", "<html", "<body", "<script")
             missing = [token for token in required if token not in lowered]
             if missing:
@@ -55,7 +59,7 @@ def _text_validator(render_type: str):
                 return False, None, "Interactive HTML must include a reset control"
             if "aria-label" not in lowered and "<label" not in lowered:
                 return False, None, "Interactive controls need labels or aria-labels"
-        return True, raw, ""
+        return True, candidate, ""
 
     return validate
 
@@ -218,7 +222,8 @@ top-to-bottom layout for explanations and left-to-right for short processes.
 Return valid Mermaid mindmap DSL only. The first non-empty line must be
 `mindmap`, followed by exactly one root node and at least one child branch.
 Indent each hierarchy level consistently, keep labels short, and do not use
-Markdown fences, arrows, or flowchart node syntax.
+Markdown fences, arrows, flowchart styling (`classDef`, `class`, `style`,
+`linkStyle`), or inline `:::class` annotations.
 """,
             ),
             origin="core",
@@ -263,7 +268,9 @@ Return a complete single-file HTML document. Put CSS and JavaScript inline.
 It runs in a null-origin sandbox. Use responsive sizing and semantic controls;
 do not navigate the parent. You may call sendPrompt(text) for a meaningful
 learner follow-up. Include an explanatory state, reset control and accessible
-labels for interactive elements.
+labels for interactive elements. The sandbox blocks form submission before
+submit handlers run. Use <button type="button"> with a click handler for local
+actions such as grading. Validate inputs and keep controls keyboard accessible.
 """,
             ),
             origin="core",
@@ -332,19 +339,23 @@ Return strict JSON with this shape:
  "view":{"x_min":-6,"x_max":6,"y_min":-4,"y_max":4}}
 
 Use app_name geometry for constructions, graphing for functions, and 3d only
-when three-dimensional manipulation is essential. Each command is one English
+when three-dimensional manipulation is essential. For decimal rounding, use
+the lowercase arithmetic function round(value, digits).
+Each command is one English
 GeoGebra command with explicit labels. Build dependent objects from independent
 draggable points so the construction remains mathematically meaningful when
 manipulated. Include the requested givens, constraints, key derived objects,
-measurements and concise captions. SetColor uses integer RGB components such as
-SetColor[A,31,119,180], never CSS or hex colors. Use SetLineThickness,
+measurements and concise captions. SetColor takes RGB channels from 0 to 1,
+such as SetColor[A,0.12,0.47,0.71], rather than CSS or hex colors. Use SetLineThickness,
 SetPointSize, SetLabelVisible and SetLabelMode sparingly to make the teaching
 focus obvious. Choose view bounds
 that contain the whole construction with margin. Never fake a diagram with
 unrelated fixed coordinates when a dependent construction is possible.
 Use Text only with Text[<object>, <point>],
 Text[<object>, <point>, <boolean>], or
-Text[<object>, <point>, <boolean>, <boolean>]. A point must be one argument;
+Text[<object>, <point>, <boolean>, <boolean>]. Use the four-argument form
+for formulas, such as Text["x^2", (0,1), true, true], and use a single backslash
+for each LaTeX command after JSON decoding. A point must be one argument;
 for computed coordinates write Text["$x^2$", ((a+b)/2, a+b+0.8)], never
 Text["$x^2$", (a+b)/2, a+b+0.8]. Keep LaTeX dollar delimiters balanced and set
 the substitution and LaTeX-formula booleans explicitly when using the

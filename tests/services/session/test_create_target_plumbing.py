@@ -48,6 +48,7 @@ def _configure_runtime(monkeypatch: pytest.MonkeyPatch, captured: dict, tmp_path
     class FakeOrchestrator:
         async def handle(self, context):
             captured["metadata"] = context.metadata
+            captured["context"] = context
             yield StreamEvent(
                 type=StreamEventType.CONTENT,
                 content="ok",
@@ -105,6 +106,23 @@ async def _run_turn(runtime: TurnRuntimeManager, payload: dict) -> tuple[dict, d
 
 
 class TestPersistAndExplicitClear:
+    @pytest.mark.asyncio
+    async def test_reply_selector_does_not_change_interface_language(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        captured: dict = {}
+        _configure_runtime(monkeypatch, captured, tmp_path)
+        monkeypatch.setattr(
+            "deeptutor.services.settings.interface_settings.get_ui_language", lambda **_: "zh"
+        )
+        runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "languages.db"))
+        _, session = await _run_turn(runtime, {"reply_language_override": "ja"})
+        context = captured["context"]
+        assert context.language == "ja"
+        assert context.ui_language == "zh"
+        assert context.status_language == "zh"
+        assert "ui_language" not in session["preferences"]
+
     @pytest.mark.asyncio
     async def test_explicit_kind_is_persisted_and_reaches_turn_metadata(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

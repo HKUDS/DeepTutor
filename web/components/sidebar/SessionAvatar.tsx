@@ -3,7 +3,7 @@
 import { useTaskBoard } from "@/lib/task-board-store";
 import { sessionTaskColor } from "@/lib/task-board-api";
 import { activeWorkspaceId } from "@/lib/workspace-scope";
-import { ActivityOrb } from "@/components/activity";
+import { ActivityOrb } from "@/components/activity/ActivityOrb";
 import { Headphones } from "lucide-react";
 
 /**
@@ -45,13 +45,16 @@ function SettledMark({
   mark,
   kind,
   taskColor,
+  active,
 }: {
   taskColor?: string;
   size: number;
   mark: SessionMark;
   kind: SessionKind;
+  active?: boolean;
 }) {
-  const filled = Boolean(taskColor) || mark === "unread" || mark === "failed";
+  const filled =
+    Boolean(taskColor) || mark === "unread" || mark === "failed" || Boolean(active);
   const shape = `transition-[fill] duration-300 ease-out ${
     filled ? "fill-current" : "fill-transparent"
   }`;
@@ -61,7 +64,9 @@ function SettledMark({
       ? "text-amber-500 opacity-100 dark:text-amber-400"
       : mark === "unread"
         ? "text-blue-600 opacity-100 dark:text-blue-400"
-        : kind === "listening"
+        : active
+          ? "text-[var(--primary)] opacity-100"
+          : kind === "listening"
           ? "text-[var(--muted-foreground)]"
           : "text-[var(--muted-foreground)] opacity-45 group-hover/session:opacity-75"
   }`;
@@ -162,6 +167,8 @@ interface SessionAvatarProps {
   mark?: SessionMark;
   kind?: SessionKind;
   size?: number;
+  /** The row is the open conversation; fill the mark so it reads at a glance. */
+  active?: boolean;
   className?: string;
 }
 
@@ -180,6 +187,7 @@ export function SessionAvatar({
   mark = "idle",
   kind = "chat",
   size = 12,
+  active = false,
   className = "",
 }: SessionAvatarProps) {
   const { board } = useTaskBoard();
@@ -213,7 +221,13 @@ export function SessionAvatar({
           running ? "scale-[1.55] opacity-0" : "scale-100 opacity-100"
         }`}
       >
-        <SettledMark size={markSize} mark={mark} kind={kind} taskColor={taskColor} />
+        <SettledMark
+          size={markSize}
+          mark={mark}
+          kind={kind}
+          taskColor={taskColor}
+          active={active}
+        />
       </span>
     </span>
   );

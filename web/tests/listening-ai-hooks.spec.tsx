@@ -1,8 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { useCaptionTranscription } from '@/app/(workspace)/learning/language/listening/useCaptionTranscription'
-import { useCaptionTranslation } from '@/app/(workspace)/learning/language/listening/useCaptionTranslation'
-import { useSpeechAnalysis } from '@/app/(workspace)/learning/language/listening/useSpeechAnalysis'
+import { useCaptionTranscription } from '@/app/(shell)/(workspace)/learning/language/listening/useCaptionTranscription'
+import { useCaptionTranslation } from '@/app/(shell)/(workspace)/learning/language/listening/useCaptionTranslation'
+import { useSpeechAnalysis } from '@/app/(shell)/(workspace)/learning/language/listening/useSpeechAnalysis'
 import {
   analyzeListeningSpeech,
   loadListeningSpeechAnalyses,
@@ -12,11 +12,11 @@ import {
   streamListeningTranslations,
   type ListeningCaptionTrack,
   type ListeningSpeechAnalysisResult,
-} from '@/app/(workspace)/learning/language/listening/media'
+} from '@/app/(shell)/(workspace)/learning/language/listening/media'
 import { initI18n } from '@/i18n/init'
 
-vi.mock('@/app/(workspace)/learning/language/listening/media', async importOriginal => ({
-  ...await importOriginal<typeof import('@/app/(workspace)/learning/language/listening/media')>(),
+vi.mock('@/app/(shell)/(workspace)/learning/language/listening/media', async importOriginal => ({
+  ...await importOriginal<typeof import('@/app/(shell)/(workspace)/learning/language/listening/media')>(),
   analyzeListeningSpeech: vi.fn(),
   loadListeningSpeechAnalyses: vi.fn(),
   loadListeningTranscriptionStatus: vi.fn(),

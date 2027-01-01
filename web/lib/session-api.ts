@@ -1,11 +1,13 @@
+import type { BranchSelections, MessageId } from "./message-branches";
 import { clearFailedSubmission } from "@/lib/failed-submissions";
+import { clearResearchMarkers } from "@/lib/research-submissions";
 import { scopedUrl } from "@/lib/workspace-scope";
 import { notifySessionsChanged } from "@/lib/session-events";
 import { apiFetch, apiUrl } from "@/lib/api";
 import { invalidateClientCache, withClientCache } from "@/lib/client-cache";
 import type { LLMSelection, StreamEvent } from "@/features/chat/model/protocol";
 import type { SchemaListeningSession } from "@/contracts/generated/api";
-import { browserReturnPath, loginHref } from "@/shared/auth/return-url";
+import { browserReturnPath, isAuthPage, loginHref } from "@/shared/auth/return-url";
 
 /** Fail closed when the configured backend cannot fence an uncertain send. */
 export async function supportsSubmissionReplacement(): Promise<boolean> {
@@ -21,7 +23,7 @@ export async function supportsSubmissionReplacement(): Promise<boolean> {
 }
 
 export interface SessionMessage {
-  id: number;
+  id: MessageId;
   session_id: string;
   role: "user" | "assistant" | "system";
   content: string;
@@ -52,7 +54,7 @@ export interface SessionMessage {
   created_at: number;
   /** Edit-branching: id of the message this row continues. `null` for the
    *  first message in a session. Siblings share the same parent. */
-  parent_message_id?: number | null;
+  parent_message_id?: MessageId | null;
 }
 
 /** A persisted failed turn with a saved user row but no assistant reply. */
@@ -80,7 +82,7 @@ export interface MessageTraceMetadata {
 
 export interface MessageTracePage {
   session_id: string;
-  message_id: number;
+  message_id: number | string;
   turn_id?: string | null;
   events: StreamEvent[];
   total: number;
@@ -117,6 +119,8 @@ export interface SessionPreferences {
   /** Who the conversation is handed to — `partner:<id>` / `subagent:<name>`;
    *  "" / absent when DeepTutor answers. Rewritten with every turn. */
   answer_by?: string;
+  consult_partner_id?: string;
+  subagent_consult_budget?: number;
   /** What this conversation narrowed its skill / MCP reach to. Absent or empty
    *  means it inherits everything its workspace allows. */
   skills?: string[];
@@ -124,7 +128,7 @@ export interface SessionPreferences {
   /** Edit-branching: maps a parent_message_id → the child id currently
    *  shown at that branch point. Missing keys default to the latest
    *  sibling (most recently created child). */
-  selected_branches?: Record<string, number>;
+  selected_branches?: BranchSelections;
   /** The conversation a side chat was opened beside. */
   parent_session_id?: string;
   /** ``selection_tutor`` marks a side chat (the name predates side chats). */
@@ -224,10 +228,16 @@ export interface QuizResultItem {
   explanation?: string;
   difficulty?: string;
   is_correct: boolean;
+  /** AI-judged or pending (``ungraded``) result; omitted = from is_correct. */
+  result?: "correct" | "incorrect" | "partial" | "ungraded";
 }
 
-async function expectJson<T>(response: Response): Promise<T> {
-  if (response.status === 401 && typeof window !== "undefined") {
+export async function expectJson<T>(response: Response): Promise<T> {
+  if (
+    response.status === 401 &&
+    typeof window !== "undefined" &&
+    !isAuthPage(window.location.pathname)
+  ) {
     window.location.href = loginHref(browserReturnPath(window.location));
     return new Promise(() => {});
   }
@@ -424,7 +434,7 @@ export async function updateSessionReplyLanguage(
 
 export async function getMessageTrace(
   sessionId: string,
-  messageId: number,
+  messageId: number | string,
   afterSeq = 0,
   signal?: AbortSignal,
 ): Promise<MessageTracePage> {
@@ -501,6 +511,7 @@ export async function deleteSession(sessionId: string, workspaceId?: string): Pr
   const data = await expectJson<{ deleted: boolean }>(response);
   if (!data.deleted) throw new Error("Session was not deleted");
   clearFailedSubmission(sessionId);
+  clearResearchMarkers(sessionId);
   invalidateClientCache("sessions:");
   notifySessionsChanged();
 }
@@ -525,12 +536,12 @@ export interface DeleteMessageResult {
   /** Little Tutor threads the server detached from the deleted messages. */
   detachedThreadIds: string[];
   /** Every message row the delete removed (a turn's user + assistant rows). */
-  deletedMessageIds: number[];
+  deletedMessageIds: Array<number | string>;
 }
 
 export async function deleteMessage(
   sessionId: string,
-  messageId: number,
+  messageId: number | string,
 ): Promise<DeleteMessageResult> {
   const response = await apiFetch(
     apiUrl(`/api/sessions/${sessionId}/messages/${messageId}`),
@@ -541,7 +552,7 @@ export async function deleteMessage(
   const payload = await expectJson<{
     deleted: boolean;
     detached_thread_ids?: string[];
-    deleted_message_ids?: number[];
+    deleted_message_ids?: Array<number | string>;
   }>(response);
   // Older servers omit both lists. Keep the caller's own id as the only known
   // deleted row; never invent thread ids for a response that has none.
@@ -554,8 +565,9 @@ export async function deleteMessage(
       : [],
     deletedMessageIds: Array.isArray(payload.deleted_message_ids)
       ? payload.deleted_message_ids.filter(
-          (deletedId): deletedId is number =>
-            typeof deletedId === "number" && Number.isFinite(deletedId),
+          (deletedId): deletedId is number | string =>
+            (typeof deletedId === "number" && Number.isFinite(deletedId)) ||
+            (typeof deletedId === "string" && deletedId.length > 0),
         )
       : [messageId],
   };
@@ -563,7 +575,7 @@ export async function deleteMessage(
 
 export async function updateBranchSelection(
   sessionId: string,
-  selectedBranches: Record<string, number>,
+  selectedBranches: BranchSelections,
 ): Promise<void> {
   const response = await apiFetch(
     apiUrl(`/api/sessions/${sessionId}/branch-selection`),
@@ -573,7 +585,7 @@ export async function updateBranchSelection(
       body: JSON.stringify({ selected_branches: selectedBranches }),
     },
   );
-  await expectJson<{ selected_branches: Record<string, number> }>(response);
+  await expectJson<{ selected_branches: BranchSelections }>(response);
 }
 
 export function sessionWorkspaceId(session?: SessionSummary): string {

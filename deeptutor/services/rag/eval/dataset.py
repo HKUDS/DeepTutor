@@ -150,7 +150,8 @@ def _build_case(raw: Any, index: int, path: Path) -> EvalCase:
 def _parse_jsonl(text: str, path: Path) -> list[Any]:
     """Parse one case object per non-blank line, reporting the failing line."""
     cases: list[Any] = []
-    for line_number, line in enumerate(text.splitlines(), start=1):
+    # read_text normalizes CRLF. Other Unicode separators can be part of a JSON string.
+    for line_number, line in enumerate(text.split("\n"), start=1):
         if not line.strip():
             continue
         try:

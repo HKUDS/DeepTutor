@@ -2,8 +2,8 @@
 
 import Image from 'next/image'
 import Link from 'next/link'
-import { useId, useState, type ReactNode } from 'react'
-import { Check, ChevronDown, Settings, Settings2 } from 'lucide-react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Check, ChevronDown, RotateCw, Settings2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
 import Tooltip from '@/shared/ui/Tooltip'
@@ -34,30 +34,77 @@ export function WorkspaceGlyph({ name, general, size = 22 }: { name: string; gen
   )
 }
 
+/** Rows kept free for workspaces that have not arrived when the menu opens. */
+const PENDING_ROWS_HEIGHT = 32 * 5
+
 /** The workspaces as menu items, the current one checked. */
 export function WorkspaceChoiceList({ onChoose }: { onChoose?: () => void }) {
   const { t } = useTranslation()
-  const { active, choices, choose } = useWorkspaceChoices()
+  const { active, current, choices, unlisted, choose, pending, error, retry } = useWorkspaceChoices()
+  const unanswered = choices.length === (unlisted ? 2 : 1) && (pending || Boolean(error))
+  const listRef = useRef<HTMLDivElement>(null)
+  // A list that answers late scrolls inside the height the menu opened with,
+  // so what sits below never moves out from under a click.
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (list?.offsetHeight) list.style.height = `${list.offsetHeight}px`
+  }, [])
+  // The Retry row leaves with the error; focus stays in the menu.
+  const retried = useRef(false)
+  useEffect(() => {
+    if (error || !retried.current) return
+    retried.current = false
+    if (document.activeElement === document.body) listRef.current?.focus()
+  }, [error])
   return (
     <>
       <div className="dt-menu-label">{t('Workspace')}</div>
-      {choices.map(row => (
-        <button
-          key={row.workspace_id || 'general'}
-          type="button"
-          role="menuitem"
-          aria-current={row.workspace_id === active ? 'page' : undefined}
-          onClick={() => {
-            onChoose?.()
-            choose(row.workspace_id)
-          }}
-          className="dt-menu-item"
-        >
-          <WorkspaceGlyph name={row.display_name} general={!row.workspace_id} size={20} />
-          <span className="min-w-0 flex-1 truncate">{row.display_name}</span>
-          {row.workspace_id === active && <Check size={15} strokeWidth={2} className="shrink-0" />}
-        </button>
-      ))}
+      <div
+        ref={listRef}
+        role="group"
+        tabIndex={-1}
+        aria-label={t('Workspace')}
+        aria-busy={pending}
+        className="max-h-[50vh] overflow-y-auto overscroll-contain outline-none"
+        style={{ minHeight: unanswered ? PENDING_ROWS_HEIGHT : undefined }}
+      >
+        {choices.map(row => (
+          <button
+            key={row.workspace_id || 'general'}
+            type="button"
+            role="menuitem"
+            aria-current={row.workspace_id === active ? 'page' : undefined}
+            onClick={() => {
+              onChoose?.()
+              choose(row.workspace_id)
+            }}
+            className="dt-menu-item"
+          >
+            <WorkspaceGlyph name={unlisted && row.workspace_id === active ? (current?.display_name ?? '') : row.display_name} general={!row.workspace_id} size={20} />
+            <span className="min-w-0 flex-1 truncate">{row.display_name}</span>
+            {row.workspace_id === active && <Check size={15} strokeWidth={2} className="shrink-0" />}
+          </button>
+        ))}
+        {error ? (
+          <button
+            type="button"
+            role="menuitem"
+            aria-disabled={pending}
+            onClick={() => {
+              if (pending) return
+              retried.current = true
+              retry()
+            }}
+            className="dt-menu-item is-quiet"
+          >
+            <RotateCw size={16} strokeWidth={1.6} />
+            <span role="alert" className="min-w-0 flex-1">{t('Failed to load workspaces')}</span>
+            <span>{pending ? t('Loading…') : t('Retry')}</span>
+          </button>
+        ) : unanswered && !unlisted ? (
+          <div role="status" className="dt-menu-label">{t('Loading…')}</div>
+        ) : null}
+      </div>
       <Link role="menuitem" href="/settings/workspace" prefetch={false} onClick={onChoose} className="dt-menu-item is-quiet">
         <Settings2 size={16} strokeWidth={1.6} />
         <span>{t('Manage workspaces')}</span>
@@ -81,7 +128,9 @@ export function WorkspaceMenu({
   compact?: boolean
 }) {
   const { t } = useTranslation()
-  const { active, currentName } = useWorkspaceChoices()
+  const { active, current, currentName } = useWorkspaceChoices()
+  // A placeholder is not a name to draw a letter from.
+  const glyphName = current?.display_name ?? ''
   const [open, setOpen] = useState(false)
   const rootRef = useMenuPopover<HTMLDivElement>(open, setOpen)
   const menuId = useId()
@@ -102,7 +151,7 @@ export function WorkspaceMenu({
             onClick={() => setOpen(value => !value)}
             className="dt-workspace-trigger"
           >
-            <WorkspaceGlyph name={currentName} general={!active} />
+            <WorkspaceGlyph name={glyphName} general={!active} />
           </button>
         </Tooltip>
       ) : (
@@ -114,7 +163,7 @@ export function WorkspaceMenu({
           onClick={() => setOpen(value => !value)}
           className="dt-workspace-trigger"
         >
-          <WorkspaceGlyph name={currentName} general={!active} />
+          <WorkspaceGlyph name={glyphName} general={!active} />
           <span className="min-w-0 flex-1 truncate text-left">{currentName}</span>
           <ChevronDown size={14} strokeWidth={1.8} className="shrink-0 opacity-60" />
         </button>
@@ -122,16 +171,15 @@ export function WorkspaceMenu({
       {open && (
         <div id={menuId} role="menu" aria-label={t('Manage workspaces')} className="dt-popover dt-workspace-panel">
           <WorkspaceChoiceList onChoose={close} />
-          <div className="dt-menu-divider" />
-          <Link role="menuitem" href="/settings" prefetch={false} onClick={close} className="dt-menu-item">
-            <Settings size={16} strokeWidth={1.6} />
-            <span className="flex-1">{t('Settings')}</span>
-          </Link>
           {accountSlot ? <div className="dt-menu-slot">{accountSlot}</div> : null}
           <div className="dt-menu-divider" />
           <div className="dt-menu-footer">
+            {/* eslint-disable @next/next/no-img-element */}
+            <img src="/brand/open-banner-color.png" alt="DeepTutor Open" className="dt-menu-banner dt-menu-banner-light" />
+            <img src="/brand/open-banner-black.png" alt="DeepTutor Open" className="dt-menu-banner dt-menu-banner-dark" />
+            {/* eslint-enable @next/next/no-img-element */}
             <span
-              className="min-w-0 truncate"
+              className="ml-auto min-w-0 truncate"
               title={clientEditionLabel(process.env.NEXT_PUBLIC_APP_VERSION)}
             >
               {clientEditionLabel(process.env.NEXT_PUBLIC_APP_VERSION, undefined, 'short')}

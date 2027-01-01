@@ -16,7 +16,11 @@ from pathlib import Path
 import re
 from typing import TYPE_CHECKING, TypedDict
 
-from deeptutor.services.config import resolve_llm_runtime_config
+from deeptutor.services.config import get_model_catalog_service, resolve_llm_runtime_config
+from deeptutor.services.config.context_settings import (
+    ContextSettingsRevision,
+    context_settings_revision,
+)
 from deeptutor.services.keypool import primary_api_key
 from deeptutor.services.provider_registry import (
     api_format_for_provider,
@@ -51,6 +55,7 @@ class LLMConfigUpdate(TypedDict, total=False):
     api_format: str
     reasoning_effort: str | None
     context_window: int | None
+    context_window_source: str | None
     max_tokens: int
     temperature: float
     max_concurrency: int
@@ -96,6 +101,9 @@ def _setup_openai_env_vars_early() -> None:
     environment regardless of entrypoint.
     """
     try:
+        # Imports in isolated workers must not create a catalog in the default home.
+        if not get_model_catalog_service().path.is_file():
+            return
         resolved = resolve_llm_runtime_config()
     except Exception:
         return
@@ -129,6 +137,7 @@ class LLMConfig:
     max_concurrency: int = 20
     requests_per_minute: int = 600
     traffic_controller: TrafficController | None = None
+    context_window_source: str | None = None
 
     def __post_init__(self) -> None:
         if self.effective_url is None:
@@ -157,7 +166,7 @@ class LLMConfig:
         return primary_api_key(self.api_key) or ""
 
 
-_LLM_CONFIG_CACHE: LLMConfig | None = None
+_LLM_CONFIG_CACHE: tuple[ContextSettingsRevision, LLMConfig] | None = None
 _SCOPED_LLM_CONFIG: ContextVar[LLMConfig | None] = ContextVar(
     "deeptutor_scoped_llm_config",
     default=None,
@@ -215,21 +224,9 @@ def _get_llm_config_from_resolver() -> LLMConfig:
             "OpenAI API key is not configured. Set it in Settings > Providers, "
             "or select a local provider such as Ollama."
         )
-    return LLMConfig(
-        model=resolved.model,
-        api_key=resolved.api_key,
-        base_url=resolved.base_url,
-        effective_url=resolved.effective_url,
-        binding=resolved.binding,
-        provider_name=resolved.provider_name,
-        provider_mode=resolved.provider_mode,
-        api_version=resolved.api_version,
-        extra_headers=resolved.extra_headers,
-        wire_api=resolved.wire_api,
-        api_format=resolved.api_format,
-        reasoning_effort=resolved.reasoning_effort,
-        context_window=resolved.context_window,
-    )
+    from deeptutor.services.model_selection.runtime import llm_config_from_resolved
+
+    return llm_config_from_resolved(resolved)
 
 
 def get_llm_config() -> LLMConfig:
@@ -248,11 +245,16 @@ def get_llm_config() -> LLMConfig:
     if scoped is not None:
         return scoped
 
-    if _LLM_CONFIG_CACHE is not None:
-        return _LLM_CONFIG_CACHE
+    # A scoped turn keeps its snapshot. Unscoped callers (including a long-lived
+    # CLI or another API worker) notice settings writes on their next resolution.
+    revision = context_settings_revision(get_model_catalog_service().path)
+    cached = _LLM_CONFIG_CACHE
+    if cached is not None and cached[0] == revision:
+        return cached[1]
 
-    _LLM_CONFIG_CACHE = _get_llm_config_from_resolver()
-    return _LLM_CONFIG_CACHE
+    config = _get_llm_config_from_resolver()
+    _LLM_CONFIG_CACHE = (revision, config)
+    return config
 
 
 async def get_llm_config_async() -> LLMConfig:

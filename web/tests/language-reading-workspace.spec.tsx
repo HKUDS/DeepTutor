@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
-import ArticlePage from '@/app/(workspace)/learning/language/reading/[documentId]/[articleId]/page'
+import ArticlePage from '@/app/(shell)/(workspace)/learning/language/reading/[documentId]/[articleId]/page'
 import { LanguageReadingWorkspace } from '@/components/language/reading/LanguageReadingWorkspace'
 import { ensureLanguage, initI18n } from '@/i18n/init'
 import {

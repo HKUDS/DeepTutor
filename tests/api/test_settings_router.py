@@ -76,7 +76,7 @@ async def test_ui_languages_are_persisted_independently(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("language", ["fr", "uk", "pl", "pt", "vi", "ja", "tr"])
+@pytest.mark.parametrize("language", ["fr", "uk", "pl", "pt", "vi", "ja", "tr", "ko", "es"])
 async def test_ui_settings_persist_supported_languages_independently(
     monkeypatch: pytest.MonkeyPatch, tmp_path, language: str
 ) -> None:
@@ -139,6 +139,12 @@ async def test_ui_accepts_extended_response_languages(
     )
     assert response["response_language"] == "hi"
     assert settings_router.load_ui_settings()["response_language"] == "hi"
+
+    response = await settings_router.update_ui_settings(
+        settings_router.UISettingsUpdate(response_language="fa")
+    )
+    assert response["response_language"] == "fa"
+    assert settings_router.load_ui_settings()["response_language"] == "fa"
 
 
 @pytest.mark.asyncio
@@ -761,11 +767,11 @@ def test_media_and_voice_provider_choices_include_dashscope() -> None:
         item["base_url"] == "https://dashscope.aliyuncs.com/api/v1" for item in dashscope.values()
     )
     assert dashscope["tts"]["default_model"] == "qwen3-tts-flash"
-    # Voice IDs are selected explicitly from provider discovery or entered by the user.
-    assert dashscope["tts"]["default_voice"] == ""
+    # A Qwen voice belongs to its model, so the default model brings one that fits it.
+    assert dashscope["tts"]["default_voice"] == "Cherry"
     assert dashscope["stt"]["default_model"] == "paraformer-realtime-v2"
-    assert dashscope["imagegen"]["default_model"] == "wanx2.1-t2i-turbo"
-    assert dashscope["videogen"]["default_model"] == "wanx2.1-t2v-turbo"
+    assert dashscope["imagegen"]["default_model"] == "qwen-image-3.0"
+    assert dashscope["videogen"]["default_model"] == "wan3.0-video"
 
 
 def test_llm_provider_choices_include_atlascloud() -> None:
@@ -773,6 +779,22 @@ def test_llm_provider_choices_include_atlascloud() -> None:
 
     assert llm["atlascloud"]["label"] == "Atlas Cloud"
     assert llm["atlascloud"]["base_url"] == "https://api.atlascloud.ai/v1"
+
+
+def test_llm_provider_choices_include_modelgo() -> None:
+    llm = {item["value"]: item for item in settings_router._provider_choices()["llm"]}
+
+    assert llm["modelgo"]["label"] == "ModelGo"
+    assert llm["modelgo"]["base_url"] == "https://api.modelgo.ai/v1"
+    assert llm["modelgo"]["base_urls"]["anthropic"] == "https://api.modelgo.ai"
+
+
+def test_llm_provider_choices_include_modelflare() -> None:
+    llm = {item["value"]: item for item in settings_router._provider_choices()["llm"]}
+
+    assert llm["modelflare"]["label"] == "Modelflare"
+    assert llm["modelflare"]["base_url"] == "https://modelflare.dev/v1"
+    assert llm["modelflare"]["base_urls"]["anthropic"] == "https://modelflare.dev"
 
 
 def test_llm_provider_choices_include_unifically() -> None:
@@ -822,6 +844,13 @@ def test_llm_provider_choices_include_onomeo() -> None:
 
     assert llm["onomeo"]["label"] == "onomeo"
     assert llm["onomeo"]["base_url"] == "https://onomeo.com/v1"
+
+
+def test_llm_provider_choices_include_fluence() -> None:
+    llm = {item["value"]: item for item in settings_router._provider_choices()["llm"]}
+
+    assert llm["fluence"]["label"] == "Fluence"
+    assert llm["fluence"]["base_url"] == "https://api.fluence.cloud/v1"
 
 
 def test_llm_provider_choices_include_runcrate() -> None:
@@ -1073,6 +1102,85 @@ def test_denied_catalog_replace_retains_settings_draft_and_runtime(
     assert client.post("/api/settings/apply").status_code == 200
     assert service.load()["services"]["llm"]["profiles"][0]["name"] == "Unapplied change"
     assert resets == ["llm", "embedding"]
+
+
+@pytest.fixture
+def damaged_catalog(tmp_path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """A stored provider that a stray comma has put out of reach."""
+    from deeptutor.services.config.model_catalog import ModelCatalogService
+    from deeptutor.services.config.settings_draft import SettingsDraftService
+
+    service = ModelCatalogService(tmp_path / "model_catalog.json")
+    service.save(
+        _build_catalog(
+            llm_model="gpt-test",
+            llm_base_url="https://llm.example/v1",
+            llm_api_key="test-key",
+            embedding_model="embedding-test",
+            embedding_base_url="https://embedding.example/v1",
+            embedding_api_key="test-key",
+        )
+    )
+    intact = service.path.read_bytes()
+    damaged = intact.replace(b'"gpt-test",', b'"gpt-test",,', 1)
+    service.path.write_bytes(damaged)
+    draft = SettingsDraftService(tmp_path / "settings_draft.json")
+    monkeypatch.setattr(settings_router, "get_model_catalog_service", lambda: service)
+    monkeypatch.setattr(settings_router, "get_settings_draft_service", lambda: draft)
+    monkeypatch.setattr(settings_router, "_require_settings_admin", lambda: None)
+    return SimpleNamespace(path=service.path, intact=intact, damaged=damaged)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("endpoint", ["catalog", "apply", "draft", "preset"])
+async def test_settings_page_cannot_replace_an_unreadable_catalog(
+    damaged_catalog: SimpleNamespace, endpoint: str
+) -> None:
+    """The page shows the defaults then, so what it sends would drop the saved provider."""
+    from deeptutor.core.errors import AccessError
+
+    page = (await settings_router.get_catalog())["catalog"]
+    assert page["services"]["llm"]["profiles"] == []
+    requests = {
+        "catalog": lambda: settings_router.update_catalog(
+            settings_router.CatalogPayload(catalog=page)
+        ),
+        "apply": lambda: settings_router.apply_catalog(
+            settings_router.CatalogPayload(catalog=page)
+        ),
+        "draft": lambda: settings_router.update_settings_draft(
+            settings_router.SettingsDraftPayload(catalog=page)
+        ),
+        "preset": lambda: settings_router.stage_settings_preset(
+            "university_study", settings_router.SettingsPresetDraftRequest(catalog=page)
+        ),
+    }
+    with pytest.raises(AccessError) as refused:
+        await requests[endpoint]()
+
+    assert refused.value.status_code == 503
+    assert "model_catalog.json" in refused.value.detail
+    assert damaged_catalog.path.read_bytes() == damaged_catalog.damaged
+
+    # Apply promotes a stored draft. One made from the defaults would undo the
+    # repair, so none may be left behind.
+    damaged_catalog.path.write_bytes(damaged_catalog.intact)
+    await settings_router.apply_catalog()
+    stored = json.loads(damaged_catalog.path.read_bytes())
+    assert stored == json.loads(damaged_catalog.intact)
+
+
+@pytest.mark.asyncio
+async def test_unreadable_catalog_does_not_block_other_settings_drafts(
+    damaged_catalog: SimpleNamespace,
+) -> None:
+    """Ordinary users stage their own preferences here and never send a catalog."""
+    payload = settings_router.SettingsDraftPayload(extensions={"ui": {"theme": "dark"}})
+
+    saved = await settings_router.update_settings_draft(payload)
+
+    assert saved["draft"]["extensions"] == {"ui": {"theme": "dark"}}
+    assert damaged_catalog.path.read_bytes() == damaged_catalog.damaged
 
 
 @pytest.mark.asyncio
@@ -1630,26 +1738,27 @@ async def test_fetch_models_requires_base_url() -> None:
 async def test_fetch_models_allows_codebuddy_without_base_url(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import deeptutor.services.llm.factory as factory_module
+    import deeptutor.services.llm.provider_core.codebuddy_models as codebuddy_models_module
 
-    async def _fake_fetch(
-        binding: str, base_url: str, api_key: str | None = None, api_format: str = "auto"
-    ):
-        assert (binding, base_url, api_key) == ("codebuddy", "", None)
-        return ["hy3", "glm-5.2"]
+    async def _fake_fetch_with_source(api_key: str | None = None):
+        assert api_key is None
+        return ["hy3", "glm-5.2"], "cache"
 
-    monkeypatch.setattr(factory_module, "fetch_models", _fake_fetch)
+    monkeypatch.setattr(
+        codebuddy_models_module,
+        "fetch_codebuddy_models_with_source",
+        _fake_fetch_with_source,
+    )
 
     response = await settings_router.fetch_models_from_provider(
         settings_router.FetchModelsPayload(binding="codebuddy")
     )
 
-    assert response == {
-        "models": [
-            {"id": "hy3", "name": "hy3"},
-            {"id": "glm-5.2", "name": "glm-5.2"},
-        ]
-    }
+    assert response["models"] == [
+        {"id": "hy3", "name": "hy3"},
+        {"id": "glm-5.2", "name": "glm-5.2"},
+    ]
+    assert response["source"] == "cache"
 
 
 @pytest.mark.asyncio
@@ -1752,6 +1861,7 @@ def test_codex_provider_choice_is_advertised_as_oauth() -> None:
         "label": "OpenAI Codex",
         "base_url": "https://chatgpt.com/backend-api",
         "auth_mode": "oauth",
+        "requires_api_key": False,
         "supports_wire_api_selection": False,
         # OAuth fixes the protocol: nothing for a profile to choose.
         "api_formats": [],
@@ -2250,6 +2360,13 @@ def test_llm_provider_choices_include_cloudgpu() -> None:
 
     assert llm["cloudgpu"]["label"] == "CloudGPU"
     assert llm["cloudgpu"]["base_url"] == "https://cloudgpu.app/v1"
+
+
+def test_llm_provider_choices_include_sidehop() -> None:
+    llm = {item["value"]: item for item in settings_router._provider_choices()["llm"]}
+
+    assert llm["sidehop"]["label"] == "Sidehop"
+    assert llm["sidehop"]["base_url"] == "https://api.sidehop.com/v1"
 
 
 def test_llm_provider_choices_include_standardcompute() -> None:

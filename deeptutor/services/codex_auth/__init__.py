@@ -9,6 +9,7 @@ from .contracts import (
     TokenClaims,
     decode_codex_jwt,
 )
+from .scheduler import CodexCatalogRefreshScheduler
 from .service import (
     CodexOAuthService,
     get_codex_oauth_service,
@@ -17,6 +18,7 @@ from .service import (
 
 __all__ = [
     "CatalogSnapshot",
+    "CodexCatalogRefreshScheduler",
     "CodexAuthError",
     "CodexCredentials",
     "CodexModel",

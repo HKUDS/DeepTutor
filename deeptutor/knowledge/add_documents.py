@@ -5,16 +5,28 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import datetime
+import hashlib
 import json
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, List, Optional
+import shutil
+import sys
+from typing import TYPE_CHECKING, Any, List, Optional
 
-from deeptutor.knowledge.staging import content_hash, stage_source
+from deeptutor.knowledge.metadata_lock import edit_metadata, metadata_update, read_metadata
+from deeptutor.knowledge.source_progress import active_source, report_source
+from deeptutor.knowledge.staging import (
+    BASENAME_KEYED_PROVIDERS,
+    basenames_in_kb,
+    content_hash,
+    raw_staging_lock,
+    stage_source,
+)
 from deeptutor.services.config import resolve_llm_runtime_config
-from deeptutor.services.file_io import atomic_write_json
+from deeptutor.services.file_io import atomic_write_json, atomic_write_text
 from deeptutor.services.parsing.cache import cache_root_for, reclaim_sources
 from deeptutor.services.rag.factory import (
     DEFAULT_PROVIDER,
@@ -91,21 +103,8 @@ class RawDocumentRemoval:
     was_indexed: bool
 
 
-def _read_metadata(metadata_file: Path) -> dict:
-    """Load a KB's metadata.json, returning {} when absent or unreadable."""
-    if not metadata_file.exists():
-        return {}
-    try:
-        with open(metadata_file, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception:
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
-def _write_metadata(metadata_file: Path, metadata: dict) -> None:
-    """Persist a KB's metadata.json atomically (pretty-printed, non-ASCII preserved)."""
-    atomic_write_json(metadata_file, metadata)
+def _edit_metadata(kb_dir: Path):
+    return edit_metadata(kb_dir, lock=metadata_update, write=atomic_write_json)
 
 
 def _raw_hash_key(file_path: Path, raw_dir: Path) -> str:
@@ -156,40 +155,309 @@ def remove_raw_document(kb_dir: Path, file_path: Path) -> RawDocumentRemoval:
 
     ``file_path`` must already be sandbox-resolved under the KB's raw/ dir.
     """
-    raw_dir = kb_dir / "raw"
-    hash_key = _raw_hash_key(file_path, raw_dir)
+    with raw_staging_lock(kb_dir / "raw"):
+        return _remove_raw_document_locked(kb_dir, file_path)
 
-    target = file_path.resolve()
-    if target.exists():
-        # Reclaim the derived parse cache while the bytes are still readable:
-        # the cache key is the source content hash. The cache root is derived
-        # from this KB's directory (a sibling of knowledge_bases/), not from the
-        # request scope, which is the account scope in library view. Reclaiming
-        # is best-effort (see ``reclaim_sources``); a cache failure must not
-        # block the delete.
+
+def _remove_raw_document_locked(kb_dir: Path, file_path: Path) -> RawDocumentRemoval:
+    asset_store = VisualAssetStore(kb_dir)
+    with ExitStack() as stack:
+        locked = False
         try:
-            reclaim_sources([target], cache_root=cache_root_for(Path(kb_dir).parent))
-        except Exception as exc:  # noqa: BLE001 - cache cleanup is never fatal
-            logger.warning("Could not reclaim the parse cache for %s: %s", target, exc)
-        target.unlink()
+            stack.enter_context(asset_store.transaction())
+            locked = True
+        except OSError as exc:
+            logger.warning("Cannot lock visual assets for deletion: %s", exc)
+        raw_dir = kb_dir / "raw"
+        hash_key = _raw_hash_key(file_path, raw_dir)
 
-    # Best-effort: the manifest may be corrupt or read-only, and reclaiming its
-    # bytes must never turn a user's delete into an error. ``remove_source`` is
-    # idempotent and does not create visual_assets/ for KBs that have none.
+        target = file_path.resolve()
+        if target.exists():
+            # Reclaim the derived parse cache while the bytes are still readable:
+            # the cache key is the source content hash. The cache root is derived
+            # from this KB's directory (a sibling of knowledge_bases/), not from the
+            # request scope, which is the account scope in library view. Reclaiming
+            # is best-effort (see ``reclaim_sources``); a cache failure must not
+            # block the delete.
+            try:
+                reclaim_sources([target], cache_root=cache_root_for(Path(kb_dir).parent))
+            except Exception as exc:  # noqa: BLE001 - cache cleanup is never fatal
+                logger.warning("Could not reclaim the parse cache for %s: %s", target, exc)
+
+        # A damaged metadata file must fail the delete before unlinking the raw file.
+        with _edit_metadata(kb_dir) as (metadata, save):
+            hashes = metadata.get("file_hashes")
+            was_indexed = isinstance(hashes, dict) and hash_key in hashes
+            target.unlink(missing_ok=True)
+            if was_indexed:
+                del hashes[hash_key]
+                save()
+
+        # Best-effort: the manifest may be corrupt or read-only, and reclaiming its
+        # bytes must never turn a user's delete into an error. ``remove_source`` is
+        # idempotent and does not create visual_assets/ for KBs that have none.
+        try:
+            if locked:
+                asset_store.remove_source(hash_key)
+        except Exception as exc:  # noqa: BLE001 - asset cleanup is never fatal
+            logger.warning("Could not remove visual assets for %s: %s", hash_key, exc)
+
+        return RawDocumentRemoval(rel_path=hash_key, was_indexed=was_indexed)
+
+
+def _normalize_rel_path(value: str) -> str:
+    return value.replace("\\", "/").strip("/")
+
+
+def _remap_rel_path(value: Any, old_rel: str, new_rel: str) -> str | None:
+    if not isinstance(value, str):
+        return None
+    normalized = _normalize_rel_path(value)
+    if normalized == old_rel:
+        return new_rel
+    if normalized.startswith(old_rel + "/"):
+        return new_rel + normalized[len(old_rel) :]
+    return None
+
+
+def _remap_file_path(value: Any, raw_dir: Path, old_rel: str, new_rel: str) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    direct = _remap_rel_path(value, old_rel, new_rel)
+    if direct is not None:
+        return direct
+    raw_resolved = raw_dir.resolve()
+    candidate = Path(value)
+    rel: Path | None = None
+    for root in (raw_dir, raw_resolved):
+        try:
+            rel = candidate.relative_to(root)
+            break
+        except ValueError:
+            continue
+    if rel is None:
+        try:
+            rel = candidate.resolve(strict=False).relative_to(raw_resolved)
+        except (OSError, ValueError):
+            return None
+    remapped = _remap_rel_path(rel.as_posix(), old_rel, new_rel)
+    return str(raw_resolved / remapped) if remapped is not None else None
+
+
+def _remap_metadata_dict(meta: dict[str, Any], raw_dir: Path, old_rel: str, new_rel: str) -> bool:
+    changed = False
+    remapped_key = _remap_rel_path(meta.get("document_key"), old_rel, new_rel)
+    if remapped_key is not None and meta.get("document_key") != remapped_key:
+        meta["document_key"] = remapped_key
+        changed = True
+
+    remapped_file_path = _remap_file_path(meta.get("file_path"), raw_dir, old_rel, new_rel)
+    if remapped_file_path is None and remapped_key is not None:
+        existing_path = meta.get("file_path")
+        if isinstance(existing_path, str) and existing_path.strip():
+            remapped_file_path = str(raw_dir.resolve() / remapped_key)
+    if remapped_file_path is not None and meta.get("file_path") != remapped_file_path:
+        meta["file_path"] = remapped_file_path
+        changed = True
+    return changed
+
+
+def _remap_node_dict(node_data: dict[str, Any], raw_dir: Path, old_rel: str, new_rel: str) -> bool:
+    changed = False
+    meta = node_data.get("metadata")
+    if isinstance(meta, dict) and _remap_metadata_dict(meta, raw_dir, old_rel, new_rel):
+        changed = True
+
+    relationships = node_data.get("relationships")
+    if not isinstance(relationships, dict):
+        return changed
+    for related in relationships.values():
+        items = related if isinstance(related, list) else [related]
+        for item in items:
+            if isinstance(item, dict):
+                rel_meta = item.get("metadata")
+                if isinstance(rel_meta, dict) and _remap_metadata_dict(
+                    rel_meta, raw_dir, old_rel, new_rel
+                ):
+                    changed = True
+    return changed
+
+
+def _relocate_file_hashes(kb_dir: Path, old_rel: str, new_rel: str) -> None:
+    with _edit_metadata(kb_dir) as (metadata, save):
+        hashes = metadata.get("file_hashes")
+        if not isinstance(hashes, dict):
+            return
+        updated = {
+            _remap_rel_path(key, old_rel, new_rel) or key: digest for key, digest in hashes.items()
+        }
+        if updated != hashes:
+            metadata["file_hashes"] = updated
+            save()
+
+
+def _relocate_source_pages(storage_dir: Path, old_rel: str, new_rel: str) -> None:
+    catalog_path = storage_dir / "source_pages.json"
+    if not catalog_path.is_file():
+        return
+    payload = json.loads(catalog_path.read_text(encoding="utf-8"))
+    pages = payload.get("pages") if isinstance(payload, dict) else None
+    if not isinstance(pages, list):
+        return
+    changed = False
+    for page in pages:
+        if not isinstance(page, dict):
+            continue
+        remapped = _remap_rel_path(page.get("document_key"), old_rel, new_rel)
+        if remapped is not None and page.get("document_key") != remapped:
+            page["document_key"] = remapped
+            changed = True
+    if changed:
+        atomic_write_json(catalog_path, payload)
+
+
+def _relocate_docstore(storage_dir: Path, raw_dir: Path, old_rel: str, new_rel: str) -> bool:
+    docstore_path = storage_dir / "docstore.json"
+    if not docstore_path.is_file():
+        return False
+    payload = json.loads(docstore_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        return False
+
+    changed = False
+    ref_docs = payload.get("docstore/ref_doc_info")
+    if isinstance(ref_docs, dict):
+        for info in ref_docs.values():
+            if isinstance(info, dict) and isinstance(info.get("metadata"), dict):
+                if _remap_metadata_dict(info["metadata"], raw_dir, old_rel, new_rel):
+                    changed = True
+
+    nodes = payload.get("docstore/data")
+    if isinstance(nodes, dict):
+        for wrapper in nodes.values():
+            if isinstance(wrapper, dict) and isinstance(wrapper.get("__data__"), dict):
+                if _remap_node_dict(wrapper["__data__"], raw_dir, old_rel, new_rel):
+                    changed = True
+
+    if changed:
+        atomic_write_json(docstore_path, payload)
+    return changed
+
+
+def _corpus_line_offsets(raw_bytes: bytes) -> list[int]:
+    offsets: list[int] = []
+    pos = 0
+    for line_bytes in raw_bytes.splitlines(keepends=True):
+        offsets.append(pos)
+        pos += len(line_bytes)
+    return offsets
+
+
+def _write_bm25_snapshot(storage_dir: Path, persist_dir: Path) -> None:
+    docstore_path = storage_dir / "docstore.json"
+    snapshot_path = persist_dir / "snapshot.json"
+    if not docstore_path.is_file() or not snapshot_path.is_file():
+        return
+    with docstore_path.open("rb") as docstore:
+        docstore_digest = hashlib.file_digest(docstore, "sha256").hexdigest()
+    snapshot = {
+        "docstore_sha256": docstore_digest,
+        "files": {
+            path.name: path.stat().st_size
+            for path in persist_dir.iterdir()
+            if path.name != "snapshot.json" and path.is_file()
+        },
+    }
+    atomic_write_text(snapshot_path, json.dumps(snapshot))
+
+
+def _relocate_bm25_corpus(persist_dir: Path, raw_dir: Path, old_rel: str, new_rel: str) -> bool:
+    corpus_path = persist_dir / "corpus.jsonl"
+    if not corpus_path.is_file():
+        return False
+    raw_lines = corpus_path.read_text(encoding="utf-8").splitlines()
+    updated_lines: list[str] = []
+    changed = False
+    for line in raw_lines:
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        if not isinstance(row, dict):
+            raise ValueError("BM25 corpus row must be a JSON object")
+        row_changed = _remap_metadata_dict(row, raw_dir, old_rel, new_rel)
+        node_content = row.get("_node_content")
+        if isinstance(node_content, str):
+            inner = json.loads(node_content)
+            if isinstance(inner, dict) and _remap_node_dict(inner, raw_dir, old_rel, new_rel):
+                row["_node_content"] = json.dumps(inner, ensure_ascii=False)
+                row_changed = True
+        if row_changed:
+            changed = True
+        updated_lines.append(json.dumps(row, ensure_ascii=False))
+
+    if changed:
+        new_corpus = ("\n".join(updated_lines) + "\n") if updated_lines else ""
+        atomic_write_text(corpus_path, new_corpus)
+    mmindex_path = persist_dir / "corpus.mmindex.json"
+    if mmindex_path.is_file():
+        # Recompute from the persisted bytes even when resuming after the corpus write.
+        offsets = _corpus_line_offsets(corpus_path.read_bytes())
+        atomic_write_text(mmindex_path, json.dumps(offsets))
+    return changed
+
+
+def _relocate_bm25_sidecar(
+    storage_dir: Path, persist_dir: Path, raw_dir: Path, old_rel: str, new_rel: str
+) -> None:
     try:
-        VisualAssetStore(kb_dir).remove_source(hash_key)
-    except Exception as exc:  # noqa: BLE001 - asset cleanup is never fatal
-        logger.warning("Could not remove visual assets for %s: %s", hash_key, exc)
+        _relocate_bm25_corpus(persist_dir, raw_dir, old_rel, new_rel)
+    except (ValueError, UnicodeError) as exc:
+        logger.warning("Dropping unreadable BM25 sidecar %s: %s", persist_dir, exc)
+        shutil.rmtree(persist_dir)
+        return
+    _write_bm25_snapshot(storage_dir, persist_dir)
 
-    metadata_file = kb_dir / "metadata.json"
-    metadata = _read_metadata(metadata_file)
-    hashes = metadata.get("file_hashes")
-    was_indexed = isinstance(hashes, dict) and hash_key in hashes
-    if was_indexed:
-        del hashes[hash_key]
-        _write_metadata(metadata_file, metadata)
 
-    return RawDocumentRemoval(rel_path=hash_key, was_indexed=was_indexed)
+def _kb_storage_dirs(kb_dir: Path) -> list[Path]:
+    seen: set[Path] = set()
+    dirs: list[Path] = []
+    for entry in list_kb_versions(kb_dir):
+        storage_path = entry.get("storage_path")
+        if not storage_path:
+            continue
+        candidate = Path(str(storage_path)).resolve()
+        if candidate not in seen and candidate.is_dir():
+            seen.add(candidate)
+            dirs.append(candidate)
+    return dirs
+
+
+def relocate_raw_document_metadata(kb_dir: Path, old_rel_path: str, new_rel_path: str) -> None:
+    """Keep KB hash records, page catalogs, and docstores aligned after a move.
+
+    Handles both single-file moves and whole-folder moves (prefix match with a
+    path boundary) without triggering re-embedding or rebuilding BM25 in-process.
+    """
+    old_rel = _normalize_rel_path(old_rel_path)
+    new_rel = _normalize_rel_path(new_rel_path)
+    if not old_rel or not new_rel or old_rel == new_rel:
+        return
+
+    raw_dir = kb_dir / "raw"
+
+    VisualAssetStore(kb_dir).move_source(old_rel, new_rel)
+    _relocate_file_hashes(kb_dir, old_rel, new_rel)
+    for storage_dir in _kb_storage_dirs(kb_dir):
+        _relocate_source_pages(storage_dir, old_rel, new_rel)
+        _relocate_docstore(storage_dir, raw_dir, old_rel, new_rel)
+        persist_dir = storage_dir / "bm25_retriever"
+        if persist_dir.is_dir():
+            _relocate_bm25_sidecar(storage_dir, persist_dir, raw_dir, old_rel, new_rel)
+
+    storage_module = sys.modules.get("deeptutor.services.rag.pipelines.llamaindex.storage")
+    clear_cache = getattr(storage_module, "clear_index_cache", None)
+    if callable(clear_cache):
+        clear_cache()
 
 
 class DocumentAdder:
@@ -287,14 +555,7 @@ class DocumentAdder:
         return content_hash(file_path)
 
     def get_ingested_hashes(self) -> dict[str, str]:
-        if self.metadata_file.exists():
-            try:
-                with open(self.metadata_file, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                return data.get("file_hashes", {})
-            except Exception:
-                return {}
-        return {}
+        return read_metadata(self.metadata_file, strict=False).get("file_hashes", {})
 
     def add_documents(
         self,
@@ -311,11 +572,25 @@ class DocumentAdder:
         collapses into raw/'s top level and same-named files in different
         subfolders collide.
         """
+        with raw_staging_lock(self.raw_dir):
+            return self._add_documents_locked(source_files, allow_duplicates, source_root)
+
+    def _add_documents_locked(
+        self,
+        source_files: List[str],
+        allow_duplicates: bool,
+        source_root: str | Path | None,
+    ) -> List[Path]:
         logger.info(f"Validating documents for '{self.kb_name}'...")
 
         ingested_hashes = self.get_ingested_hashes()
         files_to_process: list[Path] = []
         resolved_source_root = Path(source_root).resolve() if source_root else None
+        # Folder-preserving destinations can put one basename in two folders;
+        # engines keyed by basename need each name to stay unique in the KB.
+        taken_names = (
+            basenames_in_kb(self.raw_dir) if self.rag_provider in BASENAME_KEYED_PROVIDERS else None
+        )
 
         for source in source_files:
             source_path = Path(source)
@@ -342,7 +617,11 @@ class DocumentAdder:
             else:
                 dest_path = self.raw_dir / source_path.name
 
-            staged_path, copied = stage_source(source_path, dest_path, source_hash=current_hash)
+            staged_path, copied = stage_source(
+                source_path, dest_path, source_hash=current_hash, taken_names=taken_names
+            )
+            if copied and taken_names is not None:
+                taken_names.add(staged_path.name)
             if copied:
                 logger.info(f"Staged to raw: {staged_path.relative_to(self.raw_dir).as_posix()}")
             else:
@@ -499,7 +778,9 @@ class DocumentAdder:
                         total=total_files,
                     )
 
-                success = await rag_service.add_documents(self.kb_name, [str(doc_file)])
+                success = await rag_service.add_documents(
+                    self.kb_name, [str(doc_file)], **_source_index_options(per_file=total_files > 1)
+                )
                 if success:
                     processed_files.append(doc_file)
                     # Re-hashes the whole file, so it stays off the event loop:
@@ -548,7 +829,12 @@ class DocumentAdder:
         def prepare_publication(root: Path) -> None:
             from deeptutor.knowledge.progress_tracker import ProgressStage, ProgressTracker
 
-            tracker = self.progress_tracker or ProgressTracker(self.kb_name, self.base_dir)
+            observer = active_source.get()
+            tracker = (
+                observer.tracker
+                if observer
+                else self.progress_tracker or ProgressTracker(self.kb_name, self.base_dir)
+            )
             tracker.update(
                 ProgressStage.COMPLETED,
                 message="Document indexing complete",
@@ -558,6 +844,7 @@ class DocumentAdder:
                 index_changed=True,
                 index_action="upload",
                 publication_version=root.name,
+                parent_progress=tracker.get_progress() if observer else None,
             )
             tracker.verify_terminal(
                 current=len(files),
@@ -574,6 +861,7 @@ class DocumentAdder:
                 [str(path) for path in files],
                 accepted_indexing_snapshot=self.accepted_indexing_snapshot,
                 before_publish=prepare_publication,
+                **_source_index_options(),
             )
             if not success:
                 raise RuntimeError("LightRAG returned failure without details.")
@@ -597,42 +885,51 @@ class DocumentAdder:
 
     def _record_successful_hash(self, file_path: Path) -> None:
         file_hash = self._get_file_hash(file_path)
-        metadata = _read_metadata(self.metadata_file)
         hash_key = _raw_hash_key(file_path, self.raw_dir)
-        metadata.setdefault("file_hashes", {})[hash_key] = file_hash
-        _write_metadata(self.metadata_file, metadata)
+        with _edit_metadata(self.kb_dir) as (metadata, save):
+            metadata.setdefault("file_hashes", {})[hash_key] = file_hash
+            save()
 
     def update_metadata(self, added_count: int) -> None:
         """Update metadata after incremental add."""
-        metadata: dict = {}
-        if self.metadata_file.exists():
-            try:
-                with open(self.metadata_file, "r", encoding="utf-8") as f:
-                    metadata = json.load(f)
-            except Exception:
-                metadata = {}
+        with _edit_metadata(self.kb_dir) as (metadata, save):
+            metadata["rag_provider"] = self.rag_provider
+            metadata["needs_reindex"] = False
+            timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            metadata["last_updated"] = timestamp
+            if added_count > 0:
+                metadata["last_indexed_at"] = timestamp
+                metadata["last_indexed_count"] = added_count
+                metadata["last_indexed_action"] = "upload"
 
-        metadata["rag_provider"] = self.rag_provider
-        metadata["needs_reindex"] = False
-        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        metadata["last_updated"] = timestamp
-        if added_count > 0:
-            metadata["last_indexed_at"] = timestamp
-            metadata["last_indexed_count"] = added_count
-            metadata["last_indexed_action"] = "upload"
+            metadata.setdefault("update_history", []).append(
+                {
+                    "timestamp": timestamp,
+                    "action": "incremental_add",
+                    "count": added_count,
+                    "provider": self.rag_provider,
+                }
+            )
+            save()
 
-        history = metadata.get("update_history", [])
-        history.append(
-            {
-                "timestamp": metadata["last_updated"],
-                "action": "incremental_add",
-                "count": added_count,
-                "provider": self.rag_provider,
-            }
-        )
-        metadata["update_history"] = history
 
-        _write_metadata(self.metadata_file, metadata)
+def _source_index_options(*, per_file: bool = False) -> dict:
+    observer = active_source.get()
+    if not observer:
+        return {}
+    options: dict[str, Any] = {"task_id": observer.task_id}
+    if not per_file:
+        options["progress_callback"] = observer.indexing
+    return options
+
+
+def _standalone_status(manager, **kwargs):
+    # A source batch owns KB status across all of its document additions.
+    observer = active_source.get()
+    if observer is None:
+        manager.update_kb_status(**kwargs)
+    elif kwargs["status"] == "ready":
+        observer.indexed_count += kwargs["progress"].get("indexed_count", 0)
 
 
 async def _bootstrap_index_from_files(
@@ -652,7 +949,6 @@ async def _bootstrap_index_from_files(
     rag_service = RAGService(kb_base_dir=base_dir)
     kb_dir = Path(base_dir) / kb_name
     raw_dir = kb_dir / "raw"
-    metadata_file = kb_dir / "metadata.json"
 
     requested = {str(Path(path).resolve()): str(Path(path)) for path in source_files}
     confirmed: set[str] = set()
@@ -667,6 +963,7 @@ async def _bootstrap_index_from_files(
         kb_name=kb_name,
         file_paths=source_files,
         indexed_file_callback=on_indexed_file,
+        **_source_index_options(),
     )
     if not success:
         raise RuntimeError(
@@ -676,22 +973,24 @@ async def _bootstrap_index_from_files(
     indexed_files = [requested[path] for path in sorted(confirmed)]
     indexed = len(indexed_files)
     provider = rag_service._resolve_provider(kb_name)
-    try:
-        # Record hashes so future syncs detect unchanged files.
-        metadata = _read_metadata(metadata_file)
-        metadata.setdefault("file_hashes", {}).update(
-            hashes_for_indexed_files(indexed_files, raw_dir)
-        )
-        metadata["rag_provider"] = provider
-        metadata["needs_reindex"] = False
-        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        metadata["last_updated"] = ts
-        metadata["last_indexed_at"] = ts
-        metadata["last_indexed_count"] = indexed
-        metadata["last_indexed_action"] = "create"
-        _write_metadata(metadata_file, metadata)
 
-        manager.update_kb_status(
+    def record_bootstrap() -> None:
+        hashes = hashes_for_indexed_files(indexed_files, raw_dir)
+        with _edit_metadata(kb_dir) as (metadata, save):
+            metadata.setdefault("file_hashes", {}).update(hashes)
+            metadata["rag_provider"] = provider
+            metadata["needs_reindex"] = False
+            ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            metadata["last_updated"] = ts
+            metadata["last_indexed_at"] = ts
+            metadata["last_indexed_count"] = indexed
+            metadata["last_indexed_action"] = "create"
+            save()
+
+    try:
+        await asyncio.to_thread(record_bootstrap)
+        _standalone_status(
+            manager,
             name=kb_name,
             status="ready",
             progress={
@@ -733,9 +1032,11 @@ async def add_documents(
     from deeptutor.knowledge.manager import KnowledgeBaseManager
 
     manager = KnowledgeBaseManager(base_dir=base_dir)
+    report_source("prepare")
     published_count = 0
     try:
-        manager.update_kb_status(
+        _standalone_status(
+            manager,
             name=kb_name,
             status="processing",
             progress={
@@ -757,6 +1058,7 @@ async def add_documents(
                 api_key=api_key,
                 base_url=base_url,
                 accepted_indexing_snapshot=accepted_indexing_snapshot,
+                progress_tracker=active_source.get(),
             )
         except ValueError as exc:
             if "not initialized" not in str(exc).lower() or not source_files:
@@ -770,9 +1072,12 @@ async def add_documents(
                 manager=manager,
             )
 
-        new_files = adder.add_documents(source_files, allow_duplicates=allow_duplicates)
+        new_files = await asyncio.to_thread(
+            adder.add_documents, source_files, allow_duplicates=allow_duplicates
+        )
         if not new_files:
-            manager.update_kb_status(
+            _standalone_status(
+                manager,
                 name=kb_name,
                 status="ready",
                 progress={
@@ -795,9 +1100,10 @@ async def add_documents(
             )
         if adder.rag_provider == LIGHTRAG_PROVIDER:
             published_count = result.processed_count
-        adder.update_metadata(result.processed_count)
+        await asyncio.to_thread(adder.update_metadata, result.processed_count)
 
-        manager.update_kb_status(
+        _standalone_status(
+            manager,
             name=kb_name,
             status="ready",
             progress={
@@ -823,7 +1129,8 @@ async def add_documents(
                 exc_info=True,
             )
             return published_count
-        manager.update_kb_status(
+        _standalone_status(
+            manager,
             name=kb_name,
             status="error",
             progress={

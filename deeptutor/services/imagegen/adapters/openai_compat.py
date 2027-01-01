@@ -1,98 +1,68 @@
-"""OpenAI-compatible image-generation adapter.
+"""OpenAI Images API adapter, also used by Azure OpenAI and compatible gateways.
 
-Covers OpenAI DALL·E / gpt-image, Volcengine Ark Seedream and any gateway that
-exposes ``POST {base}/images/generations``. Handles both response shapes —
-``data[].b64_json`` (preferred: bytes inline) and ``data[].url`` (downloaded) —
-so the caller always receives raw bytes and never has to deal with expiring
-provider URLs.
+``POST {base}/images/generations`` answers with ``data[].b64_json`` or
+``data[].url``. Gateways get the settings as they are configured. GPT Image
+models get the values they still accept: they always answer in base64, know no
+style, and grade quality as low, medium or high rather than standard or hd.
 """
 
 from __future__ import annotations
 
-import logging
+import re
 from typing import Any
 
-import httpx
-
-from deeptutor.services.generation_http import (
-    GenerationProviderError,
-    build_auth_headers,
-    decode_base64_media,
-    join_api_path,
-    raise_for_provider,
-)
-from deeptutor.services.imagegen.base import BaseImagegenAdapter
+from deeptutor.services.azure_openai import azure_openai_url
+from deeptutor.services.generation_shapes import PixelLimits, parse_shape
+from deeptutor.services.imagegen.adapters.json_api import JsonImagegenAdapter
 from deeptutor.services.imagegen.config import ImagegenConfig
 
-logger = logging.getLogger(__name__)
+_GPT_IMAGE = re.compile(r"(?:^|/)(?:chat)?gpt-image\b", re.IGNORECASE)
+# From the second generation on, any size within these limits works.
+_FLEXIBLE_GPT_IMAGE = re.compile(r"(?:^|/)gpt-image-[2-9]", re.IGNORECASE)
+_GPT_IMAGE_LIMITS = PixelLimits(
+    min_area=655_360, max_area=8_294_400, max_edge=3840, multiple=16, max_ratio=3
+)
+_GPT_IMAGE_QUALITY = {"standard": "medium", "hd": "high"}
 
 
-class OpenAICompatImagegenAdapter(BaseImagegenAdapter):
-    """POST ``{base}/images/generations`` with a JSON body, returning image bytes."""
+class OpenAICompatImagegenAdapter(JsonImagegenAdapter):
+    """POST ``{base}/images/generations`` the way OpenAI documents it."""
 
-    async def generate(
-        self, prompt: str, config: ImagegenConfig, *, n: int = 1
-    ) -> list[tuple[bytes, str]]:
-        if not config.base_url:
-            raise GenerationProviderError("No endpoint URL configured for image generation.")
-        url = join_api_path(config.base_url, "images/generations")
-        headers = {
-            "Content-Type": "application/json",
-            **build_auth_headers(config.auth_style, config.api_key),
-            **(config.extra_headers or {}),
-        }
-        payload: dict[str, Any] = {"model": config.model, "prompt": prompt, "n": max(1, n)}
-        if config.size:
-            payload["size"] = config.size
-        if config.quality:
-            payload["quality"] = config.quality
-        if config.style:
-            payload["style"] = config.style
-        if config.response_format:
-            payload["response_format"] = config.response_format
+    batch = 10
 
-        logger.debug(
-            "imagegen url=%s model=%s n=%d size=%s", url, config.model, max(1, n), config.size
-        )
-        try:
-            async with httpx.AsyncClient(timeout=config.request_timeout) as client:
-                resp = await client.post(url, headers=headers, json=payload)
-                raise_for_provider(resp, "Image generation")
-                images = [
-                    await self._materialize(client, item) for item in self._extract_items(resp)
-                ]
-        except httpx.HTTPError as exc:
-            raise GenerationProviderError(f"Image generation request error: {exc}") from exc
-        if not images:
-            raise GenerationProviderError("Image provider returned no images.")
-        return images
+    def is_gpt_image(self, config: ImagegenConfig) -> bool:
+        return bool(_GPT_IMAGE.search(config.model))
 
     @staticmethod
-    def _extract_items(resp: httpx.Response) -> list[dict[str, Any]]:
-        data = resp.json()
-        if isinstance(data, dict):
-            items = data.get("data")
-            if isinstance(items, list) and items:
-                return [item for item in items if isinstance(item, dict)]
-        raise GenerationProviderError("Image response had no `data` array.")
+    def gpt_quality(config: ImagegenConfig) -> str:
+        quality = config.quality.lower()
+        return _GPT_IMAGE_QUALITY.get(quality, quality)
 
-    async def _materialize(
-        self, client: httpx.AsyncClient, item: dict[str, Any]
-    ) -> tuple[bytes, str]:
-        b64 = item.get("b64_json")
-        if isinstance(b64, str) and b64:
-            return decode_base64_media(b64, "Image generation"), "image/png"
-        src = item.get("url")
-        if isinstance(src, str) and src:
-            resp = await client.get(src)
-            raise_for_provider(resp, "Image download")
-            content_type = resp.headers.get("content-type") or "image/png"
-            if not content_type.startswith("image/"):
-                content_type = "image/png"
-            if not resp.content:
-                raise GenerationProviderError("Image download returned empty data.")
-            return resp.content, content_type
-        raise GenerationProviderError("Image item had neither `b64_json` nor `url`.")
+    def payload(self, prompt: str, config: ImagegenConfig, n: int) -> dict[str, Any]:
+        payload: dict[str, Any] = {"model": config.model, "prompt": prompt, "n": n}
+        if self.is_gpt_image(config):
+            size = config.size
+            if size and size.lower() != "auto" and _FLEXIBLE_GPT_IMAGE.search(config.model):
+                width, height = _GPT_IMAGE_LIMITS.fit(parse_shape(size))
+                size = f"{width}x{height}"
+            settings = {"size": size, "quality": self.gpt_quality(config)}
+        else:
+            settings = {
+                "size": config.size,
+                "quality": config.quality,
+                "style": config.style,
+                "response_format": config.response_format,
+            }
+        return payload | {name: value for name, value in settings.items() if value}
 
 
-__all__ = ["OpenAICompatImagegenAdapter"]
+class AzureImagegenAdapter(OpenAICompatImagegenAdapter):
+    """Azure OpenAI, where the model is the name of the user's own deployment."""
+
+    def url(self, config: ImagegenConfig) -> str:
+        return azure_openai_url(
+            config.base_url, self.path, deployment=config.model, api_version=config.api_version
+        )
+
+
+__all__ = ["AzureImagegenAdapter", "OpenAICompatImagegenAdapter"]

@@ -31,11 +31,10 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ChatMessageList } from "@/features/chat/messages";
-import { buildSessionActivity } from "@/components/chat/home/SessionActivityPanel";
-import SessionViewerPanel, {
+import ChatMessageListSkeleton from "@/features/chat/messages/ChatMessageListSkeleton";
+import LazySessionViewerPanel, {
   type SessionViewerPanelHandle,
-} from "@/components/chat/home/SessionViewerPanel";
+} from "@/components/chat/home/LazySessionViewerPanel";
 import { ChatViewerBridges } from "@/components/chat/home/ChatViewerBridges";
 import {
   type MessageAttachment,
@@ -47,7 +46,9 @@ import { useResearchOutlineContinuation } from "@/hooks/useResearchOutlineContin
 import { buildChatOutline, scrollToChatTurn } from "@/lib/chat-outline";
 import { copyText } from "@/lib/clipboard";
 import { buildConversationNotebookSave } from "@/lib/conversation-notebook-save";
+import { onScreenMessages } from "@/lib/message-branches";
 import { setReadingViewport } from "@/lib/reading-turn-state";
+import { buildSessionActivity } from "@/lib/session-activity";
 import {
   fetchReadingAskHint,
   type ReadingConversation,
@@ -61,11 +62,20 @@ import {
 } from "@/components/reading/reading-actions-context";
 import { ReadingActionCards } from "./ReadingActionCards";
 import { ReadingComposer } from "./ReadingComposer";
+import { useModelMenuEscape } from "./useModelMenuEscape";
 import { CompanionWelcome } from "./WorkspaceChrome";
 import {
   useWorkspaceMenuSection,
   type WorkspaceMenuItem,
 } from "@/components/reading/workspace-menu-context";
+
+const ChatMessageList = dynamic(
+  () =>
+    import("@/features/chat/messages").then(
+      (module) => module.ChatMessageList,
+    ),
+  { ssr: false, loading: () => <ChatMessageListSkeleton /> },
+);
 
 const SaveToNotebookModal = dynamic(
   () => import("@/components/notebook/SaveToNotebookModal"),
@@ -126,8 +136,7 @@ export function ReadingCompanion({
 
   // Attachment cards were rendered without a click handler here, so a
   // generated file or image in the transcript simply did nothing when
-  // clicked. The viewer panel below is already mounted; this opens the
-  // attachment in it, the same way chat does.
+  // clicked. The lazy viewer queues the attachment while its chunk loads.
   const handlePreviewMessageAttachment = useCallback(
     (attachment: MessageAttachment) => {
       viewerPanelRef.current?.openFileTab(attachment);
@@ -175,6 +184,7 @@ export function ReadingCompanion({
      viewport sat still and the answer looked like it had stopped. */
   const { ref: composerBoxRef, height: composerHeight } =
     useMeasuredHeight<HTMLDivElement>();
+  useModelMenuEscape(composerBoxRef);
   const lastMessage = state.messages[state.messages.length - 1];
   const {
     containerRef: messagesContainerRef,
@@ -271,12 +281,16 @@ export function ReadingCompanion({
           activeCapability: state.activeCapability,
           language: state.language,
           sessionId: state.sessionId,
+          selectedBranches: state.selectedBranches,
+          isStreaming: state.isStreaming,
         }),
       [
         material?.title,
         state.activeCapability,
+        state.isStreaming,
         state.language,
         state.messages,
+        state.selectedBranches,
         state.sessionId,
       ],
     );
@@ -289,13 +303,13 @@ export function ReadingCompanion({
   const downloadMarkdown = useCallback(async () => {
     if (!state.messages.length) return;
     const { downloadChatMarkdown } = await import("@/lib/chat-export");
-    downloadChatMarkdown(state.messages, {
+    downloadChatMarkdown(onScreenMessages(state.messages, state.selectedBranches), {
       title:
         activeConversation?.title ||
         material?.title ||
         t("Reading conversation"),
     });
-  }, [activeConversation?.title, material?.title, state.messages, t]);
+  }, [activeConversation?.title, material?.title, state.messages, state.selectedBranches, t]);
 
   // Handed to the workspace's single ⋯. Only the question list stays here: it
   // is a long, scrolling list, and it belongs over the conversation it jumps
@@ -502,7 +516,7 @@ export function ReadingCompanion({
       {/* Fixed right-hand drawer, the same component /chat opens. It overlays
           the companion rather than squeezing it: at this width a third column
           would leave nothing readable. */}
-      <SessionViewerPanel
+      <LazySessionViewerPanel
         ref={viewerPanelRef}
         open={viewerOpen}
         sessionId={state.sessionId}

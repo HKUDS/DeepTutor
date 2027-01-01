@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import asyncio
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 import logging
 import re
@@ -19,6 +20,8 @@ from deeptutor.services.voice.config import (
 from deeptutor.services.voice.speech_text import verbalize_latex_for_speech
 
 logger = logging.getLogger(__name__)
+
+PLAYBACK_SAMPLE_RATE = 24000
 
 
 class VoiceProviderError(RuntimeError):
@@ -49,15 +52,21 @@ class VoiceProviderHTTPError(VoiceProviderError):
         *,
         status_code: int,
         body: str = "",
+        retry_after: str | None = None,
         public_message: str | None = None,
     ) -> None:
         super().__init__(message, public_message=public_message)
         self.status_code = status_code
         self.body = body
+        self.retry_after = retry_after
 
 
 class BaseTTSAdapter(ABC):
     """Abstract text-to-speech adapter."""
+
+    def stream_pcm(self, text: str, config: TTSConfig) -> AsyncGenerator[bytes, None] | None:
+        """Stream mono PCM16LE samples at PLAYBACK_SAMPLE_RATE when supported."""
+        return None
 
     @abstractmethod
     async def synthesize(self, text: str, config: TTSConfig) -> tuple[bytes, str]:
@@ -172,11 +181,15 @@ def join_audio_path(base_url: str, suffix: str) -> str:
     base = (base_url or "").strip()
     if not base:
         raise VoiceProviderError("No endpoint URL configured for this provider.")
-    head, sep, query = base.partition("?")
+    split_at = min(
+        (index for index in (base.find("?"), base.find("#")) if index >= 0),
+        default=len(base),
+    )
+    head, tail = base[:split_at], base[split_at:]
     if "/audio/" in head or head.rstrip("/").endswith("/" + suffix.strip("/")):
         return base
     joined = f"{head.rstrip('/')}/{suffix.lstrip('/')}"
-    return f"{joined}?{query}" if sep else joined
+    return f"{joined}{tail}"
 
 
 # Content blocks that should never be spoken aloud, stripped before synthesis.
@@ -192,7 +205,7 @@ _BOLD_UNDERS = re.compile(r"__(.+?)__", re.DOTALL)
 _STRIKE = re.compile(r"~~(.+?)~~", re.DOTALL)
 _ITALIC_STARS = re.compile(r"(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)", re.DOTALL)
 _ITALIC_UNDERS = re.compile(r"(?<!\w)_(?!_)(.+?)(?<!_)_(?!\w)", re.DOTALL)
-_HTML_TAG = re.compile(r"<[^>]+>")
+_HTML_TAG = re.compile(r"<(?=[!?/a-zA-Z])[^<>]+>")
 _TABLE_PIPE = re.compile(r"^\s*\|.*\|\s*$", re.MULTILINE)
 _WHITESPACE = re.compile(r"[ \t]+")
 _BLANK_LINES = re.compile(r"\n{3,}")
@@ -216,7 +229,9 @@ def _unwrap_emphasis_for_speech(text: str) -> str:
     return out
 
 
-def strip_markdown_for_speech(text: str, *, max_chars: int = 0, math_speak: bool = True) -> str:
+def strip_markdown_for_speech(
+    text: str, *, math_speak: bool = True, language: str | None = None
+) -> str:
     """Reduce Markdown to plain prose suitable for TTS.
 
     Drops code blocks and tables outright (they read terribly), unwraps links
@@ -244,18 +259,13 @@ def strip_markdown_for_speech(text: str, *, max_chars: int = 0, math_speak: bool
     out = verbalize_latex_for_speech(
         out,
         math_speak=math_speak,
+        language=language,
         prose_transform=_unwrap_emphasis_for_speech if not math_speak else None,
     )
     if math_speak:
         out = _unwrap_emphasis_for_speech(out)
     out = _WHITESPACE.sub(" ", out)
-    out = _BLANK_LINES.sub("\n\n", out).strip()
-    if max_chars and len(out) > max_chars:
-        # Cut on a sentence/space boundary near the cap so speech ends cleanly.
-        window = out[:max_chars]
-        cut = max(window.rfind("."), window.rfind("\n"), window.rfind(" "))
-        out = window[: cut + 1].strip() if cut > max_chars // 2 else window.strip()
-    return out
+    return _BLANK_LINES.sub("\n\n", out).strip()
 
 
 __all__ = [

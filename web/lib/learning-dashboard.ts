@@ -13,7 +13,7 @@ import {
 import { bookPageOf, masteryPathIdOf, readingWorkspaceIdOf, sessionRoute } from '@/lib/mastery-session'
 import { sessionWorkspaceId } from '@/lib/session-api'
 
-export type LearningKind = 'books' | 'mastery' | 'reading' | 'watching' | 'practice' | 'languageReading'
+export type LearningKind = 'books' | 'mastery' | 'reading' | 'watching' | 'practice' | 'writing' | 'languageReading'
 export type Located<T> = T & { content_workspace_id?: string; content_workspace_name?: string }
 /** One Practice notebook entry as the learning index reads it: identity only, no answers. */
 export interface PracticeEntry {
@@ -24,6 +24,23 @@ export interface PracticeEntry {
   /** The practice session the entry was recorded in; a set's entries share it. */
   session_id?: string | null
   session_title?: string | null
+  /** Where an entry without a session came from: an imported file, a book, a partner. */
+  origin_type?: string
+  origin_ref?: string
+  material_id?: string
+  material_title?: string
+}
+export interface WritingEntry {
+  task_id: string
+  title: string
+  target_language: string
+  created_at: string
+  updated_at: string
+  submission_count: number
+  review_count: number
+  has_draft: boolean
+  word_count?: number
+  draft_updated_at?: string
 }
 export interface LanguageReadingRecord {
   document_id: string
@@ -42,6 +59,7 @@ export interface LearningSources {
   languageReading?: Located<LanguageReadingRecord>[]
   practice?: Located<PracticeEntry>[]
   watching: SessionSummary[]
+  writing?: Located<WritingEntry>[]
 }
 export interface LearningActivity {
   key: string
@@ -52,10 +70,13 @@ export interface LearningActivity {
   createdAt: number
   progress?: number
   languageReading?: LanguageReadingRecord
+  writingDraft?: { wordCount: number; editedAt: number }
   /** How many questions a collapsed practice set holds. */
   count?: number
   /** The individual questions of a collapsed practice set. */
   children?: LearningActivity[]
+  /** The folder a mastery path is filed in; absent when Uncategorized. */
+  folder?: { id: string; name: string }
 }
 export function isWatchingSession(session: SessionSummary): boolean {
   return (
@@ -78,37 +99,56 @@ function practiceQuestionActivity(entry: Located<PracticeEntry>): LearningActivi
 }
 
 /**
- * Practice rows, one per practice set: the questions recorded in one session
- * collapse into a single row titled by that session and counted, expandable
- * to each question. An entry without a shared session — or a session that
- * produced only one — keeps a row of its own, exactly as before.
+ * The practice set an entry belongs to: the session it was recorded in or,
+ * without one, its origin. An imported file, a book or a partner records its
+ * questions without a session; each import is its own origin, so one file is
+ * one set rather than a row per question.
+ */
+function practiceSet(entry: PracticeEntry): { id: string; title: string } | null {
+  const sessionId = (entry.session_id ?? '').trim()
+  if (sessionId) return { id: `session:${sessionId}`, title: (entry.session_title ?? '').trim() }
+  const originRef = (entry.origin_ref ?? '').trim()
+  if (!originRef) return null
+  return {
+    id: `origin:${entry.origin_type ?? ''}:${originRef}:${(entry.material_id ?? '').trim()}`,
+    title: (entry.material_title ?? '').trim(),
+  }
+}
+
+/**
+ * Practice rows, one per practice set: the questions of one set collapse into
+ * a single row titled by that set and counted, expandable to each question.
+ * An entry without a set — or a set that holds only one — keeps a row of its
+ * own, exactly as before.
  */
 function practiceActivity(entries: readonly Located<PracticeEntry>[]): LearningActivity[] {
-  const bySession = new Map<string, Located<PracticeEntry>[]>()
+  const bySet = new Map<
+    string,
+    { id: string; title: string; questions: Located<PracticeEntry>[] }
+  >()
   const rows: LearningActivity[] = []
   for (const entry of entries) {
-    const sessionId = (entry.session_id ?? '').trim()
-    if (!sessionId) {
+    const set = practiceSet(entry)
+    if (!set) {
       rows.push(practiceQuestionActivity(entry))
       continue
     }
-    const groupKey = `${entry.content_workspace_id || ''}:${sessionId}`
-    bySession.set(groupKey, [...(bySession.get(groupKey) ?? []), entry])
+    const groupKey = `${entry.content_workspace_id || ''}:${set.id}`
+    const group = bySet.get(groupKey) ?? { ...set, questions: [] }
+    group.title ||= set.title
+    group.questions.push(entry)
+    bySet.set(groupKey, group)
   }
-  for (const questions of bySession.values()) {
+  for (const { id, title: setTitle, questions } of bySet.values()) {
     if (questions.length === 1) {
       rows.push(practiceQuestionActivity(questions[0]))
       continue
     }
     const workspaceId = questions[0].content_workspace_id || ''
-    const sessionId = (questions[0].session_id ?? '').trim()
     const newest = questions.reduce((a, b) => ((b.updated_at || b.created_at) > (a.updated_at || a.created_at) ? b : a))
-    const title =
-      questions
-        .map(question => (question.session_title ?? '').trim())
-        .find(Boolean) || newest.question
+    const title = setTitle || newest.question
     rows.push({
-      key: `practice:${workspaceId}:session:${sessionId}`,
+      key: `practice:${workspaceId}:${id}`,
       kind: 'practice' as const,
       title,
       href: scopedUrl(practiceRoute(undefined, ''), workspaceId),
@@ -140,6 +180,18 @@ export function allLearningActivity(sources: LearningSources): LearningActivity[
       createdAt: doc.created_at,
       languageReading: doc,
     })),
+    ...(sources.writing ?? []).map(item => ({
+      key: `writing:${item.content_workspace_id || ''}:${item.task_id}`,
+      kind: 'writing' as const,
+      title: item.title,
+      href: scopedUrl(`/learning/language/writing?task=${encodeURIComponent(item.task_id)}`, item.content_workspace_id || ''),
+      updatedAt: Date.parse(item.updated_at) / 1000,
+      createdAt: Date.parse(item.created_at) / 1000,
+      writingDraft: {
+        wordCount: item.word_count ?? 0,
+        editedAt: Date.parse(item.draft_updated_at ?? item.updated_at) / 1000,
+      },
+    })),
     ...sources.books.map(book => ({
       key: `book:${book.content_workspace_id || ''}:${book.id}`,
       kind: 'books' as const,
@@ -159,6 +211,9 @@ export function allLearningActivity(sources: LearningSources): LearningActivity[
         updatedAt: topic.updated_at,
         createdAt: topic.metadata.created_at || topic.updated_at,
         progress: topic.map.counts.total ? topic.map.counts.mastered / topic.map.counts.total : 0,
+        ...(topic.metadata.folder_id && topic.folder_name
+          ? { folder: { id: topic.metadata.folder_id, name: topic.folder_name } }
+          : {}),
       })),
     ...sources.reading.map(workspace => ({
       key: `reading:${workspace.content_workspace_id || ''}:${workspace.workspace_id}`,
@@ -245,6 +300,7 @@ export function learningSurfaceStats(
     watching: { count: 0 },
     practice: { count: 0 },
     languageReading: { count: 0 },
+    writing: { count: 0 },
   }
   // Sorted newest first, so the first activity seen for a kind is its latest.
   for (const activity of allLearningActivity(sources)) {

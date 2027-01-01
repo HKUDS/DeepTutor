@@ -11,6 +11,7 @@ from deeptutor.book.models import (
     Book,
     Page,
 )
+from deeptutor.utils.filenames import NAME_MAX_BYTES
 
 
 def _ready(block_type: BlockType, payload: dict, **kwargs) -> Block:
@@ -188,6 +189,59 @@ def test_filenames_survive_cjk_and_punctuation() -> None:
     )
     assert export_filename(Book(title="   ")) == "book.md"
     assert export_filename(Book(title="///")) == "book.md"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "CON",
+        "pRn",
+        "AUX.txt",
+        "nUl.backup.tar",
+        "COM1",
+        "com9.",
+        "LPT1",
+        "lpt9",
+        "COM¹",
+        "LPT²",
+        "lpt³",
+    ],
+)
+def test_export_filename_prefixes_windows_device_names(title: str) -> None:
+    assert export_filename(Book(title=title)) == f"_{title}.md"
+
+
+@pytest.mark.parametrize("title", ["Console", "COM0", "LPT10", "Notes.CON", "_CON", "CONIN"])
+def test_export_filename_keeps_similar_ordinary_names(title: str) -> None:
+    assert export_filename(Book(title=title)) == f"{title}.md"
+
+
+@pytest.mark.parametrize("title", [".", "...", "." * 500, "." * 252 + "notes"])
+def test_export_filename_falls_back_when_stem_is_only_dots(title: str) -> None:
+    assert export_filename(Book(title=title)) == "book.md"
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("a" * 177, "a" * 177 + ".md"),
+        ("a" * 253, "a" * 177 + ".md"),
+        ("a" * 176 + "𠀀z", "a" * 176 + ".md"),
+        ("书" * 100, "书" * 84 + ".md"),
+        ("书" * 500, "书" * 84 + ".md"),
+        ("a𠀀" * 100, "a𠀀" * 50 + "a.md"),
+        ("NUL." + "书" * 100, "_NUL." + "书" * 82 + ".md"),
+        ("Étude.物理", "Étude.物理.md"),
+        (".notes", ".notes.md"),
+    ],
+)
+def test_export_filename_fits_both_budgets_and_keeps_markdown_suffix(
+    title: str, expected: str
+) -> None:
+    filename = export_filename(Book(title=title))
+    assert filename == expected
+    assert len(filename.encode("utf-8")) <= NAME_MAX_BYTES
+    assert len(filename.encode("utf-16-le")) <= 2 * 180
 
 
 # ── Language awareness + header safety ──────────────────────────────────

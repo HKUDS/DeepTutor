@@ -13,6 +13,7 @@ from deeptutor.capabilities.explore_context.capability import _load_prompts
 from deeptutor.capabilities.protocol import PromptBlock
 from deeptutor.core.context import Attachment, UnifiedContext
 from deeptutor.core.stream import StreamEventType
+from deeptutor.runtime.agentic.tool_dispatch import TRUNCATED_TOOL_CALL_NOTICE
 from deeptutor.runtime.agentic.usage import UsageTracker, message_content_chars
 from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.services.llm.exceptions import LLMProviderTransportError
@@ -191,9 +192,14 @@ class _FakeDelta:
 
 
 class _FakeChoice:
-    def __init__(self, delta: _FakeDelta, provider_specific_fields: dict | None = None) -> None:
+    def __init__(
+        self,
+        delta: _FakeDelta,
+        provider_specific_fields: dict | None = None,
+        finish_reason: str | None = None,
+    ) -> None:
         self.delta = delta
-        self.finish_reason = None
+        self.finish_reason = finish_reason
         self.provider_specific_fields = provider_specific_fields
 
 
@@ -204,8 +210,13 @@ class _FakeChunk:
         provider_specific_fields: dict | None = None,
         *,
         usage: dict[str, int] | None = None,
+        finish_reason: str | None = None,
     ) -> None:
-        self.choices = [_FakeChoice(delta, provider_specific_fields)] if delta is not None else []
+        self.choices = (
+            [_FakeChoice(delta, provider_specific_fields, finish_reason)]
+            if delta is not None
+            else []
+        )
         self.usage = usage
 
 
@@ -352,6 +363,50 @@ async def test_loop_retries_without_rejected_stream_options(
 
 
 @pytest.mark.asyncio
+async def test_loop_refuses_a_tool_round_cut_off_by_the_output_cap(
+    monkeypatch: pytest.MonkeyPatch, _force_loop: None
+) -> None:
+    """A round whose finish_reason says the cap was hit must not dispatch.
+
+    The explore loop repaired and ran the cut-off arguments before this fix:
+    ``read_source`` received a JSON object closed by the repair pass.
+    """
+    cut_off = '{"source_id": "hs-x'
+    rounds = [
+        [
+            _FakeChunk(
+                _FakeDelta(tool_calls=[_FakeToolCall(0, "call_1", "read_source", cut_off)]),
+                finish_reason="length",
+            )
+        ],
+        [_FakeChunk(_FakeDelta(content="Nothing was read; nothing to report."))],
+    ]
+    fake_client = _FakeClient(rounds)
+    monkeypatch.setattr(explorer_mod, "build_openai_client", lambda _cfg: fake_client)
+
+    cap = ExploreContextCapability()
+    ctx = _ctx(
+        source_index={"hs-x": "## Claude Code\nI rewrote the nav and shipped it."},
+        history_references=["x"],
+        _manifest="[Attached Sources]\n- id=hs-x type=history name='nav'",
+    )
+    bus = StreamBus()
+
+    block = await cap.pre_loop(ctx, bus, usage=None)
+
+    assert isinstance(block, PromptBlock)
+    second_round = fake_client.chat.completions.calls[1]["messages"]
+    refusals = [
+        m
+        for m in second_round
+        if m.get("role") == "tool" and m.get("content") == TRUNCATED_TOOL_CALL_NOTICE
+    ]
+    assert [m["tool_call_id"] for m in refusals] == ["call_1"]
+    kinds = [e.type for e in bus._history]
+    assert StreamEventType.TOOL_RESULT in kinds
+
+
+@pytest.mark.asyncio
 async def test_loop_falls_back_to_single_pass_on_client_error(
     monkeypatch: pytest.MonkeyPatch, _force_loop: None
 ) -> None:
@@ -405,7 +460,7 @@ async def test_a_stalled_pre_pass_stream_times_out(monkeypatch: pytest.MonkeyPat
     test fails on a hang (not just on a missing symbol) if the bound is ever
     removed from the call site.
     """
-    monkeypatch.setattr(explorer_mod, "_STREAM_IDLE_TIMEOUT_SECONDS", 0.1, raising=False)
+    monkeypatch.setattr(explorer_mod, "get_stream_idle_timeout_seconds", lambda: 0.1)
 
     explorer = explorer_mod.ContextExplorer.__new__(explorer_mod.ContextExplorer)
     explorer.model = "m"
@@ -448,7 +503,7 @@ async def test_loop_falls_back_to_single_pass_when_stream_stalls(
     ``pre_loop`` await never completed, the turn stayed ``running`` forever,
     and the lease kept renewing so recovery never claimed it.
     """
-    monkeypatch.setattr(explorer_mod, "_STREAM_IDLE_TIMEOUT_SECONDS", 0.1, raising=False)
+    monkeypatch.setattr(explorer_mod, "get_stream_idle_timeout_seconds", lambda: 0.1)
 
     class _StalledClient:
         def __init__(self) -> None:
@@ -639,6 +694,100 @@ async def test_reasoning_only_exhaustion_falls_back_to_single_pass(
     assert "fallback briefing text" in block.content
 
 
+def _read_call(call_id: str) -> list[_FakeChunk]:
+    return [
+        _FakeChunk(
+            _FakeDelta(
+                tool_calls=[_FakeToolCall(0, call_id, "read_source", '{"source_id": "hs-x"}')]
+            )
+        )
+    ]
+
+
+def _tool_results(messages: list[dict[str, Any]]) -> list[str]:
+    return [m["tool_call_id"] for m in messages if m.get("role") == "tool"]
+
+
+@pytest.mark.asyncio
+async def test_forced_finish_keeps_the_loop_tools(
+    monkeypatch: pytest.MonkeyPatch, _force_loop: None
+) -> None:
+    """The last round sends the same tools as the rounds before it, so its
+    request keeps their cached prefix (caches key on tools first)."""
+    monkeypatch.setattr(explorer_mod, "MAX_LOOP_ROUNDS", 2)
+    monkeypatch.setattr(explorer_mod, "llm_stream", _fake_stream(["fallback briefing"]))
+    fake_client = _FakeClient(
+        [_read_call("call_1"), [_FakeChunk(_FakeDelta(content="The nav was rewritten."))]]
+    )
+    monkeypatch.setattr(explorer_mod, "build_openai_client", lambda _cfg: fake_client)
+
+    cap = ExploreContextCapability()
+    ctx = _ctx(source_index={"hs-x": "I rewrote the nav."}, history_references=["x"])
+    block = await cap.pre_loop(ctx, StreamBus(), usage=None)
+
+    calls = fake_client.chat.completions.calls
+    assert len(calls) == 2
+    assert calls[0]["tools"]
+    assert calls[1]["tools"] == calls[0]["tools"]
+    assert calls[1].get("tool_choice") in (None, "auto")
+    assert "Investigation budget reached" in str(calls[1]["messages"][-1]["content"])
+    assert isinstance(block, PromptBlock)
+    assert "nav was rewritten" in block.content
+
+
+@pytest.mark.asyncio
+async def test_forced_finish_tool_call_is_not_run_and_gets_one_repair(
+    monkeypatch: pytest.MonkeyPatch, _force_loop: None
+) -> None:
+    monkeypatch.setattr(explorer_mod, "MAX_LOOP_ROUNDS", 2)
+    monkeypatch.setattr(explorer_mod, "llm_stream", _fake_stream(["fallback briefing"]))
+    fake_client = _FakeClient(
+        [
+            _read_call("call_1"),
+            _read_call("call_2"),
+            [_FakeChunk(_FakeDelta(content="The nav was rewritten."))],
+        ]
+    )
+    monkeypatch.setattr(explorer_mod, "build_openai_client", lambda _cfg: fake_client)
+
+    cap = ExploreContextCapability()
+    ctx = _ctx(source_index={"hs-x": "I rewrote the nav."}, history_references=["x"])
+    block = await cap.pre_loop(ctx, StreamBus(), usage=None)
+
+    calls = fake_client.chat.completions.calls
+    assert len(calls) == 3
+    assert calls[2]["tools"] == calls[0]["tools"]
+    repair_messages = calls[2]["messages"]
+    # Only the exploration round's call ran; the forced round's call did not.
+    assert _tool_results(repair_messages) == ["call_1"]
+    skipped, repair = repair_messages[-2:]
+    assert skipped["role"] == "assistant"
+    assert not skipped.get("tool_calls")
+    assert skipped["content"] == "(Tool call not run: the investigation must finish now.)"
+    assert repair["role"] == "user"
+    assert "not run" in repair["content"]
+    assert isinstance(block, PromptBlock)
+    assert "nav was rewritten" in block.content
+
+
+@pytest.mark.asyncio
+async def test_forced_finish_that_keeps_calling_tools_falls_back_to_single_pass(
+    monkeypatch: pytest.MonkeyPatch, _force_loop: None
+) -> None:
+    monkeypatch.setattr(explorer_mod, "MAX_LOOP_ROUNDS", 2)
+    monkeypatch.setattr(explorer_mod, "llm_stream", _fake_stream(["fallback briefing text"]))
+    fake_client = _FakeClient([_read_call("call_1"), _read_call("call_2"), _read_call("call_3")])
+    monkeypatch.setattr(explorer_mod, "build_openai_client", lambda _cfg: fake_client)
+
+    cap = ExploreContextCapability()
+    ctx = _ctx(source_index={"hs-x": "I rewrote the nav."}, history_references=["x"])
+    block = await cap.pre_loop(ctx, StreamBus(), usage=None)
+
+    assert len(fake_client.chat.completions.calls) == 3
+    assert isinstance(block, PromptBlock)
+    assert "fallback briefing text" in block.content
+
+
 # ---------------------------------------------------------------------------
 # ContextExplorer source assembly (single-pass helpers)
 # ---------------------------------------------------------------------------
@@ -706,7 +855,7 @@ async def test_a_stalled_connection_setup_also_times_out(
     A provider that hangs while connecting parks the turn exactly like one
     that stalls mid-stream, and the answer loop already bounds both halves.
     """
-    monkeypatch.setattr(explorer_mod, "_STREAM_IDLE_TIMEOUT_SECONDS", 0.1)
+    monkeypatch.setattr(explorer_mod, "get_stream_idle_timeout_seconds", lambda: 0.1)
 
     explorer = explorer_mod.ContextExplorer.__new__(explorer_mod.ContextExplorer)
     explorer.model = "m"

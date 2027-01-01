@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -298,6 +299,54 @@ def test_reranker_worker_crash_falls_back_and_recovers(
         model_name="fake-reranker",
     )
     assert [item.node_id for item in recovered] == ["second"]
+
+
+def test_reranker_worker_reads_its_requests_as_utf8_whatever_the_locale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The parent writes each request as UTF-8 with ``ensure_ascii=False``. A
+    worker that read it as text with the locale's encoding handed the
+    cross-encoder mojibake for every non-ASCII text, and answered ``ok``."""
+    seen_log = tmp_path / "pairs.json"
+    _install_fake_sentence_transformers(
+        tmp_path,
+        monkeypatch,
+        f"""
+        import json
+        from pathlib import Path
+
+        class CrossEncoder:
+            def __init__(self, model_name: str) -> None:
+                self.model_name = model_name
+
+            def predict(self, pairs, *, activation_fct=None):
+                with Path({str(seen_log)!r}).open("w", encoding="utf-8") as fh:
+                    json.dump([list(pair) for pair in pairs], fh)
+                return [float(index) for index in range(len(pairs))]
+        """,
+    )
+    # Stands in for a Windows deployment, where the worker inherits cp936 or
+    # cp1252 instead of UTF-8. ``surrogateescape`` is the handler ``sys.stdin``
+    # gets by default: nothing raises, the model is simply handed mojibake.
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1252:surrogateescape")
+    candidates = [
+        _result("first", "神经网络是一种机器学习模型。"),
+        _result("second", "A neural network is a model."),
+    ]
+
+    reranked = rerank_module.rerank_nodes(
+        "什么是神经网络",
+        candidates,
+        top_k=1,
+        model_name="fake-reranker",
+    )
+
+    assert [item.node_id for item in reranked] == ["second"]
+    pairs = json.loads(seen_log.read_text(encoding="utf-8"))
+    assert pairs == [
+        ["什么是神经网络", "神经网络是一种机器学习模型。"],
+        ["什么是神经网络", "A neural network is a model."],
+    ]
 
 
 def test_faiss_search_then_rerank_does_not_abort_process() -> None:

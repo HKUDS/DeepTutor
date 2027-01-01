@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from deeptutor.services.listening.schemas import (
+    DictationProgress,
     ListeningCaptions,
     ListeningCaptionTrack,
     ListeningLocalMedia,
@@ -20,6 +21,7 @@ from deeptutor.services.storage import get_attachment_store
 
 LISTENING_SESSION_ID_RE = re.compile(r"listening_[0-9a-f]{32}")
 CAPTION_ATTACHMENT_ID = "listening-captions"
+CHECKPOINT_ATTACHMENT_ID = "listening-transcription"
 REMOTE_CAPTION_ATTACHMENT_ID = "listening-platform-captions"
 CAPTION_FILENAME = "track.json"
 MAX_CAPTION_TRACK_BYTES = 8 * 1024 * 1024
@@ -29,6 +31,9 @@ MAX_SPEECH_ANALYSES_BYTES = 4 * 1024 * 1024
 TRANSLATION_ATTACHMENT_ID = "listening-translations"
 TRANSLATION_FILENAME = "translations.json"
 MAX_TRANSLATIONS_BYTES = 4 * 1024 * 1024
+DICTATION_ATTACHMENT_ID = "listening-dictation"
+DICTATION_FILENAME = "progress.json"
+MAX_DICTATION_BYTES = 2 * 1024 * 1024
 
 
 def saved_listening_session(session: dict) -> ListeningSession:
@@ -100,6 +105,33 @@ async def _clear_json_attachment(session_id: str, attachment_id: str, filename: 
             data=b"null",
             mime_type="application/json",
         )
+
+
+async def load_transcription_checkpoint(session_id: str, filename: str) -> bytes | None:
+    return await _read_attachment_bytes(session_id, CHECKPOINT_ATTACHMENT_ID, filename)
+
+
+async def save_transcription_checkpoint(session_id: str, filename: str, data: bytes) -> None:
+    # Finish the atomic replace even if a sibling fails during this write.
+    write = asyncio.create_task(
+        _write_json_attachment(
+            session_id,
+            CHECKPOINT_ATTACHMENT_ID,
+            filename,
+            data,
+            max_bytes=MAX_CAPTION_TRACK_BYTES,
+            too_large_detail="The transcription checkpoint is too large",
+        )
+    )
+    try:
+        await asyncio.shield(write)
+    except asyncio.CancelledError:
+        await write
+        raise
+
+
+async def clear_transcription_checkpoints(session_id: str) -> None:
+    await get_attachment_store().delete_attachment(session_id, CHECKPOINT_ATTACHMENT_ID)
 
 
 def same_caption_cues(
@@ -223,6 +255,27 @@ async def save_caption_translations(session_id: str, cache: CaptionTranslationCa
 
 async def clear_caption_translations_storage(session_id: str) -> None:
     await _clear_json_attachment(session_id, TRANSLATION_ATTACHMENT_ID, TRANSLATION_FILENAME)
+
+
+async def load_dictation_progress(session_id: str) -> DictationProgress | None:
+    saved = await _read_attachment_bytes(session_id, DICTATION_ATTACHMENT_ID, DICTATION_FILENAME)
+    if not saved or saved == b"null":
+        return None
+    try:
+        return DictationProgress.model_validate_json(saved)
+    except ValueError:
+        return None
+
+
+async def save_dictation_progress(session_id: str, progress: DictationProgress) -> None:
+    await _write_json_attachment(
+        session_id,
+        DICTATION_ATTACHMENT_ID,
+        DICTATION_FILENAME,
+        progress.model_dump_json().encode(),
+        max_bytes=MAX_DICTATION_BYTES,
+        too_large_detail="Dictation progress is too large",
+    )
 
 
 def resolve_local_media_path(session_id: str, media: ListeningLocalMedia):

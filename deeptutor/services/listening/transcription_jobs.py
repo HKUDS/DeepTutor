@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from deeptutor.services.listening.schemas import (
@@ -22,9 +22,13 @@ from deeptutor.services.listening.sse_jobs import (
 from deeptutor.services.listening.store import (
     MAX_CAPTION_TRACK_BYTES,
     clear_speech_analyses,
+    clear_transcription_checkpoints,
     load_caption_track_raw,
     same_caption_cues,
     write_caption_track_bytes,
+)
+from deeptutor.services.listening.transcription_checkpoint import (
+    ResumableTranscriber,
 )
 from deeptutor.services.listening.translation_jobs import clear_caption_translations
 from deeptutor.services.listening_transcription import (
@@ -38,6 +42,7 @@ from deeptutor.services.listening_transcription import (
 
 @dataclass
 class TranscriptionJob(BroadcastJob):
+    language: str | None = None
     stage: Literal["downloading", "extracting", "transcribing"] = "extracting"
     completed: int = 0
     total: int = 0
@@ -55,9 +60,13 @@ def get_active_transcription_job(session_id: str) -> TranscriptionJob | None:
 
 
 async def cancel_transcription_job(session_id: str) -> None:
-    job = _ACTIVE_TRANSCRIPTION_JOBS.pop(session_id, None)
+    job = _ACTIVE_TRANSCRIPTION_JOBS.get(session_id)
     if job is not None:
-        await job.cancel()
+        try:
+            await job.cancel()
+        finally:
+            if _ACTIVE_TRANSCRIPTION_JOBS.get(session_id) is job:
+                _ACTIVE_TRANSCRIPTION_JOBS.pop(session_id, None)
 
 
 async def persist_caption_track(session_id: str, track: ListeningCaptionTrack) -> None:
@@ -79,11 +88,10 @@ async def _run_transcription_job(
     media: ListeningLocalMedia | ListeningAudioLink,
     *,
     local_path: Path | None = None,
-    language: str | None = None,
 ) -> None:
     temp_path: Path | None = None
     try:
-        probe_listening_stt_ready()
+        config = probe_listening_stt_ready()
 
         if isinstance(media, ListeningAudioLink):
             job.stage = "downloading"
@@ -116,10 +124,12 @@ async def _run_transcription_job(
         rebased = await transcribe_media_file(
             source_path,
             stem=stem,
-            language=(language or "").strip() or None,
+            language=job.language or config.language,
+            transcriber=ResumableTranscriber(job.session_id, config),
             on_progress=_on_progress,
         )
         if not rebased:
+            await clear_transcription_checkpoints(job.session_id)
             raise ListeningTranscriptionError(
                 "no_speech",
                 "No recognizable speech was found in this media.",
@@ -138,6 +148,7 @@ async def _run_transcription_job(
             offset_seconds=0,
         )
         await persist_caption_track(job.session_id, track)
+        await clear_transcription_checkpoints(job.session_id)
         job.track = track
         job.status = "done"
         job.broadcast(
@@ -215,14 +226,17 @@ def start_or_attach_transcription_job(
     language: str | None,
     request: Request,
 ) -> StreamingResponse:
-    existing_job = get_active_transcription_job(session_id)
+    language = (language or "").strip() or None
+    existing_job = _ACTIVE_TRANSCRIPTION_JOBS.get(session_id)
     if existing_job is not None:
+        if existing_job.status != "running" or existing_job.language != language:
+            raise HTTPException(409, detail="A different transcription is still in progress")
         return subscribe_transcription_job(existing_job, request)
 
     initial_stage: Literal["downloading", "extracting"] = (
         "downloading" if isinstance(media, ListeningAudioLink) else "extracting"
     )
-    job = TranscriptionJob(session_id=session_id, stage=initial_stage)
+    job = TranscriptionJob(session_id=session_id, stage=initial_stage, language=language)
     _ACTIVE_TRANSCRIPTION_JOBS[session_id] = job
     response = subscribe_transcription_job(job, request)
     job.task = asyncio.create_task(
@@ -230,7 +244,6 @@ def start_or_attach_transcription_job(
             job,
             media,
             local_path=local_path,
-            language=language,
         )
     )
     return response

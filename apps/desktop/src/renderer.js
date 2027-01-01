@@ -41,6 +41,7 @@ let currentStep = '';
 let currentProgress = 8;
 let lastPhase = '';
 const menusNav = el('titlebar-menus');
+const trayBtn = el('minimize-to-tray');
 let menuSignature = '';
 let activeMenuId = null;
 let swapTimer;
@@ -139,11 +140,15 @@ function apply(state) {
   root.dataset.theme = state.theme || 'light';
   root.dataset.phase = phase;
   root.dataset.content = state.contentVisible ? 'visible' : 'hidden';
+  if (state.chromeBg) root.style.setProperty('--bg', state.chromeBg);
+  else root.style.removeProperty('--bg');
   if (window.desktop.platform === 'win32') {
     root.dataset.palette = state.palette;
-    if (state.chromeBg) root.style.setProperty('--bg', state.chromeBg);
-    else root.style.removeProperty('--bg');
     renderMenus(state.menus);
+    trayBtn.hidden = !state.minimizeToTray;
+    trayBtn.title = state.minimizeToTray;
+    trayBtn.setAttribute('aria-label', state.minimizeToTray);
+    trayBtn.disabled = phase === 'stopping';
   }
 
   tagline.textContent = state.tagline || '';
@@ -178,6 +183,8 @@ function apply(state) {
   lastPhase = phase;
 }
 
+trayBtn.addEventListener('mousedown', event => event.preventDefault());
+trayBtn.addEventListener('click', () => void window.desktop.minimizeToTray());
 retryBtn.addEventListener('click', () => {
   slowHint.hidden = true;
   currentProgress = 8;
