@@ -27,6 +27,10 @@
   <a href="https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink"><img alt="WeChat" title="WeChat" src="assets/figs/badges/social-wechat.png" height="32"></a>
 </p>
 
+<p align="center">
+  <a href="https://deeptutor.studio"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/figs/badges/studio-banner-dark.svg"><img alt="We are also actively testing our first product. Try it out at deeptutor.studio" src="assets/figs/badges/studio-banner-light.svg" height="42"></picture></a>
+</p>
+
 ---
 
 <p align="center">
@@ -58,6 +62,7 @@ DeepTutor is an **agent-native learning workspace** where tutoring, research, an
 
 <p align="center">
 <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/figs/partners/card-modelgo-dark.png"><img src="assets/figs/partners/card-modelgo-light.png" alt="Sponsor: ModelGo, unified AI API access to Claude, GPT, Gemini, and DeepSeek" width="100%"></picture></a><br>
+<a href="https://modelflare.dev/sign-up?utm_source=github&amp;utm_campaign=deeptutor"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/figs/partners/card-modelflare-dark.png"><img src="assets/figs/partners/card-modelflare-light.png" alt="Sponsor: Modelflare, 200+ low-cost text, image, and video models" width="100%"></picture></a><br>
 <a href="https://modelscope.cn/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/figs/partners/card-modelscope-dark.png"><img src="assets/figs/partners/card-modelscope-light.png" alt="Partner: ModelScope" width="50%"></picture></a><a href="https://www.siliconflow.cn/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/figs/partners/card-siliconflow-dark.png"><img src="assets/figs/partners/card-siliconflow-light.png" alt="Partner: SiliconFlow" width="50%"></picture></a>
 </p>
 
@@ -173,7 +178,7 @@ DeepTutor is an **agent-native learning workspace** where tutoring, research, an
 
 ### 📰 News
 
-- **2026-12-29** 🚀 **DeepTutor v1.8.0 is live!** Focused workspace shell, Quick setup & Model configuration, context compaction, interactive HTML pages & EduHub in chat, MCP/Zotero KBs, Question Bank & Mastery upgrades, Spanish & Russian UI, and Windows tray support.
+- **2026-12-29** 🎂 **One year of DeepTutor**, and we're just getting started.
 - **2026-05-22** 🌐 Official docs site live at [**deeptutor.info**](https://deeptutor.info/) — guides, references, and capability tours in one place.
 - **2026-04-10** 📄 Our paper is live on arXiv — read the [preprint](https://arxiv.org/abs/2604.26962) for the design and ideas behind DeepTutor.
 - **2025-12-29** 🎓 DeepTutor is officially released!

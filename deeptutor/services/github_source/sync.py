@@ -517,6 +517,24 @@ async def _remove_raw_paths(
     return removed_count
 
 
+async def _paths_gone_from_tree(
+    client, repo: str, old_sha: str, new_sha: str, path_prefix: str, glob: str
+) -> list[str]:
+    """Synced paths that exist at *old_sha* but no longer at *new_sha*.
+
+    Empty when GitHub shortened a tree listing: a file missing from a partial
+    listing is not a deleted file.
+    """
+    listings: list[set[str]] = []
+    for sha in (old_sha, new_sha):
+        tree = await client.get_tree(repo, sha, path_prefix=path_prefix, glob=glob)
+        if getattr(client, "last_tree_truncated", False):
+            return []
+        listings.append({entry.path for entry in tree})
+    old_paths, new_paths = listings
+    return sorted(old_paths - new_paths)
+
+
 async def _full_sync(
     client,
     kb_name,
@@ -714,6 +732,13 @@ async def _incremental_sync(
             new_sha[:7],
             len(all_changes),
             COMPARE_FILES_LIMIT,
+        )
+        # The compare list is incomplete, so look for deleted files in the two trees as well.
+        gone_paths = await _paths_gone_from_tree(client, repo, old_sha, new_sha, path_prefix, glob)
+        removed.extend(
+            _raw_rel_path(path, path_prefix)
+            for path in gone_paths
+            if _is_supported_sync_path(path, allowed)
         )
         # Clean up known removed/renamed paths before full sync re-writes all current tree files.
         removed_count = await _remove_raw_paths(kb_name, raw_dir, base_dir, removed)

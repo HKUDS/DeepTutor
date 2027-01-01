@@ -1300,6 +1300,13 @@ def _analyze_mindmap_body(lines: list[str], header_idx: int) -> _MindmapBodyAnal
                         pass1_changed = True
                         outer_changed = True
 
+        # A broken inline class on another node does not turn ordinary
+        # child text into a style directive.
+        styled_ids = {
+            match.group(1)
+            for idx in scan.shaped_inline_class
+            if (match := re.match(r"\s*([\w-]+)(?=[\[\(\{])", lines[idx]))
+        }
         has_hard_flowchart_error = bool(scan.shaped_inline_class or hard_directive_indices)
 
         # Pass 2: only when hard flowchart errors exist, strip indented companion
@@ -1379,11 +1386,7 @@ def _analyze_mindmap_body(lines: list[str], header_idx: int) -> _MindmapBodyAnal
                             continue
 
                     style_nodes = _match_unambiguous_style_nodes(line)
-                    if (
-                        style_nodes
-                        and scan.shaped_node_ids
-                        and all(nid in scan.shaped_node_ids for nid in style_nodes)
-                    ):
+                    if style_nodes and all(nid in styled_ids for nid in style_nodes):
                         directive_indices.add(idx)
                         changed = True
                         outer_changed = True

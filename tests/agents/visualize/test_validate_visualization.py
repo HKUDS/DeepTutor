@@ -1202,3 +1202,16 @@ def test_sanitize_mermaid_mindmap_handles_plain_class_companion_comma_interpolat
     )
     assert sanitize_mermaid_mindmap(cleaned) == cleaned
     assert validate_visualization(cleaned, "mermaid") == (True, "")
+
+
+def test_mindmap_preserves_style_vocabulary_on_an_unrelated_branch() -> None:
+    raw = """mindmap
+  root((CSS Vocabulary))
+    Node[Node selector]
+      style Node color: red
+    unrelated[Unrelated]:::highlight
+    Other
+"""
+    cleaned = sanitize_mermaid_mindmap(raw)
+    assert cleaned == raw.replace(":::highlight", "")
+    assert sanitize_mermaid_mindmap(cleaned) == cleaned

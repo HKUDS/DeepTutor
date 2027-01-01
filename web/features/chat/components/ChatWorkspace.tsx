@@ -58,7 +58,7 @@ import { QuotedPassage } from "@/components/chat/home/QuotedPassage";
 import ChatMessageListSkeleton from "@/features/chat/messages/ChatMessageListSkeleton";
 import { RoughActionButton } from "@/features/chat/messages/RoughActionButton";
 import { preloadRichMarkdownRenderer } from "@/components/common/rich-markdown-loader";
-import { preloadMarkdownMath } from "@/components/common/markdown-math-loader";
+import { getMarkdownMathPlugins, preloadMarkdownMath } from "@/components/common/markdown-math-loader";
 import SessionLoadingView from "@/components/chat/home/SessionLoadingView";
 import {
   SESSION_LOAD_TIMEOUT_MS,
@@ -105,6 +105,7 @@ import { RESPONSE_LANGUAGE_OPTIONS } from "@/features/settings/store/response-la
 import type { FilePreviewSource } from "@/components/chat/preview/previewerFor";
 import type { LLMSelection, StreamEvent } from "@/features/chat/model/protocol";
 import { selectAttachmentProcessing } from "@/features/chat/selectors/attachment-processing";
+import { readDroppedFiles } from "@/lib/dropped-files";
 import {
   extractBase64FromDataUrl,
   readFileAsDataUrl,
@@ -179,6 +180,7 @@ import { downloadChatMarkdown } from "@/lib/chat-export";
 import { buildVisibleChatOutline, scrollToChatTurn } from "@/lib/chat-outline";
 import { hasMarkdownMath } from "@/lib/latex";
 import { buildConversationNotebookSave } from "@/lib/conversation-notebook-save";
+import { onScreenMessages } from "@/lib/message-branches";
 import { isPlaceholderSessionTitle } from "@/lib/session-title";
 import { isImeComposing } from "@/lib/composer-keyboard";
 import type { SpaceMemoryFile } from "@/lib/space-items";
@@ -190,6 +192,10 @@ import {
   selectedReadingsToPayload,
   type SelectedReadingReference,
 } from "@/lib/reading-references";
+import {
+  CHAT_MATH_CLIPBOARD_TYPE,
+  encodeChatMathSelection,
+} from "@/lib/chat-math-clipboard";
 import { normalizeSelectedText, textFromDomSelection } from "@/lib/selection-text";
 import {
   isQuoteAttachment,
@@ -718,8 +724,7 @@ export default function ChatWorkspace() {
   // Fonts change line metrics. Wait for them before the transcript's first
   // mount so the initial paint and the first auto-scroll pin happen together.
   const [transcriptSettled, setTranscriptSettled] = useState(!sessionIdParam);
-  // KaTeX is a separate chunk too. A transcript containing maths must wait
-  // for it, or the raw `$...$` line boxes are replaced after the first paint.
+  // Give KaTeX a brief head start to avoid a layout shift on fast loads.
   const [mathReady, setMathReady] = useState(false);
   // A load that ended without a session: terminal, and retryable. Kept
   // separate from `sessionLoading` so the overlay can tell "still
@@ -1018,14 +1023,18 @@ export default function ChatWorkspace() {
     }
     setWelcomeGreeting(bucket[Math.floor(Math.random() * bucket.length)]);
   }, []);
+  const screenMessages = useMemo(
+    () => onScreenMessages(state.messages, state.selectedBranches),
+    [state.messages, state.selectedBranches],
+  );
   const firstUserTitle = useMemo(
     () =>
-      state.messages
+      screenMessages
         .find((msg) => msg.role === "user")
         ?.content.trim()
         .replace(/\s+/g, " ")
         .slice(0, 80) || "",
-    [state.messages],
+    [screenMessages],
   );
   const persistedSessionTitle = state.sessionTitle.trim();
   const displaySessionTitle = isPlaceholderSessionTitle(persistedSessionTitle)
@@ -1117,14 +1126,14 @@ export default function ChatWorkspace() {
   // persisted one; none yet means nothing to talk about.
   const viewerConversation = useMemo(() => {
     if (!state.sessionId) return null;
-    for (let index = state.messages.length - 1; index >= 0; index -= 1) {
-      const id = state.messages[index]?.id;
+    for (let index = screenMessages.length - 1; index >= 0; index -= 1) {
+      const id = screenMessages[index]?.id;
       if (typeof id === "number" && id > 0) {
         return { title: displaySessionTitle, leafMessageId: id, language: state.language };
       }
     }
     return null;
-  }, [displaySessionTitle, state.language, state.messages, state.sessionId]);
+  }, [displaySessionTitle, screenMessages, state.language, state.sessionId]);
 
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -1600,17 +1609,21 @@ export default function ChatWorkspace() {
       setMathReady(true);
       return;
     }
-    let alive = true;
     setMathReady(false);
-    void preloadMarkdownMath()
-      .then(() => {
-        if (alive) setMathReady(true);
-      })
-      .catch(() => {
-        if (alive) setMathReady(true);
-      });
+    let alive = true;
+    const reveal = () => {
+      if (alive) setMathReady(true);
+    };
+    // RichMarkdownRenderer can show the source while KaTeX keeps loading.
+    const deadline = window.setTimeout(reveal, 250);
+    const mathSettled = () => {
+      window.clearTimeout(deadline);
+      reveal();
+    };
+    void preloadMarkdownMath().then(mathSettled, mathSettled);
     return () => {
       alive = false;
+      window.clearTimeout(deadline);
     };
   }, [hasMathContent]);
 
@@ -2276,6 +2289,18 @@ export default function ChatWorkspace() {
       ) {
         return;
       }
+      // Clipboard data must be written synchronously. The Markdown loader
+      // already has KaTeX available once the transcript displays formulas.
+      const math = encodeChatMathSelection(
+        selection.getRangeAt(0),
+        getMarkdownMathPlugins()?.renderToString,
+      );
+      if (math) {
+        event.clipboardData.setData("text/plain", math.plain);
+        event.clipboardData.setData(CHAT_MATH_CLIPBOARD_TYPE, math.custom);
+        event.preventDefault();
+        return;
+      }
       const remapped = textFromDomSelection(selection);
       const raw = normalizeSelectedText(selection.toString());
       if (!remapped || remapped === raw) return;
@@ -2308,20 +2333,6 @@ export default function ChatWorkspace() {
     e.stopPropagation();
   }, []);
 
-  const handleDrop = useCallback(
-    async (e: React.DragEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      setDragging(false);
-      dragCounter.current = 0;
-      const accepted = filterAndReportFiles(Array.from(e.dataTransfer.files));
-      if (!accepted.length) return;
-      const next = await Promise.all(accepted.map(fileToAttachment));
-      setAttachments((prev) => [...prev, ...next]);
-    },
-    [fileToAttachment, filterAndReportFiles],
-  );
-
   const handleAddFiles = useCallback(
     async (files: File[]) => {
       const accepted = filterAndReportFiles(files);
@@ -2330,6 +2341,24 @@ export default function ChatWorkspace() {
       setAttachments((prev) => [...prev, ...next]);
     },
     [fileToAttachment, filterAndReportFiles],
+  );
+
+  const handleDrop = useCallback(
+    async (e: React.DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setDragging(false);
+      dragCounter.current = 0;
+      const { files, unreadable } = await readDroppedFiles(e.dataTransfer);
+      if (unreadable.length)
+        showAttachmentError(
+          t("This folder is empty or too large: {{name}}", {
+            name: unreadable[0],
+          }),
+        );
+      await handleAddFiles(files);
+    },
+    [handleAddFiles, showAttachmentError, t],
   );
 
   // Connected subagents are stored as ``type: subagent`` KBs. Derive the
@@ -3076,14 +3105,14 @@ export default function ChatWorkspace() {
   }, []);
 
   const handleDownloadMarkdown = useCallback(() => {
-    if (!state.messages.length) return;
+    if (!screenMessages.length) return;
     const title =
-      state.messages
+      screenMessages
         .find((msg) => msg.role === "user")
         ?.content.trim()
         .slice(0, 80) || "Chat Session";
-    downloadChatMarkdown(state.messages, { title });
-  }, [state.messages]);
+    downloadChatMarkdown(screenMessages, { title });
+  }, [screenMessages]);
 
   return (
     <ResourceReuseContext.Provider value={resourceReuse}>
@@ -3282,12 +3311,14 @@ export default function ChatWorkspace() {
                     onCopy={handleMessagesCopy}
                     onMouseUp={handleMessagesSelection}
                     onKeyUp={handleMessagesSelection}
+                    // Keep absolutely positioned KaTeX MathML inside the scrollport.
+                    // Otherwise following an answer can scroll the whole chat shell.
                     // `both-edges` reserves the scrollbar gutter on both sides so
                     // the inner mx-auto column centers on the same axis as the
                     // header and composer (siblings outside this scrollport) on
                     // classic-scrollbar platforms; plain `stable` would shift it
                     // ~half a scrollbar-width left of them.
-                    className={`w-full flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable_both-edges] ${hasMessages ? "pt-6" : "pt-2 pb-6"}`}
+                    className={`relative w-full flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable_both-edges] ${hasMessages ? "pt-6" : "pt-2 pb-6"}`}
                     style={
                       hasMessages
                         ? (() => {
