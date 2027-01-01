@@ -933,6 +933,7 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `POST` | `/api/reading/materials/{material_id}/bookmarks` |
 | `DELETE` | `/api/reading/materials/{material_id}/bookmarks/{bookmark_id}` |
 | `PUT` | `/api/reading/materials/{material_id}/annotations` |
+| `PUT` | `/api/reading/materials/{material_id}/annotations/pdf-highlights` |
 | `DELETE` | `/api/reading/materials/{material_id}/annotations/{annotation_id}` |
 | `GET` | `/api/reading/materials/{material_id}/export` |
 
@@ -1280,6 +1281,7 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `PUT` | `/api/settings/language` |
 | `PUT` | `/api/settings/voice-autoplay` |
 | `PUT` | `/api/settings/voice-math-speak` |
+| `PUT` | `/api/settings/default-persona` |
 | `PUT` | `/api/settings/chat-response-timeout` |
 | `GET` | `/api/settings/page-customization` |
 | `PUT` | `/api/settings/page-customization/chat` |
@@ -1329,6 +1331,8 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `GET` | `/api/settings/workspace/data/operations` |
 | `POST` | `/api/settings/workspace/data/operations/{operation_id}/recover` |
 | `GET` | `/api/settings/workspace/data/exports/{operation_id}` |
+| `POST` | `/api/settings/workspace/data/import/preview` |
+| `POST` | `/api/settings/workspace/data/import` |
 | `GET` | `/api/settings/workspace/registrations` |
 | `POST` | `/api/settings/workspace/registrations/migrate-root` |
 | `POST` | `/api/settings/workspace/registrations/{workspace_id}/migrate` |
@@ -1484,6 +1488,15 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | Method | Path |
 | --- | --- |
 | `WS` | `/ws/questions/judge` |
+
+### video-lesson
+
+#### `video_lessons:router` — `/api/video-lessons` · learning
+
+| Method | Path |
+| --- | --- |
+| `GET` | `/api/video-lessons/{lesson_id}/narration` |
+| `POST` | `/api/video-lessons/{lesson_id}/narration` |
 
 ### visualize
 

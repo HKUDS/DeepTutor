@@ -88,6 +88,17 @@ def _headers() -> dict[str, str]:
     return h
 
 
+def _quote_path(value: str) -> str:
+    """Percent-encode a repo, ref or tree path for use inside a request URL.
+
+    The tree/compare APIs return raw, unencoded names (e.g. ``pages.zh/common/%.md``),
+    and branch names may hold the same characters, so interpolating them as-is
+    yields malformed URLs: a bare ``%`` is rejected by GitHub with 400, ``#``
+    and ``?`` truncate the path.  ``safe="/"`` keeps the segment separators.
+    """
+    return quote(value, safe="/")
+
+
 _REPO_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*/(?!\.{1,2}\Z)[A-Za-z0-9._-]+")
 
 
@@ -240,11 +251,14 @@ class GitHubClient:
                 return b"".join(chunks)
 
     async def get_default_branch(self, repo: str) -> str:
-        data = await self._request_json("GET", f"{GITHUB_API_BASE}/repos/{repo}")
+        data = await self._request_json("GET", f"{GITHUB_API_BASE}/repos/{_quote_path(repo)}")
         return data.get("default_branch", "main")
 
     async def get_latest_commit_sha(self, repo: str, branch: str) -> str:
-        data = await self._request_json("GET", f"{GITHUB_API_BASE}/repos/{repo}/commits/{branch}")
+        data = await self._request_json(
+            "GET",
+            f"{GITHUB_API_BASE}/repos/{_quote_path(repo)}/commits/{_quote_path(branch)}",
+        )
         return data["sha"]
 
     async def get_tree(
@@ -257,7 +271,7 @@ class GitHubClient:
     ) -> list[TreeEntry]:
         data = await self._request_json(
             "GET",
-            f"{GITHUB_API_BASE}/repos/{repo}/git/trees/{branch}",
+            f"{GITHUB_API_BASE}/repos/{_quote_path(repo)}/git/trees/{_quote_path(branch)}",
             params={"recursive": "1"},
         )
         self.last_tree_truncated = bool(data.get("truncated"))
@@ -285,7 +299,8 @@ class GitHubClient:
     async def compare_commits(self, repo: str, base: str, head: str) -> list[FileChange]:
         data = await self._request_json(
             "GET",
-            f"{GITHUB_API_BASE}/repos/{repo}/compare/{base}...{head}",
+            f"{GITHUB_API_BASE}/repos/{_quote_path(repo)}/compare/"
+            f"{_quote_path(base)}...{_quote_path(head)}",
         )
         files = data.get("files", [])
         current_paths = {item.get("filename", "") for item in files}
@@ -320,5 +335,5 @@ class GitHubClient:
         max_bytes: int | None = MAX_FILE_BYTES,
     ) -> bytes:
         encoded_path = quote(path.lstrip("/"), safe="/")
-        url = f"https://raw.githubusercontent.com/{repo}/{ref}/{encoded_path}"
+        url = f"https://raw.githubusercontent.com/{_quote_path(repo)}/{_quote_path(ref)}/{encoded_path}"
         return await self._request_bytes(url, path=path, max_bytes=max_bytes)

@@ -8033,6 +8033,26 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/reading/materials/{material_id}/annotations/pdf-highlights": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    /**
+     * Save Pdf Highlights
+     * @description Create independent page highlights atomically, without changing single-row writes.
+     */
+    readonly put: operations["save_pdf_highlights_api_reading_materials__material_id__annotations_pdf_highlights_put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/reading/materials/{material_id}/assets/{asset_name}": {
     readonly parameters: {
       readonly query?: never;
@@ -9339,6 +9359,32 @@ export interface paths {
     readonly get: operations["get_chat_starter_settings_api_settings_chat_starters_get"];
     /** Update Chat Starter Settings */
     readonly put: operations["update_chat_starter_settings_api_settings_chat_starters_put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/settings/default-persona": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    /**
+     * Update Default Persona
+     * @description Persist the persona new chats start with (#3623).
+     *
+     *     A personal UI preference (any authenticated user); each conversation
+     *     can still override or clear it, and existing conversations keep the
+     *     persona they already recorded. A name that does not resolve to a
+     *     visible persona is rejected rather than persisted as a dangling
+     *     default; "" clears back to Default.
+     */
+    readonly put: operations["update_default_persona_api_settings_default_persona_put"];
     readonly post?: never;
     readonly delete?: never;
     readonly options?: never;
@@ -10789,6 +10835,43 @@ export interface paths {
     readonly get: operations["download_workspace_export_api_settings_workspace_data_exports__operation_id__get"];
     readonly put?: never;
     readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/settings/workspace/data/import": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Import Workspace Data */
+    readonly post: operations["import_workspace_data_api_settings_workspace_data_import_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/settings/workspace/data/import/preview": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /**
+     * Preview Workspace Import
+     * @description Validate an export ZIP into a private preview; the body streams to disk.
+     */
+    readonly post: operations["preview_workspace_import_api_settings_workspace_data_import_preview_post"];
     readonly delete?: never;
     readonly options?: never;
     readonly head?: never;
@@ -12531,6 +12614,24 @@ export interface paths {
     readonly put?: never;
     /** Resolve Video */
     readonly post: operations["resolve_video_api_video_learning_materials_resolve_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/video-lessons/{lesson_id}/narration": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Narration */
+    readonly get: operations["get_narration_api_video_lessons__lesson_id__narration_get"];
+    readonly put?: never;
+    /** Record Narration */
+    readonly post: operations["record_narration_api_video_lessons__lesson_id__narration_post"];
     readonly delete?: never;
     readonly options?: never;
     readonly head?: never;
@@ -15139,6 +15240,13 @@ export interface components {
        */
       readonly turns: number;
     };
+    /** DataImportPayload */
+    readonly DataImportPayload: {
+      /** Preview Id */
+      readonly preview_id: string;
+      /** Workspace Name */
+      readonly workspace_name: string;
+    };
     /** DataMigrationPayload */
     readonly DataMigrationPayload: {
       /** Features */
@@ -15224,6 +15332,14 @@ export interface components {
       readonly duration_seconds: number;
       /** Time Seconds */
       readonly time_seconds: number;
+    };
+    /** DefaultPersonaUpdate */
+    readonly DefaultPersonaUpdate: {
+      /**
+       * Default Persona
+       * @default
+       */
+      readonly default_persona: string;
     };
     /** DeferObjectiveRequest */
     readonly DeferObjectiveRequest: {
@@ -15628,6 +15744,8 @@ export interface components {
       readonly followup_session_id?: string | null;
       /** Is Correct */
       readonly is_correct?: boolean | null;
+      /** Quiz Attempt Id */
+      readonly quiz_attempt_id?: string | null;
       /** Resolved */
       readonly resolved?: boolean | null;
       /** Result */
@@ -17404,6 +17522,19 @@ export interface components {
        */
       readonly folder_id: string;
     };
+    /** NarrationVoice */
+    readonly NarrationVoice: {
+      /** Billed */
+      readonly billed: boolean;
+      /** Label */
+      readonly label: string;
+      /** Model */
+      readonly model: string;
+      /** Provider */
+      readonly provider: string;
+      /** Voice */
+      readonly voice: string;
+    };
     /** NavigationSession */
     readonly NavigationSession: {
       /**
@@ -17579,6 +17710,8 @@ export interface components {
        * @default
        */
       readonly question_type: string;
+      /** Quiz Attempt Id */
+      readonly quiz_attempt_id?: string | null;
       /**
        * Resolved
        * @default false
@@ -17936,6 +18069,33 @@ export interface components {
       readonly book_id: string;
       /** Expected Revision */
       readonly expected_revision?: number | null;
+    };
+    /**
+     * PdfHighlightPayload
+     * @description One page of a multi-page PDF highlight, with a client-stable identity.
+     */
+    readonly PdfHighlightPayload: {
+      /** Annotation Id */
+      readonly annotation_id: string;
+      /**
+       * Color
+       * @default yellow
+       * @enum {string}
+       */
+      readonly color: "yellow" | "green" | "blue" | "pink" | "purple";
+      /** Locator */
+      readonly locator: number;
+      /** Quote */
+      readonly quote: string;
+      /** Rects */
+      readonly rects: readonly (readonly number[])[];
+    };
+    /** PdfHighlightsPayload */
+    readonly PdfHighlightsPayload: {
+      /** Highlights */
+      readonly highlights: readonly components["schemas"]["PdfHighlightPayload"][];
+      /** Revision */
+      readonly revision: number;
     };
     /** PinTopicRequest */
     readonly PinTopicRequest: {
@@ -18534,6 +18694,14 @@ export interface components {
       readonly book_id: string;
       /** Expected Revision */
       readonly expected_revision?: number | null;
+    };
+    /** RecordNarrationRequest */
+    readonly RecordNarrationRequest: {
+      /**
+       * Scope
+       * @enum {string}
+       */
+      readonly scope: "missing" | "all";
     };
     /** RegenerateBlockRequest */
     readonly RegenerateBlockRequest: {
@@ -20573,6 +20741,11 @@ export interface components {
         | "import"
         | "manual";
       /**
+       * Start Quiz Attempt
+       * @default false
+       */
+      readonly start_quiz_attempt: boolean;
+      /**
        * Turn Id
        * @default
        */
@@ -20772,6 +20945,26 @@ export interface components {
        */
       readonly version: number;
       readonly youtube?: components["schemas"]["YouTubeSettings"];
+    };
+    /** VideoLessonNarration */
+    readonly VideoLessonNarration: {
+      /** Available */
+      readonly available: boolean;
+      /** Duration Seconds */
+      readonly duration_seconds?: number | null;
+      /**
+       * Missing
+       * @default []
+       */
+      readonly missing: readonly string[];
+      /** Recording */
+      readonly recording: boolean;
+      /**
+       * Scenes
+       * @default 0
+       */
+      readonly scenes: number;
+      readonly voice?: components["schemas"]["NarrationVoice"] | null;
     };
     /** VoiceAutoplayUpdate */
     readonly VoiceAutoplayUpdate: {
@@ -21341,6 +21534,8 @@ export type SchemaCreateVideoNoteRequest =
 export type SchemaCreateWorkspacePayload =
   components["schemas"]["CreateWorkspacePayload"];
 export type SchemaDailyUsage = components["schemas"]["DailyUsage"];
+export type SchemaDataImportPayload =
+  components["schemas"]["DataImportPayload"];
 export type SchemaDataMigrationPayload =
   components["schemas"]["DataMigrationPayload"];
 export type SchemaDedupRequest = components["schemas"]["DedupRequest"];
@@ -21353,6 +21548,8 @@ export type SchemaDeeptutorApiRoutersMemoryLlmSelectionPayload =
   components["schemas"]["deeptutor__api__routers__memory__LLMSelectionPayload"];
 export type SchemaDeeptutorApiRoutersVideoLearningProgressRequest =
   components["schemas"]["deeptutor__api__routers__video_learning__ProgressRequest"];
+export type SchemaDefaultPersonaUpdate =
+  components["schemas"]["DefaultPersonaUpdate"];
 export type SchemaDeferObjectiveRequest =
   components["schemas"]["DeferObjectiveRequest"];
 export type SchemaDeleteBlockRequest =
@@ -21548,6 +21745,7 @@ export type SchemaMoveRecordRequest =
   components["schemas"]["MoveRecordRequest"];
 export type SchemaMoveTopicFolderRequest =
   components["schemas"]["MoveTopicFolderRequest"];
+export type SchemaNarrationVoice = components["schemas"]["NarrationVoice"];
 export type SchemaNavigationSession =
   components["schemas"]["NavigationSession"];
 export type SchemaNetworkSettingsUpdate =
@@ -21592,6 +21790,10 @@ export type SchemaPartnerTaskBody = components["schemas"]["PartnerTaskBody"];
 export type SchemaPathReviewStrategyRequest =
   components["schemas"]["PathReviewStrategyRequest"];
 export type SchemaPauseBookRequest = components["schemas"]["PauseBookRequest"];
+export type SchemaPdfHighlightPayload =
+  components["schemas"]["PdfHighlightPayload"];
+export type SchemaPdfHighlightsPayload =
+  components["schemas"]["PdfHighlightsPayload"];
 export type SchemaPinTopicRequest = components["schemas"]["PinTopicRequest"];
 export type SchemaPositionInfo = components["schemas"]["PositionInfo"];
 export type SchemaPositionPayload = components["schemas"]["PositionPayload"];
@@ -21651,6 +21853,8 @@ export type SchemaReadingSessionRenameRequest =
 export type SchemaReadingViewport = components["schemas"]["ReadingViewport"];
 export type SchemaRebuildBookRequest =
   components["schemas"]["RebuildBookRequest"];
+export type SchemaRecordNarrationRequest =
+  components["schemas"]["RecordNarrationRequest"];
 export type SchemaRegenerateBlockRequest =
   components["schemas"]["RegenerateBlockRequest"];
 export type SchemaRegisterRequest = components["schemas"]["RegisterRequest"];
@@ -21834,6 +22038,8 @@ export type SchemaUserProfileResponse =
 export type SchemaValidationError = components["schemas"]["ValidationError"];
 export type SchemaVideoLearningSettingsRequest =
   components["schemas"]["VideoLearningSettingsRequest"];
+export type SchemaVideoLessonNarration =
+  components["schemas"]["VideoLessonNarration"];
 export type SchemaVoiceAutoplayUpdate =
   components["schemas"]["VoiceAutoplayUpdate"];
 export type SchemaVoiceDiscoveryPayload =
@@ -39854,6 +40060,45 @@ export interface operations {
       };
     };
   };
+  readonly save_pdf_highlights_api_reading_materials__material_id__annotations_pdf_highlights_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly material_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["PdfHighlightsPayload"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": readonly components["schemas"]["AnnotationInfo"][];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly get_snapshot_asset_api_reading_materials__material_id__assets__asset_name__get: {
     readonly parameters: {
       readonly query?: never;
@@ -42850,6 +43095,43 @@ export interface operations {
     readonly requestBody: {
       readonly content: {
         readonly "application/json": components["schemas"]["ChatStarterSettingsUpdate"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly update_default_persona_api_settings_default_persona_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["DefaultPersonaUpdate"];
       };
     };
     readonly responses: {
@@ -46034,6 +46316,87 @@ export interface operations {
         };
         content: {
           readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly import_workspace_data_api_settings_workspace_data_import_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["DataImportPayload"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly preview_workspace_import_api_settings_workspace_data_import_preview_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "multipart/form-data": {
+          /** Format: binary */
+          readonly file: string;
+        };
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
         };
       };
       /** @description Validation Error */
@@ -50168,6 +50531,80 @@ export interface operations {
           readonly "application/json": {
             readonly [key: string]: unknown;
           };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_narration_api_video_lessons__lesson_id__narration_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly lesson_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["VideoLessonNarration"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly record_narration_api_video_lessons__lesson_id__narration_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly lesson_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["RecordNarrationRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["VideoLessonNarration"];
         };
       };
       /** @description Validation Error */

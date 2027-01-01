@@ -2347,6 +2347,13 @@ class AgenticLoopPipeline:
             max_tokens=getattr(self.llm_config, "max_tokens", None),
             loaded_deferred_names=loaded,
             deferred_tool_count=self._unloaded_deferred_tool_count(loaded),
+            binding=getattr(self.llm_config, "binding", None),
+            base_url=str(
+                getattr(self.llm_config, "base_url", "")
+                or getattr(self.llm_config, "effective_url", "")
+                or ""
+            )
+            or None,
         )
         if budget is not None and request.plan is not None:
             budget.update(request.plan.readout())
@@ -2407,7 +2414,11 @@ class AgenticLoopPipeline:
         # the loop advances on a pre-output failure (issue #2693 P1).
         from deeptutor.runtime.agentic.chain_client import build_chain_client
 
-        return build_chain_client(self._client_config, owner_id=self._current_user_id())
+        return build_chain_client(
+            self._client_config,
+            owner_id=self._current_user_id(),
+            temperature=getattr(self, "_chat_temperature", None),
+        )
 
     def _completion_kwargs(self, max_tokens: int) -> dict[str, Any]:
         return build_completion_kwargs(

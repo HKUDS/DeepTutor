@@ -15,7 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import type {
   ReviewIntervalType,
@@ -125,6 +125,7 @@ export function ReviewTrail({
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const [useSuggestedOrder, setUseSuggestedOrder] = useState(false);
+  const editorSession = useRef(0);
   const [editorOpen, setEditorOpen] = useState(false);
   const [form, setForm] = useState<StrategyForm>(() =>
     formFromStrategy(undefined),
@@ -165,6 +166,7 @@ export function ReviewTrail({
       return;
     }
     setFormError(null);
+    const session = editorSession.current;
     const templateId =
       savedDraft?.form === form
         ? savedDraft.templateId
@@ -172,9 +174,10 @@ export function ReviewTrail({
             input,
             savedDraft?.templateId ?? (editingCustom ? selectedStrategyId : undefined),
           );
-    if (!templateId) return;
+    if (!templateId || session !== editorSession.current) return;
     setSavedDraft({ form, templateId });
-    if (await onStrategyChange(templateId)) setEditorOpen(false);
+    const bound = await onStrategyChange(templateId);
+    if (bound && session === editorSession.current) setEditorOpen(false);
   };
 
   return (
@@ -192,6 +195,7 @@ export function ReviewTrail({
             <select
               value={selectedStrategyId}
               onChange={(event) => {
+                editorSession.current += 1;
                 setEditorOpen(false);
                 onStrategyChange(event.target.value);
               }}
@@ -213,6 +217,7 @@ export function ReviewTrail({
             <button
               type="button"
               onClick={() => {
+                editorSession.current += 1;
                 const next = !editorOpen;
                 setEditorOpen(next);
                 if (next) {

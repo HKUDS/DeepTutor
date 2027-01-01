@@ -320,6 +320,35 @@ class AnnotationPayload(BaseModel):
         )
 
 
+class PdfHighlightPayload(BaseModel):
+    """One page of a multi-page PDF highlight, with a client-stable identity."""
+
+    annotation_id: str = Field(
+        pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    )
+    locator: int = Field(ge=1)
+    quote: str = Field(min_length=1, max_length=2000)
+    color: Literal["yellow", "green", "blue", "pink", "purple"] = "yellow"
+    rects: list[list[float]] = Field(min_length=1, max_length=2000)
+
+    @model_validator(mode="after")
+    def valid_geometry(self) -> "PdfHighlightPayload":
+        if not self.quote.strip():
+            raise ValueError("highlight quote must not be blank")
+        for rect in self.rects:
+            if len(rect) != 4 or not (0 <= rect[0] < rect[2] <= 1 and 0 <= rect[1] < rect[3] <= 1):
+                raise ValueError("highlight rectangles must be ordered and within the page")
+        return self
+
+    def to_annotation(self) -> Annotation:
+        return Annotation.from_dict(self.model_dump())
+
+
+class PdfHighlightsPayload(BaseModel):
+    revision: int = Field(ge=1)
+    highlights: list[PdfHighlightPayload] = Field(min_length=2, max_length=100)
+
+
 class AnnotationInfo(BaseModel):
     annotation_id: str
     locator: int
@@ -1528,6 +1557,24 @@ async def save_annotation(material_id: str, payload: AnnotationPayload) -> Annot
     except Exception as exc:
         raise _http_error(exc) from exc
     return _annotation_info(saved)
+
+
+@router.put(
+    "/materials/{material_id}/annotations/pdf-highlights", response_model=list[AnnotationInfo]
+)
+async def save_pdf_highlights(
+    material_id: str, payload: PdfHighlightsPayload
+) -> list[AnnotationInfo]:
+    """Create independent page highlights atomically, without changing single-row writes."""
+    store = _store()
+    try:
+        assert_learning_material(material_id)
+        saved = store.save_pdf_highlights(
+            material_id, payload.revision, [row.to_annotation() for row in payload.highlights]
+        )
+    except Exception as exc:
+        raise _http_error(exc) from exc
+    return [_annotation_info(row) for row in saved]
 
 
 @router.delete("/materials/{material_id}/annotations/{annotation_id}")
