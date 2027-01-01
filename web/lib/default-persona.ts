@@ -125,4 +125,3 @@ export function watchDefaultPersona(apply: (persona: string) => void): () => voi
     window.removeEventListener(DEFAULT_PERSONA_EVENT, onChange);
   };
 }
-
