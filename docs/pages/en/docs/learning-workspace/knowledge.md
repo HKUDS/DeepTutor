@@ -71,6 +71,8 @@ MarginNote instead shows **Devices** and **Settings** because its paired add-on 
 | **PyMuPDF4LLM** | Lightweight, no downloads or CUDA. Converts PDF, e-books, XPS, images, text, and Markdown while extracting images. `pip install deeptutor[parse-pymupdf4llm]`. |
 | **LiteParse** | Lightweight structured parsing, no local model downloads. `pip install deeptutor[parse-liteparse]`. |
 
+In remote mode the Docling client sends files to `POST /v1/convert/file` and checks the service with `GET /health` and `GET /version`. The client sets a 300-second timeout for conversion requests. Use Docling Serve or a compatible service that exposes all three endpoints.
+
 The same operations are on the CLI. See the [command reference](/docs/developers/reference/cli/).
 
 ## Tips
