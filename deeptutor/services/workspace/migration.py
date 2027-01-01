@@ -43,6 +43,7 @@ def migrate_locations(
     try:
         for row, destination in moves:
             source = Path(row["path"]).resolve()
+            service._assert_allowed_root(source)
             destination = destination.expanduser().resolve()
             if source == destination:
                 continue
@@ -71,6 +72,7 @@ def migrate_locations(
             prepared.append((row, destination))
         # All paths switch together. A failure before commit leaves every old
         # binding valid; immutable published-item URLs are outside these roots.
+        here = (service._managed_root(), service._session_root())
         with service._catalog_connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             for row, destination in prepared:
@@ -78,7 +80,10 @@ def migrate_locations(
                     "SELECT payload FROM workspaces WHERE id = ?", (row["workspace_id"],)
                 ).fetchone()
                 current = json.loads(record[0]) if record else None
-                if current is None or current["path"] != row["path"]:
+                if (
+                    current is None
+                    or service._follow_install(current, *here)["path"] != row["path"]
+                ):
                     raise WorkspaceError(
                         "Workspace location changed during migration. Retry the operation."
                     )

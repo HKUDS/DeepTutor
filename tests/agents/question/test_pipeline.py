@@ -344,6 +344,41 @@ def test_normalize_choice_resolves_answer_text_to_key() -> None:
     assert set(normalized["options"].keys()) == {"A", "B", "C", "D"}
 
 
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ("B)", "B"),
+        ("(B) Paris", "B"),
+        ("B. Paris", "B"),
+        ("B: Paris", "B"),
+        ("B - Paris", "B"),
+        ("B) Madrid", "B) Madrid"),
+        ("Capital of France", "Capital of France"),
+    ],
+)
+def test_normalize_choice_explicit_labels(answer: str, expected: str) -> None:
+    template = QuizTemplate(question_id="q_1", topic="t", question_type="choice", difficulty="easy")
+    payload = {
+        "options": {"A": "Berlin", "B": "Paris", "C": "Madrid", "D": "Rome"},
+        "correct_answer": answer,
+    }
+    result = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert result["correct_answer"] == expected
+
+
+def test_normalize_choice_ambiguous_label_text_is_not_resolved() -> None:
+    template = QuizTemplate(question_id="q_1", topic="t", question_type="choice", difficulty="easy")
+    payload = {
+        "options": {"A": "B) Madrid", "B": "Paris", "C": "Madrid", "D": "Rome"},
+        "correct_answer": "B) Madrid",
+    }
+    result = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert result["correct_answer"] == "B) Madrid"
+    assert "choice_correct_answer_must_be_option_key" in QuestionPipeline._collect_quiz_issues(
+        template, result
+    )
+
+
 def test_collect_issues_choice_missing_keys() -> None:
     template = QuizTemplate(question_id="q_1", topic="t", question_type="choice", difficulty="easy")
     payload = {
@@ -355,6 +390,340 @@ def test_collect_issues_choice_missing_keys() -> None:
     normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
     issues = QuestionPipeline._collect_quiz_issues(template, normalized)
     assert "choice_options_must_be_a_to_d" in issues
+
+
+def _choice_template() -> QuizTemplate:
+    return QuizTemplate(
+        question_id="q_1", topic="primes below 20", question_type="choice", difficulty="easy"
+    )
+
+
+def _multiple_select_template() -> QuizTemplate:
+    return QuizTemplate(
+        question_id="q_1", topic="t", question_type="multiple_select", difficulty="easy"
+    )
+
+
+def test_normalize_multiple_select_key_list_to_canonical() -> None:
+    payload = {
+        "question": "Which apply?",
+        "options": {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"},
+        "correct_answer": ["C", "A"],
+        "explanation": "because",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    assert normalized["correct_answer"] == "A,C"
+    assert QuestionPipeline._collect_quiz_issues(_multiple_select_template(), normalized) == []
+
+
+def test_normalize_multiple_select_compact_string() -> None:
+    payload = {
+        "question": "Which apply?",
+        "options": {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"},
+        "correct_answer": "CA",
+        "explanation": "because",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    assert normalized["correct_answer"] == "A,C"
+
+
+@pytest.mark.parametrize(
+    "options,correct_answer",
+    [
+        ({"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"}, "A,C,E"),
+        ({"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"}, ["A", "C", "E"]),
+        (
+            {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta", "E": "epsilon"},
+            "A,C,E",
+        ),
+    ],
+)
+def test_multiple_select_out_of_range_key_rejected(options, correct_answer) -> None:
+    payload = {
+        "question": "Which apply?",
+        "options": options,
+        "correct_answer": correct_answer,
+        "explanation": "because",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    assert normalized["correct_answer"] == ""
+    issues = QuestionPipeline._collect_quiz_issues(_multiple_select_template(), normalized)
+    assert "multiple_select_correct_answer_must_be_option_keys" in issues
+
+
+@pytest.mark.parametrize("correct_answer", ["A、C", "A，C", "A；C"])
+def test_normalize_multiple_select_chinese_separators(correct_answer) -> None:
+    payload = {
+        "question": "Which apply?",
+        "options": {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"},
+        "correct_answer": correct_answer,
+        "explanation": "because",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    assert normalized["correct_answer"] == "A,C"
+    assert QuestionPipeline._collect_quiz_issues(_multiple_select_template(), normalized) == []
+
+
+@pytest.mark.parametrize(
+    ("template_factory", "correct_answer", "issue"),
+    [
+        (_choice_template, "B", "choice_options_must_be_a_to_d"),
+        (_multiple_select_template, "A,C", "multiple_select_options_must_be_a_to_d"),
+    ],
+)
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param(
+            {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta", "E": "epsilon"},
+            id="extra-e-key",
+        ),
+        pytest.param(
+            {"A": "alpha", "A-extra": "replaced", "B": "beta", "C": "gamma", "D": "delta"},
+            id="a-extra-overwrite",
+        ),
+        pytest.param(
+            {"A": "alpha", "a": "replaced", "B": "beta", "C": "gamma", "D": "delta"},
+            id="duplicate-normalized-key",
+        ),
+    ],
+)
+def test_normalize_rejects_unexpected_or_ambiguous_option_keys(
+    options, template_factory, correct_answer, issue
+) -> None:
+    """Extra/ambiguous dict keys must fail validation (repair), never be
+    silently discarded or overwrite an option's text."""
+    payload = {
+        "question": "Which apply?",
+        "options": options,
+        "correct_answer": correct_answer,
+        "explanation": "because",
+    }
+    template = template_factory()
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert normalized["options"] is None
+    assert issue in QuestionPipeline._collect_quiz_issues(template, normalized)
+
+
+def test_collect_issues_multiple_select_single_key_rejected() -> None:
+    payload = {
+        "question": "Which apply?",
+        "options": {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"},
+        "correct_answer": "A",
+        "explanation": "because",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    issues = QuestionPipeline._collect_quiz_issues(_multiple_select_template(), normalized)
+    assert "multiple_select_correct_answer_must_be_option_keys" in issues
+
+
+def test_collect_issues_multiple_select_missing_option_keys() -> None:
+    payload = {
+        "question": "Which apply?",
+        "options": {"A": "alpha", "B": "beta", "C": "gamma"},
+        "correct_answer": "A,C",
+        "explanation": "because",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    issues = QuestionPipeline._collect_quiz_issues(_multiple_select_template(), normalized)
+    assert "multiple_select_options_must_be_a_to_d" in issues
+
+
+@pytest.mark.parametrize(
+    ("template_factory", "correct_answer"),
+    [(_choice_template, "B"), (_multiple_select_template, "B,D")],
+)
+def test_normalize_labeled_option_list_to_a_to_d_object(template_factory, correct_answer) -> None:
+    """Repair may carry ``["A: 14", ...]`` instead of the A–D object (#3810,
+    adapted from #3813); complete uniquely labeled lists map for both
+    ``choice`` and ``multiple_select``."""
+    payload = {
+        "question": "Which numbers are prime?",
+        "options": ["A: 14", "B: 17", "C: 18", "D: 19"],
+        "correct_answer": correct_answer,
+        "explanation": "17 and 19 are prime.",
+    }
+    template = template_factory()
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert normalized["options"] == {"A": "14", "B": "17", "C": "18", "D": "19"}
+    assert QuestionPipeline._collect_quiz_issues(template, normalized) == []
+
+
+@pytest.mark.parametrize(
+    ("template_factory", "correct_answer"),
+    [(_choice_template, "B"), (_multiple_select_template, "B,D")],
+)
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param(["A-14", "B-17", "C-18", "D-20"], id="hyphen-numeric"),
+        pytest.param(["A-14", "B: 17", "C. 18", "D - 20"], id="mixed-separators"),
+    ],
+)
+def test_normalize_labeled_option_list_hyphen_numeric(
+    options, template_factory, correct_answer
+) -> None:
+    """``["A-14", ...]`` recovers on dev and must keep recovering here,
+    alongside the colon-separated form."""
+    payload = {
+        "question": "Which numbers are prime?",
+        "options": options,
+        "correct_answer": correct_answer,
+        "explanation": "17 is prime.",
+    }
+    template = template_factory()
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert normalized["options"] == {"A": "14", "B": "17", "C": "18", "D": "20"}
+    assert QuestionPipeline._collect_quiz_issues(template, normalized) == []
+
+
+@pytest.mark.parametrize(
+    ("template_factory", "correct_answer"),
+    [(_choice_template, "A"), (_multiple_select_template, "A,C")],
+)
+def test_normalize_labeled_text_option_list_hyphen_space(template_factory, correct_answer) -> None:
+    """``["A- Paris", ...]`` is accepted on dev and must stay accepted for
+    both option types, not just the numeric ``A-14`` form."""
+    payload = {
+        "question": "Which are capitals?",
+        "options": ["A- Paris", "B- London", "C- Rome", "D- Berlin"],
+        "correct_answer": correct_answer,
+        "explanation": "Paris and Rome are capitals.",
+    }
+    template = template_factory()
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert normalized["options"] == {
+        "A": "Paris",
+        "B": "London",
+        "C": "Rome",
+        "D": "Berlin",
+    }
+    assert QuestionPipeline._collect_quiz_issues(template, normalized) == []
+
+
+@pytest.mark.parametrize(
+    ("template_factory", "correct_answer"),
+    [(_choice_template, "A"), (_multiple_select_template, "A,C")],
+)
+@pytest.mark.parametrize(
+    "raw",
+    [
+        pytest.param(
+            '{"question": "Which apply?", "options": {"A": "original", '
+            '"B": "beta", "C": "gamma", "D": "delta", "A": "replacement"}, '
+            '"correct_answer": "ANSWER", "explanation": "because"}',
+            id="bare-json",
+        ),
+        pytest.param(
+            '```json\n{"question": "Which apply?", "options": {"A": "original", '
+            '"B": "beta", "C": "gamma", "D": "delta", "A": "replacement"}, '
+            '"correct_answer": "ANSWER", "explanation": "because"}\n```',
+            id="fenced-json",
+        ),
+        pytest.param(
+            'Here is the question: {"question": "Which apply?", "options": '
+            '{"A": "original", "B": "beta", "C": "gamma", "D": "delta", '
+            '"A": "replacement"}, "correct_answer": "ANSWER", '
+            '"explanation": "because"} hope that helps',
+            id="trailing-prose",
+        ),
+    ],
+)
+def test_parse_duplicate_json_key_triggers_repair(raw, template_factory, correct_answer) -> None:
+    """An exact duplicate key in the raw reply must not silently overwrite
+    an option: the item is flagged so validation sends it to repair."""
+    template = template_factory()
+    payload = QuestionPipeline._parse_quiz_payload(raw.replace("ANSWER", correct_answer))
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert "duplicate_json_keys" in QuestionPipeline._collect_quiz_issues(template, normalized)
+
+
+def test_parse_clean_json_has_no_duplicate_flag() -> None:
+    raw = (
+        '{"question": "Which apply?", "options": {"A": "alpha", "B": "beta", '
+        '"C": "gamma", "D": "delta"}, "correct_answer": "A,C", '
+        '"explanation": "because"}'
+    )
+    template = _multiple_select_template()
+    normalized = QuestionPipeline._normalize_quiz_payload(
+        template, QuestionPipeline._parse_quiz_payload(raw)
+    )
+    assert QuestionPipeline._collect_quiz_issues(template, normalized) == []
+
+
+def test_echoed_duplicate_marker_does_not_invalidate_clean_payload() -> None:
+    """The internal duplicate-key marker is diagnostics, not model payload:
+    a reply that merely echoes the field name (no actual duplicate keys)
+    must not be flagged."""
+    raw = (
+        '{"question": "Which apply?", "options": {"A": "2", "B": "4", '
+        '"C": "5", "D": "6"}, "correct_answer": "A,C", '
+        '"explanation": "2 and 5 are prime.", '
+        '"__duplicate_json_keys__": ["A"]}'
+    )
+    template = _multiple_select_template()
+    payload = QuestionPipeline._parse_quiz_payload(raw)
+    assert "__duplicate_json_keys__" not in payload
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert QuestionPipeline._collect_quiz_issues(template, normalized) == []
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param(["14", "17", "18", "20"], id="unlabeled"),
+        pytest.param(["A-extra", "B: 17", "C: 18", "D: 20"], id="a-extra-ambiguous"),
+        pytest.param(["A: 14", "B: 17", "C: 18"], id="missing-d"),
+        pytest.param(["A: 14", "A: 17", "B: 18", "C: 20"], id="duplicate-key"),
+        pytest.param(["A: 14", "B: 17", "C: 18", "D: 20", "E: 21"], id="extra-option"),
+        pytest.param(["A: 14", "B: 17", "C: 18", "D: "], id="empty-value"),
+        pytest.param(["A: 14", "B: 17", "C: 18", 20], id="non-string-entry"),
+        pytest.param(["A- Paris", "A- Lyon", "B- London", "C- Rome"], id="duplicate-text-label"),
+        pytest.param(["A- Paris", "B- London", "C- Rome"], id="incomplete-text-list"),
+        pytest.param(
+            ["A- Paris", "B- London", "C- Rome", "D- Berlin", "E- Madrid"],
+            id="extra-text-option",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    ("template_factory", "correct_answer", "issue"),
+    [
+        (_choice_template, "B", "choice_options_must_be_a_to_d"),
+        (_multiple_select_template, "B,D", "multiple_select_options_must_be_a_to_d"),
+    ],
+)
+def test_normalize_rejects_non_canonical_option_lists(
+    options, template_factory, correct_answer, issue
+) -> None:
+    """Only a complete, uniquely labeled A–D list maps; arbitrary arrays
+    stay invalid for both option types."""
+    payload = {
+        "question": "Which numbers are prime?",
+        "options": options,
+        "correct_answer": correct_answer,
+        "explanation": "17 is prime.",
+    }
+    template = template_factory()
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert normalized["options"] is None
+    assert issue in QuestionPipeline._collect_quiz_issues(template, normalized)
+
+
+@pytest.mark.parametrize(
+    ("language", "array_rule"),
+    [
+        ("en", "Never write ``options`` as an array/list"),
+        ("zh", "**不要**把 ``options`` 写成数组/列表"),
+    ],
+)
+def test_repair_prompt_spells_out_options_object(language, array_rule) -> None:
+    """Repair prompt shows A–D object shape and keeps multiple_select."""
+    pipeline = _make_pipeline(language)
+    prompt = pipeline._prompts["repair"]["system"]
+    assert '"options": {"A": "...", "B": "...", "C": "...", "D": "..."}' in prompt
+    assert array_rule in prompt
+    assert "multiple_select" in prompt
 
 
 def test_collect_issues_written_must_not_have_options() -> None:
@@ -399,6 +768,47 @@ def test_collect_issues_missing_fields() -> None:
     normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
     issues = QuestionPipeline._collect_quiz_issues(template, normalized)
     assert {"missing_question", "missing_correct_answer", "missing_explanation"} <= set(issues)
+
+
+def _fill_in_blank_template() -> QuizTemplate:
+    return QuizTemplate(
+        question_id="q_1", topic="t", question_type="fill_in_blank", difficulty="medium"
+    )
+
+
+def test_collect_issues_fill_in_blank_single_blank_passes() -> None:
+    payload = {
+        "question": "2 + 3 = ____",
+        "correct_answer": "5",
+        "explanation": "2 + 3 = 5.",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_fill_in_blank_template(), payload)
+    assert QuestionPipeline._collect_quiz_issues(_fill_in_blank_template(), normalized) == []
+
+
+def test_collect_issues_fill_in_blank_multiple_blanks_flagged() -> None:
+    """One answer key can never match several blanks, so the payload is
+    reported for repair instead of passing as valid (#4167)."""
+    payload = {
+        "question": "2 + 3 = ____ and 2 * 3 = ____",
+        "correct_answer": "5",
+        "explanation": "2 + 3 = 5 and 2 * 3 = 6.",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_fill_in_blank_template(), payload)
+    issues = QuestionPipeline._collect_quiz_issues(_fill_in_blank_template(), normalized)
+    assert "fill_in_blank_question_must_contain_single_blank" in issues
+
+
+def test_collect_issues_fill_in_blank_missing_blank_token_unchanged() -> None:
+    payload = {
+        "question": "2 + 3 = ?",
+        "correct_answer": "5",
+        "explanation": "2 + 3 = 5.",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_fill_in_blank_template(), payload)
+    issues = QuestionPipeline._collect_quiz_issues(_fill_in_blank_template(), normalized)
+    assert "fill_in_blank_question_must_contain_blank_token" in issues
+    assert "fill_in_blank_question_must_contain_single_blank" not in issues
 
 
 # ---------------------------------------------------------------------------
@@ -1172,6 +1582,275 @@ def test_summarize_tool_result_empty_input_returns_none() -> None:
     assert bus.progress_events == []
 
 
+def test_explore_dispatch_skips_summarizer_for_non_ok_statuses_and_preserves_outcome_fields() -> (
+    None
+):
+    """``_ExploreLoopHost.dispatch_tools`` must only summarize ``ok`` tool
+    results and must preserve all ``DispatchOutcome`` fields including
+    ``model_messages``, ``tool_metadata_by_id``, and ``tool_call_statuses``."""
+    from deeptutor.agents.question.pipeline import _ExploreLoopHost
+    from deeptutor.core.context import UnifiedContext
+    from deeptutor.core.tool_protocol import BaseTool, ToolDefinition, ToolParameter, ToolResult
+    from deeptutor.runtime.agentic.messages import with_transient_model_messages
+    from deeptutor.runtime.registry.tool_registry import ToolRegistry
+    from deeptutor.runtime.stream_bus import StreamBus
+
+    class _StubTool(BaseTool):
+        def __init__(self, name: str, result: ToolResult) -> None:
+            self._name = name
+            self._result = result
+
+        @property
+        def name(self) -> str:
+            return self._name
+
+        def get_definition(self) -> ToolDefinition:
+            return ToolDefinition(
+                name=self._name,
+                description=f"stub {self._name}",
+                parameters=[ToolParameter(name="query", type="string", description="q")],
+            )
+
+        async def execute(self, **kwargs: Any) -> ToolResult:
+            return self._result
+
+    image_part = {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAA"}}
+    registry = ToolRegistry()
+    registry.register(
+        _StubTool(
+            "ok_tool",
+            ToolResult(
+                content="raw eigenvalue notes",
+                metadata={"origin": "kb-1"},
+                model_message={"role": "user", "content": [image_part]},
+            ),
+        )
+    )
+    registry.register(
+        _StubTool("error_tool", ToolResult(content="KB timeout diagnostic", success=False))
+    )
+    registry.register(_StubTool("empty_str_tool", ToolResult(content="", success=True)))
+    registry.register(_StubTool("whitespace_tool", ToolResult(content="   ", success=True)))
+
+    pipeline = _make_pipeline()
+    pipeline.registry = registry
+    summarize_mock = AsyncMock(return_value="summarized ok")
+    pipeline._summarize_tool_result = summarize_mock  # type: ignore[method-assign]
+
+    stream = StreamBus()
+    client = object()
+    host = _ExploreLoopHost(
+        pipeline=pipeline,
+        stream=stream,
+        context=UnifiedContext(user_message="quiz me on linear algebra"),
+        client=client,
+    )
+
+    tool_calls = [
+        {"id": " tc-ok ", "name": "ok_tool", "arguments": json.dumps({"query": "eigenvalues"})},
+        {"id": "tc-dup", "name": "ok_tool", "arguments": json.dumps({"query": "eigenvalues"})},
+        {"id": "tc-err", "name": "error_tool", "arguments": json.dumps({"query": "x"})},
+        {"id": "tc-empty", "name": "empty_str_tool", "arguments": json.dumps({"query": "y"})},
+        {"id": "tc-ws", "name": "whitespace_tool", "arguments": json.dumps({"query": "z"})},
+    ]
+
+    outcome = asyncio.run(host.dispatch_tools(iteration=1, tool_calls=tool_calls))
+
+    summarize_mock.assert_awaited_once_with(
+        tool_name="ok_tool",
+        tool_result="raw eigenvalue notes",
+        iteration=1,
+        stream=stream,
+        client=client,
+    )
+
+    msg_by_id = {m["tool_call_id"]: m for m in outcome.tool_messages}
+    assert msg_by_id["tc-ok"]["content"] == "summarized ok"
+    assert msg_by_id["tc-err"]["content"] == "KB timeout diagnostic"
+    assert "duplicate" in msg_by_id["tc-dup"]["content"].lower()
+    assert msg_by_id["tc-dup"]["content"] != "summarized ok"
+    assert msg_by_id["tc-empty"]["content"] == pipeline._t("notices.empty_tool_result")
+    assert msg_by_id["tc-ws"]["content"] == "   "
+
+    assert outcome.tool_call_statuses == {
+        "tc-ok": "ok",
+        "tc-dup": "duplicate",
+        "tc-err": "error",
+        "tc-empty": "empty_content",
+        "tc-ws": "empty_content",
+    }
+    assert outcome.tool_metadata_by_id == {"tc-ok": {"origin": "kb-1"}}
+    assert len(outcome.model_messages) == 1
+    assert outcome.model_messages[0]["_after_tool_call_id"] == "tc-ok"
+
+    base_messages: list[dict[str, Any]] = [
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "tc-ok"}]},
+        *outcome.tool_messages,
+    ]
+    base_snapshot = list(base_messages)
+    merged = with_transient_model_messages(base_messages, outcome.model_messages)
+    assert base_messages == base_snapshot
+    assert len(merged) == len(base_messages) + 1
+    assert merged[-1] == {"role": "user", "content": [image_part]}
+
+
+def test_explore_dispatch_skips_summarizer_for_skipped_and_ambiguous_calls() -> None:
+    """Calls exceeding ``MAX_PARALLEL_TOOL_CALLS`` (``skipped``) and calls
+    with blank or colliding IDs (``ambiguous``) must bypass the summarizer."""
+    from deeptutor.agents.question.pipeline import _ExploreLoopHost
+    from deeptutor.core.context import UnifiedContext
+    from deeptutor.core.tool_protocol import BaseTool, ToolDefinition, ToolParameter, ToolResult
+    from deeptutor.runtime.agentic.tool_dispatch import MAX_PARALLEL_TOOL_CALLS
+    from deeptutor.runtime.registry.tool_registry import ToolRegistry
+    from deeptutor.runtime.stream_bus import StreamBus
+
+    class _EchoTool(BaseTool):
+        @property
+        def name(self) -> str:
+            return "echo_tool"
+
+        def get_definition(self) -> ToolDefinition:
+            return ToolDefinition(
+                name="echo_tool",
+                description="echo",
+                parameters=[ToolParameter(name="query", type="string", description="q")],
+            )
+
+        async def execute(self, query: str = "", **kwargs: Any) -> ToolResult:
+            return ToolResult(content=f"result:{query}", success=True)
+
+    registry = ToolRegistry()
+    registry.register(_EchoTool())
+
+    pipeline = _make_pipeline()
+    pipeline.registry = registry
+    summarize_mock = AsyncMock(return_value="compressed")
+    pipeline._summarize_tool_result = summarize_mock  # type: ignore[method-assign]
+
+    host = _ExploreLoopHost(
+        pipeline=pipeline,
+        stream=StreamBus(),
+        context=UnifiedContext(user_message="quiz"),
+        client=object(),
+    )
+
+    # Part A: MAX_PARALLEL_TOOL_CALLS + 1 unique calls → last call is "skipped".
+    overflow_calls = [
+        {"id": f"tc-{i}", "name": "echo_tool", "arguments": json.dumps({"query": f"q{i}"})}
+        for i in range(MAX_PARALLEL_TOOL_CALLS + 1)
+    ]
+    overflow_outcome = asyncio.run(host.dispatch_tools(iteration=1, tool_calls=overflow_calls))
+
+    assert summarize_mock.await_count == MAX_PARALLEL_TOOL_CALLS
+    skipped_id = f"tc-{MAX_PARALLEL_TOOL_CALLS}"
+    assert overflow_outcome.tool_call_statuses[skipped_id] == "skipped"
+    skipped_msg = next(m for m in overflow_outcome.tool_messages if m["tool_call_id"] == skipped_id)
+    assert skipped_msg["content"] != "compressed"
+    assert str(MAX_PARALLEL_TOOL_CALLS) in skipped_msg["content"]
+
+    # Part B: colliding and blank IDs → all marked "ambiguous" and skipped.
+    summarize_mock.reset_mock()
+    ambiguous_calls = [
+        {"id": "tc-clash", "name": "echo_tool", "arguments": json.dumps({"query": "a"})},
+        {"id": " tc-clash ", "name": "echo_tool", "arguments": json.dumps({"query": "b"})},
+        {"id": "", "name": "echo_tool", "arguments": json.dumps({"query": "c"})},
+    ]
+    ambiguous_outcome = asyncio.run(host.dispatch_tools(iteration=2, tool_calls=ambiguous_calls))
+
+    summarize_mock.assert_not_awaited()
+    assert set(ambiguous_outcome.tool_call_statuses.values()) == {"ambiguous"}
+    assert [m["content"] for m in ambiguous_outcome.tool_messages] == [
+        "result:a",
+        "result:b",
+        "result:c",
+    ]
+
+
+def test_explore_dispatch_preserves_fields_on_none_summary_and_backward_compat_statuses() -> None:
+    """Verify three edge contracts:
+    1. When the summarizer returns ``None``, raw content and all extra
+       ``DispatchOutcome`` fields are preserved.
+    2. When ``tool_call_statuses`` is omitted (empty), summarization still
+       runs for backward compatibility with lightweight test doubles.
+    3. Status lookup falls back to stripped ``tool_call_id`` when the
+       status map stores stripped keys.
+    """
+    from deeptutor.agents.question.pipeline import _BaseLoopHost, _ExploreLoopHost
+    from deeptutor.core.context import UnifiedContext
+    from deeptutor.runtime.agentic.tool_dispatch import DispatchOutcome
+    from deeptutor.runtime.stream_bus import StreamBus
+
+    pipeline = _make_pipeline()
+    host = _ExploreLoopHost(
+        pipeline=pipeline,
+        stream=StreamBus(),
+        context=UnifiedContext(user_message="quiz"),
+        client=object(),
+    )
+
+    # 1. Summarizer returns None → keep raw content & all DispatchOutcome fields.
+    base_outcome_none = DispatchOutcome(
+        tool_messages=[
+            {"role": "tool", "tool_call_id": "tc-1", "name": "rag", "content": "raw text"}
+        ],
+        model_messages=[{"role": "user", "content": [], "_after_tool_call_id": "tc-1"}],
+        tool_metadata_by_id={"tc-1": {"k": "v"}},
+        tool_call_statuses={"tc-1": "ok"},
+    )
+    none_mock = AsyncMock(return_value=None)
+    pipeline._summarize_tool_result = none_mock  # type: ignore[method-assign]
+    with patch.object(_BaseLoopHost, "dispatch_tools", AsyncMock(return_value=base_outcome_none)):
+        res_none = asyncio.run(
+            host.dispatch_tools(
+                iteration=1,
+                tool_calls=[{"id": "tc-1", "name": "rag", "arguments": {}}],
+            )
+        )
+    none_mock.assert_awaited_once()
+    assert res_none.tool_messages[0]["content"] == "raw text"
+    assert res_none.model_messages == base_outcome_none.model_messages
+    assert res_none.tool_metadata_by_id == {"tc-1": {"k": "v"}}
+    assert res_none.tool_call_statuses == {"tc-1": "ok"}
+
+    # 2. Missing tool_call_statuses → backward-compatible summarization still runs.
+    base_outcome_compat = DispatchOutcome(
+        tool_messages=[
+            {"role": "tool", "tool_call_id": "tc-2", "name": "rag", "content": "compat text"}
+        ],
+    )
+    compat_mock = AsyncMock(return_value="compat summary")
+    pipeline._summarize_tool_result = compat_mock  # type: ignore[method-assign]
+    with patch.object(_BaseLoopHost, "dispatch_tools", AsyncMock(return_value=base_outcome_compat)):
+        res_compat = asyncio.run(
+            host.dispatch_tools(
+                iteration=1,
+                tool_calls=[{"id": "tc-2", "name": "rag", "arguments": {}}],
+            )
+        )
+    compat_mock.assert_awaited_once()
+    assert res_compat.tool_messages[0]["content"] == "compat summary"
+
+    # 3. Stripped-ID status fallback skips non-summarizable status.
+    base_outcome_ws = DispatchOutcome(
+        tool_messages=[
+            {"role": "tool", "tool_call_id": " tc-3 ", "name": "rag", "content": "err detail"}
+        ],
+        tool_call_statuses={"tc-3": "error"},
+    )
+    ws_mock = AsyncMock(return_value="should not run")
+    pipeline._summarize_tool_result = ws_mock  # type: ignore[method-assign]
+    with patch.object(_BaseLoopHost, "dispatch_tools", AsyncMock(return_value=base_outcome_ws)):
+        res_ws = asyncio.run(
+            host.dispatch_tools(
+                iteration=1,
+                tool_calls=[{"id": " tc-3 ", "name": "rag", "arguments": {}}],
+            )
+        )
+    ws_mock.assert_not_awaited()
+    assert res_ws.tool_messages[0]["content"] == "err detail"
+    assert res_ws.tool_call_statuses == {"tc-3": "error"}
+
+
 # ---------------------------------------------------------------------------
 # Backward-compat helpers that still need to exist for legacy callers
 # ---------------------------------------------------------------------------
@@ -1547,6 +2226,428 @@ def test_repair_that_answers_first_time_is_not_asked_twice() -> None:
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize(
+    ("language", "shape", "array_rule"),
+    [
+        (
+            "en",
+            '"options": {"A": "...", "B": "...", "C": "...", "D": "..."}',
+            "Never write ``options`` as an array/list",
+        ),
+        (
+            "zh",
+            '"options": {"A": "...", "B": "...", "C": "...", "D": "..."}',
+            "**不要**把 ``options`` 写成数组/列表",
+        ),
+    ],
+)
+def test_repair_prompt_spells_out_choice_options_object(
+    language: str, shape: str, array_rule: str
+) -> None:
+    """The repair prompt must show the A–D object shape, not just the letters.
+
+    The old wording ("provide exactly four options A/B/C/D") let the model
+    answer with ``["A: 14", ...]``, which the choice schema rejects (#3810).
+    """
+    pipeline = _make_pipeline(language)
+    bus = _StubStreamBus()
+    calls: list[dict[str, Any]] = []
+    repaired = {
+        "question_type": "choice",
+        "question": "Which number is prime?",
+        "options": {"A": "14", "B": "17", "C": "18", "D": "20"},
+        "correct_answer": "B",
+        "explanation": "17 is prime.",
+    }
+    payload = {
+        "question_type": "choice",
+        "question": "",
+        "options": None,
+        "correct_answer": "",
+        "explanation": "",
+    }
+
+    async def _fake_step(**kwargs: Any) -> LabeledStepResult:
+        calls.append(kwargs)
+        return LabeledStepResult(label="FINISH", text=json.dumps(repaired))
+
+    with patch.object(QuestionPipeline, "_run_labeled_step", side_effect=_fake_step):
+        result = asyncio.run(
+            pipeline._repair_quiz_payload(
+                template=_choice_template(),
+                payload=payload,
+                issues=["choice_options_must_be_a_to_d"],
+                stream=bus,
+                client=object(),
+            )
+        )
+
+    assert result == repaired
+    system_prompt = calls[0]["messages"][0]["content"]
+    assert shape in system_prompt
+    assert array_rule in system_prompt
+    assert '{"A": "14", "B": "17", "C": "18", "D": "20"}' in system_prompt
+
+
+_MALFORMED_CHOICE_FINISH = (
+    '{"question":"Prime numbers below 20\nChoose from the following.",'
+    '"options":{"A":"15","B":"17","C":"18","D":"19"},"correct_answer":"B,D",'
+    '"explanation":"17 and 19 are prime."}'
+)
+
+
+def _quiz_one_with_repair(
+    repair_text: str,
+    *,
+    template: QuizTemplate | None = None,
+    finish_text: str = _MALFORMED_CHOICE_FINISH,
+) -> tuple[QuizPair, list[dict[str, Any]]]:
+    """Replay a scripted FINISH (default: the #3810 fixture) plus repair."""
+    from deeptutor.core.context import UnifiedContext
+
+    pipeline = _make_pipeline()
+    template = template or _choice_template()
+    repair_calls: list[dict[str, Any]] = []
+
+    async def _fake_repair_step(**kwargs: Any) -> LabeledStepResult:
+        repair_calls.append(kwargs)
+        return LabeledStepResult(label="FINISH", text=repair_text)
+
+    loop = AsyncMock(
+        return_value=LoopOutcome(final_label="FINISH", final_text=finish_text, iterations=1)
+    )
+    with (
+        patch("deeptutor.agents.question.pipeline.run_agentic_loop", loop),
+        patch.object(QuestionPipeline, "_run_labeled_step", side_effect=_fake_repair_step),
+    ):
+        qa = asyncio.run(
+            pipeline._quiz_one(
+                template=template,
+                question_number=1,
+                total_questions=1,
+                exploration_trace="",
+                plan=QuizPlan(analysis="", templates=[template]),
+                previous_pairs=[],
+                image_attachments=[],
+                context=UnifiedContext(user_message="quiz me"),
+                stream=_StubStreamBus(),
+                client=object(),
+            )
+        )
+    return qa, repair_calls
+
+
+def test_quiz_one_turns_a_labeled_options_array_from_repair_into_a_valid_item() -> None:
+    """The malformed-newline fixture plus the reported repair reply (#3810)."""
+    repair_text = json.dumps(
+        {
+            "question_type": "choice",
+            "question": "Which of these numbers is prime?",
+            "options": ["A: 14", "B: 17", "C: 18", "D: 20"],
+            "correct_answer": "B",
+            "explanation": "17 is prime; 14, 18 and 20 are composite.",
+        }
+    )
+
+    qa, repair_calls = _quiz_one_with_repair(repair_text)
+
+    assert len(repair_calls) == 1
+    assert qa.question == "Which of these numbers is prime?"
+    assert qa.options == {"A": "14", "B": "17", "C": "18", "D": "20"}
+    assert qa.correct_answer == "B"
+    assert qa.metadata == {}
+
+
+def test_quiz_one_keeps_an_unlabeled_options_array_failed_after_repair() -> None:
+    """Strict validation is unchanged for arrays that are not labeled A–D."""
+    repair_text = json.dumps(
+        {
+            "question_type": "choice",
+            "question": "Which of these numbers is prime?",
+            "options": ["14", "17", "18", "20"],
+            "correct_answer": "B",
+            "explanation": "17 is prime; 14, 18 and 20 are composite.",
+        }
+    )
+
+    qa, repair_calls = _quiz_one_with_repair(repair_text)
+
+    assert len(repair_calls) == 1
+    assert qa.options is None
+    assert "choice_options_must_be_a_to_d" in qa.metadata["issues"]
+
+
+# Duplicate ``"A"`` option key: the decoder keeps the last value (``8``), so
+# publishing this item would grade ``8 + 5`` correct against ``A,C``.
+_DUPLICATE_KEY_FINISH = (
+    '{"question": "Which are prime?", "options": {"A": "2", "A": "8", '
+    '"B": "4", "C": "5", "D": "6"}, "correct_answer": "A,C", '
+    '"explanation": "2 and 5 are prime."}'
+)
+
+
+def test_quiz_one_successful_repair_of_duplicate_keys_is_gradable() -> None:
+    """A clean repair (even echoing the internal marker) yields a valid,
+    gradable item; the marker never reaches the repair model."""
+    repair_text = json.dumps(
+        {
+            "question_type": "multiple_select",
+            "question": "Which are prime?",
+            "options": {"A": "2", "B": "4", "C": "5", "D": "6"},
+            "correct_answer": "A,C",
+            "explanation": "2 and 5 are prime.",
+            "__duplicate_json_keys__": ["A"],
+        }
+    )
+
+    qa, repair_calls = _quiz_one_with_repair(
+        repair_text,
+        template=_multiple_select_template(),
+        finish_text=_DUPLICATE_KEY_FINISH,
+    )
+
+    assert len(repair_calls) == 1
+    repair_prompt = repair_calls[0]["messages"][1]["content"]
+    assert "__duplicate_json_keys__" not in repair_prompt
+    assert qa.options == {"A": "2", "B": "4", "C": "5", "D": "6"}
+    assert qa.correct_answer == "A,C"
+    assert qa.metadata == {}
+
+
+def test_quiz_one_unsuccessful_repair_is_not_gradable() -> None:
+    """Repair returning the same duplicate key leaves the item failed and
+    stripped of everything gradable."""
+    qa, repair_calls = _quiz_one_with_repair(
+        _DUPLICATE_KEY_FINISH,
+        template=_multiple_select_template(),
+        finish_text=_DUPLICATE_KEY_FINISH,
+    )
+
+    assert len(repair_calls) == 1
+    assert "duplicate_json_keys" in qa.metadata["issues"]
+    assert qa.options is None
+    assert qa.correct_answer == "N/A"
+    assert qa.explanation == "N/A"
+
+
+def test_mixed_batch_publishes_only_valid_and_counts_failed(monkeypatch) -> None:
+    """One unresolved failure + one valid question: the failure reaches
+    neither the streamed cards nor the final results, the valid question
+    is retained, and the summary counts stay accurate."""
+    from contextlib import asynccontextmanager
+
+    from deeptutor.core.context import UnifiedContext
+
+    pipeline = _make_pipeline()
+    bus = _StubStreamBus()
+
+    @asynccontextmanager
+    async def _fake_stage(*args: Any, **kwargs: Any):
+        yield None
+
+    async def _fake_result(payload: dict[str, Any], **kwargs: Any) -> None:
+        bus.contents.append({"text": "result", "metadata": payload})
+
+    bus.stage = _fake_stage  # type: ignore[attr-defined]
+    bus.result = _fake_result  # type: ignore[attr-defined]
+
+    finishes = [
+        _DUPLICATE_KEY_FINISH,
+        json.dumps(
+            {
+                "question": "Capital of France?",
+                "options": {"A": "Paris", "B": "London", "C": "Rome", "D": "Berlin"},
+                "correct_answer": "A",
+                "explanation": "Paris is the capital of France.",
+            }
+        ),
+    ]
+
+    async def _fake_loop(**kwargs: Any) -> LoopOutcome:
+        return LoopOutcome(final_label="FINISH", final_text=finishes.pop(0), iterations=1)
+
+    async def _fake_repair_step(**kwargs: Any) -> LabeledStepResult:
+        return LabeledStepResult(label="FINISH", text=_DUPLICATE_KEY_FINISH)
+
+    monkeypatch.setattr(
+        "deeptutor.agents.question.pipeline.build_openai_client",
+        lambda config: object(),
+    )
+    templates = [
+        QuizTemplate(
+            question_id="q_1", topic="primes", question_type="multiple_select", difficulty="easy"
+        ),
+        QuizTemplate(
+            question_id="q_2", topic="capitals", question_type="choice", difficulty="easy"
+        ),
+    ]
+    with (
+        patch("deeptutor.agents.question.pipeline.run_agentic_loop", side_effect=_fake_loop),
+        patch.object(QuestionPipeline, "_run_labeled_step", side_effect=_fake_repair_step),
+    ):
+        payload = asyncio.run(
+            pipeline.run(
+                context=UnifiedContext(user_message="quiz me"),
+                user_message="quiz me",
+                num_questions=2,
+                templates_override=templates,
+                stream=bus,
+            )
+        )
+
+    streamed = [
+        event["metadata"]["qa_pair"]
+        for event in bus.contents
+        if event["metadata"].get("call_kind") == CALL_KIND_QUIZ_QUESTION
+    ]
+    assert [qa["question_id"] for qa in streamed] == ["q_2"]
+
+    summary = payload["summary"]
+    assert summary["completed"] == 1
+    assert summary["failed"] == 1
+    assert summary["success"] is False
+    assert [item["qa_pair"]["question_id"] for item in summary["results"]] == ["q_2"]
+    assert "Which are prime?" not in payload["response"]
+
+
+def test_all_questions_failed_tells_the_user_and_suggests_retrying() -> None:
+    """Custom mode, single question, generation and repair both invalid.
+
+    The streamed introduction ("Here's a quiz...") must not be the whole
+    final reply when no usable question survives: the learner needs explicit
+    feedback that generation failed and a suggestion to retry, not a quiz
+    announcement with no card behind it.
+    """
+    pipeline = _make_pipeline()
+    plan = QuizPlan(
+        analysis="primes",
+        templates=[
+            QuizTemplate(
+                question_id="q_1",
+                topic="primes",
+                question_type="multiple_select",
+                difficulty="easy",
+            )
+        ],
+    )
+    payload = pipeline._build_result_payload(
+        plan,
+        [],
+        is_mimic=False,
+        finish_text="Here's a quiz on prime numbers.",
+        failed_count=1,
+    )
+
+    summary = payload["summary"]
+    assert summary["completed"] == 0
+    assert summary["failed"] == 1
+    assert summary["success"] is False
+    assert summary["results"] == []
+    response = payload["response"]
+    assert "Here's a quiz on prime numbers." in response
+    assert "couldn't generate" in response
+    assert "try again" in response.lower()
+
+
+def test_all_failed_streams_notice_into_visible_and_saved_reply(monkeypatch) -> None:
+    """The retry notice must reach the chat bubble, not only the payload.
+
+    Chat rebuilds the visible reply from content events and session
+    persistence captures the same events, so a notice that only lives in
+    ``payload["response"]`` never shows and is lost on reload. With a
+    non-empty introduction already streamed, the final visible/saved reply
+    must contain the introduction and the notice exactly once each, with
+    no quiz card.
+    """
+    from deeptutor.core.context import UnifiedContext
+    from deeptutor.core.stream import StreamEventType
+    from deeptutor.runtime.stream_bus import StreamBus
+    from deeptutor.services.session._turn_runtime_shared import (
+        _should_capture_assistant_content,
+    )
+
+    pipeline = _make_pipeline()
+    bus = StreamBus()
+    context = UnifiedContext(user_message="quiz me", session_id="all-failed-test")
+    monkeypatch.setattr(
+        "deeptutor.agents.question.pipeline.build_openai_client", lambda config: object()
+    )
+    monkeypatch.setattr(pipeline, "_prepare_pageindex_tools", AsyncMock())
+
+    async def explore(*, stream, **kwargs):
+        await stream.content("Here's a quiz on prime numbers.", source="question")
+        return "Here's a quiz on prime numbers.", "exploration"
+
+    monkeypatch.setattr(pipeline, "_explore", explore)
+    plan = QuizPlan(
+        analysis="primes",
+        templates=[
+            QuizTemplate(
+                question_id="q_1",
+                topic="primes",
+                question_type="multiple_select",
+                difficulty="easy",
+            )
+        ],
+    )
+    monkeypatch.setattr(pipeline, "_plan", AsyncMock(return_value=plan))
+
+    async def quiz_one(*, template: QuizTemplate, **kwargs: Any) -> QuizPair:
+        return QuizPair(
+            question_id=template.question_id,
+            question="Which are prime?",
+            question_type=template.question_type,
+            options={"A": "2", "B": "4", "C": "5", "D": "9"},
+            correct_answer="A,C",
+            explanation="2 and 5 are prime.",
+            metadata={"issues": ["duplicate_json_keys"]},
+        )
+
+    monkeypatch.setattr(pipeline, "_quiz_one", AsyncMock(side_effect=quiz_one))
+
+    async def run():
+        payload = await pipeline.run(
+            context=context, user_message="quiz me", num_questions=1, stream=bus
+        )
+        await bus.close()
+        return payload, [event async for event in bus.subscribe()]
+
+    payload, events = asyncio.run(run())
+    assert payload["summary"]["completed"] == 0
+    assert payload["summary"]["results"] == []
+    # No quiz card was streamed for the failed question.
+    assert not any(
+        (event.metadata or {}).get("call_kind") == CALL_KIND_QUIZ_QUESTION for event in events
+    )
+    notice = pipeline._t("notices.all_questions_failed")
+    # Visible reply (content events) and saved reply (captured subset)
+    # each carry introduction + notice exactly once.
+    for reply in (
+        "".join(event.content or "" for event in events if event.type == StreamEventType.CONTENT),
+        "".join(
+            event.content or "" for event in events if _should_capture_assistant_content(event)
+        ),
+    ):
+        assert reply.count("Here's a quiz on prime numbers.") == 1
+        assert reply.count(notice) == 1
+
+
+@pytest.mark.parametrize(
+    ("language", "skipped", "retry"),
+    [("en", "skipped", "try again"), ("zh", "跳过", "重试")],
+)
+def test_failed_question_notices_say_skipped_and_suggest_retry(
+    language: str, skipped: str, retry: str
+) -> None:
+    """The repair warning must not imply a failed question is still shown,
+    and the all-failed notice must suggest retrying, in both languages."""
+    pipeline = _make_pipeline(language)
+    assert skipped in pipeline._t("notices.repair_failed")
+    notice = pipeline._t("notices.all_questions_failed")
+    assert skipped in notice
+    assert retry in notice.lower()
+
+
 def _quiz_pair(question: str, *, issues: list[str]) -> QuizPair:
     return QuizPair(
         question_id="q1",
@@ -1584,6 +2685,8 @@ def test_unrepaired_question_is_counted_as_failed_in_the_envelope() -> None:
     assert summary["completed"] == 1
     assert summary["failed"] == 1
     assert summary["success"] is False
+    # The failed item is counted, not published as a gradable result.
+    assert [item["qa_pair"]["question"] for item in summary["results"]] == ["What is 2+2?"]
 
 
 def test_a_clean_quiz_is_still_reported_successful() -> None:

@@ -259,6 +259,7 @@ def test_copilot_registry_and_probe_accept_empty_api_key():
 
 
 def test_copilot_web_auth_routes_owner_isolated_and_admin_gated(client, tmp_path, monkeypatch):
+    from deeptutor.multi_user import identity
     from deeptutor.multi_user.context import user_from_token_payload
 
     # Initially disconnected and marked no-store.
@@ -275,15 +276,18 @@ def test_copilot_web_auth_routes_owner_isolated_and_admin_gated(client, tmp_path
     assert res.json()["account_id"] == "fixture-account"
     assert "fixture-github" not in res.text
 
-    # Two distinct production admins (both receive shared admin_scope from
-    # user_from_token_payload) must have strictly isolated Copilot auth state.
+    # Alice shares the historical workspace with local-admin. Bob is an admin
+    # with his own workspace. All three Copilot logins must stay independent.
+    monkeypatch.setattr(identity, "primary_workspace_owner_id", lambda: "u_admin_a")
     admin_a = user_from_token_payload(
         SimpleNamespace(user_id="u_admin_a", username="alice", role="admin")
     )
     admin_b = user_from_token_payload(
         SimpleNamespace(user_id="u_admin_b", username="bob", role="admin")
     )
-    assert admin_a.scope.kind == "admin" and admin_b.scope.kind == "admin"
+    assert admin_a.is_admin and admin_b.is_admin
+    assert admin_a.scope.kind == "admin"
+    assert admin_b.scope.kind == "user" and admin_b.scope.user_id == admin_b.id
 
     with user_context(admin_a):
         assert (
@@ -328,6 +332,8 @@ def test_copilot_web_auth_routes_owner_isolated_and_admin_gated(client, tmp_path
             assert getattr(client, method)(path).status_code == 403
 
     # Logout disconnects local-admin and clears stored token.
+    local = client.get("/api/settings/providers/github-copilot/auth/status")
+    assert local.json()["account_id"] == "fixture-account"
     out = client.post("/api/settings/providers/github-copilot/auth/logout")
     assert out.status_code == 200
     assert out.headers.get("cache-control") == "no-store"

@@ -16,6 +16,20 @@ test("media-only turns are valid while a completely empty turn is rejected", () 
   assert.throws(() => buildStartTurnInput({ content: "", attachments: [] }), /must not be empty/);
 });
 
+test("a research run names its outline only when the caller does", () => {
+  const plain = buildStartTurnInput({ content: "research", capability: "deep_research" });
+  assert.equal("research_outline_message_id" in plain, false);
+  assert.equal("research_restart_of" in plain, false);
+  const guarded = buildStartTurnInput({
+    content: "research",
+    capability: "deep_research",
+    researchOutlineMessageId: 7,
+    researchRestartOf: "run-1",
+  }) as unknown as Record<string, unknown>;
+  assert.equal(guarded.research_outline_message_id, 7);
+  assert.equal(guarded.research_restart_of, "run-1");
+});
+
 test("plain, quiz, research, and visualize turns use one typed mapper", () => {
   const matrix: StartTurnInput[] = [
     { content: "hello", capability: "chat" },
@@ -147,6 +161,10 @@ test("consultation selections travel as runtime fields, not capability config", 
   for (const key of ["consult_partner_id", "partner_discussion_group_id"]) {
     assert.throws(() => buildStartTurnInput({ content: "hi", capabilityConfig: { [key]: "id" } }), /must use its typed turn property/);
   }
+});
+
+test("clearing a suggested consult survives the wire", () => {
+  assert.equal(buildStartTurnInput({ content: "hi", consultPartnerId: "" }).consult_partner_id, "");
 });
 
 test("a turn handed to someone names them as a typed property", () => {

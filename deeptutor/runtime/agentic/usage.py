@@ -278,9 +278,7 @@ def record_streamed_usage(
         return
     try:
         if usage_frame is not None:
-            tracker.add_from_response(
-                usage_frame, agent_name=agent_name, stage=stage, model=model
-            )
+            tracker.add_from_response(usage_frame, agent_name=agent_name, stage=stage, model=model)
         elif input_chars or output_chars:
             tracker.add_estimated(
                 input_chars=input_chars,

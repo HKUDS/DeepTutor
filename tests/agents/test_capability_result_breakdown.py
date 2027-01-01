@@ -61,9 +61,7 @@ async def test_envelope_leaves_payload_alone_without_usage() -> None:
     payload: dict = {"response": "ok", "metadata": {"keep": "me"}}
 
     await emit_capability_result(stream, payload, source="chat", usage=None)
-    await emit_capability_result(
-        stream, {"response": "empty"}, source="chat", usage=UsageTracker()
-    )
+    await emit_capability_result(stream, {"response": "empty"}, source="chat", usage=UsageTracker())
 
     assert stream.emitted[0][0]["metadata"] == {"keep": "me"}
     assert "metadata" not in stream.emitted[1][0]

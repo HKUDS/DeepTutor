@@ -3,11 +3,13 @@
 Bytes-in, text-out. Used by the chat turn runtime to inline the text of
 user-dropped files into the ``effective_user_message`` sent to the LLM.
 
-Three format families:
+Four format families:
   * **Binary Office** (.pdf / .docx / .xlsx / .pptx) — parsed with pymupdf /
     python-docx / openpyxl / python-pptx.
   * **EPUB** (.epub) — ZIP of XHTML documents; text is pulled in the OPF
     spine reading order using only the standard library.
+  * **ZIP** (.zip, chat attachments only) — a digest of what the archive holds;
+    see :mod:`deeptutor.utils.archive_digest`.
   * **Text-like** (plain text, Markdown, source code, JSON, XML, CSV, …) —
     the extension set is imported from ``FileTypeRouter.TEXT_EXTENSIONS`` so
     the chat composer accepts every format the knowledge-base pipeline
@@ -33,6 +35,7 @@ from typing import Any
 from urllib.parse import unquote
 import zipfile
 
+from deeptutor.utils.archive_digest import describe_zip
 from deeptutor.utils.document_images import (
     EmbeddedImage,
     build_marker,
@@ -212,6 +215,18 @@ def _truncate(text: str, max_length: int) -> str:
     return text[:max_length] + f"... (truncated, {len(text)} chars total)"
 
 
+def _limit_replayed_text(text: str, limit: int) -> str:
+    # Stored text includes the extractor's notice beyond the character limit.
+    # Counting the notice as content would change the reported original length.
+    if len(text) > limit:
+        notice = re.search(
+            r"\.\.\. \(truncated, [0-9]{1,20} chars total(?:; turn quota hit)?\)\Z", text
+        )
+        if notice:
+            return text[: min(limit, notice.start())] + notice.group()
+    return _truncate(text, limit)
+
+
 def _check_magic(ext: str, data: bytes, filename: str) -> None:
     """Validate file header to catch extension spoofing.
 
@@ -295,6 +310,22 @@ def _extract_document(
     if not text.strip():
         raise EmptyDocumentError(f"{filename}: no extractable text", filename=filename)
     return (_truncate(text, max_chars) if max_chars is not None else text), images
+
+
+def _extract_zip(
+    filename: str, data: bytes, *, max_bytes: int, max_chars: int
+) -> tuple[str, tuple[EmbeddedImage, ...]]:
+    if len(data) > max_bytes:
+        raise DocumentTooLargeError(
+            f"{filename} exceeds the {max_bytes // (1024 * 1024)} MB per-file limit",
+            filename=filename,
+        )
+    try:
+        return describe_zip(data, max_chars=max_chars), ()
+    except zipfile.BadZipFile as exc:
+        raise CorruptDocumentError(
+            f"{filename} is not a readable ZIP archive ({exc})", filename=filename
+        ) from exc
 
 
 def extract_text_from_path(
@@ -544,6 +575,9 @@ def _extract_xlsx(data: bytes, filename: str) -> str:
     try:
         sheets: list[str] = []
         for ws in wb.worksheets:
+            # Stream each row to its actual end. A stale sheet range can hide cells,
+            # and padding every row to the widest one wastes the chat text budget.
+            ws.reset_dimensions()
             rows: list[str] = []
             for row in ws.iter_rows(values_only=True):
                 row_text = "\t".join(str(cell) if cell is not None else "" for cell in row)
@@ -576,6 +610,16 @@ def _extract_pptx(data: bytes, filename: str) -> str:
             text += f"\n\n{note}"
         return text
 
+    return "\n\n".join(
+        f"--- Slide {index} ---\n{slide}"
+        for index, slide in enumerate(extract_pptx_text_slides(data, filename), 1)
+        if slide
+    )
+
+
+def extract_pptx_text_slides(data: bytes, filename: str) -> tuple[str, ...]:
+    """Return plain text in slide order, with an entry even for a blank slide."""
+    _check_magic(".pptx", data, filename)
     global PptxPresentation
     if PptxPresentation is _NOT_LOADED:
         try:
@@ -592,19 +636,18 @@ def _extract_pptx(data: bytes, filename: str) -> str:
     except Exception as exc:
         logger.info("python-pptx failed on %s; falling back to raw OOXML: %s", filename, exc)
         fallback = _extract_pptx_ooxml(data, filename)
-        if fallback.strip():
+        if any(fallback):
             return fallback
         raise CorruptDocumentError(
             f"{filename}: failed to open PPTX ({exc})", filename=filename
         ) from exc
     slides: list[str] = []
-    for i, slide in enumerate(prs.slides, 1):
+    for slide in prs.slides:
         slide_text: list[str] = []
         for shape in slide.shapes:
             _collect_pptx_shape_text(shape, slide_text)
-        if slide_text:
-            slides.append(f"--- Slide {i} ---\n" + "\n".join(slide_text))
-    return "\n\n".join(slides)
+        slides.append("\n".join(slide_text))
+    return tuple(slides)
 
 
 def _extract_text_like(data: bytes, filename: str) -> str:
@@ -643,10 +686,25 @@ class _EpubHTMLTextParser(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self._ignored_depth = 0
+        self._in_head = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         del attrs
         tag = tag.lower()
+        if tag == "head":
+            self._in_head = True
+        elif self._in_head and tag not in {
+            "base",
+            "link",
+            "meta",
+            "noscript",
+            "script",
+            "style",
+            "template",
+            "title",
+        }:
+            # HTML can omit </head> and even the opening <body>.
+            self._in_head = False
         if tag in {"script", "style"}:
             self._ignored_depth += 1
         elif not self._ignored_depth and tag == "br":
@@ -654,13 +712,15 @@ class _EpubHTMLTextParser(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
-        if tag in {"script", "style"} and self._ignored_depth:
+        if tag == "head":
+            self._in_head = False
+        elif tag in {"script", "style"} and self._ignored_depth:
             self._ignored_depth -= 1
         elif not self._ignored_depth and tag in _EPUB_BLOCK_TAGS:
             self.parts.append("\n\n")
 
     def handle_data(self, data: str) -> None:
-        if not self._ignored_depth:
+        if not self._ignored_depth and not self._in_head:
             self.parts.append(data)
 
 
@@ -1239,6 +1299,8 @@ def _xlsx_cell_text(cell: Any, shared_strings: list[str]) -> str:
             value = child.text or ""
             break
 
+    if cell_type == "b" and value in {"0", "1"}:
+        return "True" if value == "1" else "False"
     if cell_type == "s":
         try:
             return shared_strings[int(value)]
@@ -1317,18 +1379,19 @@ def _pptx_ooxml_lines(node: Any) -> Iterable[str]:
             yield from _pptx_ooxml_lines(child)
 
 
-def _extract_pptx_ooxml(data: bytes, filename: str) -> str:
+def _extract_pptx_ooxml(data: bytes, filename: str) -> tuple[str, ...]:
     with _open_ooxml(data, filename) as zf:
         slide_members = ordered_pptx_slide_members(zf)
         slides: list[str] = []
-        for index, member in enumerate(slide_members, 1):
+        for member in slide_members:
             root = _parse_xml_member(zf, member, filename)
-            if root is None:
-                continue
-            paragraphs = list(_pptx_ooxml_lines(root)) or _extract_paragraph_text(root)
-            if paragraphs:
-                slides.append(f"--- Slide {index} ---\n" + "\n".join(paragraphs))
-        return "\n\n".join(slides)
+            paragraphs = (
+                list(_pptx_ooxml_lines(root)) or _extract_paragraph_text(root)
+                if root is not None
+                else []
+            )
+            slides.append("\n".join(paragraphs))
+        return tuple(slides)
 
 
 def _collect_pptx_shape_text(shape, out: list[str]) -> None:
@@ -1379,7 +1442,7 @@ async def extract_chat_documents(records: list[dict]) -> tuple[list[str], list[d
         _ext(str(record.get("filename") or "")) == ".pdf" and record.get("base64")
         for record in records
     ):
-        return extract_documents_from_records(records)
+        return extract_documents_from_records(records, retain_native_pdf_markdown=True)
 
     from deeptutor.runtime.isolated_worker import run_in_isolated_process
 
@@ -1412,7 +1475,7 @@ def extract_documents_from_records(
         in the same order as ``_current_limits()``.
     retain_native_pdf_markdown:
         Include the complete native Markdown and source digest for the chat
-        parser to consume before saving attachment records.
+        parser and reserve the positions of PDFs it will read from storage.
 
     Returns
     -------
@@ -1445,13 +1508,33 @@ def extract_documents_from_records(
 
     for raw in records:
         record = dict(raw)
+        replay_text = record.pop("_replay_text", None)
         filename = str(record.get("filename") or "")
-        if not is_document_extension(filename):
+        is_archive = _ext(filename) == ".zip"
+        if not is_archive and not is_document_extension(filename):
             updated.append(record)
             continue
 
         b64 = record.get("base64") or ""
         if not b64:
+            # The chat parser fills this block from storage. Without a slot
+            # it would append the PDF after all newly uploaded documents.
+            if retain_native_pdf_markdown and record.get("url") and _ext(filename) == ".pdf":
+                doc_texts.append(f"[File: {filename}]\n")
+            elif replay_text:
+                # Reuse the saved extraction without parsing Office bytes again
+                # or duplicating embedded images. Limits can change between turns.
+                remaining = max_chars_total - total_chars
+                if remaining <= 0:
+                    doc_texts.append(
+                        f"[File: {filename} — skipped: total extracted-text quota exceeded]"
+                    )
+                else:
+                    text = _limit_replayed_text(replay_text, min(max_chars_per_doc, remaining))
+                    record["extracted_text"] = text
+                    record["extracted_chars"] = len(text)
+                    total_chars += len(text)
+                    doc_texts.append(f"[File: {filename}]\n{text}")
             updated.append(record)
             continue
 
@@ -1483,12 +1566,17 @@ def extract_documents_from_records(
         retain_markdown = retain_native_pdf_markdown and _ext(filename) == ".pdf"
 
         try:
-            text, images = _extract_document(
-                filename,
-                data,
-                max_bytes=max_file_bytes,
-                max_chars=None if retain_markdown else max_chars_per_doc,
-            )
+            if is_archive:
+                text, images = _extract_zip(
+                    filename, data, max_bytes=max_file_bytes, max_chars=max_chars_per_doc
+                )
+            else:
+                text, images = _extract_document(
+                    filename,
+                    data,
+                    max_bytes=max_file_bytes,
+                    max_chars=None if retain_markdown else max_chars_per_doc,
+                )
         except DocumentExtractionError as exc:
             logger.info("Document extraction failed for %s: %s", filename, exc)
             doc_texts.append(f"[File: {filename} — could not be read: {exc}]")
@@ -1541,18 +1629,21 @@ def extract_documents_from_records(
                     "type": "image",
                     "url": "",
                     "base64": base64.b64encode(image.data).decode("ascii"),
-                    "filename": f"{stem}-图{image_index_from_name(image.name)}{ext}",
+                    "filename": f"{stem}-image-{image_index_from_name(image.name):02d}{ext}",
                     "mime_type": image.mime_type,
                     "id": f"{doc_id}-e{image_index_from_name(image.name):02d}" if doc_id else "",
                     "embedded": True,
                 }
             )
         if images and len(emitted) < len(images):
-            text += f"\n[本文件还有 {len(images) - len(emitted)} 张图片因数量/大小上限未随消息提供]"
+            text += (
+                f"\n[{len(images) - len(emitted)} more embedded images in this file"
+                " not attached (count/size limit)]"
+            )
         if emitted:
             text += (
-                f"\n[本文件内嵌 {len(emitted)} 张图片，已作为图片附件随本条消息提供，"
-                "编号与本文件文本中的 [图片 N] 标记对应]"
+                f"\n[{len(emitted)} embedded images from this file are attached to this"
+                " message; their numbers match the [图片 N] markers in this text]"
             )
 
         total_chars += len(text)

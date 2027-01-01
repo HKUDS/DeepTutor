@@ -265,6 +265,26 @@ jobs:
           lint-imports
           python scripts/check_architecture.py
 
+      - name: Enforce architecture baseline only shrinks
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          ALLOW_BASELINE_GROWTH: ${{ contains(github.event.pull_request.labels.*.name, 'architecture-baseline-growth') }}
+        run: |
+          base_baseline="$(mktemp)"
+          trap 'rm -f "$base_baseline"' EXIT
+          git fetch --no-tags --depth=1 origin "refs/heads/${BASE_REF}"
+          if git cat-file -e "FETCH_HEAD:scripts/architecture_baseline.json" 2>/dev/null; then
+            git show "FETCH_HEAD:scripts/architecture_baseline.json" > "$base_baseline"
+            if [ "${ALLOW_BASELINE_GROWTH}" = "true" ]; then
+              python scripts/check_architecture.py --compare-baseline "$base_baseline" --allow-growth
+            else
+              python scripts/check_architecture.py --compare-baseline "$base_baseline"
+            fi
+          else
+            echo "Architecture baseline does not exist on ${BASE_REF} yet; skipping growth check."
+          fi
+
   web-tests:
     name: Web Node Tests
     needs: changes
@@ -285,7 +305,7 @@ jobs:
 
       - name: Install frontend dependencies
         working-directory: web
-        run: npm ci --legacy-peer-deps
+        run: npm ci
 
       - name: Run complete deterministic frontend gate
         working-directory: web
@@ -350,7 +370,7 @@ jobs:
 
       - name: Install frontend dependencies
         working-directory: web
-        run: npm ci --legacy-peer-deps
+        run: npm ci
 
       - name: Cache Playwright Chromium
         id: playwright-cache
@@ -673,13 +693,18 @@ jobs:
       - name: Install test dependencies
         run: uv pip install --system -r requirements/full.txt pytest pytest-asyncio pytest-timeout
       - name: Check real rendering, isolation, cancellation and timeout
+        id: video-pytest
         env:
           DEEPTUTOR_TEST_VIDEO_SANDBOX: "1"
           DEEPTUTOR_REMOTION_RUNTIME: ${{ runner.temp }}/remotion
           PYTHONPATH: ${{ github.workspace }}
-        run: |
-          pytest -q --timeout=120 tests/agents/video_lesson tests/services/sandbox/test_process_cancellation.py
-          node --test tests/services/sandbox/javascript.test.mjs
+        run: pytest -q --timeout=120 tests/agents/video_lesson tests/services/sandbox/test_process_cancellation.py
+
+      - name: Check JavaScript sandbox restrictions
+        if: ${{ !cancelled() && (steps.video-pytest.outcome == 'success' || steps.video-pytest.outcome == 'failure') }}
+        env:
+          DEEPTUTOR_REMOTION_RUNTIME: ${{ runner.temp }}/remotion
+        run: node --test tests/services/sandbox/javascript.test.mjs
 
   test-summary:
     name: Test Summary

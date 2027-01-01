@@ -5,7 +5,7 @@ after it as a line, so output that exactly fit the preview printed "+1 more line
 nothing left to expand.
 """
 
-from deeptutor_cli._tool_result import truncate_for_display
+from deeptutor_cli._tool_result import ToolResultBuffer, truncate_for_display
 
 
 def test_output_that_fits_hides_nothing_even_with_a_trailing_newline() -> None:
@@ -31,3 +31,11 @@ def test_collapsed_preview_counts_lines_the_same_way() -> None:
 
 def test_a_real_blank_last_line_still_counts() -> None:
     assert truncate_for_display("a\n\n", head_lines=0) == ("", 2)
+
+
+def test_superscript_selector_does_not_raise() -> None:
+    buffer = ToolResultBuffer()
+    entry = buffer.remember("search", "result")
+    assert buffer.get("²") is None
+    assert buffer.get("1") == entry
+    assert buffer.get("search") == entry
