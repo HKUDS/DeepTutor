@@ -85,6 +85,8 @@ def transfer_sessions(
                     values["preferences_json"] = json.dumps(
                         {**prefs, "workspace_id": workspace_id}, ensure_ascii=False
                     )
+                if table == "turn_submissions":
+                    values["workspace_id"] = workspace_id
                 if table == "notebook_categories":
                     existing = conn.execute(
                         "SELECT * FROM target.notebook_categories WHERE id = ?", (row["id"],)
@@ -144,6 +146,9 @@ def _transfer_tables(selected: str):
         ("sessions", f"id IN ({selected})"),
         ("messages", f"session_id IN ({selected})"),
         ("turns", f"session_id IN ({selected})"),
+        # After turns, which it references. Without it a moved conversation
+        # forgets which requests it admitted or fenced.
+        ("turn_submissions", f"session_id IN ({selected})"),
         (
             "turn_events",
             f"turn_id IN (SELECT id FROM main.turns WHERE session_id IN ({selected}))",  # nosec B608 - fixed tables and local schema; values bound
@@ -166,6 +171,12 @@ def _conflicts(conn, selected: str) -> list[str]:
     for table, where in _transfer_tables(selected):
         target_info = conn.execute(f'PRAGMA target.table_info("{table}")').fetchall()
         if not target_info:
+            continue
+        if (
+            table == "turn_submissions"
+            and not conn.execute('PRAGMA main.table_info("turn_submissions")').fetchall()
+        ):
+            # The preview can read a source written before this table existed.
             continue
         keys = (
             [("turn_id", "seq")]

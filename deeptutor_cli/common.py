@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from enum import Enum
 import json
 from pathlib import Path
 import signal
@@ -22,6 +23,12 @@ from deeptutor.app import DeepTutorApp, TurnRequest
 from ._tool_result import ToolResultBuffer, ToolResultEntry
 
 console = Console()
+
+
+class OutputFormat(str, Enum):
+    rich = "rich"
+    json = "json"
+
 
 # Process-wide buffer that backs the ``/show`` REPL command. The buffer
 # lives at module scope so a single ``deeptutor chat`` session shares one
@@ -722,7 +729,7 @@ def _resolve_answer(raw: str, labels: list[str], multi: bool) -> str:
     tokens = [t.strip() for t in cleaned.split(",") if t.strip()] if multi else [cleaned]
     resolved: list[str] = []
     for token in tokens:
-        if token.isdigit() and labels and 1 <= int(token) <= len(labels):
+        if token.isdecimal() and labels and 1 <= int(token) <= len(labels):
             resolved.append(labels[int(token) - 1])
         else:
             resolved.append(token)

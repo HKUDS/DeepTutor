@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Bayes' theorem & base rate",
+  "name_zh": "贝叶斯定理面积实验室",
+  "summary": "Partition a unit probability square by base rate, sensitivity, and false-positive rate to visually reveal posterior P(Disease|+).",
+  "summary_zh": "用单位正方形面积切分先验率、灵敏度与假阳性率，直观揭示阳性检验背后的真实后验概率。",
+  "category": "stem",
+  "tags": ["probability", "bayes-theorem", "statistics", "base-rate", "概率论", "贝叶斯定理", "统计学"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

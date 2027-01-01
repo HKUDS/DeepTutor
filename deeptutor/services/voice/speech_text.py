@@ -110,6 +110,13 @@ _OPERATORS = {
     "leftarrow": "from",
     "Leftarrow": "implied by",
     "longrightarrow": "to",
+    "Longrightarrow": "implies",
+    "longleftarrow": "from",
+    "Longleftarrow": "implied by",
+    "longleftrightarrow": "if and only if",
+    "Longleftrightarrow": "if and only if",
+    "mapsto": "maps to",
+    "longmapsto": "maps to",
     "infty": "infinity",
     "emptyset": "empty set",
     "varnothing": "empty set",
@@ -141,6 +148,8 @@ _OPERATORS = {
     "supset": "superset of",
     "cup": "union",
     "cap": "intersection",
+    "setminus": "set minus",
+    "smallsetminus": "set minus",
     "vee": "or",
     "wedge": "and",
     "oplus": "plus",
@@ -152,6 +161,7 @@ _OPERATORS = {
     "to": "to",
     "gets": "from",
     "implies": "implies",
+    "impliedby": "implied by",
     "iff": "if and only if",
     "in": "in",
     "ni": "contains",
@@ -757,12 +767,14 @@ def _drop_unknown_commands(text: str) -> str:
             if nxt in "{}":
                 i += 2
                 continue
-            if nxt in "[]()|,.;!":
+            if nxt in "[]()|.":
                 out.append(nxt)
                 i += 2
                 continue
-            if nxt in ",;! \\":
-                out.append(" ")
+            if nxt in ",;:>! \\":
+                # Spacing, not punctuation. Only ``1\,000`` groups digits.
+                grouped = nxt == "," and text[i - 1 : i].isdigit() and text[i + 2 : i + 3].isdigit()
+                out.append("," if grouped else " ")
                 i += 2
                 continue
             i += 2
@@ -938,7 +950,7 @@ def verbalize_latex_for_speech(
                 if text[j] == "$" and not _is_escaped(text, j):
                     break
                 j += 1
-            if j > i:
+            if i < j < n:  # no partner on this line: a price, so leave it to prose
                 append_island(text[i + 1 : j])
                 i = j + 1
                 continue

@@ -184,7 +184,7 @@ async def test_card_retry_grades_the_saved_answer_after_deferring_its_sibling(se
 
     adapter = LearningTurnAdapter()
     adapter._publish_live_event = AsyncMock()
-    execution = SimpleNamespace(session_id="study", turn_id="retry")
+    execution = SimpleNamespace(session_id="study", turn_id="retry", payload={})
     await adapter._commit_mastery_card_answer(
         path_id="p", session_id="study", turn_id="retry", question_id="g", answer="Retry grading"
     )

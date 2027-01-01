@@ -390,6 +390,7 @@ app = FastAPI(
 
 from deeptutor.core.errors import AccessError
 from deeptutor.modules.catalog import ModuleUnavailable
+from deeptutor.services.config.kb_catalog import KnowledgeBaseCatalogError
 
 
 @app.exception_handler(AccessError)
@@ -400,6 +401,12 @@ async def access_error_handler(request: Request, exc: AccessError):
 @app.exception_handler(ModuleUnavailable)
 async def module_unavailable_handler(request: Request, exc: ModuleUnavailable):
     return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+
+@app.exception_handler(KnowledgeBaseCatalogError)
+async def knowledge_base_catalog_error_handler(request: Request, exc: KnowledgeBaseCatalogError):
+    logger.error("Unreadable knowledge base catalog on %s: %s", request.url.path, exc.__cause__)
+    return JSONResponse(status_code=500, content={"detail": str(exc)})
 
 
 app.add_middleware(WorkspaceActivityMiddleware)

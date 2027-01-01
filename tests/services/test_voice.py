@@ -194,10 +194,9 @@ def test_strip_markdown_does_not_speak_asterisks_for_bold() -> None:
     assert "squared" in out
 
 
-def test_strip_markdown_truncates_on_boundary() -> None:
-    out = strip_markdown_for_speech("Sentence one. Sentence two. Sentence three.", max_chars=20)
-    assert len(out) <= 20
-    assert out.endswith(".")
+def test_strip_markdown_keeps_long_text_whole() -> None:
+    text = "Sentence one. Sentence two. " * 400
+    assert strip_markdown_for_speech(text) == text.strip()
 
 
 def test_strip_markdown_unwraps_latex_dollars() -> None:
@@ -498,10 +497,10 @@ async def test_qwen_audio_pcm_preserves_the_requested_sample_rate_for_playback(m
 @pytest.mark.parametrize(
     "overrides,diagnosis",
     [
-        ({"base_url": "https://dashscope-intl.aliyuncs.com/api/v1"}, "only in Beijing"),
+        ({"base_url": "https://dashscope-us.aliyuncs.com/api/v1"}, "not available in the region"),
         (
-            {"base_url": "https://workspace.ap-southeast-1.maas.aliyuncs.com/api/v1"},
-            "only in Beijing",
+            {"base_url": "https://workspace.eu-central-1.maas.aliyuncs.com/api/v1"},
+            "not available in the region",
         ),
         (
             {
@@ -724,6 +723,56 @@ async def test_dashscope_stt_recognition_websocket_shape() -> None:
     assert start["payload"]["parameters"] == {"format": "wav", "sample_rate": 16000}
     assert websocket.chunks == [b"RIFFxxxx"]
     assert json.loads(websocket.strings[-1])["header"]["action"] == "finish-task"
+
+
+@pytest.mark.asyncio
+async def test_dashscope_stt_keeps_final_sentences_not_partials() -> None:
+    """Paraformer re-sends each sentence as it grows; only the final text counts."""
+
+    def result(text: str, ended: bool) -> dict:
+        return {
+            "header": {"event": "result-generated"},
+            "payload": {"output": {"sentence": {"text": text, "sentence_end": ended}}},
+        }
+
+    websocket = _FakeWebSocket(
+        [
+            {"header": {"event": "task-started"}},
+            result("Marker", False),
+            result("Marker one listening", False),
+            result("Marker one, listening practice.", True),
+            result("Marker", False),
+            result("Marker two the speaker", False),
+            result("Marker two, the speaker repeats.", True),
+            # Still open when the task ends: keep its latest partial.
+            result("And", False),
+            result("And then", False),
+            {"header": {"event": "task-finished"}},
+        ]
+    )
+    original_send = websocket.send_str
+    started = False
+
+    async def record_start(value: str) -> None:
+        nonlocal started
+        await original_send(value)
+        if not started:
+            started = True
+            task_id = json.loads(value)["header"]["task_id"]
+            websocket.messages[0] = {"header": {"task_id": task_id, "event": "task-started"}}
+
+    websocket.send_str = record_start  # type: ignore[method-assign]
+    config = STTConfig(
+        model="paraformer-realtime-v2",
+        provider_name="dashscope",
+        adapter="dashscope",
+        base_url="https://dashscope.aliyuncs.com/api/v1",
+        api_key="dash-key",
+    )
+
+    text = await DashScopeSTTAdapter()._run_recognition(websocket, b"RIFFxxxx", config)
+
+    assert text == "Marker one, listening practice.Marker two, the speaker repeats.And then"
 
 
 def test_dashscope_stt_url_and_errors() -> None:
@@ -973,7 +1022,7 @@ def test_chinese_math_preserves_prose_and_respects_language_and_toggle() -> None
     )
     assert strip_markdown_for_speech(prose, language="zh-CN") == prose
     assert strip_markdown_for_speech("<em>算一算</em>3X4", language="zh") == "算一算3乘4"
-    assert strip_markdown_for_speech("3X4", max_chars=2, language="Chinese") == "3乘"
+    assert strip_markdown_for_speech("3X4", language="Chinese") == "3乘4"
     assert strip_markdown_for_speech("算式 $3×4$", language="zh", math_speak=False) == "算式 3×4"
     for language in ("auto", None):
         assert strip_markdown_for_speech("算一算：3X4", language=language) == "算一算：3乘4"

@@ -479,12 +479,62 @@ def test_docx_to_markdown_bad_table_row_warns_and_keeps_placeholder(monkeypatch,
     assert matching, "expected a warning naming table #1 row #2"
 
 
-def _client(tmp_path, monkeypatch) -> TestClient:
+def _client(tmp_path, monkeypatch, *, prefix="") -> tuple[TestClient, CoWriterStorage]:
     storage = CoWriterStorage(path_service=_StubPathService(tmp_path))
     monkeypatch.setattr(co_writer_router, "get_co_writer_storage", lambda: storage)
     app = FastAPI()
-    app.include_router(co_writer_router.router)
+    app.include_router(co_writer_router.router, prefix=prefix)
     return TestClient(app), storage
+
+
+def test_import_docx_preserves_native_math_after_each_append(tmp_path, monkeypatch):
+    from random import Random
+
+    from docx.oxml import OxmlElement
+
+    from tests.docx_math_fixture import (
+        _delimiter,
+        _fraction,
+        _radical,
+        _run,
+        _subscript,
+        _superscript,
+    )
+
+    def argument(tag, text):
+        node = OxmlElement("m:" + tag)
+        node.append(_run(text))
+        return node
+
+    scripts = OxmlElement("m:sSubSup")
+    scripts.extend([argument("e", "a"), argument("sub", "i"), argument("sup", "2")])
+    cases = [
+        (_run("x=4"), "x=4"),
+        (_fraction("1", "2a"), r"\frac{1}{2a}"),
+        (_superscript("x", "2"), "{x}^{2}"),
+        (_subscript("a", "i"), "{a}_{i}"),
+        (scripts, "{a}_{i}^{2}"),
+        (_radical("9"), r"\sqrt{9}"),
+        (_radical("8", degree="3"), r"\sqrt[3]{8}"),
+        (_delimiter(argument("e", "x"), begin="(", end=")"), "(x)"),
+    ]
+    Random(282).shuffle(cases)
+    client, storage = _client(tmp_path, monkeypatch, prefix="/api")
+    document = DocxDocument()
+    expected = []
+    for node, tex in cases:
+        equation = OxmlElement("m:oMath")
+        equation.append(node)
+        document.add_paragraph()._p.append(equation)
+        expected.append(rf"\(\relax {tex}\)")
+        response = client.post(
+            "/api/documents/import/docx",
+            files={"file": ("math.docx", _docx_bytes_from_document(document))},
+        )
+        assert response.status_code == 200, response.text
+        page = response.json()
+        assert page["content"] == "\n\n".join(expected)
+        assert storage.load_document(page["id"]).content == page["content"]
 
 
 def test_import_docx_creates_document(tmp_path, monkeypatch):
@@ -696,6 +746,22 @@ def test_importing_the_api_does_not_pull_python_docx_into_memory():
 def test_fenced_code_blocks_round_trip_as_fences_not_inline_code():
     markdown = "```\ndef f():\n    return 1\n```"
     assert docx_to_markdown(markdown_to_docx(markdown)) == markdown
+
+
+@pytest.mark.parametrize(
+    ("opening", "code", "closing"),
+    [
+        ("````markdown", ["```python", "print(1)", "```"], "````"),
+        ("```text", ["```not a closer", "  indented"], "`````  "),
+    ],
+)
+def test_docx_export_keeps_literal_fences_inside_code(opening, code, closing):
+    markdown = "\n".join([opening, *code, closing, "# After"])
+    paragraphs = DocxDocument(BytesIO(markdown_to_docx(markdown))).paragraphs
+
+    assert [p.text for p in paragraphs] == [*code, "After"]
+    assert all(p.runs[0].font.name == "Consolas" for p in paragraphs[:-1])
+    assert paragraphs[-1].style.name == "Heading 1"
 
 
 def test_a_lone_monospaced_paragraph_stays_inline_code():

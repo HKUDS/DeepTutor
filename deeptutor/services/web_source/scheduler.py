@@ -7,6 +7,7 @@ from collections.abc import Callable
 import logging
 import os
 from pathlib import Path
+import threading
 import time
 from typing import Any
 import uuid
@@ -25,6 +26,8 @@ WEB_SYNC_CHECK_SECONDS = 15
 WEB_SYNC_LEASE_SECONDS = 60
 WEB_SYNC_LEASE_RENEW_SECONDS = 20
 WEB_SYNC_MAX_CONCURRENCY = 2
+
+_SourceMap = dict[tuple[str, str, str], dict[str, Any]]
 
 
 def _now_ms() -> int:
@@ -79,7 +82,7 @@ class WebSourceSyncScheduler:
         self._task: asyncio.Task[None] | None = None
         self._running = False
         self._run_tasks: dict[tuple[str, str, str], asyncio.Task[None]] = {}
-        self._sources: dict[tuple[str, str, str], dict[str, Any]] = {}
+        self._sources: _SourceMap = {}
 
     @property
     def repo(self) -> SQLiteWebSourceSyncRepository:
@@ -161,13 +164,15 @@ class WebSourceSyncScheduler:
                     return []
             return self._make_manager(base_dir).get_all_web_sources()
 
-    async def _synchronize_sources(self) -> None:
-        sources: dict[tuple[str, str, str], dict[str, Any]] = {}
+    def _collect_sources(self, cancelled: threading.Event) -> tuple[_SourceMap, set[str]]:
+        sources: _SourceMap = {}
         scanned_owner_ids: set[str] = set()
-        for owner_id in await asyncio.to_thread(_owner_ids):
-            owner_sources: dict[tuple[str, str, str], dict[str, Any]] = {}
+        for owner_id in _owner_ids():
+            if cancelled.is_set():
+                break
+            owner_sources: _SourceMap = {}
             try:
-                inventory = await asyncio.to_thread(self._sources_for_owner, owner_id)
+                inventory = self._sources_for_owner(owner_id)
                 for kb_name, source in inventory:
                     if not source.get("enabled", True) or not source.get("auto_sync_enabled", True):
                         continue
@@ -180,6 +185,17 @@ class WebSourceSyncScheduler:
                 continue
             scanned_owner_ids.add(owner_id)
             sources.update(owner_sources)
+        return sources, scanned_owner_ids
+
+    async def _synchronize_sources(self) -> None:
+        # One worker handoff per inventory, even for thousands of idle accounts.
+        cancelled = threading.Event()
+        try:
+            sources, scanned_owner_ids = await asyncio.to_thread(self._collect_sources, cancelled)
+        except asyncio.CancelledError:
+            # Cancelling to_thread leaves its worker running. Stop between owners.
+            cancelled.set()
+            raise
         self._sources = sources
         await asyncio.to_thread(
             self.repo.reconcile_sources, set(sources), scanned_owner_ids=scanned_owner_ids

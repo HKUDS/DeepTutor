@@ -251,6 +251,32 @@ def test_restricted_subprocess_code_finds_home_and_temp_on_windows(tmp_path) -> 
     assert temp == tempfile.gettempdir()
 
 
+def test_restricted_subprocess_passes_systemdrive_next_to_systemroot(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # SYSTEMROOT without SYSTEMDRIVE makes a Python installed from the
+    # Microsoft Store drop a "%SystemDrive%" folder into the workdir.
+    monkeypatch.setenv("SYSTEMDRIVE", "C:")
+    monkeypatch.setenv("SYSTEMROOT", str(tmp_path / "systemroot"))
+
+    env = RestrictedSubprocessBackend(inherit_virtualenv=False)._build_env({})
+
+    assert env["SYSTEMDRIVE"] == "C:"
+    assert env["SYSTEMROOT"] == str(tmp_path / "systemroot")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Microsoft Store Python cache path")
+def test_restricted_subprocess_code_leaves_no_systemdrive_folder_on_windows(tmp_path) -> None:
+    result = asyncio.run(
+        RestrictedSubprocessBackend().exec(
+            ExecRequest.of_argv([sys.executable, "-c", "pass"], workdir=str(tmp_path))
+        )
+    )
+
+    assert result.exit_code == 0, result.stderr
+    assert not (tmp_path / "%SystemDrive%").exists()
+
+
 def test_backends_inherit_the_conda_environment_that_launched_deeptutor(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -295,6 +321,42 @@ def test_windows_process_output_falls_back_to_the_console_encoding(
     )
 
     assert _decode_process_output(message.encode("gbk")) == message
+
+
+def test_powershell_commands_default_to_utf8_files() -> None:
+    command = RestrictedSubprocessBackend._powershell_command("Get-Content notes.md")
+
+    assert "$PSDefaultParameterValues['*:Encoding'] = 'utf8'" in command
+    assert command.endswith("; Get-Content notes.md")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell file encodings")
+def test_windows_powershell_reads_and_writes_text_files_as_utf8(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Windows PowerShell 5.1, even on a PC where the backend would pick PowerShell 7.
+    monkeypatch.setattr(
+        RestrictedSubprocessBackend,
+        "_powershell_executable",
+        staticmethod(lambda: "powershell.exe"),
+    )
+    text = "Café 微积分"
+    for name in ("read.md", "appended.md"):
+        (tmp_path / name).write_text(f"{text}\n", encoding="utf-8")
+
+    command = (
+        f"Get-Content read.md; '{text}' > redirected.md; "
+        f"'{text}' >> appended.md; Set-Content set.md '{text}'"
+    )
+    result = asyncio.run(
+        RestrictedSubprocessBackend().exec(ExecRequest(command=command, workdir=str(tmp_path)))
+    )
+
+    assert result.exit_code == 0, result.stderr
+    assert result.stdout.strip() == text
+    # A UTF-8 file that 5.1 creates starts with a byte order mark.
+    for name, lines in {"redirected.md": 1, "appended.md": 2, "set.md": 1}.items():
+        assert (tmp_path / name).read_text(encoding="utf-8-sig").splitlines() == [text] * lines
 
 
 @pytest.mark.asyncio

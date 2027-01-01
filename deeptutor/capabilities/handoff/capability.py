@@ -365,7 +365,12 @@ class HandoffCapability(TurnCapability):
         from deeptutor.knowledge.kb_types import SUBAGENT_KB_TYPE
         from deeptutor.multi_user.knowledge_access import resolve_kb_metadata
         from deeptutor.services.subagent import get_backend, load_subagent_settings
-        from deeptutor.services.subagent.sessions import remember_session
+        from deeptutor.services.subagent.sessions import (
+            get_session,
+            remember_session,
+            session_key,
+            session_lock,
+        )
 
         meta = resolve_kb_metadata(connection)
         if not meta or meta.get("type") != SUBAGENT_KB_TYPE:
@@ -382,25 +387,28 @@ class HandoffCapability(TurnCapability):
         config = settings.backend(kind)
         if not config.system_prompt.strip():
             config = replace(config, system_prompt=_HANDOFF_INSTRUCTION)
-        registry_key, session_id = _session(context, name)
-        image_dir, images = (
-            _stage_images(context) if getattr(config, "forward_images", False) else (None, [])
-        )
+        chat_sid = str(getattr(context, "session_id", "") or "").strip()
+        registry_key = session_key(chat_sid, name) if chat_sid else ""
         relay = _AgentRelay(writer)
-        try:
-            result = await backend.consult(
-                context.user_message,
-                on_event=relay,
-                cwd=cwd or None,
-                session_id=session_id,
-                config=config,
-                images=images or None,
+        async with session_lock(registry_key):
+            session_id = get_session(registry_key) if registry_key else None
+            image_dir, images = (
+                _stage_images(context) if getattr(config, "forward_images", False) else (None, [])
             )
-        finally:
-            _drop_images(image_dir)
+            try:
+                result = await backend.consult(
+                    context.user_message,
+                    on_event=relay,
+                    cwd=cwd or None,
+                    session_id=session_id,
+                    config=config,
+                    images=images or None,
+                )
+            finally:
+                _drop_images(image_dir)
+            if result.session_id and registry_key:
+                remember_session(registry_key, result.session_id, kind=kind, cwd=cwd)
         await relay.flush()
-        if result.session_id and registry_key:
-            remember_session(registry_key, result.session_id, kind=kind, cwd=cwd)
         reply = (result.final_text or "").strip()
         if not reply and not writer.wrote:
             raise HandoffError(result.error or f"{name} produced no answer.")
@@ -410,14 +418,15 @@ class HandoffCapability(TurnCapability):
 class _AgentRelay:
     """Turns subagent channel events into rounds and tool rows.
 
-    Text and reasoning arrive as the running full text of one block (keyed by
-    ``merge_id``); only what is new is written. Tool lines are rows; a result
+    Text and reasoning can be snapshots keyed by ``merge_id`` or incremental
+    chunks of a step or message. Tool lines are rows; a result
     belongs to the oldest call still waiting for one.
     """
 
     def __init__(self, writer: _Writer) -> None:
         self.writer = writer
         self.seen: dict[str, str] = {}
+        self.partial_blocks: dict[str, int | str | None] = {}
         self.open_tools: list[tuple[str, str]] = []
         self.tool_names: dict[str, str] = {}
         self.blocks = 0
@@ -433,9 +442,19 @@ class _AgentRelay:
 
         text = str(getattr(event, "text", "") or "")
         kind = getattr(event, "kind", "")
-        merge = str((getattr(event, "meta", None) or {}).get("merge_id") or "")
+        meta = getattr(event, "meta", None) or {}
+        merge = str(meta.get("merge_id") or "")
         if kind in {EVENT_TEXT, EVENT_REASONING}:
-            delta = self._delta(f"{kind}:{merge}" if merge else "", text)
+            if meta.get("partial"):
+                if not text:
+                    return
+                block = meta.get("step", meta.get("message_id"))
+                continued = kind in self.partial_blocks and self.partial_blocks[kind] == block
+                self.partial_blocks[kind] = block
+                delta = text if continued else self._delta("", text)
+            else:
+                self.partial_blocks.pop(kind, None)
+                delta = self._delta(f"{kind}:{merge}" if merge else "", text)
             if kind == EVENT_TEXT:
                 await self.writer.text(delta)
             else:
@@ -443,6 +462,7 @@ class _AgentRelay:
         elif kind == EVENT_TOOL and text.strip():
             if merge and any(key == merge for key, _ in self.open_tools):
                 return  # a start/finish pair of one call: the row exists
+            self.partial_blocks.clear()
             name, _, rest = text.strip().partition(" ")
             name = name.rstrip(":") or "tool"
             call_id = f"{SOURCE}-tool-{uuid.uuid4().hex[:10]}"

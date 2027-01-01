@@ -1,5 +1,6 @@
 "use client";
 
+import { isPageCovered } from "@/lib/page-cover";
 import { ChevronLeft, ChevronRight, Loader2, Search } from "lucide-react";
 import { FindInDocumentBar } from "./FindInDocumentBar";
 import Tooltip from "@/shared/ui/Tooltip";
@@ -609,6 +610,7 @@ export function EpubDocumentView({
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      if (isPageCovered()) return;
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
         return;
       if (!allowsEpubPageTurn(event.target)) return;

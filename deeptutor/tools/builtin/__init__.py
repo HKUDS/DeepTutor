@@ -516,6 +516,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
                 "query",
                 "kb_name",
                 "event_sink",
+                "_attached_kb_names",
                 "_vision_supported",
                 "presentation",
                 "_mastery_source_context",
@@ -1077,15 +1078,21 @@ class ZoteroSearchToolWrapper(_PromptHintsMixin, BaseTool):
         )
 
     async def execute(self, **kwargs: Any) -> ToolResult:
+        from deeptutor.services.config.runtime_settings import (
+            load_zotero_settings,
+            may_use_saved_zotero_credentials,
+        )
         from deeptutor.tools.zotero_search import ZoteroSearchClient, ZoteroSearchError
 
+        saved = load_zotero_settings() if may_use_saved_zotero_credentials() else {}
         query = str(kwargs.get("query") or "").strip()
-        user_id = str(kwargs.get("user_id") or "").strip()
+        user_id = str(kwargs.get("user_id") or saved.get("user_id") or "").strip()
+        api_key = str(kwargs.get("api_key") or saved.get("api_key") or "").strip()
         if not query:
             return ToolResult(content="Error: query is required.", success=False)
         if not user_id:
             return ToolResult(
-                content="Error: user_id is required. It is available in Zotero account settings.",
+                content="Error: user_id is required. Configure it in Zotero settings or pass user_id.",
                 success=False,
             )
 
@@ -1093,7 +1100,7 @@ class ZoteroSearchToolWrapper(_PromptHintsMixin, BaseTool):
             items = await ZoteroSearchClient().search(
                 query=query,
                 user_id=user_id,
-                api_key=str(kwargs.get("api_key") or ""),
+                api_key=api_key,
                 max_results=kwargs.get("max_results", 5),
             )
         except ZoteroSearchError as exc:
@@ -1856,11 +1863,10 @@ class QuestionBankTool(_PromptHintsMixin, BaseTool):
             bookmarked=bool(kwargs.get("bookmarked", True)),
             limit=int(kwargs.get("limit") or 20),
         )
-        if not outcome.ok:
-            return ToolResult(content=outcome.error, success=False)
         return ToolResult(
-            content=outcome.text,
-            metadata={"question_bank": outcome.summary or {}},
+            content=outcome.text if outcome.ok else outcome.error,
+            success=outcome.ok,
+            metadata={"question_bank": outcome.summary} if outcome.summary else {},
         )
 
 
@@ -2117,7 +2123,10 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
                         "properties": {
                             "prompt": {
                                 "type": "string",
-                                "description": "The complete question text.",
+                                "description": (
+                                    "Make the question self-contained. Include any examples "
+                                    "or formulas it refers to in the prompt or options."
+                                ),
                             },
                             "header": {
                                 "type": "string",
@@ -2172,6 +2181,23 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
         )
         if payload is None:
             return ToolResult(content=err or "Invalid ask_user arguments.", success=False)
+
+        # Streaming previews can still be waiting for options. Check the
+        # finished card after duplicate and incomplete choices are removed.
+        for index, question in enumerate(payload.questions, start=1):
+            if question.multi_select and len(question.options) < 2:
+                return ToolResult(
+                    content=(
+                        f"Question #{index}: provide at least two distinct options for "
+                        "multi_select or disable multi_select for a free-text question."
+                    ),
+                    success=False,
+                )
+            if not question.options and not question.allow_free_text:
+                return ToolResult(
+                    content=f"Question #{index}: provide options or enable allow_free_text.",
+                    success=False,
+                )
 
         payload_dict = payload.to_dict()
         prompts = ", ".join(q.prompt for q in payload.questions)
@@ -2604,6 +2630,9 @@ CONFIGURABLE_BUILTIN_TOOL_NAMES: tuple[str, ...] = (
     "question_bank",
     "web_fetch",
     "github",
+    "eduhub_search",
+    "eduhub_present",
+    "propose_skill_install",
     "exec",
     "load_tools",
     "call_tool",

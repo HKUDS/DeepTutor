@@ -1,0 +1,906 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Neural network decision boundary · 神经网络非线性边界</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --primary: #185fa5;
+  --primary-soft: #e6f1fb;
+  --terra: #b0501e;
+  --terra-soft: #faece7;
+  --teal: #0f6e56;
+  --purple: #534ab7;
+  --canvas-bg: #fcfbf8;
+  --grid: #efede7;
+  --axis: #d8d4ca;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --primary: #85b7eb;
+    --primary-soft: rgba(133, 183, 235, 0.16);
+    --terra: #d4734b;
+    --terra-soft: rgba(212, 115, 75, 0.18);
+    --teal: #5dcaa5;
+    --purple: #afa9ec;
+    --canvas-bg: #1e1c1a;
+    --grid: #2b2825;
+    --axis: #46423d;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(14px, 2vw, 20px) clamp(14px, 2.6vw, 28px) clamp(16px, 2vw, 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle { margin: 3px 0 0; color: var(--muted-ink); font-size: 13px; }
+.toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.5px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+  white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px 12px;
+}
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 9px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.stage-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 14px;
+  align-items: stretch;
+}
+.canvas-wrap, .side-stack { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+canvas#boundary {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 520 / 308;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--canvas-bg);
+}
+.mini-card {
+  background: var(--canvas-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 11px 6px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.mini-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--muted-ink);
+  margin-bottom: 3px;
+}
+.mini-head strong { color: var(--ink); font-weight: 550; }
+svg#netSvg, svg#lossSvg { display: block; width: 100%; height: auto; }
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 12px;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.ctrl-grid {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px 14px;
+  align-items: center;
+}
+.slider-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 10px;
+  align-items: center;
+}
+.slider-row label { font-size: 12.5px; font-weight: 500; }
+.slider-row output {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+}
+input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.btn-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.btn {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--ink);
+  font: 500 12px/1 inherit;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background-color 120ms;
+}
+.btn:hover { background: var(--secondary); }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: #ffffff; }
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label { font-size: 11.5px; color: var(--muted-ink); }
+.kpi-val {
+  margin-top: 2px;
+  font-size: clamp(19px, 2.1vw, 23px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.kpi-val.teal { color: var(--teal); }
+.kpi-val.terra { color: var(--terra); }
+.kpi-val.purple { color: var(--purple); }
+.insight { margin-top: auto; font-size: 12.5px; line-height: 1.5; color: var(--muted-ink); }
+@media (max-width: 780px) {
+  .stage-grid, .bottom-grid, .ctrl-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  .kpi-strip { grid-template-columns: 1fr; gap: 6px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Neural network decision boundary</h1>
+      <p class="subtitle" data-i18n="subtitle">Watch hidden neurons bend linear hyperplanes into curved decision boundaries via backpropagation.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Dataset">
+        <button type="button" data-ds="circles" aria-pressed="true" data-i18n="dsCircles">Concentric Circles</button>
+        <button type="button" data-ds="xor" aria-pressed="false" data-i18n="dsXor">XOR</button>
+        <button type="button" data-ds="moons" aria-pressed="false" data-i18n="dsMoons">Two Moons</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="surface">
+    <div class="stage-head">
+      <div class="legend">
+        <span class="legend-item"><i class="dot" style="background:var(--primary)"></i><span data-i18n="legPos">Class +1 (P ≥ 0.5)</span></span>
+        <span class="legend-item"><i class="dot" style="background:var(--terra)"></i><span data-i18n="legNeg">Class 0 (P &lt; 0.5)</span></span>
+        <span class="legend-item"><span style="display:inline-block;width:14px;height:2px;background:var(--ink)"></span><span data-i18n="legBound">Boundary P = 0.5</span></span>
+      </div>
+      <span id="epochBadge" style="font-variant-numeric:tabular-nums"></span>
+    </div>
+    <div class="stage-grid">
+      <div class="canvas-wrap">
+        <canvas id="boundary" width="520" height="308" role="img" aria-label="2D neural network probability heatmap"></canvas>
+      </div>
+      <div class="side-stack">
+        <div class="mini-card">
+          <div class="mini-head">
+            <strong data-i18n="netTitle">MLP Topology · Weights</strong>
+            <span id="archBadge">2 → 6 → 1</span>
+          </div>
+          <svg id="netSvg" viewBox="0 0 420 148" role="img" aria-label="Neural network weights diagram"></svg>
+        </div>
+        <div class="mini-card">
+          <div class="mini-head">
+            <strong data-i18n="lossTitle">Binary Cross-Entropy Loss</strong>
+            <span id="lossMinBadge" style="font-variant-numeric:tabular-nums"></span>
+          </div>
+          <svg id="lossSvg" viewBox="0 0 420 96" role="img" aria-label="Training loss curve"></svg>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="ctrl-grid">
+        <div class="slider-row">
+          <label for="hidden" data-i18n="lblHidden">Hidden units (H)</label>
+          <output id="outHidden">6</output>
+          <input id="hidden" type="range" min="2" max="8" step="1" value="6">
+        </div>
+        <div class="seg" role="group" aria-label="Activation function">
+          <button type="button" data-act="tanh" aria-pressed="true">Tanh</button>
+          <button type="button" data-act="relu" aria-pressed="false">ReLU</button>
+          <button type="button" data-act="sigmoid" aria-pressed="false">Sigmoid</button>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn primary" id="trainBtn">Train Live</button>
+        <button type="button" class="btn" id="instantBtn" data-i18n="btnInstant">Instant Train</button>
+        <button type="button" class="btn" id="resetBtn" data-i18n="btnReset">Reset Weights</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label" data-i18n="kpiAcc">Accuracy</div>
+          <div class="kpi-val teal" id="valAcc">—</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiLoss">BCE Loss</div>
+          <div class="kpi-val terra" id="valLoss">—</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiParams">Parameters</div>
+          <div class="kpi-val purple" id="valParams">—</div>
+        </div>
+      </div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const I18N = {
+    en: {
+      title: "Neural network decision boundary",
+      subtitle: "See how hidden units and nonlinear activations bend linear cuts into curved class regions.",
+      dsCircles: "Concentric Circles", dsXor: "XOR", dsMoons: "Two Moons",
+      legPos: "Class 1 (P ≥ 0.5)", legNeg: "Class 0 (P < 0.5)", legBound: "Decision boundary",
+      netTitle: "MLP Topology · Learned Weights", lossTitle: "Binary Cross-Entropy Loss",
+      lblHidden: "Hidden units (H)",
+      btnTrain: "Train Live", btnPause: "Pause", btnInstant: "Instant Train", btnReset: "Reset Weights",
+      kpiAcc: "Accuracy", kpiLoss: "BCE Loss", kpiParams: "Parameters",
+      epochTxt: (e, act) => `Epoch ${e} · ${act.toUpperCase()}`,
+      insLowH: (h) => `With only H = ${h} hidden units, the network can form at most ${h} linear folds — not enough to enclose a ring cleanly. Raise H to 4+.`,
+      insUntrained: "Weights are freshly initialized (random linear cut). Click Train Live or Instant Train to run backpropagation.",
+      insGood: (h, act, acc) => `${h} ${act} neurons combine into a smooth nonlinear boundary reaching ${acc}% accuracy; line thickness shows learned weight magnitude.`,
+      insMid: (h, act, acc) => `Current ${h}-unit ${act} network reaches ${acc}% accuracy. Try Instant Train for more epochs or switch to Tanh/ReLU for sharper bends.`
+    },
+    zh: {
+      title: "神经网络非线性边界",
+      subtitle: "调节隐藏神经元数与激活函数，观察反向传播如何把线性切割折叠成弯曲的分类边界。",
+      dsCircles: "同心圆", dsXor: "异或 XOR", dsMoons: "双月牙",
+      legPos: "类别 1 (P ≥ 0.5)", legNeg: "类别 0 (P < 0.5)", legBound: "分类决策边界",
+      netTitle: "多层感知机结构 · 权重连线", lossTitle: "二元交叉熵损失曲线",
+      lblHidden: "隐藏神经元数 (H)",
+      btnTrain: "实时训练", btnPause: "暂停训练", btnInstant: "一键收敛", btnReset: "重置权重",
+      kpiAcc: "分类准确率", kpiLoss: "交叉熵损失", kpiParams: "参数总量",
+      epochTxt: (e, act) => `第 ${e} 轮 · ${act.toUpperCase()}`,
+      insLowH: (h) => `仅用 H = ${h} 个隐藏单元最多组合出 ${h} 道直线折痕，难以闭合包围同心圆；试试调大到 4 个以上。`,
+      insUntrained: "权重刚随机初始化，边界几乎是一条直线。点击「实时训练」或「一键收敛」观察反向传播。",
+      insGood: (h, act, acc) => `${h} 个 ${act} 神经元协作拼出平滑非线性边界，准确率达 ${acc}%；右侧连线粗细与颜色实时映射学到的权重。`,
+      insMid: (h, act, acc) => `当前 ${h} 单元 ${act} 网络准确率 ${acc}%，可点击「一键收敛」继续迭代或切换 Tanh / ReLU 对比非线性表达力。`
+    }
+  };
+
+  // Deterministic PRNG for reproducible datasets & clean initial states
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0; a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function makeDataset(kind) {
+    const rng = mulberry32(kind === "circles" ? 101 : kind === "xor" ? 202 : 303);
+    const randn = () => Math.sqrt(-2 * Math.log(Math.max(1e-7, rng()))) * Math.cos(2 * Math.PI * rng());
+    const pts = [];
+    if (kind === "circles") {
+      for (let i = 0; i < 64; i++) {
+        const a = (i / 64) * Math.PI * 2 + rng() * 0.2;
+        const r = 0.42 + randn() * 0.09;
+        pts.push({ x: r * Math.cos(a), y: r * Math.sin(a), c: 1 });
+      }
+      for (let i = 0; i < 72; i++) {
+        const a = (i / 72) * Math.PI * 2 + rng() * 0.2;
+        const r = 1.08 + randn() * 0.11;
+        pts.push({ x: r * Math.cos(a), y: r * Math.sin(a), c: 0 });
+      }
+    } else if (kind === "xor") {
+      for (let i = 0; i < 136; i++) {
+        const qx = i % 2 === 0 ? 1 : -1;
+        const qy = (Math.floor(i / 2) % 2 === 0) ? 1 : -1;
+        const x = qx * (0.62 + rng() * 0.46) + randn() * 0.12;
+        const y = qy * (0.62 + rng() * 0.46) + randn() * 0.12;
+        pts.push({ x, y, c: qx * qy > 0 ? 1 : 0 });
+      }
+    } else {
+      for (let i = 0; i < 68; i++) {
+        const a = (i / 68) * Math.PI;
+        const x = Math.cos(a) - 0.35 + randn() * 0.10;
+        const y = Math.sin(a) - 0.12 + randn() * 0.10;
+        pts.push({ x: x * 0.92, y: y * 0.92, c: 1 });
+      }
+      for (let i = 0; i < 68; i++) {
+        const a = (i / 68) * Math.PI;
+        const x = 1 - Math.cos(a) - 0.65 + randn() * 0.10;
+        const y = 0.25 - Math.sin(a) + randn() * 0.10;
+        pts.push({ x: x * 0.92, y: y * 0.92, c: 0 });
+      }
+    }
+    return pts;
+  }
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let dsKey = "circles";
+  let hiddenCount = 6;
+  let actKey = "tanh";
+  let data = makeDataset(dsKey);
+  let net = null;
+  let epoch = 0;
+  let lossHistory = [];
+  let training = false;
+  let rafId = 0;
+
+  const canvas = document.getElementById("boundary");
+  const ctx = canvas.getContext("2d");
+  const netSvg = document.getElementById("netSvg");
+  const lossSvg = document.getElementById("lossSvg");
+  const hiddenEl = document.getElementById("hidden");
+  const outHidden = document.getElementById("outHidden");
+  const epochBadge = document.getElementById("epochBadge");
+  const archBadge = document.getElementById("archBadge");
+  const lossMinBadge = document.getElementById("lossMinBadge");
+  const valAcc = document.getElementById("valAcc");
+  const valLoss = document.getElementById("valLoss");
+  const valParams = document.getElementById("valParams");
+  const insightEl = document.getElementById("insight");
+  const trainBtn = document.getElementById("trainBtn");
+  const instantBtn = document.getElementById("instantBtn");
+  const resetBtn = document.getElementById("resetBtn");
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function actFn(z) {
+    if (actKey === "relu") return z > 0 ? z : 0.04 * z;
+    if (actKey === "sigmoid") return 1 / (1 + Math.exp(-Math.max(-20, Math.min(20, z))));
+    return Math.tanh(z);
+  }
+  function actDeriv(z, a) {
+    if (actKey === "relu") return z > 0 ? 1 : 0.04;
+    if (actKey === "sigmoid") return a * (1 - a);
+    return 1 - a * a;
+  }
+  function sigmoid(z) { return 1 / (1 + Math.exp(-Math.max(-20, Math.min(20, z)))); }
+
+  function initNet(seedOffset = 0) {
+    const seed = 400 + hiddenCount * 17 + (dsKey === "circles" ? 3 : dsKey === "xor" ? 11 : 23) + (actKey === "relu" ? 5 : actKey === "sigmoid" ? 9 : 1) + seedOffset;
+    const rng = mulberry32(seed);
+    const H = hiddenCount;
+    const scale = actKey === "relu" ? 1.15 : 1.05;
+    const w1 = [], b1 = [], w2 = [];
+    for (let j = 0; j < H; j++) {
+      w1.push([(rng() * 2 - 1) * scale, (rng() * 2 - 1) * scale]);
+      b1.push((rng() * 2 - 1) * 0.45);
+      w2.push((rng() * 2 - 1) * scale);
+    }
+    const b2 = (rng() * 2 - 1) * 0.2;
+    const zeros = (n) => new Array(n).fill(0);
+    net = {
+      H, w1, b1, w2, b2,
+      mw1: Array.from({ length: H }, () => [0, 0]), vw1: Array.from({ length: H }, () => [0, 0]),
+      mb1: zeros(H), vb1: zeros(H),
+      mw2: zeros(H), vw2: zeros(H),
+      mb2: 0, vb2: 0, t: 0
+    };
+    epoch = 0;
+    lossHistory = [evaluate().loss];
+  }
+
+  function forward(x, y) {
+    const H = net.H;
+    const z1 = new Array(H), a1 = new Array(H);
+    let z2 = net.b2;
+    for (let j = 0; j < H; j++) {
+      const z = net.w1[j][0] * x + net.w1[j][1] * y + net.b1[j];
+      z1[j] = z;
+      const a = actFn(z);
+      a1[j] = a;
+      z2 += net.w2[j] * a;
+    }
+    return { z1, a1, p: sigmoid(z2) };
+  }
+
+  function evaluate() {
+    let loss = 0, correct = 0;
+    const n = data.length;
+    for (let i = 0; i < n; i++) {
+      const pt = data[i];
+      const p = forward(pt.x, pt.y).p;
+      const pc = Math.max(1e-6, Math.min(1 - 1e-6, p));
+      loss += -(pt.c * Math.log(pc) + (1 - pt.c) * Math.log(1 - pc));
+      if ((p >= 0.5 ? 1 : 0) === pt.c) correct++;
+    }
+    return { loss: loss / n, acc: Math.round((correct / n) * 100) };
+  }
+
+  function trainEpochs(count) {
+    const H = net.H, n = data.length;
+    const lr = actKey === "sigmoid" ? 0.14 : 0.085;
+    const b1 = 0.9, b2 = 0.999, eps = 1e-8, wd = 0.0006;
+
+    for (let e = 0; e < count; e++) {
+      const gw1 = Array.from({ length: H }, () => [0, 0]);
+      const gb1 = new Array(H).fill(0);
+      const gw2 = new Array(H).fill(0);
+      let gb2 = 0, loss = 0;
+
+      for (let i = 0; i < n; i++) {
+        const pt = data[i];
+        const { z1, a1, p } = forward(pt.x, pt.y);
+        const pc = Math.max(1e-6, Math.min(1 - 1e-6, p));
+        loss += -(pt.c * Math.log(pc) + (1 - pt.c) * Math.log(1 - pc));
+        const dz2 = (p - pt.c) / n;
+        gb2 += dz2;
+        for (let j = 0; j < H; j++) {
+          gw2[j] += dz2 * a1[j];
+          const dz1 = dz2 * net.w2[j] * actDeriv(z1[j], a1[j]);
+          gb1[j] += dz1;
+          gw1[j][0] += dz1 * pt.x;
+          gw1[j][1] += dz1 * pt.y;
+        }
+      }
+
+      net.t++;
+      const c1 = 1 - Math.pow(b1, net.t);
+      const c2 = 1 - Math.pow(b2, net.t);
+      const adam = (m, v, g) => {
+        const nm = b1 * m + (1 - b1) * g;
+        const nv = b2 * v + (1 - b2) * g * g;
+        return [nm, nv, lr * (nm / c1) / (Math.sqrt(nv / c2) + eps)];
+      };
+
+      for (let j = 0; j < H; j++) {
+        for (let k = 0; k < 2; k++) {
+          const [nm, nv, step] = adam(net.mw1[j][k], net.vw1[j][k], gw1[j][k] + wd * net.w1[j][k]);
+          net.mw1[j][k] = nm; net.vw1[j][k] = nv; net.w1[j][k] -= step;
+        }
+        {
+          const [nm, nv, step] = adam(net.mb1[j], net.vb1[j], gb1[j]);
+          net.mb1[j] = nm; net.vb1[j] = nv; net.b1[j] -= step;
+        }
+        {
+          const [nm, nv, step] = adam(net.mw2[j], net.vw2[j], gw2[j] + wd * net.w2[j]);
+          net.mw2[j] = nm; net.vw2[j] = nv; net.w2[j] -= step;
+        }
+      }
+      {
+        const [nm, nv, step] = adam(net.mb2, net.vb2, gb2);
+        net.mb2 = nm; net.vb2 = nv; net.b2 -= step;
+      }
+      epoch++;
+      if (epoch % 2 === 0 || e === count - 1) {
+        lossHistory.push(loss / n);
+        if (lossHistory.length > 260) lossHistory.shift();
+      }
+    }
+  }
+
+  function drawBoundary() {
+    const W = canvas.width, H = canvas.height;
+    const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const colPri = cssVar("--primary");
+    const colTer = cssVar("--terra");
+    const colInk = cssVar("--ink");
+    const colCard = cssVar("--card");
+    const colAxis = cssVar("--axis");
+
+    // Compute probability field at crisp grid resolution
+    const gw = 104, gh = 62;
+    const off = document.createElement("canvas");
+    off.width = gw; off.height = gh;
+    const octx = off.getContext("2d");
+    const img = octx.createImageData(gw, gh);
+    const d = img.data;
+    const xRange = 1.68, yRange = 1.48;
+
+    const field = new Float32Array(gw * gh);
+    for (let py = 0; py < gh; py++) {
+      const wy = yRange - (py / (gh - 1)) * 2 * yRange;
+      for (let px = 0; px < gw; px++) {
+        const wx = -xRange + (px / (gw - 1)) * 2 * xRange;
+        const p = forward(wx, wy).p;
+        field[py * gw + px] = p;
+        const idx = (py * gw + px) * 4;
+        // Blend soft terracotta (0) -> neutral card (0.5) -> soft cobalt (1)
+        const s = (p - 0.5) * 2; // -1..1
+        let r, g, b;
+        if (!dark) {
+          if (s >= 0) {
+            r = 252 - s * 78; g = 251 - s * 42; b = 248 - s * 8;
+          } else {
+            const u = -s;
+            r = 252 - u * 18; g = 251 - u * 72; b = 248 - u * 96;
+          }
+        } else {
+          if (s >= 0) {
+            r = 32 + s * 18; g = 31 + s * 46; b = 29 + s * 78;
+          } else {
+            const u = -s;
+            r = 32 + u * 74; g = 31 + u * 28; b = 29 + u * 12;
+          }
+        }
+        d[idx] = r; d[idx + 1] = g; d[idx + 2] = b; d[idx + 3] = 255;
+      }
+    }
+    octx.putImageData(img, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(off, 0, 0, W, H);
+
+    // Subtle axes
+    ctx.save();
+    ctx.strokeStyle = colAxis;
+    ctx.globalAlpha = 0.45;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H);
+    ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Marching-squares crisp p=0.5 decision contour
+    ctx.save();
+    ctx.strokeStyle = colInk;
+    ctx.lineWidth = 2.0;
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    const sx = W / (gw - 1), sy = H / (gh - 1);
+    for (let py = 0; py < gh - 1; py++) {
+      for (let px = 0; px < gw - 1; px++) {
+        const v00 = field[py * gw + px] - 0.5;
+        const v10 = field[py * gw + px + 1] - 0.5;
+        const v11 = field[(py + 1) * gw + px + 1] - 0.5;
+        const v01 = field[(py + 1) * gw + px] - 0.5;
+        const pts = [];
+        if ((v00 >= 0) !== (v10 >= 0)) pts.push([px + v00 / (v00 - v10), py]);
+        if ((v10 >= 0) !== (v11 >= 0)) pts.push([px + 1, py + v10 / (v10 - v11)]);
+        if ((v11 >= 0) !== (v01 >= 0)) pts.push([px + v01 / (v01 - v11), py + 1]);
+        if ((v01 >= 0) !== (v00 >= 0)) pts.push([px, py + v00 / (v00 - v01)]);
+        if (pts.length >= 2) {
+          ctx.moveTo(pts[0][0] * sx, pts[0][1] * sy);
+          ctx.lineTo(pts[1][0] * sx, pts[1][1] * sy);
+        }
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    // Data points
+    for (const pt of data) {
+      const cx = ((pt.x + xRange) / (2 * xRange)) * W;
+      const cy = ((yRange - pt.y) / (2 * yRange)) * H;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4.4, 0, Math.PI * 2);
+      ctx.fillStyle = pt.c === 1 ? colPri : colTer;
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = colCard;
+      ctx.stroke();
+    }
+  }
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function drawNetwork() {
+    netSvg.replaceChildren();
+    const W = 420, H = 148;
+    const colPri = cssVar("--primary");
+    const colTer = cssVar("--terra");
+    const colInk = cssVar("--ink");
+    const colMuted = cssVar("--muted-ink");
+    const colCard = cssVar("--card");
+    const colBorder = cssVar("--border-strong");
+
+    const xIn = 58, xHid = 212, xOut = 362;
+    const inYs = [42, 94];
+    const hidYs = [];
+    const span = 100;
+    for (let j = 0; j < net.H; j++) {
+      hidYs.push(net.H === 1 ? 66 : 16 + (j / (net.H - 1)) * span);
+    }
+    const outY = 66;
+
+    // Connections input -> hidden
+    for (let i = 0; i < 2; i++) {
+      for (let j = 0; j < net.H; j++) {
+        const w = net.w1[j][i];
+        const mag = Math.min(1, Math.abs(w) / 3.2);
+        netSvg.append(svgEl("line", {
+          x1: xIn, y1: inYs[i], x2: xHid, y2: hidYs[j],
+          stroke: w >= 0 ? colPri : colTer,
+          "stroke-width": (0.8 + mag * 3.0).toFixed(2),
+          "stroke-opacity": (0.22 + mag * 0.72).toFixed(2)
+        }));
+      }
+    }
+    // Connections hidden -> output
+    for (let j = 0; j < net.H; j++) {
+      const w = net.w2[j];
+      const mag = Math.min(1, Math.abs(w) / 3.2);
+      netSvg.append(svgEl("line", {
+        x1: xHid, y1: hidYs[j], x2: xOut, y2: outY,
+        stroke: w >= 0 ? colPri : colTer,
+        "stroke-width": (0.8 + mag * 3.2).toFixed(2),
+        "stroke-opacity": (0.22 + mag * 0.72).toFixed(2)
+      }));
+    }
+
+    const drawNode = (cx, cy, r, label, fill) => {
+      netSvg.append(svgEl("circle", { cx, cy, r, fill, stroke: colBorder, "stroke-width": 1.4 }));
+      if (label) {
+        netSvg.append(svgEl("text", { x: cx, y: cy + 3.5, "text-anchor": "middle", fill: colInk, "font-size": 10.5, "font-weight": 600 }, label));
+      }
+    };
+    drawNode(xIn, inYs[0], 13, "x₁", colCard);
+    drawNode(xIn, inYs[1], 13, "x₂", colCard);
+    for (let j = 0; j < net.H; j++) {
+      const b = Math.tanh(net.b1[j]);
+      drawNode(xHid, hidYs[j], net.H > 6 ? 7.5 : 9, `h${j + 1}`, colCard);
+      netSvg.append(svgEl("circle", {
+        cx: xHid, cy: hidYs[j], r: net.H > 6 ? 7.5 : 9, fill: "none",
+        stroke: b >= 0 ? colPri : colTer, "stroke-width": 1.6
+      }));
+    }
+    drawNode(xOut, outY, 15, "ŷ", colCard);
+    netSvg.append(svgEl("text", { x: xIn, y: 142, "text-anchor": "middle", fill: colMuted, "font-size": 9.5 }, lang === "zh" ? "输入层" : "Input"));
+    netSvg.append(svgEl("text", { x: xHid, y: 142, "text-anchor": "middle", fill: colMuted, "font-size": 9.5 }, lang === "zh" ? `隐藏层 (${net.H})` : `Hidden (${net.H})`));
+    netSvg.append(svgEl("text", { x: xOut, y: 142, "text-anchor": "middle", fill: colMuted, "font-size": 9.5 }, lang === "zh" ? "输出概率" : "Output P"));
+  }
+
+  function drawLoss() {
+    lossSvg.replaceChildren();
+    const W = 420, H = 96;
+    const pad = { l: 34, r: 10, t: 8, b: 18 };
+    const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+    const colGrid = cssVar("--grid");
+    const colAxis = cssVar("--axis");
+    const colMuted = cssVar("--muted-ink");
+    const colTer = cssVar("--terra");
+
+    const maxL = Math.max(0.8, ...lossHistory);
+    [0, 0.5, 1].forEach(frac => {
+      const y = pad.t + frac * ph;
+      const val = ((1 - frac) * maxL).toFixed(2);
+      lossSvg.append(svgEl("line", { x1: pad.l, y1: y, x2: W - pad.r, y2: y, stroke: frac === 1 ? colAxis : colGrid, "stroke-width": 1 }));
+      lossSvg.append(svgEl("text", { x: pad.l - 5, y: y + 3, "text-anchor": "end", fill: colMuted, "font-size": 9.5 }, val));
+    });
+
+    if (lossHistory.length >= 2) {
+      const pts = lossHistory.map((v, i) => {
+        const x = pad.l + (i / (lossHistory.length - 1)) * pw;
+        const y = pad.t + (1 - Math.min(1, v / maxL)) * ph;
+        return [x, y];
+      });
+      const d = pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" ");
+      lossSvg.append(svgEl("path", { d: `${d} L${pts[pts.length - 1][0].toFixed(1)} ${H - pad.b} L${pad.l} ${H - pad.b} Z`, fill: colTer, "fill-opacity": 0.11 }));
+      lossSvg.append(svgEl("path", { d, fill: "none", stroke: colTer, "stroke-width": 2.1, "stroke-linejoin": "round" }));
+    }
+    lossSvg.append(svgEl("text", { x: pad.l + pw / 2, y: H - 3, "text-anchor": "middle", fill: colMuted, "font-size": 9.5 }, lang === "zh" ? `训练轮次 (0 → ${epoch})` : `Epochs (0 → ${epoch})`));
+  }
+
+  function render() {
+    const t = I18N[lang];
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-ds]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.ds === dsKey)));
+    document.querySelectorAll("[data-act]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.act === actKey)));
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    trainBtn.textContent = training ? t.btnPause : t.btnTrain;
+
+    outHidden.textContent = String(hiddenCount);
+    archBadge.textContent = `2 → ${hiddenCount} → 1`;
+    epochBadge.textContent = t.epochTxt(epoch, actKey);
+
+    const metrics = evaluate();
+    valAcc.textContent = `${metrics.acc}%`;
+    valLoss.textContent = metrics.loss.toFixed(3);
+    valParams.textContent = String(hiddenCount * 4 + 1);
+    lossMinBadge.textContent = `L = ${metrics.loss.toFixed(3)}`;
+
+    if (epoch === 0) insightEl.textContent = t.insUntrained;
+    else if (dsKey === "circles" && hiddenCount <= 2) insightEl.textContent = t.insLowH(hiddenCount);
+    else if (metrics.acc >= 92) insightEl.textContent = t.insGood(hiddenCount, actKey.toUpperCase(), metrics.acc);
+    else insightEl.textContent = t.insMid(hiddenCount, actKey.toUpperCase(), metrics.acc);
+
+    drawBoundary();
+    drawNetwork();
+    drawLoss();
+  }
+
+  function stopTrain() {
+    training = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = 0;
+  }
+
+  function rebuildAndConverge() {
+    stopTrain();
+    data = makeDataset(dsKey);
+    initNet();
+    trainEpochs(240);
+    render();
+  }
+
+  trainBtn.onclick = () => {
+    if (training) { stopTrain(); render(); return; }
+    if (epoch >= 220) initNet(Math.floor(Math.random() * 50));
+    training = true;
+    const loop = () => {
+      if (!training) return;
+      trainEpochs(4);
+      render();
+      if (epoch >= 360) { stopTrain(); render(); return; }
+      rafId = requestAnimationFrame(loop);
+    };
+    render();
+    rafId = requestAnimationFrame(loop);
+  };
+
+  instantBtn.onclick = () => {
+    stopTrain();
+    if (epoch === 0) trainEpochs(260);
+    else trainEpochs(140);
+    render();
+  };
+
+  resetBtn.onclick = () => {
+    stopTrain();
+    initNet(Math.floor(Math.random() * 100) + 1);
+    render();
+  };
+
+  hiddenEl.oninput = () => { hiddenCount = Number(hiddenEl.value); rebuildAndConverge(); };
+  document.querySelectorAll("[data-ds]").forEach(b => b.onclick = () => { dsKey = b.dataset.ds; rebuildAndConverge(); });
+  document.querySelectorAll("[data-act]").forEach(b => b.onclick = () => { actKey = b.dataset.act; rebuildAndConverge(); });
+  document.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => { lang = b.dataset.lang; render(); });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  rebuildAndConverge();
+})();
+</script>
+</body>
+</html>

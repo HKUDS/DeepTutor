@@ -30,6 +30,7 @@ export class NativeSession implements LoopHost {
   private dispatch: Dispatch | undefined;
   private tools: ToolSpec[];
   private continued: string[] = [];
+  private continuingTruncated = false;
   private response = "";
   private completed = false;
   private redirect = "";
@@ -146,25 +147,40 @@ export class NativeSession implements LoopHost {
       return { redirect: "", override: null, toolPolicy: "keep" };
     return record(await this.legacy("policy", { text, tools }));
   }
+  private appendContinued(text: string): void {
+    if (!text) return;
+    if (this.continuingTruncated && this.continued.length > 0) {
+      this.continued[this.continued.length - 1] += text;
+    } else {
+      this.continued.push(text);
+    }
+  }
   private async finish(override: boolean): Promise<void> {
     if (!this.round) throw new Error("Missing model round");
-    let text = override ? (this.override ?? "") : this.round.text.trim();
     if (override) {
+      let text = this.override ?? "";
       if (!this.input.deferOutput && this.round.text) {
-        this.continued.push(this.round.text);
+        this.appendContinued(this.round.text);
         if (text.includes(this.round.text))
           text = text.replace(this.round.text, "").trim();
         if (!this.round.toolCalls.length)
           this.conversation.appendAssistant(this.round);
       }
+      this.continuingTruncated = false;
       await this.release(true);
       await this.legacy("publish_override", { text });
       this.conversation.messages.push({ role: "assistant", content: text });
+      this.response = [...this.continued, text].filter(Boolean).join("\n\n");
     } else {
+      const text = this.continuingTruncated
+        ? this.round.text
+        : this.round.text.trim();
       await this.release();
       this.conversation.appendAssistant(this.round);
+      this.appendContinued(text);
+      this.continuingTruncated = false;
+      this.response = this.continued.filter(Boolean).join("\n\n");
     }
-    this.response = [...this.continued, text].filter(Boolean).join("\n\n");
     this.completed = true;
   }
   private async operate(
@@ -230,7 +246,10 @@ export class NativeSession implements LoopHost {
         if (!this.round) throw new Error("Missing truncated round");
         await this.release();
         this.conversation.appendAssistant(this.round);
-        if (this.round.text) this.continued.push(this.round.text);
+        if (this.round.text) {
+          this.appendContinued(this.round.text);
+          this.continuingTruncated = true;
+        }
         this.conversation.appendInstruction(
           this.round.text
             ? this.input.copy.continue_truncated ||
@@ -263,7 +282,8 @@ export class NativeSession implements LoopHost {
           typeof policy.override === "string" ? policy.override : null;
         if (this.redirect) {
           if (!this.input.deferOutput && this.round?.text)
-            this.continued.push(this.round.text);
+            this.appendContinued(this.round.text);
+          this.continuingTruncated = false;
           await this.release(true);
         }
         return { redirect: !!this.redirect, override: this.override !== null };
@@ -277,6 +297,7 @@ export class NativeSession implements LoopHost {
           "finish_rejected",
           "The required capability action was not completed.",
         );
+        this.continuingTruncated = false;
         this.response = this.continued.filter(Boolean).join("\n\n");
         this.completed = false;
         return null;
@@ -285,6 +306,7 @@ export class NativeSession implements LoopHost {
         return null;
       case "dispatch_tools": {
         if (!this.round) throw new Error("Missing tool round");
+        this.continuingTruncated = false;
         const policy = await this.policy(
           this.round.text,
           this.round.toolCalls.map((c) => c.name),
@@ -351,6 +373,7 @@ export class NativeSession implements LoopHost {
         const value = this.dispatch?.terminate;
         if (!value) throw new Error("Missing terminal tool");
         await this.legacy("publish_terminator", { value });
+        this.continuingTruncated = false;
         this.response = [...this.continued, value.content]
           .filter(Boolean)
           .join("\n\n");
@@ -362,6 +385,7 @@ export class NativeSession implements LoopHost {
         return null;
       }
       case "forced_finish": {
+        this.continuingTruncated = false;
         this.conversation.appendInstruction(
           this.input.copy.finish ||
             "The tool budget is exhausted. Write the final answer using available evidence; do not call tools.",
@@ -382,12 +406,10 @@ export class NativeSession implements LoopHost {
         const policy = await this.policy(this.round.text);
         if (policy.redirect) {
           await this.release(true);
-          this.response = [
-            ...this.continued,
-            this.input.deferOutput ? "" : this.round.text,
-          ]
-            .filter(Boolean)
-            .join("\n\n");
+          if (!this.input.deferOutput && this.round.text)
+            this.appendContinued(this.round.text);
+          this.continuingTruncated = false;
+          this.response = this.continued.filter(Boolean).join("\n\n");
           this.completed = false;
           return { extraRounds: 1 };
         }
