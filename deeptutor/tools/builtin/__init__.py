@@ -2123,7 +2123,10 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
                         "properties": {
                             "prompt": {
                                 "type": "string",
-                                "description": "The complete question text.",
+                                "description": (
+                                    "Make the question self-contained. Include any examples "
+                                    "or formulas it refers to in the prompt or options."
+                                ),
                             },
                             "header": {
                                 "type": "string",
@@ -2178,6 +2181,23 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
         )
         if payload is None:
             return ToolResult(content=err or "Invalid ask_user arguments.", success=False)
+
+        # Streaming previews can still be waiting for options. Check the
+        # finished card after duplicate and incomplete choices are removed.
+        for index, question in enumerate(payload.questions, start=1):
+            if question.multi_select and len(question.options) < 2:
+                return ToolResult(
+                    content=(
+                        f"Question #{index}: provide at least two distinct options for "
+                        "multi_select or disable multi_select for a free-text question."
+                    ),
+                    success=False,
+                )
+            if not question.options and not question.allow_free_text:
+                return ToolResult(
+                    content=f"Question #{index}: provide options or enable allow_free_text.",
+                    success=False,
+                )
 
         payload_dict = payload.to_dict()
         prompts = ", ".join(q.prompt for q in payload.questions)

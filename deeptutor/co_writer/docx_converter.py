@@ -145,6 +145,9 @@ def docx_to_markdown(data: bytes, filename: str = "document.docx") -> str:
     try:
         docx = _docx_module()
         document = docx.Document(BytesIO(data))
+        from deeptutor.co_writer.docx_math import prepare_native_math
+
+        prepare_native_math(document.element.body)
         numbering = _numbering_formats(document)
         tables_seen = 0
         blocks = []
@@ -202,10 +205,18 @@ def _validate_docx_archive(data: bytes, filename: str) -> None:
 
 
 def _plain_ooxml_fallback(data: bytes, filename: str, cause: Exception) -> str:
-    from deeptutor.utils.document_extractor import extract_text_from_bytes
+    from deeptutor.co_writer.docx_math import prepare_fallback_math
+    from deeptutor.utils.document_extractor import _extract_docx
 
     try:
-        return extract_text_from_bytes(filename, data, max_bytes=None, max_chars=None)
+        text = _extract_docx(data, filename, prepare_xml=prepare_fallback_math)
+        # Literal Word backticks must not quote an equation as Markdown code.
+        if "`" in text:
+            return "\n".join(
+                line.replace("`", r"\`") if r"\(\relax " in line else line
+                for line in text.split("\n")
+            )
+        return text
     except Exception as exc:
         raise DocxConversionError(
             f"{filename} could not be read. Please open it in Word and save it as a new .docx file."
