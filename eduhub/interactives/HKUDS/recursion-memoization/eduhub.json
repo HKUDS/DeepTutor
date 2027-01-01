@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Recursion tree & memoization",
+  "name_zh": "递归调用栈与记忆化",
+  "summary": "Explore the Fibonacci recursion tree and toggle memoization to watch overlapping subtrees prune from exponential to linear calls.",
+  "summary_zh": "可视化斐波那契递归调用树并开关记忆化缓存，直观观察重复子树如何从指数级裁剪为线性调用。",
+  "category": "stem",
+  "tags": ["algorithms", "recursion", "dynamic-programming", "memoization", "算法", "递归", "动态规划", "记忆化"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

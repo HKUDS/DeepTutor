@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import KbLinkedFoldersSection from "@/components/knowledge/KbLinkedFoldersSection";
+import { OutcomeUnknownError } from "@/features/knowledge/model/outcome";
 import type { KnowledgeBase } from "@/lib/knowledge-helpers";
 
 const fixture = vi.hoisted(() => ({
@@ -123,6 +124,146 @@ it("shows the no-change result after a manual sync", async () => {
   expect(
     await screen.findByText("No new or modified files to sync"),
   ).toBeInTheDocument();
+});
+
+it("shows why a folder could not be scanned instead of a success result", async () => {
+  fixture.list.mockResolvedValue([folder]);
+  const message = "DeepTutor does not have permission to read this folder: /notes.";
+
+  render(
+    <KbLinkedFoldersSection
+      kb={kb}
+      onLinkFolder={vi.fn()}
+      onUnlinkFolder={vi.fn()}
+      onSyncFolder={vi.fn().mockRejectedValue(new Error(message))}
+    />,
+  );
+
+  fireEvent.click(await screen.findByRole("button", { name: "Sync now" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  expect(screen.getByText(/Never synced/)).toBeInTheDocument();
+});
+
+it("reports a lost sync answer as unknown until the list shows a newer sync", async () => {
+  fixture.list.mockResolvedValue([folder]);
+  const onSyncFolder = vi.fn().mockRejectedValue(new OutcomeUnknownError());
+  const onReload = vi.fn().mockResolvedValue(undefined);
+
+  render(
+    <KbLinkedFoldersSection
+      kb={kb}
+      onLinkFolder={vi.fn()}
+      onUnlinkFolder={vi.fn()}
+      onSyncFolder={onSyncFolder}
+      onReload={onReload}
+    />,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Sync now" }));
+
+  expect(
+    await screen.findByText(/The folder list doesn't show the change yet/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/Couldn't confirm whether the sync of \/notes started/),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(onReload).toHaveBeenCalledTimes(1);
+
+  fixture.list.mockResolvedValue([
+    { ...folder, last_sync: "2026-09-10T10:00:00" },
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+
+  expect(
+    await screen.findByText("A newer sync of /notes has finished."),
+  ).toBeInTheDocument();
+  expect(onSyncFolder).toHaveBeenCalledTimes(1);
+});
+
+it("keeps an unknown unlink unconfirmed while the list cannot be read", async () => {
+  fixture.list
+    .mockResolvedValueOnce([folder])
+    .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    .mockResolvedValue([]);
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  const onUnlinkFolder = vi.fn().mockRejectedValue(new OutcomeUnknownError());
+
+  render(
+    <KbLinkedFoldersSection
+      kb={kb}
+      onLinkFolder={vi.fn()}
+      onUnlinkFolder={onUnlinkFolder}
+      onSyncFolder={vi.fn()}
+    />,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Unlink /notes" }));
+
+  expect(
+    await screen.findByText(/The folder list couldn't be loaded/),
+  ).toBeInTheDocument();
+  expect(screen.getByText("/notes")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+  expect(
+    await screen.findByText("/notes is no longer linked."),
+  ).toBeInTheDocument();
+  expect(onUnlinkFolder).toHaveBeenCalledTimes(1);
+});
+
+it("closes the link dialog and confirms a lost answer from the list", async () => {
+  fixture.list.mockResolvedValueOnce([]).mockResolvedValue([folder]);
+  const onLinkFolder = vi.fn().mockRejectedValue(new OutcomeUnknownError());
+
+  render(
+    <KbLinkedFoldersSection
+      kb={kb}
+      onLinkFolder={onLinkFolder}
+      onUnlinkFolder={vi.fn()}
+      onSyncFolder={vi.fn()}
+    />,
+  );
+  fireEvent.click(
+    (await screen.findAllByRole("button", { name: "Link folder" }))[0],
+  );
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByLabelText("Folder path"), {
+    target: { value: "/notes" },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Link folder" }));
+
+  expect(await screen.findByText("/notes is linked.")).toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  expect(onLinkFolder).toHaveBeenCalledTimes(1);
+});
+
+it("still says a folder was linked when only the list reload fails", async () => {
+  fixture.list
+    .mockResolvedValueOnce([])
+    .mockRejectedValue(new TypeError("Failed to fetch"));
+
+  render(
+    <KbLinkedFoldersSection
+      kb={kb}
+      onLinkFolder={vi.fn().mockResolvedValue(undefined)}
+      onUnlinkFolder={vi.fn()}
+      onSyncFolder={vi.fn()}
+    />,
+  );
+  fireEvent.click(
+    (await screen.findAllByRole("button", { name: "Link folder" }))[0],
+  );
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByLabelText("Folder path"), {
+    target: { value: "/notes" },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Link folder" }));
+
+  expect(await screen.findByText("/notes is linked.")).toBeInTheDocument();
 });
 
 it("shows queued sync counts for new and modified files", async () => {

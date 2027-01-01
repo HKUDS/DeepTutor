@@ -43,6 +43,24 @@ class ToolCallRequest:
         return tool_call
 
 
+# Private message key: everything up to and including this message is identical
+# in the caller's next related request, so a provider with explicit prompt
+# caching may place a breakpoint here. No provider sends the key itself.
+CACHE_BREAKPOINT_KEY = "_cache_breakpoint"
+
+
+def last_cache_breakpoint(messages: list[dict[str, Any]]) -> int | None:
+    """Index of the last message marked with :data:`CACHE_BREAKPOINT_KEY`.
+
+    Only one is honoured: providers cap explicit breakpoints at four, and the
+    system prompt, the last message and the tools already use the others.
+    """
+    for index in range(len(messages) - 1, -1, -1):
+        if messages[index].get(CACHE_BREAKPOINT_KEY):
+            return index
+    return None
+
+
 @dataclass
 class LLMResponse:
     """Response from an LLM provider."""
@@ -87,7 +105,7 @@ class LLMProvider(ABC):
     # ``chat_stream`` uses for its own stall guard, which is as retryable as
     # the timeouts above. Matched as a whole word so that "not installed" is not.
     _STALLED_PATTERN = re.compile(r"\bstalled\b")
-    _RETRYABLE_HTTP_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
+    _RETRYABLE_HTTP_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504, 520, 522, 524, 529})
     _HTTP_STATUS_PATTERNS = (
         re.compile(r"\bHTTP(?:/\d+(?:\.\d+)?)?\s+(?P<code>[1-5]\d{2})\b", re.IGNORECASE),
         re.compile(
@@ -235,7 +253,9 @@ class LLMProvider(ABC):
                 value = float(delay)
             except (TypeError, ValueError):
                 continue
-            if value > 0:
+            # Zero is a valid delay ("retry immediately"), not "skip this retry":
+            # an empty schedule means zero retries in `_call_with_retry`.
+            if value >= 0:
                 normalized.append(value)
         return tuple(normalized)
 
@@ -294,7 +314,7 @@ class LLMProvider(ABC):
                 continue
             if isinstance(value, int):
                 status_code = value
-            elif isinstance(value, str) and value.strip().isdigit():
+            elif isinstance(value, str) and value.strip().isdecimal():
                 status_code = int(value.strip())
             else:
                 continue

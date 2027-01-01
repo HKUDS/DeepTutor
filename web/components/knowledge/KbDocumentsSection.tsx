@@ -13,13 +13,14 @@ import {
   kbCanUploadDocuments,
   kbNeedsReindex,
   kbRequiresLightRagRebuildBeforeAppend,
+  knowledgeBaseRef,
   providerUsesEmbeddingMetadata,
   resolveKbStatus,
   uploadPolicyForProvider,
   validateFiles,
-  withArchiveUploads,
   type KnowledgeBase,
 } from "@/lib/knowledge-helpers";
+import { useScopedUploadPolicy } from "@/hooks/useScopedUploadPolicy";
 import type { TaskState } from "@/hooks/useKnowledgeProgress";
 import type { HistoryEntry } from "@/hooks/useKnowledgeHistory";
 import FileDropZone from "./FileDropZone";
@@ -100,10 +101,10 @@ export default function KbDocumentsSection({
   const isError = status === "error";
   const provider =
     kb.statistics?.rag_provider || kb.metadata?.rag_provider || "llamaindex";
-  const policyForProvider = uploadPolicyForProvider(
-    withArchiveUploads(uploadPolicy),
-    provider,
-  );
+  const kbPolicy = useScopedUploadPolicy(uploadPolicy, {
+    kbName: provider === "llamaindex" ? knowledgeBaseRef(kb) : "",
+  });
+  const policyForProvider = uploadPolicyForProvider(kbPolicy, provider);
   const publishedLightRagVersion =
     provider === "lightrag"
       ? kb.statistics?.index_versions?.find(

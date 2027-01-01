@@ -7,6 +7,7 @@ original transcript and successful summary watermark; read_source owns recall.
 from __future__ import annotations
 
 from collections import OrderedDict
+import hashlib
 import json
 import math
 import time
@@ -33,6 +34,7 @@ from deeptutor.services.session.model_history import (
     replay_history,
     summary_snapshot,
 )
+from deeptutor.services.session.scope import store_scope
 
 _SECTIONS = ("learner_state", "preferences", "open_items", "teaching_history", "source_anchors")
 MEMORY_NOTICE = (
@@ -55,6 +57,13 @@ MEMORY_NOTICE = (
 _TRUNCATION_BACKOFF_SECONDS = 15 * 60
 _TRUNCATION_BACKOFF_MAX = 256
 _truncation_backoff: OrderedDict[tuple[str, str, int], float] = OrderedDict()
+
+# A malformed or invalid completed response can recover on an immediate retry.
+# After two rejections for the same request, leave a short interval before
+# trying again. A zero value records the first rejection without a cooldown.
+_INVALID_RESPONSE_BACKOFF_SECONDS = 2 * 60
+_INVALID_RESPONSE_BACKOFF_MAX = 256
+_invalid_response_backoff: OrderedDict[tuple[str, str, str], float] = OrderedDict()
 
 # ContextBuilder._summarize() puts a one-line length instruction (about 20
 # tokens) before the memory material, and joined text can count a few tokens
@@ -155,6 +164,26 @@ def _memory_archive_ids(memory: str) -> set[str]:
     return {s for ids in lists if isinstance(ids, list) for s in ids if isinstance(s, str)}
 
 
+def _retain_prior_notes(data: dict, previous: str) -> None:
+    """Keep old evidence when the fold had room only for the new exchange."""
+    try:
+        prior = json.loads(previous)
+    except ValueError:
+        prior = None
+    if (
+        not isinstance(prior, dict)
+        or prior.get("version") != 1
+        or not all(isinstance(prior.get(section), list) for section in _SECTIONS)
+    ):
+        # Older sessions may carry plain-text memory without archive IDs.
+        data["learner_state"].insert(0, {"note": previous, "archive_ids": []})
+        return
+    for section in _SECTIONS:
+        data[section] = prior[section] + [
+            entry for entry in data[section] if entry not in prior[section]
+        ]
+
+
 def _memory_tokens(messages, summary):
     # The answer loop will append the current summary, so reserve it separately.
     tokens = _count_model_context_tokens(deduplicate_user_images(messages))
@@ -244,9 +273,9 @@ class MasteryContextBuilder(ContextBuilder):
         groups = history_groups(older)
         archived = [_archived_messages(g) if g and "id" in g[-1] else [] for g in groups]
 
-        def fits(count):
+        def fits(count, prior):
             sent = [message for part in archived[:count] for message in part]
-            material = _memory_material(self._fold_prior, sent)
+            material = _memory_material(prior, sent)
             return count_tokens(material) + self._fold_overhead <= limit
 
         # Binary search for the longest fitting prefix; each exchange is
@@ -255,15 +284,19 @@ class MasteryContextBuilder(ContextBuilder):
         start, end = 0, len(groups)
         while start < end:
             middle = (start + end + 1) // 2
-            if fits(middle):
+            if fits(middle, self._fold_prior):
                 start = middle
             else:
                 # A failed two-exchange probe distinguishes a budget bottleneck
                 # from a tail with only one exchange to archive.
                 self._pair_over_budget = middle == 2
                 end = middle - 1
-        # Not even the oldest exchange fits: _summarize() sends nothing, and the
-        # exchange stays in exact recall without moving the watermark.
+        # If only the existing memory prevents the oldest exchange from fitting,
+        # send that exchange whole and carry the old notes into the validated result.
+        self._fold_without_prior = not start and bool(groups and self._fold_prior) and fits(1, "")
+        if self._fold_without_prior:
+            start = 1
+            self._pair_over_budget = len(groups) > 1
         self._fold_skipped = bool(groups) and start == 0
         folded = sum(len(group) for group in groups[:start])
         return older[:folded], older[folded:] + recent
@@ -300,15 +333,42 @@ class MasteryContextBuilder(ContextBuilder):
     async def build(self, *, session_id, leaf_message_id=None, **kwargs):
         # Retained memory and generation are different budgets: reasoning
         # providers count hidden tokens in max_tokens too (#1926).
-        configured_limit = getattr(kwargs.get("llm_config"), "max_tokens", None)
+        llm_config = kwargs.get("llm_config")
+        configured_limit = getattr(llm_config, "max_tokens", None)
         self._generation_limit = (
             configured_limit if type(configured_limit) is int and configured_limit > 0 else 8192
         )
         # Changing the model or its max_tokens changes the key, so a fix on the
         # user's side takes effect on the next turn without waiting out the backoff.
-        self._backoff_model = str(getattr(kwargs.get("llm_config"), "model", "") or "")
-        self._fold_budget = self._history_budget(kwargs.get("llm_config"))
-        self._snapshot_headroom = self._headroom(kwargs.get("llm_config"))
+        self._backoff_model = str(getattr(llm_config, "model", "") or "")
+        # Credentials/headers can put the same model name behind a different
+        # provider account. Retain only a digest, never their values.
+        self._invalid_response_route_digest = hashlib.sha256(
+            json.dumps(
+                {
+                    name: getattr(llm_config, name, None)
+                    for name in (
+                        "model",
+                        "provider_name",
+                        "provider_mode",
+                        "binding",
+                        "base_url",
+                        "effective_url",
+                        "api_key",
+                        "extra_headers",
+                        "wire_api",
+                        "api_format",
+                        "api_version",
+                        "reasoning_effort",
+                        "context_window",
+                    )
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+            ).encode("utf-8")
+        ).hexdigest()
+        self._fold_budget = self._history_budget(llm_config)
+        self._snapshot_headroom = self._headroom(llm_config)
         self._fold_skipped = False
         # The store enforces the active user/session and the selected ancestor
         # chain. No filesystem path, arbitrary session selector, or global search.
@@ -394,8 +454,10 @@ class MasteryContextBuilder(ContextBuilder):
         groups = [g for g in history_groups(rows) if g and "id" in g[-1]]
         expected = {archive_id(g) for g in groups}
         previous = getattr(self, "_summary_prior", "")
+        without_prior = getattr(self, "_fold_without_prior", False)
+        prior_in_request = "" if without_prior else previous
         material = (
-            _memory_material(previous, [m for g in groups for m in _archived_messages(g)])
+            _memory_material(prior_in_request, [m for g in groups for m in _archived_messages(g)])
             if groups
             else source_text
         )
@@ -408,6 +470,32 @@ class MasteryContextBuilder(ContextBuilder):
             # The same call just came back truncated; skip it and let the
             # turn run on the bounded history it already degrades to.
             raise MemoryTruncated("Tutoring memory: skipped after a recent truncated response")
+        # Key the retry to the actual archived material, prior summary, and
+        # model route. Growing or editing the history, changing the language,
+        # or changing the model can produce a different request immediately.
+        # Only the digest is retained in the bounded cache.
+        request_digest = hashlib.sha256(
+            json.dumps(
+                [
+                    material,
+                    kwargs.get("language"),
+                    self._summary_instruction(kwargs.get("language", "en")),
+                    summary_budget,
+                    getattr(self, "_generation_limit", 8192),
+                    getattr(self, "_invalid_response_route_digest", ""),
+                ],
+                ensure_ascii=False,
+            ).encode("utf-8")
+        ).hexdigest()
+        response_key = (
+            store_scope(self.store).cache_key,
+            str(kwargs.get("session_id") or ""),
+            request_digest,
+        )
+        if _invalid_response_backoff.get(response_key, 0) > time.monotonic():
+            # No provider call took place. Let ContextBuilder retain the old
+            # watermark and bounded history without logging a new failure.
+            return "", []
         # A summary task needs learning evidence, not the full tutor persona,
         # 47 tool schemas, encrypted provider reasoning or current page pixels.
         try:
@@ -422,6 +510,7 @@ class MasteryContextBuilder(ContextBuilder):
             )
         except MemoryTruncated:
             _start_backoff(backoff_key)
+            _invalid_response_backoff.pop(response_key, None)
             raise
         try:
             data = json.loads(summary)
@@ -430,11 +519,11 @@ class MasteryContextBuilder(ContextBuilder):
             covered = data.get("covered_archive_ids")
             if not isinstance(covered, list) or not all(isinstance(s, str) for s in covered):
                 raise ValueError("Invalid memory coverage")
-            known = getattr(self, "_archive_ids", expected)
+            known = expected if without_prior else getattr(self, "_archive_ids", expected)
             # Entries may cite IDs retained in the prior memory, and some models
             # echo them as covered too. Accept those; still reject omitted or
             # unseen IDs, and store only the newly folded exchanges.
-            retained = _memory_archive_ids(previous) & known
+            retained = _memory_archive_ids(prior_in_request) & known
             if not expected <= set(covered) <= expected | retained:
                 raise ValueError("Memory omitted or invented an archived exchange")
             data["covered_archive_ids"] = [s for s in dict.fromkeys(covered) if s in expected]
@@ -458,6 +547,8 @@ class MasteryContextBuilder(ContextBuilder):
                     referenced.update(ids)
             if not expected <= referenced:
                 raise ValueError("Archived exchanges lack retained learning notes")
+            if without_prior:
+                _retain_prior_notes(data, previous)
             result = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
             # 4k is the generation target, not proof of truncation. Allow up
             # to 6k of complete validated notes; the 12k recent-history
@@ -465,8 +556,20 @@ class MasteryContextBuilder(ContextBuilder):
             # ignore max_tokens, so the compact payload has a hard ceiling.
             if count_tokens(result) > min(int(summary_budget * 1.5), 6144):
                 raise ValueError("Complete tutoring memory exceeded its retained budget")
+            _invalid_response_backoff.pop(response_key, None)
             return result, events
         except (ValueError, TypeError) as exc:
-            # ContextBuilder retries on a later turn; its watermark stays put.
+            # A first rejection gets an immediate retry. Further rejected
+            # responses for the same request restart the short cooldown.
+            retry_after = (
+                time.monotonic() + _INVALID_RESPONSE_BACKOFF_SECONDS
+                if response_key in _invalid_response_backoff
+                else 0.0
+            )
+            _invalid_response_backoff[response_key] = retry_after
+            _invalid_response_backoff.move_to_end(response_key)
+            while len(_invalid_response_backoff) > _INVALID_RESPONSE_BACKOFF_MAX:
+                _invalid_response_backoff.popitem(last=False)
+            # ContextBuilder keeps the watermark and bounded history intact.
             reason = "invalid JSON" if isinstance(exc, json.JSONDecodeError) else str(exc)
             raise ValueError(f"Tutoring memory: {reason}") from exc

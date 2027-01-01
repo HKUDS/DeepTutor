@@ -3,11 +3,12 @@
 import { scrollToSettingsElement } from "@/features/settings/navigation/settings-scroll";
 import Tooltip from "@/shared/ui/Tooltip";
 import { stageRegistryAction, type RegistryEdit } from "@/lib/provider-registry";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatConfiguredProviderName } from "@/lib/provider-branding";
+import { searchEngine, withEngine } from "@/lib/search-engine";
 import ProviderIcon from "@/components/common/ProviderIcon";
 import {
   useSettings,
@@ -16,19 +17,21 @@ import {
   type ServiceName,
 } from "@/features/settings/store/SettingsStore";
 import {
-  defaultModelFor,
   flattenModels,
   modelProvider,
-  providerAdapter,
+  modelProviderRef,
   providerIdentity,
   providerProbeInput,
-  providerRegistry,
-  providerServiceSupport,
+  updateProvider,
   SERVICE_TITLES,
   type ProviderSource,
+  type RegistryModelRow,
 } from "@/lib/provider-registry";
+import { clearWindow } from "@/lib/context-window-settings";
 import { voiceModelOptions } from "@/lib/voice-settings";
-import { BulkModelImport } from "./BulkModelImport";
+import { sourceBaseUrl } from "@/lib/provider-catalog";
+import { AddModelPanel } from "./AddModelPanel";
+import { ModelConnection } from "./ModelConnection";
 import { VoiceDiscoveryField } from "./VoiceDiscoveryField";
 import { VoiceModelFields } from "./VoiceModelFields";
 import { VoicePreviewPanel } from "./VoicePreviewPanel";
@@ -42,9 +45,8 @@ import {
   RegistryProbe,
   registryButton,
   registryDanger,
-  registryPrimary,
 } from "./RegistryControls";
-import { inputClass, selectClass, subPanelClass } from "./shared";
+import { selectClass, subPanelClass } from "./shared";
 import {
   WorkspaceDetailEmpty,
   WorkspaceRail,
@@ -52,7 +54,14 @@ import {
   workspaceCardClass,
 } from "./WorkspaceShell";
 
-import { randomUuid } from "@/lib/random-uuid";
+// Protocol labels keyed by the backend api_format value, mirroring
+// ServiceConfigEditor so both editors name the same format the same way.
+const PROTOCOL_LABELS: Record<string, string> = {
+  auto: "Auto (recommended)",
+  openai_chat: "OpenAI Chat Completions",
+  openai_responses: "OpenAI Responses",
+  anthropic: "Anthropic Messages",
+};
 type ModelPage = "llm" | "embedding" | "search" | "voice" | "multimodal";
 const PAGE_SERVICES: Record<ModelPage, ServiceName[]> = {
   llm: ["llm", "task"],
@@ -73,11 +82,10 @@ export function ModelsWorkspace({
   const {
     draft,
     providers,
-    connectionTargets,
     catalogEditable,
-    mutateCatalog,
     focusModel,
     clearFocusModel,
+    settingsLoading,
   } = useSettings();
   const services = PAGE_SERVICES[page];
   const rows = flattenModels(draft, services);
@@ -88,8 +96,7 @@ export function ModelsWorkspace({
   const [newService, setNewService] = useState<ServiceName>(
     initialService && services.includes(initialService) ? initialService : services[0],
   );
-  const [newProvider, setNewProvider] = useState("");
-  const [newModelId, setNewModelId] = useState("");
+  const [newSource, setNewSource] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   // The add panel and the selected row are what the URL says they are, so a
@@ -114,21 +121,10 @@ export function ModelsWorkspace({
     if (params.get("add") === "1") {
       setAdding(true);
       const requested = params.get("service") as ServiceName | null;
-      const effective =
-        requested && services.includes(requested) ? requested : newService;
       if (requested && services.includes(requested)) setNewService(requested);
-      const provider = params.get("provider");
-      const source = provider
-        ? selectable.find((p) => p.id === provider)
-        : undefined;
-      // A provider may arrive after the initial empty catalog. Retry hydration
-      // until it exists, but never overwrite user edits after that point.
-      if (provider && !source) return;
-      setNewProvider(source?.id ?? "");
-      setNewModelId(
-        params.get("model") ??
-          (source ? defaultModelFor(source, effective, connectionTargets, providers) : ""),
-      );
+      // An account may arrive after the initial empty catalog; the panel shows
+      // it as soon as it exists.
+      setNewSource(params.get("provider"));
       restoredPage.current = page;
     } else {
       const profileId = params.get("profile");
@@ -150,7 +146,7 @@ export function ModelsWorkspace({
     }
     // Resolve old profile links after the settings payload arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, draft, providers, connectionTargets]);
+  }, [page, draft]);
   // Apply refused a blank model and named it here, so the owning page opens
   // that row even when the URL stays on the same route.
   useEffect(() => {
@@ -189,70 +185,11 @@ export function ModelsWorkspace({
     revealDetail();
   };
   const selectedRow = rows.find((r) => r.key === selected);
-  // Providers and models can be created together in the same draft.
-  const sources = providerRegistry(draft);
-  const declared = (source: ProviderSource, service: ServiceName) =>
-    providerServiceSupport(source, service, connectionTargets, providers).enabled;
-  // Keep compatible custom connections available behind an explicit choice.
-  const selectable = sources.filter(
-    (source) => !("managed_by" in source.source && source.source.managed_by),
-  );
-  const chooseNewProvider = (id: string) => {
-    const source = id ? selectable.find((p) => p.id === id) : undefined;
-    const model = source
-      ? defaultModelFor(source, newService, connectionTargets, providers)
-      : "";
-    setNewProvider(id);
-    setNewModelId(model);
-    syncQuery({ provider: id || null, model });
-  };
-  const addSource = selectable.find((p) => p.id === newProvider);
-  const addModelOptions = addSource
-    ? [
-        ...new Set(
-          [
-            defaultModelFor(
-              addSource,
-              newService,
-              connectionTargets,
-              providers,
-            ),
-            ...(addSource.source.discovery?.models ?? [])
-              .filter(
-                (item) =>
-                  !item.services?.length ||
-                  item.services.includes(
-                    newService === "task" ? "llm" : newService,
-                  ),
-              )
-              .map((item) => item.id),
-          ].filter(Boolean),
-        ),
-      ]
-    : [];
   const start = () => {
     setAdding(true);
+    setNewSource(null);
     revealDetail();
-    const preferred = new URLSearchParams(window.location.search).get(
-      "provider",
-    );
-    const source =
-      preferred && selectable.some((p) => p.id === preferred)
-        ? selectable.find((p) => p.id === preferred)
-        : undefined;
-    setNewProvider(source?.id ?? "");
-    setNewModelId(
-      source
-        ? defaultModelFor(source, newService, connectionTargets, providers)
-        : "",
-    );
-    syncQuery({
-      add: "1",
-      service: newService,
-      provider: source?.id ?? null,
-      profile: null,
-      model: null,
-    });
+    syncQuery({ add: "1", service: newService, provider: null, profile: null, model: null });
   };
   const cancelAdd = () => {
     setAdding(false);
@@ -275,77 +212,10 @@ export function ModelsWorkspace({
           },
     );
   };
-  const create = (requested?: string[]) => {
-    const source = selectable.find((p) => p.id === newProvider);
-    if (!source) return;
-    const modelValue = newService === "search" ? "" : newModelId.trim();
-    if (!requested && newService !== "search" && !modelValue) return;
-    const existing = new Set(
-      flattenModels(draft, [newService])
-        .filter((row) => modelProvider(draft, row.service, row.profile, row.model)?.id === source.id)
-        .map((row) => row.model?.model),
-    );
-    const values = requested
-      ? [...new Set(requested.map((id) => id.trim()).filter(Boolean))].filter((id) => !existing.has(id))
-      : [modelValue];
-    if (!values.length) return;
-    const entries = values.map((value) => ({
-      value,
-      profileId: `${newService}-profile-${randomUuid()}`,
-      modelId: `${newService}-model-${randomUuid()}`,
-    }));
-    const { profileId, modelId } = entries[0];
-    const ref = providerAdapter(
-      source,
-      newService,
-      connectionTargets,
-      providers,
-    );
-    const target = providers[newService]?.find((p) => p.value === ref.binding);
-    mutateCatalog((next) => {
-      for (const { value, profileId, modelId } of entries) {
-        const profile: CatalogProfile = {
-          id: profileId,
-          name: source.name,
-          binding: ref.binding,
-          provider: newService === "search" ? ref.binding : undefined,
-          provider_ref: ref,
-          api_key: "",
-          base_url: "",
-          api_version: "",
-          models:
-            newService === "search"
-              ? []
-              : [
-                  {
-                    id: modelId,
-                    model: value,
-                    name: value,
-                    provider_ref: ref,
-                    ...(newService === "tts"
-                      ? {
-                          voice: "",
-                          response_format:
-                            voiceModelOptions(
-                              target?.voice_options,
-                              value,
-                            )?.formats[0] || "mp3",
-                        }
-                      : {}),
-                  },
-                ],
-        };
-        if (newService === "search") profile.display_name = source.name;
-        next.services[newService].profiles.push(profile);
-      }
-    });
-    setSelected(
-      newService === "search"
-        ? `${newService}:${profileId}`
-        : `${newService}:${profileId}:${modelId}`,
-    );
+  const added = ({ service, profileId, modelId }: { service: ServiceName; profileId: string; modelId?: string }) => {
+    setSelected([service, profileId, ...(modelId ? [modelId] : [])].join(":"));
     setAdding(false);
-    setNewModelId("");
+    setNewSource(null);
     setQuery("");
     setFilter("all");
     syncQuery({
@@ -353,7 +223,7 @@ export function ModelsWorkspace({
       service: null,
       provider: null,
       profile: profileId,
-      model: newService === "search" ? null : modelId,
+      model: modelId ?? null,
     });
   };
   if (!catalogEditable)
@@ -372,19 +242,30 @@ export function ModelsWorkspace({
   const addLabel = t(
     page === "search" ? "Add search configuration" : "Add model",
   );
+  const addPanel = (
+    <AddModelPanel
+      services={PAGE_SERVICES[page].filter((item) => item !== "task")}
+      service={newService}
+      sourceId={newSource}
+      initialModel={new URLSearchParams(window.location.search).get("model") ?? ""}
+      onService={(value) => {
+        setNewService(value);
+        setNewSource(null);
+        syncQuery({ service: value, provider: null, model: null });
+      }}
+      onSource={(id) => {
+        setNewSource(id);
+        syncQuery({ provider: id, model: null });
+      }}
+      onAdded={added}
+      onCancel={rows.length ? cancelAdd : undefined}
+    />
+  );
+  // With nothing configured there is no list to show beside the first step.
+  if (!rows.length)
+    return settingsLoading ? <div className="min-h-48" aria-busy="true" /> : addPanel;
   return (
     <div className="space-y-5">
-      {!sources.length && (
-        <div className="rounded-xl border border-[var(--border)] p-5 text-sm">
-          <p>{t("Add a provider before adding models.")}</p>
-          <Link
-            href="/settings/connections"
-            className="mt-3 inline-block underline underline-offset-4"
-          >
-            {t("Go to providers")}
-          </Link>
-        </div>
-      )}
       <WorkspaceSplit
         rail={
           <WorkspaceRail
@@ -451,6 +332,10 @@ export function ModelsWorkspace({
                 row.profile.display_name ||
                 (row.model ? t("New model") : row.profile.name);
               const providerName = provider ? formatConfiguredProviderName(provider.provider, provider.name, uiLanguage) : t("Provider unavailable");
+              const engine =
+                row.service === "search"
+                  ? searchEngine(row.profile, provider, providers.search, uiLanguage)
+                  : undefined;
               const editing = !adding && row.key === selected;
               return (
                 <button
@@ -462,7 +347,7 @@ export function ModelsWorkspace({
                 >
                   <span className="flex items-center gap-2">
                     <ProviderIcon
-                      provider={provider?.provider || "custom"}
+                      provider={engine?.id || provider?.provider || "custom"}
                       size={15}
                     />
                     <span className="min-w-0 flex-1 truncate text-[14px] font-medium">
@@ -478,7 +363,13 @@ export function ModelsWorkspace({
                     )}
                   </span>
                   <span className="mt-1 flex items-center gap-1.5 pl-[23px] text-[12px] text-[var(--muted-foreground)]">
-                    <span className="max-w-[45%] truncate">{providerName}</span>
+                    {engine ? (
+                      // Wraps rather than truncates: the engine comes last and is
+                      // the part this line is here to say.
+                      <span className="min-w-0 break-words">{withEngine(providerName, engine)}</span>
+                    ) : (
+                      <span className="max-w-[45%] truncate">{providerName}</span>
+                    )}
                     {row.model?.model && (
                       <>
                         <span aria-hidden>·</span>
@@ -503,38 +394,11 @@ export function ModelsWorkspace({
                 rendering below it, so two things claimed to be "currently
                 configuring". Cancel returns to whatever was open before. */}
             {adding ? (
-              <AddModelPanel
-                page={page}
-                service={newService}
-                onService={(value) => {
-                  setNewService(value);
-                  setNewProvider("");
-                  setNewModelId("");
-                  syncQuery({ service: value, provider: null, model: null });
-                }}
-                provider={newProvider}
-                onProvider={chooseNewProvider}
-                modelId={newModelId}
-                onModelId={(value) => {
-                  setNewModelId(value);
-                  syncQuery({ model: value });
-                }}
-                modelOptions={addModelOptions}
-                sources={selectable}
-                declared={(source) => declared(source, newService)}
-                existingModels={flattenModels(draft, [newService])
-                  .filter((row) => modelProvider(draft, row.service, row.profile, row.model)?.id === newProvider)
-                  .map((row) => row.model?.model || "")}
-                onImport={create}
-                onCreate={() => create()}
-                onCancel={cancelAdd}
-              />
+              addPanel
             ) : selectedRow ? (
               <ModelEditor
                 key={selectedRow.key}
                 row={selectedRow}
-                sources={selectable}
-                declared={(source) => declared(source, selectedRow.service)}
                 onRemoved={() => {
                   setSelected(null);
                   syncQuery({ profile: null, model: null });
@@ -556,206 +420,24 @@ export function ModelsWorkspace({
   );
 }
 
-/** Group known adapters before explicitly requested custom connections. */
-function ProviderOptions({
-  sources,
-  declared,
-}: {
-  sources: ProviderSource[];
-  declared: (source: ProviderSource) => boolean;
-}) {
-  const { t, i18n } = useTranslation();
-  const uiLanguage = i18n?.resolvedLanguage ?? i18n?.language ?? "en";
-  const option = (p: ProviderSource) => (
-    <option key={p.id} value={p.id}>
-      {formatConfiguredProviderName(p.provider, p.name, uiLanguage)}
-    </option>
-  );
-  const unverified = sources.filter((source) => !declared(source));
-  if (!unverified.length) return <>{sources.map(option)}</>;
-  const known = sources.filter(declared);
-  return (
-    <>
-      {known.length > 0 && (
-        <optgroup label={t("Supported for this model type")}>
-          {known.map(option)}
-        </optgroup>
-      )}
-      <optgroup label={t("Not on record — verify with the model test")}>
-        {unverified.map(option)}
-      </optgroup>
-    </>
-  );
-}
-
-/**
- * The add flow. It lives in the detail pane, opposite the list, because that is
- * the one place on the page that means "what you are configuring right now" —
- * and only one thing can be there at a time.
- */
-function AddModelPanel({
-  page,
-  service,
-  onService,
-  provider,
-  onProvider,
-  modelId,
-  onModelId,
-  modelOptions,
-  sources,
-  declared,
-  onCreate,
-  onImport,
-  existingModels,
-  onCancel,
-}: {
-  page: ModelPage;
-  service: ServiceName;
-  onService: (value: ServiceName) => void;
-  provider: string;
-  onProvider: (value: string) => void;
-  modelId: string;
-  onModelId: (value: string) => void;
-  modelOptions: string[];
-  sources: ProviderSource[];
-  declared: (source: ProviderSource) => boolean;
-  onCreate: () => void;
-  onImport: (models: string[]) => void;
-  existingModels: string[];
-  onCancel: () => void;
-}) {
-  const { t } = useTranslation();
-  const [custom, setCustom] = useState(false);
-  const visible = sources.filter(source => declared(source) || (service !== "search" && custom && source.source.service_overrides?.[service === "task" ? "llm" : service]?.enabled !== false));
-  const title = t(
-    page === "search" ? "Add search configuration" : "Add model",
-  );
-  return (
-    <section aria-label={title} className={`min-w-0 p-5 ${subPanelClass}`}>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-base font-semibold">{title}</h3>
-        <Link
-          href="/settings/connections"
-          className="shrink-0 text-[13px] text-[var(--muted-foreground)] underline underline-offset-4 transition-colors hover:text-[var(--foreground)]"
-        >
-          {t("Manage providers")}
-        </Link>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {(page === "voice" || page === "multimodal") && (
-          <label className="space-y-1.5 text-[13px] font-medium">
-            <span className="block">{t("Model type")}</span>
-            <select
-              className={selectClass}
-              value={service}
-              onChange={(e) => onService(e.target.value as ServiceName)}
-            >
-              {PAGE_SERVICES[page].map((s) => (
-                <option key={s} value={s}>
-                  {t(SERVICE_TITLES[s])}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <label className="space-y-1.5 text-[13px] font-medium">
-          <span className="block">{t("Configured provider")}</span>
-          <select
-            aria-label={t("Configured provider")}
-            className={selectClass}
-            value={provider}
-            onChange={(e) => onProvider(e.target.value)}
-          >
-            <option value="">{t("Choose a provider")}</option>
-            <ProviderOptions sources={visible} declared={declared} />
-          </select>
-        </label>
-      </div>
-      {service !== "search" && sources.some(source => !declared(source)) && <label className="mt-3 flex items-center gap-2 text-[13px]">
-        <input type="checkbox" checked={custom} onChange={e => { setCustom(e.target.checked); onProvider(""); }} />
-        {t("settings.serviceConfig.custom")}
-      </label>}
-      {service !== "search" && visible.find((source) => source.id === provider) && (
-        <BulkModelImport
-          source={visible.find((source) => source.id === provider)!}
-          service={service}
-          existingModels={existingModels}
-          onImport={onImport}
-        />
-      )}
-      {/* A model row cannot be created without an ID, so the field lives here
-          rather than only in the editor: the empty row used to reach the draft
-          and blocked Apply from a page that could not show it. */}
-      {service !== "search" && (
-        <div className="mt-4 max-w-md">
-          <RegistryModelIdField
-            label={t("Model ID")}
-            value={modelId}
-            options={modelOptions}
-            onChange={onModelId}
-            placeholder={t("Choose a listed model or enter a model ID")}
-            required
-          />
-          {!modelId.trim() && (
-            <p className="mt-1.5 text-[13px] text-[var(--muted-foreground)]">
-              {t("Model ID is required.")}
-            </p>
-          )}
-        </div>
-      )}
-      <p className="mt-3 text-[13px] leading-relaxed text-[var(--muted-foreground)]">
-        {t(service === "search" ? "settings.serviceConfig.search" : service === "videogen" ? "settings.serviceConfig.video" : "settings.serviceConfig.providers")}
-      </p>
-      <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-[color-mix(in_srgb,var(--border)_70%,transparent)] pt-4">
-        <button
-          type="button"
-          disabled={
-            !provider ||
-            !visible.some(source => source.id === provider) ||
-            (service !== "search" && !modelId.trim())
-          }
-          onClick={onCreate}
-          className={registryPrimary}
-        >
-          {t("Continue")}
-        </button>
-        <button type="button" onClick={onCancel} className={registryButton}>
-          {t("Cancel")}
-        </button>
-      </div>
-    </section>
-  );
-}
-
-type ModelRow = ReturnType<typeof flattenModels>[number];
 function ModelEditor({
   row,
-  sources,
-  declared,
   onRemoved,
 }: {
-  row: ModelRow;
-  sources: ProviderSource[];
-  declared: (source: ProviderSource) => boolean;
+  row: RegistryModelRow;
   onRemoved: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const uiLanguage = i18n?.resolvedLanguage ?? i18n?.language ?? "en";
-  const [custom, setCustom] = useState(false);
-  const {
-    draft,
-    providers,
-    connectionTargets,
-    mutateCatalog,
-    applying,
-  } = useSettings();
-  const stageRegistry = async (edit: RegistryEdit) => {
+  const { draft, providers, mutateCatalog, applying } = useSettings();
+  const stage = (edit: RegistryEdit) =>
     mutateCatalog((next) => stageRegistryAction(next, edit));
-    return true;
-  };
   const { service, profile, model } = row;
   const provider = modelProvider(draft, service, profile, model);
-  const visible = sources.filter(source => declared(source) || source.id === provider?.id || (service !== "search" && custom && source.source.service_overrides?.[service === "task" ? "llm" : service]?.enabled !== false));
+  const engine =
+    service === "search"
+      ? searchEngine(profile, provider, providers.search, uiLanguage)
+      : undefined;
   const speechProvider = (provider?.source.service_overrides?.[service]?.enabled && provider.source.service_overrides[service]?.binding) || model?.provider_ref?.binding || profile.provider_ref?.binding || provider?.provider || profile.binding || "custom";
   const speechOptions = providers[service]?.find(p => p.value === speechProvider)?.voice_options;
   const speechPreset = voiceModelOptions(speechOptions, model?.model ?? "");
@@ -808,13 +490,13 @@ function ModelEditor({
           if (!after.speed) delete target.speed;
         }
       }
+      if (
+        service === "llm" &&
+        field === "model" &&
+        target.model !== value
+      ) clearWindow(target);
       Object.assign(target, { [field]: value });
       if (field === "name" && managed) target.user_name = String(value);
-      if (field === "context_window") {
-        target.context_window_source = value ? "manual" : "default";
-        delete target.context_window_tokens;
-        delete target.context_window_detected_at;
-      }
     });
   const updateSearch = (field: string, value: unknown) =>
     mutateCatalog((next) => {
@@ -823,19 +505,46 @@ function ModelEditor({
       );
       if (target) Object.assign(target, { [field]: value });
     });
-  const chooseProvider = (id: string) => {
-    const source = sources.find((p) => p.id === id);
-    if (!source) return;
-    const ref = providerAdapter(source, service, connectionTargets, providers);
-    if (model) update("provider_ref", ref);
-    else updateSearch("provider_ref", ref);
-    setListed(null);
-  };
+  const protocolOption =
+    providers[service]?.find((p) => p.value === provider?.provider) ??
+    providers.llm?.find((p) => p.value === provider?.provider);
+  const protocolFormats = protocolOption?.api_formats ?? [];
+  const usesProfileProvider =
+    providerIdentity(modelProviderRef(service, profile, model)) ===
+    providerIdentity(modelProviderRef(service, profile, null));
+  const showProtocol =
+    (service === "llm" || service === "task") &&
+    Boolean(model) &&
+    !managed &&
+    usesProfileProvider &&
+    protocolFormats.length > 1;
+  const profileProtocol = profile.api_format || "auto";
+  const inheritedProtocol =
+    provider?.source.api_format ||
+    protocolOption?.default_api_format ||
+    "auto";
+  const effectiveProtocol =
+    profileProtocol !== "auto" ? profileProtocol : inheritedProtocol;
+  const updateProfileProtocol = (value: string) =>
+    mutateCatalog((next) => {
+      const target = next.services[service].profiles.find(
+        (p) => p.id === profile.id,
+      );
+      if (!target) return;
+      target.api_format = value as CatalogProfile["api_format"];
+      // Keep wire_api in step the way the backend normalization will.
+      target.wire_api =
+        value === "openai_responses"
+          ? "responses"
+          : value === "openai_chat"
+            ? "chat_completions"
+            : "auto";
+    });
   const list = (listed && listed.provider === provider?.id
       ? listed.models : provider?.source.discovery?.models || [])
-      .filter(item => !item.services?.length || item.services.includes(service === "task" ? "llm" : service));
-  const remove = async () => {
-    await stageRegistry({ kind: "model", service, profile_id: profile.id, model_id: model?.id, delete: true });
+      .filter(item => !item.services || item.services.includes(service === "task" ? "llm" : service));
+  const remove = () => {
+    stage({ kind: "model", service, profile_id: profile.id, model_id: model?.id, delete: true });
     onRemoved();
   };
 
@@ -868,10 +577,21 @@ function ModelEditor({
             model ? update("name", value) : updateSearch("display_name", value)
           }
         />
+        {/* Beside the name it explains, and only where that name reaches chat. */}
+        {service === "llm" && (
+          <p className="mt-1 text-[13px] leading-relaxed text-[var(--muted-foreground)]">
+            {t(
+              "The display name is used in chat. Double-click the name above or use the edit button to rename it.",
+            )}
+          </p>
+        )}
         <div className="mt-2 flex items-center gap-2 text-[13px] text-[var(--muted-foreground)]">
-          <ProviderIcon provider={provider?.provider || "custom"} size={16} />
+          <ProviderIcon provider={engine?.id || provider?.provider || "custom"} size={16} />
           <span className="break-all">
-            {provider ? formatConfiguredProviderName(provider.provider, provider.name, uiLanguage) : t("Provider unavailable")}
+            {withEngine(
+              provider ? formatConfiguredProviderName(provider.provider, provider.name, uiLanguage) : t("Provider unavailable"),
+              engine,
+            )}
           </span>
         </div>
         {model?.model && (
@@ -882,48 +602,8 @@ function ModelEditor({
       </header>
       <div className="space-y-6 p-4 sm:p-6">
         {service === "embedding" && model && <EmbeddingModelUsage key={JSON.stringify([profile.id, model.id])} profileId={profile.id} modelId={model.id} />}
+        <ModelConnection key={JSON.stringify(["connection", profile.id, model?.id])} row={row} managed={managed} />
         <div className="grid gap-x-5 gap-y-4 lg:grid-cols-2">
-          <div className="space-y-2">
-            <label className="block space-y-1.5 text-[13px] font-medium">
-              <span className="block">{t("Configured provider")}</span>
-              <select
-                aria-label={t("Configured provider")}
-                className={selectClass}
-                disabled={managed}
-                value={provider?.id || ""}
-                onChange={(e) => chooseProvider(e.target.value)}
-              >
-                <option value="" disabled>
-                  {t("Choose a provider")}
-                </option>
-                {provider && !sources.some((p) => p.id === provider.id) && (
-                  <option value={provider.id}>{formatConfiguredProviderName(provider.provider, provider.name, uiLanguage)}</option>
-                )}
-                <ProviderOptions sources={visible} declared={declared} />
-              </select>
-            </label>
-            {service !== "search" && sources.some(source => !declared(source) && source.id !== provider?.id) && <label className="flex items-center gap-2 text-[13px]">
-              <input type="checkbox" checked={custom} disabled={managed} onChange={e => setCustom(e.target.checked)} />
-              {t("settings.serviceConfig.custom")}
-            </label>}
-            {/* Why the test below matters more here: nothing vouches for this
-                pairing yet, so say what request it will actually make. */}
-            {provider && !declared(provider) && (
-              <p className="text-[13px] leading-relaxed text-[var(--muted-foreground)]">
-                {t(
-                  service === "search"
-                    ? "settings.serviceConfig.unsupportedSearch"
-                    : service === "videogen" ? "settings.serviceConfig.video" : "settings.serviceConfig.providers",
-                )}
-              </p>
-            )}
-            <Link
-              href={`/settings/connections${provider ? `?provider=${encodeURIComponent(provider.id)}` : ""}`}
-              className="inline-block text-[13px] text-[var(--muted-foreground)] underline underline-offset-4 transition-colors hover:text-[var(--foreground)]"
-            >
-              {t("Manage provider connection")}
-            </Link>
-          </div>
           {model && (
             <div className="space-y-2">
               <RegistryModelIdField
@@ -936,51 +616,90 @@ function ModelEditor({
                 required={!managed}
                 invalid={modelIdMissing}
               />
+            </div>
+          )}
+          {showProtocol && (
+            <div className="space-y-2">
+              <label className="block space-y-1.5 text-[13px] font-medium">
+                <span className="block">{t("API format")}</span>
+                <select
+                  aria-label={t("API format")}
+                  className={selectClass}
+                  value={profileProtocol}
+                  onChange={(e) => updateProfileProtocol(e.target.value)}
+                >
+                  <option value="auto">
+                    {t("Inherit from provider ({{format}})", {
+                      format: t(
+                        PROTOCOL_LABELS[inheritedProtocol] ??
+                          inheritedProtocol,
+                      ),
+                    })}
+                  </option>
+                  {protocolFormats
+                    .filter((format) => format !== "auto")
+                    .map((format) => (
+                      <option key={format} value={format}>
+                        {t(PROTOCOL_LABELS[format] ?? format)}
+                      </option>
+                    ))}
+                  {profileProtocol !== "auto" &&
+                    !protocolFormats.includes(profileProtocol) && (
+                      <option value={profileProtocol}>
+                        {t(
+                          PROTOCOL_LABELS[profileProtocol] ?? profileProtocol,
+                        )}
+                      </option>
+                    )}
+                </select>
+              </label>
               <p className="text-[13px] leading-relaxed text-[var(--muted-foreground)]">
-                {t(
-                  "The display name is used in chat. Double-click the name above or use the edit button to rename it.",
-                )}
+                {profileProtocol !== "auto"
+                  ? t(
+                      "Effective protocol: {{format}}, set on this profile.",
+                      {
+                        format: t(
+                          PROTOCOL_LABELS[effectiveProtocol] ??
+                            effectiveProtocol,
+                        ),
+                      },
+                    )
+                  : t(
+                      "Effective protocol: {{format}}, inherited from the provider.",
+                      {
+                        format: t(
+                          PROTOCOL_LABELS[effectiveProtocol] ??
+                            effectiveProtocol,
+                        ),
+                      },
+                    )}{" "}
+                {profile.models.length > 1 &&
+                  t("Applies to all {{count}} models in this profile.", {
+                    count: profile.models.length,
+                  })}
               </p>
             </div>
           )}
           {service === "search" && (
-            <div className="space-y-2">
-              <RegistryField
-                label={t("Maximum results")}
-                type="number"
-                value={String(profile.max_results ?? 5)}
-                onChange={(value) =>
-                  updateSearch(
-                    "max_results",
-                    Math.max(1, Math.min(10, Number(value) || 5)),
-                  )
-                }
-              />
-              <p className="text-[13px] leading-relaxed text-[var(--muted-foreground)]">
-                {t(
-                  "Search APIs use an engine configuration rather than a model ID or context window.",
-                )}
-              </p>
-            </div>
+            <p className="text-[13px] leading-relaxed text-[var(--muted-foreground)]">
+              {t(
+                "Search APIs use an engine configuration rather than a model ID or context window.",
+              )}
+            </p>
           )}
         </div>
         {model && provider && !managed && service !== "search" && (
           <details open={service === "llm" || service === "task" || service === "embedding"}>
           <summary className="mb-3 cursor-pointer text-[13px] text-[var(--muted-foreground)]">{t("settings.serviceConfig.discovery")}</summary>
           <RegistryProbe
-            input={providerProbeInput(
-              provider,
-              providers[provider.service || "llm"]?.find(
-                (p) => p.value === provider.provider,
-              )?.base_url ||
-                providers[service]?.find((p) => p.value === provider.provider)
-                  ?.base_url,
-            )}
+            input={providerProbeInput(provider, sourceBaseUrl(provider, providers))}
             discovery={provider.source.discovery}
-            listing
-            onResult={(result) =>
-              setListed({ provider: provider.id, models: result.models })
-            }
+            onResult={(result) => {
+              setListed({ provider: provider.id, models: result.models });
+              if (service === "llm" && result.status === "connected") {
+                mutateCatalog((next) => updateProvider(next, provider.ref, "discovery", result));
+              }
+            }}
           />
           </details>
         )}
@@ -1000,7 +719,7 @@ function ModelEditor({
             type="button"
             disabled={applying || !savedModel || Boolean(active) || modelIdMissing}
             onClick={() =>
-              void stageRegistry({
+              stage({
                 kind: "default",
                 service,
                 profile_id: profile.id,
@@ -1017,7 +736,7 @@ function ModelEditor({
               type="button"
               aria-label={t(service === "search" ? "settings.serviceConfig.removeSearch" : "Remove model")}
               disabled={applying || managed || assignedToTask}
-              onClick={() => void remove()}
+              onClick={remove}
               className={`${registryDanger} ml-auto`}
             >
               <Trash2 size={14} />
@@ -1041,7 +760,6 @@ function ModelParameters({
   managed: boolean;
 }) {
   const { t } = useTranslation();
-  const contextId = useId();
   const language = service === "llm" || service === "task";
   const fields: [keyof CatalogModel, string][] =
     service === "embedding"
@@ -1074,50 +792,7 @@ function ModelParameters({
     <div className="space-y-4">
       {language && (
         <div className="space-y-4">
-          {/* Two knobs of the same kind, so they sit side by side instead of
-              stacking into one more column of full-width inputs. */}
-          <div className="grid gap-x-5 gap-y-4 lg:grid-cols-2">
-            <div className="space-y-2">
-              {/* The heading *is* this field's label. It used to sit above a
-                  second one that said the same thing, which read as a repeat
-                  and — the visible part — pushed this input a whole label row
-                  below the select beside it, so the pair never lined up. */}
-              <div className="space-y-1.5">
-                <div className="flex min-h-5 flex-wrap items-center justify-between gap-2">
-                  <label htmlFor={contextId} className="text-[13px] font-medium">
-                    {t("Context length (tokens)")}
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => update("context_window", "")}
-                    disabled={
-                      managed ||
-                      !(model.context_window || model.context_window_tokens)
-                    }
-                    className="rounded text-[13px] text-[var(--muted-foreground)] underline underline-offset-4 transition-colors hover:text-[var(--foreground)] disabled:opacity-40 disabled:hover:text-[var(--muted-foreground)]"
-                  >
-                    {t("Use default")}
-                  </button>
-                </div>
-                <input
-                  id={contextId}
-                  type="number"
-                  className={inputClass}
-                  value={
-                    model.context_window ??
-                    String(model.context_window_tokens || "")
-                  }
-                  disabled={managed}
-                  onChange={(e) => update("context_window", e.target.value)}
-                  placeholder={t("Default")}
-                />
-              </div>
-              <p className="text-[13px] leading-relaxed text-[var(--muted-foreground)]">
-                {t(
-                  "Keep the default, enter a custom value, or use the detected value after testing. Testing does not overwrite your choice.",
-                )}
-              </p>
-            </div>
+          <div className="max-w-md">
             <div className="space-y-1.5">
               <p className="flex min-h-5 items-center text-[13px] font-medium">
                 {t("Reasoning effort")}
