@@ -3,11 +3,13 @@
 Bytes-in, text-out. Used by the chat turn runtime to inline the text of
 user-dropped files into the ``effective_user_message`` sent to the LLM.
 
-Three format families:
+Four format families:
   * **Binary Office** (.pdf / .docx / .xlsx / .pptx) — parsed with pymupdf /
     python-docx / openpyxl / python-pptx.
   * **EPUB** (.epub) — ZIP of XHTML documents; text is pulled in the OPF
     spine reading order using only the standard library.
+  * **ZIP** (.zip, chat attachments only) — a digest of what the archive holds;
+    see :mod:`deeptutor.utils.archive_digest`.
   * **Text-like** (plain text, Markdown, source code, JSON, XML, CSV, …) —
     the extension set is imported from ``FileTypeRouter.TEXT_EXTENSIONS`` so
     the chat composer accepts every format the knowledge-base pipeline
@@ -33,6 +35,7 @@ from typing import Any
 from urllib.parse import unquote
 import zipfile
 
+from deeptutor.utils.archive_digest import describe_zip
 from deeptutor.utils.document_images import (
     EmbeddedImage,
     build_marker,
@@ -309,6 +312,22 @@ def _extract_document(
     return (_truncate(text, max_chars) if max_chars is not None else text), images
 
 
+def _extract_zip(
+    filename: str, data: bytes, *, max_bytes: int, max_chars: int
+) -> tuple[str, tuple[EmbeddedImage, ...]]:
+    if len(data) > max_bytes:
+        raise DocumentTooLargeError(
+            f"{filename} exceeds the {max_bytes // (1024 * 1024)} MB per-file limit",
+            filename=filename,
+        )
+    try:
+        return describe_zip(data, max_chars=max_chars), ()
+    except zipfile.BadZipFile as exc:
+        raise CorruptDocumentError(
+            f"{filename} is not a readable ZIP archive ({exc})", filename=filename
+        ) from exc
+
+
 def extract_text_from_path(
     file_path: str | Path,
     *,
@@ -467,7 +486,9 @@ def _extract_pdf(data: bytes, filename: str) -> tuple[str, tuple[EmbeddedImage, 
         ) from exc
 
 
-def _extract_docx(data: bytes, filename: str) -> str:
+def _extract_docx(
+    data: bytes, filename: str, *, prepare_xml: Callable[[Any], None] | None = None
+) -> str:
     """Body text with inline ``[图片 N: name]`` markers where images sit.
 
     The rich OOXML walk is primary: it sees table text that ``doc.paragraphs``
@@ -476,7 +497,7 @@ def _extract_docx(data: bytes, filename: str) -> str:
     XML parser refuses.
     """
     try:
-        rich = extract_docx_rich(data)
+        rich = extract_docx_rich(data, prepare_xml=prepare_xml)
     except Exception as exc:
         rich = None
         logger.info("docx rich extraction failed on %s; falling back: %s", filename, exc)
@@ -509,7 +530,7 @@ def _extract_docx(data: bytes, filename: str) -> str:
             primary_error = exc
             logger.info("python-docx failed on %s; falling back to raw OOXML: %s", filename, exc)
 
-    fallback = _extract_docx_ooxml(data, filename)
+    fallback = _extract_docx_ooxml(data, filename, prepare_xml=prepare_xml)
     # The raw OOXML path shares the namespace-aware renderer used by rich
     # extraction, so it preserves native math and table content that
     # python-docx's ``Paragraph.text`` can silently flatten or omit. Prefer it
@@ -556,6 +577,9 @@ def _extract_xlsx(data: bytes, filename: str) -> str:
     try:
         sheets: list[str] = []
         for ws in wb.worksheets:
+            # Stream each row to its actual end. A stale sheet range can hide cells,
+            # and padding every row to the widest one wastes the chat text budget.
+            ws.reset_dimensions()
             rows: list[str] = []
             for row in ws.iter_rows(values_only=True):
                 row_text = "\t".join(str(cell) if cell is not None else "" for cell in row)
@@ -687,6 +711,8 @@ class _EpubHTMLTextParser(HTMLParser):
             self._ignored_depth += 1
         elif not self._ignored_depth and tag == "br":
             self.parts.append("\n")
+        elif not self._ignored_depth and tag in _EPUB_BLOCK_TAGS:
+            self.parts.append("\n\n")
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
@@ -707,11 +733,14 @@ def _epub_render_text(element: Any, parts: list[str]) -> None:
 
     Element text is emitted before its children and each child's tail after
     it, preserving the document's word spacing. Block-level tags contribute a
-    paragraph break; ``script``/``style`` subtrees are dropped entirely.
+    paragraph break on both sides, so a nested block does not run into its
+    parent's text; ``script``/``style`` subtrees are dropped entirely.
     """
     tag = _local_name(element.tag) if isinstance(element.tag, str) else ""
     if tag in {"head", "script", "style"}:
         return
+    if tag in _EPUB_BLOCK_TAGS:
+        parts.append("\n\n")
     if element.text:
         parts.append(element.text)
     if tag == "br":
@@ -778,10 +807,30 @@ def _epub_is_packaging_residue(name: str) -> bool:
     return any(part == "__MACOSX" or part.startswith(".") for part in name.split("/") if part)
 
 
+def _epub_archive_member(path: str, name_set: set[str], archive_prefix: str = "") -> str:
+    """Normalize a package-internal reference to an archive member name.
+
+    OCF files live at the package root, so a root-absolute reference such as
+    ``/OEBPS/ch1.xhtml`` names ``OEBPS/ch1.xhtml`` in an ordinary EPUB and
+    ``Book/OEBPS/ch1.xhtml`` when the whole package has an archive wrapper.
+    """
+    member = posixpath.normpath(path)
+    if member in name_set:
+        return member
+    rooted = member.lstrip("/")
+    if member.startswith("/") and archive_prefix:
+        wrapped = posixpath.join(archive_prefix, rooted)
+        if wrapped in name_set:
+            return wrapped
+    if rooted in name_set:
+        return rooted
+    return member
+
+
 def _epub_open_package(
     zf: zipfile.ZipFile,
     filename: str,
-) -> tuple[list[str], str, Any | None]:
+) -> tuple[list[str], str, str, Any | None]:
     """Locate an EPUB's package document: content members, OPF path, OPF root.
 
     The standard chain is ``META-INF/container.xml`` -> ``rootfile`` -> OPF.
@@ -795,12 +844,12 @@ def _epub_open_package(
     names = [name for name in zf.namelist() if not _epub_is_packaging_residue(name)]
     container = next((name for name in names if name.endswith(_EPUB_CONTAINER_PATH)), "")
     if not container:
-        return names, "", None
+        return names, "", "", None
     prefix = container[: -len(_EPUB_CONTAINER_PATH)]
 
     container_root = _epub_parse_member(zf, container, filename)
     if container_root is None:
-        return names, "", None
+        return names, prefix, "", None
 
     rootfile = ""
     for node in container_root.iter():
@@ -808,10 +857,13 @@ def _epub_open_package(
             rootfile = node.get("full-path") or ""
             break
     opf_path = f"{prefix}{rootfile}" if rootfile else ""
-    if not opf_path or opf_path not in set(names):
-        return names, "", None
+    if not opf_path:
+        return names, prefix, "", None
+    opf_path = _epub_archive_member(opf_path, set(names))
+    if opf_path not in set(names):
+        return names, prefix, "", None
 
-    return names, opf_path, _epub_parse_member(zf, opf_path, filename)
+    return names, prefix, opf_path, _epub_parse_member(zf, opf_path, filename)
 
 
 def _epub_content_files(zf: zipfile.ZipFile, filename: str) -> list[str]:
@@ -820,7 +872,7 @@ def _epub_content_files(zf: zipfile.ZipFile, filename: str) -> list[str]:
     Falls back to every HTML/XHTML member in archive order when package
     metadata is missing or unusable.
     """
-    names, opf_path, opf_root = _epub_open_package(zf, filename)
+    names, archive_prefix, opf_path, opf_root = _epub_open_package(zf, filename)
     name_set = set(names)
     if opf_root is None:
         return _epub_html_members(names)
@@ -846,7 +898,11 @@ def _epub_content_files(zf: zipfile.ZipFile, filename: str) -> list[str]:
         href = manifest.get(idref)
         if not href:
             continue
-        member = posixpath.normpath(posixpath.join(opf_dir, unquote(href.split("#", 1)[0])))
+        member = _epub_archive_member(
+            posixpath.join(opf_dir, unquote(href.split("#", 1)[0])),
+            name_set,
+            archive_prefix,
+        )
         if member in name_set and member not in seen:
             ordered.append(member)
             seen.add(member)
@@ -863,7 +919,7 @@ def _epub_package_navigation(
     spine_members: list[str],
 ) -> list[EpubOutlineItem]:
     """Read EPUB3 nav or EPUB2 NCX entries and map them to spine locators."""
-    _, opf_path, opf_root = _epub_open_package(zf, filename)
+    names, archive_prefix, opf_path, opf_root = _epub_open_package(zf, filename)
     if opf_root is None:
         return []
 
@@ -872,6 +928,7 @@ def _epub_package_navigation(
     ncx_member = ""
     spine_toc = ""
     manifest: dict[str, tuple[str, str]] = {}
+    name_set = set(names)
     for node in opf_root.iter():
         name = _local_name(node.tag)
         if name == "item":
@@ -882,8 +939,10 @@ def _epub_package_navigation(
             if item_id and href:
                 manifest[item_id] = (href, media_type)
                 if "nav" in properties.split():
-                    nav_member = posixpath.normpath(
-                        posixpath.join(opf_dir, unquote(href.split("#", 1)[0]))
+                    nav_member = _epub_archive_member(
+                        posixpath.join(opf_dir, unquote(href.split("#", 1)[0])),
+                        name_set,
+                        archive_prefix,
                     )
         elif name == "spine":
             spine_toc = str(node.get("toc") or "")
@@ -891,14 +950,22 @@ def _epub_package_navigation(
     if spine_toc in manifest:
         href, media_type = manifest[spine_toc]
         if media_type == "application/x-dtbncx+xml" or href.lower().endswith(".ncx"):
-            ncx_member = posixpath.normpath(posixpath.join(opf_dir, unquote(href.split("#", 1)[0])))
+            ncx_member = _epub_archive_member(
+                posixpath.join(opf_dir, unquote(href.split("#", 1)[0])),
+                name_set,
+                archive_prefix,
+            )
 
     locator_by_member = {member: index for index, member in enumerate(spine_members, start=1)}
 
     def resolve_target(href: str, base_member: str) -> tuple[int, str, str]:
         raw_path, separator, raw_anchor = href.partition("#")
         path = unquote(raw_path)
-        member = posixpath.normpath(posixpath.join(posixpath.dirname(base_member), path))
+        member = _epub_archive_member(
+            posixpath.join(posixpath.dirname(base_member), path),
+            name_set,
+            archive_prefix,
+        )
         return (
             locator_by_member.get(member, 0),
             member,
@@ -1183,7 +1250,9 @@ def _extract_paragraph_text(
     return [text] if text else []
 
 
-def _extract_docx_ooxml(data: bytes, filename: str) -> str:
+def _extract_docx_ooxml(
+    data: bytes, filename: str, *, prepare_xml: Callable[[Any], None] | None = None
+) -> str:
     with _open_ooxml(data, filename) as zf:
         names = zf.namelist()
         content_members = ["word/document.xml"]
@@ -1200,6 +1269,8 @@ def _extract_docx_ooxml(data: bytes, filename: str) -> str:
             root = _parse_xml_member(zf, member, filename)
             if root is None:
                 continue
+            if prepare_xml is not None:
+                prepare_xml(root)
             for paragraph in docx_paragraphs(root):
                 text = render_docx_text(paragraph, nested_paragraphs=False).strip()
                 if text:
@@ -1488,7 +1559,8 @@ def extract_documents_from_records(
         record = dict(raw)
         replay_text = record.pop("_replay_text", None)
         filename = str(record.get("filename") or "")
-        if not is_document_extension(filename):
+        is_archive = _ext(filename) == ".zip"
+        if not is_archive and not is_document_extension(filename):
             updated.append(record)
             continue
 
@@ -1543,12 +1615,17 @@ def extract_documents_from_records(
         retain_markdown = retain_native_pdf_markdown and _ext(filename) == ".pdf"
 
         try:
-            text, images = _extract_document(
-                filename,
-                data,
-                max_bytes=max_file_bytes,
-                max_chars=None if retain_markdown else max_chars_per_doc,
-            )
+            if is_archive:
+                text, images = _extract_zip(
+                    filename, data, max_bytes=max_file_bytes, max_chars=max_chars_per_doc
+                )
+            else:
+                text, images = _extract_document(
+                    filename,
+                    data,
+                    max_bytes=max_file_bytes,
+                    max_chars=None if retain_markdown else max_chars_per_doc,
+                )
         except DocumentExtractionError as exc:
             logger.info("Document extraction failed for %s: %s", filename, exc)
             doc_texts.append(f"[File: {filename} — could not be read: {exc}]")

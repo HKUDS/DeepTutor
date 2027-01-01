@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from threading import Lock
 from time import monotonic
 
@@ -23,7 +24,7 @@ class KeyPool:
         """Return the number of configured keys."""
         return len(self._keys)
 
-    def next(self) -> str:
+    def next(self, *, exclude: Collection[str] = ()) -> str:
         """Return the next key, preferring one that is not cooling down.
 
         When every key is cooling we still return the one that recovers
@@ -36,19 +37,27 @@ class KeyPool:
         retried. The caller (``_KeyRotatingCompletions.create``) already marks
         the strike and re-raises the real 429 after exhausting its retry budget.
         """
+        excluded = set(exclude)
         with self._lock:
             now = monotonic()
-            for offset in range(len(self._keys)):
-                index = (self._next_index + offset) % len(self._keys)
-                key = self._keys[index]
-                if self._cooldown_until[key] > now:
-                    continue
-                if self._cooldown_until[key]:
-                    self._cooldown_until[key] = 0.0
-                    self._strikes[key] = 0
-                self._next_index = (index + 1) % len(self._keys)
-                return key
-            return min(self._keys, key=lambda candidate: self._cooldown_until[candidate])
+            # Prefer keys this request has not already seen 429 on; if every
+            # key has been tried (or is cooling down), fall back to normal order.
+            passes = (True, False) if excluded else (False,)
+            for skip_excluded in passes:
+                for offset in range(len(self._keys)):
+                    index = (self._next_index + offset) % len(self._keys)
+                    key = self._keys[index]
+                    if skip_excluded and key in excluded:
+                        continue
+                    if self._cooldown_until[key] > now:
+                        continue
+                    if self._cooldown_until[key]:
+                        self._cooldown_until[key] = 0.0
+                        self._strikes[key] = 0
+                    self._next_index = (index + 1) % len(self._keys)
+                    return key
+            candidates = [key for key in self._keys if key not in excluded] or self._keys
+            return min(candidates, key=lambda candidate: self._cooldown_until[candidate])
 
     def mark_429(self, key: str) -> None:
         """Record a rate limit; the second strike starts the cooldown."""

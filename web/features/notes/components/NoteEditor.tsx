@@ -104,6 +104,7 @@ import { opensInsertMenu } from '../model/insert-trigger'
 import { noteTableKeys } from '../model/table-keys'
 import { insertNoteClips, type NoteClipInput } from '../model/clip-editing'
 import { listNotes, type NoteBlock, type NotePage, type NoteSuggestion } from '@/lib/notes-api'
+import { readChatMathClipboard } from '@/lib/chat-math-clipboard'
 import { apiFetch, apiUrl } from '@/lib/api'
 import { inputRules, InputRule } from '@tiptap/pm/inputrules'
 import { closeHistory } from '@tiptap/pm/history'
@@ -957,6 +958,38 @@ export default function NoteEditor({
       schema,
       tables: { headers: true },
       extensions: [noteInputRules, noteTableKeys(), notePrismHighlight],
+      pasteHandler: ({ event, editor, defaultPasteHandler }) => {
+        const selection = readChatMathClipboard(event.clipboardData)
+        if (!selection) return defaultPasteHandler()
+        const intoTopLevelParagraph = editor.transact(({ selection: { $from, $to } }) =>
+          $from.depth === 3 && $from.parent.type.name === 'paragraph' && $from.sameParent($to)
+        )
+        if (!intoTopLevelParagraph) return defaultPasteHandler()
+        const blocks = selection.map((block): NonNullable<Parameters<typeof editor.blocksToFullHTML>[0]>[number] => {
+          switch (block.kind) {
+            case 'displayMath':
+              return { type: 'math', props: { formula: block.value } }
+            case 'codeBlock':
+              return { type: 'codeBlock', props: { language: block.language }, content: block.value }
+            case 'paragraph':
+              return {
+                type: 'paragraph',
+                content: block.parts.map(part => part.kind === 'inlineMath'
+                  ? { type: 'inlineMath', props: { formula: part.value } }
+                  : { type: 'text', text: part.value, styles: part.kind === 'code' ? { code: true } : {} }),
+              }
+          }
+        })
+        let html: string
+        try {
+          html = editor.blocksToFullHTML(blocks)
+        } catch {
+          return defaultPasteHandler()
+        }
+        // Keep the literal whitespace in our serialized slice when ProseMirror parses it.
+        editor.pasteHTML(`<div style="white-space: pre-wrap">${html}</div>`, true)
+        return true
+      },
       dictionary: (() => {
         const base = i18n.language.startsWith('zh') ? zh : en
         return {
@@ -1403,7 +1436,7 @@ export default function NoteEditor({
   const pageItems = async (query: string): Promise<NoteMenuItem[]> => {
     const { documents } = await listNotes()
     return documents
-      .filter(d => d.id !== page.id && d.title.toLowerCase().includes(query.toLowerCase()))
+      .filter(d => !d.archived && d.id !== page.id && d.title.toLowerCase().includes(query.toLowerCase()))
       .slice(0, 15)
       .map(d => ({
         title: d.title,

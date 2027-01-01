@@ -423,3 +423,25 @@ async def test_kb_seed_still_runs_when_the_hook_fails(monkeypatch: pytest.Monkey
 
     assert "[Knowledge Base Context]" in seed
     assert [e["kwargs"]["query"] for e in registry.executed] == ["Intended Audience"]
+
+
+@pytest.mark.asyncio
+async def test_partner_turn_skips_inherited_kb_seed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A partner inherits every workspace KB; do not pre-seed three arbitrary ones."""
+    registry = _SeedRegistry()
+    client = _ScriptedChatClient([[_llm_chunk(content="Hi.")]])
+    pipeline = _make_pipeline(monkeypatch, registry, client)
+    context = UnifiedContext(
+        session_id="partner:ada:qq:42",
+        user_message="hello",
+        knowledge_bases=["english-course", "kaoyan-math", "heat-final"],
+        language="en",
+        metadata={"source": "partner", "partner_id": "ada", "channel": "qq"},
+    )
+
+    seed = await pipeline._retrieve_kb_seed_block(context, StreamBus())
+
+    assert seed == ""
+    assert registry.executed == []
+    note = pipeline._kb_system_note(context)
+    assert "Use rag with the relevant subject" in note

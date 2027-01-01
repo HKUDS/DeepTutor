@@ -196,6 +196,196 @@ def test_word_equations_keep_fraction_and_superscript_structure():
     assert question["correct_answer"] == "2x/3"
 
 
+def _word_with_runs(*paragraphs: list[tuple[str, str]]) -> bytes:
+    """A minimal .docx whose paragraphs are lists of (text, vertAlign) runs."""
+    word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    body = "".join(
+        "<w:p>"
+        + "".join(
+            "<w:r>"
+            + (f'<w:rPr><w:vertAlign w:val="{align}"/></w:rPr>' if align else "")
+            + f"<w:t>{text}</w:t></w:r>"
+            for text, align in runs
+        )
+        + "</w:p>"
+        for runs in paragraphs
+    )
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as archive:
+        archive.writestr(
+            "word/document.xml",
+            f'<w:document xmlns:w="{word}"><w:body>{body}</w:body></w:document>',
+        )
+    return stream.getvalue()
+
+
+def test_word_formatted_superscript_and_subscript_are_not_flattened():
+    data = _word_with_runs(
+        [("1. 计算 3", ""), ("2", "superscript"), (" 的值。", "")],
+        [("答案：9", "")],
+        [("2. 化学式 X", ""), ("2", "subscript"), (" 表示什么？", "")],
+        [("答案：某物质", "")],
+    )
+    first, second = preview(data, "exam.docx")["questions"]
+    assert first["question"] == "计算 3^2 的值。"
+    assert first["correct_answer"] == "9"
+    assert second["question"] == "化学式 X_2 表示什么？"
+
+
+def test_word_formatted_script_of_several_characters_stays_grouped():
+    data = _word_with_runs(
+        [("1. 展开 (a+b)", ""), ("n+1", "superscript"), ("。", "")],
+        [("答案：略", "")],
+    )
+    assert preview(data, "exam.docx")["questions"][0]["question"] == "展开 (a+b)^(n+1)。"
+
+
+def test_word_script_split_across_adjacent_runs_is_one_operand():
+    # Word often splits one superscript into runs with different formatting.
+    data = _word_with_runs(
+        [
+            ("1. 展开 a", ""),
+            ("n", "superscript"),
+            ("+", "superscript"),
+            ("1", "superscript"),
+            ("。", ""),
+        ],
+        [("答案：略", "")],
+    )
+    assert preview(data, "exam.docx")["questions"][0]["question"] == "展开 a^(n+1)。"
+
+
+def test_word_table_keeps_empty_cells_in_their_columns():
+    doc = Document()
+    doc.add_paragraph("1. 下表是实验记录，第二次测得乙是多少？")
+    table = doc.add_table(rows=3, cols=3)
+    values = {
+        (0, 0): "瓶",
+        (0, 1): "第一次",
+        (0, 2): "第二次",
+        (1, 0): "甲",
+        (1, 1): "三",
+        (1, 2): "五",
+        (2, 0): "乙",
+        (2, 2): "七",
+    }
+    for (row, column), value in values.items():
+        table.cell(row, column).text = value
+    doc.add_paragraph("答案：七")
+    stream = io.BytesIO()
+    doc.save(stream)
+    question = preview(stream.getvalue(), "exam.docx")["questions"][0]
+    assert question["question"] == (
+        "下表是实验记录，第二次测得乙是多少？\n瓶\t第一次\t第二次\n甲\t三\t五\n乙\t\t七"
+    )
+
+
+def _word_document_body(body: str) -> bytes:
+    word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as archive:
+        archive.writestr(
+            "word/document.xml",
+            f'<w:document xmlns:w="{word}"><w:body>{body}</w:body></w:document>',
+        )
+    return stream.getvalue()
+
+
+def _word_table(rows: list[list[str]]) -> str:
+    cells = lambda row: "".join(  # noqa: E731
+        f"<w:tc><w:p><w:r><w:t>{value}</w:t></w:r></w:p></w:tc>" for value in row
+    )
+    return "<w:tbl>" + "".join(f"<w:tr>{cells(row)}</w:tr>" for row in rows) + "</w:tbl>"
+
+
+def test_word_table_rows_and_cells_inside_wrappers_are_kept():
+    # Content controls (w:sdt) and tracked insertions (w:ins) can wrap rows
+    # and cells; their content is visible and must not vanish.
+    body = (
+        "<w:p><w:r><w:t>1. 题目</w:t></w:r></w:p>"
+        "<w:tbl>"
+        "<w:tr><w:tc><w:p><w:r><w:t>甲</w:t></w:r></w:p></w:tc>"
+        "<w:tc><w:p><w:r><w:t>三</w:t></w:r></w:p></w:tc></w:tr>"
+        "<w:sdt><w:sdtContent><w:tr><w:tc><w:p><w:r><w:t>乙</w:t></w:r></w:p></w:tc>"
+        "<w:tc><w:p><w:r><w:t>七</w:t></w:r></w:p></w:tc></w:tr></w:sdtContent></w:sdt>"
+        '<w:ins w:id="1" w:author="a" w:date="2026-01-01T00:00:00Z"><w:tr>'
+        "<w:tc><w:p><w:r><w:t>丙</w:t></w:r></w:p></w:tc>"
+        "<w:sdt><w:sdtContent><w:tc><w:p><w:r><w:t>九</w:t></w:r></w:p></w:tc></w:sdtContent></w:sdt>"
+        "</w:tr></w:ins>"
+        "</w:tbl>"
+        "<w:p><w:r><w:t>答案：七</w:t></w:r></w:p>"
+    )
+    question = preview(_word_document_body(body), "exam.docx")["questions"][0]
+    assert question["question"] == ("题目\n甲\t三\n乙\t七\n丙\t九")
+
+
+def test_word_layout_table_keeps_each_cell_paragraph_on_its_own_line():
+    # A paper laid out as stem in one cell and answer in the next was read
+    # that way before tables rendered as rows; do not merge it into one line.
+    body = _word_table([["1. 计算 3+2 的值。", "答案：5"]])
+    question = preview(_word_document_body(body), "exam.docx")["questions"][0]
+    assert question["question"] == "计算 3+2 的值。"
+    assert question["correct_answer"] == "5"
+
+
+def _word_with_picture(text_before: str = "", text_after: str = "") -> bytes:
+    """A run holding one inline DrawingML picture between optional texts."""
+    word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    picture = (
+        '<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/'
+        'drawingml/2006/wordprocessingDrawing"><wp:docPr id="1" name="Picture 1"/>'
+        '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+        '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+        '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+        '<pic:blipFill><a:blip r:embed="rId1" xmlns:r="http://schemas.openxmlformats.org/'
+        'officeDocument/2006/relationships"/></pic:blipFill></pic:pic></a:graphicData>'
+        "</a:graphic></wp:inline></w:drawing></w:r>"
+    )
+    body = ""
+    if text_before:
+        body += f"<w:p><w:r><w:t>{text_before}</w:t></w:r>{picture}</w:p>"
+    else:
+        body += f"<w:p>{picture}</w:p>"
+    if text_after:
+        body += f"<w:p><w:r><w:t>{text_after}</w:t></w:r></w:p>"
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as archive:
+        archive.writestr(
+            "word/document.xml",
+            f'<w:document xmlns:w="{word}"><w:body>{body}</w:body></w:document>',
+        )
+    return stream.getvalue()
+
+
+def test_word_picture_is_kept_as_a_visible_placeholder_in_stem_and_options():
+    stem = _word_with_picture("1. 看图回答问题。", "答案：略")
+    question = preview(stem, "exam.docx")["questions"][0]
+    assert question["question"] == "看图回答问题。[Picture]"
+
+    word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    picture = (
+        '<w:r><w:drawing><a:blip xmlns:a="http://schemas.openxmlformats.org/drawingml/'
+        '2006/main" r:embed="rId1" xmlns:r="http://schemas.openxmlformats.org/'
+        'officeDocument/2006/relationships"/></w:drawing></w:r>'
+    )
+    body = "<w:p><w:r><w:t>1. 选出正确的图形。</w:t></w:r></w:p>" + "".join(
+        f"<w:p><w:r><w:t>{letter}. </w:t></w:r>{picture}</w:p>" for letter in "ABCD"
+    )
+    body += "<w:p><w:r><w:t>答案：B</w:t></w:r></w:p>"
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as archive:
+        archive.writestr(
+            "word/document.xml",
+            f'<w:document xmlns:w="{word}"><w:body>{body}</w:body></w:document>',
+        )
+    result = preview(stream.getvalue(), "exam.docx")
+    assert result["errors"] == []
+    question = result["questions"][0]
+    assert question["question"] == "选出正确的图形。"
+    assert question["options"] == {letter: "[Picture]" for letter in "ABCD"}
+    assert question["correct_answer"] == "B"
+
+
 def test_pdf_text_and_answer_key_can_span_pages():
     pymupdf = pytest.importorskip("pymupdf")
     with pymupdf.open() as doc:

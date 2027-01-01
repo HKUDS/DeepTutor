@@ -172,3 +172,7 @@ empty:
   user_answered: "用户回答："
   no_tool_traces: "本轮没有实际工具调用。"
   no_intermediate_trace: "没有可用的中间执行记录。"
+
+
+partner_rag_guidance: >-
+  日常聊天、问候和可直接解答的问题直接回复。需要核实教材、真题、页码或个人资料时，先用 rag 检索对应学科，优先给出可核对的出处。
