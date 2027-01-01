@@ -151,7 +151,7 @@
       "sha256": "0aec765657d533144a0e9a5c0a2f99e764994234018584374065744b8d223a62"
     },
     "workspace.py": {
-      "sha256": "448984b1df93d6f1a72be7d54c7ae4f02a17536de373800751119236a4b8a0cd"
+      "sha256": "4259fd78669dd9226f45c2728153a5e538ec44038edda972ba33dd52a6bed911"
     },
     "workspace_files.py": {
       "sha256": "c321d05f0630c4b0da146df6ee73714ad634e51b705beef19d7c0346bb565736"
@@ -4894,6 +4894,22 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/data/import/preview",
+        "name": "preview_workspace_import",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/data/import",
+        "name": "import_workspace_data",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       },
       {
