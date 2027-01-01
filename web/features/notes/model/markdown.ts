@@ -1,5 +1,38 @@
 import type { NoteBlock } from '@/lib/notes-api'
 
+// The rule of docx_converter.py plus `$ x $`: a space inside both dollars or neither,
+// and no digit after the closing one. What is hidden here comes back unchanged.
+const FORMULA =
+  /(?<![\\$])(?:\$\$(?:\\.|[^\\$`\n])+\$\$(?!\$)|\$( ?)(?!\s)(?:\\.|[^\\$`\n])+(?<!\s)\1\$(?![\d$]))/g
+// Real emphasis between two dollar signs: `**$A** or **$B**`, `(5$) *or* (10$)`.
+const EMPHASIS =
+  /^\$+\*|([*_])\1|[\s(/\u3000-\u303f\uff01-\uff1f][*_][\p{L}\p{N}]{2}|[\p{L}\p{N}][*_][\s,.;:!?)\]/\u3000-\u303f\uff01-\uff1f]|[^\\^_][*_]\$+$/u
+// Unicode noncharacters, which no document contains.
+const STAND_INS: Record<string, string> = { '\\': '\ufdd0', '*': '\ufdd1', _: '\ufdd2' }
+
+/** Keep the Markdown parser from reading `_`, `*` and `\{` in a formula as emphasis and escapes.
+ *  Other escapes stay: the Word import and other writers put `\_` and `\\` into formulas. */
+const hideFormulas = (markdown: string) =>
+  markdown.replace(FORMULA, formula =>
+    EMPHASIS.test(formula)
+      ? formula
+      : formula.replace(
+          /\\(?=[{}!])|(\\.)|[*_]/g,
+          (char, escape?: string) => escape ?? STAND_INS[char]
+        )
+  )
+
+const restoreFormulas = (value: unknown): unknown => {
+  if (typeof value === 'string')
+    return value.replace(/[\ufdd0-\ufdd2]/g, char => '\\*_'[char.charCodeAt(0) - 0xfdd0])
+  if (Array.isArray(value)) return value.map(restoreFormulas)
+  if (value && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, restoreFormulas(item)])
+    )
+  return value
+}
+
 /** Keep editor.md math and diagram fences intact while migrating ordinary Markdown. */
 export function parseNoteMarkdown(
   markdown: string,
@@ -9,7 +42,8 @@ export function parseNoteMarkdown(
   const lines = markdown.split('\n')
   let prose: string[] = []
   const flush = () => {
-    if (prose.join('\n').trim()) result.push(...parse(prose.join('\n')))
+    const text = prose.join('\n')
+    if (text.trim()) result.push(...(restoreFormulas(parse(hideFormulas(text))) as NoteBlock[]))
     prose = []
   }
   for (let index = 0; index < lines.length; index++) {
