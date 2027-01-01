@@ -542,10 +542,14 @@ class MinerUSettingsUpdate(BaseModel):
 
     @model_validator(mode="after")
     def validate_model_version(self) -> MinerUSettingsUpdate:
-        self.model_version = canonical_mineru_backend(
-            self.mode, self.model_version or default_mineru_backend(self.mode)
-        )
+        # Assigning a default here would mark an omitted field as explicitly
+        # supplied and overwrite the saved backend on unrelated partial PUTs.
+        if "mode" in self.model_fields_set and self.model_version:
+            self.resolve_backend(self.mode)
         return self
+
+    def resolve_backend(self, mode: str) -> str:
+        return canonical_mineru_backend(mode, self.model_version or default_mineru_backend(mode))
 
 
 class MinerUModelDownloadPayload(BaseModel):
@@ -1686,6 +1690,11 @@ async def update_mineru_settings(payload: MinerUSettingsUpdate):
         if name == "api_token" or not hasattr(payload, name):
             continue
         merged[name] = getattr(payload, name)
+    if "model_version" in payload.model_fields_set:
+        try:
+            merged["model_version"] = payload.resolve_backend(merged["mode"])
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     # Tri-state token: omitted or None keeps the stored value, "" clears it,
     # and a non-empty string or string array replaces it.
     token = current.get("api_token", "")
@@ -2060,6 +2069,10 @@ async def test_mineru_connection(payload: MinerUSettingsUpdate):
     from deeptutor.services.parsing.engines.mineru.cloud import verify_credentials
     from deeptutor.services.parsing.engines.mineru.config import MinerUConfig, MinerUError
 
+    try:
+        model_version = payload.resolve_backend(payload.mode)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if payload.mode == "local":
         from deeptutor.services.parsing.engines.mineru.backend import (
             _local_parse_options,
@@ -2102,7 +2115,7 @@ async def test_mineru_connection(payload: MinerUSettingsUpdate):
                 version_target,
                 MinerUConfig(
                     mode="local",
-                    model_version=payload.model_version,
+                    model_version=model_version,
                     language=payload.language,
                     enable_formula=payload.enable_formula,
                     enable_table=payload.enable_table,
@@ -2137,7 +2150,7 @@ async def test_mineru_connection(payload: MinerUSettingsUpdate):
         mode="cloud",
         api_base_url=(payload.api_base_url or "").strip().rstrip("/") or "https://mineru.net",
         api_token=token,
-        model_version=payload.model_version,
+        model_version=model_version,
         language=payload.language or "auto",
         enable_formula=payload.enable_formula,
         enable_table=payload.enable_table,
