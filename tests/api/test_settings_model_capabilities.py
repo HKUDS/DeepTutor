@@ -47,3 +47,21 @@ async def test_model_capabilities_endpoint_reports_table_defaults(
         settings_router.ModelCapabilitiesQuery(binding="openai", model="gpt-4o")
     )
     assert vision["defaults"] == {"tools": True, "vision": True, "json_output": True}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "binding,model",
+    [("zhipu", "glm-5.4"), ("gemini", "gemini-helium"), ("siliconflow", "Qwen/Qwen3.5-9B")],
+)
+async def test_auto_tool_calling_is_reported_as_chat_decides_it(
+    monkeypatch: pytest.MonkeyPatch, binding: str, model: str
+) -> None:
+    from deeptutor.runtime.agentic.client import can_use_native_tool_calling
+
+    monkeypatch.setattr(settings_router, "_require_settings_admin", lambda: None)
+    answer = await settings_router.resolve_model_capabilities(
+        settings_router.ModelCapabilitiesQuery(binding=binding, model=model)
+    )
+    assert answer["defaults"]["tools"] is True
+    assert can_use_native_tool_calling(binding=binding, model=model) is True

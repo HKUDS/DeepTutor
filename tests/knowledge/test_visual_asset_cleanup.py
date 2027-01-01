@@ -10,6 +10,7 @@ three paths can be fixed once.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from io import BytesIO
 import json
 import logging
@@ -109,6 +110,40 @@ def test_delete_without_visual_assets_creates_no_directory(tmp_path: Path) -> No
 
     assert not doc.exists()
     assert not (kb_dir / "visual_assets").exists()
+
+
+def test_lock_acquisition_failure_does_not_prevent_raw_deletion(tmp_path, monkeypatch, caplog):
+    kb_dir = _make_kb(tmp_path)
+    doc = _make_source(kb_dir, "locked.pdf")
+    (kb_dir / "metadata.json").write_text(
+        json.dumps({"file_hashes": {"locked.pdf": "hash"}}), encoding="utf-8"
+    )
+
+    @contextmanager
+    def denied(_self, **kwargs):
+        raise PermissionError("cannot open visual asset lock")
+        yield
+
+    monkeypatch.setattr(VisualAssetStore, "transaction", denied)
+    with caplog.at_level(logging.WARNING):
+        result = remove_raw_document(kb_dir, doc)
+    assert not doc.exists()
+    assert result.was_indexed
+    assert any("visual asset" in record.message.lower() for record in caplog.records)
+
+
+def test_delete_survives_lock_path_occupied_by_directory(tmp_path, caplog):
+    kb_dir = _make_kb(tmp_path)
+    doc = _make_source(kb_dir, "blocked.pdf")
+    _publish_figure(kb_dir, doc, tag="blocked")
+    lock_path = next((tmp_path / ".visual-asset-locks").glob("*.lock"))
+    lock_path.unlink()
+    lock_path.mkdir()
+    with caplog.at_level(logging.WARNING):
+        removal = remove_raw_document(kb_dir, doc)
+    assert removal.rel_path == "blocked.pdf"
+    assert not doc.exists()
+    assert "Cannot lock visual assets" in caplog.text
 
 
 @pytest.mark.parametrize("failure", ["remove_source", "manifest_read"])

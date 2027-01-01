@@ -37,7 +37,7 @@ import httpx
 
 from deeptutor.services.subagent.base import OnEvent, SubagentBackend
 from deeptutor.services.subagent.config import BackendConfig
-from deeptutor.services.subagent.opencode_server import acquire_server
+from deeptutor.services.subagent.opencode_server import IncompatibleSessionAPI, acquire_server
 from deeptutor.services.subagent.process import (
     compact_field as _compact,
 )
@@ -195,6 +195,12 @@ class OpencodeFamilyBackend(SubagentBackend):
 
     async def _create_session(self, client: httpx.AsyncClient) -> str:
         response = await client.post("/session", json={"title": "DeepTutor consult"})
+        if response.status_code == httpx.codes.METHOD_NOT_ALLOWED:
+            raise IncompatibleSessionAPI(
+                "POST /session returned HTTP 405",
+                env_prefix=self.env_prefix,
+                detail_zh="POST /session 返回了 HTTP 405。",
+            )
         response.raise_for_status()
         data = response.json()
         sid = str(data.get("id") or "") if isinstance(data, dict) else ""

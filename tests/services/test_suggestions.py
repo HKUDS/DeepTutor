@@ -254,6 +254,17 @@ def test_traces_merge_kb_queries(monkeypatch: pytest.MonkeyPatch) -> None:
     assert labels == ["how does backprop work", "Chain rule"]
 
 
+def test_trace_limit_keeps_latest_instant_across_offsets(monkeypatch: pytest.MonkeyPatch) -> None:
+    from deeptutor.services.memory import recall
+
+    book = _hit("book", "Chain rule", ts="2026-08-10T14:00:00+08:00")
+    query = _hit("kb", "How does backprop work?", ts="2026-08-10T07:00:00+00:00")
+    monkeypatch.setattr(recall, "recent", lambda **_: [book])
+    monkeypatch.setattr(recall, "recent_queries", lambda **_: [query])
+
+    assert [t.label for t in suggestions._collect_material(1).topics] == [query.label]
+
+
 def test_traces_drop_noise_before_the_cut(monkeypatch: pytest.MonkeyPatch) -> None:
     """Filtering after the cut would let a run of placeholders eat the budget.
 

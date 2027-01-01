@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 from contextvars import copy_context
 from dataclasses import replace
-import json
 import logging
 from pathlib import Path
 import threading
@@ -13,6 +12,7 @@ import time
 import traceback
 from typing import Any, Callable, Dict, List, Optional
 
+from deeptutor.knowledge.source_progress import report_source
 from deeptutor.runtime.home import get_runtime_data_root
 from deeptutor.services.embedding import get_embedding_config
 from deeptutor.services.rag.embedding_signature import signature_from_embedding_config
@@ -38,6 +38,18 @@ from .embedding_adapter import (
     verify_embedding_connectivity,
 )
 from .errors import search_error_result
+from .indexing_params import (
+    IndexingParams,
+    active_params,
+    bind_params,
+    global_params,
+    overrides_from_entry,
+    read_published_params,
+    reset_params,
+    resolve_params,
+    use_params,
+    write_params,
+)
 
 
 def _notify_indexed_files(documents: list[Any], callback: Callable[..., Any] | None) -> None:
@@ -69,6 +81,67 @@ SignatureProvider = Callable[[], EmbeddingSignature | None]
 
 class IndexingStallError(RuntimeError):
     """Raised when an indexing operation makes no progress for too long."""
+
+
+_PUBLICATION_CANCEL_GRACE_SECONDS = 2.0
+
+
+async def _publish_visual_assets(kb_dir, candidates, **kwargs) -> None:
+    """Bound cancellation latency while retaining ownership in the real worker."""
+    from deeptutor.knowledge.indexing_run import current_run
+
+    run = current_run()
+    key = str(kb_dir.resolve())
+    marker = _claim_index_worker(key)
+    try:
+        if run is not None:
+            run.retain_worker()
+    except BaseException:
+        _release_index_worker(key, marker)
+        raise
+
+    def release():
+        _release_index_worker(key, marker)
+        if run is not None:
+            run.release_worker()
+
+    def publish():
+        try:
+            VisualAssetStore(kb_dir).publish(candidates, **kwargs)
+        finally:
+            release()
+
+    try:
+        worker = asyncio.get_running_loop().run_in_executor(None, copy_context().run, publish)
+    except BaseException:
+        release()
+        raise
+
+    def consume_result(future):
+        if not future.cancelled():
+            future.exception()
+
+    try:
+        await asyncio.shield(worker)
+    except asyncio.CancelledError:
+        deadline = asyncio.get_running_loop().time() + _PUBLICATION_CANCEL_GRACE_SECONDS
+        while not worker.done():
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                logging.getLogger(__name__).warning(
+                    "Source figure publication did not stop after cancellation; "
+                    "its worker retains KB ownership until it exits."
+                )
+                break
+            try:
+                await asyncio.wait({worker}, timeout=remaining)
+            except asyncio.CancelledError:
+                continue
+        if worker.done():
+            consume_result(worker)
+        else:
+            worker.add_done_callback(consume_result)
+        raise
 
 
 def _worker_busy_error() -> IndexingStallError:
@@ -233,6 +306,25 @@ class LlamaIndexPipeline:
         }
 
     async def initialize(self, kb_name: str, file_paths: List[str], **kwargs) -> bool:
+        # Full builds use the KB's own overrides merged over global defaults.
+        params = kwargs.pop("indexing_params", None) or self._effective_params(kb_name)
+        with use_params(params):
+            self.logger.info(
+                "Indexing params for KB '%s': chunk_size=%s chunk_overlap=%s parse_engine=%s",
+                kb_name,
+                params.chunk_size,
+                params.chunk_overlap,
+                params.parse_engine or "(global)",
+            )
+            return await self._initialize(kb_name, file_paths, **kwargs)
+
+    def _effective_params(self, kb_name: str) -> IndexingParams:
+        from deeptutor.services.rag.provider_binding import load_kb_config_entry
+
+        entry = load_kb_config_entry(self.kb_base_dir, kb_name)
+        return resolve_params(overrides_from_entry(entry))
+
+    async def _initialize(self, kb_name: str, file_paths: List[str], **kwargs) -> bool:
         from deeptutor.knowledge.indexing_run import current_run
 
         progress_callback = kwargs.get("progress_callback")
@@ -282,7 +374,10 @@ class LlamaIndexPipeline:
             # #1802: validate and publish pixels before persisting nodes that
             # reference them. Failed indexing can leave unused immutable assets;
             # failed asset publication must not leave a partially accepted index.
-            VisualAssetStore(kb_dir).publish(visual_candidates, prune_missing=True)
+            # Figure validation and durable writes can outlast desktop health
+            # probes. Keep the API loop responsive until publication completes.
+            await _publish_visual_assets(kb_dir, visual_candidates, prune_missing=True)
+            report_source("chunk")
 
             def checkpoint_document(path: Path, embedding_reused: bool) -> None:
                 if run is not None:
@@ -445,11 +540,9 @@ class LlamaIndexPipeline:
 
     def _embedding_mismatch_warning(self, kb_name: str) -> str:
         try:
-            cfg_path = Path(self.kb_base_dir) / "kb_config.json"
-            if not cfg_path.exists():
-                return ""
-            with open(cfg_path, encoding="utf-8") as handle:
-                kb_entry = json.load(handle).get("knowledge_bases", {}).get(kb_name, {})
+            from deeptutor.services.rag.provider_binding import load_kb_config_entry
+
+            kb_entry = load_kb_config_entry(self.kb_base_dir, kb_name)
             if not kb_entry.get("embedding_mismatch"):
                 return ""
             stored = kb_entry.get("embedding_model", "unknown")
@@ -469,12 +562,15 @@ class LlamaIndexPipeline:
         for i, node in enumerate(nodes):
             context_parts.append(node.node.text)
             meta = node.node.metadata or {}
+            page = meta.get("page_label")
+            if page is None or (isinstance(page, str) and not page.strip()):
+                page = meta.get("page", "")
             sources.append(
                 {
                     "title": meta.get("file_name", meta.get("title", f"Document {i + 1}")),
                     "content": node.node.text[:200],
                     "source": meta.get("file_path", meta.get("file_name", "")),
-                    "page": meta.get("page_label", meta.get("page", "")),
+                    "page": page,
                     "chunk_id": node.node.node_id or str(i),
                     "score": round(node.score, 4) if node.score is not None else "",
                     **(
@@ -516,6 +612,7 @@ class LlamaIndexPipeline:
         }
 
     async def add_documents(self, kb_name: str, file_paths: List[str], **kwargs) -> bool:
+        explicit_params = kwargs.pop("indexing_params", None)
         progress_callback = kwargs.get("progress_callback")
         image_progress_callback = kwargs.get("image_progress_callback")
         kb_dir = resolve_kb_dir(self.kb_base_dir, kb_name)
@@ -526,6 +623,15 @@ class LlamaIndexPipeline:
 
         signature = self._current_signature()
         plan = storage.resolve_add_storage_plan(kb_dir, signature)
+        # Appends keep the published version's parameters so one index never
+        # mixes chunk shapes; a brand-new index uses the KB's effective params.
+        if explicit_params is not None:
+            params = explicit_params
+        elif plan.existing_storage is not None:
+            params = read_published_params(plan.existing_storage) or global_params()
+        else:
+            params = self._effective_params(kb_name)
+        params_token = bind_params(params)
 
         try:
             await self._verify_embedding_connectivity()
@@ -543,7 +649,8 @@ class LlamaIndexPipeline:
                     self._cleanup_failed_version_dir(plan.storage_dir, signature)
                 return False
 
-            VisualAssetStore(kb_dir).publish(visual_candidates)
+            await _publish_visual_assets(kb_dir, visual_candidates)
+            report_source("chunk")
             if plan.existing_storage is not None:
                 self.logger.info(f"Loading existing index from {plan.existing_storage}...")
                 num_added = await _run_with_stall_guard(
@@ -614,6 +721,7 @@ class LlamaIndexPipeline:
             raise
         finally:
             set_progress_callback(None)
+            reset_params(params_token)
 
     async def _publish_verified(
         self,
@@ -648,6 +756,10 @@ class LlamaIndexPipeline:
             and dimension != signature.dimension
         ):
             raise ValueError("Persisted index width differs from the inferred embedding dimension.")
+        if (params := active_params()) is not None:
+            # Recorded before meta.json publishes the version, so a published
+            # version always carries the parameters it was chunked with.
+            await asyncio.to_thread(write_params, storage_dir, params)
         if signature is not None:
             inference_token = signature.recovery_token
             observed_dimension = None

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from enum import Enum
 import json
 
 from rich.text import Text
@@ -11,12 +10,7 @@ import typer
 from deeptutor.app import DeepTutorApp
 
 from .chat import ChatState, _chat_repl
-from .common import console, maybe_run, print_session_table
-
-
-class ListFormat(str, Enum):
-    rich = "rich"
-    json = "json"
+from .common import OutputFormat, console, maybe_run, print_session_table
 
 
 def register(app: typer.Typer) -> None:
@@ -24,8 +18,8 @@ def register(app: typer.Typer) -> None:
     def list_sessions(
         limit: int = typer.Option(20, "--limit", min=1, help="Maximum sessions to show."),
         offset: int = typer.Option(0, "--offset", min=0, help="Number of sessions to skip."),
-        fmt: ListFormat = typer.Option(
-            ListFormat.rich, "--format", help="Output format: rich | json."
+        fmt: OutputFormat = typer.Option(
+            OutputFormat.rich, "--format", help="Output format: rich | json."
         ),
     ) -> None:
         """List existing sessions."""
@@ -34,7 +28,9 @@ def register(app: typer.Typer) -> None:
     @app.command("show")
     def show_session(
         session_id: str = typer.Argument(..., help="Session id."),
-        fmt: str = typer.Option("rich", "--format", help="Output format: rich | json."),
+        fmt: OutputFormat = typer.Option(
+            OutputFormat.rich, "--format", help="Output format: rich | json."
+        ),
     ) -> None:
         """Show a session and its persisted messages."""
         maybe_run(_show_session(session_id, fmt))
@@ -62,10 +58,10 @@ def register(app: typer.Typer) -> None:
         maybe_run(_rename_session(session_id, title))
 
 
-async def _list_sessions(limit: int, offset: int, fmt: ListFormat) -> None:
+async def _list_sessions(limit: int, offset: int, fmt: OutputFormat) -> None:
     client = DeepTutorApp()
     sessions = await client.list_sessions(limit=limit, offset=offset)
-    if fmt == ListFormat.json:
+    if fmt == OutputFormat.json:
         typer.echo(json.dumps(sessions, ensure_ascii=False, default=str))
         return
     print_session_table(sessions)

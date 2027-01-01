@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+import json
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -347,6 +348,17 @@ class TestSelectRecentMessages:
         assert len(recent) >= 1
         assert len(older) + len(recent) == len(messages)
 
+    def test_budget_includes_replayed_inline_answers(self) -> None:
+        builder = ContextBuilder(store=MagicMock())
+        card = {"type": "answer", "extracted_text": json.dumps({"answer": "long " * 200})}
+        messages = [
+            {"role": "user", "content": "Check", "attachments": [card]},
+            {"role": "user", "content": "Continue"},
+        ]
+        older, recent = builder._select_recent_messages(messages, recent_budget=50)
+        assert older == messages[:1]
+        assert recent == messages[1:]
+
     def test_budget_includes_private_provider_response_state(self) -> None:
         builder = ContextBuilder(store=MagicMock())
         messages = [
@@ -578,7 +590,7 @@ def _make_store(
     messages: list[dict[str, Any]],
     *,
     summary: str = "",
-    up_to: int = 0,
+    up_to: int | str = 0,
 ) -> AsyncMock:
     store = AsyncMock()
     store.get_session = AsyncMock(
@@ -719,7 +731,8 @@ class TestContextBuilderSummarizePaths:
         for turn in range(64):
             messages.append({"id": 2 * turn + 1, "role": "user", "content": f"q{turn} " * 20})
             messages.append({"id": 2 * turn + 2, "role": "assistant", "content": f"a{turn} " * 20})
-        store = _make_store(messages, summary="OLD SUMMARY", up_to=0)
+        covered = {"id": "prior", "role": "assistant", "content": "Already summarized"}
+        store = _make_store([covered, *messages], summary="OLD SUMMARY", up_to="prior")
         builder = ContextBuilder(store=store)
         builder._summarize = AsyncMock(side_effect=ValueError("invalid summary"))
         config = _small_window_cfg()
@@ -739,7 +752,7 @@ class TestContextBuilderSummarizePaths:
 
         builder._model_tokens = counted  # type: ignore[method-assign]
 
-        result = await builder.build(session_id="s1", llm_config=config)
+        result = await builder.build(session_id="s1", llm_config=config, request_guard=True)
 
         store.update_summary.assert_not_called()
         kept = [m["content"] for m in result.conversation_history[1:]]
@@ -786,12 +799,13 @@ class TestContextBuilderSummarizePaths:
                 {"id": 2 * turn + 1, "role": "user", "content": f"question{turn} " + "w " * 40}
             )
             messages.append(answer)
-        store = _make_store(messages, summary="OLD SUMMARY", up_to=0)
+        covered = {"id": "prior", "role": "assistant", "content": "Already summarized"}
+        store = _make_store([covered, *messages], summary="OLD SUMMARY", up_to="prior")
         builder = ContextBuilder(store=store)
         builder._summarize = AsyncMock(side_effect=ValueError("invalid summary"))
         config = _small_window_cfg()
         budget = builder._history_budget(config)
-        groups = history_groups(messages)
+        groups = history_groups(messages, pair_legacy=True)
         costs = [
             builder._model_tokens([row for group in groups[start:] for row in group], "OLD SUMMARY")
             for start in range(len(groups))
@@ -808,7 +822,7 @@ class TestContextBuilderSummarizePaths:
         assert fitting <= modern
         assert costs[modern + 1] > budget
 
-        result = await builder.build(session_id="s1", llm_config=config)
+        result = await builder.build(session_id="s1", llm_config=config, request_guard=True)
 
         store.update_summary.assert_not_called()
         assert result.token_count == costs[fitting]

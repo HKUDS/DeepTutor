@@ -45,7 +45,15 @@ import type { QuizQuestion } from "@/lib/quiz-types";
 import { isQuoteAttachment, quoteText } from "@/lib/quote-attachments";
 import type { SideChatContext } from "@/lib/side-chat";
 
+import type { MessageId } from "@/lib/message-branches";
+import {
+  readAnswerAttachment,
+  type AnswerAttachmentPayload,
+} from "@/features/chat/inline-answers/answer-attachment";
+
 export interface FollowupMessage {
+  id?: MessageId;
+  answers?: AnswerAttachmentPayload[];
   role: "user" | "assistant" | "system";
   content: string;
   /**
@@ -67,6 +75,7 @@ export interface FollowupThreadState {
   sessionId: string | null;
   activeTurnId: string | null;
   messages: FollowupMessage[];
+  pendingAnswers: AnswerAttachmentPayload[];
   error: string | null;
   /** The skills and connectors this thread narrows itself to. */
   resourceSelection: { skills: string[]; mcp: string[] };
@@ -81,6 +90,7 @@ export function createEmptyThreadState(): FollowupThreadState {
     sessionId: null,
     activeTurnId: null,
     messages: [],
+    pendingAnswers: [],
     error: null,
     resourceSelection: { skills: [], mcp: [] },
   };
@@ -157,12 +167,7 @@ export interface SendMessageInput {
   mcp?: string[];
 }
 
-export interface HydratedFollowupMessage {
-  role: "user" | "assistant" | "system";
-  content: string;
-  events?: StreamEvent[];
-  quotes?: string[];
-}
+export type HydratedFollowupMessage = FollowupMessage;
 
 export interface QuizFollowupController {
   /** Returns the current thread snapshot for a question (or an empty one). */
@@ -336,8 +341,22 @@ export function QuizFollowupProvider({ children }: ProviderProps) {
       }
 
       if (event.type === "done") {
+        const ids = event.metadata as {
+          assistant_message_id?: MessageId;
+          user_message_id?: MessageId;
+        } | undefined;
         updateThread(key, (prev) => ({
           ...prev,
+          // Use the same source id for a live card and its restored transcript.
+          messages: prev.messages.map((message, index, messages) => {
+            if (index === messages.length - 1 && message.role === "assistant" && ids?.assistant_message_id != null) {
+              return { ...message, id: ids.assistant_message_id };
+            }
+            if (index === messages.length - 2 && message.role === "user" && ids?.user_message_id != null) {
+              return { ...message, id: ids.user_message_id };
+            }
+            return message;
+          }),
           isStreaming: false,
           currentStage: "",
           activeTurnId: null,
@@ -484,12 +503,14 @@ export function QuizFollowupProvider({ children }: ProviderProps) {
         isOpen: true,
         input: "",
         isStreaming: true,
+        pendingAnswers: [],
         error: null,
         messages: [
           ...prev.messages,
           {
             role: "user",
             content,
+            answers: input.attachments.map(readAnswerAttachment).filter(a => a !== null),
             quotes: input.attachments.filter(isQuoteAttachment).map(quoteText),
           },
         ],
@@ -659,10 +680,8 @@ export function QuizFollowupProvider({ children }: ProviderProps) {
         ...prev,
         sessionId,
         messages: messages.map((m) => ({
-          role: m.role,
-          content: m.content,
+          ...m,
           events: m.events ?? [],
-          ...(m.quotes?.length ? { quotes: m.quotes } : {}),
         })),
       }));
     },

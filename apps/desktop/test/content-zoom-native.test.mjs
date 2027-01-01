@@ -6,6 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { withWin32GuiLock } from './fixtures/win32-native-helpers.mjs';
 
 const exec = promisify(execFile);
 
@@ -20,9 +21,9 @@ test('Windows content zoom changes rendered pixels and survives a cold Electron 
     const env = { ...process.env, OPEN_DEEPTUTOR_ZOOM_TEST_ROOT: root, OPEN_DEEPTUTOR_ZOOM_TEST_PHASE: phase };
     delete env.ELECTRON_RUN_AS_NODE;
     try {
-      await exec(electron, [fileURLToPath(new URL('./fixtures/content-zoom-native.mjs', import.meta.url))], {
+      await withWin32GuiLock(() => exec(electron, [fileURLToPath(new URL('./fixtures/content-zoom-native.mjs', import.meta.url))], {
         env, timeout: 55_000, maxBuffer: 1024 * 1024,
-      });
+      }));
     } catch (error) {
       assert.fail(`Native Electron ${phase} failed:\n${error.stdout ?? ''}\n${error.stderr ?? ''}`);
     }
@@ -43,9 +44,9 @@ test('the Windows View menu renders and persists zoom through the desktop app', 
   const env = { ...process.env, OPEN_DEEPTUTOR_TEST_HOME: home };
   delete env.ELECTRON_RUN_AS_NODE;
   try {
-    await exec(electron, [fileURLToPath(new URL('./fixtures/content-zoom-menu.mjs', import.meta.url))], {
+    await withWin32GuiLock(() => exec(electron, [fileURLToPath(new URL('./fixtures/content-zoom-menu.mjs', import.meta.url))], {
       env, timeout: 25_000,
-    });
+    }));
   } catch (error) {
     assert.fail(`Native Electron menu failed:\n${error.stdout ?? ''}\n${error.stderr ?? ''}`);
   }

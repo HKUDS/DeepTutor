@@ -1,19 +1,19 @@
 name: EduHub Ownership & Schema
 
-# Enforces schema validity and strict per-author ownership for all PRs touching
-# the open-source EduHub catalog (`eduhub/**`).
-#
-# Ownership is verified against GitHub's authenticated PR author (`user.login`
-# and immutable numeric `user.id`), never against spoofable git commit metadata.
-# Add this check as a Required Status Check in Branch Protection / Rulesets.
-
+# Use the base workflow and validator. The PR contributes data only.
+# Configure this trusted workflow as a merge requirement in the repository ruleset.
 on:
-  pull_request:
+  pull_request_target:
     branches: [dev, main]
     paths:
       - "eduhub/**"
+      - "docs/public/eduhub/**"
       - "scripts/validate_eduhub.py"
+      - "scripts/catalog_summaries.py"
+      - "deeptutor/services/skill/spec.py"
+      - "scripts/receive_skill_share.py"
       - ".github/workflows/eduhub-ownership.yml"
+      - ".github/workflows/eduhub-share.yml"
 
 permissions:
   contents: read
@@ -26,21 +26,67 @@ jobs:
   verify-eduhub:
     name: Verify EduHub schema & author ownership
     runs-on: ubuntu-latest
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
-      - name: Checkout PR branch with history
+      - name: Check out trusted policy
         uses: actions/checkout@v6
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Read catalog data from the proposed merge
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "refs/pull/$PR_NUMBER/merge"
+          merge=$(git rev-parse FETCH_HEAD)
+          test "$(git rev-parse "$merge^1")" = "$BASE_SHA"
+          test "$(git rev-parse "$merge^2")" = "$HEAD_SHA"
+
+          # Reject links and submodules before materializing any untrusted files.
+          modes=$(git ls-tree -r --format='%(objectmode)' "$merge" -- eduhub)
+          if [[ -z "$modes" ]] || grep -qvE '^(100644|100755)$' <<< "$modes"; then
+            echo 'The catalog must consist of regular files.'
+            exit 1
+          fi
+          git worktree add --detach --no-checkout "$RUNNER_TEMP/eduhub-catalog" "$merge"
+          git -C "$RUNNER_TEMP/eduhub-catalog" restore --source=HEAD --worktree -- eduhub
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - name: Validate EduHub schema and PR ownership
+      # SKILL.md frontmatter is YAML; install only the pinned parser, never PR code.
+      - name: Install the YAML parser
+        run: python -m pip install --disable-pip-version-check "PyYAML==6.0.2"
+
+      # A workflow opens the pull request of a skill shared from DeepTutor, on
+      # the branch eduhub-share/<GitHub user ID>/<skill>. Only this repository's
+      # own workflows and maintainers can write there.
+      - name: Find who shared the skill
+        id: sharer
+        if: >-
+          github.event.pull_request.user.login == 'github-actions[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          startsWith(github.event.pull_request.head.ref, 'eduhub-share/')
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_AUTHOR_LOGIN: ${{ github.event.pull_request.user.login }}
-          PR_AUTHOR_ID: ${{ github.event.pull_request.user.id }}
-        run: python3 -X utf8 scripts/validate_eduhub.py --check-pr-ownership
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          id=$(cut -d/ -f2 <<< "$HEAD_REF")
+          [[ "$id" =~ ^[0-9]+$ ]]
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "login=$(gh api "user/$id" --jq .login)" >> "$GITHUB_OUTPUT"
+
+      - name: Check catalog against trusted policy
+        env:
+          PR_AUTHOR_LOGIN: ${{ steps.sharer.outputs.login || github.event.pull_request.user.login }}
+          PR_AUTHOR_ID: ${{ steps.sharer.outputs.id || github.event.pull_request.user.id }}
+        run: |
+          export EDUHUB_CATALOG_ROOT="$RUNNER_TEMP/eduhub-catalog"
+          python -I -X utf8 scripts/validate_eduhub.py --check-pr-ownership
