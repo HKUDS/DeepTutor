@@ -14,23 +14,14 @@ import {
 } from "@/lib/llm-options";
 import type { LLMSelection } from "@/features/chat/model/protocol";
 
-function formatContext(tokens?: number): string {
-  if (!tokens || tokens <= 0) return "";
-  if (tokens >= 1_000_000) return `${Math.round(tokens / 100_000) / 10}M`;
-  if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}K`;
-  return String(tokens);
-}
-
 function Row({
   title,
   subtitle,
-  trailing,
   selected,
   onClick,
 }: {
   title: string;
   subtitle?: string;
-  trailing?: string;
   selected: boolean;
   onClick: () => void;
 }) {
@@ -54,11 +45,6 @@ function Row({
           </span>
         )}
       </span>
-      {trailing && (
-        <span className="shrink-0 text-[11.5px] text-[var(--muted-foreground)]">
-          {trailing}
-        </span>
-      )}
       <span
         className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
           selected
@@ -129,7 +115,6 @@ export default function PartnerModelPicker({
           key={llmSelectionKey(option)}
           title={option.model_name || option.model}
           subtitle={`${option.provider_label || option.provider} · ${option.profile_name}`}
-          trailing={formatContext(option.context_window)}
           selected={value !== null && sameLLMSelection(option, value)}
           onClick={() =>
             onChange({

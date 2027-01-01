@@ -1,4 +1,4 @@
-"""Additive chat capability that teaches the loop to author a Skill/Persona.
+"""Additive chat capability that teaches the loop to author a Skill, Persona or HTML page.
 
 Create mode never replaces the ordinary chat tool surface — the user's web
 search, attachments, KBs and model choice all behave exactly as in plain
@@ -16,7 +16,7 @@ from deeptutor.capabilities.creator.tools import CREATOR_TOOL_NAMES
 from deeptutor.capabilities.protocol import PromptBlock
 from deeptutor.core.context import UnifiedContext
 
-_ZH_LABELS = {"skill": "技能", "persona": "人设"}
+_ZH_LABELS = {"skill": "技能", "persona": "人设", "html": "网页"}
 
 
 def _lang(language: str) -> str:

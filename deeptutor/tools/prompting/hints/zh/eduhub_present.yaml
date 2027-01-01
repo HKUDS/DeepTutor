@@ -1,0 +1,6 @@
+short_description: "把选中的 EduHub 课件和技能以卡片形式展示在对话里。"
+when_to_use: "eduhub_search 返回了真正符合用户需求的资源之后使用。"
+input_format: "{\"ids\": [\"interactive:owner/slug\", \"skill:owner/slug\"]}。"
+guideline: "最多展示一个课件和三个技能。课件只在与主题明确吻合时才放，用户点开卡片后在对话里运行。回答里仍要讲解：说明可以在课件里观察什么，或这个技能有什么帮助，不要复述卡片内容。"
+note: "你不能替用户安装技能，要由用户点击卡片上的安装按钮，不要声称已经安装。你只知道课件的简介，不要描述没见过的控件。"
+phase: "exploration"

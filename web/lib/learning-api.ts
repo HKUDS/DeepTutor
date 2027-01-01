@@ -1,6 +1,7 @@
 import type { LearningOrigin } from "@/lib/learning-library";
 import { apiUrl, apiFetch } from "./api";
 import { compareFolders } from "./mastery-folders";
+import { scopedUrl } from "./workspace-scope";
 
 export interface ModuleInit {
   id: string;
@@ -317,6 +318,9 @@ export interface ObjectiveReport {
   // readable while the current server includes both values.
   evidence?: LearningEvidence[];
   evidence_count?: number;
+  deferred_note?: string;
+  /** Identifies the current deferral; send it back unchanged to resume. */
+  deferred_at?: number | null;
   errors: ObjectiveErrorRecord[];
   repeated_failure_candidate?: { count: number; question_ids: string[] } | null;
 }
@@ -471,6 +475,7 @@ export interface TopicMetadata {
   status: "active" | "archived";
   created_at: number;
   updated_at: number;
+  pinned?: boolean;
   /** The folder the path is filed in; "" (or absent) means Uncategorized. */
   folder_id?: string;
 }
@@ -991,6 +996,22 @@ export async function fetchMasteryTopicSessions(
     );
   }
   return result.sessions;
+}
+
+export function setMasteryTopicPinned(
+  pathId: string,
+  pinned: boolean,
+  workspaceId?: string,
+): Promise<{ pinned: boolean }> {
+  return masteryJson(
+    scopedUrl(`/api/mastery-paths/topics/${encodeURIComponent(pathId)}/pin`, workspaceId),
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pinned }),
+    },
+    "update topic pin",
+  );
 }
 
 export async function fetchMasteryFolders(

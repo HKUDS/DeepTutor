@@ -1,0 +1,720 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Supply, demand &amp; market equilibrium · 供需曲线与市场均衡</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --demand: #185fa5;
+  --supply: #b0501e;
+  --tax: #854f0b;
+  --dwl: #993556;
+  --cs-fill: rgba(24, 95, 165, 0.12);
+  --ps-fill: rgba(176, 80, 30, 0.12);
+  --tax-fill: rgba(133, 79, 11, 0.16);
+  --dwl-fill: rgba(153, 53, 86, 0.18);
+  --grid: #f1efe9;
+  --axis: #d8d4ca;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --demand: #85b7eb;
+    --supply: #e0825b;
+    --tax: #ef9f27;
+    --dwl: #ed93b1;
+    --cs-fill: rgba(133, 183, 235, 0.16);
+    --ps-fill: rgba(224, 130, 91, 0.16);
+    --tax-fill: rgba(239, 159, 39, 0.20);
+    --dwl-fill: rgba(237, 147, 177, 0.22);
+    --grid: #2d2a27;
+    --axis: #46423d;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(16px, 2.1vw, 24px) clamp(16px, 2.8vw, 32px) clamp(18px, 2.1vw, 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.2px/1 inherit;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.layout {
+  display: grid;
+  grid-template-columns: 1.38fr 1fr;
+  gap: 14px;
+  align-items: stretch;
+}
+.surface, .side-panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 15px 18px;
+  min-width: 0;
+}
+.chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 13px;
+  flex-wrap: wrap;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink);
+  font-weight: 450;
+}
+.box {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+}
+.chart-wrap {
+  touch-action: none;
+  user-select: none;
+}
+svg#market {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.drag-curve { cursor: grab; }
+.drag-curve:active { cursor: grabbing; }
+.side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 10px;
+  align-items: center;
+}
+.ctrl label { font-size: 12.5px; font-weight: 500; }
+.ctrl output {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ctrl input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+.ctrl input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--demand));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--demand));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl.demand { --accent-col: var(--demand); color: var(--demand); }
+.ctrl.demand label { color: var(--ink); }
+.ctrl.supply { --accent-col: var(--supply); color: var(--supply); }
+.ctrl.supply label { color: var(--ink); }
+.ctrl.policy { --accent-col: var(--dwl); color: var(--dwl); }
+.ctrl.policy label { color: var(--ink); }
+.ctrl.hidden { display: none; }
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px 14px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.stat-label {
+  font-size: 11.5px;
+  color: var(--muted-ink);
+}
+.stat-val {
+  margin-top: 2px;
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.side-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.insight {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--muted-ink);
+}
+.reset-row {
+  display: flex;
+  justify-content: flex-end;
+}
+.reset-btn {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--muted-ink);
+  font: 500 12px/1 inherit;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color 120ms, color 120ms;
+}
+.reset-btn:hover { background: var(--secondary); color: var(--ink); }
+@media (max-width: 820px) {
+  .layout { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Supply, demand &amp; market equilibrium</h1>
+      <p class="subtitle" data-i18n="subtitle">Drag curves or test price caps and taxes to see how surplus shifts and deadweight loss emerges.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Market policy">
+        <button type="button" data-policy="free" aria-pressed="false" data-i18n="polFree">Free Market</button>
+        <button type="button" data-policy="tax" aria-pressed="true" data-i18n="polTax">Tax</button>
+        <button type="button" data-policy="ceiling" aria-pressed="false" data-i18n="polCeil">Ceiling</button>
+        <button type="button" data-policy="floor" aria-pressed="false" data-i18n="polFloor">Floor</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="layout">
+    <div class="surface">
+      <div class="chart-head">
+        <div class="legend">
+          <span><i class="box" style="background:var(--cs-fill);border:1.2px solid var(--demand)"></i><span data-i18n="legCS">Consumer surplus</span></span>
+          <span><i class="box" style="background:var(--ps-fill);border:1.2px solid var(--supply)"></i><span data-i18n="legPS">Producer surplus</span></span>
+          <span><i class="box" style="background:var(--tax-fill);border:1.2px solid var(--tax)"></i><span data-i18n="legTax">Tax</span></span>
+          <span><i class="box" style="background:var(--dwl-fill);border:1.2px solid var(--dwl)"></i><span data-i18n="legDWL">DWL</span></span>
+        </div>
+        <span data-i18n="dragHint">Drag D or S directly</span>
+      </div>
+      <div class="chart-wrap">
+        <svg id="market" viewBox="0 0 640 430" role="img" aria-label="Supply and demand diagram"></svg>
+      </div>
+    </div>
+
+    <div class="side-panel">
+      <div class="ctrl demand">
+        <label for="demandShift" data-i18n="lblDemand">Demand shift (D)</label>
+        <output id="outDemand">0</output>
+        <input id="demandShift" type="range" min="-22" max="22" step="1" value="0">
+      </div>
+      <div class="ctrl supply">
+        <label for="supplyShift" data-i18n="lblSupply">Supply shift (S)</label>
+        <output id="outSupply">0</output>
+        <input id="supplyShift" type="range" min="-22" max="22" step="1" value="0">
+      </div>
+      <div class="ctrl policy" id="policyCtrl">
+        <label for="policyVal" id="policyLabel">Per-unit tax ($)</label>
+        <output id="outPolicy">$18</output>
+        <input id="policyVal" type="range" min="0" max="40" step="1" value="18">
+      </div>
+
+      <div class="stats-grid">
+        <div>
+          <div class="stat-label" id="lblPrice">Buyer / Seller price</div>
+          <div class="stat-val" id="valPrice">$59 / $41</div>
+        </div>
+        <div>
+          <div class="stat-label" data-i18n="lblQty">Traded quantity (Q)</div>
+          <div class="stat-val" id="valQty">38.8</div>
+        </div>
+        <div>
+          <div class="stat-label" data-i18n="lblCS">Consumer surplus</div>
+          <div class="stat-val" style="color:var(--demand)" id="valCS">638</div>
+        </div>
+        <div>
+          <div class="stat-label" data-i18n="lblPS">Producer surplus</div>
+          <div class="stat-val" style="color:var(--supply)" id="valPS">563</div>
+        </div>
+        <div>
+          <div class="stat-label" data-i18n="lblTaxRev">Tax revenue</div>
+          <div class="stat-val" style="color:var(--tax)" id="valTax">698</div>
+        </div>
+        <div>
+          <div class="stat-label" data-i18n="lblDWL">Deadweight loss</div>
+          <div class="stat-val" style="color:var(--dwl)" id="valDWL">101</div>
+        </div>
+      </div>
+
+      <div class="side-foot">
+        <div class="insight" id="insight"></div>
+        <div class="reset-row">
+          <button type="button" class="reset-btn" id="resetBtn" data-i18n="btnReset">Reset equilibrium</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const BASE_AD = 92, BD = 0.85;
+  const BASE_AS = 12, BS = 0.75;
+  const MAX_Q = 100, MAX_P = 110;
+  const PAD = { l: 52, r: 26, t: 20, b: 42 };
+  const W = 640, H = 430;
+  const PW = W - PAD.l - PAD.r;
+  const PH = H - PAD.t - PAD.b;
+
+  const I18N = {
+    en: {
+      title: "Supply, demand & market equilibrium",
+      subtitle: "Drag curves or apply taxes and price caps to inspect surplus allocation and deadweight loss.",
+      polFree: "Free Market", polTax: "Tax", polCeil: "Ceiling", polFloor: "Floor",
+      legCS: "Consumer surplus", legPS: "Producer surplus", legTax: "Tax", legDWL: "DWL",
+      dragHint: "Drag D or S directly",
+      lblDemand: "Demand shift (D)", lblSupply: "Supply shift (S)",
+      lblTaxInput: "Per-unit tax ($)", lblCeilInput: "Price ceiling ($)", lblFloorInput: "Price floor ($)",
+      lblPrice: "Equilibrium price (P*)", lblPriceTax: "Buyer / Seller price",
+      lblPriceCap: "Capped price (P)", lblPriceFloor: "Floor price (P)",
+      lblQty: "Traded quantity (Q)", lblCS: "Consumer surplus", lblPS: "Producer surplus",
+      lblTaxRev: "Tax revenue", lblDWL: "Deadweight loss", btnReset: "Reset",
+      axisP: "Price ($)", axisQ: "Quantity (Q)",
+      csShort: "CS", psShort: "PS", taxShort: "Tax", dwlShort: "DWL",
+      shortage: "Shortage", surplus: "Surplus",
+      insFree: (p, q, tot) => `At equilibrium (P* = $${p}, Q* = ${q}), total welfare peaks at ${tot} with zero deadweight loss.`,
+      insTax: (t, pb, ps, q, dwl) => `A $${t} tax splits prices to $${pb} (buyer) and $${ps} (seller), shrinking volume to ${q} and creating ${dwl} in deadweight loss.`,
+      insCeilBind: (p, sh, dwl) => `A binding $${p} ceiling causes a shortage of ${sh} units and ${dwl} in deadweight loss as supply contracts.`,
+      insCeilFree: (p, pe) => `The $${p} ceiling sits above equilibrium ($${pe}), so it is non-binding and the market clears normally.`,
+      insFloorBind: (p, su, dwl) => `A binding $${p} floor leaves ${su} unsold units (surplus) and ${dwl} in deadweight loss as buyers pull back.`,
+      insFloorFree: (p, pe) => `The $${p} floor sits below equilibrium ($${pe}), so it is non-binding with zero distortion.`
+    },
+    zh: {
+      title: "供需曲线与市场均衡",
+      subtitle: "直接拖动需求或供给曲线，或叠加从量税与限价政策，直观观察剩余分配与无谓损失。",
+      polFree: "自由市场", polTax: "从量税", polCeil: "最高限价", polFloor: "最低限价",
+      legCS: "消费者剩余", legPS: "生产者剩余", legTax: "税收", legDWL: "无谓损失",
+      dragHint: "可直接拖拽 D / S 曲线",
+      lblDemand: "需求平移 (D)", lblSupply: "供给平移 (S)",
+      lblTaxInput: "单位从量税 ($)", lblCeilInput: "最高限价 ($)", lblFloorInput: "最低限价 ($)",
+      lblPrice: "均衡价格 (P*)", lblPriceTax: "买方付 / 卖方得",
+      lblPriceCap: "限价水平 (P)", lblPriceFloor: "保底价格 (P)",
+      lblQty: "实际成交量 (Q)", lblCS: "消费者剩余", lblPS: "生产者剩余",
+      lblTaxRev: "政府税收", lblDWL: "无谓损失", btnReset: "重置均衡",
+      axisP: "价格 P ($)", axisQ: "数量 Q",
+      csShort: "消费者剩余", psShort: "生产者剩余", taxShort: "税收", dwlShort: "无谓损失",
+      shortage: "短缺", surplus: "过剩",
+      insFree: (p, q, tot) => `自由市场在均衡点（P* = $${p}，Q* = ${q}）出清，社会总剩余达到最大值 ${tot}，无谓损失为 0。`,
+      insTax: (t, pb, ps, q, dwl) => `每单位征税 $${t} 后，买方付 $${pb}、卖方得 $${ps}，成交量缩减至 ${q}，造成 ${dwl} 的无谓损失（DWL）。`,
+      insCeilBind: (p, sh, dwl) => `$${p} 的最高限价低于均衡价，产生 ${sh} 单位短缺与 ${dwl} 的无谓损失——愿意供货的卖家减少了。`,
+      insCeilFree: (p, pe) => `最高限价 $${p} 高于均衡价 $${pe}，政策不产生约束力，市场仍按均衡出清。`,
+      insFloorBind: (p, su, dwl) => `$${p} 的最低限价高于均衡价，导致 ${su} 单位滞销过剩与 ${dwl} 的无谓损失。`,
+      insFloorFree: (p, pe) => `最低限价 $${p} 低于均衡价 $${pe}，政策不产生约束力，无市场扭曲。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let policy = "tax";
+  let dShift = 0, sShift = 0, taxAmt = 18, capPrice = 38, floorPrice = 64;
+  let dragging = null, dragStartY = 0, dragStartShift = 0;
+
+  const svg = document.getElementById("market");
+  const demandEl = document.getElementById("demandShift");
+  const supplyEl = document.getElementById("supplyShift");
+  const policyCtrl = document.getElementById("policyCtrl");
+  const policyLabel = document.getElementById("policyLabel");
+  const policyVal = document.getElementById("policyVal");
+  const outDemand = document.getElementById("outDemand");
+  const outSupply = document.getElementById("outSupply");
+  const outPolicy = document.getElementById("outPolicy");
+  const lblPrice = document.getElementById("lblPrice");
+  const valPrice = document.getElementById("valPrice");
+  const valQty = document.getElementById("valQty");
+  const valCS = document.getElementById("valCS");
+  const valPS = document.getElementById("valPS");
+  const valTax = document.getElementById("valTax");
+  const valDWL = document.getElementById("valDWL");
+  const insightEl = document.getElementById("insight");
+
+  const xOf = (q) => PAD.l + (q / MAX_Q) * PW;
+  const yOf = (p) => PAD.t + (1 - p / MAX_P) * PH;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+  function poly(pts, attrs) {
+    return svgEl("polygon", { points: pts.map(([q, p]) => `${xOf(q).toFixed(1)},${yOf(p).toFixed(1)}`).join(" "), ...attrs });
+  }
+  const fmt = (n) => Math.round(n).toLocaleString("en-US");
+
+  function syncPolicySlider() {
+    const t = I18N[lang];
+    if (policy === "free") {
+      policyCtrl.classList.add("hidden");
+    } else {
+      policyCtrl.classList.remove("hidden");
+      if (policy === "tax") {
+        policyLabel.textContent = t.lblTaxInput;
+        policyVal.min = "0"; policyVal.max = "42"; policyVal.value = String(taxAmt);
+        outPolicy.textContent = `$${taxAmt}`;
+      } else if (policy === "ceiling") {
+        policyLabel.textContent = t.lblCeilInput;
+        policyVal.min = "15"; policyVal.max = "85"; policyVal.value = String(capPrice);
+        outPolicy.textContent = `$${capPrice}`;
+      } else {
+        policyLabel.textContent = t.lblFloorInput;
+        policyVal.min = "20"; policyVal.max = "95"; policyVal.value = String(floorPrice);
+        outPolicy.textContent = `$${floorPrice}`;
+      }
+    }
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const colDemand = cssVar("--demand");
+    const colSupply = cssVar("--supply");
+    const colTax = cssVar("--tax");
+    const colDwl = cssVar("--dwl");
+    const colInk = cssVar("--ink");
+    const colMuted = cssVar("--muted-ink");
+    const colGrid = cssVar("--grid");
+    const colAxis = cssVar("--axis");
+    const colCard = cssVar("--card");
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const key = el.getAttribute("data-i18n");
+      if (typeof t[key] === "string") el.textContent = t[key];
+    });
+    document.querySelectorAll("[data-policy]").forEach(btn => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.policy === policy));
+    });
+    document.querySelectorAll("[data-lang]").forEach(btn => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.lang === lang));
+    });
+
+    syncPolicySlider();
+    outDemand.textContent = (dShift > 0 ? "+" : "") + dShift;
+    outSupply.textContent = (sShift > 0 ? "+" : "") + sShift;
+
+    const aD = BASE_AD + dShift, aS = BASE_AS + sShift;
+    const pD = (q) => aD - BD * q, pS = (q) => aS + BS * q;
+    const qD = (p) => (aD - p) / BD, qS = (p) => (p - aS) / BS;
+    const qEq = clamp((aD - aS) / (BD + BS), 2, MAX_Q - 2);
+    const pEq = pD(qEq);
+
+    let qTrade = qEq, pBuyer = pEq, pSeller = pEq, taxRev = 0, dwl = 0, cs = 0, ps = 0, binding = false, gapQ = 0;
+
+    if (policy === "tax" && taxAmt > 0) {
+      qTrade = clamp((aD - aS - taxAmt) / (BD + BS), 0, qEq);
+      pBuyer = pD(qTrade); pSeller = pS(qTrade);
+      taxRev = (pBuyer - pSeller) * qTrade;
+      cs = 0.5 * (aD - pBuyer) * qTrade;
+      ps = 0.5 * (pSeller - aS) * qTrade;
+      dwl = 0.5 * (pBuyer - pSeller) * (qEq - qTrade);
+      binding = true;
+    } else if (policy === "ceiling" && capPrice < pEq) {
+      binding = true;
+      qTrade = clamp(qS(capPrice), 0, qEq);
+      const pDemAtQ = pD(qTrade);
+      pBuyer = pSeller = capPrice;
+      cs = 0.5 * ((aD - capPrice) + (pDemAtQ - capPrice)) * qTrade;
+      ps = 0.5 * Math.max(0, capPrice - aS) * qTrade;
+      dwl = 0.5 * (pDemAtQ - capPrice) * (qEq - qTrade);
+      gapQ = Math.max(0, Math.min(MAX_Q, qD(capPrice)) - qTrade);
+    } else if (policy === "floor" && floorPrice > pEq) {
+      binding = true;
+      qTrade = clamp(qD(floorPrice), 0, qEq);
+      const pSupAtQ = pS(qTrade);
+      pBuyer = pSeller = floorPrice;
+      cs = 0.5 * Math.max(0, aD - floorPrice) * qTrade;
+      ps = 0.5 * ((floorPrice - aS) + (floorPrice - pSupAtQ)) * qTrade;
+      dwl = 0.5 * (floorPrice - pSupAtQ) * (qEq - qTrade);
+      gapQ = Math.max(0, Math.min(MAX_Q, qS(floorPrice)) - qTrade);
+    } else {
+      cs = 0.5 * (aD - pEq) * qEq;
+      ps = 0.5 * (pEq - aS) * qEq;
+    }
+
+    if (policy === "tax" && binding) {
+      lblPrice.textContent = t.lblPriceTax;
+      valPrice.textContent = `$${pBuyer.toFixed(0)} / $${pSeller.toFixed(0)}`;
+    } else if (policy === "ceiling" && binding) {
+      lblPrice.textContent = t.lblPriceCap;
+      valPrice.textContent = `$${capPrice}`;
+    } else if (policy === "floor" && binding) {
+      lblPrice.textContent = t.lblPriceFloor;
+      valPrice.textContent = `$${floorPrice}`;
+    } else {
+      lblPrice.textContent = t.lblPrice;
+      valPrice.textContent = `$${pEq.toFixed(1)}`;
+    }
+    valQty.textContent = qTrade.toFixed(1);
+    valCS.textContent = fmt(cs);
+    valPS.textContent = fmt(ps);
+    valTax.textContent = fmt(taxRev);
+    valDWL.textContent = fmt(dwl);
+
+    if (policy === "free" || (policy === "tax" && !binding)) insightEl.textContent = t.insFree(pEq.toFixed(1), qEq.toFixed(1), fmt(cs + ps));
+    else if (policy === "tax") insightEl.textContent = t.insTax(taxAmt, pBuyer.toFixed(0), pSeller.toFixed(0), qTrade.toFixed(1), fmt(dwl));
+    else if (policy === "ceiling") insightEl.textContent = binding ? t.insCeilBind(capPrice, gapQ.toFixed(1), fmt(dwl)) : t.insCeilFree(capPrice, pEq.toFixed(1));
+    else insightEl.textContent = binding ? t.insFloorBind(floorPrice, gapQ.toFixed(1), fmt(dwl)) : t.insFloorFree(floorPrice, pEq.toFixed(1));
+
+    svg.replaceChildren();
+    for (let p = 0; p <= 100; p += 20) {
+      const y = yOf(p);
+      svg.append(svgEl("line", { x1: PAD.l, y1: y, x2: W - PAD.r, y2: y, stroke: p === 0 ? colAxis : colGrid, "stroke-width": p === 0 ? 1.3 : 1 }));
+      svg.append(svgEl("text", { x: PAD.l - 9, y: y + 4, "text-anchor": "end", fill: colMuted, "font-size": 11 }, `$${p}`));
+    }
+    for (let q = 0; q <= MAX_Q; q += 20) {
+      const x = xOf(q);
+      svg.append(svgEl("line", { x1: x, y1: PAD.t, x2: x, y2: H - PAD.b, stroke: q === 0 ? colAxis : colGrid, "stroke-width": q === 0 ? 1.3 : 1 }));
+      svg.append(svgEl("text", { x, y: H - PAD.b + 17, "text-anchor": "middle", fill: colMuted, "font-size": 11 }, String(q)));
+    }
+    svg.append(svgEl("text", { x: PAD.l - 36, y: PAD.t + PH / 2, transform: `rotate(-90 ${PAD.l - 36} ${PAD.t + PH / 2})`, "text-anchor": "middle", fill: colMuted, "font-size": 11.5, "font-weight": 550 }, t.axisP));
+    svg.append(svgEl("text", { x: PAD.l + PW / 2, y: H - 5, "text-anchor": "middle", fill: colMuted, "font-size": 11.5, "font-weight": 550 }, t.axisQ));
+
+    if (qTrade > 0.5) {
+      if (policy === "ceiling" && binding) {
+        const pDemAtQ = pD(qTrade);
+        svg.append(poly([[0, aD], [qTrade, pDemAtQ], [qTrade, capPrice], [0, capPrice]], { fill: "var(--cs-fill)" }));
+        svg.append(poly([[0, Math.max(0, aS)], [qTrade, capPrice], [0, capPrice]], { fill: "var(--ps-fill)" }));
+        svg.append(poly([[qTrade, pDemAtQ], [qEq, pEq], [qTrade, capPrice]], { fill: "var(--dwl-fill)" }));
+      } else if (policy === "floor" && binding) {
+        const pSupAtQ = pS(qTrade);
+        svg.append(poly([[0, aD], [qTrade, floorPrice], [0, floorPrice]], { fill: "var(--cs-fill)" }));
+        svg.append(poly([[0, Math.max(0, aS)], [qTrade, pSupAtQ], [qTrade, floorPrice], [0, floorPrice]], { fill: "var(--ps-fill)" }));
+        svg.append(poly([[qTrade, floorPrice], [qEq, pEq], [qTrade, pSupAtQ]], { fill: "var(--dwl-fill)" }));
+      } else if (policy === "tax" && binding) {
+        svg.append(poly([[0, aD], [qTrade, pBuyer], [0, pBuyer]], { fill: "var(--cs-fill)" }));
+        svg.append(poly([[0, pBuyer], [qTrade, pBuyer], [qTrade, pSeller], [0, pSeller]], { fill: "var(--tax-fill)" }));
+        svg.append(poly([[0, Math.max(0, aS)], [qTrade, pSeller], [0, pSeller]], { fill: "var(--ps-fill)" }));
+        svg.append(poly([[qTrade, pBuyer], [qEq, pEq], [qTrade, pSeller]], { fill: "var(--dwl-fill)" }));
+      } else {
+        svg.append(poly([[0, aD], [qEq, pEq], [0, pEq]], { fill: "var(--cs-fill)" }));
+        svg.append(poly([[0, Math.max(0, aS)], [qEq, pEq], [0, pEq]], { fill: "var(--ps-fill)" }));
+      }
+    }
+
+    if (cs > 120) svg.append(svgEl("text", { x: xOf(qTrade * 0.28), y: yOf(pBuyer + (aD - pBuyer) * 0.42), fill: colDemand, "font-size": 12, "font-weight": 600, "text-anchor": "middle" }, t.csShort));
+    if (ps > 120) svg.append(svgEl("text", { x: xOf(qTrade * 0.28), y: yOf(Math.max(4, aS) + (pSeller - Math.max(0, aS)) * 0.56), fill: colSupply, "font-size": 12, "font-weight": 600, "text-anchor": "middle" }, t.psShort));
+    if (taxRev > 120) svg.append(svgEl("text", { x: xOf(qTrade * 0.5), y: yOf((pBuyer + pSeller) / 2) + 4, fill: colTax, "font-size": 12, "font-weight": 600, "text-anchor": "middle" }, t.taxShort));
+    if (dwl > 45 && qEq - qTrade > 4) {
+      svg.append(svgEl("text", {
+        x: xOf(qTrade + (qEq - qTrade) * 0.36), y: yOf(pEq) + 4,
+        fill: colDwl, stroke: colCard, "stroke-width": 3, "paint-order": "stroke",
+        "font-size": 10.5, "font-weight": 650, "text-anchor": "middle"
+      }, (qEq - qTrade < 14) ? "DWL" : t.dwlShort));
+    }
+
+    svg.append(svgEl("line", { x1: xOf(qEq), y1: yOf(pEq), x2: xOf(qEq), y2: yOf(0), stroke: colMuted, "stroke-opacity": 0.45, "stroke-width": 1.1, "stroke-dasharray": "4 4" }));
+    svg.append(svgEl("line", { x1: PAD.l, y1: yOf(pEq), x2: xOf(qEq), y2: yOf(pEq), stroke: colMuted, "stroke-opacity": 0.45, "stroke-width": 1.1, "stroke-dasharray": "4 4" }));
+
+    if (policy === "tax" && binding) {
+      svg.append(svgEl("line", { x1: xOf(qTrade), y1: yOf(pBuyer), x2: xOf(qTrade), y2: yOf(pSeller), stroke: colTax, "stroke-width": 2.6 }));
+      svg.append(svgEl("line", { x1: xOf(qTrade), y1: yOf(pSeller), x2: xOf(qTrade), y2: yOf(0), stroke: colTax, "stroke-opacity": 0.6, "stroke-width": 1.1, "stroke-dasharray": "3 3" }));
+    }
+    if (policy === "ceiling" || policy === "floor") {
+      const pLine = policy === "ceiling" ? capPrice : floorPrice;
+      const yLine = yOf(pLine);
+      svg.append(svgEl("line", { x1: PAD.l, y1: yLine, x2: W - PAD.r, y2: yLine, stroke: colDwl, "stroke-width": 1.8, "stroke-dasharray": "6 4" }));
+      if (binding && gapQ > 2) {
+        const qLeft = qTrade, qRight = clamp(policy === "ceiling" ? qD(pLine) : qS(pLine), 0, MAX_Q);
+        svg.append(svgEl("line", { x1: xOf(qLeft), y1: yLine, x2: xOf(qRight), y2: yLine, stroke: colDwl, "stroke-width": 3.6 }));
+        svg.append(svgEl("text", {
+          x: xOf((qLeft + qRight) / 2), y: yLine + (policy === "ceiling" ? 17 : -8),
+          "text-anchor": "middle", fill: colDwl, "font-size": 11.5, "font-weight": 650
+        }, `${policy === "ceiling" ? t.shortage : t.surplus}: ${gapQ.toFixed(1)}`));
+      }
+    }
+
+    const qD0 = clamp((aD - MAX_P) / BD, 0, MAX_Q), qD1 = clamp(aD / BD, 0, MAX_Q);
+    const gD = svgEl("g", { class: "drag-curve" });
+    gD.append(svgEl("line", { x1: xOf(qD0), y1: yOf(pD(qD0)), x2: xOf(qD1), y2: yOf(pD(qD1)), stroke: "transparent", "stroke-width": 22 }));
+    gD.append(svgEl("line", { x1: xOf(qD0), y1: yOf(pD(qD0)), x2: xOf(qD1), y2: yOf(pD(qD1)), stroke: colDemand, "stroke-width": 2.8, "stroke-linecap": "round" }));
+    const dLblQ = Math.min(qD1 - 6, 86);
+    gD.append(svgEl("text", { x: xOf(dLblQ), y: yOf(pD(dLblQ)) - 10, fill: colDemand, "font-size": 14, "font-weight": 650 }, "D"));
+    gD.addEventListener("pointerdown", (e) => startDrag(e, "demand"));
+    svg.append(gD);
+
+    const qS0 = clamp(-aS / BS, 0, MAX_Q), qS1 = clamp((MAX_P - aS) / BS, 0, MAX_Q);
+    const gS = svgEl("g", { class: "drag-curve" });
+    gS.append(svgEl("line", { x1: xOf(qS0), y1: yOf(pS(qS0)), x2: xOf(qS1), y2: yOf(pS(qS1)), stroke: "transparent", "stroke-width": 22 }));
+    gS.append(svgEl("line", { x1: xOf(qS0), y1: yOf(pS(qS0)), x2: xOf(qS1), y2: yOf(pS(qS1)), stroke: colSupply, "stroke-width": 2.8, "stroke-linecap": "round" }));
+    const sLblQ = Math.min(qS1 - 5, 88);
+    gS.append(svgEl("text", { x: xOf(sLblQ), y: yOf(pS(sLblQ)) - 10, fill: colSupply, "font-size": 14, "font-weight": 650 }, "S"));
+    gS.addEventListener("pointerdown", (e) => startDrag(e, "supply"));
+    svg.append(gS);
+
+    svg.append(svgEl("circle", { cx: xOf(qEq), cy: yOf(pEq), r: 5.2, fill: colInk, stroke: colCard, "stroke-width": 2.2 }));
+    svg.append(svgEl("text", {
+      x: xOf(qEq) + 12, y: yOf(pEq) + 4,
+      fill: colInk, stroke: colCard, "stroke-width": 4, "paint-order": "stroke",
+      "font-size": 12, "font-weight": 650
+    }, `E ($${pEq.toFixed(0)}, ${qEq.toFixed(0)})`));
+  }
+
+  function startDrag(e, which) {
+    dragging = which;
+    dragStartY = e.clientY;
+    dragStartShift = which === "demand" ? dShift : sShift;
+    svg.setPointerCapture(e.pointerId);
+  }
+  svg.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const rect = svg.getBoundingClientRect();
+    const dp = -((e.clientY - dragStartY) / rect.height) * MAX_P;
+    const next = Math.round(clamp(dragStartShift + dp, -22, 22));
+    if (dragging === "demand") { dShift = next; demandEl.value = String(next); }
+    else { sShift = next; supplyEl.value = String(next); }
+    render();
+  });
+  svg.addEventListener("pointerup", () => { dragging = null; });
+
+  demandEl.oninput = () => { dShift = Number(demandEl.value); render(); };
+  supplyEl.oninput = () => { sShift = Number(supplyEl.value); render(); };
+  policyVal.oninput = () => {
+    const v = Number(policyVal.value);
+    if (policy === "tax") taxAmt = v;
+    else if (policy === "ceiling") capPrice = v;
+    else if (policy === "floor") floorPrice = v;
+    render();
+  };
+  document.getElementById("resetBtn").onclick = () => {
+    dShift = 0; sShift = 0; taxAmt = 18; capPrice = 38; floorPrice = 64;
+    demandEl.value = "0"; supplyEl.value = "0";
+    render();
+  };
+  document.querySelectorAll("[data-policy]").forEach(btn => {
+    btn.onclick = () => { policy = btn.dataset.policy; render(); };
+  });
+  document.querySelectorAll("[data-lang]").forEach(btn => {
+    btn.onclick = () => { lang = btn.dataset.lang; render(); };
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

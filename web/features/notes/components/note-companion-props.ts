@@ -16,12 +16,14 @@ export interface NoteCompanionProps {
   /** Ask about the clicked block, in a conversation of its own. */
   onAskFocus: (draft: string) => void
   onDismissFocus: () => void
-  prefill: { id: number; text: string } | null
+  prefill: { id: number; text: string; keepDraft?: boolean } | null
   onSend: (content: string, options?: ThreadSendOptions) => void
   /** Insert a learning block after the line and fill it from this thread;
    *  `again` fills the block the thread was opened to regenerate instead. */
   onMake: (kind: string, prompt: string, again?: boolean) => void
   onRegenerate: () => void
+  /** Send the request that failed again, with the model selected now. */
+  onResend: () => void
   onSelect: (sessionId: string) => void
   onNewHere: () => void
   onJump: () => void
