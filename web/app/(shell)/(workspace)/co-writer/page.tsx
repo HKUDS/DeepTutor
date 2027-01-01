@@ -24,6 +24,7 @@ import {
 import { useCreateRequest } from "@/components/learning/create-request";
 import { deleteCoWriterDocument } from "@/lib/co-writer-api";
 import { noteDocumentTypes, useNoteImport } from "@/features/notes/components/useNoteImport";
+import { archivedRoots, visiblePages } from "@/features/notes/model/page-tree";
 import { useNoteDestination } from "@/features/notes/components/useNoteNavigation";
 import { notifyCoWriterChanged } from "@/lib/co-writer-events";
 import {
@@ -51,6 +52,7 @@ function PageCard({
   locale,
   busy,
   onPin,
+  onArchive,
   onDelete,
 }: {
   page: NoteSummary;
@@ -59,6 +61,7 @@ function PageCard({
   locale: string;
   busy: boolean;
   onPin: () => void;
+  onArchive: () => void;
   onDelete: () => void;
 }) {
   const { t } = useTranslation();
@@ -114,7 +117,10 @@ function PageCard({
               {t(page.pinned ? "Unpin" : "Pin to top")}
             </button>
             <div className="dt-menu-divider" />
-            <NotePageActions compact page={page} hasChildren={childCount > 0} onDelete={() => {
+            <NotePageActions compact page={page} archived={page.archived} hasChildren={childCount > 0} onArchive={() => {
+              setOpen(false);
+              onArchive();
+            }} onDelete={() => {
               setOpen(false);
               onDelete();
             }} />
@@ -217,6 +223,19 @@ function CoWriterHome() {
     }
   };
 
+  const handleArchive = async (page: NoteSummary) => {
+    setBusyId(page.id);
+    try {
+      await saveNote(page.id, { archived: !page.archived, expected_revision: page.revision });
+      notifyCoWriterChanged();
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleDelete = async (page: NoteSummary) => {
     setBusyId(page.id);
     try {
@@ -243,15 +262,17 @@ function CoWriterHome() {
   const needle = trimmed.toLocaleLowerCase();
   // An answer to an earlier query is never shown for this one.
   const answer = needle && search?.query === trimmed ? search : null;
+  const active = visiblePages(pages);
+  const archived = archivedRoots(pages);
   // Browsing shows the notebook's top level; a search reaches every page. Until
   // the server answers, or if it cannot, titles and openings still match here.
   const visible = answer && !answer.error
-    ? answer.pages.map((page) => byId.get(page.id) ?? page)
+    ? answer.pages.map((page) => byId.get(page.id) ?? page).filter((page) => !page.archived)
     : needle
-    ? pages.filter((page) =>
+    ? active.filter((page) =>
         `${page.title} ${page.preview}`.toLocaleLowerCase().includes(needle),
       )
-    : pages.filter((page) => !page.parent_id || !byId.has(page.parent_id));
+    : active.filter((page) => !page.parent_id || !byId.has(page.parent_id));
   const pinned = visible.filter((page) => page.pinned);
   const rest = visible.filter((page) => !page.pinned);
 
@@ -264,6 +285,7 @@ function CoWriterHome() {
       locale={i18n.language}
       busy={busyId === page.id}
       onPin={() => void handlePin(page)}
+      onArchive={() => void handleArchive(page)}
       onDelete={() => void handleDelete(page)}
     />
   );
@@ -360,7 +382,7 @@ function CoWriterHome() {
               />
             </label>
             <span className="dt-notes-count">
-              {t("{{count}} pages", { count: pages.length })}
+              {t("{{count}} pages", { count: active.length })}
             </span>
           </div>
           {answer?.error && (
@@ -394,6 +416,12 @@ function CoWriterHome() {
             <section className="dt-notes-section" aria-label={t(needle ? "Results" : "Recently edited")}>
               {(pinned.length > 0 || needle) && <h2>{t(needle ? "Results" : "Recently edited")}</h2>}
               <div className="dt-notes-grid">{rest.map(card)}</div>
+            </section>
+          )}
+          {!needle && !!archived.length && (
+            <section className="dt-notes-section" aria-label={t("Archived pages")}>
+              <h2>{t("Archived pages")}</h2>
+              <div className="dt-notes-grid">{archived.map(card)}</div>
             </section>
           )}
         </>
