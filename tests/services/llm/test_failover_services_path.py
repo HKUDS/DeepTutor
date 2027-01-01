@@ -309,20 +309,20 @@ async def test_codex_transport_error_after_partial_output_does_not_switch(monkey
     assert backup.calls == 0
 
 
-class _UnauthorizedError(Exception):
-    status_code = 401
+class _InvalidRequestError(Exception):
+    status_code = 400
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("streaming", [False, True])
 async def test_codex_non_transport_error_is_not_switched(monkeypatch, streaming) -> None:
     primary_provider, calls = _codex_primary(
-        monkeypatch, lambda: _UnauthorizedError("invalid credentials")
+        monkeypatch, lambda: _InvalidRequestError("invalid temperature")
     )
     backup = _ErrorResponseProvider(error=None)
     primary, _backup = _install_chain(monkeypatch, {"m1": primary_provider, "m2": backup})
 
-    with pytest.raises(LLMAPIError, match="invalid credentials"):
+    with pytest.raises(LLMAPIError, match="invalid temperature"):
         await _run_factory(streaming, model="m1", max_retries=0)
     assert len(calls) == 1
     assert backup.calls == 0
@@ -783,3 +783,17 @@ def test_agent_loop_preserves_transport_category_from_error_response() -> None:
     with pytest.raises(LLMProviderTransportError) as partial_info:
         adapter._raise_for_error_response(response)
     assert partial_info.value.partial_response is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_codex_auth_failure_disables_primary_before_output(monkeypatch, streaming) -> None:
+    class Unauthorized(Exception):
+        status_code = 401
+
+    provider, calls = _codex_primary(monkeypatch, lambda: Unauthorized("invalid credentials"))
+    backup = _ErrorResponseProvider(error=None)
+    primary, _ = _install_chain(monkeypatch, {"m1": provider, "m2": backup})
+    assert await _run_factory(streaming, model="m1", max_retries=0) == "answer from backup"
+    assert len(calls) == backup.calls == 1
+    assert failover.REGISTRY.state_for(failover.current_owner(), primary) == "disabled"
