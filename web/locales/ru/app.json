@@ -390,6 +390,8 @@
   "Test": "Проверить",
   "Edit": "Изменить",
   "Delete": "Удалить",
+  "This turn has already finished.": "Этот ход уже завершён.",
+  "Stop wasn't confirmed. The turn is still running.": "Остановка не подтверждена. Ход всё ещё выполняется.",
   "Use the arrows below to switch between branches.": "Переключайтесь между ветками стрелками ниже.",
   "Connection test failed": "Проверка подключения не удалась",
   "Name": "Название",

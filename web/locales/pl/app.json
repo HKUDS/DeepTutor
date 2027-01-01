@@ -390,6 +390,8 @@
   "Filter by type": "Filtruj według typu",
   "Previous branch": "Poprzednia gałąź",
   "Next branch": "Następna gałąź",
+  "This turn has already finished.": "Ta runda została już zakończona.",
+  "Stop wasn't confirmed. The turn is still running.": "Nie potwierdzono zatrzymania. Runda nadal trwa.",
   "Dialog": "Dialog",
   "Connection lost while generating. Please retry your message.": "Połączenie zostało utracone podczas generowania. Spróbuj wysłać wiadomość ponownie.",
   "Couldn't reach the server. Please check your connection and retry.": "Nie można się skontaktować z serwerem. Sprawdź połączenie i spróbuj ponownie.",

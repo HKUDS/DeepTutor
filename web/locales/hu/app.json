@@ -390,6 +390,8 @@
   "Knowledge Base": "Tudásbázis",
   "Default KB": "Alapértelmezett tudásbázis",
   "Text-to-Speech": "Szövegfelolvasás",
+  "This turn has already finished.": "Ez a kör már befejeződött.",
+  "Stop wasn't confirmed. The turn is still running.": "A leállítást nem erősítették meg. A kör tovább fut.",
   "Speech-to-Text": "Beszédfelismerés",
   "Image Generation": "Képgenerálás",
   "Video Generation": "Videógenerálás",

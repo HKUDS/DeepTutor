@@ -389,6 +389,8 @@
   "Test": "Probar",
   "Edit": "Editar",
   "Delete": "Borrar",
+  "This turn has already finished.": "Este turno ya ha terminado.",
+  "Stop wasn't confirmed. The turn is still running.": "No se confirmó la detención. El turno sigue en curso.",
   "Use the arrows below to switch between branches.": "Usa las flechas a continuación para cambiar entre ramas.",
   "Connection test failed": "La prueba de conexión falló",
   "Name": "Nombre",

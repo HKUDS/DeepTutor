@@ -389,6 +389,8 @@
   "Filter by type": "Nach Typ filtern",
   "Previous branch": "Vorheriger Branch",
   "Next branch": "Nächster Branch",
+  "This turn has already finished.": "Dieser Durchgang ist bereits beendet.",
+  "Stop wasn't confirmed. The turn is still running.": "Stopp wurde nicht bestätigt. Der Durchgang läuft weiter.",
   "Dialog": "Dialog",
   "Connection lost while generating. Please retry your message.": "Verbindung während der Erstellung verloren. Bitte sende deine Nachricht erneut.",
   "Couldn't reach the server. Please check your connection and retry.": "Der Server war nicht erreichbar. Prüf deine Verbindung und versuch es noch einmal.",

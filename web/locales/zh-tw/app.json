@@ -389,6 +389,8 @@
   "Text-to-Speech": "語音合成",
   "Speech-to-Text": "語音識別",
   "Image Generation": "文生圖",
+  "This turn has already finished.": "本輪已經結束。",
+  "Stop wasn't confirmed. The turn is still running.": "未能確認停止。本輪仍在進行。",
   "Video Generation": "文生影片",
   "Read assistant replies aloud from the chat speaker button. Works with any OpenAI-compatible audio API — OpenAI, OpenRouter, Groq, SiliconFlow, Azure, or a local server.": "從聊天的喇叭按鈕朗讀助手回覆。相容任意 OpenAI 風格的音訊介面——OpenAI、OpenRouter、Groq、SiliconFlow、Azure 或本地服務。",
   "Transcribe the chat composer's microphone recordings. Works with any OpenAI-compatible audio API — OpenAI, Groq, SiliconFlow, Azure, or a local server.": "轉寫聊天輸入框的麥克風錄音。相容任意 OpenAI 風格的音訊介面——OpenAI、Groq、SiliconFlow、Azure 或本地服務。",

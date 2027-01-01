@@ -390,6 +390,8 @@
   "Don't have an account?": "Hesabınız yok mu?",
   "Create one": "Hesap oluşturun",
   "Account created! Sign in to continue.": "Hesap oluşturuldu! Devam etmek için oturum açın.",
+  "This turn has already finished.": "Bu tur zaten tamamlandı.",
+  "Stop wasn't confirmed. The turn is still running.": "Durdurma onaylanmadı. Tur hâlâ devam ediyor.",
   "Create your account": "Hesabınızı oluşturun",
   "Create account": "Hesap oluştur",
   "Creating account…": "Hesap oluşturuluyor…",

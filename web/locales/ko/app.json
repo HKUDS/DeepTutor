@@ -552,6 +552,8 @@
   "Model output language": "모델 답변 언어",
   "Sets the default language for chat and capability responses.": "대화 및 학습 기능의 기본 답변 언어를 설정합니다.",
   "Network": "네트워크",
+  "This turn has already finished.": "이 턴은 이미 종료되었습니다.",
+  "Stop wasn't confirmed. The turn is still running.": "중지를 확인하지 못했습니다. 턴이 계속 실행 중입니다.",
   "Timeout (seconds)": "제한 시간(초)",
   "LLM timeout (seconds)": "LLM 제한 시간(초)",
   "Failed to save": "저장에 실패했습니다",

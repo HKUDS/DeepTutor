@@ -389,6 +389,8 @@
   "Create your account": "Crie sua conta",
   "Create account": "Criar conta",
   "Creating account…": "Criando conta…",
+  "This turn has already finished.": "Esta interação já foi concluída.",
+  "Stop wasn't confirmed. The turn is still running.": "A parada não foi confirmada. A interação continua em andamento.",
   "Confirm password": "Confirmar senha",
   "Passwords do not match": "As senhas não coincidem",
   "Registration failed": "Falha no cadastro",

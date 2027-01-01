@@ -389,6 +389,8 @@
   "Ready": "Prêt",
   "Processing": "Traitement en cours",
   "Pure vector retrieval, fastest processing speed.": "Recherche purement vectorielle, vitesse de traitement maximale.",
+  "This turn has already finished.": "Ce tour est déjà terminé.",
+  "Stop wasn't confirmed. The turn is still running.": "L’arrêt n’a pas été confirmé. Le tour continue.",
   "RAG Provider": "Fournisseur RAG",
   "Model:": "Modèle :",
   "gpt-4o": "gpt-4o",

@@ -389,6 +389,8 @@
   "Name": "Nome",
   "local": "locale",
   "Base URL": "URL di base",
+  "This turn has already finished.": "Questo turno è già terminato.",
+  "Stop wasn't confirmed. The turn is still running.": "Arresto non confermato. Il turno è ancora in corso.",
   "API Key": "Chiave API",
   "Show API key": "Mostra la chiave API",
   "Hide API key": "Nascondi la chiave API",

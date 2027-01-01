@@ -390,6 +390,8 @@
   "Create one": "Створити",
   "Account created! Sign in to continue.": "Обліковий запис створено! Увійдіть, щоб продовжити.",
   "Create your account": "Створіть свій обліковий запис",
+  "This turn has already finished.": "Цей хід уже завершено.",
+  "Stop wasn't confirmed. The turn is still running.": "Зупинку не підтверджено. Хід усе ще виконується.",
   "Create account": "Створити обліковий запис",
   "Creating account…": "Створення облікового запису...",
   "Confirm password": "Підтвердіть пароль",

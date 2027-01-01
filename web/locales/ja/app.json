@@ -389,6 +389,8 @@
   "Account created! Sign in to continue.": "アカウントを作成しました。ログインして続行してください。",
   "Create your account": "アカウントを作成",
   "Create account": "アカウントを作成",
+  "This turn has already finished.": "このターンはすでに終了しています。",
+  "Stop wasn't confirmed. The turn is still running.": "停止が確認されませんでした。ターンは継続中です。",
   "Creating account…": "アカウントを作成中…",
   "Confirm password": "パスワードを確認",
   "Passwords do not match": "パスワードが一致しません",

@@ -389,6 +389,8 @@
   "Test": "测试",
   "Edit": "编辑",
   "Delete": "删除",
+  "This turn has already finished.": "本轮已经结束。",
+  "Stop wasn't confirmed. The turn is still running.": "未能确认停止。本轮仍在进行。",
   "Use the arrows below to switch between branches.": "通过下方的箭头按钮切换分支。",
   "Connection test failed": "连接测试失败",
   "Name": "名称",

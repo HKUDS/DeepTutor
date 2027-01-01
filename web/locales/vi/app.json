@@ -390,6 +390,8 @@
   "Create your account": "Tạo tài khoản của bạn",
   "Create account": "Tạo tài khoản",
   "Creating account…": "Đang tạo tài khoản…",
+  "This turn has already finished.": "Lượt này đã kết thúc.",
+  "Stop wasn't confirmed. The turn is still running.": "Chưa xác nhận dừng. Lượt vẫn đang chạy.",
   "Confirm password": "Xác nhận mật khẩu",
   "Passwords do not match": "Mật khẩu không khớp",
   "Registration failed": "Đăng ký thất bại",

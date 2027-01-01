@@ -389,6 +389,8 @@
   "Test": "Test",
   "Edit": "Edit",
   "Delete": "Delete",
+  "This turn has already finished.": "This turn has already finished.",
+  "Stop wasn't confirmed. The turn is still running.": "Stop wasn't confirmed. The turn is still running.",
   "Use the arrows below to switch between branches.": "Use the arrows below to switch between branches.",
   "Connection test failed": "Connection test failed",
   "Name": "Name",
