@@ -19,7 +19,7 @@ def _read(path: Path) -> dict:
     if not path.is_file() or path.is_symlink():
         return {}
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = json.loads(path.read_text(encoding="utf-8-sig"))
         return value if isinstance(value, dict) else {}
     except (OSError, ValueError):
         return {}

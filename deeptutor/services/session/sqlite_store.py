@@ -258,11 +258,12 @@ _GRADED_RESULT_SQL = "COALESCE(NULLIF(n.result,''),'graded') NOT IN ('ungraded',
 _GRADED_RESULT_SQL_UNALIASED = (
     "COALESCE(NULLIF(result,''),'graded') NOT IN ('ungraded','voided','')"
 )
-# An entry whose session sits in the recycle bin is hidden from the question
-# bank until the session is restored. ``{entries}`` names the notebook_entries
+# Hide archived duplicates and entries from recycled sessions without
+# losing the original card or its learning history. ``{entries}`` names the notebook_entries
 # alias of the surrounding query, so every listing, count and chip applies the
 # same rule.
-_NOT_RECYCLED_ENTRY_SQL = (
+_VISIBLE_BANK_ENTRY_SQL = (
+    "{entries}.duplicate_archived_at IS NULL AND "
     "NOT EXISTS (SELECT 1 FROM sessions s"
     " WHERE s.id = {entries}.session_id AND s.deleted_at IS NOT NULL)"
 )
@@ -709,6 +710,11 @@ class SQLiteSessionStore:
             self._migrate_notebook_entry_origins(conn)
             # After the origin rebuild, which copies a fixed column list.
             self._migrate_notebook_entries_add_ai_verdict(conn)
+            if not any(
+                row[1] == "duplicate_archived_at"
+                for row in conn.execute("PRAGMA table_info(notebook_entries)")
+            ):
+                conn.execute("ALTER TABLE notebook_entries ADD COLUMN duplicate_archived_at REAL")
             self._migrate_assessment_attempt_origins(conn)
             self._migrate_assessment_attempt_link_state(conn)
             self._migrate_turn_runtime_columns(conn)
@@ -2454,21 +2460,33 @@ class SQLiteSessionStore:
             limit,
         )
 
-    def _update_session_title_sync(self, session_id: str, title: str) -> bool:
+    def _update_session_title_sync(
+        self, session_id: str, title: str, only_default: bool = False
+    ) -> bool:
         with self._connect() as conn:
             cur = conn.execute(
                 """
                 UPDATE sessions
                 SET title = ?, updated_at = ?
-                WHERE id = ?
+                WHERE id = ? AND (? = 0 OR (
+                    deleted_at IS NULL AND TRIM(COALESCE(title, '')) IN ('', 'New conversation')
+                ))
                 """,
-                ((title.strip() or "New conversation")[:100], time.time(), session_id),
+                (
+                    (title.strip() or "New conversation")[:100],
+                    time.time(),
+                    session_id,
+                    only_default,
+                ),
             )
             conn.commit()
         return cur.rowcount > 0
 
     async def update_session_title(self, session_id: str, title: str) -> bool:
         return await self._run(self._update_session_title_sync, session_id, title)
+
+    async def update_default_session_title(self, session_id: str, title: str) -> bool:
+        return await self._run(self._update_session_title_sync, session_id, title, True)
 
     def _delete_session_sync(self, session_id: str) -> bool:
         with self._connect() as conn:
@@ -4909,7 +4927,7 @@ class SQLiteSessionStore:
     # ---- question bank (notebook_entries) queries -----------------------
 
     @staticmethod
-    def _question_bank_filters(query: QuestionBankQuery) -> tuple[str, str, list[Any]]:
+    def question_bank_filters(query: QuestionBankQuery) -> tuple[str, str, list[Any]]:
         """Build the ``(join, where, params)`` triple shared by list + count.
 
         Kept apart from the SELECT so the row query and the COUNT query can
@@ -4920,7 +4938,7 @@ class SQLiteSessionStore:
         conditions: list[str] = []
         params: list[Any] = []
 
-        conditions.append(_NOT_RECYCLED_ENTRY_SQL.format(entries="n"))
+        conditions.append(_VISIBLE_BANK_ENTRY_SQL.format(entries="n"))
         if query.mistakes_only:
             conditions.append(
                 "EXISTS (SELECT 1 FROM practice_review_state r WHERE r.entry_id = n.id AND r.is_mistake = 1)"
@@ -5045,7 +5063,7 @@ class SQLiteSessionStore:
     ) -> Iterator[dict[str, Any]]:
         """Read one snapshot with the bank's filters, excluding private session data."""
         query = query.normalized()
-        join_sql, where_sql, params = self._question_bank_filters(query)
+        join_sql, where_sql, params = self.question_bank_filters(query)
         if entry_ids is not None:
             placeholders = ",".join("?" for _ in entry_ids) or "NULL"
             where_sql += f" AND n.id IN ({placeholders})"
@@ -5073,7 +5091,7 @@ class SQLiteSessionStore:
 
     def _list_notebook_entries_sync(self, query: QuestionBankQuery) -> dict[str, Any]:
         query = query.normalized()
-        join_sql, where_sql, params = self._question_bank_filters(query)
+        join_sql, where_sql, params = self.question_bank_filters(query)
         order = "ASC" if query.sort == "oldest" else "DESC"
         base = f"""
             SELECT
@@ -5139,7 +5157,7 @@ class SQLiteSessionStore:
                         "n.created_at, n.updated_at "  # nosec B608
                         "FROM notebook_entries n "
                         "LEFT JOIN sessions s ON s.id = n.session_id WHERE "
-                        + _NOT_RECYCLED_ENTRY_SQL.format(entries="n")
+                        + _VISIBLE_BANK_ENTRY_SQL.format(entries="n")
                         + " ORDER BY n.updated_at DESC, n.id DESC"
                     ).fetchall()
                 ]
@@ -5203,7 +5221,7 @@ class SQLiteSessionStore:
             # not scope", empty means "scoped to nothing". The rail's counts sit
             # beside the list, so anything the list excludes must not be counted
             # here either.
-            where = "WHERE " + _NOT_RECYCLED_ENTRY_SQL.format(entries="notebook_entries")
+            where = "WHERE " + _VISIBLE_BANK_ENTRY_SQL.format(entries="notebook_entries")
             params: list[str] = []
             if session_ids is not None:
                 placeholders = ",".join("?" for _ in session_ids) or "NULL"
@@ -5252,7 +5270,9 @@ class SQLiteSessionStore:
         """
         try:
             with self._connect() as conn:
-                row = conn.execute("SELECT 1 FROM notebook_entries LIMIT 1").fetchone()
+                row = conn.execute(
+                    "SELECT 1 FROM notebook_entries WHERE duplicate_archived_at IS NULL LIMIT 1"
+                ).fetchone()
             return row is not None
         except Exception:
             return False
@@ -5271,7 +5291,7 @@ class SQLiteSessionStore:
         self,
         session_ids: Sequence[str] | None = None,
     ) -> list[dict[str, Any]]:
-        where = "material_id != '' AND " + _NOT_RECYCLED_ENTRY_SQL.format(
+        where = "material_id != '' AND " + _VISIBLE_BANK_ENTRY_SQL.format(
             entries="notebook_entries"
         )
         params: list[str] = []
@@ -5445,7 +5465,7 @@ class SQLiteSessionStore:
         values.append(entry_id)
         with self._connect() as conn:
             cur = conn.execute(
-                f"UPDATE notebook_entries SET {set_clause} WHERE id = ?",  # nosec B608
+                f"UPDATE notebook_entries SET {set_clause} WHERE id = ? AND duplicate_archived_at IS NULL",  # nosec B608
                 tuple(values),
             )
             conn.commit()
@@ -5475,7 +5495,10 @@ class SQLiteSessionStore:
 
     def _delete_notebook_entry_sync(self, entry_id: int) -> bool:
         with self._connect() as conn:
-            cur = conn.execute("DELETE FROM notebook_entries WHERE id = ?", (entry_id,))
+            cur = conn.execute(
+                "DELETE FROM notebook_entries WHERE id = ? AND duplicate_archived_at IS NULL",
+                (entry_id,),
+            )
             conn.commit()
         return cur.rowcount > 0
 
@@ -5523,8 +5546,8 @@ class SQLiteSessionStore:
         # created still exists inside a course that has not filled it yet, and
         # dropping the row would make it look deleted. Hence the condition rides
         # on the join instead of a WHERE clause.
-        not_recycled = _NOT_RECYCLED_ENTRY_SQL.format(entries="e")
-        join = f"LEFT JOIN notebook_entries e ON e.id = ec.entry_id AND {not_recycled}"
+        visible = _VISIBLE_BANK_ENTRY_SQL.format(entries="e")
+        join = f"LEFT JOIN notebook_entries e ON e.id = ec.entry_id AND {visible}"
         params: list[str] = []
         if session_ids is not None:
             placeholders = ",".join("?" for _ in session_ids) or "NULL"

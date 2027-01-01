@@ -14,13 +14,21 @@ from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 
 from deeptutor.utils import isolated_worker
-from deeptutor.utils.document_images import docx_paragraphs, render_docx_text
+from deeptutor.utils.document_images import (
+    docx_blocks,
+    docx_paragraphs,
+    docx_table_rows,
+    render_docx_text,
+)
 from deeptutor.utils.file_types import FileTypeRouter
 
 EXAM_EXTENSIONS = frozenset({".pdf", ".docx", ".md", ".markdown"})
 _MAX_CHARS = 1_000_000
 _MAX_PAGES = 500
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+# Stands in for an embedded picture: the exam importer cannot read or store
+# picture bytes, but the text must say a picture was there rather than drop it.
+_PICTURE = "[Picture]"
 
 
 def _extract_pdf(data: bytes, max_pages: int) -> str:
@@ -94,6 +102,61 @@ def _numbered_lists(archive: zipfile.ZipFile) -> set[str]:
     return numbered
 
 
+def _table_rows_text(rows: list[list[str]]) -> list[str]:
+    """Render table rows as tab-separated lines, keeping empty cells.
+
+    A tab keeps every value under its own column, so an empty cell leaves a
+    visible gap (``乙\\t\\t七``) instead of pulling the next value left. Spaces
+    are stripped from the cell edges only; inner newlines become spaces so a
+    row stays one line. An empty cell at the end of a row leaves a trailing
+    tab here; the exam reader strips trailing whitespace from each line, so
+    only interior gaps are guaranteed to survive into the question text.
+    """
+    lines = []
+    for row in rows:
+        if not any(cell.strip() for cell in row):
+            continue
+        lines.append("\t".join(" ".join(cell.splitlines()).strip() for cell in row))
+    return lines
+
+
+def _table_is_layout(rows: list[list[str]]) -> bool:
+    """Whether a table lays out separate content side by side, not data.
+
+    Papers sometimes put two question columns in a borderless table, or a
+    stem in one cell and its answer in the next. Such a table is read as its
+    plain paragraph list, one line per cell paragraph, so each numbering
+    marker keeps its own line. A data table (cells holding short values, a
+    row of a grid) keeps tab-separated rows.
+    """
+    for row in rows:
+        for cell in row:
+            first = next((line.strip() for line in cell.splitlines() if line.strip()), "")
+            if first and (_QUESTION.match(first) or _LABEL.match(first)):
+                return True
+    return False
+
+
+def _render_paragraph(paragraph, numbered: set[str], number: int) -> tuple[int, str]:
+    """Render one paragraph line, numbering Word's automatic decimal lists."""
+    text = render_docx_text(paragraph, nested_paragraphs=False, image_placeholder=_PICTURE).strip()
+    if not text:
+        return number, ""
+    # Word stores automatic list numbers outside the visible text.
+    style = paragraph.find("./{*}pPr/{*}pStyle")
+    list_id = paragraph.find("./{*}pPr/{*}numPr/{*}numId")
+    level = paragraph.find("./{*}pPr/{*}numPr/{*}ilvl")
+    if (style is not None and style.get(_W + "val") == "ListNumber") or (
+        list_id is not None
+        and list_id.get(_W + "val") in numbered
+        and (level is None or level.get(_W + "val") == "0")
+    ):
+        number += 1
+        if not _QUESTION.match(text):
+            text = f"{number}. {text}"
+    return number, text
+
+
 def _docx_text(data: bytes) -> str:
     # Read just the main document, including tables and equations. Do not load
     # linked resources, headers or comments into the question bank.
@@ -107,23 +170,22 @@ def _docx_text(data: bytes) -> str:
         root = ElementTree.fromstring(xml, forbid_dtd=True)
         lines = []
         number = 0
-        for paragraph in docx_paragraphs(root):
-            text = render_docx_text(paragraph, nested_paragraphs=False).strip()
-            if not text:
+        for kind, block in docx_blocks(root):
+            if kind == "tbl":
+                rows = docx_table_rows(block, image_placeholder=_PICTURE)
+                if not _table_is_layout(rows):
+                    lines.extend(_table_rows_text(rows))
+                    continue
+                # A layout table: read every cell paragraph as its own line,
+                # in the order the paragraphs appear in the document.
+                for paragraph in docx_paragraphs(block):
+                    number, text = _render_paragraph(paragraph, numbered, number)
+                    if text:
+                        lines.append(text)
                 continue
-            # Word stores automatic list numbers outside the visible text.
-            style = paragraph.find("./{*}pPr/{*}pStyle")
-            list_id = paragraph.find("./{*}pPr/{*}numPr/{*}numId")
-            level = paragraph.find("./{*}pPr/{*}numPr/{*}ilvl")
-            if (style is not None and style.get(_W + "val") == "ListNumber") or (
-                list_id is not None
-                and list_id.get(_W + "val") in numbered
-                and (level is None or level.get(_W + "val") == "0")
-            ):
-                number += 1
-                if not _QUESTION.match(text):
-                    text = f"{number}. {text}"
-            lines.append(text)
+            number, text = _render_paragraph(block, numbered, number)
+            if text:
+                lines.append(text)
         return "\n".join(lines)
     except (
         zipfile.BadZipFile,

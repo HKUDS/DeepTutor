@@ -31,7 +31,12 @@ from deeptutor.services.llm.capabilities import (
 )
 from deeptutor.services.llm.exceptions import LLMConfigError, LLMOperationPaused
 from deeptutor.services.llm.openai_http_client import openai_sdk_client_kwargs
-from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse, ToolCallRequest
+from deeptutor.services.llm.provider_core.base import (
+    LLMProvider,
+    LLMResponse,
+    ToolCallRequest,
+    last_cache_breakpoint,
+)
 from deeptutor.services.llm.provider_core.openai_responses import (
     ToolArgsDeltaHook,
     adapt_chat_kwargs_to_responses,
@@ -53,9 +58,11 @@ from deeptutor.services.llm.reasoning_params import (
     strip_reasoning_kwargs,
 )
 from deeptutor.services.llm.request_compat import (
+    apply_reasoning_effort_tools_retry,
     classify_reasoning_param_error,
     is_forced_tool_choice_unsupported,
     is_response_format_unsupported,
+    reasoning_effort_tools_retry_mode,
 )
 from deeptutor.services.llm.stream_timeout import get_stream_idle_timeout_seconds
 from deeptutor.services.llm.thinking_levels import responses_effort
@@ -372,9 +379,11 @@ class OpenAICompatProvider(LLMProvider):
     async def _create_with_key_rotation(self, create, kwargs: dict[str, Any]) -> Any:
         if not self._key_pool:
             return await create(**kwargs)
-        api_key = self._key_pool.next()
+        tried_keys: set[str] = set()
+        api_key = self._key_pool.next(exclude=tried_keys)
         attempts = max(2, len(self._key_pool))
         for attempt in range(attempts):
+            tried_keys.add(api_key)
             request = dict(kwargs)
             headers = dict(request.get("extra_headers") or {})
             headers["Authorization"] = f"Bearer {api_key}"
@@ -387,7 +396,7 @@ class OpenAICompatProvider(LLMProvider):
                 self._key_pool.mark_429(api_key)
                 if attempt == attempts - 1:
                     raise
-                api_key = self._key_pool.next()
+                api_key = self._key_pool.next(exclude=tried_keys)
         raise RuntimeError("LLM key rotation exhausted")
 
     def _setup_env(self, api_key: str, api_base: str | None) -> None:
@@ -449,6 +458,11 @@ class OpenAICompatProvider(LLMProvider):
             budget -= 1
         if len(new_messages) >= 2:
             new_messages[-1] = _mark(new_messages[-1])
+            budget -= 1
+
+        breakpoint_at = last_cache_breakpoint(messages)
+        if breakpoint_at is not None and 0 < breakpoint_at < len(new_messages) - 1:
+            new_messages[breakpoint_at] = _mark(new_messages[breakpoint_at])
             budget -= 1
 
         if stable_history_end and budget > 0:
@@ -1359,6 +1373,18 @@ class OpenAICompatProvider(LLMProvider):
                     current_kwargs = dict(current_kwargs)
                     current_kwargs.pop("response_format", None)
                     stripped_response_format = True
+                    continue
+
+                if (
+                    not stripped_reasoning
+                    and current_kwargs.get("tools")
+                    and reasoning_effort_tools_retry_mode(exc) == "none"
+                ):
+                    retry = apply_reasoning_effort_tools_retry(current_kwargs, "none")
+                    if retry is None:
+                        raise
+                    current_kwargs = retry
+                    stripped_reasoning = True
                     continue
 
                 if (
