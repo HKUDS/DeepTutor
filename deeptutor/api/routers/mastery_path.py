@@ -1250,11 +1250,15 @@ async def defer_learner_objective(path_id: str, kp_id: str, body: DeferObjective
             )
         except MasteryInteractionError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return {
+    deferral = progress.deferred_objectives.get(kp_id)
+    payload: dict[str, object] = {
         "status": "ok",
         "path_revision": progress.version,
         "map": learning_policy.map_summary(progress),
     }
+    if deferral is not None:
+        payload["deferred_at"] = deferral.created_at
+    return payload
 
 
 @router.post("/topics/{path_id}/objectives/{kp_id}/resume")
