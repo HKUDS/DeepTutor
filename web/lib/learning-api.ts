@@ -322,6 +322,7 @@ export interface ObjectiveReport {
   /** Identifies the current deferral; send it back unchanged to resume. */
   deferred_at?: number | null;
   errors: ObjectiveErrorRecord[];
+  repeated_failure_candidate?: { count: number; question_ids: string[] } | null;
 }
 
 export async function fetchObjectiveReport(
@@ -504,6 +505,8 @@ export interface TopicReview {
   desired_retention: number;
   lapse_count: number;
   recent_failure: boolean;
+  repeated_independent_failures?: number;
+  recommended_rank?: number | null;
   evidence_source?: string;
   evidence_id?: string;
 }

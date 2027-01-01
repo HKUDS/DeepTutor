@@ -143,10 +143,9 @@ class QuizAttempt(BaseModel):
     previous_error_status: Literal["active", "retrying", "review", "graduated"] | None = None
     independent: bool = True
     visual_context: dict[str, Any] = Field(default_factory=dict)
-    # Set when this attempt only completed the missing part of an earlier
-    # partial answer. It corrects that assessment in place of a new one: the
-    # partial grade stays, and the completion is practice, not independent
-    # evidence for the mastery gate (#2458).
+    # Links a follow-up to an earlier partial answer. A correct completion
+    # is practice. A wrong or partial one still counts as independent
+    # evidence when the learner received no help (#2458).
     completes_question_id: str = ""
     # Actual assistance, distinct from the result-dependent completion mark,
     # so correcting a grade can restore independence without erasing help.
