@@ -181,7 +181,8 @@ JSON 输出：
 deeptutor kb info physics
 ```
 
-返回这个 KB 的元数据、文档列表、统计信息和索引状态。
+以 JSON 格式输出知识库的元数据、统计信息和索引状态。
+如果 `kb list` 中没有这个名称，命令会将错误信息写入标准错误流，并以退出码 `1` 结束。
 
 ### `kb create <name>`
 
@@ -284,6 +285,7 @@ deeptutor kb sync physics
 ```
 
 立即同步所有已启用的 GitHub 与 Web 来源，显示各来源状态及可用的变更计数。
+如果任一来源同步失败，命令会继续尝试同步其余来源，最后以退出码 1 结束。
 
 ### 重新索引
 
@@ -308,7 +310,7 @@ Hub 引用格式为 `<hub>:<slug>[@version]`，也支持带 owner 的 `<hub>:<ow
 
 `install` 的 flag：`--name` 换个本地名字安装，`--force` 覆盖同名技能，`--allow-unverified` 无视可疑裁定继续装。
 
-EduHub 是只读目录：新技能和更新都通过 Pull Request 提交，在 `eduhub/skills/<github-username>/<skill-name>/` 下添加一个 Agent Skills 文件夹（见 [EduHub](/zh-cn/docs/customize/eduhub/)）。
+EduHub 是只读目录：新技能和更新都通过 Pull Request 提交，在 `eduhub/skills/<github-username>/<skill-name>/` 下添加一个 Agent Skills 文件夹（见[技能与 EduHub](/zh-cn/docs/customize/skills/#eduhub)）。
 
 额外的注册表 —— 或覆盖某个内置项，例如把 `eduhub` 指向自建镜像 —— 在 `settings/skill_hubs.json` 里声明：`type: "clawhub"` 指向任意兼容的 HTTP API，`type: "command"` 包一个把包下载到 `{dest}` 的命令行工具，`"default"` 决定裸 slug 使用哪个 hub。在多用户部署里，这套主机 CLI 操作管理员工作区：装好的技能在 grant 分配之前对其他用户不可见。相比之下，已登录用户在 Web 端点 **Install** 会写入调用者自己的私有 skill 库；admin 分配的 skill 仍按 grant 限定且只读。
 
@@ -422,13 +424,15 @@ curl -X POST http://localhost:8001/api/memory/runs/start \
 
 ## `deeptutor partner` —— Partner 生命周期
 
+`-m` 会覆盖默认提供方使用的模型。此示例假定默认配置为 OpenAI，且 API 格式为 OpenAI Responses。
+
 ```bash
 deeptutor partner list
 
 deeptutor partner create math-tutor \
   -n "Math Mentor" \
   -s "Socratic tutor specializing in algebra and calculus" \
-  -m gpt-4o
+  -m gpt-6-luna
 
 deeptutor partner stop math-tutor
 deeptutor partner start math-tutor
@@ -456,7 +460,7 @@ deeptutor config show
     "binding_hint": "openai",
     "provider": "openai",
     "provider_mode": "standard",
-    "model": "gpt-4o",
+    "model": "gpt-6-luna",
     "base_url": "https://api.openai.com/v1",
     "api_version": null,
     "extra_headers": {},

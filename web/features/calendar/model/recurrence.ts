@@ -204,6 +204,13 @@ function listOf(items: string[], locale: string): string {
   }
 }
 
+function weekdayList(days: number[], locale: string): string {
+  return listOf(
+    days.map(day => weekdayName(day, locale, days.length > 2 ? 'short' : 'long')),
+    locale
+  )
+}
+
 const ORDINAL_KEYS: Record<number, string> = {
   1: 'Monthly on the first {{weekday}}',
   2: 'Monthly on the second {{weekday}}',
@@ -232,10 +239,7 @@ export function describeRule(
       if (count === 1 && days.join() === WORKWEEK.join())
         base = t('Every weekday (Monday to Friday)')
       else {
-        const names = listOf(
-          days.map(day => weekdayName(day, locale, days.length > 2 ? 'short' : 'long')),
-          locale
-        )
+        const names = weekdayList(days, locale)
         base =
           count > 1
             ? t('Every {{count}} weeks on {{days}}', { count, days: names })
@@ -249,6 +253,12 @@ export function describeRule(
           weekday: weekdayName(rule.monthlyWeekday.weekday, locale, 'long'),
         })
         if (count > 1) base = `${base} · ${t('every {{count}} months', { count })}`
+      } else if (rule.byDay.length) {
+        const names = weekdayList(rule.byDay, locale)
+        base =
+          count > 1
+            ? t('Every {{count}} months on {{days}}', { count, days: names })
+            : t('Monthly on {{days}}', { days: names })
       } else
         base =
           count > 1
@@ -256,11 +266,19 @@ export function describeRule(
             : t('Monthly on day {{day}}', { day: start.getDate() })
       break
     case 'YEARLY': {
-      const date = formatDate(start, locale, { month: 'long', day: 'numeric' })
-      base =
-        count > 1
-          ? t('Every {{count}} years on {{date}}', { count, date })
-          : t('Annually on {{date}}', { date })
+      if (rule.byDay.length) {
+        const names = weekdayList(rule.byDay, locale)
+        base =
+          count > 1
+            ? t('Every {{count}} years on {{days}}', { count, days: names })
+            : t('Annually on {{days}}', { days: names })
+      } else {
+        const date = formatDate(start, locale, { month: 'long', day: 'numeric' })
+        base =
+          count > 1
+            ? t('Every {{count}} years on {{date}}', { count, date })
+            : t('Annually on {{date}}', { date })
+      }
       break
     }
   }

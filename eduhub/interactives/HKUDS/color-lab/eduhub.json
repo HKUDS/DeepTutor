@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Color harmonies",
+  "name_zh": "色彩搭配实验室",
+  "summary": "Rotate a color wheel to build complementary, analogous and triadic palettes.",
+  "summary_zh": "转动色环，比较互补色、邻近色和三角色的搭配效果。",
+  "category": "arts-design",
+  "tags": ["color", "design", "色彩", "设计"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-26"
+}

@@ -51,6 +51,13 @@ def test_kimi_never_carries_an_explicit_temperature(binding: str) -> None:
     assert "temperature" not in _payload(binding, "kimi-k3")
 
 
+@pytest.mark.parametrize("model", ["k3.1-pro", "k3.1-pro-highspeed", "k3.2-flash"])
+@pytest.mark.parametrize("binding", ["openai", "moonshot", "custom", "no-such-provider"])
+def test_k3_dot_variants_never_carry_an_explicit_temperature(binding: str, model: str) -> None:
+    """Kimi's dotted K3 releases lock temperature just like ``k3-256k``."""
+    assert "temperature" not in _payload(binding, model)
+
+
 @pytest.mark.parametrize("model", ["moonshot-v1-32k", "moonshot-v1-8k-vision"])
 def test_tunable_moonshot_series_keeps_the_callers_temperature(model: str) -> None:
     """These accept temperature; dropping it would silently change sampling."""
@@ -142,10 +149,17 @@ def test_the_k3_family_covers_its_variants_without_capturing_short_ids() -> None
     assert model_overrides_for("k3", moonshot) == {"temperature": None}
     assert model_overrides_for("k3-256k", moonshot) == {"temperature": None}
     assert model_overrides_for("k3-1m", moonshot) == {"temperature": None}
+    assert model_overrides_for("k3.1-pro", moonshot) == {"temperature": None}
+    assert model_overrides_for("k3.1-pro-highspeed", moonshot) == {"temperature": None}
+    assert model_overrides_for("k3.2-flash", moonshot) == {"temperature": None}
     assert model_overrides_for("sk3", moonshot) == {}
     assert model_overrides_for("k30", moonshot) == {}
     assert model_overrides_for("k3x", moonshot) == {}
     assert find_by_model("k3") is moonshot
     assert find_by_model("k3-256k") is moonshot
     assert find_by_model("k3-1m") is moonshot
+    assert find_by_model("k3.1-pro") is moonshot
+    assert find_by_model("k3.1-pro-highspeed") is moonshot
     assert find_by_model("sk3") is None
+    assert find_by_model("k30") is None
+    assert find_by_model("k3x") is None

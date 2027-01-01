@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Iterated prisoner's dilemma",
+  "name_zh": "博弈论与迭代囚徒困境",
+  "summary": "Pit classic game-theory strategies against each other over repeated rounds to inspect payoff matrices, cooperation strips, and cumulative scores.",
+  "summary_zh": "让经典博弈策略在多轮迭代囚徒困境中对局，直观观察收益矩阵、逐轮合作/背叛序列与累计得分走势。",
+  "category": "humanities-social",
+  "tags": ["game-theory", "economics", "prisoners-dilemma", "tit-for-tat", "博弈论", "囚徒困境", "纳什均衡"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

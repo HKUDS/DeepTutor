@@ -9,10 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from deeptutor.services.llm.reasoning_params import (
-    build_openai_compatible_reasoning_kwargs,
-    is_forced_thinking_model,
-)
+from deeptutor.services.llm.reasoning_params import build_openai_compatible_reasoning_kwargs
+from deeptutor.services.llm.thinking_levels import vendor_levels
 from deeptutor.services.provider_registry import find_by_name
 
 
@@ -34,13 +32,13 @@ def supported_reasoning_efforts(
         "anthropic_compatible": "custom_anthropic",
     }.get(provider, provider)
     spec = find_by_name(provider)
-    if spec and spec.name in {"minimax", "minimax_anthropic"}:
-        if model.lower() == "minimax-m3.1-flash":
-            return ["low", "medium", "high", "xhigh", "max"]
-        if model.lower() == "minimax-m3":
-            return ["none", "adaptive"]
+    known = vendor_levels(provider, model)
+    if known and not isinstance(declared, list):
+        return [] if capabilities.get("reasoning") is False else list(known)
+    if spec and spec.name in {"minimax", "minimax_anthropic"} and model.lower() == "minimax-m3":
+        return ["none", "adaptive"]
     binary_choices = None
-    if spec is None or spec.backend in {"openai_compat", "azure_openai"}:
+    if not known and (spec is None or spec.backend in {"openai_compat", "azure_openai"}):
         # Use the actual wire mapper, including custom model-family inference.
         # Its binary controls express off as minimal and on as high; it cannot
         # preserve none or distinct low/medium choices on these paths.
@@ -76,19 +74,6 @@ def supported_reasoning_efforts(
         if any(
             part in name
             for part in (
-                "opus-4-7",
-                "opus-4-8",
-                "opus-5",
-                "sonnet-5",
-                "haiku-5",
-                "fable-5",
-                "mythos-5",
-            )
-        ):
-            levels = ["none", "adaptive"]
-        elif any(
-            part in name
-            for part in (
                 "claude-3-7",
                 "claude-4",
                 "claude-sonnet-4",
@@ -97,15 +82,6 @@ def supported_reasoning_efforts(
             )
         ):
             levels = ["none", "low", "medium", "high"]
-    elif provider in {
-        "openai",
-        "azure_openai",
-        "openai_codex",
-        "github_copilot",
-        "custom",
-        "zhipu",
-    } and is_forced_thinking_model(name):
-        levels = ["low", "high", "max"]
     elif provider == "custom":
         levels = ["none", "low", "medium", "high"]
     elif provider in {
@@ -122,6 +98,7 @@ def supported_reasoning_efforts(
             for part in (
                 "deepseek-reasoner",
                 "deepseek-v4-pro",
+                "qwen4",
                 "qwen3",
                 "qwen-3",
                 "qwq",
@@ -130,9 +107,7 @@ def supported_reasoning_efforts(
         ):
             levels = ["minimal", "high"]
     elif provider in {"openai", "azure_openai", "openai_codex", "github_copilot"}:
-        if "gpt-5.6-sol" in name:
-            levels = ["none", "low", "medium", "high", "xhigh", "max"]
-        elif "gpt-5" in name or "codex" in name:
+        if "gpt-5" in name or "codex" in name:
             levels = ["minimal", "low", "medium", "high", "xhigh"]
         elif any(part in name for part in ("o1", "o3", "o4")):
             levels = ["low", "medium", "high"]

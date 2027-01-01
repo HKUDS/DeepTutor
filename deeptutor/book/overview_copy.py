@@ -220,6 +220,49 @@ _COPY: dict[str, dict[str, Any]] = {
         "chapter_index_title": "Fejezetjegyzék",
         "chapter_index_heading": "## Fejezetjegyzék",
     },
+    "ru": {
+        "chapter_title": "Как читать эту книгу",
+        "chapter_summary": ("Автоматически созданный обзор графа понятий и оглавления книги."),
+        "objectives": [
+            "Увидеть карту всех глав с одного взгляда",
+            "Понять, как понятия зависят друг от друга",
+            "Выбрать маршрут чтения под свои цели",
+        ],
+        "intro_title": "Как читать эту книгу",
+        "intro_body": (
+            "На схеме ниже показаны {concepts} ключевых понятий этой книги и то, как они "
+            "зависят друг от друга. Следующее за ней оглавление перечисляет все главы "
+            "({chapters}) — читайте сверху вниз, чтобы пройти рекомендуемый маршрут, "
+            "или сразу переходите к тому, что интереснее всего."
+        ),
+        "untitled_book": "Эта книга",
+        "concept_map_title": "Карта понятий",
+        "chapter_index_title": "Оглавление",
+        "chapter_index_heading": "## Оглавление",
+    },
+    "es": {
+        "chapter_title": "Cómo leer este libro",
+        "chapter_summary": (
+            "Resumen generado automáticamente con el grafo de conceptos y el índice "
+            "de capítulos del libro."
+        ),
+        "objectives": [
+            "Ver de un vistazo el mapa completo de capítulos",
+            "Entender cómo dependen unos conceptos de otros",
+            "Elegir la ruta de lectura que mejor encaje con tus objetivos",
+        ],
+        "intro_title": "Cómo leer este libro",
+        "intro_body": (
+            "El siguiente diagrama muestra los {concepts} conceptos clave de este libro y "
+            "cómo dependen entre sí. El índice de capítulos que viene a continuación lista "
+            "los {chapters} capítulos: léelos de arriba abajo para seguir el orden "
+            "recomendado, o salta directamente al que más te interese."
+        ),
+        "untitled_book": "Este libro",
+        "concept_map_title": "Mapa de conceptos",
+        "chapter_index_title": "Índice de capítulos",
+        "chapter_index_heading": "## Índice de capítulos",
+    },
 }
 
 

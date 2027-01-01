@@ -30,6 +30,8 @@ every importer in the codebase.
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 from typing import Any
 
@@ -186,6 +188,8 @@ def _build_block(
         **params,
     }
     metadata: dict[str, Any] = {}
+    if block_type == BlockType.QUIZ:
+        metadata["origin"] = "page_planner"
     if transition_in:
         metadata["transition_in"] = transition_in
     return Block(
@@ -196,18 +200,84 @@ def _build_block(
     )
 
 
+def _quiz_plan_key(block: Block) -> str:
+    return json.dumps(
+        [block.params, block.metadata.get("transition_in") or ""],
+        sort_keys=True,
+    )
+
+
+def deduplicate_planned_quizzes(blocks: list[Block]) -> list[Block]:
+    """Keep one empty shell per quiz plan, preferring an already-written quiz."""
+    planned_quizzes = [
+        block
+        for block in blocks
+        if block.type == BlockType.QUIZ
+        and block.metadata.get("origin") == "page_planner"
+        and not block.metadata.get("edited_by_user")
+        and not block.title
+        and not block.model_extra
+    ]
+    seen = {_quiz_plan_key(block) for block in planned_quizzes if block.status == BlockStatus.READY}
+    shells = {
+        block.id
+        for block in planned_quizzes
+        if block.status in {BlockStatus.PENDING, BlockStatus.GENERATING, BlockStatus.ERROR}
+        and not block.metadata.get("quiz_was_ready")
+        and not block.payload
+        and not block.source_anchors
+    }
+    result: list[Block] = []
+    for block in blocks:
+        if block.id in shells:
+            key = _quiz_plan_key(block)
+            if key in seen:
+                continue
+            seen.add(key)
+        result.append(block)
+    return result
+
+
+# Block types whose generator needs an optional module. Planning one while
+# that module is missing only yields an error block that keeps the page from
+# ever reaching ``ready`` (#3716), so the planner leaves them out instead.
+_BLOCK_TYPE_MODULES: dict[BlockType, str] = {BlockType.ANIMATION: "renderer-manim"}
+
+
+def _unavailable_block_types() -> set[BlockType]:
+    from deeptutor.modules.catalog import module_enabled
+
+    unavailable = {
+        block_type
+        for block_type, module in _BLOCK_TYPE_MODULES.items()
+        if not module_enabled(module)
+    }
+    # Source checkouts (and the Docker image) report every module as installed,
+    # so also run the runtime check the animation generator itself enforces.
+    # It can start a subprocess; async callers go through ``asyncio.to_thread``.
+    if BlockType.ANIMATION not in unavailable:
+        from deeptutor.services.manim_runtime import manim_runtime_issues
+
+        if manim_runtime_issues(include_tools=False):
+            unavailable.add(BlockType.ANIMATION)
+    return unavailable
+
+
 def _static_plan(
     chapter: Chapter,
     *,
     phase: int,
     depth: str | None = None,
     allowed: set[BlockType] | None = None,
+    unavailable: set[BlockType] | None = None,
 ) -> list[Block]:
     template = _TEMPLATES_V2.get(chapter.content_type) or _TEMPLATES_V2[ContentType.THEORY]
+    if unavailable is None:
+        unavailable = _unavailable_block_types()
     blocks = [
         _build_block(bt, dict(params), chapter, depth=depth)
         for bt, params in template
-        if allowed is None or bt == BlockType.SECTION or bt in allowed
+        if bt not in unavailable and (allowed is None or bt == BlockType.SECTION or bt in allowed)
     ]
     if blocks or allowed is None:
         return blocks
@@ -309,9 +379,12 @@ class SectionArchitect:
         *,
         depth: str | None = None,
         allowed: set[BlockType] | None = None,
+        unavailable: set[BlockType] | None = None,
     ) -> list[Block]:
         """Static-template plan. Always succeeds."""
-        return _static_plan(chapter, phase=self.phase, depth=depth, allowed=allowed)
+        return _static_plan(
+            chapter, phase=self.phase, depth=depth, allowed=allowed, unavailable=unavailable
+        )
 
     # ── Async (LLM-first) ────────────────────────────────────────────
     async def plan_blocks_async(
@@ -323,8 +396,9 @@ class SectionArchitect:
         depth: str | None = None,
         allowed: set[BlockType] | None = None,
     ) -> list[Block]:
+        unavailable = await asyncio.to_thread(_unavailable_block_types)
         if not self.llm_enabled:
-            return self.plan_blocks(chapter, depth=depth, allowed=allowed)
+            return self.plan_blocks(chapter, depth=depth, allowed=allowed, unavailable=unavailable)
 
         try:
             system_prompt, user_template = _architect_prompts(language)
@@ -347,11 +421,11 @@ class SectionArchitect:
             )
         except Exception as exc:
             logger.warning(f"SectionArchitect LLM failed → fallback static: {exc}")
-            return self.plan_blocks(chapter, depth=depth, allowed=allowed)
+            return self.plan_blocks(chapter, depth=depth, allowed=allowed, unavailable=unavailable)
 
         items = payload.get("blocks")
         if not isinstance(items, list) or not items:
-            return self.plan_blocks(chapter, depth=depth, allowed=allowed)
+            return self.plan_blocks(chapter, depth=depth, allowed=allowed, unavailable=unavailable)
 
         blocks: list[Block] = []
         for raw_item in items[:12]:
@@ -362,7 +436,7 @@ class SectionArchitect:
                 block_type = BlockType(type_str)
             except ValueError:
                 continue
-            if block_type not in _ALLOWED_LLM_TYPES:
+            if block_type not in _ALLOWED_LLM_TYPES or block_type in unavailable:
                 continue
             if (
                 allowed is not None
@@ -388,7 +462,7 @@ class SectionArchitect:
                         depth=depth,
                     )
                 ]
-            return self.plan_blocks(chapter, depth=depth)
+            return self.plan_blocks(chapter, depth=depth, unavailable=unavailable)
 
         # Coverage guarantee: ensure at least one SECTION block, otherwise we
         # silently lose chapter prose. Inject one at the front if missing.
@@ -403,7 +477,7 @@ class SectionArchitect:
                 ),
             )
 
-        return blocks
+        return deduplicate_planned_quizzes(blocks)
 
 
 def _safe_dict(value: Any) -> dict[str, Any]:
