@@ -8,6 +8,8 @@ is optional but recommended — it lifts the unauthenticated rate limit from
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 import logging
@@ -24,6 +26,7 @@ GITHUB_API_BASE = "https://api.github.com"
 DEFAULT_TIMEOUT_S = 30.0
 MAX_FILE_BYTES = 2 * 1024 * 1024  # Default per-file download cap (2 MB)
 COMPARE_FILES_LIMIT = 300  # GitHub REST compare API caps `files` at 300 entries
+_MAX_ERROR_BODY_BYTES = 4096  # Cap error response body buffered on non-2xx streams
 
 
 @dataclass(frozen=True)
@@ -123,7 +126,13 @@ _match_glob = match_glob
 
 
 class GitHubClient:
-    """Thin async wrapper around the handful of REST endpoints we need."""
+    """Thin async wrapper around the handful of REST endpoints we need.
+
+    Supports ``async with GitHubClient(...) as client:`` to reuse a single
+    underlying ``httpx.AsyncClient`` across requests in a sync session.
+    An open session is intended for a single sync flow and should not be
+    entered or exited concurrently across unrelated tasks.
+    """
 
     def __init__(
         self,
@@ -133,12 +142,64 @@ class GitHubClient:
     ) -> None:
         self._timeout_s = timeout_s
         self._client_factory = client_factory
+        self._shared_cm: Any = None
+        self._shared_client: Any = None
+        self._session_depth: int = 0
         self.last_tree_truncated = False
         self.last_compare_truncated = False
 
+    def _make_client_cm(self) -> Any:
+        if self._client_factory is not None:
+            return self._client_factory()
+        return httpx.AsyncClient(timeout=self._timeout_s)
+
+    async def __aenter__(self) -> GitHubClient:
+        if self._session_depth == 0:
+            cm = self._make_client_cm()
+            entered = await cm.__aenter__()
+            self._shared_cm = cm
+            self._shared_client = entered
+        self._session_depth += 1
+        return self
+
+    async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> bool:
+        if self._session_depth <= 0:
+            return False
+        self._session_depth -= 1
+        if self._session_depth == 0:
+            cm = self._shared_cm
+            self._shared_cm = None
+            self._shared_client = None
+            if cm is not None:
+                await cm.__aexit__(exc_type, exc_val, exc_tb)
+        return False
+
+    @asynccontextmanager
+    async def _acquire_http_client(self) -> AsyncIterator[Any]:
+        if self._shared_client is not None:
+            yield self._shared_client
+            return
+        async with self._make_client_cm() as client:
+            yield client
+
+    @staticmethod
+    async def _read_error_snippet(resp: Any, *, max_bytes: int = _MAX_ERROR_BODY_BYTES) -> str:
+        chunks: list[bytes] = []
+        total = 0
+        async for chunk in resp.aiter_bytes():
+            if not chunk:
+                continue
+            remaining = max_bytes - total
+            if remaining <= 0:
+                break
+            chunks.append(chunk[:remaining])
+            total += min(len(chunk), remaining)
+            if total >= max_bytes:
+                break
+        return b"".join(chunks).decode("utf-8", errors="replace")[:500]
+
     async def _request_json(self, method: str, url: str, **kw: Any) -> Any:
-        factory = self._client_factory or (lambda: httpx.AsyncClient(timeout=self._timeout_s))
-        async with factory() as client:
+        async with self._acquire_http_client() as client:
             resp = await client.request(method, url, headers=_headers(), **kw)
         if resp.status_code >= 400:
             try:
@@ -152,14 +213,12 @@ class GitHubClient:
     async def _request_bytes(
         self, url: str, *, path: str = "", max_bytes: int | None = None, **kw: Any
     ) -> bytes:
-        factory = self._client_factory or (lambda: httpx.AsyncClient(timeout=self._timeout_s))
-        async with factory() as client:
+        async with self._acquire_http_client() as client:
             async with client.stream("GET", url, headers=_headers(), **kw) as resp:
                 if resp.status_code >= 400:
-                    body = await resp.aread()
                     raise GitHubAPIError(
                         resp.status_code,
-                        body.decode("utf-8", errors="replace")[:500],
+                        await self._read_error_snippet(resp),
                     )
                 if max_bytes is not None:
                     content_length = resp.headers.get("content-length")

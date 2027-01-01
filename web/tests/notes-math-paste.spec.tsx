@@ -1,9 +1,11 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AppShellProvider } from '@/context/AppShellContext'
+import RichMarkdownRenderer from '@/components/common/RichMarkdownRenderer'
+import { getMarkdownMathPlugins, preloadMarkdownMath } from '@/components/common/markdown-math-loader'
 import NoteEditor from '@/features/notes/components/NoteEditor'
 import type { NoteBlock, NotePage } from '@/lib/notes-api'
-import { CHAT_MATH_CLIPBOARD_TYPE } from '@/lib/chat-math-clipboard'
+import { CHAT_MATH_CLIPBOARD_TYPE, encodeChatMathSelection, readChatMathClipboard } from '@/lib/chat-math-clipboard'
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
@@ -55,6 +57,7 @@ async function mountNote(blocks: NoteBlock[] = []) {
     icon: '',
     cover: '',
     pinned: false,
+    archived: false,
     created_at: 1,
     updated_at: 1,
   }
@@ -118,6 +121,80 @@ it('uses the normal paste behavior for an ordinary plain-text clipboard', async 
   paste(note.editor, { 'text/plain': markdown })
   expect(note.editor.textContent).toContain('$Q$')
   expect(note.formulas()).toEqual([])
+})
+
+it('pastes the Chat table as editable cells with TeX and reopens its saved blocks', async () => {
+  const note = await mountNote()
+  const text = (value: string) => ({ kind: 'text', value })
+  const table = { kind: 'table', rows: [
+    [[text('Symbol')], [text('Value')]],
+    [[text('Root')], [{ kind: 'inlineMath', value: String.raw`\sqrt{x}` }]],
+    [[text('Empty')], []],
+  ] }
+  paste(note.editor, {
+    'text/plain': 'Symbol\tValue\nRoot\t$\\sqrt{x}$\nEmpty\t',
+    [CHAT_MATH_CLIPBOARD_TYPE]: JSON.stringify({ version: 3, blocks: [table] }),
+  })
+  const checkTable = (editor: HTMLElement) => {
+    const rows = Array.from(editor.querySelectorAll('tr'))
+    expect(rows.map(row => row.cells.length)).toEqual([2, 2, 2])
+    expect(Array.from(rows[0].cells, cell => [cell.tagName, cell.textContent])).toEqual([
+      ['TH', 'Symbol'], ['TH', 'Value'],
+    ])
+    expect(rows[1].cells[1].querySelector('annotation')?.textContent).toBe(String.raw`\sqrt{x}`)
+    expect(rows[2].cells[1].textContent).toBe('')
+  }
+  await waitFor(() => checkTable(note.editor))
+  const saved = note.onChange.mock.lastCall?.[0] as NoteBlock[]
+  expect(saved.map(block => block.type)).toContain('table')
+  note.unmount()
+  const reopened = await mountNote(saved)
+  await waitFor(() => checkTable(reopened.editor))
+})
+
+it('copies GFM column alignment and keeps formulas in the saved and reopened Note table', async () => {
+  await preloadMarkdownMath()
+  const { container } = render(<RichMarkdownRenderer enableMath content={`| Left | Center | Right | Default |
+| :--- | :---: | ---: | --- |
+| Root | $x^2$ | $y^2$ | |
+| Empty | | | End |`} />)
+  const range = document.createRange()
+  range.selectNodeContents(container.querySelector('.md-renderer')!)
+  const encoded = encodeChatMathSelection(range, getMarkdownMathPlugins()?.renderToString)
+  expect(encoded?.plain).toBe('Left\tCenter\tRight\tDefault\nRoot\t$x^2$\t$y^2$\t\nEmpty\t\t\tEnd')
+  const transfer = {
+    files: [], types: ['text/plain', CHAT_MATH_CLIPBOARD_TYPE],
+    getData: (type: string) => type === 'text/plain' ? encoded!.plain : encoded!.custom,
+  } as unknown as DataTransfer
+  expect(readChatMathClipboard(transfer)?.[0]).toMatchObject({
+    kind: 'table', alignments: ['left', 'center', 'right', null],
+  })
+  const header = container.querySelector('th')!
+  header.setAttribute('style', 'text-align: left; color: red;')
+  expect(encodeChatMathSelection(range, getMarkdownMathPlugins()?.renderToString)).toBeNull()
+  header.setAttribute('style', 'text-align: right;')
+  expect(encodeChatMathSelection(range, getMarkdownMathPlugins()?.renderToString)).toBeNull()
+  const altered = JSON.parse(encoded!.custom)
+  altered.blocks[0].alignments[1] = 'justify'
+  expect(readChatMathClipboard({ ...transfer, getData: (type: string) =>
+    type === 'text/plain' ? encoded!.plain : JSON.stringify(altered) })).toBeNull()
+  const note = await mountNote()
+  paste(note.editor, { 'text/plain': encoded!.plain, [CHAT_MATH_CLIPBOARD_TYPE]: encoded!.custom })
+  const check = (editor: HTMLElement) => {
+    const rows = Array.from(editor.querySelectorAll('tr'))
+    expect(rows.map(row => row.cells.length)).toEqual([4, 4, 4])
+    expect(rows[1].cells[1].querySelector('annotation')?.textContent).toBe('x^2')
+    expect(rows[1].cells[2].querySelector('annotation')?.textContent).toBe('y^2')
+    for (const row of rows) {
+      expect(row.cells[1].outerHTML).toMatch(/text-align(?:ment)?[=:][" ]*center/)
+      expect(row.cells[2].outerHTML).toMatch(/text-align(?:ment)?[=:][" ]*right/)
+    }
+  }
+  await waitFor(() => check(note.editor))
+  const saved = note.onChange.mock.lastCall?.[0] as NoteBlock[]
+  note.unmount()
+  const reopened = await mountNote(saved)
+  await waitFor(() => check(reopened.editor))
 })
 
 it('preserves the selected LaTeX as text when pasting into a code block', async () => {
