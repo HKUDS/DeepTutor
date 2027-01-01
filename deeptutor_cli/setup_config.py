@@ -191,7 +191,7 @@ def _read_settings(path: Path) -> dict:
     if not path.exists():
         return {}
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
     except (ValueError, UnicodeError):
         raise ValueError(f"Existing settings file is not valid JSON: {path}") from None
     if not isinstance(payload, dict):

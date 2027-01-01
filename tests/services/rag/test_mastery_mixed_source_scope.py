@@ -284,6 +284,7 @@ def test_bind_questions_reports_skipped_labels_per_question(kbs, monkeypatch) ->
     """
     from deeptutor.learning import lesson_evidence, semantic_assessment
     from deeptutor.learning.models import PendingQuestion
+    from tests.capabilities.test_mastery_adapted_source_binding import supported_source_decision
 
     progress = _progress()
     store = SimpleNamespace(
@@ -293,9 +294,8 @@ def test_bind_questions_reports_skipped_labels_per_question(kbs, monkeypatch) ->
     packet = {"sources": [{"ref": {}, "text": "alpha and beta are letters"}]}
     progress.lesson_evidence = {"kp-pdf": packet, "kp-md": packet}
 
-    # The scope rule itself is covered by the tests above; here the point is how
-    # bind_questions collects its output per question, so the fingerprint
-    # bookkeeping is stubbed and only the skip recording is exercised.
+    # The scope rule is covered above. Stub evidence validation here to exercise
+    # how bind_questions passes skipped labels into each question's contract.
     by_kp = {"kp-pdf": "pdf-kb", "kp-md": "md-kb"}
     labels = {"pdf-kb": "Reference papers", "md-kb": "Beginner guide"}
 
@@ -312,8 +312,7 @@ def test_bind_questions_reports_skipped_labels_per_question(kbs, monkeypatch) ->
             "contracts": [
                 {
                     "question_id": item["question"]["question_id"],
-                    "supported": False,
-                    "citations": [],
+                    **supported_source_decision("alpha and beta are letters"),
                 }
                 for item in payload["questions"]
             ]
@@ -338,13 +337,11 @@ def test_bind_questions_reports_skipped_labels_per_question(kbs, monkeypatch) ->
         ),
     ]
     captured: dict[str, str] = {}
+    support_contract = semantic_assessment._support_contract
 
     def recording(question, sources, data, skipped_note=""):
-        # Record and return a stand-in: the real helper raises on the first
-        # unsupported question, which would stop the batch before the second
-        # question is ever reached.
         captured[question.question_id] = skipped_note
-        return {"contract": {}, "fingerprint": question.question_id}
+        return support_contract(question, sources, data, skipped_note)
 
     monkeypatch.setattr(semantic_assessment, "_support_contract", recording)
 

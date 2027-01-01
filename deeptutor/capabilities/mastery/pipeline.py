@@ -157,11 +157,8 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
             selected_scope,
             validate_qualitative_evidence,
         )
-        from deeptutor.learning.policy import (
-            QUALITATIVE_TYPES,
-            find_knowledge_point,
-            next_objective,
-        )
+        from deeptutor.learning.policy import QUALITATIVE_TYPES, find_knowledge_point
+        from deeptutor.learning.prerequisite_check import lesson_objective_id
         from deeptutor.learning.storage import LearningStore
 
         path_id = str(context.metadata.get("mastery_path_id") or "")
@@ -173,14 +170,18 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
         if progress is None or not progress.modules:
             self._lesson_pixels = None
             return None, []
-        step = next_objective(progress)
+        focus_id = lesson_objective_id(
+            progress,
+            normalize_mode(context.metadata.get("mastery_session_mode")),
+            context.session_id,
+        )
         requested = context.metadata.get("mastery_lesson_objective")
         kp_id = (
             requested.get("kp_id")
             if isinstance(requested, dict)
             and requested.get("path_id") == path_id
-            and requested.get("policy_id") == step.knowledge_point_id
-            else step.knowledge_point_id
+            and requested.get("policy_id") == focus_id
+            else focus_id
         )
         if not kp_id:
             self._lesson_pixels = None
@@ -328,7 +329,7 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
         import asyncio
 
         from deeptutor.learning.lesson_evidence import LessonUnavailable, selected_scope
-        from deeptutor.learning.policy import next_objective
+        from deeptutor.learning.prerequisite_check import lesson_objective_id
         from deeptutor.learning.storage import LearningStore
 
         path_id = str(context.metadata.get("mastery_path_id") or "")
@@ -336,7 +337,11 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
             store = LearningStore()
             progress = await asyncio.to_thread(store.load, path_id)
             if progress is not None and progress.modules:
-                kp_id = next_objective(progress).knowledge_point_id
+                kp_id = lesson_objective_id(
+                    progress,
+                    normalize_mode(context.metadata.get("mastery_session_mode")),
+                    context.session_id,
+                )
                 topic = await asyncio.to_thread(store.get_topic, path_id, progress=progress)
                 if not kp_id:
                     return ""

@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from deeptutor.core.reasoning_efforts import normalize_reasoning_effort
+from deeptutor.services.llm.thinking_levels import nearest_level, vendor_levels
 
 #: Reasoning level to ask for on a second attempt, after a first one spent its
 #: whole ``max_tokens`` budget thinking and returned no answer. ``"low"``
@@ -23,30 +24,6 @@ _THINKING_STYLE_MAP = {
 # provider-native thinking controls for backwards compatibility; OpenRouter
 # receives the canonical ``none`` value below.
 THINKING_OFF_EFFORTS = frozenset({"none", "minimal", "minimum"})
-_FORCED_THINKING_MODELS = frozenset(
-    {
-        "glm-5.3",
-        "glm-5.3-flash",
-        "glm-5.3-flashx",
-        "glm-5.3-flashx-legal",
-        "glm-5.3-prime",
-        "glm-5.4",
-    }
-)
-_FORCED_THINKING_EFFORT_MAP = {
-    "low": "low",
-    "medium": "high",
-    "high": "high",
-    "xhigh": "max",
-    "max": "max",
-}
-
-
-def is_forced_thinking_model(model_name: str) -> bool:
-    """Whether *model_name* is a documented forced-thinking model (low/high/max only)."""
-    model_id = model_name.strip().lower().rsplit("/", 1)[-1]
-    return model_id in _FORCED_THINKING_MODELS
-
 
 _PROVIDER_THINKING_STYLES = {
     "deepseek": "thinking_type",
@@ -62,7 +39,7 @@ _PROVIDER_THINKING_STYLES = {
 }
 _PROVIDER_REASONING_PATTERNS = {
     "deepseek": ("deepseek-v4-pro", "deepseek-reasoner"),
-    "dashscope": ("qwen3", "qwen-3", "qwq", "qwen-plus"),
+    "dashscope": ("qwen4", "qwen3", "qwen-3", "qwq", "qwen-plus"),
 }
 # Models that ship with thinking enabled by default and burn the entire
 # `max_tokens` budget on reasoning unless we explicitly turn it off via the
@@ -86,7 +63,7 @@ _NONE_OFF_MINIMAL_REJECTED_PATTERNS: dict[str, tuple[str, ...]] = {
     "gemini": ("gemini-3.8",),
 }
 _CUSTOM_MODEL_THINKING_STYLES: tuple[tuple[tuple[str, ...], str], ...] = (
-    (("qwen3", "qwen-3", "qwq", "qwen-plus"), "enable_thinking"),
+    (("qwen4", "qwen3", "qwen-3", "qwq", "qwen-plus"), "enable_thinking"),
     (("deepseek-v4-pro", "deepseek-reasoner", "deepseek-r1"), "thinking_type"),
 )
 # Models we send an explicit "thinking off" to, by model substring and by
@@ -113,6 +90,11 @@ def retry_effort_for(configured: str | None) -> str | None:
     return RETRY_REASONING_EFFORT
 
 
+def is_adaptive_minimax(model: str) -> bool:
+    """Whether *model* takes MiniMax's adaptive ``thinking`` field."""
+    return model.lower() == "minimax-m3" or bool(vendor_levels("minimax", model))
+
+
 def minimax_reasoning_kwargs(
     model: str, effort: str, *, anthropic: bool = False
 ) -> dict[str, Any] | None:
@@ -122,7 +104,7 @@ def minimax_reasoning_kwargs(
     https://platform.minimax.io/docs/api-reference/text-anthropic-api.
     """
     name = model.lower()
-    if name not in {"minimax-m3.1-flash", "minimax-m3"}:
+    if not is_adaptive_minimax(name):
         return None
     if name == "minimax-m3":
         if not effort and not anthropic:
@@ -132,7 +114,7 @@ def minimax_reasoning_kwargs(
         enabled = effort not in {"none", "minimal", "minimum"} if effort else not anthropic
         thinking = {"type": "adaptive" if enabled else "disabled"}
         return {"thinking": thinking} if anthropic else {"extra_body": {"thinking": thinking}}
-    # Flash always uses adaptive reasoning. Saved off/binary values fall back
+    # The others always use adaptive reasoning. Saved off/binary values fall back
     # to the vendor default effort rather than sending an unsupported mode.
     thinking = {"type": "adaptive"}
     result: dict[str, Any] = (
@@ -161,6 +143,10 @@ def _custom_thinking_style(model_name: str) -> tuple[str, tuple[str, ...]]:
     for patterns, style in _CUSTOM_MODEL_THINKING_STYLES:
         if _matches(model_name, patterns):
             return style, patterns
+    # Its default is off, so only an explicit choice may switch it on.
+    # https://cloud.baidu.com/doc/qianfan-api/s/5mwsodmx3
+    if "ernie-5.1" in model_name.lower():
+        return "enable_thinking", ()
     # A model listed as thinking-off needs a style to express that in, but it
     # must NOT inherit the high-effort patterns used by pro/reasoner.
     if any(pattern in model_name.lower() for pattern in _THINKING_DISABLED_BY_DEFAULT_MODELS):
@@ -245,21 +231,15 @@ def build_openai_compatible_reasoning_kwargs(
         minimax = minimax_reasoning_kwargs(model_name, (reasoning_effort or "").strip().lower())
         if minimax is not None:
             return minimax
-    if is_forced_thinking_model(model_name):
-        # Forced-thinking GLM-5.3/5.4 models reject thinking.type=disabled and
-        # effort="none", accept only low/high/max, and default to max when
-        # omitted. Map explicit off requests to "low", and map saved medium/xhigh
-        # to high/max so they do not silently fall back to the max default.
-        effort = (reasoning_effort or "").strip().lower()
-        if effort in THINKING_OFF_EFFORTS:
-            mapped_effort: str | None = "low"
-        else:
-            mapped_effort = _FORCED_THINKING_EFFORT_MAP.get(effort)
-        if not mapped_effort:
+    levels = vendor_levels(provider_name, model_name)
+    if levels:
+        level = nearest_level(levels, reasoning_effort)
+        if level is None:
             return {}
-        if provider_name == "openrouter":
-            return {"extra_body": {"reasoning": {"effort": mapped_effort}}}
-        return {"reasoning_effort": mapped_effort}
+        if provider_name != "openrouter":
+            return {"reasoning_effort": level}
+        hidden = {"exclude": True} if level == "none" else {}
+        return {"extra_body": {"reasoning": {"effort": level, **hidden}}}
     if (
         provider_name == "openrouter"
         and model_name.lower() == "minimax/minimax-m3.1-flash:free"
@@ -374,6 +354,7 @@ _TOGGLE_ONLY_PROVIDERS = frozenset(
         "siliconflow",
         "zhipu",
         "moonshot",
+        "qianfan",
         "custom",
     }
 )
@@ -388,6 +369,7 @@ _BINARY_MINIMAL_OFF_PROVIDERS = frozenset(
         "siliconflow",
         "zhipu",
         "moonshot",
+        "qianfan",
         "minimax",
     }
 )
@@ -410,6 +392,13 @@ def _is_qwen_instruct(model_name: str) -> bool:
 # toggle starts ON and disables thinking on the first click.
 _PROVIDER_IMPLICIT_THINKING_ON_PATTERNS: dict[str, tuple[str, ...]] = {
     "deepseek": ("deepseek-flash", "deepseek-v4-flash", "deepseek-v4.1-flash"),
+    # https://docs.bigmodel.cn/cn/guide/capabilities/thinking-mode
+    "zhipu": ("glm-4.7", "glm-5"),
+    # https://platform.kimi.com/docs/api/chat
+    "moonshot": ("kimi-k2.6",),
+    # https://docs.volcengine.com/docs/ark/deep-thinking
+    "volcengine": ("doubao-seed-2",),
+    "volcengine_coding_plan": ("doubao-seed-2",),
 }
 
 
@@ -478,9 +467,11 @@ def resolve_reasoning_control(
         return {"mode": "none"}
 
     # 2. Known multi-level model families.
+    known_levels = vendor_levels(resolved_provider, model_name)
+    if known_levels:
+        return {"mode": "levels", "levels": list(known_levels)}
+
     if resolved_provider in {"minimax", "minimax_anthropic"}:
-        if model_name == "minimax-m3.1-flash":
-            return {"mode": "levels", "levels": ["low", "medium", "high", "xhigh", "max"]}
         if model_name == "minimax-m3":
             # The vendor table is none/adaptive, but "adaptive" is not a legal
             # turn wire value. Off is "none" (matching the table) and on is
@@ -507,19 +498,6 @@ def resolve_reasoning_control(
         if any(
             token in model_name
             for token in (
-                "opus-4-7",
-                "opus-4-8",
-                "opus-5",
-                "sonnet-5",
-                "haiku-5",
-                "fable-5",
-                "mythos-5",
-            )
-        ):
-            return {"mode": "levels", "levels": ["none"]}
-        if any(
-            token in model_name
-            for token in (
                 "claude-3-7",
                 "claude-4",
                 "claude-sonnet-4",
@@ -532,18 +510,7 @@ def resolve_reasoning_control(
             return {"mode": "levels", "levels": ["none", "low", "medium", "high"]}
         return {"mode": "none"}
 
-    if (
-        resolved_provider in _OPENAI_MULTI_LEVEL_PROVIDERS
-        or resolved_provider in {"custom", "zhipu"}
-    ) and is_forced_thinking_model(model_name):
-        return {"mode": "levels", "levels": ["low", "high", "max"]}
-
     if resolved_provider in _OPENAI_MULTI_LEVEL_PROVIDERS:
-        if "gpt-5.6-sol" in model_name:
-            return {
-                "mode": "levels",
-                "levels": ["none", "low", "medium", "high", "xhigh", "max"],
-            }
         if "gpt-5" in model_name or "codex" in model_name:
             return {
                 "mode": "levels",
@@ -575,6 +542,7 @@ def resolve_reasoning_control(
                 token in model_name
                 for token in (
                     "deepseek",
+                    "qwen4",
                     "qwen3",
                     "qwen-3",
                     "qwq",
@@ -585,6 +553,7 @@ def resolve_reasoning_control(
                     "glm-4",
                     "glm-5",
                     "kimi",
+                    "ernie-5.1",
                 )
             )
         )
@@ -638,7 +607,7 @@ __all__ = [
     "build_openai_compatible_reasoning_kwargs",
     "default_reasoning_effort_for",
     "has_reasoning_kwargs",
-    "is_forced_thinking_model",
+    "is_adaptive_minimax",
     "resolve_reasoning_control",
     "strip_reasoning_kwargs",
 ]

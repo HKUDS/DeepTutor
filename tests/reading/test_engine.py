@@ -1190,6 +1190,28 @@ def test_search_tolerates_line_wrapped_quotes() -> None:
     assert result.hits[0].locator == 1
 
 
+@pytest.mark.parametrize(
+    ("passage", "query"),
+    [
+        # Wrapped mid-phrase in the document.
+        ("the powerhouse of the\ncell", "the powerhouse of the cell"),
+        # Quoted with curly quotes the document does not have.
+        ("the powerhouse of the cell", "“the powerhouse of the cell”"),
+        ("细胞的能量\n工厂，是线粒体", "细胞的能量 工厂是线粒体"),
+    ],
+)
+def test_a_tolerant_match_shows_the_passage_it_matched(passage: str, query: str) -> None:
+    # The query's first word also opens the page, far from the passage.
+    intro = "  The cell — “İ” — is the unit of life; 细胞很小。\n\n" + "Plants store starch. " * 30
+    text = f"{intro}{passage} and more follows. " + "Later chapters return to it. " * 30
+
+    result = search_units([(12, text)], query)
+
+    assert result.mode == "normalised"
+    assert result.hits[0].offset == text.index(passage)
+    assert " ".join(passage.split()) in result.hits[0].snippet
+
+
 def test_term_ranking_is_the_fallback_and_prefers_more_matches() -> None:
     units = [
         (1, "positional encoding only"),

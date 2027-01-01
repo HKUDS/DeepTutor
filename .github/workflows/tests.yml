@@ -17,6 +17,9 @@ on:
       - "requirements/**"
       - "requirements.txt"
       - "pyproject.toml"
+      - "**/*.py"
+      - "**/*.pyi"
+      - ".pre-commit-config.yaml"
       - "web/**"
       - "packages/chat-engine/**"
       - "apps/desktop/**"
@@ -34,6 +37,9 @@ on:
       - "requirements/**"
       - "requirements.txt"
       - "pyproject.toml"
+      - "**/*.py"
+      - "**/*.pyi"
+      - ".pre-commit-config.yaml"
       - "web/**"
       - "packages/chat-engine/**"
       - "apps/desktop/**"
@@ -55,6 +61,7 @@ jobs:
     outputs:
       python: ${{ github.event_name != 'pull_request' || steps.filter.outputs.python == 'true' }}
       lint: ${{ github.event_name != 'pull_request' || steps.filter.outputs.python == 'true' || steps.filter.outputs.scripts == 'true' }}
+      mypy: ${{ github.event_name != 'pull_request' || steps.filter.outputs.mypy == 'true' }}
       cross_platform_import: ${{ github.event_name != 'pull_request' || steps.filter.outputs.cross_platform_import == 'true' }}
       web: ${{ github.event_name != 'pull_request' || steps.filter.outputs.web == 'true' }}
       desktop: ${{ github.event_name != 'pull_request' || steps.filter.outputs.desktop == 'true' }}
@@ -64,7 +71,7 @@ jobs:
     steps:
       - name: Checkout merge commit
         if: github.event_name == 'pull_request'
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 2
           persist-credentials: false
@@ -86,6 +93,12 @@ jobs:
               - '.github/workflows/tests.yml'
             scripts:
               - 'scripts/**'
+              - '.github/workflows/tests.yml'
+            mypy:
+              - '**/*.py'
+              - '**/*.pyi'
+              - 'pyproject.toml'
+              - '.pre-commit-config.yaml'
               - '.github/workflows/tests.yml'
             cross_platform_import:
               - 'pyproject.toml'
@@ -163,8 +176,8 @@ jobs:
         os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "22"
           cache: npm
@@ -183,8 +196,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "22"
           cache: npm
@@ -192,10 +205,10 @@ jobs:
       - name: Check scheduler contracts and dependency boundaries
         working-directory: packages/chat-engine
         run: npm ci && npm test
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.11"
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
           enable-cache: true
           cache-dependency-glob: |
@@ -231,6 +244,24 @@ jobs:
           pytest -q --timeout=60 tests/runtime/test_native_engine.py \
             tests/api/test_router_loader.py
 
+  mypy:
+    name: Python type check (mypy)
+    needs: changes
+    if: needs.changes.outputs.mypy == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.11"
+      - run: python -m pip install pre-commit==4.7.0
+      - run: pre-commit run mypy --all-files
+
   lint:
     name: Lint and Format
     needs: changes
@@ -240,14 +271,14 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.11"
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
           enable-cache: true
 
@@ -265,6 +296,26 @@ jobs:
           lint-imports
           python scripts/check_architecture.py
 
+      - name: Enforce architecture baseline only shrinks
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          ALLOW_BASELINE_GROWTH: ${{ contains(github.event.pull_request.labels.*.name, 'architecture-baseline-growth') }}
+        run: |
+          base_baseline="$(mktemp)"
+          trap 'rm -f "$base_baseline"' EXIT
+          git fetch --no-tags --depth=1 origin "refs/heads/${BASE_REF}"
+          if git cat-file -e "FETCH_HEAD:scripts/architecture_baseline.json" 2>/dev/null; then
+            git show "FETCH_HEAD:scripts/architecture_baseline.json" > "$base_baseline"
+            if [ "${ALLOW_BASELINE_GROWTH}" = "true" ]; then
+              python scripts/check_architecture.py --compare-baseline "$base_baseline" --allow-growth
+            else
+              python scripts/check_architecture.py --compare-baseline "$base_baseline"
+            fi
+          else
+            echo "Architecture baseline does not exist on ${BASE_REF} yet; skipping growth check."
+          fi
+
   web-tests:
     name: Web Node Tests
     needs: changes
@@ -274,10 +325,10 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "22"
           cache: npm
@@ -296,7 +347,7 @@ jobs:
 
       - name: Cache Playwright Chromium
         id: playwright-cache
-        uses: actions/cache@v4
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-chromium-${{ hashFiles('web/package-lock.json') }}
@@ -339,10 +390,10 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "22"
           cache: npm
@@ -354,7 +405,7 @@ jobs:
 
       - name: Cache Playwright Chromium
         id: playwright-cache
-        uses: actions/cache@v4
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-chromium-${{ hashFiles('web/package-lock.json') }}
@@ -383,7 +434,7 @@ jobs:
 
       - name: Upload browser traces and videos
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: multi-worker-browser-evidence
           path: |
@@ -413,14 +464,14 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: ${{ matrix.python-version }}
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
           enable-cache: true
           cache-dependency-glob: |
@@ -488,14 +539,14 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: ${{ matrix.python-version }}
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
           enable-cache: true
           cache-dependency-glob: |
@@ -560,14 +611,14 @@ jobs:
     timeout-minutes: 50
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
           enable-cache: true
           cache-dependency-glob: |
@@ -642,7 +693,7 @@ jobs:
 
       - name: Upload junit report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: windows-pytest-report
           path: windows-pytest.xml
@@ -659,14 +710,15 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "22"
-      - uses: actions/setup-python@v5
+          package-manager-cache: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.11"
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
           enable-cache: true
           cache-dependency-glob: requirements/full.txt
@@ -690,7 +742,7 @@ jobs:
     name: Test Summary
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [changes, desktop, chat-engine, lint, web-tests, multi-worker-web, import-check, python-tests, video-lesson-sandbox]
+    needs: [changes, desktop, chat-engine, lint, mypy, web-tests, multi-worker-web, import-check, python-tests, video-lesson-sandbox]
     if: always()
 
     steps:
@@ -704,6 +756,7 @@ jobs:
           echo "| TypeScript chat engine | ${{ needs.chat-engine.result == 'success' && '✅ Passed' || needs.chat-engine.result == 'skipped' && '⏭️ Skipped (no chat-engine changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Video lesson isolation | ${{ needs.video-lesson-sandbox.result == 'success' && '✅ Passed' || needs.video-lesson-sandbox.result == 'skipped' && '⏭️ Skipped (no video/sandbox changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Lint and format | ${{ needs.lint.result == 'success' && '✅ Passed' || needs.lint.result == 'skipped' && '⏭️ Skipped (no Python/scripts changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Python type check | ${{ needs.mypy.result == 'success' && '✅ Passed' || needs.mypy.result == 'skipped' && '⏭️ Skipped' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Web node tests | ${{ needs.web-tests.result == 'success' && '✅ Passed' || needs.web-tests.result == 'skipped' && '⏭️ Skipped (no web changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Four-worker browser acceptance | ${{ needs.multi-worker-web.result == 'success' && '✅ Passed' || needs.multi-worker-web.result == 'skipped' && '⏭️ Fixture not configured' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Cross-platform import check (3.14 on macOS/Windows) | ${{ needs.import-check.result == 'success' && '✅ Passed' || needs.import-check.result == 'skipped' && '⏭️ Skipped (no cross-platform changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
@@ -716,6 +769,7 @@ jobs:
           (needs.desktop.result != 'success' && needs.desktop.result != 'skipped') ||
           (needs.chat-engine.result != 'success' && needs.chat-engine.result != 'skipped') ||
           (needs.lint.result != 'success' && needs.lint.result != 'skipped') ||
+          (needs.mypy.result != 'success' && needs.mypy.result != 'skipped') ||
           (needs.web-tests.result != 'success' && needs.web-tests.result != 'skipped') ||
           (needs.multi-worker-web.result != 'success' && needs.multi-worker-web.result != 'skipped') ||
           (needs.import-check.result != 'success' && needs.import-check.result != 'skipped') ||

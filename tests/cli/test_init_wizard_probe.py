@@ -18,6 +18,21 @@ def test_gemini_embedding_fallback_prefers_stable_embedding2() -> None:
     )
 
 
+def test_openai_fallback_models_are_not_retired() -> None:
+    from deeptutor_cli.init_wizard import LLM_FALLBACK_MODELS
+
+    # https://developers.openai.com/api/docs/deprecations: o4-mini shut down on
+    # 2026-10-23, the gpt-4o and gpt-4.1 families shut down on 2027-01-14.
+    retired = ("o4-mini", "gpt-4o", "gpt-4.1")
+    offered = [*LLM_FALLBACK_MODELS["openai"], *LLM_FALLBACK_MODELS["openrouter"]]
+    openai_models = [
+        m.removeprefix("openai/") for m in offered if m.startswith(("openai/", "gpt-"))
+    ]
+
+    assert openai_models
+    assert [m for m in openai_models if m.startswith(retired)] == []
+
+
 def test_github_copilot_is_featured_with_prefixed_fallback_models() -> None:
     from deeptutor_cli.init_wizard import FEATURED_LLM_PROVIDERS, LLM_FALLBACK_MODELS
 

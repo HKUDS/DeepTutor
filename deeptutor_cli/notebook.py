@@ -12,7 +12,7 @@ from deeptutor.app import DeepTutorApp
 from deeptutor.services.notebook.service import NotebookCorruptedError
 from deeptutor.utils.file_types import FileTypeRouter
 
-from .common import console, print_notebook_table
+from .common import OutputFormat, console, print_notebook_table
 
 
 def register(app: typer.Typer) -> None:
@@ -35,7 +35,9 @@ def register(app: typer.Typer) -> None:
     @app.command("show")
     def show_notebook(
         notebook_id: str = typer.Argument(..., help="Notebook id."),
-        fmt: str = typer.Option("rich", "--format", help="Output format: rich | json."),
+        fmt: OutputFormat = typer.Option(
+            OutputFormat.rich, "--format", help="Output format: rich | json."
+        ),
     ) -> None:
         """Show a notebook and its records."""
         client = DeepTutorApp()
