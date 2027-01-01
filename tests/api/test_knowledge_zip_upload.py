@@ -1284,8 +1284,9 @@ def test_move_preserves_leading_space_filename_and_sibling(tmp_path: Path, monke
     assert not (raw / "dest" / "a.md").exists()
 
 
-def test_move_missing_leading_space_source_does_not_move_sibling(
-    tmp_path: Path, monkeypatch
+@pytest.mark.parametrize("source", [" a.md", "a" * 253 + ".md"], ids=["leading-space", "overlong"])
+def test_move_missing_exact_source_does_not_move_sibling(
+    tmp_path: Path, monkeypatch, source: str
 ) -> None:
     client, raw = _unicode_twin_client(tmp_path, monkeypatch)
     raw.mkdir(parents=True)
@@ -1293,7 +1294,7 @@ def test_move_missing_leading_space_source_does_not_move_sibling(
 
     response = client.post(
         "/api/knowledge-bases/course/files/move",
-        json={"source": " a.md", "dest_folder": "dest"},
+        json={"source": source, "dest_folder": "dest"},
     )
 
     assert response.status_code == 404
