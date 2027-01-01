@@ -130,6 +130,8 @@
   "Knowledge & documents": "Знания и документы",
   "Conversations & Materials": "Разговоры и материалы",
   "Keep original conversations and sources, ready to use in your notes.": "Сохраняйте исходные разговоры и источники, готовые к использованию в заметках.",
+  "MiniMax Code": "MiniMax Code",
+  "Model, reasoning effort, and run params for the local MiniMax Code.": "Модель, уровень рассуждений и параметры локального запуска MiniMax Code.",
   "collections": "коллекции",
   "Inspect your mission, session handoff and confirmed records.": "Просматривайте свою миссию, передачу сессии и подтверждённые записи.",
   "Manage knowledge bases and retrieval engines.": "Управление базами знаний и движками поиска.",

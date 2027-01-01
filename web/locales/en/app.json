@@ -129,6 +129,8 @@
   "Knowledge & documents": "Knowledge & documents",
   "Conversations & Materials": "Conversations & Materials",
   "Keep original conversations and sources, ready to use in your notes.": "Keep original conversations and sources, ready to use in your notes.",
+  "MiniMax Code": "MiniMax Code",
+  "Model, reasoning effort, and run params for the local MiniMax Code.": "Model, reasoning effort, and run params for the local MiniMax Code.",
   "collections": "collections",
   "Inspect your mission, session handoff and confirmed records.": "Inspect your mission, session handoff and confirmed records.",
   "Manage knowledge bases and retrieval engines.": "Manage knowledge bases and retrieval engines.",

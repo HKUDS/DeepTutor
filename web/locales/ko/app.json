@@ -130,6 +130,8 @@
   "Choose a model": "모델을 선택하세요",
   "System default": "시스템 기본값",
   "Use the active default model from Settings": "설정에서 지정한 기본 모델을 사용합니다",
+  "MiniMax Code": "MiniMax Code",
+  "Model, reasoning effort, and run params for the local MiniMax Code.": "로컬 MiniMax Code의 모델, 추론 강도 및 실행 매개변수입니다.",
   "Send": "보내기",
   "Drop files here": "여기에 파일을 놓으세요",
   "Images, Office docs, code & text": "이미지, Office 문서, 코드 및 텍스트",

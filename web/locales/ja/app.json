@@ -129,6 +129,8 @@
   "Updates": "更新",
   "Version checks are cached for 24 hours. DeepTutor never installs an update without confirmation.": "バージョン確認の結果は 24 時間キャッシュされます。DeepTutor が確認なしに更新をインストールすることはありません。",
   "Check for updates": "更新を確認",
+  "MiniMax Code": "MiniMax Code",
+  "Model, reasoning effort, and run params for the local MiniMax Code.": "ローカルの MiniMax Code のモデル、推論の強度、実行パラメーター。",
   "Turn this off for offline or controlled deployments.": "オフライン環境や管理された環境では、これをオフにしてください。",
   "Latest stable release": "最新の安定版リリース",
   "Last checked {{time}}": "最終確認: {{time}}",

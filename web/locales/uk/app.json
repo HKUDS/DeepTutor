@@ -130,6 +130,8 @@
   "Stable": "Стабільний",
   "Updates": "Оновлення",
   "Version checks are cached for 24 hours. DeepTutor never installs an update without confirmation.": "Перевірки версій кешуються на 24 години. DeepTutor ніколи не встановлює оновлення без підтвердження.",
+  "MiniMax Code": "MiniMax Code",
+  "Model, reasoning effort, and run params for the local MiniMax Code.": "Модель, рівень міркування та параметри запуску локального MiniMax Code.",
   "Check for updates": "Перевірити наявність оновлень",
   "Turn this off for offline or controlled deployments.": "Вимкніть це для офлайн- або контрольованих розгортань.",
   "Latest stable release": "Остання стабільна версія",

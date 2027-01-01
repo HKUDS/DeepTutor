@@ -129,6 +129,8 @@
   "Discard unsent draft": "丟棄未傳送的草稿",
   "Discarding…": "正在丟棄…",
   "This draft could not be discarded. Please retry or copy it before leaving.": "無法丟棄此草稿。請重試，或在離開前複製內容。",
+  "MiniMax Code": "MiniMax Code",
+  "Model, reasoning effort, and run params for the local MiniMax Code.": "DeepTutor 呼叫本機 MiniMax Code 時的模型、推理強度與執行引數。",
   "Review rebuild": "檢視重建配置",
   "language.english": "English",
   "language.chinese": "中文",

@@ -129,6 +129,8 @@
   "Conversations & Materials": "Conversazioni e materiali",
   "Keep original conversations and sources, ready to use in your notes.": "Mantieni conversazioni e fonti originali, pronte per essere utilizzate nelle tue note.",
   "collections": "collezioni",
+  "MiniMax Code": "MiniMax Code",
+  "Model, reasoning effort, and run params for the local MiniMax Code.": "Modello, sforzo di ragionamento ed esecuzione dei parametri per il codice MiniMax locale.",
   "Inspect your mission, session handoff and confirmed records.": "Ispeziona la tua missione, il trasferimento della sessione e i record confermati.",
   "Manage knowledge bases and retrieval engines.": "Gestire basi di conoscenza e motori di recupero.",
   "More Projects": "Altri progetti",

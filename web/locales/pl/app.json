@@ -130,6 +130,8 @@
   "Release notes": "Informacje o wydaniu",
   "Check now": "Sprawdź teraz",
   "Update to {{version}}": "Zaktualizuj do {{version}}",
+  "MiniMax Code": "MiniMax Code",
+  "Model, reasoning effort, and run params for the local MiniMax Code.": "Model, poziom rozumowania i parametry uruchamiania lokalnego MiniMax Code.",
   "Unable to load version information.": "Nie można wczytać informacji o wersji.",
   "Unable to check for updates.": "Nie można sprawdzić aktualizacji.",
   "Unable to save update settings.": "Nie można zapisać ustawień aktualizacji.",

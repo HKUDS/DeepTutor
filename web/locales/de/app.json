@@ -129,6 +129,8 @@
   "Release notes": "Release Notes",
   "Check now": "Jetzt prüfen",
   "Update to {{version}}": "Auf {{version}} aktualisieren",
+  "MiniMax Code": "MiniMax Code",
+  "Model, reasoning effort, and run params for the local MiniMax Code.": "Modell, Denkaufwand und Ausführungsparameter für das lokale MiniMax Code.",
   "Unable to load version information.": "Versionsinformationen konnten nicht geladen werden.",
   "Unable to check for updates.": "Suche nach Updates nicht möglich.",
   "Unable to save update settings.": "Update-Einstellungen konnten nicht gespeichert werden.",

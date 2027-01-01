@@ -129,6 +129,8 @@
   "Knowledge & documents": "知识与文档",
   "Conversations & Materials": "对话与资料",
   "Keep original conversations and sources, ready to use in your notes.": "收藏对话和资料的原文，随时引用到笔记本。",
+  "MiniMax Code": "MiniMax Code",
+  "Model, reasoning effort, and run params for the local MiniMax Code.": "DeepTutor 调用本机 MiniMax Code 时的模型、推理强度与运行参数。",
   "collections": "个收藏夹",
   "Inspect your mission, session handoff and confirmed records.": "查看当前目标、上次会话交接和已确认的学习记录。",
   "Manage knowledge bases and retrieval engines.": "管理知识库与检索引擎。",

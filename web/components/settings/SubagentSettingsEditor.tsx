@@ -67,7 +67,7 @@ const DEFAULTS: Required<
  * Which knobs each backend kind actually honors — the editor renders from this
  * table instead of per-kind branches. Mirrors what the Python backend reads:
  * e.g. Claude Code / Antigravity / Grok use `permission_mode`, only Codex has its
- * sandbox family, kimi/hermes/opencode/mimo take the `auto_approve` switch.
+ * sandbox family, kimi/mcode/hermes/opencode/mimo take the `auto_approve` switch.
  */
 type KindFeatures = {
   effort: boolean;
@@ -126,6 +126,15 @@ const KIND_FEATURES: Record<string, KindFeatures> = {
     autoApprove: true, // --yolo
     thinking: true, // --thinking / --no-thinking
     forwardImages: false, // no headless image input
+  },
+  mcode: {
+    effort: true, // --effort
+    systemPrompt: true, // --append-system-prompt
+    permissionMode: false,
+    codexSandbox: false,
+    autoApprove: true, // --permission full
+    thinking: false,
+    forwardImages: true, // --file
   },
   opencode: {
     effort: true, // --variant
@@ -191,6 +200,7 @@ const DISPLAY_NAMES: Record<string, string> = {
   grok: "Grok CLI",
   antigravity: "Antigravity CLI",
   kimi: "Kimi CLI",
+  mcode: "MiniMax Code",
   opencode: "opencode",
   mimo: "MiMo Code",
   hermes: "Hermes Agent",
@@ -217,6 +227,10 @@ const SYSTEM_PROMPT_HINT: Record<string, Lang> = {
   kimi: {
     zh: "Kimi CLI 没有系统提示 flag——该指令会前缀在每个新会话的第一条消息上。",
     en: "Kimi CLI has no system-prompt flag — the instruction is prefixed to each new session's first message.",
+  },
+  mcode: {
+    zh: "追加到该智能体的系统提示（--append-system-prompt）。",
+    en: "Appended to the agent's system prompt (--append-system-prompt).",
   },
   opencode: {
     zh: "通过服务器 API 的 system 字段注入到每个新会话。",

@@ -130,6 +130,8 @@
   "Version checks are cached for 24 hours. DeepTutor never installs an update without confirmation.": "Kết quả kiểm tra phiên bản được lưu đệm trong 24 giờ. DeepTutor không bao giờ cài bản cập nhật khi chưa được xác nhận.",
   "Check for updates": "Kiểm tra cập nhật",
   "Turn this off for offline or controlled deployments.": "Tắt tùy chọn này cho môi trường ngoại tuyến hoặc triển khai có kiểm soát.",
+  "MiniMax Code": "MiniMax Code",
+  "Model, reasoning effort, and run params for the local MiniMax Code.": "Mô hình, mức độ suy luận và tham số chạy MiniMax Code cục bộ.",
   "Latest stable release": "Bản phát hành ổn định mới nhất",
   "Last checked {{time}}": "Lần kiểm tra gần nhất: {{time}}",
   "Not checked yet": "Chưa kiểm tra",

@@ -129,6 +129,8 @@
   "Knowledge & documents": "Conocimiento y documentos",
   "Conversations & Materials": "Conversaciones y materiales",
   "Keep original conversations and sources, ready to use in your notes.": "Conserva las conversaciones y fuentes originales, listas para usarlas en tus notas.",
+  "MiniMax Code": "MiniMax Code",
+  "Model, reasoning effort, and run params for the local MiniMax Code.": "Modelo, nivel de razonamiento y parámetros de ejecución de MiniMax Code en local.",
   "collections": "collections",
   "Inspect your mission, session handoff and confirmed records.": "Consulta tu misión, el traspaso de sesión y los registros confirmados.",
   "Manage knowledge bases and retrieval engines.": "Gestiona las bases de conocimiento y los motores de recuperación.",

@@ -130,6 +130,8 @@
   "These answers could not be submitted. Please review or retry.": "Ezeket a válaszokat nem sikerült elküldeni. Nézze át vagy próbálja újra.",
   "The edit could not be sent. Your draft is still here; please retry.": "A szerkesztést nem sikerült elküldeni. A piszkozata itt van; próbálja újra.",
   "Discard unsent draft": "El nem küldött piszkozat elvetése",
+  "MiniMax Code": "MiniMax Code",
+  "Model, reasoning effort, and run params for the local MiniMax Code.": "Modell, gondolkodási erőfeszítés és futási paraméterek a helyi MiniMax Code-hoz.",
   "Discarding…": "Elvetés…",
   "This draft could not be discarded. Please retry or copy it before leaving.": "Ezt a piszkozatot nem sikerült elvetni. Próbálja újra, vagy másolja ki, mielőtt elhagyja az oldalt.",
   "Review rebuild": "Újraépítés áttekintése",

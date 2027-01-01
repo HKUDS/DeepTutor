@@ -129,6 +129,8 @@
   "Version checks are cached for 24 hours. DeepTutor never installs an update without confirmation.": "As verificações de versão ficam em cache por 24 horas. O DeepTutor nunca instala uma atualização sem confirmação.",
   "Check for updates": "Verificar atualizações",
   "Turn this off for offline or controlled deployments.": "Desative esta opção em implantações offline ou controladas.",
+  "MiniMax Code": "MiniMax Code",
+  "Model, reasoning effort, and run params for the local MiniMax Code.": "Modelo, esforço de raciocínio e parâmetros de execução do MiniMax Code local.",
   "Latest stable release": "Versão estável mais recente",
   "Last checked {{time}}": "Última verificação: {{time}}",
   "Not checked yet": "Ainda não verificado",

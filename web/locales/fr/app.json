@@ -129,6 +129,8 @@
   "Check for updates": "Vérifier les mises à jour",
   "Turn this off for offline or controlled deployments.": "Désactivez cette option pour les déploiements hors ligne ou contrôlés.",
   "Latest stable release": "Dernière version stable",
+  "MiniMax Code": "MiniMax Code",
+  "Model, reasoning effort, and run params for the local MiniMax Code.": "Modèle, effort de raisonnement et paramètres d’exécution de MiniMax Code en local.",
   "Last checked {{time}}": "Dernière vérification {{time}}",
   "Not checked yet": "Pas encore vérifié",
   "Version checks are disabled.": "Les vérifications de version sont désactivées.",

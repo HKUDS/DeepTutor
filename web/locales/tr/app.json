@@ -130,6 +130,8 @@
   "Only stable, published DeepTutor releases are considered.": "Yalnızca kararlı, yayımlanmış DeepTutor sürümleri dikkate alınır.",
   "Stable": "Kararlı",
   "Updates": "Güncellemeler",
+  "MiniMax Code": "MiniMax Code",
+  "Model, reasoning effort, and run params for the local MiniMax Code.": "Yerel MiniMax Code için model, akıl yürütme düzeyi ve çalıştırma parametreleri.",
   "Version checks are cached for 24 hours. DeepTutor never installs an update without confirmation.": "Sürüm kontrolleri 24 saat önbelleğe alınır. DeepTutor, onay almadan hiçbir güncellemeyi yüklemez.",
   "Check for updates": "Güncellemeleri kontrol et",
   "Turn this off for offline or controlled deployments.": "Çevrimdışı veya denetimli dağıtımlarda bunu kapatın.",
