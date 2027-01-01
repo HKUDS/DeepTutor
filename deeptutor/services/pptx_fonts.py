@@ -19,8 +19,6 @@ from zipfile import BadZipFile, ZipFile
 from defusedxml import minidom
 from defusedxml.common import DefusedXmlException
 
-from deeptutor.utils.process import no_window_kwargs
-
 _DRAWING_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 _PRESENTATION_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
 PPTX_SUFFIXES = frozenset({".pptx", ".pptm"})
@@ -104,7 +102,7 @@ def _installed_families() -> set[str]:
             capture_output=True,
             timeout=5,
             check=True,
-            **no_window_kwargs(),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.SubprocessError):
         return set()
