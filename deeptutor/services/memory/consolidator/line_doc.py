@@ -348,7 +348,7 @@ def parse_edits_payload(raw: str, *, layer: str | None = None) -> list[Edit]:
     can't or shouldn't filter by layer; refs are still stripped of
     wrapper characters.
     """
-    snippet = extract_json_object(raw)
+    snippet = extract_json_object(raw, key="edits")
     if snippet is None:
         return []
     try:

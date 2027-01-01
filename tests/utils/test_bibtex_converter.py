@@ -198,3 +198,33 @@ def test_bibtex_keeps_one_sided_math_delimiters_and_following_entries() -> None:
     assert r"## 1. Cases $\left\{ x \right.$" in result
     assert r"## 2. Cases $\left. x \right\}$" in result
     assert "## 3. Next paper" in result
+
+
+def test_biblatex_date_and_journaltitle_are_kept() -> None:
+    # Zotero's BibLaTeX export writes these instead of year/journal.
+    rendered = bibtex_to_markdown(
+        "@article{vaswani2017,\n"
+        "  title = {Attention Is All You Need},\n"
+        "  date = {2017-06-12},\n"
+        "  journaltitle = {Advances in {{NeurIPS}}},\n"
+        "}\n"
+    )
+
+    assert "**Date:** 2017-06-12" in rendered
+    assert "**Journal:** Advances in NeurIPS" in rendered
+
+
+def test_bibtex_journal_wins_over_journaltitle() -> None:
+    rendered = bibtex_to_markdown(
+        "@article{both2020,\n"
+        "  title = {Both},\n"
+        "  year = {2020},\n"
+        "  journal = {Short Name},\n"
+        "  journaltitle = {Long Name},\n"
+        "}\n"
+    )
+
+    assert rendered.count("**Journal:**") == 1
+    assert "**Journal:** Short Name" in rendered
+    assert "**Year:** 2020" in rendered
+    assert "**Date:**" not in rendered

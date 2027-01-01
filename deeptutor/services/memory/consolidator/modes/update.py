@@ -598,7 +598,7 @@ def _parse_facts(raw: str) -> list[ExtractedFact]:
     """Tolerant JSON parse → list[ExtractedFact]. Empty on any failure."""
     if not raw:
         return []
-    snippet = extract_json_object(raw)
+    snippet = extract_json_object(raw, key="facts")
     if snippet is None:
         return []
     try:

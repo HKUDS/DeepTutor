@@ -45,7 +45,7 @@ def parse_action(raw: str) -> ParsedAction | None:
     Returns ``None`` on any malformed input; the loop driver renders a
     correction hint to the next turn so the model can self-recover.
     """
-    snippet = extract_json_object(raw)
+    snippet = extract_json_object(raw, key="action")
     if snippet is None:
         return None
     try:
@@ -70,7 +70,7 @@ def parse_action(raw: str) -> ParsedAction | None:
 
 def _parse_ops_response(raw: str) -> list[Op]:
     """Tolerant parse of a legacy ``{"ops":[...]}`` envelope into ``Op``."""
-    snippet = extract_json_object(raw)
+    snippet = extract_json_object(raw, key="ops")
     if snippet is None:
         logger.warning("memory consolidate: no JSON object in payload")
         return []
@@ -127,28 +127,27 @@ _FENCE_LEAD_RE = re.compile(r"^```[a-zA-Z]*\s*")
 _FENCE_TRAIL_RE = re.compile(r"\s*```$")
 
 
-def extract_json_object(raw: str) -> str | None:
-    """Strip code fences and pull out the first complete JSON value.
-
-    Robust to model output that wraps or trails the payload: every ``{`` /
-    ``[`` position is tried with ``raw_decode`` and the first complete,
-    non-empty value wins. Prose braces, an empty ``[]``/``{}`` fragment, or a
-    second JSON object therefore cannot shadow or corrupt the real slice —
-    the three LLM-facing consolidator parsers share this one implementation
-    so they cannot drift apart.
-    """
-    text = _FENCE_LEAD_RE.sub("", raw.strip())
-    text = _FENCE_TRAIL_RE.sub("", text)
-    starts = [match.start() for match in re.finditer(r"[\{\[]", text)]
-    last = len(starts) - 1
-    for index, start in enumerate(starts):
+def extract_json_object(raw: str, *, key: str | None = None) -> str | None:
+    """Find a complete envelope, skipping citations and unrelated JSON examples."""
+    text = _FENCE_TRAIL_RE.sub("", _FENCE_LEAD_RE.sub("", raw.strip()))
+    decoder = json.JSONDecoder()
+    end = 0
+    empty = None
+    for match in re.finditer(r"[\{\[]", text):
+        start = match.start()
+        if start < end:
+            continue
         try:
-            value, end = json.JSONDecoder().raw_decode(text[start:])
-        except json.JSONDecodeError:
+            value, end = decoder.raw_decode(text, start)
+        except (json.JSONDecodeError, RecursionError):
             continue
-        # An empty container is almost always prose (e.g. "the refs [] was
-        # empty"); skip it while other candidates remain.
-        if value in ([], {}) and index != last:
-            continue
-        return text[start : start + end]
-    return None
+        if key is not None:
+            if isinstance(value, dict):
+                if key not in value:
+                    continue
+            elif key != "edits" or not any(isinstance(op, dict) and "op" in op for op in value):
+                continue
+        if value:
+            return text[start:end]
+        empty = text[start:end]
+    return empty

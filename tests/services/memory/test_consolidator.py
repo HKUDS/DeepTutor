@@ -111,3 +111,10 @@ def test_extract_json_object_handles_single_line_fence() -> None:
 
     snippet = extract_json_object('```json {"ops": []}```')
     assert snippet == '{"ops": []}'
+
+
+def test_action_ignores_citation_and_unrelated_metadata() -> None:
+    from deeptutor.services.memory.consolidator.parse import parse_action
+
+    action = parse_action('[1] {"note":"example"} {"action":"finish","args":{}}')
+    assert action is not None and action.name == "finish"
