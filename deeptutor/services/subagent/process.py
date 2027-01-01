@@ -300,7 +300,7 @@ async def stream_process_lines(
 
 def _signal_process_tree(process: asyncio.subprocess.Process, sig: int) -> None:
     """Signal the isolated POSIX process group when available, else the child itself."""
-    if os.name == "posix" and process.pid:
+    if os.name == "posix" and process.pid and hasattr(os, "killpg"):
         try:
             os.killpg(process.pid, sig)
             return
