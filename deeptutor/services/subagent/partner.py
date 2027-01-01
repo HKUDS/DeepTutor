@@ -204,16 +204,13 @@ class PartnerBackend(SubagentBackend):
             events += 1
             await on_event(SubagentEvent(EVENT_TOOL, label))
 
-        # A backup may have recovered from an earlier error event. Keep the
-        # reply for diagnostics and use the completed turn's actual outcome.
         reply = (reply or "").strip()
-        error = live.turn_error or ("" if reply else "the partner produced no reply")
         return ConsultResult(
             final_text=reply,
             session_id=session_key,
-            success=not error,
+            success=bool(reply),
             event_count=events,
-            error=error,
+            error="" if reply else "the partner produced no reply",
         )
 
 
