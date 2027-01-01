@@ -228,6 +228,7 @@ async def fetch_url_as_markdown(
                             error=f"HTTP {response.status_code} from {final_url}.",
                         )
                     raw = await _bounded_read(response, MAX_RESPONSE_BYTES)
+                    content_type = response.headers.get("content-type", "")
                     break
             else:  # pragma: no cover — the loop returns at its redirect limit
                 return FetchOutcome(ok=False, error="Too many HTTP redirects.")
@@ -236,7 +237,10 @@ async def fetch_url_as_markdown(
     except Exception as exc:  # pragma: no cover — defensive
         return FetchOutcome(ok=False, error=f"Unexpected fetch failure: {exc}")
 
-    title, body = _extract_readable(raw, base_url=final_url)
+    if _is_plain_text(content_type):
+        title, body = "", raw.strip("\r\n")
+    else:
+        title, body = _extract_readable(raw, base_url=final_url)
     truncated = False
     if len(body) > max_chars:
         body = body[:max_chars].rstrip() + "\n…[truncated]"
@@ -498,6 +502,17 @@ def _detect_encoding(body: bytes, content_type: str) -> str:
     if sniffed and not sniffed.startswith("utf-16"):
         return sniffed
     return "utf-8"
+
+
+def _is_plain_text(content_type: str) -> bool:
+    """Whether the server labelled the body as text without markup.
+
+    Source files, YAML and CSV must keep their indentation and any ``<...>``.
+    """
+    mime = content_type.partition(";")[0].strip().lower()
+    if "html" in mime or "xml" in mime:
+        return False
+    return mime.startswith("text/") or mime.endswith(("json", "yaml"))
 
 
 def _extract_readable(html_or_text: str, base_url: str = "") -> tuple[str, str]:

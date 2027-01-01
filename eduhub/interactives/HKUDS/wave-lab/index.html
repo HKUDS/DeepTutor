@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wave interference · 波的干涉</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0;background:#111b30;color:#e9f3fc;font:clamp(15px,2vw,24px) system-ui}
+main {max-width:1280px;margin:auto;padding:5vw}
+header,footer,section {display:flex;align-items:center;justify-content:space-between;gap:1em;flex-wrap:wrap}
+h1 {font:500 clamp(30px,5vw,66px) Georgia,serif;margin:0}
+small {color:#aabbd0}
+svg {display:block;width:100%;margin:4vw auto;background:#15243e;border-radius:12px}
+path {fill:none;stroke-linecap:round}
+footer {margin-top:1em;color:#aabbd0}
+input {flex:1;min-width:120px;accent-color:#62dfd4;cursor:pointer}
+button {background:#253655;color:inherit;border:1px solid #465670;font:inherit;border-radius:2em;padding:.35em .9em;cursor:pointer}
+output {font-variant-numeric:tabular-nums;color:#63e6de}
+@media(max-width:550px){svg{height:200px}input{flex-basis:100%}}
+</style>
+<main>
+<header><h1>Wave interference</h1><small>波的干涉</small></header>
+<svg viewBox="0 0 1000 300" preserveAspectRatio="none" role="img" aria-label="Two sine waves and their sum">
+<defs><pattern id="grid" width="25" height="25" patternUnits="userSpaceOnUse"><path d="M25 0H0V25" stroke="#354662"/></pattern></defs>
+<rect width="100%" height="100%" fill="url(#grid)"/>
+<path d="M0 150H1000" stroke="#78849b"/>
+<path id="first" stroke="#ffb067" stroke-width="3"/>
+<path id="second" stroke="#63e6de" stroke-width="3"/>
+<path id="sum" stroke="#fff" stroke-width="5"/>
+</svg>
+<section><label for="phase">Phase · 相位差 <output id="value"></output></label>
+<input id="phase" type="range" min="0" max="360" value="75" step="1">
+<button type="button" id="cancel">180°</button><button type="button" id="reset">0°</button></section>
+<footer><span><b style="color:#ffb067">A</b> + <b style="color:#63e6de">B</b> = <b style="color:white">Sum · 合成波</b></span>
+<span>Amplitude · 振幅 <output id="amplitude"></output></span></footer>
+</main>
+<script>
+const get = id => document.getElementById(id);
+function draw() {
+  const angle = Number(get('phase').value);
+  const offset = angle * Math.PI / 180;
+  const lines = [[], [], []];
+  for (let x = 0; x <= 1000; x += 2) {
+    const t = x * Math.PI / 170;
+    const a = Math.sin(t), b = Math.sin(t + offset);
+    [a, b, a+b].forEach((y, i) => lines[i].push((x ? 'L' : 'M') + x + ' ' + (150 - 66*y).toFixed(2)));
+  }
+  ['first','second','sum'].forEach((id,i) => get(id).setAttribute('d', lines[i].join('')));
+  get('value').value = angle + '°';
+  get('amplitude').value = (2 * Math.abs(Math.cos(offset / 2))).toFixed(2);
+}
+get('phase').oninput = draw;
+get('cancel').onclick = () => { get('phase').value = 180; draw(); };
+get('reset').onclick = () => { get('phase').value = 0; draw(); };
+draw();
+</script>
+</html>

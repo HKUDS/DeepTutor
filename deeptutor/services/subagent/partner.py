@@ -172,6 +172,8 @@ class PartnerBackend(SubagentBackend):
                     )
                 elif kind == "content":
                     reply = str(frame.get("content") or "")
+                    if frame.get("failure"):
+                        failure = reply or "Partner request failed."
                 elif kind == "error":
                     failure = str(frame.get("content") or "Partner request failed.")
                 elif kind == "stopped":
@@ -189,7 +191,11 @@ class PartnerBackend(SubagentBackend):
             live.subscribers.discard(queue)
         if failure:
             return ConsultResult(
-                session_id=session_key, success=False, error=failure, event_count=events
+                final_text=reply,
+                session_id=session_key,
+                success=False,
+                error=failure,
+                event_count=events,
             )
 
         # Defensive: surface any tool call that never produced a result event so

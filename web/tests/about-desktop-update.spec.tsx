@@ -1,7 +1,14 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import AboutSettingsPage from '@/features/settings/sections/AboutSettingsSection'
 
+const access = vi.hoisted(() => ({ showLearnerOnly: false }))
+vi.mock('@/features/settings/navigation/SettingsAccessProvider', () => ({
+  useSettingsAccess: () => access,
+}))
+vi.mock('@/components/feedback/FeedbackDialog', () => ({
+  FeedbackDialog: () => <div role="dialog" />,
+}))
 vi.mock('react-i18next', () => {
   const t = (key: string) => key
   return { useTranslation: () => ({ t, i18n: { language: 'en' } }) }
@@ -34,4 +41,18 @@ it('links to desktop downloads even when release checks are disabled', async () 
   )
   expect(screen.queryByText('Unknown installation')).not.toBeInTheDocument()
   expect(screen.queryByText(/pip install/)).not.toBeInTheDocument()
+})
+
+it('opens the feedback form, or GitHub for a supervised learner', async () => {
+  const { unmount } = render(<AboutSettingsPage />)
+  fireEvent.click(await screen.findByRole('button', { name: /profileMenu.feedback/ }))
+  expect(screen.getByRole('dialog')).toBeVisible()
+  unmount()
+
+  access.showLearnerOnly = true
+  render(<AboutSettingsPage />)
+  expect(await screen.findByRole('link', { name: /profileMenu.feedback/ })).toHaveAttribute(
+    'href',
+    'https://github.com/HKUDS/DeepTutor/issues/new/choose'
+  )
 })

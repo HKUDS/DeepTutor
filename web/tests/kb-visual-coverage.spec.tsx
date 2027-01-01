@@ -31,4 +31,19 @@ describe("Inspectable source visual coverage", () => {
     view.rerender(<KbVisualCoverage kbName="kb" sourcePath="book.pdf" revision={1} />);
     await screen.findByText("Source document is unavailable. Refresh the file list.");
   });
+  it.each(["notes.txt", "week 1/LOG.log", "marks.csv"])("does not report figure coverage for plain text (%s)", (sourcePath) => {
+    render(<KbVisualCoverage kbName="kb" sourcePath={sourcePath} revision={0} />);
+    expect(screen.getByText("Plain text files contain no embedded figures, so figure extraction does not apply.")).toBeVisible();
+    expect(screen.queryByText("Source visual coverage")).toBeNull();
+    expect(screen.queryByText(/verified/i)).toBeNull();
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+  it.each(["book.pdf", "scan.png", "slides.pptx", "notes.md", "page.html"])("keeps the unverified warning for %s", async (sourcePath) => {
+    vi.mocked(apiFetch).mockResolvedValue(new Response(JSON.stringify({ ...report, assets: [], total_assets: 0,
+      documents: [{ source_path: sourcePath, retained_count: 0, page_fallback: false, issues: [{ reason: "extraction_coverage_unknown", status: "unverified" }] }] })));
+    render(<KbVisualCoverage kbName="kb" sourcePath={sourcePath} revision={0} />);
+    fireEvent.click(screen.getByText("Source visual coverage"));
+    expect(await screen.findByText("visualCoverage.extraction_coverage_unknown")).toBeInTheDocument();
+    expect(screen.getByText(/Extracted figures do not prove complete visual coverage/)).toBeInTheDocument();
+  });
 });

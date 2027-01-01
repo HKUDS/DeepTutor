@@ -335,6 +335,18 @@ class FeishuConfig(DeliveryOverrides, StreamingSupport):
     react_emoji: str = "THUMBSUP"
     group_policy: Literal["open", "mention"] = "mention"
 
+    # A pure image message cannot @mention the bot, so in "mention" mode
+    # it is dropped before content parsing. Channels whose group exists
+    # for photographed homework (#1244) can opt in to treating
+    # image-only group messages as addressed to the bot. Off by default:
+    # every other unmentioned group message stays ignored either way.
+    group_image_messages: bool = Field(
+        default=False,
+        description=(
+            "In mention mode, also accept image-only group messages (they cannot @mention the bot)."
+        ),
+    )
+
     # Group chats keep the bot's answer (and its narration/progress) threaded
     # under the triggering message so one chatty turn does not flood the main
     # timeline. A p2p chat has no such problem — there a thread is just a panel
@@ -702,10 +714,20 @@ class FeishuChannel(BaseChannel):
         return False
 
     def _is_group_message_for_bot(self, message: Any) -> bool:
-        """Allow group messages when policy is open or bot is @mentioned."""
+        """Allow group messages when policy is open or bot is @mentioned.
+
+        With ``group_image_messages`` opted in, image-only messages also
+        count as addressed to the bot: they carry no text, so there is
+        nothing to @mention with (#1244).
+        """
         if self.config.group_policy == "open":
             return True
-        return self._is_bot_mentioned(message)
+        if self._is_bot_mentioned(message):
+            return True
+        return bool(
+            getattr(self.config, "group_image_messages", False)
+            and getattr(message, "message_type", None) == "image"
+        )
 
     def _add_reaction_sync(self, message_id: str, emoji_type: str) -> str | None:
         """Sync helper for adding reaction (runs in thread pool)."""

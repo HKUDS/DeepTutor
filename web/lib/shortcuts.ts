@@ -28,6 +28,7 @@ export function shortcutKeys(shortcut: Shortcut, mac = isMacPlatform()): string[
 }
 
 function physicalCode(key: string): string {
+  if (key === ',') return 'Comma'
   return /^\d$/.test(key) ? `Digit${key}` : `Key${key.toUpperCase()}`
 }
 
@@ -41,6 +42,7 @@ export function matchesShortcut(event: KeyboardEvent, shortcut: Shortcut, mac = 
 
 /** The modern shell's shortcuts, in one place. */
 export const SHORTCUTS = {
+  settings: { key: ',', mod: true },
   search: { key: 'K', mod: true },
   newChat: { key: 'O', mod: true, shift: true },
   /** A side chat with Dito about the open conversation, in the viewer. */
