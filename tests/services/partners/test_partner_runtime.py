@@ -1570,7 +1570,9 @@ class TestLiveTurn:
         secondary = {"profile_id": "p2", "model_id": "m2"}
         fake_orchestrator.scripts = [failed("primary offline")]
         # A legitimate answer can quote the human-facing error verbatim.
-        answer = "Sorry, the turn failed: primary offline"
+        from deeptutor.services.partners.turn_failure import TurnFailure
+
+        answer = TurnFailure("unknown", retryable=True).message()
         if backup:
             fake_orchestrator.scripts.append(
                 finish(answer) if success else failed("backup offline")
