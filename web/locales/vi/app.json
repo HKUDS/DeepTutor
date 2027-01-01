@@ -6822,6 +6822,8 @@
   "settings.modelConnection.change": "Đổi nhà cung cấp",
   "settings.modelConnection.detect": "Phát hiện mô hình",
   "settings.modelConnection.manual": "Nhập ID mô hình",
+  "settings.modelConnection.syncDiscovered": "Đồng bộ mô hình đã phát hiện ({{count}})",
+  "settings.modelConnection.syncDiscoveredHint": "Thêm mọi mô hình mà nhà cung cấp này liệt kê cho dịch vụ này mà chưa được lưu. Các mô hình hiện có và mô hình mặc định được giữ nguyên.",
   "settings.modelConnection.signedIn": "Đã đăng nhập bằng tài khoản",
   "settings.modelConnection.own": "Chỉ mô hình này dùng",
   "settings.modelConnection.shared": "Dùng chung với các mô hình khác ({{count}})",

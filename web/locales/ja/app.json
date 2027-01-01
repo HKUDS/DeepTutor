@@ -6822,6 +6822,8 @@
   "settings.modelConnection.change": "プロバイダーを変更",
   "settings.modelConnection.detect": "モデルを検出",
   "settings.modelConnection.manual": "モデル ID を入力",
+  "settings.modelConnection.syncDiscovered": "検出されたモデルを同期（{{count}}）",
+  "settings.modelConnection.syncDiscoveredHint": "このプロバイダーがこのサービス向けに一覧にしている未保存のモデルをすべて追加します。既存のモデルと既定のモデルは変更されません。",
   "settings.modelConnection.signedIn": "アカウントでサインイン済み",
   "settings.modelConnection.own": "このモデル専用",
   "settings.modelConnection.shared": "他のモデルと共有（{{count}}）",

@@ -6844,6 +6844,8 @@
   "settings.modelConnection.change": "Zmień dostawcę",
   "settings.modelConnection.detect": "Wykryj modele",
   "settings.modelConnection.manual": "Wpisz identyfikator modelu",
+  "settings.modelConnection.syncDiscovered": "Synchronizuj wykryte modele ({{count}})",
+  "settings.modelConnection.syncDiscoveredHint": "Dodaje wszystkie modele wymienione przez tego dostawcę dla tej usługi, które nie zostały jeszcze zapisane. Istniejące modele i model domyślny pozostają bez zmian.",
   "settings.modelConnection.signedIn": "Zalogowano przez konto",
   "settings.modelConnection.own": "Używany tylko przez ten model",
   "settings.modelConnection.shared": "Współdzielony z innymi modelami ({{count}})",

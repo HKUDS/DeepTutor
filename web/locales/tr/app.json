@@ -6822,6 +6822,8 @@
   "settings.modelConnection.change": "Sağlayıcıyı değiştir",
   "settings.modelConnection.detect": "Modelleri algıla",
   "settings.modelConnection.manual": "Model kimliği gir",
+  "settings.modelConnection.syncDiscovered": "Bulunan modelleri eşitle ({{count}})",
+  "settings.modelConnection.syncDiscoveredHint": "Bu sağlayıcının bu hizmet için listelediği ve henüz kaydedilmemiş tüm modelleri ekler. Mevcut modeller ve varsayılan model değişmez.",
   "settings.modelConnection.signedIn": "Hesapla oturum açıldı",
   "settings.modelConnection.own": "Yalnızca bu model kullanıyor",
   "settings.modelConnection.shared": "Diğer modellerle ortak ({{count}})",

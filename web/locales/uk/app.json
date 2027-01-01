@@ -6839,6 +6839,8 @@
   "settings.modelConnection.change": "Змінити провайдера",
   "settings.modelConnection.detect": "Визначити моделі",
   "settings.modelConnection.manual": "Ввести ID моделі",
+  "settings.modelConnection.syncDiscovered": "Синхронізувати виявлені моделі ({{count}})",
+  "settings.modelConnection.syncDiscoveredHint": "Додає всі моделі, які цей постачальник перелічує для цієї служби й які ще не збережено. Наявні моделі та модель за замовчуванням залишаються без змін.",
   "settings.modelConnection.signedIn": "Виконано вхід через обліковий запис",
   "settings.modelConnection.own": "Використовується лише цією моделлю",
   "settings.modelConnection.shared": "Спільний з іншими моделями ({{count}})",

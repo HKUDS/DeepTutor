@@ -6813,6 +6813,8 @@
   "settings.modelConnection.change": "Szolgáltató módosítása",
   "settings.modelConnection.detect": "Modellek felismerése",
   "settings.modelConnection.manual": "Modellazonosító megadása",
+  "settings.modelConnection.syncDiscovered": "Felismert modellek szinkronizálása ({{count}})",
+  "settings.modelConnection.syncDiscoveredHint": "Hozzáadja ennek a szolgáltatónak az ehhez a szolgáltatáshoz felsorolt, még nem mentett összes modelljét. A meglévő modellek és az alapértelmezett változatlanok maradnak.",
   "settings.modelConnection.signedIn": "Fiókkal bejelentkezve",
   "settings.modelConnection.own": "Csak ez a modell használja",
   "settings.modelConnection.shared": "Más modellekkel közös ({{count}})",

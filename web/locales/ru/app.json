@@ -6878,6 +6878,8 @@
   "settings.modelConnection.change": "Сменить провайдера",
   "settings.modelConnection.detect": "Определить модели",
   "settings.modelConnection.manual": "Ввести ID модели",
+  "settings.modelConnection.syncDiscovered": "Синхронизировать обнаруженные модели ({{count}})",
+  "settings.modelConnection.syncDiscoveredHint": "Добавляет все модели, которые этот провайдер перечисляет для данной службы и которые ещё не сохранены. Существующие модели и модель по умолчанию остаются без изменений.",
   "settings.modelConnection.signedIn": "Выполнен вход через аккаунт",
   "settings.modelConnection.own": "Используется только этой моделью",
   "settings.modelConnection.shared": "Общий с другими моделями ({{count}})",

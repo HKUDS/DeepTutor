@@ -6840,6 +6840,8 @@
   "settings.modelConnection.change": "Trocar de provedor",
   "settings.modelConnection.detect": "Detectar modelos",
   "settings.modelConnection.manual": "Inserir um ID de modelo",
+  "settings.modelConnection.syncDiscovered": "Sincronizar modelos detectados ({{count}})",
+  "settings.modelConnection.syncDiscoveredHint": "Adiciona todos os modelos que este provedor lista para este serviço e que ainda não estão salvos. Os modelos existentes e o padrão permanecem inalterados.",
   "settings.modelConnection.signedIn": "Conectado com uma conta",
   "settings.modelConnection.own": "Usado somente por este modelo",
   "settings.modelConnection.shared": "Compartilhado com outros modelos ({{count}})",
