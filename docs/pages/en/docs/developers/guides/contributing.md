@@ -23,12 +23,17 @@ Discuss feature changes first; keep each PR focused.
 
 ## Quick start
 
-```bash
-# 1. Fork and clone, then sync with the target branch
-git checkout dev && git pull origin dev
+[Fork DeepTutor](https://github.com/HKUDS/DeepTutor/fork) on GitHub. Your fork (`origin`) may only contain `main`, so fetch `dev` from the original repository (`upstream`). Replace `YOUR-USERNAME` and `fix/short-name` with your GitHub username and branch name.
 
-# 2. Branch off
-git checkout -b feature/your-feature-name
+```bash
+# 1. Clone your fork and add the original repository
+git clone https://github.com/YOUR-USERNAME/DeepTutor.git
+cd DeepTutor
+git remote add upstream https://github.com/HKUDS/DeepTutor.git
+
+# 2. Create your branch from upstream/dev
+git fetch upstream dev
+git switch --no-track -c fix/short-name upstream/dev
 
 # 3. Install in editable mode with everything
 python -m pip install -r requirements/full.txt
@@ -42,9 +47,9 @@ pre-commit install
 
 # 5. Make your changes, then validate locally
 pre-commit run --all-files
-
-# 6. Open the PR against dev with relevant test evidence
 ```
+
+After committing your changes, push to your fork with `git push -u origin fix/short-name`. Open a PR against `dev` and include your test results.
 
 Browse [`good first issue`](https://github.com/HKUDS/DeepTutor/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) labels for an entry point. Comment on the issue first so others know you're on it.
 

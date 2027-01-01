@@ -3,7 +3,7 @@
 import { useEffect, useState, type ComponentProps } from 'react'
 import { createPortal } from 'react-dom'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
-import { Pin, PinOff, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Pin, PinOff, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import './note-page-actions.css'
 
@@ -12,17 +12,21 @@ export default function NotePageActions({
   hasChildren,
   current = false,
   compact = false,
+  archived = false,
+  onArchive,
   onDelete,
 }: {
   page: { title: string }
   hasChildren: boolean
   current?: boolean
   compact?: boolean
+  archived?: boolean
+  onArchive?: () => void
   onDelete?: () => void
 }) {
   const { t } = useTranslation()
   const [confirming, setConfirming] = useState(false)
-  if (!onDelete) return null
+  if (!onDelete && !onArchive) return null
   return (
     <>
       {confirming && (
@@ -35,6 +39,13 @@ export default function NotePageActions({
           )}
         </p>
       )}
+      {onArchive && (
+        <button role="menuitem" className="dt-menu-item" onClick={onArchive}>
+          {archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
+          {t(archived ? 'Restore' : current ? 'Archive current page' : 'Archive')}
+        </button>
+      )}
+      {onDelete && (
       <button
         role="menuitem"
         className="dt-menu-item is-danger"
@@ -51,6 +62,7 @@ export default function NotePageActions({
               : 'Delete'
         )}
       </button>
+      )}
     </>
   )
 }

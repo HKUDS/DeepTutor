@@ -159,8 +159,8 @@ export default function VideoLearningSettingsPage() {
             </button>
           </div>
 
-          <label className="flex items-center justify-between gap-4 rounded-xl border border-[var(--border)] p-4 text-sm">
-            <span>
+          <label className="flex flex-col items-stretch gap-3 rounded-xl border border-[var(--border)] p-4 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+            <span className="min-w-0">
               <strong>{t("YouTube transcript adapter")}</strong>
               <br />
               <span className="text-[var(--muted-foreground)]">
@@ -181,7 +181,7 @@ export default function VideoLearningSettingsPage() {
                   },
                 }))
               }
-              className="rounded-lg border border-[var(--border)] bg-transparent px-3 py-2"
+              className="w-full rounded-lg border border-[var(--border)] bg-transparent px-3 py-2 sm:w-auto sm:shrink-0"
             >
               <option value="youtube_transcript_api">
                 {t("youtube-transcript-api")}

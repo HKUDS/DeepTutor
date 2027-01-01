@@ -1,22 +1,34 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { History } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import {
+  createBudgetDraft,
+  estimateDraftTokens,
+  projectBudget,
+  type ContextBudget,
+} from "@/features/chat/model/context-budget";
+import type { LLMSelection } from "@/features/chat/model/protocol";
+import {
+  requestContextSummary,
+  type ContextBranch,
+  type ContextSummary,
+} from "@/features/chat/transport/context-summary";
+import type { LLMOption } from "@/lib/llm-options";
+import { isApiError } from "@/shared/api/errors";
+import Tooltip from "@/shared/ui/Tooltip";
 
-export type ContextBudgetSegment = { key: string; tokens: number };
-
-export type ContextBudget = {
-  window: number;
-  window_estimated?: boolean;
-  used_tokens: number;
-  free_tokens: number;
-  model?: string;
-  /** Effective reasoning effort of the measured request, when one was set. */
-  reasoning_effort?: string;
-  counter?: string;
-  deferred_tool_count?: number;
-  segments: ContextBudgetSegment[];
-};
+export type {
+  ContextBudget,
+  ContextBudgetSegment,
+} from "@/features/chat/model/context-budget";
 
 /**
  * Mid-tone hues only. The swatches and the stacked bar sit on --popover,
@@ -161,22 +173,88 @@ function SegmentRow({
   );
 }
 
-/**
- * Context-window breakdown for the just-finished turn (composer toolbar).
- *
- * Pure presentation: the numbers are measured server-side from the request
- * that was actually sent, so this component only formats what it is handed.
- * Every number here is an estimate — the footnotes say so explicitly rather
- * than letting a confident-looking bar imply precision we don't have.
- */
+/** This is the last sent input until a draft or model change requires a
+ * projection. The original request stays available in the disclosure below. */
+const emptyDraft = createBudgetDraft();
+
 export default function ContextBudgetChip({
   budget,
+  model = null,
+  draft = emptyDraft,
+  attachmentTokens = 0,
+  branch,
+  selection = null,
+  busy = false,
 }: {
-  budget: ContextBudget;
+  budget: ContextBudget | null;
+  model?: LLMOption | null;
+  draft?: ReturnType<typeof createBudgetDraft>;
+  attachmentTokens?: number;
+  branch?: ContextBranch;
+  selection?: LLMSelection | null;
+  busy?: boolean;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const request = useRef<AbortController | null>(null);
+  const [summary, setSummary] = useState<ContextSummary>();
+  const [loading, setLoading] = useState<"view" | "compact" | null>(null);
+  const [error, setError] = useState("");
+  const [unchanged, setUnchanged] = useState(false);
+  const [historyDelta, setHistoryDelta] = useState(0);
+  const text = useSyncExternalStore(
+    draft.subscribe,
+    draft.snapshot,
+    emptyDraft.snapshot,
+  );
+  const draftTokens =
+    useMemo(() => estimateDraftTokens(text), [text]) + attachmentTokens;
+  const plan = projectBudget(budget, model, draftTokens, historyDelta);
+
+  // The composer keys this component by workspace, session and visible leaf.
+  // A response for an old branch must never show up in a new one.
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function run(action: "view" | "compact") {
+    if (!branch || request.current || (action === "compact" && busy)) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setError("");
+    setLoading(action);
+    setUnchanged(false);
+    try {
+      const result = await requestContextSummary(
+        branch,
+        action,
+        selection,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      setSummary(result);
+      setUnchanged(action === "compact" && !result.compacted);
+      if (
+        result.compacted &&
+        Number.isFinite(result.history_tokens) &&
+        Number.isFinite(result.previous_history_tokens)
+      ) {
+        setHistoryDelta(
+          (delta) =>
+            delta + result.history_tokens - result.previous_history_tokens,
+        );
+      }
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setError(
+        isApiError(err) && err.status === 409
+          ? t("contextBudget.busy")
+          : t("contextBudget.failed"),
+      );
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) setLoading(null);
+    }
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -195,26 +273,13 @@ export default function ContextBudgetChip({
     };
   }, [open]);
 
-  // The caller's guard is `typeof === "number"`, which NaN also satisfies, so
-  // clamp here rather than let a NaN reach the divisor and print "NaN%".
-  const used = Number.isFinite(budget.used_tokens)
-    ? Math.max(0, budget.used_tokens)
-    : 0;
-  // A zero/absent window would make every share NaN; fall back to what we
-  // measured so the popover still says something true.
-  const total =
-    Number.isFinite(budget.window) && budget.window > 0
-      ? budget.window
-      : Math.max(used, 1);
-  const free = Number.isFinite(budget.free_tokens)
-    ? Math.max(0, budget.free_tokens)
-    : Math.max(0, total - used);
-  const usedShare = (used / total) * 100;
-  const usedPercentLabel = `${Math.round(usedShare)}%`;
-  // Backend already sorts descending and drops empties; filter defensively
-  // and keep its order. The key is required for the colour hash and the label
-  // lookup, so a row without a usable one is dropped rather than thrown on.
-  const segments = (budget.segments ?? []).filter(
+  // Older transcripts may have a persisted branch but no usage event.
+  // Keep summary actions reachable without inventing a zero-percent reading.
+  const hasGauge = plan.window > 0 && (!!budget || draftTokens > 0);
+  if (!hasGauge && !branch) return null;
+  const usedShare = hasGauge ? (plan.input / plan.window) * 100 : 0;
+  const usedPercentLabel = formatPercent(usedShare);
+  const segments = (budget?.segments ?? []).filter(
     (segment) =>
       segment &&
       typeof segment.key === "string" &&
@@ -222,119 +287,282 @@ export default function ContextBudgetChip({
       Number.isFinite(segment.tokens) &&
       segment.tokens > 0,
   );
-
-  const estimatedWindow = budget.window_estimated === true;
-  const heuristicCounter = budget.counter === "heuristic";
-  const deferredCount = budget.deferred_tool_count ?? 0;
-  const hasNotes = estimatedWindow || heuristicCounter || deferredCount > 0;
-  const nearFull = usedShare >= 90;
-
+  const sources = {
+    global: t("contextBudget.shared"),
+    manual: t("Manual"),
+    metadata: t("Provider metadata"),
+    known_model: t("Model catalog (models.dev)"),
+    default: t("Conservative fallback (not detected)"),
+  };
+  const rows =
+    !budget && !model?.output_target
+      ? []
+      : [
+          {
+            label: t("contextBudget.input"),
+            tokens: plan.input,
+            color: "#6366f1",
+          },
+          {
+            label: t("contextBudget.reservedOutput"),
+            tokens: plan.reserved,
+            color: "#14b8a6",
+          },
+          {
+            label: t("contextBudget.safetyMargin"),
+            tokens: plan.margin,
+            color: "#d97706",
+          },
+          {
+            label: t("contextBudget.freeSpace"),
+            tokens: plan.available,
+            color: "var(--muted)",
+          },
+        ];
+  const nearFull =
+    hasGauge && (plan.constrained || plan.available === 0 || usedShare >= 90);
+  const estimated = plan.projected || !budget?.calibrated;
+  const modelLabel = plan.model || "";
+  const usageLabel = t("contextBudget.chipAria", { percent: usedPercentLabel });
+  const label = !hasGauge
+    ? t("contextBudget.viewSummary")
+    : budget
+      ? usageLabel
+      : usageLabel + " · " + t("contextBudget.draftOnly");
   return (
     <div ref={rootRef} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((current) => !current)}
-        aria-label={t("contextBudget.chipAria", { percent: usedPercentLabel })}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[14px] font-medium tabular-nums transition-[background-color,color,transform] duration-150 active:scale-[0.97] ${
-          open
-            ? "bg-[var(--muted)] text-[var(--foreground)]"
-            : nearFull
-              ? "text-amber-500 hover:bg-amber-500/10"
-              : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)]"
-        }`}
+      <Tooltip
+        label={label}
+        side="top"
+        suppressed={open || (hasGauge && Boolean(budget))}
       >
-        <UsageRing share={usedShare} />
-        <span>{usedPercentLabel}</span>
-      </button>
+        <button
+          type="button"
+          onClick={() => setOpen((current) => !current)}
+          aria-label={label}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[14px] font-medium tabular-nums transition-[background-color,color,transform] duration-150 active:scale-[0.97] ${
+            open
+              ? "bg-[var(--muted)] text-[var(--foreground)]"
+              : nearFull
+                ? "text-amber-500 hover:bg-amber-500/10"
+                : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)]"
+          }`}
+        >
+          {hasGauge ? (
+            <>
+              <UsageRing share={usedShare} />
+              <span>
+                {plan.projected && "≈"}
+                {usedPercentLabel}
+              </span>
+            </>
+          ) : (
+            <History size={16} aria-hidden />
+          )}
+        </button>
+      </Tooltip>
 
       {open && (
         <div
           role="dialog"
-          aria-label={t("contextBudget.title")}
+          aria-label={t("contextBudget.agentWindow")}
           style={{ transformOrigin: "bottom right" }}
-          className="dt-popup-up absolute bottom-full right-0 z-50 mb-1.5 w-[min(300px,calc(100vw-32px))] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--popover)] shadow-lg backdrop-blur-md"
+          className="dt-popup-up absolute bottom-full -right-16 z-50 mb-1.5 max-h-[min(60dvh,520px)] w-[min(332px,calc(100vw-48px))] space-y-3 overflow-y-auto overscroll-contain rounded-xl border border-[var(--border)] bg-[var(--popover)] p-3 text-xs text-[var(--foreground)] shadow-lg"
         >
-          <div className="px-3 pb-2.5 pt-2.5">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="shrink-0 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
-                {t("contextBudget.title")}
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="shrink-0 font-semibold">
+                {t("contextBudget.agentWindow")}
               </span>
-              {budget.model ? (
-                <span className="min-w-0 truncate text-[10.5px] text-[var(--muted-foreground)]/70">
-                  {budget.model}
-                  {budget.reasoning_effort ? (
-                    <span className="text-[var(--muted-foreground)]/50">
-                      {" · "}
-                      {t("Reasoning effort")}: {budget.reasoning_effort}
-                    </span>
-                  ) : null}
-                </span>
-              ) : null}
-            </div>
-            <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="text-[12.5px] font-semibold tabular-nums text-[var(--foreground)]">
-                {t("contextBudget.usage", {
-                  used: formatTokens(used),
-                  total: formatTokens(total),
-                  percent: usedPercentLabel,
-                })}
+              <span
+                className="truncate text-[var(--muted-foreground)]"
+                title={modelLabel}
+              >
+                {modelLabel}
+                {plan.effort && ` · ${plan.effort}`}
               </span>
-              {estimatedWindow ? (
-                <span className="shrink-0 rounded-full bg-[var(--muted)] px-1.5 py-px text-[9px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
-                  {t("contextBudget.estimated")}
-                </span>
-              ) : null}
             </div>
-            <div className="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-[var(--muted)]">
-              {segments.map((segment) => (
-                <div
-                  key={segment.key}
-                  style={{
-                    width: `${Math.min(100, (segment.tokens / total) * 100)}%`,
-                    backgroundColor: segmentColor(segment.key),
-                  }}
+            {hasGauge && (
+              <>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 tabular-nums">
+                  <span
+                    className={
+                      nearFull
+                        ? "font-semibold text-amber-700 dark:text-amber-400"
+                        : "font-semibold"
+                    }
+                  >
+                    {t("contextBudget.usage", {
+                      used: formatTokens(plan.input),
+                      total: plan.window.toLocaleString(),
+                      percent: usedPercentLabel,
+                    })}
+                  </span>
+                  <span className="text-[11px] text-[var(--muted-foreground)]">
+                    {estimated
+                      ? t("contextBudget.estimated")
+                      : t("contextBudget.reported")}
+                  </span>
+                </div>
+                <div className="mt-1 text-[11px] text-[var(--muted-foreground)]">
+                  {plan.source &&
+                    plan.source !== "global" &&
+                    plan.source !== "default" &&
+                    (!budget || budget.planned_window) && (
+                      <>{t("contextBudget.limited")} · </>
+                    )}
+                  {plan.source && sources[plan.source]}
+                  {plan.unknownWindow &&
+                    !plan.source &&
+                    t("contextBudget.note.estimatedWindow")}
+                </div>
+                {rows.length > 0 && (
+                  <div
+                    aria-hidden
+                    className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-[var(--muted)]"
+                  >
+                    {rows.map(({ label, color, tokens }) => (
+                      <div
+                        key={label}
+                        style={{
+                          width: `${Math.min(100, (tokens / plan.window) * 100)}%`,
+                          backgroundColor: color,
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {hasGauge && (
+            <div className="space-y-1.5">
+              {rows.map((row, index) => (
+                <SegmentRow
+                  key={row.label}
+                  {...row}
+                  share={(row.tokens / plan.window) * 100}
+                  bordered={index === rows.length - 1}
                 />
               ))}
-            </div>
-          </div>
-
-          <div className="max-h-[240px] space-y-1.5 overflow-y-auto px-3 pb-2.5">
-            {segments.map((segment) => (
-              <SegmentRow
-                key={segment.key}
-                color={segmentColor(segment.key)}
-                label={t(`contextBudget.segment.${segment.key}`, {
-                  defaultValue: segment.key.replace(/_/g, " "),
-                })}
-                tokens={segment.tokens}
-                share={(segment.tokens / total) * 100}
-              />
-            ))}
-            <SegmentRow
-              bordered
-              color="var(--muted)"
-              label={t("contextBudget.freeSpace")}
-              tokens={free}
-              share={(free / total) * 100}
-            />
-          </div>
-
-          {hasNotes && (
-            <div className="space-y-1 border-t border-[var(--border)]/60 px-3 py-2 text-[10.5px] leading-[1.5] text-[var(--muted-foreground)]/80">
-              {estimatedWindow && (
-                <p>{t("contextBudget.note.estimatedWindow")}</p>
+              {!budget && (
+                <p className="text-[11px] text-[var(--muted-foreground)]">
+                  {t("contextBudget.draftOnly")}
+                </p>
               )}
-              {heuristicCounter && (
-                <p>{t("contextBudget.note.heuristicCounter")}</p>
-              )}
-              {deferredCount > 0 && (
-                <p>
-                  {t("contextBudget.note.deferredTools", {
-                    count: deferredCount,
+              {budget && draftTokens > 0 && (
+                <p className="text-[11px] text-[var(--muted-foreground)]">
+                  {t("contextBudget.draft", {
+                    tokens: formatTokens(draftTokens),
                   })}
                 </p>
+              )}
+              {plan.constrained && (
+                <p className="text-amber-700 dark:text-amber-400">
+                  {t("contextBudget.tight")}
+                </p>
+              )}
+            </div>
+          )}
+
+          {budget && (
+            <details className="border-t border-[var(--border)] pt-2">
+              <summary className="cursor-pointer text-[var(--muted-foreground)]">
+                {t("contextBudget.lastRequest")} ·{" "}
+                {formatTokens(plan.previousInput)} /{" "}
+                {formatTokens(plan.previousWindow)}
+              </summary>
+              <p className="my-2 break-words text-[11px]">
+                {budget.model} ·{" "}
+                {budget.calibrated
+                  ? t("contextBudget.reported")
+                  : t("contextBudget.estimated")}
+              </p>
+              <div className="space-y-1.5">
+                {segments.map((segment) => (
+                  <SegmentRow
+                    key={segment.key}
+                    color={segmentColor(segment.key)}
+                    label={t(`contextBudget.segment.${segment.key}`, {
+                      defaultValue: segment.key.replace(/_/g, " "),
+                    })}
+                    tokens={segment.tokens}
+                    share={(segment.tokens / plan.previousWindow) * 100}
+                  />
+                ))}
+              </div>
+              <div className="mt-2 space-y-1 text-[11px] text-[var(--muted-foreground)]">
+                {budget.counter === "heuristic" && (
+                  <p>{t("contextBudget.note.heuristicCounter")}</p>
+                )}
+                {!!budget.deferred_tool_count && (
+                  <p>
+                    {t("contextBudget.note.deferredTools", {
+                      count: budget.deferred_tool_count,
+                    })}
+                  </p>
+                )}
+              </div>
+            </details>
+          )}
+
+          {typeof budget?.task_state === "string" && budget.task_state && (
+            <details>
+              <summary className="cursor-pointer text-[var(--muted-foreground)]">
+                {t("tasks.status")}
+              </summary>
+              <p className="mt-1 whitespace-pre-wrap break-words">
+                {budget.task_state}
+              </p>
+            </details>
+          )}
+          {branch && (
+            <div className="space-y-2 border-t border-[var(--border)] pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <button
+                  type="button"
+                  disabled={!!loading}
+                  onClick={() => void run("view")}
+                  className="rounded-md px-2 py-1.5 hover:bg-[var(--muted)] disabled:opacity-50"
+                >
+                  {loading === "view"
+                    ? t("Loading…")
+                    : t("contextBudget.viewSummary")}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || !!loading}
+                  onClick={() => void run("compact")}
+                  className="rounded-md border border-[var(--border)] px-2 py-1.5 font-medium hover:bg-[var(--muted)] disabled:opacity-50"
+                >
+                  {loading === "compact"
+                    ? t("contextBudget.compacting")
+                    : t("contextBudget.compact")}
+                </button>
+              </div>
+              {error && (
+                <p role="alert" className="text-[var(--destructive)]">
+                  {error}
+                </p>
+              )}
+              {summary && (
+                <div role="status" className="space-y-2">
+                  {unchanged && <p>{t("contextBudget.unchanged")}</p>}
+                  <p className="text-[11px] text-[var(--muted-foreground)]">
+                    {summary.summary
+                      ? t("contextBudget.summaryStats", {
+                          summarized: summary.summarized_messages,
+                          retained: summary.retained_messages,
+                        })
+                      : t("contextBudget.noSummary")}
+                  </p>
+                  <p className="whitespace-pre-wrap break-words">
+                    {summary.summary}
+                  </p>
+                </div>
               )}
             </div>
           )}

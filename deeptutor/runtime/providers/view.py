@@ -35,6 +35,11 @@ logger = logging.getLogger(__name__)
 #: present as "DeepTutor hung".
 _OWNER_SCOPE_TIMEOUT_S = 3.0
 
+#: MCP connection states indicating a configured server is transiently
+#: unavailable (as opposed to explicitly disabled or connected).
+_UNAVAILABLE_SERVER_STATUSES = frozenset({"connecting", "error", "needs_auth"})
+_COMPLETE_SERVER_STATUSES = frozenset({"connected", "disabled"})
+
 
 @dataclass(frozen=True)
 class ProviderToolView:
@@ -105,7 +110,13 @@ async def _build(
     from deeptutor.services.mcp import get_mcp_manager, load_loaded_tools
 
     manager = get_mcp_manager()
-    if scope.workspace_mcp is None or any(r.startswith("deployment:") for r in scope.workspace_mcp):
+    check_shared = scope.workspace_mcp is None or any(
+        r.startswith("deployment:") for r in scope.workspace_mcp
+    )
+    check_owned = scope.workspace_mcp is None or any(
+        r.startswith("account:") for r in scope.workspace_mcp
+    )
+    if check_shared:
         await manager.ensure_started()
 
     shared_pool = list(base_registry.deferred_tools())
@@ -122,10 +133,8 @@ async def _build(
             )
         ]
         shared_pool.extend(adapters_for(SHARED_OWNER))
-    owned_pool = (
-        await _owned_tools(manager, scope)
-        if scope.workspace_mcp is None or any(r.startswith("account:") for r in scope.workspace_mcp)
-        else []
+    owned_pool, owned_incomplete = (
+        await _owned_tools(manager, scope) if check_owned else ([], False)
     )
     cli_pool = _cli_app_tools(scope)
     if not shared_pool and not owned_pool and not cli_pool and not overlay_tools:
@@ -186,14 +195,30 @@ async def _build(
         # registry so dispatch still refuses names the model may invent.
         return ProviderToolView(registry=registry, loader=None, pool=(), manifest="")
 
+    persisted_loaded = load_loaded_tools(scope.session_id)
+    discovery_incomplete = owned_incomplete
+    if not discovery_incomplete and persisted_loaded and scope.workspace_mcp is None:
+        from deeptutor.services.mcp.manager import SHARED_OWNER
+
+        if check_shared and _has_unavailable_servers(manager, SHARED_OWNER):
+            discovery_incomplete = True
+        elif (
+            check_owned
+            and scope.owner_id
+            and not scope.is_partner
+            and _has_unavailable_servers(manager, scope.owner_id)
+        ):
+            discovery_incomplete = True
+
     loader = DeferredToolLoader(
         registry=registry,
         session_id=scope.session_id,
         # Resource-authorised tools are preloaded: holding the resource is the
         # permission, so the model should not have to spend a `load_tools`
         # round-trip before its first retrieval.
-        loaded=load_loaded_tools(scope.session_id) | set(preloaded_names),
+        loaded=persisted_loaded | set(preloaded_names),
         allowed=allowed.as_set(),
+        prune_missing=not discovery_incomplete,
     )
     manifest = (
         ""
@@ -203,8 +228,11 @@ async def _build(
     return ProviderToolView(registry=registry, loader=loader, pool=pool, manifest=manifest)
 
 
-async def _owned_tools(manager: Any, scope: ToolScope) -> list[BaseTool]:
+async def _owned_tools(manager: Any, scope: ToolScope) -> tuple[list[BaseTool], bool]:
     """Tools from servers this caller configured for themselves.
+
+    Returns ``(tools, incomplete)`` where ``incomplete`` is ``True`` when the
+    scope timed out or failed rather than completing discovery.
 
     Bounded by a per-scope timeout: connecting somebody's own remote server is a
     network round-trip on the turn's critical path, before a single stream event
@@ -214,13 +242,16 @@ async def _owned_tools(manager: Any, scope: ToolScope) -> list[BaseTool]:
     if scope.is_partner or not scope.owner_id:
         # A partner has no account of its own, so it has no self-configured
         # servers; its surface is the deployment's, filtered by its own list.
-        return []
+        return [], False
     try:
-        return list(
-            await asyncio.wait_for(
-                manager.ensure_scope(scope.owner_id),
-                timeout=_OWNER_SCOPE_TIMEOUT_S,
-            )
+        return (
+            list(
+                await asyncio.wait_for(
+                    manager.ensure_scope(scope.owner_id),
+                    timeout=_OWNER_SCOPE_TIMEOUT_S,
+                )
+            ),
+            False,
         )
     except asyncio.TimeoutError:
         logger.warning(
@@ -228,10 +259,63 @@ async def _owned_tools(manager: Any, scope: ToolScope) -> list[BaseTool]:
             scope.owner_id,
             _OWNER_SCOPE_TIMEOUT_S,
         )
-        return []
+        return [], True
     except Exception:
         logger.warning("per-user MCP scope for %s failed", scope.owner_id, exc_info=True)
-        return []
+        return [], True
+
+
+def _has_unavailable_servers(manager: Any, owner: str) -> bool:
+    """Whether *owner* has any MCP server in a transient or unknown state."""
+    try:
+        status_fn = getattr(manager, "status", None)
+        if not callable(status_fn):
+            return False
+        rows = status_fn(owner)
+        if not isinstance(rows, Iterable) or isinstance(rows, (str, bytes, dict)):
+            logger.warning(
+                "MCP status inspection for %s returned malformed payload (%s); "
+                "preserving persisted tool state",
+                owner,
+                type(rows).__name__,
+            )
+            return True
+        for row in rows:
+            if not isinstance(row, dict):
+                logger.warning(
+                    "MCP status inspection for %s yielded malformed row (%s); "
+                    "preserving persisted tool state",
+                    owner,
+                    type(row).__name__,
+                )
+                return True
+            status = row.get("status")
+            if not isinstance(status, str):
+                logger.warning(
+                    "MCP status inspection for %s yielded non-string status (%s); "
+                    "preserving persisted tool state",
+                    owner,
+                    type(status).__name__,
+                )
+                return True
+            if status in _COMPLETE_SERVER_STATUSES:
+                continue
+            if status not in _UNAVAILABLE_SERVER_STATUSES:
+                logger.warning(
+                    "MCP status inspection for %s reported unknown status %r; "
+                    "preserving persisted tool state",
+                    owner,
+                    status,
+                )
+            return True
+        return False
+    except Exception:
+        logger.warning(
+            "MCP status inspection for %s failed; preserving persisted tool state",
+            owner,
+            exc_info=True,
+        )
+        return True
 
 
 def _cli_app_tools(scope: ToolScope) -> list[BaseTool]:

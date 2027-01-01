@@ -1,52 +1,53 @@
 ---
-title: A connected learning workflow
-description: Take one project from its workspace through Home, Learning, and Resources. Partners and Personalization stay with your account.
-quadrant: tutorial
+title: Learning workspace overview
+description: Understand DeepTutor's Focus layout, five fixed sidebar places, three-layer asset model, and how Chat, Learning, Resources, Schedule, and Partners fit together.
+quadrant: explanation
 ---
 
-Move one project across its workspace, Chat, Learning, and Resources. The next session starts from the work you saved. Partners and Personalization stay on your account.
+DeepTutor opens in the **Focus layout** (**New layout**), organizing your study environment around a top **Workspace switcher**, **five fixed sidebar places**, and a footer **Account Menu**. Every place uses a clean row of **top tabs** for the pages inside it, keeping multiple courses or research projects isolated without hiding account-wide tools.
 
-## Two scopes, five shelves
+![Open DeepTutor workspace overview](/screenshots/dev/overview.png)
 
-| Shelf | Scope | What you use it for |
+## 1. Focus layout & navigation
+
+- **Top of sidebar — Workspace switcher**: Switches the active subject workspace (Default workspace, custom workspaces, or `/settings/workspace`). Switching workspaces swaps all workspace-scoped data while account-scoped surfaces stay constant.
+- **Primary actions**: **New conversation** (`/chat`) and global **Search** (`⌘K`) across chats, learning items, resources, and places.
+- **Five fixed sidebar places**:
+  1. **Chat** (`/chat`) *(Workspace-scoped)* — Agentic chat, composer modes, Create Mode, and your **Recent Chats** list in the sidebar (click **All** for `/space/chat-history`).
+  2. **Learning** (`/learning`) *(Workspace-scoped)* — Seven top tabs: **Overview**, **Mastery Path**, **Books**, **Immersive Reading**, **Practice**, **Question Bank**, and **Learning journal**.
+  3. **Resources** (`/space`) *(Workspace-scoped)* — Four top tabs: **All**, **Knowledge Center** (`/knowledge-bases`), **Notebook** (`/co-writer`), and **Favorites** (`/notebooks`).
+  4. **Schedule** (`/calendar`) — Two top tabs: **Calendar** (account-wide schedule overlaying active workspace deadlines and due reviews) and **Task Board** (`/kanban`, workspace-scoped).
+  5. **Partners** (`/partners`) *(Account-scoped)* — Persistent 1-on-1 AI partners, Partner Groups, and IM channels.
+- **Sidebar footer — Account Menu & Settings gear (`/settings`)**:
+  - **My profile**, **Personalization** (`Personas`, `HTML pages`, `Memory`), **Apps and extensions** (`Skills`, `MCP Services`, `CLI Apps`, `Subagents`), quick **Appearance** / **Language** toggles, and the **Interface layout** switcher (**New** / **Previous** / **Classic**, also under **Settings → Appearance**).
+
+## 2. The three-layer asset model
+
+DeepTutor separates everything you collect, study, and build into three clear layers:
+
+| Layer | Where it lives | Scope | What belongs here |
+| --- | --- | --- | --- |
+| **Workspace Resources** | **Resources** (`/space`) | Active workspace | Knowledge Bases (`/knowledge-bases`), Notebook pages (`/co-writer`), and Favorites collections (`/notebooks`). |
+| **Workspace Learning Assets** | **Learning** (`/learning`) | Active workspace | Mastery Paths, Books, Immersive Reading collections (PDF, EPUB, web, video & audio), Practice & Question Bank, and Learning journal. |
+| **Account Reusable Assets** | **Account Menu** (`Personalization` & `Apps and extensions`) | Account-wide | Interactive HTML pages (`/space/html`), Skills (`/space/skills`), Personas (`/space/personas`), Memory (`/memory`), Subagents (`/agents`), MCP Services (`/space/mcp`), and CLI Apps (`/space/cli-apps`). |
+
+## 3. Feature map
+
+| Area | Page | What it does |
 | --- | --- | --- |
-| [Chat](/docs/learning-workspace/chat/) | Workspace | Conversations, a task board, and your Learning notebook |
-| [Books](/docs/learning-workspace/books/) | Workspace | Books, Mastery Paths, Reading collections, and Practice |
-| [Resources](/docs/learning-workspace/resources/) | Workspace | Chat history, Favorites, question bank, learning journal, and knowledge bases |
-| [Partners](/docs/channels/) | Account | Persistent companions, their instructions, resource access, and channels |
-| [Personalization](/docs/customize/) | Account | Personas, skills, connected agents, MCP, CLI apps, and memory controls |
+| **Container** | [Workspaces](/docs/learning-workspace/workspaces/) | Isolate subjects, set workspace instructions, assign shared resources, and manage local folders. |
+| **Chat & agent loop** | [Chat, Solve & Research](/docs/learning-workspace/chat/) | Unified `+` / `@` context card, flat Mode/Create tray, live Context Budget Chip, `Solve`, `Research`, `Ask Questions`, Little Tutor, and `cron`. |
+| **Creation & studio** | [Create Mode & Visual Studio](/docs/multimodal-studio/) | Draft reusable Skills and offline Interactive HTML Pages (with EduHub sharing), plus `Visualize`, `Math Animator`, `Video Lesson`, and `Audio Overview`. |
+| **Learning place** | [Immersive Reading](/docs/learning-workspace/reading/) | Unified library for PDFs, EPUBs, web pages, video & audio with citations, highlights, and annotated exports. |
+| | [Books](/docs/learning-workspace/books/) | Compile your materials into interactive multi-chapter books with side-by-side Page Chat. |
+| | [Mastery Path](/docs/learning-workspace/mastery/) | Break a learning goal into ordered waypoints and record demonstrated mastery. |
+| | [Questions & Practice](/docs/learning-workspace/questions/) | Author or import exams (up to 500 Qs), export CSV/JSON/Anki, run spaced-recall reviews, and track progress. |
+| **Resources place** | [Knowledge Center](/docs/learning-workspace/knowledge/) | Build local RAG libraries, zero-copy MCP KBs (Notion, GitHub, DeepWiki), Zotero/GitHub/Web sync, and per-KB parsing. |
+| | [Learning Notebook](/docs/learning-workspace/notebook/) | Write block-based notes under Resources with 11 AI-fillable Learning Blocks, Dito suggestions, and Favorites insertion. |
+| | [Resources & Favorites](/docs/learning-workspace/resources/) | Search across workspace resources, curate Favorites snapshots, and see how workspace assets relate to account assets. |
+| **Schedule & Memory** | [Calendar & Task Board](/docs/learning-workspace/calendar/) | Coordinate account-wide Calendar events with per-workspace Task Board cards, deadlines, and due reviews. |
+| | [Memory](/docs/learning-workspace/memory/) | Inspect, edit, and audit the three-layer personalization system under **Account Menu → Personalization → Memory**. |
 
-A skill is a reusable method you can attach to a turn. MCP is a connection that lets DeepTutor call a tool outside the app.
-
-**Calendar is an exception within Home:** it shows an account-wide view across workspaces. [Calendar](/docs/learning-workspace/calendar/) explains how to read which workspace an event came from. A Partner also has its own working context. Living on your account does not mean every conversation can read every workspace.
-
-## 1. Give a project its own workspace
-
-Create or select a workspace for “Signals and sampling.” Keep its lecture notes and exercises separate from another project such as “Academic writing.” Before you add material or start a study activity, check the name of the active workspace. After you switch, Chat, Books, and Resources show that project. Your Partner list and Personalization library stay available. See [scope and switching](/docs/learning-workspace/workspaces/).
-
-## 2. Bring in sources, then ask a focused question
-
-Add material you want to reuse to [Knowledge Center](/docs/learning-workspace/knowledge/). When you want the page open beside the chat, open that document in [Reading](/docs/learning-workspace/reading/). Back on Home, attach the source you mean, then ask something concrete: “Explain why low sampling rates can make two different signals look identical; cite this primer.”
-
-A file you saved earlier is not included in the next question on its own. Attach it, or select the learning context the activity offers. Before you build on the answer, read the passages it cites.
-
-## 3. Separate evidence from your own understanding
-
-Save passages you may want again in [Favorites](/docs/learning-workspace/favorites/). Write what you think they mean in a [Learning notebook](/docs/learning-workspace/notebook/), and insert a reference where it helps. The notebook is your explanation. Favorites keeps the original material. When a claim looks wrong, reopen the source. When a paragraph needs work, ask Dito next to that paragraph.
-
-## 4. Choose the learning activity that fits
-
-- Use [Books](/docs/learning-workspace/books/) for a sequence of pages and interactive blocks.
-- Use [Mastery Path](/docs/learning-workspace/mastery/) when the goal splits into topics you study in order.
-- Use [Reading](/docs/learning-workspace/reading/) when the question is about a document or a moment in the media.
-- Use [Practice](/docs/learning-workspace/questions/) to answer, read the feedback, and come back to the parts you missed.
-
-These are different ways to work on one topic. You do not have to finish them in this order. Start with one. Use the capture or attachment control on that screen to carry the result into the next activity.
-
-## 5. Reuse assistance without mixing projects
-
-Pick a persona that asks you to explain your reasoning. Add a skill when you want the same method again. Connect an external agent when you want a second opinion, or set up a Partner with a role and a limit on which resources it can see. Those account items are still there in the next workspace. Each workspace keeps its own materials and study records.
-
-## Return to the work
-
-On Home, use the [Task Board](/docs/learning-workspace/task-board/) for what to do next. Open [Resources](/docs/learning-workspace/resources/) for saved evidence and past chats. Reopen an activity from the Learning list. Switching subjects does not mean setting the app up again, or creating the Partner a second time.
+:::tip[Looking for step-by-step study recipes?]
+If you want guided, illustrated walkthroughs by learning stage—such as studying lecture slides, solving a homework photo, preparing for an exam, or drafting a cited report—open the [Cookbook / User Manual](/manual/).
+:::

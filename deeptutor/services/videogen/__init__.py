@@ -49,17 +49,17 @@ async def generate_video(
 
 
 async def probe_video(prompt: str, *, catalog: dict[str, Any] | None = None) -> str:
-    """Submit a video task and return its id without waiting for the render.
+    """Validate endpoint, key and model without waiting for a render.
 
-    Used by the Settings "Test connection" probe to validate endpoint + auth +
-    model cheaply (a full render is slow and billable).
+    Used by the Settings "Test connection" button. Most vendors offer no free
+    check, so this usually starts one short video that is billed like any other.
     """
     from deeptutor.services.config.provider_runtime import resolve_videogen_runtime_config
 
     prompt = (prompt or "").strip() or "A short test clip."
     config = resolve_videogen_runtime_config(catalog=catalog)
     adapter = get_videogen_adapter(config.adapter)
-    return await adapter.submit_task(prompt, config)
+    return await adapter.probe(prompt, config)
 
 
 __all__ = ["GenerationProviderError", "VideogenConfig", "generate_video", "probe_video"]

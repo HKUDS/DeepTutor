@@ -170,6 +170,21 @@ export function hasSettledFinalRound(events: StreamEvent[]): boolean {
   return false;
 }
 
+/**
+ * Whether the turn ended in failure. Only its latest ending counts: a research
+ * row carries the events of two turns. A stopped turn did not fail, and an
+ * error a tool recovered from is not an ending.
+ */
+export function turnFailed(events: StreamEvent[]): boolean {
+  for (let idx = events.length - 1; idx >= 0; idx -= 1) {
+    const { type, metadata } = events[idx];
+    const status = metadata?.status;
+    if (type === "error" && metadata?.turn_terminal) return status !== "cancelled";
+    if (type === "done" && status) return status === "failed" || status === "rejected";
+  }
+  return false;
+}
+
 export function selectTraceDisplayItems(
   traceGroups: TraceItem[],
 ): TraceDisplayItem[] {

@@ -125,7 +125,11 @@ def apply_teaching_updates(
         target[item.key] = cls(**values, session_id=session_id, turn_id=turn_id)
     if len(preferences) > 6 or len(observations) > 12:
         raise ValueError(
-            "teaching state limit: 6 preferences and 12 observations; remove obsolete entries"
+            "teaching state limit: 6 preferences and 12 observations; remove obsolete entries. "
+            f"Current preferences ({len(preferences)}): {', '.join(preferences) or '-'}. "
+            f"Current observations ({len(observations)}): {', '.join(observations) or '-'}. "
+            "Resend one batch that removes obsolete keys (op='remove') and upserts the new "
+            "entries; nothing was saved yet."
         )
     return {
         key: value

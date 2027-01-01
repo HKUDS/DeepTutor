@@ -1,0 +1,786 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spaced repetition &amp; forgetting curve · 遗忘曲线与间隔重复</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --primary: #185fa5;
+  --primary-soft: #e6f1fb;
+  --primary-ink: #0c447c;
+  --cram: #b0501e;
+  --cram-soft: #faece7;
+  --teal: #0f6e56;
+  --teal-soft: rgba(15, 110, 86, 0.065);
+  --grid: #f1efe9;
+  --axis: #d8d4ca;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --primary: #85b7eb;
+    --primary-soft: rgba(133, 183, 235, 0.14);
+    --primary-ink: #b5d4f4;
+    --cram: #e0825b;
+    --cram-soft: rgba(224, 130, 91, 0.15);
+    --teal: #5dcaa5;
+    --teal-soft: rgba(93, 202, 165, 0.08);
+    --grid: #2d2a27;
+    --axis: #46423d;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(16px, 2.2vw, 24px) clamp(16px, 2.8vw, 32px) clamp(18px, 2.2vw, 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.5px/1 inherit;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 15px 18px 13px;
+}
+.stage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink);
+  font-weight: 450;
+}
+.swatch {
+  width: 16px;
+  height: 2.5px;
+  border-radius: 99px;
+  display: inline-block;
+}
+.swatch.dashed {
+  background: repeating-linear-gradient(90deg, var(--cram) 0 4px, transparent 4px 7px);
+}
+.hint-text {
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.chart-wrap {
+  width: 100%;
+  touch-action: none;
+  user-select: none;
+}
+svg#chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  cursor: crosshair;
+}
+.review-node { cursor: grab; }
+.review-node:active { cursor: grabbing; }
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.32fr 1fr;
+  gap: 14px;
+  align-items: stretch;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 15px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.slider-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 7px 12px;
+  align-items: center;
+}
+.slider-row label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.slider-row output {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+}
+input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+  transition: transform 120ms;
+}
+input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.1); }
+input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.chips-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.chips-label {
+  font-size: 12px;
+  color: var(--muted-ink);
+  margin-right: 2px;
+}
+.day-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--primary-soft);
+  color: var(--primary-ink);
+  border: none;
+  border-radius: 7px;
+  padding: 4px 9px;
+  font: 550 12px/1.1 inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: opacity 120ms;
+}
+.day-chip:hover { opacity: 0.78; }
+.ghost-chip {
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--muted-ink);
+  border-radius: 7px;
+  padding: 3px 9px;
+  font: 500 12px/1.2 inherit;
+  cursor: pointer;
+  transition: background-color 120ms, color 120ms;
+}
+.ghost-chip:hover {
+  background: var(--secondary);
+  color: var(--ink);
+}
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label {
+  font-size: 11.5px;
+  color: var(--muted-ink);
+}
+.kpi-val {
+  margin-top: 3px;
+  font-size: clamp(20px, 2.2vw, 25px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.kpi-val.spaced { color: var(--primary); }
+.kpi-val.cram { color: var(--cram); }
+.kpi-val.teal { color: var(--teal); }
+.insight {
+  margin-top: auto;
+  font-size: 12.8px;
+  line-height: 1.55;
+  color: var(--muted-ink);
+}
+.insight strong { color: var(--ink); font-weight: 600; }
+@media (max-width: 780px) {
+  .bottom-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  .kpi-strip { grid-template-columns: 1fr; gap: 8px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Spaced repetition &amp; forgetting curve</h1>
+      <p class="subtitle" data-i18n="subtitle">See how timed active recall multiplies memory stability compared to one-night cramming.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Study schedules">
+        <button type="button" data-preset="classic" aria-pressed="true" data-i18n="presetClassic">1-3-7-15</button>
+        <button type="button" data-preset="light" aria-pressed="false" data-i18n="presetLight">3 Reviews</button>
+        <button type="button" data-preset="cram" aria-pressed="false" data-i18n="presetCram">Cram Only</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="surface">
+    <div class="stage-head">
+      <div class="legend">
+        <span class="legend-item"><span class="swatch" style="background:var(--primary)"></span><span data-i18n="legSpaced">Spaced recall</span></span>
+        <span class="legend-item"><span class="swatch dashed"></span><span data-i18n="legCram">Single cram</span></span>
+        <span class="legend-item"><span class="swatch" style="background:var(--teal);opacity:.65"></span><span data-i18n="legZone">Target ≥ 70%</span></span>
+      </div>
+      <span class="hint-text" data-i18n="hint">Click timeline to add review · Drag dots to reschedule</span>
+    </div>
+    <div class="chart-wrap">
+      <svg id="chart" viewBox="0 0 1000 320" role="img" aria-label="Forgetting curve comparison chart"></svg>
+    </div>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="slider-row">
+        <label for="stability" data-i18n="lblStability">Initial memory stability (S₀)</label>
+        <output id="outStability">2.4 d</output>
+        <input id="stability" type="range" min="1.0" max="5.0" step="0.1" value="2.4">
+      </div>
+      <div class="slider-row">
+        <label for="boost" data-i18n="lblBoost">Recall stability multiplier</label>
+        <output id="outBoost">2.3×</output>
+        <input id="boost" type="range" min="1.4" max="3.2" step="0.1" value="2.3">
+      </div>
+      <div class="chips-row" id="reviewChips"></div>
+    </div>
+
+    <div class="panel">
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label" data-i18n="metDay30Spaced">Day 30 · Spaced</div>
+          <div class="kpi-val spaced" id="valSpaced">73%</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="metDay30Cram">Day 30 · Cram</div>
+          <div class="kpi-val cram" id="valCram">0%</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="metSafeDays">Days ≥ 70%</div>
+          <div class="kpi-val teal" id="valSafe">30 / 30</div>
+        </div>
+      </div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const TOTAL_DAYS = 30;
+  const TARGET = 0.70;
+  const PAD = { l: 50, r: 22, t: 22, b: 36 };
+  const W = 1000, H = 320;
+  const PW = W - PAD.l - PAD.r;
+  const PH = H - PAD.t - PAD.b;
+
+  const I18N = {
+    en: {
+      title: "Spaced repetition & forgetting curve",
+      subtitle: "Place active-recall reviews on a 30-day timeline to compare spaced repetition against cramming.",
+      presetClassic: "1-3-7-15",
+      presetLight: "3 Reviews",
+      presetCram: "Cram Only",
+      legSpaced: "Spaced recall",
+      legCram: "Single cram",
+      legZone: "Target ≥ 70%",
+      hint: "Click timeline to add · Drag dots to move",
+      lblStability: "Initial memory stability (S₀)",
+      lblBoost: "Recall stability multiplier",
+      metDay30Spaced: "Day 30 · Spaced",
+      metDay30Cram: "Day 30 · Cram",
+      metSafeDays: "Days ≥ 70%",
+      chipsLabel: "Reviews",
+      addBtn: "+ Smart next",
+      clearBtn: "Clear",
+      dayUnit: "d",
+      axisX: "Days after first study",
+      targetLabel: "70% recall threshold",
+      cramTag: "Cram",
+      insightNone: (c) => `Without spaced reviews, retention decays to ${c}% by Day 30. Click anywhere on the chart to schedule an active recall.`,
+      insightGood: (n, s, c, mult) => `${n} brief active recalls keep Day-30 retention at ${s}% (vs ${c}% cramming), stretching memory stability to ${mult} days.`,
+      insightEarly: (n, s, c) => `${n} review${n > 1 ? "s" : ""} hold Day-30 retention at ${s}% (vs ${c}% cramming). Try widening each interval as memory strengthens.`
+    },
+    zh: {
+      title: "遗忘曲线与间隔重复",
+      subtitle: "在 30 天时间轴上安排主动回忆节点，直观对比间隔重复与单次突击的记忆保持率。",
+      presetClassic: "1-3-7-15 经典",
+      presetLight: "3 次轻量",
+      presetCram: "单次突击",
+      legSpaced: "间隔重复",
+      legCram: "单次突击（不复习）",
+      legZone: "目标保持区 ≥ 70%",
+      hint: "点击空白处添加复习 · 拖动圆点改期",
+      lblStability: "初始记忆稳定性 (S₀)",
+      lblBoost: "每次回忆的稳定性倍增",
+      metDay30Spaced: "第 30 天 · 间隔",
+      metDay30Cram: "第 30 天 · 突击",
+      metSafeDays: "达标天数 ≥ 70%",
+      chipsLabel: "复习节点",
+      addBtn: "+ 智能推荐",
+      clearBtn: "清空",
+      dayUnit: "天",
+      axisX: "初次学习后的天数",
+      targetLabel: "70% 有效回忆线",
+      cramTag: "未复习",
+      insightNone: (c) => `不复习时，第 30 天保持率跌至 ${c}%。点击上方图表任意位置，试试在遗忘临界点插入一次主动回忆。`,
+      insightGood: (n, s, c, mult) => `仅用 ${n} 次短时主动回忆，第 30 天仍保持 ${s}%（突击仅 ${c}%），记忆稳定性已拉长至 ${mult} 天。`,
+      insightEarly: (n, s, c) => `当前安排了 ${n} 次复习，第 30 天保持率为 ${s}%（突击 ${c}%）。把后续间隔逐步拉宽，效率会更高。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let reviews = [1, 3, 7, 15];
+  let s0 = 2.4;
+  let boost = 2.3;
+  let draggingIdx = -1;
+  let activePreset = "classic";
+
+  const svg = document.getElementById("chart");
+  const stabilityEl = document.getElementById("stability");
+  const boostEl = document.getElementById("boost");
+  const outStability = document.getElementById("outStability");
+  const outBoost = document.getElementById("outBoost");
+  const reviewChips = document.getElementById("reviewChips");
+  const valSpaced = document.getElementById("valSpaced");
+  const valCram = document.getElementById("valCram");
+  const valSafe = document.getElementById("valSafe");
+  const insightEl = document.getElementById("insight");
+
+  const xOf = (d) => PAD.l + (d / TOTAL_DAYS) * PW;
+  const yOf = (r) => PAD.t + (1 - r) * PH;
+  const dayOfX = (x) => Math.max(0.5, Math.min(TOTAL_DAYS - 0.5, ((x - PAD.l) / PW) * TOTAL_DAYS));
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function simulate(reviewDays) {
+    const sorted = [...reviewDays].sort((a, b) => a - b);
+    const steps = 300;
+    const spacedPts = [];
+    const cramPts = [];
+    const nodeInfo = [];
+    let stability = s0;
+    let lastReview = 0;
+    let rIdx = 0;
+    let safeSteps = 0;
+
+    for (let i = 0; i <= steps; i++) {
+      const t = (i / steps) * TOTAL_DAYS;
+      while (rIdx < sorted.length && t >= sorted[rIdx]) {
+        const rd = sorted[rIdx];
+        const pre = Math.exp(-(rd - lastReview) / stability);
+        spacedPts.push({ t: rd, r: pre });
+        const spacingBonus = 0.72 + 0.42 * (1 - pre);
+        stability = Math.min(180, stability * (1 + (boost - 1) * spacingBonus));
+        lastReview = rd;
+        spacedPts.push({ t: rd, r: 0.99 });
+        nodeInfo.push({ day: rd, pre, post: 0.99, stability });
+        rIdx++;
+      }
+      const rSpaced = Math.exp(-(t - lastReview) / stability);
+      const rCram = Math.exp(-t / s0);
+      spacedPts.push({ t, r: rSpaced });
+      cramPts.push({ t, r: rCram });
+      if (rSpaced >= TARGET) safeSteps++;
+    }
+    return {
+      spacedPts, cramPts, nodeInfo,
+      finalSpaced: spacedPts[spacedPts.length - 1].r,
+      finalCram: cramPts[cramPts.length - 1].r,
+      finalStability: stability,
+      safeDays: Math.round((safeSteps / (steps + 1)) * TOTAL_DAYS)
+    };
+  }
+
+  function nextSmartDay() {
+    const sorted = [...reviews].sort((a, b) => a - b);
+    let stability = s0;
+    let last = 0;
+    for (const rd of sorted) {
+      const pre = Math.exp(-(rd - last) / stability);
+      const spacingBonus = 0.72 + 0.42 * (1 - pre);
+      stability = Math.min(180, stability * (1 + (boost - 1) * spacingBonus));
+      last = rd;
+    }
+    const dropDay = last + (-stability * Math.log(TARGET));
+    const rounded = Math.round(dropDay * 2) / 2;
+    if (rounded >= TOTAL_DAYS - 0.5) return null;
+    return Math.max(last + 0.5, rounded);
+  }
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function fmtDay(d) {
+    const val = Number.isInteger(d) ? d : d.toFixed(1);
+    return lang === "zh" ? `第${val}天` : `Day ${val}`;
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const colPrimary = cssVar("--primary");
+    const colCram = cssVar("--cram");
+    const colTeal = cssVar("--teal");
+    const colTealSoft = cssVar("--teal-soft");
+    const colGrid = cssVar("--grid");
+    const colAxis = cssVar("--axis");
+    const colMuted = cssVar("--muted-ink");
+    const colCard = cssVar("--card");
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const key = el.getAttribute("data-i18n");
+      if (typeof t[key] === "string") el.textContent = t[key];
+    });
+    document.querySelectorAll("[data-lang]").forEach(btn => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.lang === lang));
+    });
+    document.querySelectorAll("[data-preset]").forEach(btn => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.preset === activePreset));
+    });
+
+    outStability.textContent = `${s0.toFixed(1)} ${t.dayUnit}`;
+    outBoost.textContent = `${boost.toFixed(1)}×`;
+
+    const sim = simulate(reviews);
+    const spacedPct = Math.round(sim.finalSpaced * 100);
+    const cramPct = Math.round(sim.finalCram * 100);
+    valSpaced.textContent = `${spacedPct}%`;
+    valCram.textContent = `${cramPct}%`;
+    valSafe.textContent = `${sim.safeDays} / ${TOTAL_DAYS}`;
+
+    if (reviews.length === 0) insightEl.textContent = t.insightNone(cramPct);
+    else if (spacedPct >= 70) insightEl.textContent = t.insightGood(reviews.length, spacedPct, cramPct, sim.finalStability.toFixed(1));
+    else insightEl.textContent = t.insightEarly(reviews.length, spacedPct, cramPct);
+
+    svg.replaceChildren();
+    const defs = svgEl("defs");
+    const grad = svgEl("linearGradient", { id: "spacedFill", x1: "0", y1: "0", x2: "0", y2: "1" });
+    grad.append(
+      svgEl("stop", { offset: "0%", "stop-color": colPrimary, "stop-opacity": "0.14" }),
+      svgEl("stop", { offset: "100%", "stop-color": colPrimary, "stop-opacity": "0.01" })
+    );
+    defs.append(grad);
+    svg.append(defs);
+
+    const yTarget = yOf(TARGET);
+    svg.append(svgEl("rect", {
+      x: PAD.l, y: PAD.t, width: PW, height: yTarget - PAD.t,
+      fill: colTealSoft, rx: 4
+    }));
+
+    [0, 0.25, 0.5, 0.7, 1].forEach(val => {
+      const y = yOf(val);
+      const isTarget = val === 0.7;
+      svg.append(svgEl("line", {
+        x1: PAD.l, y1: y, x2: W - PAD.r, y2: y,
+        stroke: isTarget ? colTeal : (val === 0 ? colAxis : colGrid),
+        "stroke-opacity": isTarget ? 0.5 : 1,
+        "stroke-width": isTarget ? 1.2 : 1,
+        "stroke-dasharray": isTarget ? "5 4" : "none"
+      }));
+      svg.append(svgEl("text", {
+        x: PAD.l - 10, y: y + 4, "text-anchor": "end",
+        fill: isTarget ? colTeal : colMuted,
+        "font-size": 11.5, "font-weight": isTarget ? 600 : 450
+      }, `${Math.round(val * 100)}%`));
+    });
+    svg.append(svgEl("text", {
+      x: W - PAD.r - 6, y: yTarget + 16, "text-anchor": "end",
+      fill: colTeal, "font-size": 11.5, "font-weight": 550
+    }, t.targetLabel));
+
+    for (let d = 0; d <= TOTAL_DAYS; d += 5) {
+      const x = xOf(d);
+      svg.append(svgEl("line", {
+        x1: x, y1: PAD.t, x2: x, y2: H - PAD.b,
+        stroke: d === 0 ? colAxis : colGrid, "stroke-width": 1
+      }));
+      svg.append(svgEl("text", {
+        x, y: H - PAD.b + 17, "text-anchor": "middle",
+        fill: colMuted, "font-size": 11.5
+      }, lang === "zh" ? `${d}天` : `D${d}`));
+    }
+    svg.append(svgEl("text", {
+      x: PAD.l + PW / 2, y: H - 2, "text-anchor": "middle",
+      fill: colMuted, "font-size": 11
+    }, t.axisX));
+
+    const spacedD = sim.spacedPts.map((p, i) => `${i ? "L" : "M"}${xOf(p.t).toFixed(1)} ${yOf(p.r).toFixed(1)}`).join(" ");
+    const areaD = `${spacedD} L${xOf(TOTAL_DAYS)} ${yOf(0)} L${xOf(0)} ${yOf(0)} Z`;
+    svg.append(svgEl("path", { d: areaD, fill: "url(#spacedFill)" }));
+
+    const cramD = sim.cramPts.map((p, i) => `${i ? "L" : "M"}${xOf(p.t).toFixed(1)} ${yOf(p.r).toFixed(1)}`).join(" ");
+    svg.append(svgEl("path", {
+      d: cramD, fill: "none", stroke: colCram,
+      "stroke-width": 2.1, "stroke-dasharray": "6 5", "stroke-linecap": "round"
+    }));
+
+    svg.append(svgEl("path", {
+      d: spacedD, fill: "none", stroke: colPrimary,
+      "stroke-width": 2.8, "stroke-linejoin": "round", "stroke-linecap": "round"
+    }));
+
+    const endSpacedY = yOf(sim.finalSpaced);
+    svg.append(svgEl("circle", { cx: xOf(TOTAL_DAYS), cy: endSpacedY, r: 4.5, fill: colPrimary, stroke: colCard, "stroke-width": 2 }));
+    svg.append(svgEl("text", {
+      x: xOf(TOTAL_DAYS) - 8, y: Math.max(PAD.t + 16, endSpacedY - 10),
+      "text-anchor": "end", fill: colPrimary, "font-size": 12.5, "font-weight": 650
+    }, `${spacedPct}%`));
+
+    const endCramY = yOf(sim.finalCram);
+    svg.append(svgEl("circle", { cx: xOf(TOTAL_DAYS), cy: endCramY, r: 4, fill: colCram, stroke: colCard, "stroke-width": 2 }));
+    svg.append(svgEl("text", {
+      x: xOf(TOTAL_DAYS) - 8, y: Math.min(H - PAD.b - 8, endCramY - 9),
+      "text-anchor": "end", fill: colCram, "font-size": 11.5, "font-weight": 550
+    }, `${t.cramTag} ${cramPct}%`));
+
+    sim.nodeInfo.forEach((node, idx) => {
+      const x = xOf(node.day);
+      const yPre = yOf(node.pre);
+      const yPost = yOf(node.post);
+      const g = svgEl("g", { class: "review-node", "data-idx": idx });
+      g.append(svgEl("line", {
+        x1: x, y1: yPost, x2: x, y2: H - PAD.b,
+        stroke: colPrimary, "stroke-opacity": 0.22, "stroke-width": 1.2, "stroke-dasharray": "3 3"
+      }));
+      g.append(svgEl("circle", { cx: x, cy: yPre, r: 4, fill: colCard, stroke: colPrimary, "stroke-width": 1.8 }));
+      g.append(svgEl("circle", { cx: x, cy: yPost, r: 12, fill: "transparent" }));
+      g.append(svgEl("circle", { cx: x, cy: yPost, r: 5.8, fill: colPrimary, stroke: colCard, "stroke-width": 2.2 }));
+      g.append(svgEl("text", {
+        x, y: PAD.t - 6, "text-anchor": "middle",
+        fill: colPrimary, "font-size": 11, "font-weight": 650
+      }, `D${Number.isInteger(node.day) ? node.day : node.day.toFixed(1)}`));
+      g.addEventListener("pointerdown", (e) => {
+        e.stopPropagation();
+        draggingIdx = idx;
+        svg.setPointerCapture(e.pointerId);
+      });
+      svg.append(g);
+    });
+
+    reviewChips.replaceChildren();
+    const lbl = document.createElement("span");
+    lbl.className = "chips-label";
+    lbl.textContent = t.chipsLabel;
+    reviewChips.append(lbl);
+
+    const sorted = [...reviews].sort((a, b) => a - b);
+    sorted.forEach((d, i) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "day-chip";
+      chip.textContent = `${fmtDay(d)} ×`;
+      chip.onclick = () => {
+        reviews = sorted.filter((_, k) => k !== i);
+        activePreset = "";
+        render();
+      };
+      reviewChips.append(chip);
+    });
+    if (reviews.length < 8) {
+      const add = document.createElement("button");
+      add.type = "button";
+      add.className = "ghost-chip";
+      add.textContent = t.addBtn;
+      add.onclick = () => {
+        const next = nextSmartDay();
+        if (next !== null) {
+          reviews = [...reviews, next].sort((a, b) => a - b);
+          activePreset = "";
+          render();
+        }
+      };
+      reviewChips.append(add);
+    }
+    if (reviews.length > 0) {
+      const clr = document.createElement("button");
+      clr.type = "button";
+      clr.className = "ghost-chip";
+      clr.textContent = t.clearBtn;
+      clr.onclick = () => { reviews = []; activePreset = "cram"; render(); };
+      reviewChips.append(clr);
+    }
+  }
+
+  function svgX(e) {
+    const rect = svg.getBoundingClientRect();
+    return ((e.clientX - rect.left) / rect.width) * W;
+  }
+  svg.addEventListener("pointermove", (e) => {
+    if (draggingIdx < 0) return;
+    const sorted = [...reviews].sort((a, b) => a - b);
+    sorted[draggingIdx] = Math.round(dayOfX(svgX(e)) * 2) / 2;
+    reviews = sorted;
+    activePreset = "";
+    render();
+  });
+  svg.addEventListener("pointerup", () => {
+    if (draggingIdx >= 0) {
+      reviews = [...reviews].sort((a, b) => a - b);
+      draggingIdx = -1;
+      render();
+    }
+  });
+  svg.addEventListener("click", (e) => {
+    if (e.target.closest(".review-node") || reviews.length >= 8) return;
+    const x = svgX(e);
+    if (x < PAD.l || x > W - PAD.r) return;
+    const day = Math.round(dayOfX(x) * 2) / 2;
+    if (reviews.some(r => Math.abs(r - day) < 0.6)) return;
+    reviews = [...reviews, day].sort((a, b) => a - b);
+    activePreset = "";
+    render();
+  });
+
+  stabilityEl.oninput = () => { s0 = Number(stabilityEl.value); render(); };
+  boostEl.oninput = () => { boost = Number(boostEl.value); render(); };
+
+  document.querySelectorAll("[data-preset]").forEach(btn => {
+    btn.onclick = () => {
+      activePreset = btn.dataset.preset;
+      if (activePreset === "classic") { reviews = [1, 3, 7, 15]; s0 = 2.4; boost = 2.3; }
+      if (activePreset === "light") { reviews = [2, 8, 19]; s0 = 2.4; boost = 2.3; }
+      if (activePreset === "cram") { reviews = []; s0 = 2.4; boost = 2.3; }
+      stabilityEl.value = String(s0);
+      boostEl.value = String(boost);
+      render();
+    };
+  });
+  document.querySelectorAll("[data-lang]").forEach(btn => {
+    btn.onclick = () => { lang = btn.dataset.lang; render(); };
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>
