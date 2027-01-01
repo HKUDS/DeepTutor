@@ -4,6 +4,9 @@ import { readFileSync } from "node:fs";
 
 import {
   decideIdleTurnRecovery,
+  loadedActiveTurnId,
+  reconcileLiveSessionIds,
+  remoteHasLiveTurn,
   resolveLoadedRunStatus,
 } from "../lib/chat-idle-recovery";
 
@@ -101,6 +104,23 @@ test("a missing timestamp leaves the server's word alone", () => {
   );
 });
 
+test("a stale active turn is not kept on an idle load", () => {
+  // `active_turns` can outlive the turn row. Keeping its cursor would make
+  // the next send resume_from a dead turn and replay old events.
+  assert.equal(loadedActiveTurnId("idle", "turn_dead"), null);
+  assert.equal(loadedActiveTurnId("completed", "turn_done"), null);
+  assert.equal(loadedActiveTurnId("failed", "turn_failed"), null);
+});
+
+test("a live or parked turn keeps its cursor", () => {
+  assert.equal(loadedActiveTurnId("running", "turn_live"), "turn_live");
+  assert.equal(
+    loadedActiveTurnId("waiting_input", "turn_parked"),
+    "turn_parked",
+  );
+  assert.equal(loadedActiveTurnId("running", undefined), null);
+});
+
 test("the loader vets the stored status and skips subscribing to a stale turn", () => {
   const adapter = readFileSync("features/chat/ChatStateAdapter.tsx", "utf8");
 
@@ -111,9 +131,12 @@ test("the loader vets the stored status and skips subscribing to a stale turn", 
   assert.match(adapter, /const loadedStatus = resolveLoadedRunStatus\(/);
   assert.match(adapter, /let restoredStatus = loadedStatus;/);
   assert.match(adapter, /status: restoredStatus,/);
+  assert.match(adapter, /const loadedTurnId = loadedActiveTurnId\(/);
+  assert.match(adapter, /activeTurnId: loadedTurnId,/);
+  assert.match(adapter, /const activeTurnId = loadedTurnId \|\| "";/);
   assert.match(
     adapter,
-    /const activeTurnId = activeTurn\?\.turn_id \|\| activeTurn\?\.id \|\| "";/,
+    /activeTurnId: loadedActiveTurnId\(\s*action\.serverStatus \?\? action\.status \?\? "idle",/,
   );
   assert.match(adapter, /if \(activeTurnId && loadedStatus === "running"\)/);
   // The parked (waiting_input) resubscribe is gated the same way: only an
@@ -126,4 +149,36 @@ test("the loader vets the stored status and skips subscribing to a stale turn", 
   // And a row with nothing in it is not a message. One such row used to be
   // enough to hide a surface's empty state while rendering an empty bubble.
   assert.match(adapter, /\(message\.attachments\?\.length \?\? 0\) > 0/);
+});
+
+test("a running session is settled only when the server has no live or parked turn", () => {
+  assert.equal(remoteHasLiveTurn({ status: "running", active_turns: [] }), true);
+  assert.equal(
+    remoteHasLiveTurn({ status: "completed", active_turns: [{ status: "waiting_input" }] }),
+    true,
+  );
+  assert.equal(remoteHasLiveTurn({ status: "completed", active_turns: [] }), false);
+  assert.equal(
+    remoteHasLiveTurn({ status: "idle", active_turns: [{ status: "completed" }] }),
+    false,
+  );
+});
+
+test("sidebar live ids drop runtime running sessions the server already finished", () => {
+  const live = reconcileLiveSessionIds(
+    { stale: {}, live: {}, unknown: {} },
+    [
+      { session_id: "stale", status: "completed" },
+      { session_id: "live", status: "running" },
+    ],
+  );
+  assert.deepEqual([...live].sort(), ["live", "unknown"]);
+});
+
+test("the adapter reconciles stale running sessions against server truth", () => {
+  const adapter = readFileSync("features/chat/ChatStateAdapter.tsx", "utf8");
+  assert.match(adapter, /remoteHasLiveTurn\(remote\)/);
+  assert.match(adapter, /reconcileFrom: session/);
+  assert.match(adapter, /addEventListener\("focus", onVisible\)/);
+  assert.match(adapter, /visibilitychange/);
 });

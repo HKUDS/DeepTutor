@@ -1,0 +1,40 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "public-speaking-rehearsal",
+  "summary": "Coach a learner through planning, rehearsing, and improving a speech or presentation. Use when the user wants help with structure, delivery, timing, slides, nerves, or Q&A practice.",
+  "category": "skills-interests",
+  "tags": [
+    "speaking",
+    "presentation",
+    "rehearsal"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1781696278425,
+  "updated_at": 1781696278425,
+  "stats": {
+    "downloads": 280,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "public-speaking-rehearsal",
+    "version": "1.0.0",
+    "sha256": "6ebcb84d3ca9ecf0e5c4d93531da615b3344eaa4a100f0d741a58f2f8798d025",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

@@ -6,6 +6,8 @@ import type {
   MemoryReferences,
   NotebookReference,
   OutgoingAttachment,
+  ParentMessageId,
+  RegeneratedFromMessageId,
   ReadingReference,
   ReadingViewport,
   TimedMediaViewport,
@@ -54,10 +56,15 @@ export interface StartTurnInput {
   readingViewport?: ReadingViewport | null;
   timedMediaId?: string | null;
   timedMediaViewport?: TimedMediaViewport | null;
-  parentMessageId?: number | null;
+  parentMessageId?: ParentMessageId;
   persistUserMessage?: boolean;
+  /** Saved outline message a confirmed research run executes. Send it only when
+   *  the store reports `research_outline_guard`; others refuse the request. */
+  researchOutlineMessageId?: number | null;
+  /** Latest attempt at that outline, which the reader chose to replace. */
+  researchRestartOf?: string | null;
   regenerate?: boolean;
-  regeneratedFromMessageId?: number | null;
+  regeneratedFromMessageId?: RegeneratedFromMessageId;
   supersededTurnId?: string | null;
   followupQuestionContext?: Record<string, unknown> | null;
   selectionTutorContext?: Record<string, unknown> | null;

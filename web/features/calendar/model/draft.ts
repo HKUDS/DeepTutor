@@ -134,6 +134,11 @@ export function draftChanges(before: EventDraft, after: EventDraft): Partial<Eve
   return changes
 }
 
+/** Whether anything was edited; typing a change back undoes it. */
+export function draftChanged(before: EventDraft, after: EventDraft): boolean {
+  return JSON.stringify(before) !== JSON.stringify(after)
+}
+
 /** An all-day draft's last day, inclusive. */
 export function lastDay(draft: EventDraft): Date {
   return draft.allDay ? addDays(draft.end, -1) : draft.end

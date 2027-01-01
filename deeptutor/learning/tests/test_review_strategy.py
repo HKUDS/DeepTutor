@@ -13,6 +13,7 @@ from deeptutor.learning.models import (
     KnowledgeType,
     LearningEvidence,
     LearningProgress,
+    RepetitionState,
     ReviewStrategyTemplate,
 )
 from deeptutor.learning.review_strategy import (
@@ -219,6 +220,87 @@ def test_custom_success_uses_the_configured_next_round():
     assert state.next_review_at == pytest.approx(start + 15 * 86400)
 
 
+def test_quick_practice_keeps_the_custom_round_for_retention_and_next_review():
+    scheduler = SpacedRepetitionScheduler(
+        interval_sequences={kind: [1, 2, 4, 8, 16] for kind in KnowledgeType}
+    )
+    kind = KnowledgeType.CONCEPT
+    start = 1_700_000_000.0
+    day = 86400
+    events = [
+        LearningEvidence(knowledge_point_id="kp", timestamp=start + offset, result="correct")
+        for offset in (0, 60, 120, 2 * day)
+    ]
+    state = scheduler.replay(kind, events[:3])
+    assert state.review_count == 3
+    assert state.next_review_at == pytest.approx(start + 2 * day, abs=0.01, rel=0)
+    progress = LearningProgress(
+        book_id="p", knowledge_types={"kp": kind}, repetition_states={"kp": state}
+    )
+    scheduler.set_desired_retention(progress, 0.95, now=start + 120)
+    assert start < state.next_review_at < start + 2 * day
+    scheduler.set_desired_retention(progress, 0.9, now=start + 120)
+    reloaded = type(state).model_validate_json(state.model_dump_json())
+    scheduler.schedule_review(reloaded, kind, events[3])
+    assert reloaded.review_count == 4
+    assert reloaded.next_review_at == pytest.approx(start + 6 * day, abs=0.01, rel=0)
+    assert reloaded == scheduler.replay(kind, events)
+
+
+@pytest.mark.parametrize(
+    ("rounds", "expected_round"),
+    [([1, 2, 4, 8, 16], 1), ([1, 2, 2, 8, 16], 3)],
+)
+def test_legacy_custom_deadline_identifies_only_unambiguous_rounds(rounds, expected_round):
+    kind = KnowledgeType.CONCEPT
+    scheduler = SpacedRepetitionScheduler(interval_sequences={kind: rounds})
+    start = 1_700_000_000.0
+    state = RepetitionState(
+        review_count=3,
+        stability=10,
+        last_scheduled_at=start,
+        last_review_at=start + 120,
+        next_review_at=start + 2 * 86400,
+    )
+    saved_due = state.next_review_at
+    scheduler.schedule_review(
+        state,
+        kind,
+        LearningEvidence(knowledge_point_id="kp", timestamp=start + 180, result="correct"),
+    )
+    assert state.review_count == 4
+    assert state.next_review_at == saved_due
+    assert state.scheduled_round == expected_round
+
+
+@pytest.mark.parametrize("extra_practice", [False, True])
+def test_switching_strategy_preserves_legacy_rounds_past_the_last_interval(extra_practice):
+    kind = KnowledgeType.CONCEPT
+    short = SpacedRepetitionScheduler(interval_sequences={kind: [1, 2, 4]})
+    long = SpacedRepetitionScheduler(interval_sequences={kind: [1, 2, 4, 8, 16, 32, 64]})
+    start = 1_700_000_000.0
+    state = RepetitionState(
+        review_count=5,
+        stability=10,
+        last_scheduled_at=start,
+        last_review_at=start,
+        next_review_at=start + 4 * 86400,
+    )
+    if extra_practice:
+        short.schedule_review(
+            state,
+            kind,
+            LearningEvidence(knowledge_point_id="kp", timestamp=start + 60, result="correct"),
+        )
+    progress = LearningProgress(
+        book_id="p", knowledge_types={"kp": kind}, repetition_states={"kp": state}
+    )
+    long.rebuild_from_evidence(progress, now=start + 120)
+    assert state.scheduled_round == 5
+    assert state.review_count == 5 + int(extra_practice)
+    assert state.next_review_at == pytest.approx(start + 32 * 86400, rel=0, abs=0.01)
+
+
 def test_scheduler_for_progress_follows_binding_snapshot():
     progress = LearningProgress(book_id="p")
     assert scheduler_for_progress(progress).interval_sequences[KnowledgeType.MEMORY] == [
@@ -400,6 +482,37 @@ def test_bind_and_switch_path_strategy(client, app, path_id):
     ]
 
 
+def test_strategy_switch_reads_a_legacy_deadline_using_the_original_intervals(client, app, path_id):
+    store = LearningStore(root=app.state.learning_root)
+    progress = store.load(path_id)
+    kind = KnowledgeType.MEMORY
+    start = 1_700_000_000.0
+    progress.review_strategy = _template(
+        intervals={**_valid_intervals(), kind.value: [1, 2, 4, 8, 16]}
+    ).as_binding()
+    progress.repetition_states["kp1"] = RepetitionState(
+        review_count=3,
+        stability=10,
+        last_scheduled_at=start,
+        last_review_at=start + 120,
+        next_review_at=start + 2 * 86400,
+    )
+    store.save(progress)
+    replacement = _template(
+        template_id="custom-long", intervals={**_valid_intervals(), kind.value: [1, 3, 6, 12, 24]}
+    )
+    store.save_review_strategy(replacement)
+    response = client.put(
+        f"/api/mastery-paths/topics/{path_id}/review-strategy",
+        json={"template_id": replacement.template_id},
+    )
+    assert response.status_code == 200
+    state = store.load(path_id).repetition_states["kp1"]
+    assert state.review_count == 3
+    assert state.scheduled_round == 1
+    assert state.next_review_at == pytest.approx(start + 3 * 86400, rel=0, abs=0.01)
+
+
 def test_switching_strategy_replays_evidence_and_reschedules_pending_review(client, app, path_id):
     store = LearningStore(root=app.state.learning_root)
     progress = store.load(path_id)
@@ -553,3 +666,27 @@ def test_strategy_api_rejects_boolean_intervals(client):
         "/api/mastery-paths/review-strategies", json={"name": "Invalid", "intervals": intervals}
     )
     assert response.status_code == 422
+
+
+def test_failed_custom_round_advances_once_and_matches_replay():
+    scheduler = SpacedRepetitionScheduler(
+        interval_sequences={kind: [1, 2, 4, 8] for kind in KnowledgeType}
+    )
+    kind = KnowledgeType.CONCEPT
+    start = 1_700_000_000.0
+    first = LearningEvidence(
+        knowledge_point_id="kp", timestamp=start, result="incorrect", quality=0.0
+    )
+    state = scheduler.replay(kind, [first])
+    assert state.scheduled_round == 1
+    assert state.scheduled_after_failure
+    recovery = LearningEvidence(
+        knowledge_point_id="kp",
+        timestamp=state.next_review_at + 4 * 86400,
+        result="correct",
+        quality=1.0,
+    )
+    scheduler.schedule_review(state, kind, recovery)
+    assert state.scheduled_round == 2
+    assert not state.scheduled_after_failure
+    assert state == scheduler.replay(kind, [first, recovery])

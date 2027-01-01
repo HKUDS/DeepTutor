@@ -206,3 +206,51 @@ async def test_openai_compat_appends_only_azure_query_string(
     )
     await adapter.embed(EmbeddingRequest(texts=["hi"], model="text-embedding-3-large"))
     assert captured["url"] == f"{CUSTOM_URL}?api-version=2024-02-01"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("base_url", "tags_url"),
+    [
+        ("http://localhost:11434/api/embed", "http://localhost:11434/api/tags"),
+        ("https://gateway.example/ollama/api/embed", "https://gateway.example/ollama/api/tags"),
+        ("https://gateway.example/ollama/api/embed/", "https://gateway.example/ollama/api/tags"),
+    ],
+)
+async def test_ollama_missing_model_probe_uses_endpoint_prefix_and_headers(
+    monkeypatch: pytest.MonkeyPatch, base_url: str, tags_url: str
+) -> None:
+    """The 404 "available models" probe must reach the same Ollama behind the same gateway."""
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.method == "POST":
+            return httpx.Response(404, json={"error": "model not found"})
+        if str(request.url) == tags_url and request.headers.get("Authorization") == "Bearer gw":
+            return httpx.Response(200, json={"models": [{"name": "nomic-embed-text:latest"}]})
+        return httpx.Response(401)
+
+    real_init = httpx.AsyncClient.__init__
+
+    def fake_init(self: httpx.AsyncClient, **kwargs: Any) -> None:  # noqa: ANN001
+        real_init(self, transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "__init__", fake_init)
+    adapter = OllamaEmbeddingAdapter(
+        {
+            "api_key": "",
+            "base_url": base_url,
+            "model": "missing-model",
+            "dimensions": 0,
+            "request_timeout": 5,
+            "extra_headers": {"Authorization": "Bearer gw"},
+        }
+    )
+
+    with pytest.raises(ValueError, match="Available models: nomic-embed-text:latest"):
+        await adapter.embed(EmbeddingRequest(texts=["hello"], model="missing-model"))
+
+    assert [r.method for r in seen] == ["POST", "GET"]
+    assert str(seen[1].url) == tags_url
+    assert seen[1].headers.get("Authorization") == "Bearer gw"

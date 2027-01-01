@@ -351,3 +351,32 @@ def test_a_malformed_partner_group_reference_says_so():
     )
     assert materials.materials[0].available is False
     assert "malformed" in materials.materials[0].note
+
+
+@pytest.mark.parametrize("limit", [0, -1, -10])
+def test_clip_returns_empty_for_non_positive_limit(limit: int) -> None:
+    from deeptutor.learning.topic_materials import _clip
+
+    assert _clip("hello world", limit) == ""
+
+
+def test_budget_never_goes_negative_after_oversized_material(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from deeptutor.learning import topic_materials as tm
+
+    monkeypatch.setattr(tm, "MAX_TOTAL_CHARS", 10)
+    seen_budgets: list[int] = []
+
+    def _fake_load(source_id: str, label: str, budget: int) -> tm.TopicMaterial:
+        seen_budgets.append(budget)
+        return tm.TopicMaterial(sid=f"bk-{source_id}", kind="book", name=label, full_text="x" * 20)
+
+    monkeypatch.setattr(tm, "_load_notebook_material", _fake_load)
+    tm.build_topic_materials(
+        [
+            _source(TopicSourceKind.NOTEBOOK, "nb_1", "First", position=0),
+            _source(TopicSourceKind.NOTEBOOK, "nb_2", "Second", position=1),
+        ]
+    )
+    assert seen_budgets == [10, 0]

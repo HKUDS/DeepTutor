@@ -24,18 +24,23 @@ Each skill lives in its own directory::
     <root>/<name>/SKILL.md
     <root>/<name>/references/...   (optional, readable via read_skill)
 
-Frontmatter schema::
+Skills follow the open Agent Skills specification (see
+:mod:`deeptutor.services.skill.spec`), so a skill written here runs in any
+other Agent Skills client and theirs run here. Frontmatter schema::
 
     ---
-    name: my-skill
+    name: my-skill           # must equal the directory name
     description: One-line summary shown in the manifest.
-    tags: [style]            # optional, user-facing organisation only
-    always: false            # optional, eager-inject when true
-    requires:                 # optional availability gates
-      bins: [git]            # CLI binaries that must exist on PATH
-      env: [GITHUB_TOKEN]    # environment variables that must be set
-      sandbox: shell         # needs the shell execution sandbox
+    metadata:                # DeepTutor extensions, all strings
+      tags: style, tool                     # user-facing organisation only
+      deeptutor-always: "true"              # eager-inject the body
+      deeptutor-requires-bins: git          # CLI binaries needed on PATH
+      deeptutor-requires-env: GITHUB_TOKEN  # environment variables needed
+      deeptutor-requires-sandbox: shell     # needs the shell sandbox
     ---
+
+The legacy top-level ``tags``/``always``/``requires`` spellings are still
+read and are moved into ``metadata`` whenever DeepTutor rewrites the file.
 
 A small ``.tags.json`` file next to the user skill directories holds the
 canonical user-managed tag vocabulary so tags can be created, renamed, or
@@ -57,11 +62,10 @@ import shutil
 from typing import Any
 from uuid import uuid4
 
-import yaml
-
 from deeptutor.services.path_service import get_path_service
 
-_FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n?", re.DOTALL)
+from . import spec as skill_spec
+
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 _TAG_RE = re.compile(r"^[a-z0-9][a-z0-9\- _]{0,31}$")
 _DEFAULT_TAGS: tuple[str, ...] = ("style", "tool")
@@ -83,24 +87,15 @@ _HUB_LOCK_FILE = ".hub-lock.json"
 
 # Bounds for importing a skill package from an untrusted source. A skill is a
 # text playbook plus small supporting files — anything bigger is suspect, so
-# the import fails closed instead of filling the workspace.
-_IMPORT_MAX_FILE_BYTES = 1_000_000
-_IMPORT_MAX_TOTAL_BYTES = 20_000_000
-_IMPORT_MAX_FILES = 500
+# the import fails closed instead of filling the workspace. EduHub enforces the
+# same bounds on submissions, so every catalog skill installs whole.
+_IMPORT_MAX_FILE_BYTES = skill_spec.MAX_FILE_BYTES
+_IMPORT_MAX_TOTAL_BYTES = skill_spec.MAX_TOTAL_BYTES
+_IMPORT_MAX_FILES = skill_spec.MAX_FILES
 
 # Supporting-file suffixes an imported skill may carry (whitelist, lowercase).
-# Text playbooks, references, and scripts only — never binaries or archives.
-# Suffix-less files (LICENSE, Makefile) are allowed; copies drop the exec bit.
-_IMPORT_ALLOWED_SUFFIXES = frozenset(
-    {
-        "",
-        ".md", ".markdown", ".txt", ".rst",
-        ".py", ".js", ".mjs", ".ts", ".sh", ".rb", ".lua", ".r",
-        ".json", ".jsonl", ".yaml", ".yml", ".toml", ".ini", ".cfg",
-        ".csv", ".tsv", ".html", ".htm", ".css", ".xml", ".sql",
-        ".jinja", ".j2", ".tmpl", ".template",
-    }
-)  # fmt: skip
+# Copies drop the exec bit.
+_IMPORT_ALLOWED_SUFFIXES = skill_spec.SUPPORT_FILE_SUFFIXES
 
 
 @dataclass(slots=True)
@@ -240,6 +235,20 @@ class SkillService:
             raise InvalidSkillNameError("Skill name must match ^[a-z0-9][a-z0-9-]{0,63}$")
         return candidate
 
+    def _validate_new_name(self, name: str) -> str:
+        """Names for newly written skills follow the Agent Skills spec exactly.
+
+        Lookups stay on the looser :meth:`_validate_name` so skills created
+        before the spec rule (e.g. with ``--``) remain reachable.
+        """
+        candidate = (name or "").strip().lower()
+        if not skill_spec.is_valid_name(candidate):
+            raise InvalidSkillNameError(
+                "Skill name must be 1-64 characters of a-z, 0-9 and single hyphens, "
+                "not starting or ending with a hyphen."
+            )
+        return candidate
+
     def _skill_dir(self, name: str) -> Path:
         return self._root / self._validate_name(name)
 
@@ -313,11 +322,8 @@ class SkillService:
         )
 
     def _tags_from_meta(self, meta: dict[str, Any]) -> list[str]:
-        raw = meta.get("tags")
-        if not isinstance(raw, list):
-            return []
         out: list[str] = []
-        for item in raw:
+        for item in skill_spec.read_tags(meta):
             try:
                 out.append(self._normalize_tag(item))
             except InvalidTagError:
@@ -350,23 +356,11 @@ class SkillService:
 
     @staticmethod
     def _parse_frontmatter(content: str) -> tuple[dict[str, Any], str]:
-        match = _FRONTMATTER_RE.match(content)
-        if not match:
-            return {}, content
-        raw = match.group(1)
-        body = content[match.end() :]
-        try:
-            data = yaml.safe_load(raw) or {}
-        except yaml.YAMLError:
-            data = {}
-        if not isinstance(data, dict):
-            data = {}
-        return data, body
+        return skill_spec.parse_frontmatter(content)
 
     @staticmethod
     def _requires_from_meta(meta: dict[str, Any]) -> dict[str, Any]:
-        raw = meta.get("requires")
-        return raw if isinstance(raw, dict) else {}
+        return skill_spec.read_requires(meta)
 
     @classmethod
     def _availability(cls, meta: dict[str, Any]) -> tuple[bool, list[str]]:
@@ -508,7 +502,7 @@ class SkillService:
                     description=info.description,
                     available=available,
                     missing=missing,
-                    always=bool(meta.get("always")),
+                    always=skill_spec.read_always(meta),
                 )
             )
         return entries
@@ -562,7 +556,7 @@ class SkillService:
         content: str,
         tags: list[str] | None = None,
     ) -> SkillInfo:
-        slug = self._validate_name(name)
+        slug = self._validate_new_name(name)
         target_dir = self._skill_dir(slug)
         if target_dir.exists():
             raise SkillExistsError(slug)
@@ -596,24 +590,30 @@ class SkillService:
         else:
             text = self._skill_file(slug).read_text(encoding="utf-8")
 
-        if description is not None:
-            text = self._rewrite_frontmatter(text, description=description.strip())
-
         clean_tags: list[str] | None = None
         if tags is not None:
             clean_tags = self._validate_tag_list(tags)
-            text = self._rewrite_frontmatter(text, tags=clean_tags)
 
+        new_slug = slug
+        if rename_to and rename_to != slug:
+            new_slug = self._validate_new_name(rename_to)
+            if self._skill_dir(new_slug).exists():
+                raise SkillExistsError(new_slug)
+
+        # Every save writes spec-compliant frontmatter whose name is the
+        # directory name (legacy top-level keys move into ``metadata``).
+        text = self._rewrite_frontmatter(
+            text,
+            name=new_slug,
+            description=description.strip() if description is not None else None,
+            tags=clean_tags,
+        )
         meta, _ = self._parse_frontmatter(text)
         final_description = str(meta.get("description") or "").strip()
         final_tags = self._tags_from_meta(meta)
 
-        if rename_to and rename_to != slug:
-            new_slug = self._validate_name(rename_to)
+        if new_slug != slug:
             new_dir = self._skill_dir(new_slug)
-            if new_dir.exists():
-                raise SkillExistsError(new_slug)
-            text = self._rewrite_frontmatter(text, name=new_slug)
             target_dir.rename(new_dir)
             slug = new_slug
             target_dir = new_dir
@@ -647,10 +647,11 @@ class SkillService:
         whole package tree — ``SKILL.md`` plus support files — as produced by
         an external hub download, and applies the import policy:
 
-        * frontmatter is adapted: ``name`` is forced to the slug, flat
-          ``bins:``/``env:`` keys (Agent-Skills style) fold into
-          ``requires.*``, and ``always:`` is **stripped** — an imported skill
-          must never eager-inject itself into the system prompt;
+        * frontmatter is rewritten to the Agent Skills spec: ``name`` is
+          forced to the slug, non-spec keys move into ``metadata``, flat
+          ``bins:``/``env:`` keys fold into the requires gates, and
+          ``always`` is **stripped** — an imported skill must never
+          eager-inject itself into the system prompt;
         * support files pass a suffix whitelist plus size/count caps;
           symlinks abort the import (see :meth:`_copy_support_tree`);
         * the tree is staged and swapped in atomically, so a failed import
@@ -668,27 +669,26 @@ class SkillService:
         text = skill_md.read_text(encoding="utf-8", errors="replace")
         meta, body = self._parse_frontmatter(text)
 
-        slug = self._validate_name(self._slugify(str(rename_to or meta.get("name") or source.name)))
+        slug = self._validate_new_name(
+            self._slugify(str(rename_to or meta.get("name") or source.name))
+        )
         description = (
             str(meta.get("description") or "").strip() or (fallback_description or "").strip()
         )
         if not description:
             raise SkillImportError("SKILL.md has no description and no fallback was provided.")
-        tags = self._validate_tag_list(
-            (meta.get("tags") if isinstance(meta.get("tags"), list) else [])
-            + list(extra_tags or [])
-        )
+        tags = self._validate_tag_list(skill_spec.read_tags(meta) + list(extra_tags or []))
 
         target_dir = self._skill_dir(slug)
         if target_dir.exists() and not force:
             raise SkillExistsError(slug)
 
-        header = yaml.safe_dump(
-            self._compose_imported_frontmatter(meta, slug=slug, description=description, tags=tags),
-            sort_keys=False,
-            allow_unicode=True,
-        ).strip()
-        adapted = f"---\n{header}\n---\n\n{body.lstrip()}".rstrip() + "\n"
+        adapted = skill_spec.render(
+            skill_spec.normalize_frontmatter(
+                meta, name=slug, description=description, tags=tags, always=False
+            ),
+            body,
+        )
 
         staging = self._root / f".install-{slug}.tmp"
         if staging.exists():
@@ -725,55 +725,7 @@ class SkillService:
 
     @staticmethod
     def _slugify(raw: str) -> str:
-        candidate = re.sub(r"[^a-z0-9-]+", "-", (raw or "").strip().lower())
-        return re.sub(r"-{2,}", "-", candidate).strip("-")[:64]
-
-    @staticmethod
-    def _as_str_list(value: Any) -> list[str]:
-        if isinstance(value, list):
-            return [str(item).strip() for item in value if str(item).strip()]
-        if isinstance(value, str) and value.strip():
-            return [value.strip()]
-        return []
-
-    def _compose_imported_frontmatter(
-        self,
-        meta: dict[str, Any],
-        *,
-        slug: str,
-        description: str,
-        tags: list[str],
-    ) -> dict[str, Any]:
-        """Frontmatter for an imported skill: our schema, their extras.
-
-        Flat ``bins``/``env`` (the Agent-Skills/ClawHub spelling) merge into
-        ``requires.*``; ``always`` is dropped — letting a downloaded package
-        force itself into every system prompt would be an injection vector.
-        Unknown keys (version, license, metadata, …) ride along untouched.
-        """
-        requires_raw = meta.get("requires")
-        requires = dict(requires_raw) if isinstance(requires_raw, dict) else {}
-        bins = self._dedupe_tags(
-            self._as_str_list(requires.get("bins")) + self._as_str_list(meta.get("bins"))
-        )
-        env = self._dedupe_tags(
-            self._as_str_list(requires.get("env")) + self._as_str_list(meta.get("env"))
-        )
-        if bins:
-            requires["bins"] = bins
-        if env:
-            requires["env"] = env
-
-        out: dict[str, Any] = {"name": slug, "description": description}
-        if tags:
-            out["tags"] = list(tags)
-        if requires:
-            out["requires"] = requires
-        for key, value in meta.items():
-            if key in {"name", "description", "tags", "requires", "bins", "env", "always"}:
-                continue
-            out[key] = value
-        return out
+        return skill_spec.to_name(raw)
 
     def _copy_support_tree(self, source: Path, staging: Path) -> list[tuple[str, str]]:
         """Copy a package's support files into the staging dir, gated.
@@ -940,7 +892,7 @@ class SkillService:
                 elif t not in updated:
                     updated.append(t)
             text = (entry / "SKILL.md").read_text(encoding="utf-8")
-            new_text = self._rewrite_frontmatter(text, tags=updated)
+            new_text = self._rewrite_frontmatter(text, name=entry.name, tags=updated)
             (entry / "SKILL.md").write_text(new_text, encoding="utf-8")
 
     # ── content helpers ────────────────────────────────────────────────
@@ -953,57 +905,33 @@ class SkillService:
         *,
         tags: list[str] | None = None,
     ) -> str:
-        """Ensure the saved file has a valid frontmatter block with ``name``/``description``.
+        """Compose spec-compliant ``SKILL.md`` text from authored content.
 
-        If the user-provided ``content`` already has frontmatter we patch the
-        ``name``, ``description`` and ``tags`` fields; otherwise we synthesise
-        a header.
+        Frontmatter already present in ``content`` is kept (its non-spec keys
+        move into ``metadata``); ``name``, ``description`` and ``tags`` are
+        set from the arguments.
         """
-        text = content if content is not None else ""
-        if _FRONTMATTER_RE.match(text):
-            text = self._rewrite_frontmatter(
-                text,
-                name=name,
-                description=description.strip(),
-                tags=tags,
-            )
-            return text
-        payload: dict[str, Any] = {
-            "name": name,
-            "description": description.strip(),
-        }
-        if tags:
-            payload["tags"] = list(tags)
-        header = yaml.safe_dump(
-            payload,
-            sort_keys=False,
-            allow_unicode=True,
-        ).strip()
-        body = text.lstrip()
-        return f"---\n{header}\n---\n\n{body}".rstrip() + "\n"
+        meta, body = self._parse_frontmatter(content or "")
+        return skill_spec.render(
+            skill_spec.normalize_frontmatter(
+                meta, name=name, description=description.strip(), tags=tags or []
+            ),
+            body,
+        )
 
     def _rewrite_frontmatter(
         self,
         text: str,
         *,
-        name: str | None = None,
+        name: str,
         description: str | None = None,
         tags: list[str] | None = None,
     ) -> str:
         meta, body = self._parse_frontmatter(text)
-        if name is not None:
-            meta["name"] = name
-        if description is not None:
-            meta["description"] = description
-        if tags is not None:
-            if tags:
-                meta["tags"] = list(tags)
-            elif "tags" in meta:
-                meta.pop("tags", None)
-        if not meta:
-            return text
-        header = yaml.safe_dump(meta, sort_keys=False, allow_unicode=True).strip()
-        return f"---\n{header}\n---\n\n{body.lstrip()}".rstrip() + "\n"
+        return skill_spec.render(
+            skill_spec.normalize_frontmatter(meta, name=name, description=description, tags=tags),
+            body,
+        )
 
 
 def render_skills_manifest(entries: list[SkillSummaryEntry]) -> str:

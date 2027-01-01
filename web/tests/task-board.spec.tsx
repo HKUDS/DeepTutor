@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import TaskBoardRuntime from '@/components/tasks/TaskBoardRuntime'
-import KanbanPage from '@/app/(workspace)/kanban/page'
+import KanbanPage from '@/app/(shell)/(workspace)/kanban/page'
 import { DEFAULT_TASK_COLORS, type TaskBoard } from '@/lib/task-board-api'
 import translations from '@/locales/en/app.json'
 
@@ -80,10 +80,16 @@ describe('Task Board', () => {
       ).toBeInTheDocument()
     )
     fireEvent.click(screen.getByRole('button', { name: 'Review derivatives: Archive' }))
-    await waitFor(() => expect(screen.queryByText('Review derivatives')).not.toBeInTheDocument())
+    await waitFor(() => {
+      expect(screen.queryByText('Review derivatives')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Show archived' })).toBeEnabled()
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Show archived' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Review derivatives: Restore' }))
-    await waitFor(() => expect(screen.queryByText('Review derivatives')).not.toBeInTheDocument())
+    await waitFor(() => {
+      expect(screen.queryByText('Review derivatives')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Show active' })).toBeEnabled()
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Show active' }))
     expect(
       within(screen.getByRole('region', { name: 'In progress' })).getByText('Review derivatives')
