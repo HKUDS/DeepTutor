@@ -65,6 +65,31 @@ and owns merging.
 
 ---
 
+## 0.5 States: Every Open PR Has Exactly One
+
+GitHub is the source of truth. `.github/workflows/state-sync.yml` sets the state
+from the reviews and commits within about an hour, so submit a real GitHub
+review (`--approve` / `--request-changes`) instead of a plain comment, and never
+edit these labels by hand.
+
+| State | Whose turn | Set when |
+| --- | --- | --- |
+| `needs-review` | PR team | New PR, or the author pushed after changes were requested (the same reviewer is asked again) |
+| `needs-author` | Author | A maintainer requested changes on the current commit |
+| `ready-to-merge` | PR team | A maintainer approved and nobody is requesting changes |
+| `needs-pancake` | Project lead | `/pancake <question and recommended option>` |
+
+Draft PRs have no state.
+
+### Work order for each run
+1. `ready-to-merge`: check CI and conflicts, then hand it to the human to merge.
+2. `needs-review` PRs where you or your Maintainer requested the changes:
+   re-review these first (§2.7). They are already assigned, so the unclaimed
+   filter below hides them.
+3. Other unclaimed `needs-review` PRs, oldest first.
+
+---
+
 ## 1. Scope, Anti-Collision & Batch Workflow
 
 Accept whatever the Maintainer names: a single PR (`#3214`), a list, `open`, or
@@ -141,6 +166,26 @@ A "focused fix" whose actual subject is a small minority of the diff — or that
 bundles unsolicited refactors / unrelated features — should be sent back to
 split, not rubber-stamped.
 
+Judge the PR by the type its diff shows, using the PR type table in
+[`code-contributor`](../code-contributor/SKILL.md) §1, even if the title says
+otherwise. Then check:
+- **Shared core**: does the diff reach the agent loop, stored data, public APIs
+  or the global layout? If so, review that part first. Touching it is not a
+  defect; if **Impact** is missing or wrong, point out what it left out.
+- **UI**: does it restyle or rearrange anything beyond the stated change? If
+  there are no before/after screenshots, ask for them or take them yourself.
+  Missing screenshots alone don't block a merge.
+
+### 2.2.1 Does it match its issue?
+- Find the linked issue (`Closes #N` / `Related to #N`) and read its brief.
+  Check the diff against **In scope** and every **Done when** item, and name the
+  ones that are missing.
+- A `feat` needs an issue marked `ready`. If there is none, or the direction is
+  not settled, don't review the code yet: ask the author to open or link one so
+  the issue team can agree on it first. Small, obvious fixes don't need an issue.
+- If the PR finishes only part of the issue, it must say `Related to`, not
+  `Closes`, because `Closes` closes the issue at the next release.
+
 ### 2.3 Base branch & CI status
 - If `baseRefName` is `main`: **cannot be merged** as-is; must be retargeted to
   `dev` first (and CI only runs meaningfully against `dev`).
@@ -176,12 +221,29 @@ mislead both the Maintainer and the contributor.
   (`data/user/settings/*.json` or `tests/fixtures/`), verify on the base commit
   in the same worktree before blaming the PR.
 
+### 2.7 Re-review after changes
+- Read your earlier review and the commits since then:
+  `gh api repos/HKUDS/DeepTutor/compare/<reviewed-sha>...<head-sha>`.
+- Go through each requested change and mark it done, not done or answered.
+- Only raise new points for problems introduced by the new commits, or for
+  blocking ones missed before. Say so when you missed it.
+- End with a real review: approve, or request the remaining changes.
+
 ---
 
 ## 3. Code Quality Review Checklist (Read-Only Evaluation)
 
 Evaluate the diff against DeepTutor's standing engineering bar:
 **decoupled, clear, stable, no redundancy.**
+
+### EduHub and Projects submissions
+
+Require an English `summary` in each submitted catalog card. Compare it with
+the actual skill or repository and any supplied translations. Verify that
+the page shows its own language when available and otherwise English.
+Flag missing or misleading English descriptions before recommending merge,
+even when automated language detection is inconclusive. This requirement
+does not apply to the skill instructions, Docs or Cookbook pages.
 
 ### Decoupled
 - **Single source of truth**: does the PR converge on one seam/helper instead of
@@ -217,6 +279,10 @@ Evaluate the diff against DeepTutor's standing engineering bar:
   on `origin/dev`?
 - Does it keep the diff minimal and local, without drive-by formatting or
   unneeded abstractions?
+- In a `feat`, does every new file, option and fallback serve the stated need?
+  Name the ones to remove.
+- Ask only for fixes to problems that can really happen in this change. Put the
+  rest under Residual so the PR doesn't keep growing.
 
 ---
 
@@ -228,7 +294,7 @@ Assign one of **4 actionable verdicts**:
 | --- | --- | --- |
 | **建议合入** | Diff is clean, scoped, tested, targets `dev`, CI green, no blocking doubts | Human Maintainer approves / merges on GitHub |
 | **改后合** | Good direction, needs concrete fixes first | Post `Request Changes` with **exact, actionable fixes** ("needs work" is not a verdict) |
-| **建议打回 / 关闭** | Already done on `dev`, obsolete, title ≠ diff, or net-negative | Post clear explanation; human decides whether to close |
+| **建议打回 / 关闭** | Already done on `dev`, obsolete, title ≠ diff, or net-negative | Post the reason, link what replaces it, and say what would make it worth reopening; human decides whether to close |
 | **需核心团队拍板（`/pancake`）** | Product direction, architecture reversal, public API/dependency change, core state-machine rewrite, or scope question | Summarize trade-offs cleanly and post `/pancake <brief>` — do **not** launder a product call into a fake technical objection |
 
 Notes:

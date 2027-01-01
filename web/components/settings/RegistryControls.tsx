@@ -1,14 +1,14 @@
 "use client";
 
 import Tooltip from "@/shared/ui/Tooltip";
-import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from "react";
-import { Check, ChevronDown, Loader2, Pencil, PlugZap, X } from "lucide-react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { Check, ChevronDown, Loader2, Pencil, PlugZap } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { apiFetch, apiUrl } from "@/lib/api";
 import type { Discovery } from "@/lib/provider-registry";
+import type { ProviderProbeInput } from "@/lib/provider-probe";
 import { useOutsideClick } from "@/hooks/use-outside-click";
-import type { ProviderProbeInput } from "./ProviderModelDiscovery";
 import { inputClass, subPanelClass } from "./shared";
+import { useProviderProbe } from "./useProviderProbe";
 
 // These buttons only ever had a hover fill, so pressing one produced no
 // response at all and the pages felt like inert blocks. Every variant now moves
@@ -101,119 +101,92 @@ function usesLoopbackAddress(address: string): boolean {
     return false;
   }
 }
-const CATEGORIES = [
-  "Language models",
-  "Embedding models",
-  "Search",
-  "Voice",
-  "Multimodal generation",
-];
-const CATEGORY_KEYS = ["llm", "embedding", "search", "voice", "generation"];
 
-export function RegistryProbe({
+/** What to say about each `connectionProblem`. */
+export const CONNECTION_PROBLEMS = {
+  name: "quickSetup.connect.missingName",
+  key: "quickSetup.connect.missingKey",
+  url: "Enter a valid HTTP or HTTPS provider address.",
+} as const;
+
+/** What a connection check found, in words that say what to do next. */
+export function ProbeResult({
+  result,
   input,
-  discovery,
-  onResult,
-  listing = false,
-  automatic = false,
-  hints = [],
-  showCapabilities = true,
 }: {
+  result: Discovery;
+  input: Pick<ProviderProbeInput, "binding" | "base_url" | "service">;
+}) {
+  const { t } = useTranslation();
+  const connected = result.status === "connected";
+  const search = input.service === "search";
+  return (
+    <div
+      role="status"
+      className={`text-[13px] leading-relaxed ${connected ? "text-emerald-700 dark:text-emerald-400" : "text-[var(--muted-foreground)]"}`}
+    >
+      {t(
+        connected && !search
+          ? "settings.providerServices.catalogListed"
+          : PROBE_MESSAGES[result.status] || PROBE_MESSAGES.http_error,
+      )}
+      {result.warning === "partial_models" && (
+        <p className="mt-2">{t("settings.providerServices.partial")}</p>
+      )}
+      {result.http_status != null && ` · HTTP ${result.http_status}`}
+      {result.warning === "empty_results" && (
+        <p className="mt-2">
+          {t("The search API is reachable but returned no results. Check the enabled engines and their network access.")}
+        </p>
+      )}
+      {input.binding === "searxng" && !connected && usesLoopbackAddress(input.base_url) && (
+        <p className="mt-2">
+          {t("This test runs from the DeepTutor backend. In Docker, localhost points to the DeepTutor container. Use a shared-network service name and container port, or host.docker.internal and the published host port.")}
+        </p>
+      )}
+      {connected &&
+        !search &&
+        ` · ${t("{{count}} models available", { count: result.models.length })}`}
+    </div>
+  );
+}
+
+/** Ask the provider which models it offers, and show what it said. */
+export function RegistryProbe(props: {
   input: ProviderProbeInput;
   discovery?: Discovery;
   onResult: (result: Discovery) => void;
-  listing?: boolean;
-  automatic?: boolean;
-  hints?: string[];
-  showCapabilities?: boolean;
 }) {
-  // Credentials are only an in-memory request signature, never rendered or persisted.
-  return (
-    <ProbeForm
-      key={JSON.stringify(input)}
-      input={input}
-      discovery={discovery}
-      onResult={onResult}
-      listing={listing}
-      automatic={automatic}
-      hints={hints}
-      showCapabilities={showCapabilities}
-    />
-  );
+  // Other credentials start over. They are only an in-memory request signature,
+  // never rendered or persisted.
+  return <ProbeForm key={JSON.stringify(props.input)} {...props} />;
 }
 function ProbeForm({
   input,
   discovery,
   onResult,
-  listing,
-  automatic,
-  hints,
-  showCapabilities,
 }: {
   input: ProviderProbeInput;
   discovery?: Discovery;
   onResult: (result: Discovery) => void;
-  listing: boolean;
-  automatic: boolean;
-  hints: string[];
-  showCapabilities: boolean;
 }) {
   const { t } = useTranslation();
   const [result, setResult] = useState(discovery);
-  const [pending, setPending] = useState(false);
-  const controller = useRef<AbortController | null>(null);
-  useEffect(() => () => { controller.current?.abort(); controller.current = null; }, []);
-  const probe = useCallback(async () => {
-    controller.current?.abort();
-    const request = new AbortController();
-    controller.current = request;
-    setPending(true);
-    const timeout = setTimeout(() => request.abort(), 35000);
-    try {
-      const response = await apiFetch(apiUrl("/api/settings/test-provider"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
-        signal: request.signal,
-      });
-      const payload = await response.json();
-      if (request.signal.aborted) return;
-      const next: Discovery = response.ok
-        ? { ...payload, checked_at: new Date().toISOString() }
-        : { status: "http_error", models: [] };
-      setResult(next);
-      onResult(next);
-    } catch {
-      if (controller.current === request) {
-        const failed: Discovery = { status: request.signal.aborted ? "timeout" : "unreachable", models: [], checked_at: new Date().toISOString() };
-        setResult(failed);
-        onResult(failed);
-      }
-    } finally {
-      clearTimeout(timeout);
-      if (controller.current === request) setPending(false);
-    }
-  }, [input, onResult]);
-  useEffect(() => {
-    // The keyed form resets on credential/URL/protocol changes. Wait for typing
-    // to settle; cached results and failures keep manual retry under user control.
-    if (!automatic || discovery) return;
-    const timer = setTimeout(() => { void probe(); }, 1200);
-    return () => clearTimeout(timer);
-  }, [automatic, discovery, probe]);
+  const { pending, probe: check } = useProviderProbe();
+  const probe = async () => {
+    const next = await check(input);
+    if (!next) return;
+    setResult(next);
+    onResult(next);
+  };
   return (
     <section className={`space-y-3 p-4 ${subPanelClass}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-sm font-medium">
-            {t(listing ? "Provider model list" : "Provider connection")}
-          </p>
+          <p className="text-sm font-medium">{t("Provider model list")}</p>
           <p className="mt-1 text-[13px] text-[var(--muted-foreground)]">
-            {t(
-              listing
-                ? "Choose a listed model or enter any model ID below."
-                : "Check access and discover the services this provider offers.",
-            )}
+            {/* No "below": the editor shows its Model ID field above this panel. */}
+            {t("Choose a listed model or enter a model ID")}
           </p>
         </div>
         <button
@@ -227,67 +200,10 @@ function ProbeForm({
           ) : (
             <PlugZap size={14} />
           )}{" "}
-          {t(
-            pending ? "Testing…" : listing ? "Get model list" : "Test provider",
-          )}
+          {t(pending ? "Testing…" : "Get model list")}
         </button>
       </div>
-      {result && (
-        <div
-          role="status"
-          className={`text-[13px] leading-relaxed ${result.status === "connected" ? "text-emerald-700 dark:text-emerald-400" : "text-[var(--muted-foreground)]"}`}
-        >
-          {t(result.status === "connected" && input.service !== "search" ? "settings.providerServices.catalogListed" : PROBE_MESSAGES[result.status] || PROBE_MESSAGES.http_error)}
-          {result.warning === "partial_models" && <p className="mt-2">{t("settings.providerServices.partial")}</p>}
-          {result.http_status != null && ` · HTTP ${result.http_status}`}
-          {result.warning === "empty_results" && (
-            <p className="mt-2">
-              {t("The search API is reachable but returned no results. Check the enabled engines and their network access.")}
-            </p>
-          )}
-          {input.binding === "searxng" && result.status !== "connected" && usesLoopbackAddress(input.base_url) && (
-            <p className="mt-2">
-              {t("This test runs from the DeepTutor backend. In Docker, localhost points to the DeepTutor container. Use a shared-network service name and container port, or host.docker.internal and the published host port.")}
-            </p>
-          )}
-          {result.status === "connected" &&
-            input.service !== "search" &&
-            ` · ${t("{{count}} models available", { count: result.models.length })}`}
-        </div>
-      )}
-      {!listing && showCapabilities && (
-        <>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {CATEGORIES.map((label, i) => {
-              const evidence = result?.capabilities?.find(
-                (c) => c.category === CATEGORY_KEYS[i],
-              );
-              const status =
-                evidence?.evidence === "metadata"
-                  ? "Detected"
-                  : evidence || hints.includes(CATEGORY_KEYS[i])
-                    ? "Provider supports"
-                    : "Unknown";
-              return (
-                <div
-                  key={label}
-                  className="rounded-lg border border-[color-mix(in_srgb,var(--border)_70%,transparent)] bg-[var(--background)] px-3 py-2"
-                >
-                  <p className="text-[13px] font-medium">{t(label)}</p>
-                  <p className="mt-1 text-[12px] text-[var(--muted-foreground)]">
-                    {t(status)}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-          <p className="text-[12px] leading-relaxed text-[var(--muted-foreground)]">
-            {t(
-              "Detected describes model modalities, not API compatibility. Provider support indicates an available integration; test a specific model to verify your account access.",
-            )}
-          </p>
-        </>
-      )}
+      {result && <ProbeResult result={result} input={input} />}
     </section>
   );
 }

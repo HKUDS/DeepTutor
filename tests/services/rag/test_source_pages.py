@@ -165,3 +165,53 @@ def test_reference_list_without_page_index_is_still_indexed(tmp_path: Path) -> N
     assert unlocated == ["[9] Devlin et al. BERT. 2019."]
     assert all("4" != doc.text.strip() for doc in documents)
     assert not any(doc.text.strip().isdigit() for doc in documents)
+
+
+def test_code_on_a_mixed_page_reaches_the_search_chunks(tmp_path: Path) -> None:
+    path = tmp_path / "kb" / "raw" / "lesson.pdf"
+    _pdf(path, ["Unit conversion.", "Next section."])
+    code = "def celsius(f):\n    return (f - 32) * 5 / 9"
+    parsed = _parsed(
+        [
+            {"type": "text", "text": "Unit conversion.", "page_idx": 0},
+            {"type": "code", "code_body": code, "page_idx": 0},
+        ]
+    )
+    parsed.engine = "docling"
+    documents = build_pdf_documents(path, parsed, path.parent.parent)
+    nodes = SentenceSplitter(chunk_size=512, chunk_overlap=50).get_nodes_from_documents(documents)
+
+    assert documents[0].text == f"Unit conversion.\n\n{code}"
+    assert [node.metadata["page_index"] for node in nodes if code in node.get_content()] == [0]
+
+
+def test_code_only_page_keeps_its_listing_and_notes(tmp_path: Path) -> None:
+    path = tmp_path / "kb" / "raw" / "listing.pdf"
+    _pdf(path, [""])
+    parsed = _parsed(
+        [
+            {
+                "type": "code",
+                "code_caption": ["Listing 1"],
+                "code_body": "print(celsius(32))",
+                "code_footnote": ["Input in Fahrenheit."],
+                "page_idx": 0,
+            },
+        ]
+    )
+    documents = build_pdf_documents(path, parsed, path.parent.parent)
+
+    assert documents[0].text == "Listing 1\nprint(celsius(32))\nInput in Fahrenheit."
+    assert documents[0].metadata["page_status"] == "searchable"
+
+
+def test_empty_code_body_does_not_hide_native_page_text(tmp_path: Path) -> None:
+    path = tmp_path / "kb" / "raw" / "fallback.pdf"
+    _pdf(path, ["print(42)"])
+    parsed = _parsed(
+        [{"type": "code", "code_body": "  ", "code_caption": ["Listing 2"], "page_idx": 0}]
+    )
+
+    documents = build_pdf_documents(path, parsed, path.parent.parent)
+
+    assert documents[0].text == "print(42)"

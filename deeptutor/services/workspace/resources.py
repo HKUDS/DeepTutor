@@ -93,6 +93,26 @@ def current_resources() -> WorkspaceResources:
     return _narrow_to_turn(WorkspaceResources.model_validate(row.get("resources") or {}))
 
 
+def allow_skill_here(name: str) -> bool:
+    """Add a skill to the current workspace's allowlist, if it has one.
+
+    Returns whether the list had to change. A workspace without a list already
+    offers every skill, and stays that way.
+    """
+    from deeptutor.services.workspace import get_content_workspace_service
+    from deeptutor.services.workspace.context import current_workspace_id
+
+    service = get_content_workspace_service()
+    workspace_id = current_workspace_id() or service._builtin_id("general")
+    row = next((r for r in service._catalog() if r["workspace_id"] == workspace_id), None)
+    resources = WorkspaceResources.model_validate((row or {}).get("resources") or {})
+    if resources.skills is None or name in resources.skills:
+        return False
+    resources.skills.append(name)
+    service.update_workspace(workspace_id, resources=resources.model_dump())
+    return True
+
+
 def validate_resources(value, *, previous=None, workspace_id="") -> dict:
     policy = WorkspaceResources.model_validate(value or {}).model_dump()
     catalog = resource_catalog(workspace_id=workspace_id)
