@@ -130,3 +130,14 @@ def test_only_preview_api_version_reaches_the_v1_surface(
 def test_missing_credentials_are_rejected(api_key: str, api_base: str, match: str) -> None:
     with pytest.raises(ValueError, match=match):
         azure_mod.AzureOpenAIProvider(api_key=api_key, api_base=api_base)
+
+
+def test_documented_none_is_distinct_from_auto_for_known_azure_deployment(monkeypatch):
+    _capture(monkeypatch)
+    provider = azure_mod.AzureOpenAIProvider(
+        api_key="fixture", api_base="https://res.openai.azure.com", default_model="gpt-6-luna"
+    )
+    messages = [{"role": "user", "content": "Hello"}]
+    body = provider._build_body(messages, None, "gpt-6-luna", 256, 0.7, "none", None)
+    assert body["reasoning"] == {"effort": "none"}
+    assert "reasoning" not in provider._build_body(messages, None, "gpt-6-luna", 256, 0.7, "", None)

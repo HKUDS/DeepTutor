@@ -2401,6 +2401,17 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
               });
               setEmbeddingCapabilities(entry);
             }
+            if (entry.type === "reasoning_levels") {
+              update({
+                reasoning: {
+                  levels: Array.isArray(entry.levels) ? entry.levels : null,
+                  selectableLevels: Array.isArray(entry.selectable_levels) ? entry.selectable_levels : null,
+                  recommendedLevels: Array.isArray(entry.recommended_levels) ? entry.recommended_levels : null,
+                  source: entry.source || "unknown",
+                  detectedAt: entry.detected_at,
+                },
+              });
+            }
             if (entry.type === "completed") {
               const result = detected;
               if (isCurrent() && service === "llm" && result?.source === "metadata") {

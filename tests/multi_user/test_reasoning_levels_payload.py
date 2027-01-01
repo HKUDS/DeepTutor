@@ -113,3 +113,31 @@ def test_personal_rows_use_the_same_rule(monkeypatch, levels, expected):
         assert "supported_reasoning_efforts" not in row
     else:
         assert row["supported_reasoning_efforts"] == expected
+
+
+@pytest.mark.parametrize("enabled", [None, [], ["low", "high"]])
+def test_enabled_levels_keep_admin_omission_contract(tmp_path, monkeypatch, enabled):
+    model = {
+        "id": "m-enabled",
+        "name": "Enabled",
+        "model": "gpt-5",
+        "enabled_reasoning_efforts": enabled,
+        "codex_supported_reasoning_levels": None,
+        "reasoning_effort": None,
+    }
+    catalog = _catalog([model])
+    rows, allowed = _run(tmp_path, monkeypatch, catalog, _grant([model["id"]]))
+    admin = list_llm_options(catalog)["options"][0]
+    monkeypatch.setattr(
+        personal_models,
+        "_personal_catalog_profiles",
+        lambda: [{"id": "p-personal", "binding": "openai", "models": [model]}],
+    )
+    personal = personal_models.personal_llm_rows()[0]
+    for row in (admin, rows["llm"][0], allowed["options"][0], personal):
+        assert "supported_reasoning_efforts" not in row
+        if enabled is None:
+            assert "enabled_reasoning_efforts" not in row
+        else:
+            assert row["enabled_reasoning_efforts"] == enabled
+    assert "reasoning_effort" not in allowed["options"][0]

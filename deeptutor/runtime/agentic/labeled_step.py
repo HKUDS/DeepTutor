@@ -467,16 +467,20 @@ async def run_labeled_step(
         # the upcoming call (which would otherwise be silent UI).
         await _open_sub_trace()
 
+    may_retry_effort = bool(tool_schemas)
+
     async def _create_response_stream() -> Any:
+        nonlocal may_retry_effort
         try:
             return await client.chat.completions.create(**kwargs)
         except Exception as exc:
+            may_retry_effort = False
             if auto_stream_options_added and is_stream_options_unsupported(exc):
                 retry_kwargs = dict(kwargs)
                 retry_kwargs.pop("stream_options", None)
                 return await client.chat.completions.create(**retry_kwargs)
             if tool_schemas and (mode := reasoning_effort_tools_retry_mode(exc)):
-                retry_kwargs = apply_reasoning_effort_tools_retry(kwargs, mode)
+                retry_kwargs = apply_reasoning_effort_tools_retry(kwargs, mode, client=client)
                 if retry_kwargs is not None:
                     return await client.chat.completions.create(**retry_kwargs)
                 raise
@@ -514,11 +518,24 @@ async def run_labeled_step(
                 return await client.chat.completions.create(**kwargs)
             raise
 
+    async def _close_stream(response: Any) -> None:
+        close = getattr(response, "close", None)
+        if callable(close):
+            with suppress(Exception):
+                await close()
+
     idle_timeout_s = get_stream_idle_timeout_seconds()
-    try:
-        response_stream = await asyncio.wait_for(_create_response_stream(), timeout=idle_timeout_s)
-    except asyncio.TimeoutError:
-        raise LLMProviderTransportError("The model provider connection timed out.") from None
+
+    async def _open_stream(retry: dict[str, Any] | None = None) -> Any:
+        request = (
+            _create_response_stream() if retry is None else client.chat.completions.create(**retry)
+        )
+        try:
+            return await asyncio.wait_for(request, timeout=idle_timeout_s)
+        except asyncio.TimeoutError:
+            raise LLMProviderTransportError("The model provider connection timed out.") from None
+
+    response_stream = await _open_stream()
     try:
         stream_iter = response_stream.__aiter__()
         while True:
@@ -544,6 +561,20 @@ async def run_labeled_step(
                         stream_idle_timeout = True
                     break
                 raise LLMProviderTransportError("The model provider stream timed out.") from None
+            except Exception as exc:
+                # A native stream sends its request on the first read.
+                if not may_retry_effort or not (mode := reasoning_effort_tools_retry_mode(exc)):
+                    raise
+                retry = apply_reasoning_effort_tools_retry(kwargs, mode, client=client)
+                if retry is None:
+                    raise
+                may_retry_effort = False
+                await _close_stream(response_stream)
+                response_stream = None
+                response_stream = await _open_stream(retry)
+                stream_iter = response_stream.__aiter__()
+                continue
+            may_retry_effort = False
             if getattr(chunk, "usage", None):
                 usage_seen = chunk.usage
             choices = getattr(chunk, "choices", None) or []
@@ -607,10 +638,7 @@ async def run_labeled_step(
             for tc_delta in getattr(delta, "tool_calls", None) or []:
                 output_chars_seen += tc_acc.feed(tc_delta)
     finally:
-        close = getattr(response_stream, "close", None)
-        if callable(close):
-            with suppress(Exception):
-                await close()
+        await _close_stream(response_stream)
 
     # Stream ended while still buffering a label. Decide how to resolve:
     #

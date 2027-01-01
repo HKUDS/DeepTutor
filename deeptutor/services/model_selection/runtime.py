@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextvars import Token
+from copy import copy
 from typing import Any
 
 from deeptutor.services.config.provider_runtime import ResolvedLLMConfig, resolve_llm_runtime_config
@@ -10,7 +11,7 @@ from deeptutor.services.llm import config as llm_config_module
 from deeptutor.services.llm.config import LLMConfig
 from deeptutor.services.llm.context_window import resolve_chat_window
 
-from .llm import chat_request_limits
+from .llm import LLMSelection, chat_request_limits, composer_reasoning
 
 
 def llm_config_from_resolved(resolved: ResolvedLLMConfig) -> LLMConfig:
@@ -47,9 +48,20 @@ def resolve_llm_config_for_selection(selection: Any) -> LLMConfig:
     return llm_config_from_resolved(resolve_llm_runtime_config(llm_selection=selection))
 
 
-def activate_llm_selection(selection: Any) -> tuple[LLMConfig, Token[LLMConfig | None]]:
+def activate_llm_selection(
+    selection: Any, *, conversation_reasoning: bool = False
+) -> tuple[LLMConfig, Token[LLMConfig | None]]:
     """Resolve and install a scoped LLM config for the current async context."""
-    config = resolve_llm_config_for_selection(selection)
+    selected = LLMSelection.from_payload(selection) if conversation_reasoning else None
+    if selected and selected.reasoning_effort:
+        config = llm_config_from_resolved(
+            resolve_llm_runtime_config(llm_selection=selected, conversation_reasoning=True)
+        )
+    else:
+        config = resolve_llm_config_for_selection(selection)
+        if conversation_reasoning and composer_reasoning.get():
+            config = copy(config)
+            config.reasoning_effort = ""
     token = llm_config_module.set_scoped_llm_config(config)
     return config, token
 

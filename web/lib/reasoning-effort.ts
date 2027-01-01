@@ -112,6 +112,25 @@ function isMinimax(provider: string): boolean {
   return provider === "minimax" || provider === "minimax_anthropic";
 }
 
+export function nativeEffortLevels(
+  binding: string | null | undefined,
+  model: string | null | undefined,
+  responses = false,
+): readonly string[] | undefined {
+  const provider = canonicalProvider(binding);
+  if (provider === "openai_codex") return undefined;
+  const name = norm(model);
+  const levels = vendorLevels(provider, name);
+  if (levels.length) return levels;
+  if (responses) return [...VALID_REASONING_EFFORTS].filter(level => level !== "none");
+  if (isMinimaxM3(provider, name)) return ["none", "high"];
+  if (isQwenInstruct(name)) return [];
+  if (includesAny(name, QWEN_THINKING) || (provider === "custom" && name.includes("deepseek-r1"))) {
+    return ["minimal", "high"];
+  }
+  return undefined;
+}
+
 function isAnthropic(provider: string): boolean {
   return provider === "anthropic" || provider === "custom_anthropic";
 }
@@ -228,7 +247,6 @@ function tableReasoningEffortOptions(
 ): ReasoningEffortOption[] {
   const provider = canonicalProvider(binding);
   const modelName = norm(model);
-
   const known = vendorLevels(provider, modelName);
   if (known.length > 0) return options([...known], current);
 
@@ -329,10 +347,12 @@ export interface BackendReasoningControl {
 }
 
 export interface ReasoningEffortModelOption {
+  responses?: boolean;
   provider?: string | null;
   model?: string | null;
   reasoning_effort?: string | null;
   supported_reasoning_efforts?: string[] | null;
+  enabled_reasoning_efforts?: string[] | null;
   reasoning_control?: BackendReasoningControl | null;
   declared_reasoning?: boolean | null;
 }
@@ -428,7 +448,10 @@ function tableSupportedReasoningEffortValues(
         "",
         option.declared_reasoning,
       );
-  return validOptionValues(offered);
+  const nativeLevels = nativeEffortLevels(option.provider, option.model);
+  return validOptionValues(offered).filter(
+    (level) => !nativeLevels || nativeLevels.includes(level),
+  );
 }
 
 /**
@@ -447,6 +470,10 @@ export function supportedReasoningEffortValues(
   option: ReasoningEffortModelOption | null | undefined,
 ): string[] {
   if (!option || option.declared_reasoning === false) return [];
+  if (Array.isArray(option.enabled_reasoning_efforts)) {
+    const control = resolveReasoningControl(option);
+    return control.kind === "levels" ? validOptionValues(control.options) : [];
+  }
 
   if (
     !option.reasoning_control &&
@@ -464,7 +491,10 @@ export function supportedReasoningEffortValues(
     }
   }
 
-  const control = resolveReasoningControl(option);
+  return controlValues(resolveReasoningControl(option));
+}
+
+function controlValues(control: ReasoningControlMode): string[] {
   if (control.kind === "toggle") {
     return control.offValue === control.onValue
       ? [control.offValue]
@@ -515,6 +545,23 @@ export function dropUnvalidatedReasoningEffort<
   return rest as T;
 }
 
+/** Settings and chat must show the same choices before a legacy catalog is edited. */
+export function configuredReasoningLevels(model: {
+  model: string;
+  enabled_reasoning_efforts?: string[];
+  codex_supported_reasoning_levels?: string[];
+  capabilities?: { reasoning?: boolean | null };
+}, binding?: string, responses = false): string[] {
+  return controlValues(resolveReasoningControl({
+    model: model.model,
+    provider: binding,
+    responses,
+    enabled_reasoning_efforts: model.enabled_reasoning_efforts,
+    supported_reasoning_efforts: model.codex_supported_reasoning_levels,
+    declared_reasoning: model.capabilities?.reasoning,
+  }));
+}
+
 export type ReasoningControlMode =
   | { kind: "none" }
   | { kind: "toggle"; offValue: string; onValue: string; defaultOn: boolean }
@@ -534,6 +581,29 @@ export function resolveReasoningControl(
 ): ReasoningControlMode {
   if (!option || option.declared_reasoning === false) {
     return NONE_CONTROL;
+  }
+
+  // Explicit user-selected levels override inferred defaults, but never a
+  // published provider capability restriction.
+  if (Array.isArray(option.enabled_reasoning_efforts)) {
+    const enabled = option.enabled_reasoning_efforts;
+    const declared = option.supported_reasoning_efforts;
+    const control = option.reasoning_control;
+    const nativeLevels = control ? undefined : nativeEffortLevels(option.provider, option.model, option.responses);
+    const serverLevels = control?.mode === "levels"
+      ? control.levels ?? []
+      : control?.mode === "toggle"
+        ? [control.off_value, control.on_value]
+        : undefined;
+    if (control?.mode === "none") return NONE_CONTROL;
+    return toLevelsControl(
+      [...VALID_REASONING_EFFORTS].filter(
+        (level) => enabled.includes(level)
+          && (!Array.isArray(declared) || declared.includes(level))
+          && (!nativeLevels || nativeLevels.includes(level))
+          && (!serverLevels || serverLevels.includes(level)),
+      ),
+    );
   }
 
   const provider = canonicalProvider(option.provider);

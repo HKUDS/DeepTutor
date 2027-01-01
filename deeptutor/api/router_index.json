@@ -112,10 +112,10 @@
       "sha256": "ae8f35ce320f227dad18d86882ec1ad954e18e572a652a5ab8da1ea905d5839c"
     },
     "sessions.py": {
-      "sha256": "6cb78392e1d44eb9293e57b476d8247e4936647f70ec0854c555932f344ca1bc"
+      "sha256": "c2bbaa2d2221a2cecdecf21c6969d1d0dc60cf18051f1f23e6d255275c8e35e6"
     },
     "settings.py": {
-      "sha256": "ef27f31146df8197b4f35332560c5950df781976eef5d5409923da9fd7bde76a"
+      "sha256": "4daf5e855bb809711bd9473bdf6885ef6576e884a9cbcaf13f1515d1751ca541"
     },
     "skills.py": {
       "sha256": "e77c9a0b48f83db2f0003ca45b4651ddb5a4a24f70f5d7aadefa828ea99559eb"
@@ -139,7 +139,7 @@
       "sha256": "f00daa8009ed310364715af4574275ab820e1aba9a316ca5c93a27b6a36e61a1"
     },
     "unified_ws.py": {
-      "sha256": "ab4b2b40db802ad6ed21b46abe62bc30e4c8d4cb68ee327ea334cc2c3025f0ab"
+      "sha256": "8f85a0cc646f87e689ae3c3db53f90aa2b4a4bf0159f2ad532d59c6fa32b4c64"
     },
     "video_learning.py": {
       "sha256": "17b788db06433c9cc9c92efd3ba0e48114c9d0e32c97952ce09dc78ecfaf180e"

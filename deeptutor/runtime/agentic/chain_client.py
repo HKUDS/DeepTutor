@@ -16,6 +16,7 @@ from typing import Any, Iterable, Sequence
 
 from deeptutor.runtime.agentic.client import LLMClientConfig, build_openai_client
 from deeptutor.services.llm import failover
+from deeptutor.services.llm.reasoning_params import strip_reasoning_kwargs
 
 
 def _client_config(candidate: failover.Candidate, *, template: LLMClientConfig) -> LLMClientConfig:
@@ -28,9 +29,17 @@ def _client_config(candidate: failover.Candidate, *, template: LLMClientConfig) 
         base_url=getattr(config, "base_url", None) or template.base_url,
         api_version=getattr(config, "api_version", None) or template.api_version,
         extra_headers=getattr(config, "extra_headers", None) or template.extra_headers,
-        reasoning_effort=(getattr(config, "reasoning_effort", None) or template.reasoning_effort),
+        reasoning_effort=getattr(config, "reasoning_effort", None),
         wire_api=getattr(config, "wire_api", None) or template.wire_api,
         api_format=getattr(config, "api_format", None) or template.api_format,
+    )
+
+
+def _is_native_backup(candidate: failover.Candidate, template: LLMClientConfig | None) -> bool:
+    return (
+        template is not None
+        and candidate.config is not template
+        and getattr(candidate.config, "api_format", None) == "anthropic"
     )
 
 
@@ -40,9 +49,8 @@ class _PooledClient:
     def __init__(self, config: LLMClientConfig) -> None:
         self._config = config
 
-    @property
-    def chat(self) -> Any:
-        return build_openai_client(self._config).chat
+    def resolve(self) -> Any:
+        return build_openai_client(self._config)
 
 
 class ChainClient:
@@ -55,9 +63,11 @@ class ChainClient:
         *,
         owner_id: str,
         starts_on_backup: bool = False,
+        template: LLMClientConfig | None = None,
     ) -> None:
         self._candidates = list(candidates)
         self._clients = list(clients)
+        self._template = template
         self._owner_id = owner_id
         self._index = 0
         self._starts_on_backup = starts_on_backup
@@ -68,10 +78,20 @@ class ChainClient:
         return self._candidates[self._index]
 
     @property
+    def _current_client(self) -> Any:
+        client = self._clients[self._index]
+        return client.resolve() if isinstance(client, _PooledClient) else client
+
+    @property
+    def _has_reasoning_default(self) -> bool:
+        return getattr(self._current_client, "_has_reasoning_default", False) is True
+
+    @property
     def remaining(self) -> int:
         return len(self._candidates) - self._index - 1
 
     async def _create(self, **kwargs: Any) -> Any:
+        suppress_effort = kwargs.get("reasoning_effort") == ""
         # The request carries the primary's model name; after a switch the
         # candidate's own model must be used, or the backup would be asked for a
         # model it does not serve.
@@ -84,7 +104,20 @@ class ChainClient:
             # Unlike a generic retry, a standby can belong to another company.
             for row in kwargs["messages"]:
                 row.pop("reasoning_content", None)
-        response = await self._clients[self._index].chat.completions.create(**kwargs)
+        # Native Messages backups use their own adapter default. Only an
+        # explicit tool-retry override should suppress that default.
+        if _is_native_backup(self.current, self._template):
+            kwargs = strip_reasoning_kwargs(kwargs)
+            if suppress_effort:
+                kwargs["reasoning_effort"] = ""
+        # A retry can switch from a native adapter to a raw SDK client.
+        client = self._current_client
+        if (
+            kwargs.get("reasoning_effort") == ""
+            and getattr(client, "_has_reasoning_default", False) is not True
+        ):
+            kwargs.pop("reasoning_effort")
+        response = await client.chat.completions.create(**kwargs)
         # Reaching a provider successfully clears its failure ladder, so the
         # cooldown does not escalate after a recovered blip.
         self.record_success()
@@ -149,7 +182,13 @@ def build_chain_client(
         return build_openai_client(_client_config(healthy[0], template=template))
     # A sole standby still needs its own route, budget and private-state guard.
     clients = [_PooledClient(_client_config(item, template=template)) for item in healthy]
-    return ChainClient(healthy, clients, owner_id=resolved_owner, starts_on_backup=starts_on_backup)
+    return ChainClient(
+        healthy,
+        clients,
+        owner_id=resolved_owner,
+        template=template,
+        starts_on_backup=starts_on_backup,
+    )
 
 
 __all__ = ["ChainClient", "build_chain_client"]

@@ -851,6 +851,7 @@ def resolve_llm_runtime_config(
     service: ModelCatalogService | None = None,
     llm_selection: dict[str, Any] | LLMSelection | None = None,
     service_name: str = "llm",
+    conversation_reasoning: bool = False,
 ) -> ResolvedLLMConfig:
     """Resolve active LLM config with TutorBot-style provider matching.
 
@@ -896,6 +897,21 @@ def resolve_llm_runtime_config(
     # no override is present, preserving today's behavior.
     if selection is not None and selection.reasoning_effort:
         reasoning_effort = selection.reasoning_effort
+    enabled_efforts = (model or {}).get("enabled_reasoning_efforts")
+    if conversation_reasoning:
+        # Interactive turns choose an effort per conversation. Background and
+        # indexing calls keep the legacy model default.
+        declared = (model or {}).get("codex_supported_reasoning_levels")
+        allows_reasoning = ((model or {}).get("capabilities") or {}).get("reasoning") is not False
+        requested = selection.reasoning_effort if selection is not None else None
+        reasoning_effort = (
+            requested
+            if requested is not None
+            and allows_reasoning
+            and (not isinstance(enabled_efforts, list) or requested in enabled_efforts)
+            and (not isinstance(declared, list) or requested in declared)
+            else ""
+        )
     active_extra_headers = _to_headers((profile or {}).get("extra_headers"))
     context_window, context_window_source = configured_model_window(model or {})
 
@@ -915,6 +931,16 @@ def resolve_llm_runtime_config(
     else:
         api_format = api_format_for_provider(configured_api_format, spec)
     wire_api = wire_api_for_provider(wire_api_from_api_format(api_format), spec)
+
+    if conversation_reasoning and reasoning_effort:
+        from deeptutor.services.llm.reasoning_params import conversation_levels
+
+        limits = conversation_levels(spec.name, resolved_model, responses=wire_api == "responses")
+        # Existing toggles use "none" and "minimal" interchangeably for Off.
+        if limits == ("minimal", "high") and reasoning_effort == "none" and enabled_efforts is None:
+            reasoning_effort = "minimal"
+        if limits is not None and reasoning_effort not in limits:
+            reasoning_effort = ""
 
     mapped = (
         None

@@ -7504,5 +7504,19 @@
   "Select copies to archive. Keep at least one.": "Select copies to archive. Keep at least one.",
   "Accuracy: {{rate}}%": "Accuracy: {{rate}}%",
   "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.",
-  "Cards changed. Refresh and review again.": "Cards changed. Refresh and review again."
+  "Cards changed. Refresh and review again.": "Cards changed. Refresh and review again.",
+  "Provider model metadata": "Provider model metadata",
+  "Managed model catalog": "Managed model catalog",
+  "Enable reasoning in model capabilities to use these levels.": "Enable reasoning in model capabilities to use these levels.",
+  "Use recommended levels": "Use recommended levels",
+  "Use detected levels": "Use detected levels",
+  "Reasoning levels could not be determined. Keep your manual selection.": "Reasoning levels could not be determined. Keep your manual selection.",
+  "Built-in model defaults (not verified by this connection)": "Built-in model defaults (not verified by this connection)",
+  "No configurable reasoning levels reported.": "No configurable reasoning levels reported.",
+  "Enabled reasoning levels": "Enabled reasoning levels",
+  "Selectable through this connection: {{levels}}": "Selectable through this connection: {{levels}}",
+  "Other tasks: default reasoning": "Other tasks: default reasoning",
+  "Provider reasoning mode": "Provider reasoning mode",
+  "Supported reasoning levels": "Supported reasoning levels",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default."
 }

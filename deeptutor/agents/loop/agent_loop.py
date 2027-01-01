@@ -1058,7 +1058,7 @@ class AgentLoop:
         if tool_schemas:
             if self._reasoning_effort_tools_mode is not None:
                 trimmed = apply_reasoning_effort_tools_retry(
-                    kwargs, self._reasoning_effort_tools_mode
+                    kwargs, self._reasoning_effort_tools_mode, client=self.client
                 )
                 if trimmed is not None:
                     kwargs = trimmed
@@ -1241,6 +1241,7 @@ class AgentLoop:
                     await task
 
             response_stream = None
+            received_chunk = False
             try:
                 sent_content = [message.get("content") for message in kwargs["messages"]]
                 sent_had_images = has_image_parts(kwargs["messages"])
@@ -1274,6 +1275,7 @@ class AgentLoop:
                         if "content" in accepted and accepted["content"] is not sent:
                             original["content"] = accepted["content"]
                 async for chunk in _bounded_stream_chunks(response_stream):
+                    received_chunk = True
                     usage = getattr(chunk, "usage", None)
                     if usage is not None:
                         usage_seen = usage
@@ -1414,6 +1416,23 @@ class AgentLoop:
                     )
                 raise
             except Exception as exc:
+                # Native providers may reject the request on the first read.
+                # Never replay a stream once it has produced a chunk.
+                if (
+                    response_stream is not None
+                    and not received_chunk
+                    and not output_emitted
+                    and kwargs.get("tools")
+                    and self._reasoning_effort_tools_mode is None
+                    and (mode := reasoning_effort_tools_retry_mode(exc))
+                ):
+                    retry_kwargs = apply_reasoning_effort_tools_retry(
+                        kwargs, mode, client=self.client
+                    )
+                    if retry_kwargs is not None:
+                        self._reasoning_effort_tools_mode = mode
+                        kwargs = retry_kwargs
+                        continue
                 if isinstance(exc, ContextOverflow):
                     raise
                 if not output_emitted and (
@@ -1857,7 +1876,7 @@ class AgentLoop:
                 # provider rejects its default rather than the presence of the field.
                 if reasoning_retry_used:
                     raise
-                retry_kwargs = apply_reasoning_effort_tools_retry(kwargs, mode)
+                retry_kwargs = apply_reasoning_effort_tools_retry(kwargs, mode, client=self.client)
                 if retry_kwargs is not None:
                     logger.warning(
                         "provider rejected tools with reasoning_effort for model=%s; "

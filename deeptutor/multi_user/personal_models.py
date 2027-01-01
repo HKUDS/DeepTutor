@@ -121,6 +121,14 @@ def personal_llm_rows() -> list[dict[str, Any]]:
                 "source": "personal",
                 "available": True,
             }
+            enabled = model.get("enabled_reasoning_efforts")
+            if (
+                profile.get("api_format") == "openai_responses"
+                or profile.get("wire_api") == "responses"
+            ):
+                row["wire_api"] = "responses"
+            if isinstance(enabled, list):
+                row["enabled_reasoning_efforts"] = enabled
             levels = declared_reasoning_levels(model.get("codex_supported_reasoning_levels"))
             if levels is not None:
                 row["supported_reasoning_efforts"] = levels

@@ -1,5 +1,6 @@
 "use client";
 
+import ReasoningLevelSettings from "./ReasoningLevelSettings";
 import { scrollToSettingsElement } from "@/features/settings/navigation/settings-scroll";
 import Tooltip from "@/shared/ui/Tooltip";
 import { stageRegistryAction, type RegistryEdit } from "@/lib/provider-registry";
@@ -709,7 +710,7 @@ function ModelEditor({
         {model && (service === "tts" || service === "stt") ? (
           <VoiceModelFields service={service} provider={speechProvider} model={model}
             options={speechOptions} preset={speechPreset} update={update} disabled={managed} />
-        ) : model && <ModelParameters service={service} model={model} update={update} managed={managed} />}
+        ) : model && <ModelParameters responses={effectiveProtocol === "openai_responses" || (!profile.api_format && profile.wire_api === "responses")} binding={speechProvider} service={service} model={model} update={update} managed={managed} />}
         {service === "tts" && model ? <VoicePreviewPanel profileId={profile.id} modelId={model.id} maxChars={Math.min(500, speechPreset?.max_input_chars ?? 500)} /> : (service === "search" || service === "stt" || service === "imagegen" || service === "videogen") ? <ServicePreviewPanel service={service} profile={profile} model={model} /> : <ModelTestPanel service={service} profile={profile} model={model} />}
         {(service === "search" || service === "imagegen" || service === "videogen") && <p className="text-[13px] leading-relaxed text-[var(--muted-foreground)]">
           {t("settings.serviceConfig.tools")} {" "}
@@ -751,6 +752,8 @@ function ModelEditor({
 }
 
 function ModelParameters({
+  responses,
+  binding,
   service,
   model,
   update,
@@ -760,6 +763,8 @@ function ModelParameters({
   model: CatalogModel;
   update: (field: keyof CatalogModel, value: unknown) => void;
   managed: boolean;
+  responses: boolean;
+  binding: string;
 }) {
   const { t } = useTranslation();
   const language = service === "llm" || service === "task";
@@ -795,37 +800,47 @@ function ModelParameters({
       {language && (
         <div className="space-y-4">
           <div className="max-w-md">
-            <div className="space-y-1.5">
-              <p className="flex min-h-5 items-center text-[13px] font-medium">
-                {t("Reasoning effort")}
-              </p>
-              <select
-                aria-label={t("Reasoning effort")}
-                className={selectClass}
-                value={model.reasoning_effort || ""}
-                onChange={(e) => update("reasoning_effort", e.target.value)}
-              >
-                <option value="">{t("Default")}</option>
-                {[
-                  ...new Set([
-                    ...(model.codex_supported_reasoning_levels || [
-                      "none",
-                      "minimal",
-                      "low",
-                      "medium",
-                      "high",
-                      "xhigh",
-                      "max",
+            {service === "task" ? (
+              <div className="space-y-1.5">
+                <p className="flex min-h-5 items-center text-[13px] font-medium">
+                  {t("Reasoning effort")}
+                </p>
+                <select
+                  aria-label={t("Reasoning effort")}
+                  className={selectClass}
+                  value={model.reasoning_effort || ""}
+                  onChange={(e) => update("reasoning_effort", e.target.value)}
+                >
+                  <option value="">{t("Default")}</option>
+                  {[
+                    ...new Set([
+                      ...(model.codex_supported_reasoning_levels || [
+                        "none",
+                        "minimal",
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                      ]),
+                      ...(model.reasoning_effort ? [model.reasoning_effort] : []),
                     ]),
-                    ...(model.reasoning_effort ? [model.reasoning_effort] : []),
-                  ]),
-                ].map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </div>
+                  ].map((v) => (
+                    <option key={v} value={v}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <ReasoningLevelSettings
+                responses={responses}
+                binding={binding}
+                model={model}
+                onDefaultChange={(value) => update("reasoning_effort", value)}
+                onLevelsChange={(levels) => update("enabled_reasoning_efforts", levels)}
+              />
+            )}
           </div>
           <details className={`p-3.5 ${subPanelClass}`}>
             <summary className="cursor-pointer select-none rounded text-[13px] font-medium marker:text-[var(--muted-foreground)]">

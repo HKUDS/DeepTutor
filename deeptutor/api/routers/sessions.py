@@ -17,6 +17,7 @@ from deeptutor.core.assessment import AssessmentResult
 from deeptutor.core.turn_request import LLMSelection, TurnRequest
 from deeptutor.modules.catalog import module_enabled
 from deeptutor.response_languages import validate_reply_language_override
+from deeptutor.services.model_selection.llm import composer_reasoning
 from deeptutor.services.session import (
     SQLiteSessionStore,
     get_session_store,
@@ -184,6 +185,7 @@ class SubmissionReplacementResponse(BaseModel):
 @router.post("/submission-replacement", response_model=SubmissionReplacementResponse)
 async def replace_submission(body: SubmissionReplacementRequest):
     """Resolve admission atomically before an edited retry is sent."""
+    reasoning_token = composer_reasoning.set(True)
     try:
         return await _turn_application_service().replace_submission(
             body.original_submission_id, body.request, start=True
@@ -192,6 +194,8 @@ async def replace_submission(body: SubmissionReplacementRequest):
         raise HTTPException(status_code=501, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    finally:
+        composer_reasoning.reset(reasoning_token)
 
 
 class SessionRenameRequest(BaseModel):
