@@ -14,7 +14,6 @@ answer, so consolidation still supplies the answer.
 from __future__ import annotations
 
 from datetime import datetime
-import json
 from typing import Any
 
 import requests
@@ -86,19 +85,7 @@ class SearchApiProvider(BaseSearchProvider):
             request_kwargs["proxies"] = {"http": self.proxy, "https": self.proxy}
         self.logger.debug(f"Calling SearchApi engine={engine}, max_results={limit}")
         resp = requests.get(f"{root}/search", timeout=timeout, **request_kwargs)
-        if resp.status_code != 200:
-            try:
-                detail = resp.json().get("error") or resp.text
-            except (json.JSONDecodeError, ValueError, AttributeError):
-                detail = resp.text
-            self.logger.error(f"SearchApi error: {resp.status_code} - {detail}")
-            raise Exception(f"SearchApi API error: {resp.status_code} - {detail}")
-        try:
-            payload = resp.json()
-        except (json.JSONDecodeError, ValueError) as exc:
-            raise Exception("SearchApi API error: response was not valid JSON") from exc
-        if not isinstance(payload, dict):
-            payload = {}
+        payload = self._read(resp)
         rows = [row for row in payload.get("organic_results") or [] if isinstance(row, dict)]
         rows = rows[:limit]
 

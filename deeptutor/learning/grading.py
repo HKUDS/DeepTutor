@@ -12,6 +12,12 @@ if TYPE_CHECKING:
     from deeptutor.learning.models import ErrorType
 
 
+def _signed_digits(text: str) -> list[str]:
+    # Keep unary signs before numbers (including -.5 and -$10), but skip
+    # hyphens inside identifiers such as COVID-19.
+    return re.findall(r"\d|(?<!\w)-(?=\s*(?:[$€£]\s*)?[.,]?\d)", text.translate(_TEXT_FOLD))
+
+
 def grade_answer(user_answer: str, expected_answer: str, question_type: str = "short") -> bool:
     """Grade user answer against expected answer.
 
@@ -41,8 +47,8 @@ def grade_answer(user_answer: str, expected_answer: str, question_type: str = "s
         # Without a verdict, ambiguous readings fail closed like every miss.
         if _numeric_parts(expected) is not None:
             return numeric_equivalent(user, expected).correct
-        # A changed digit is never a typo: "1.240,-" is not "1.250,-".
-        if re.sub(r"\D", "", user) != re.sub(r"\D", "", expected):
+        # A changed digit or minus sign is never a typo, even with complex units.
+        if _signed_digits(user) != _signed_digits(expected):
             return False
         if len(expected) <= 30:
             return SequenceMatcher(None, user, expected).ratio() >= 0.85
@@ -190,29 +196,37 @@ def _parse_number(text: str) -> _Number | None:
     return _Number(readings, implied, percent, "".join(currencies), unit, text.strip())
 
 
-def _numeric_parts(text: str) -> list[tuple[str | None, _Number]] | None:
-    """Split an answer into numeric parts, or None if any part is not numeric."""
-    parts: list[tuple[str | None, _Number]] = []
+def _numeric_parts(text: str) -> list[tuple[str | None, str | None, _Number]] | None:
+    """Split an answer into ``(label, kind, number)`` parts, or None if not numeric.
+
+    ``kind`` is ``"item"`` for ordinal part markers (``a)``, ``(1)``),
+    ``"name"`` for variable assignments (``x=``, ``Goodwill:``), or ``None``.
+    """
+    parts: list[tuple[str | None, str | None, _Number]] = []
     for chunk in re.split(r"[;\n]+", str(text or "")):
         labels = list(_LABEL.finditer(chunk))
         if labels and chunk[: labels[0].start()].strip():
             return None
-        bodies: list[tuple[str | None, str]] = (
-            [(None, chunk)]
+        bodies: list[tuple[str | None, str | None, str]] = (
+            [(None, None, chunk)]
             if not labels
             else [
-                ((m["item"] or m["name"]).lower(), chunk[m.end() : n.start() if n else None])
+                (
+                    (m["item"] or m["name"]).lower(),
+                    "item" if m["item"] else "name",
+                    chunk[m.end() : n.start() if n else None],
+                )
                 for m, n in zip(labels, [*labels[1:], None])
             ]
         )
-        for label, body in bodies:
+        for label, kind, body in bodies:
             body = body.strip().rstrip(",").strip()
             if not body and label is None:
                 continue
             number = _parse_number(body)
             if number is None:
                 return None
-            parts.append((label, number))
+            parts.append((label, kind, number))
     return parts or None
 
 
@@ -336,7 +350,9 @@ def numeric_equivalent(user_answer: str, expected_answer: str) -> NumericResult:
     - One trailing unit word may be dropped if the other side has none, except
       single letters, magnitude words (``Mio.``, ``TEUR``) or next to a currency.
     - Multi-part answers (``a) 12; b) 3,5``, ``x=3, y=4``) compare by label or
-      position and are correct only if every part is.
+      position and are correct only if every part is. Partially labelled
+      answers do not fall back to positional matching; ordinal part markers
+      (``a)``) remain positional against named variable keys (``b=3; a=4``).
 
     ``ambiguous`` is set when some other reading would match: a separator, a
     rounding the key cannot settle (``3,48`` for ``3,4833``, ``416,67`` for
@@ -349,14 +365,21 @@ def numeric_equivalent(user_answer: str, expected_answer: str) -> NumericResult:
         return NumericResult(False, False)
     if len(keys) != len(given):
         return NumericResult(True, False)
-    key_labels, given_labels = [k for k, _ in keys], [g for g, _ in given]
-    labelled = None not in key_labels + given_labels and len(set(key_labels)) == len(keys)
-    if labelled and set(key_labels) != set(given_labels):
+    key_labels = [label for label, _, _ in keys]
+    key_kinds = {kind for _, kind, _ in keys if kind is not None}
+    # Part markers ("a) 3; 4") order a prompt's sub-questions rather than
+    # naming variables, so they stay positional against named keys ("b=3; a=4").
+    given_labels = [
+        None if kind == "item" and key_kinds == {"name"} else label for label, kind, _ in given
+    ]
+    unique_key_labels = None not in key_labels and len(set(key_labels)) == len(keys)
+    labelled = unique_key_labels and any(label is not None for label in given_labels)
+    if labelled and (None in given_labels or set(key_labels) != set(given_labels)):
         return NumericResult(False, False)
-    by_label = dict(given)
+    by_label = dict(zip(given_labels, (number for _, _, number in given)))
     pairs = [
-        (label or given[i][0], by_label[label] if labelled else given[i][1], key)
-        for i, (label, key) in enumerate(keys)
+        (label or given_labels[i], by_label[label] if labelled else given[i][2], key)
+        for i, (label, _, key) in enumerate(keys)
     ]
     decisive, options = _conventions([g for _, g, _ in pairs], [k for _, _, k in pairs])
     outcomes = []

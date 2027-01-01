@@ -10,10 +10,14 @@ from deeptutor.agents.video_lesson.lesson_writer import LessonDraft
 from deeptutor.agents.video_lesson.narration import Clip
 from deeptutor.core.context import Attachment, UnifiedContext
 from deeptutor.runtime.stream_bus import StreamBus
+from deeptutor.services.llm.exceptions import (
+    LLMOperationPaused,
+    LLMProviderTransportError,
+    LLMTimeoutError,
+)
 
 
-@pytest.mark.asyncio
-async def test_parse_failures_restore_previous_compiled_candidate(monkeypatch, tmp_path: Path):
+async def _run_lesson(monkeypatch, tmp_path: Path, failure: tuple[int, Exception] | None):
     from deeptutor.services import path_service
     from deeptutor.services.llm import config as llm_config
     from deeptutor.services.model_selection import task_agent
@@ -37,6 +41,8 @@ async def test_parse_failures_restore_previous_compiled_candidate(monkeypatch, t
             pass
 
         async def write(self, *, attempt):
+            if failure and attempt == failure[0]:
+                raise failure[1]
             return good if attempt == 1 else broken
 
     async def prepare_runtime():
@@ -78,11 +84,39 @@ async def test_parse_failures_restore_previous_compiled_candidate(monkeypatch, t
         UnifiedContext(session_id="turn", user_message="问题", language="zh", attachments=[image]),
         StreamBus(),
     )
+    return captured
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "repair_error",
+    [None, LLMProviderTransportError("connection lost"), LLMTimeoutError(), TimeoutError()],
+    ids=["invalid-code", "transport", "provider-timeout", "timeout"],
+)
+async def test_failed_repairs_restore_previous_compiled_candidate(
+    monkeypatch, tmp_path: Path, repair_error
+):
+    captured = await _run_lesson(monkeypatch, tmp_path, (2, repair_error) if repair_error else None)
 
     assert captured["title"] == "原始标题"
     assert captured["code"]["content"] == "原始源码"
     assert captured["render"]["narrated"] is True
     assert captured["render"]["narration"] == {"scenes": 1, "voiced": 1}
+    if repair_error is not None:
+        assert captured["render"]["attempts"][-1]["stage"] == "repair_interrupted"
     assert (tmp_path / "turn" / "source" / "Lesson.tsx").read_text(encoding="utf-8") == "原始源码"
     html = (tmp_path / "turn" / "artifacts" / "lesson.html").read_text(encoding="utf-8")
     assert "fixture bundle" in html
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("attempt", "failure"),
+    [(1, LLMTimeoutError()), (2, LLMOperationPaused("uncertain")), (2, RuntimeError("bug"))],
+)
+async def test_initial_failures_pauses_and_unrelated_errors_propagate(
+    monkeypatch, tmp_path: Path, attempt, failure
+):
+    with pytest.raises(type(failure)) as exc:
+        await _run_lesson(monkeypatch, tmp_path, (attempt, failure))
+    assert exc.value is failure

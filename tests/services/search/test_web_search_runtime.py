@@ -105,8 +105,8 @@ def test_web_search_rejects_deprecated_provider(monkeypatch) -> None:
     _patch_runtime(
         monkeypatch,
         ResolvedSearchConfig(
-            provider="exa",
-            requested_provider="exa",
+            provider="baidu",
+            requested_provider="baidu",
             unsupported_provider=True,
             deprecated_provider=True,
         ),
@@ -921,6 +921,65 @@ def test_settings_from_config_defaults_and_educational_flag(monkeypatch) -> None
     assert enabled["web_risk_api_key"] == "wr-from-env"
     assert enabled["use_educational_trusted_domains"] is True
     assert enabled["content_filtering"] is False
+
+
+def test_resolve_moderation_api_key_falls_back_to_official_openai_catalog(monkeypatch) -> None:
+    from deeptutor.services.search.source_filter import resolve_moderation_api_key
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("DEEPTUTOR_OPENAI_API_KEY", raising=False)
+
+    official = {
+        "connections": [
+            {
+                "id": "conn-proxy",
+                "provider": "openai",
+                "base_url": "https://proxy.example/v1",
+                "api_key": "sk-proxy-must-not-be-used",
+            },
+            {
+                "id": "conn-openai",
+                "provider": "openai",
+                "base_url": "https://api.openai.com/v1",
+                "api_key": "sk-official-connection",
+            },
+        ],
+        "services": {
+            "llm": {
+                "profiles": [
+                    {
+                        "id": "openai-llm",
+                        "binding": "openai",
+                        "base_url": "",
+                        "api_key": "sk-profile-fallback",
+                    }
+                ]
+            }
+        },
+    }
+    assert resolve_moderation_api_key(official) == "sk-official-connection"
+
+    profile_only = {"connections": [], "services": official["services"]}
+    assert resolve_moderation_api_key(profile_only) == "sk-profile-fallback"
+
+    proxy_only = {
+        "connections": [official["connections"][0]],
+        "services": {
+            "llm": {
+                "profiles": [
+                    {
+                        "binding": "openai_codex",
+                        "base_url": "https://api.openai.com/v1",
+                        "api_key": "sk-oauth-not-api",
+                    }
+                ]
+            }
+        },
+    }
+    assert resolve_moderation_api_key(proxy_only) == ""
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-env-wins")
+    assert resolve_moderation_api_key(official) == "sk-env-wins"
 
 
 def test_source_filter_optional_web_risk_uses_injected_requester() -> None:

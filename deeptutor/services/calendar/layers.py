@@ -33,7 +33,8 @@ def read_layers(workspace_id, start, end, tzid):
     lo, hi = start.timestamp(), end.timestamp()
 
     def day(ts):
-        return datetime.fromtimestamp(ts, tz).date().isoformat()
+        # Float timestamps immediately before midnight can round into tomorrow.
+        return datetime.fromtimestamp(math.floor(ts), tz).date().isoformat()
 
     reviews, footprints = {}, {}
 

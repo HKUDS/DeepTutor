@@ -16,6 +16,11 @@ from deeptutor.i18n import StatusI18n
 from deeptutor.runtime.agentic.usage import UsageTracker
 from deeptutor.runtime.bootstrap.builtin_capabilities import builtin_capability_manifest
 from deeptutor.runtime.stream_bus import StreamBus
+from deeptutor.services.llm.exceptions import (
+    LLMOperationPaused,
+    LLMProviderTransportError,
+    LLMTimeoutError,
+)
 
 MAX_ATTEMPTS = 4
 # Rounds of "your layout collides here" feedback after a lesson already builds.
@@ -86,10 +91,32 @@ class VideoLessonCapability(TurnCapability):
                         source=self.name,
                         stage="code_generation",
                     )
-                    draft = await (writer if attempt == 1 else fixer).write(attempt=attempt)
+                    try:
+                        draft = await (writer if attempt == 1 else fixer).write(attempt=attempt)
+                    except (LLMProviderTransportError, LLMTimeoutError, TimeoutError) as exc:
+                        if good is None or isinstance(exc, LLMOperationPaused):
+                            raise
+                        attempts.append(
+                            {
+                                "attempt": attempt,
+                                "stage": "repair_interrupted",
+                                "errors": [type(exc).__name__],
+                            }
+                        )
+                        await stream.progress(
+                            message=i18n.t(
+                                "repair_interrupted",
+                                "Layout repair interrupted. Keeping the last playable lesson; overlaps may remain.",
+                            ),
+                            source=self.name,
+                            stage="code_generation",
+                        )
+                        draft = None
                     # A new draft has no build yet, even when the preceding attempt succeeded.
                     build = None
                 timings["code_generation"] += round(time.perf_counter() - started, 3)
+                if draft is None:
+                    break
                 if not draft.code:
                     attempts.append(
                         {"attempt": attempt, "stage": "parse", "errors": ["no ```tsx block"]}

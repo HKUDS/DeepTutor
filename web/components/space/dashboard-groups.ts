@@ -5,6 +5,7 @@
  */
 import { capabilityAvailability } from "../../features/capabilities/availability";
 import {
+  AppWindow,
   BookOpen,
   Bookmark,
   Bot,
@@ -26,6 +27,7 @@ import { getCliApps } from "@/lib/cli-apps-api";
 import { listSessions } from "@/lib/session-api";
 import { listNotebooks, listNotebookEntries } from "@/lib/notebook-api";
 import { listPersonas } from "@/lib/personas-api";
+import { listHtmlPages } from "@/lib/html-pages-api";
 import { listKnowledgeBases } from "@/features/knowledge/api/catalog";
 import { listSkills } from "@/lib/skills-api";
 import { listSubagentConnections } from "@/lib/subagents-api";
@@ -43,6 +45,7 @@ export type DashKey =
   | "question_bank"
   | "personas"
   | "skills"
+  | "html"
   | "mcp"
   | "cli_apps"
   | "whisper";
@@ -227,6 +230,19 @@ export const PERSONALIZATION_GROUPS: DashboardGroup[] = [
         unit: { zh: "个技能", en: "skills" },
         tile: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400",
         load: async () => (await listSkills()).length,
+      },
+      {
+        key: "html",
+        href: "/space/html",
+        icon: AppWindow,
+        title: { zh: "HTML 网页", en: "HTML pages" },
+        blurb: {
+          zh: "你在对话里创建的互动网页。",
+          en: "Interactive pages you created in chat.",
+        },
+        unit: { zh: "个网页", en: "pages" },
+        tile: "bg-teal-500/10 text-teal-600 dark:text-teal-400",
+        load: async () => (await listHtmlPages()).length,
       },
       {
         key: "mcp",

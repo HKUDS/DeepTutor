@@ -7,6 +7,11 @@ from fastapi.testclient import TestClient
 import pytest
 
 from deeptutor.api.routers import auth, unified_ws
+from deeptutor.services.session.protocol import (
+    ActiveTurnConflict,
+    ResearchOutlineActive,
+    ResearchOutlineRejected,
+)
 
 
 class _Turns:
@@ -161,3 +166,90 @@ def test_ws_reports_missing_llm_access(protocol_client, monkeypatch, tmp_path, s
     assert frame["error_code"] == "no_llm_access"
     assert frame["retryable"] is False
     assert "administrator" in frame["message"]
+
+
+@pytest.mark.parametrize("identified", [False, True])
+@pytest.mark.parametrize("hidden", [False, True])
+@pytest.mark.parametrize("busy", [False, True])
+def test_ws_names_the_refused_start_when_it_carried_an_id(
+    protocol_client, identified, hidden, busy
+) -> None:
+    client, turns = protocol_client
+
+    async def refuse(_payload):
+        if busy:
+            raise ActiveTurnConflict("Session is busy", turn_id="chat-turn")
+        raise RuntimeError("Refused")
+
+    turns.start_turn = refuse
+    with client.websocket_connect("/ws") as socket:
+        socket.send_json(
+            {
+                "type": "start_turn",
+                "content": "Confirmed outline",
+                "session_id": "session-1",
+                **({"client_submission_id": "outline-1"} if identified else {}),
+                "persist_user_message": not hidden,
+                "protocol_version": "2.0",
+            }
+        )
+        frame = socket.receive_json()
+
+    # The code and empty turn_id are what existing clients settle a start on.
+    assert (frame["error_code"], frame["turn_id"]) == ("start_turn_rejected", "")
+    names = (
+        "submission_id",
+        "rejection_reason",
+        "blocking_turn_id",
+        "blocking_submission_id",
+    )
+    details = {name: frame[name] for name in names if name in frame}
+    if not identified:
+        assert details == {}
+    else:
+        assert details == {
+            "submission_id": "outline-1",
+            "rejection_reason": "active_turn_conflict" if busy else "",
+            "blocking_turn_id": "chat-turn" if busy else "",
+            "blocking_submission_id": "",
+        }
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ResearchOutlineActive(submission_id="run-1", turn_id="turn-1"),
+        ResearchOutlineRejected(
+            "Refused",
+            reason="research_outline_unconfirmed",
+            submission_id="run-1",
+            turn_id="turn-1",
+        ),
+    ],
+)
+def test_ws_keeps_the_refused_and_the_blocking_research_apart(protocol_client, error) -> None:
+    client, turns = protocol_client
+
+    async def refuse(_payload):
+        raise error
+
+    turns.start_turn = refuse
+    with client.websocket_connect("/ws") as socket:
+        socket.send_json(
+            {
+                "type": "start_turn",
+                "content": "Confirmed outline",
+                "capability": "deep_research",
+                "session_id": "session-1",
+                "client_submission_id": "run-2",
+                "persist_user_message": False,
+                "research_outline_message_id": 7,
+                "protocol_version": "2.0",
+            }
+        )
+        frame = socket.receive_json()
+
+    assert (frame["error_code"], frame["turn_id"]) == ("start_turn_rejected", "")
+    assert frame["submission_id"] == "run-2"
+    assert frame["rejection_reason"] == error.rejection_reason
+    assert (frame["blocking_submission_id"], frame["blocking_turn_id"]) == ("run-1", "turn-1")

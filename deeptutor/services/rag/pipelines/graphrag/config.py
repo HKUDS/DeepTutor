@@ -48,6 +48,8 @@ SETTINGS_FILENAME = "settings.yaml"
 # workflow/search section resolves to them without us spelling each one out.
 COMPLETION_MODEL_ID = "default_completion_model"
 EMBEDDING_MODEL_ID = "default_embedding_model"
+# GraphRAG ModelConfig allows custom provider fields outside request call_args.
+COMPLETION_SELECTION_FIELD = "deeptutor_llm_selection"
 
 # The four retrieval methods GraphRAG ships. ``local`` is the safest general
 # default (entity-centric, cheaper than global map-reduce).
@@ -227,6 +229,9 @@ def _completion_model_entry(llm_cfg: Any, *, api_base: str | None) -> dict[str, 
     }
     if api_base:
         entry["api_base"] = api_base
+    selection = getattr(llm_cfg, "catalog_selection", None)
+    if selection is not None:
+        entry[COMPLETION_SELECTION_FIELD] = selection.to_dict()
     api_version = getattr(llm_cfg, "api_version", None)
     if api_version:
         entry["api_version"] = api_version

@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 /**
- * Maintainer-only slash commands for HKUDS/DeepTutor Issues and Pull Requests.
+ * Slash commands for HKUDS/DeepTutor Issues and Pull Requests.
+ *
+ * Anyone may /claim a `ready` issue and /unclaim their own. Everything else
+ * needs a team role: Write and above (or the allowlist) can use every command,
+ * Triage and Moderate can use every issue command plus labels and /pancake on PRs.
  *
  * Supported commands (one per line, outside fenced code blocks):
  *   /claim [--force]          (alias: /take)
@@ -8,6 +12,7 @@
  *   /assign @user1 [@user2]
  *   /label <tag1> [tag2 ...]
  *   /unlabel <tag1> [tag2 ...]
+ *   /ready                    (issue only: agreed and scoped, open for anyone)
  *   /need-info                (alias: /needs-info)
  *   /close [dup #N | fixed #N | not-planned | invalid | stale]
  *   /reopen
@@ -18,6 +23,14 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+
+import {
+  ISSUE_STATES,
+  LABEL_DEFINITIONS,
+  PR_STATES,
+  planStateChange,
+  stateSet,
+} from "./workflow-states.mjs";
 
 const LABEL_ALIASES = {
   bug: "bug",
@@ -31,6 +44,7 @@ const LABEL_ALIASES = {
   question: "question",
   dup: "duplicate",
   duplicate: "duplicate",
+  roadmap: "roadmap",
   invalid: "invalid",
   wontfix: "wontfix",
   stale: "stale",
@@ -59,8 +73,6 @@ const LABEL_ALIASES = {
 const LABEL_COLORS = {
   reviewing: "1d76db",
   claimed: "0e8a16",
-  "needs-info": "d876e3",
-  "needs-pancake": "d93f0b",
   P0: "b60205",
   P1: "d93f0b",
   P2: "fbca04",
@@ -115,6 +127,8 @@ export function parseCommands(commentBody) {
         .map(resolveLabelName)
         .filter(Boolean);
       if (labels.length > 0) commands.push({ type: verb, labels });
+    } else if (verb === "ready") {
+      commands.push({ type: "ready" });
     } else if (verb === "need-info" || verb === "needs-info") {
       commands.push({ type: "need-info" });
     } else if (verb === "close") {
@@ -128,6 +142,17 @@ export function parseCommands(commentBody) {
     }
   }
   return commands;
+}
+
+const TRIAGER_PR_COMMANDS = new Set(["label", "unlabel", "pancake"]);
+
+/** Whether someone with `role` may run `cmd`. Roles: maintainer, triager, none. */
+export function isAllowed(cmd, { role, isPR, actor }) {
+  if (role === "maintainer") return true;
+  if (role === "triager" && (!isPR || TRIAGER_PR_COMMANDS.has(cmd.type))) return true;
+  if (isPR) return false;
+  if (cmd.type === "claim") return !cmd.force;
+  return cmd.type === "unclaim" && (!cmd.target || sameLogin(cmd.target, actor));
 }
 
 class GitHubClient {
@@ -161,16 +186,17 @@ class GitHubClient {
     return { status: res.status, data: text ? JSON.parse(text) : null };
   }
 
-  async isMaintainer(username, allowlist) {
-    if (allowlist.has(username.toLowerCase())) return true;
+  async roleOf(username, allowlist) {
+    if (allowlist.has(username.toLowerCase())) return "maintainer";
     const { status, data } = await this.request(
       "GET",
       `/collaborators/${encodeURIComponent(username)}/permission`,
       undefined,
       [404, 403],
     );
-    if (status !== 200 || !data) return false;
-    return ["admin", "maintain", "write"].includes(data.permission);
+    if (status !== 200 || !data) return "none";
+    if (["admin", "maintain", "write"].includes(data.permission)) return "maintainer";
+    return ["triage", "moderate"].includes((data.role_name || "").toLowerCase()) ? "triager" : "none";
   }
 
   async reactComment(commentId, content = "+1") {
@@ -187,8 +213,8 @@ class GitHubClient {
     const encoded = encodeURIComponent(name);
     const { status } = await this.request("GET", `/labels/${encoded}`, undefined, [404]);
     if (status === 200) return;
-    const color = LABEL_COLORS[name] || "ededed";
-    await this.request("POST", "/labels", { name, color }, [422]);
+    const definition = LABEL_DEFINITIONS[name] || { color: LABEL_COLORS[name] || "ededed" };
+    await this.request("POST", "/labels", { name, ...definition }, [422]);
   }
 
   async addLabels(issueNumber, names) {
@@ -205,6 +231,15 @@ class GitHubClient {
     );
   }
 
+  /** Make `state` the only state label on the issue or PR. */
+  async setState(issueNumber, state, isPR) {
+    const issue = await this.getIssue(issueNumber);
+    const existing = (issue.labels || []).map((label) => label.name);
+    const { add, remove } = planStateChange(existing, state, isPR);
+    if (add.length > 0) await this.addLabels(issueNumber, add);
+    for (const name of remove) await this.removeLabel(issueNumber, name);
+  }
+
   async comment(issueNumber, body) {
     await this.request("POST", `/issues/${issueNumber}/comments`, { body });
   }
@@ -217,6 +252,30 @@ class GitHubClient {
 
 function sameLogin(a, b) {
   return (a || "").toLowerCase() === (b || "").toLowerCase();
+}
+
+async function claimAsContributor(gh, { issue, issueNumber, actor, others }) {
+  const ready = (issue.labels || []).some((label) => label.name === ISSUE_STATES.READY);
+  if (issue.state !== "open" || !ready) {
+    await gh.comment(
+      issueNumber,
+      `@${actor} thanks for offering! This issue is not marked \`ready\` yet, so its scope may still change. Please claim it once it is.\n\n感谢愿意帮忙！本 issue 还没有标为 \`ready\`（可开工），范围可能还会变，标上之后再来认领吧。`,
+    );
+    return;
+  }
+  if (others.length > 0) {
+    const names = others.map((u) => `@${u}`).join(", ");
+    await gh.comment(
+      issueNumber,
+      `@${actor}, ${names} is already working on this. You can offer to help here, or pick another \`ready\` issue.\n\n${names} 已经在做了。可以在这里问问要不要帮忙，或者挑另一个 \`ready\` 的 issue。`,
+    );
+    return;
+  }
+  await gh.request("POST", `/issues/${issueNumber}/assignees`, { assignees: [actor] }, [422]);
+  await gh.comment(
+    issueNumber,
+    `@${actor} it's yours. Open a PR to \`dev\` with \`Closes #${issueNumber}\`, or comment \`/unclaim\` if your plans change.\n\n已指派给你。请向 \`dev\` 提 PR 并写上 \`Closes #${issueNumber}\`；如果没空做了，评论 \`/unclaim\` 即可释放。`,
+  );
 }
 
 async function runSelfTest() {
@@ -251,6 +310,24 @@ async function runSelfTest() {
   assert.deepEqual(parseCommands("/assign @foo @bar"), [
     { type: "assign", users: ["foo", "bar"] },
   ]);
+
+  assert.deepEqual(parseCommands("/ready"), [{ type: "ready" }]);
+
+  const guest = { role: "none", isPR: false, actor: "ann" };
+  assert.equal(isAllowed({ type: "claim", force: false }, guest), true);
+  assert.equal(isAllowed({ type: "claim", force: true }, guest), false);
+  assert.equal(isAllowed({ type: "claim", force: false }, { ...guest, isPR: true }), false);
+  assert.equal(isAllowed({ type: "unclaim", target: null }, guest), true);
+  assert.equal(isAllowed({ type: "unclaim", target: "Ann" }, guest), true);
+  assert.equal(isAllowed({ type: "unclaim", target: "bob" }, guest), false);
+  for (const type of ["ready", "label", "close", "assign", "ci", "pancake"]) {
+    assert.equal(isAllowed({ type }, guest), false);
+  }
+  const triager = { role: "triager", isPR: false, actor: "ann" };
+  assert.equal(isAllowed({ type: "close" }, triager), true);
+  assert.equal(isAllowed({ type: "close" }, { ...triager, isPR: true }), false);
+  assert.equal(isAllowed({ type: "pancake" }, { ...triager, isPR: true }), true);
+  assert.equal(isAllowed({ type: "close" }, { ...triager, role: "maintainer", isPR: true }), true);
   console.log("maintainer-commands self-test passed.");
 }
 
@@ -272,8 +349,8 @@ async function main() {
   const issueUrl = process.env.ISSUE_HTML_URL || "";
   const issueTitle = process.env.ISSUE_TITLE || "";
 
-  const commands = parseCommands(commentBody);
-  if (!commands.length) {
+  const requested = parseCommands(commentBody);
+  if (!requested.length) {
     console.log("No slash commands detected outside code blocks.");
     return;
   }
@@ -284,9 +361,10 @@ async function main() {
     : new Set();
 
   const gh = new GitHubClient(owner, repo, token);
-  const authorized = await gh.isMaintainer(actor, allowlist);
-  if (!authorized) {
-    console.log(`Ignored slash command from non-maintainer @${actor}.`);
+  const role = await gh.roleOf(actor, allowlist);
+  const commands = requested.filter((cmd) => isAllowed(cmd, { role, isPR, actor }));
+  if (!commands.length) {
+    console.log(`Ignored slash command from @${actor} (role: ${role}).`);
     return;
   }
 
@@ -297,6 +375,10 @@ async function main() {
       const issue = await gh.getIssue(issueNumber);
       const existing = (issue.assignees || []).map((a) => a.login);
       const others = existing.filter((u) => !sameLogin(u, actor));
+      if (role === "none") {
+        await claimAsContributor(gh, { issue, issueNumber, actor, others });
+        continue;
+      }
       if (others.length > 0 && !cmd.force) {
         await gh.comment(
           issueNumber,
@@ -325,6 +407,7 @@ async function main() {
     } else if (cmd.type === "unclaim") {
       const issue = await gh.getIssue(issueNumber);
       const existing = (issue.assignees || []).map((a) => a.login);
+      if (role === "none" && !existing.some((u) => sameLogin(u, actor))) continue;
       const toRemove = cmd.target
         ? existing.filter((u) => sameLogin(u, cmd.target))
         : existing.some((u) => sameLogin(u, actor))
@@ -366,14 +449,26 @@ async function main() {
         await gh.comment(issueNumber, `✅ 已指派给 ${mentions} 跟进处理。`);
       }
     } else if (cmd.type === "label") {
-      await gh.addLabels(issueNumber, cmd.labels);
-      await gh.removeLabel(issueNumber, "needs-triage");
+      const states = cmd.labels.filter((name) => stateSet(isPR).has(name));
+      const others = cmd.labels.filter((name) => !states.includes(name));
+      if (others.length > 0) await gh.addLabels(issueNumber, others);
+      if (states.length > 0) await gh.setState(issueNumber, states.at(-1), isPR);
     } else if (cmd.type === "unlabel") {
       for (const name of cmd.labels) {
         await gh.removeLabel(issueNumber, name);
       }
+    } else if (cmd.type === "ready") {
+      if (isPR) {
+        await gh.comment(issueNumber, "ℹ️ `/ready` 仅在 Issue 下可用。");
+        continue;
+      }
+      await gh.setState(issueNumber, ISSUE_STATES.READY, false);
+      await gh.comment(
+        issueNumber,
+        `✅ This issue is ready to work on. Comment \`/claim\` to take it, then open a PR with \`Closes #${issueNumber}\`.\n\n本 issue 已可开工。评论 \`/claim\` 即可认领，提 PR 时请写上 \`Closes #${issueNumber}\`。`,
+      );
     } else if (cmd.type === "need-info") {
-      await gh.addLabels(issueNumber, ["needs-info"]);
+      await gh.setState(issueNumber, isPR ? PR_STATES.AUTHOR : ISSUE_STATES.INFO, isPR);
       await gh.comment(
         issueNumber,
         [
@@ -496,7 +591,7 @@ async function main() {
         await gh.comment(issueNumber, notes.join("\n\n"));
       }
     } else if (cmd.type === "pancake") {
-      await gh.addLabels(issueNumber, ["needs-pancake"]);
+      await gh.setState(issueNumber, ISSUE_STATES.DECISION, isPR);
       const noteLine = cmd.note ? `\n> **初审说明**：${cmd.note}` : "";
       await gh.comment(
         issueNumber,
