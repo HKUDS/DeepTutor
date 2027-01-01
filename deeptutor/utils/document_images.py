@@ -26,7 +26,7 @@ text keeps an unnumbered note so their existence is not silently erased.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 import io
 import logging
@@ -523,7 +523,12 @@ def _normalise_ext(ext: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def extract_docx_rich(data: bytes, *, budget: ImageBudget | None = None) -> DocxRich:
+def extract_docx_rich(
+    data: bytes,
+    *,
+    budget: ImageBudget | None = None,
+    prepare_xml: Callable[[Any], None] | None = None,
+) -> DocxRich:
     """Walk ``word/document.xml`` once, collecting ordered paragraphs and images.
 
     Only the main body is mined (header/footer images are decoration). A
@@ -540,6 +545,8 @@ def extract_docx_rich(data: bytes, *, budget: ImageBudget | None = None) -> Docx
         names = set(zf.namelist())
         rel_targets = _office_rels(zf, "word/_rels/document.xml.rels")
         root = _parse_xml(zf.read("word/document.xml"))
+        if prepare_xml is not None:
+            prepare_xml(root)
 
         paragraphs: list[str] = []
         for node in docx_paragraphs(root):
