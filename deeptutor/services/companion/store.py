@@ -54,6 +54,24 @@ CREATE TABLE IF NOT EXISTS follow_ups (
     reason TEXT,
     source_turn_id TEXT
 );
+CREATE TABLE IF NOT EXISTS background_tasks (
+    task_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    companion_id TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    source_event TEXT NOT NULL,
+    request_json TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'queued',
+    start_event TEXT NOT NULL UNIQUE,
+    revision INTEGER NOT NULL DEFAULT 1,
+    applied INTEGER NOT NULL DEFAULT 0,
+    progress_json TEXT NOT NULL DEFAULT '[]',
+    result TEXT NOT NULL DEFAULT '',
+    reply_event TEXT UNIQUE,
+    created_at_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS background_by_owner ON background_tasks(user_id,companion_id,topic);
 CREATE TABLE IF NOT EXISTS events (
     event_id TEXT PRIMARY KEY,
     companion_id TEXT NOT NULL,
@@ -129,6 +147,7 @@ CREATE TABLE IF NOT EXISTS settings (
 
 # 旧库只包含到期事件，均归入主会话。先拿写锁再检查字段，支持多个进程同时启动。
 _EVENT_COLUMNS = {
+    "lane_key": "TEXT NOT NULL DEFAULT ''",
     "topic": "TEXT NOT NULL DEFAULT 'companion:main'",
     "input_version": "INTEGER NOT NULL DEFAULT 0",
     "channel": "TEXT NOT NULL DEFAULT ''",
@@ -211,6 +230,12 @@ class CompanionStore:
             )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS events_parent ON events(parent_id) WHERE status='steering'"
+            )
+            if "lane_key" not in columns:
+                conn.execute("UPDATE events SET lane_key='channel:'||topic")
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS events_lane ON events"
+                " (companion_id, user_id, lane_key, status, input_version)"
             )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS events_topic ON events"

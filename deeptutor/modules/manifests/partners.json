@@ -35,7 +35,7 @@
         "name": "partner",
         "description": "Personal learning companion for an authenticated Partner session.",
         "stages": ["responding"],
-        "tools_used": ["partner_read", "partner_search", "partner_memorize", "companion_agreement", "stay_quiet", "set_follow_up", "select_daily_question", "answer_daily_question", "check_later"]
+        "tools_used": ["partner_read", "partner_search", "partner_memorize", "companion_agreement", "stay_quiet", "set_follow_up", "select_daily_question", "answer_daily_question", "check_later", "delegate_task", "list_tasks", "update_task", "cancel_task"]
       },
       "order": 20
     }
@@ -46,6 +46,9 @@
     },
     "partner_core": {
       "class_path": "deeptutor.capabilities.partner.loop:PartnerExtension"
+    },
+    "partner_tasks": {
+      "class_path": "deeptutor.capabilities.partner.tasks:TaskExtension"
     },
     "partner_proactive": {
       "class_path": "deeptutor.capabilities.partner.loop:PartnerProactiveExtension"
@@ -100,6 +103,22 @@
     "answer_daily_question": {
       "class_path": "deeptutor.capabilities.partner.daily_answer:AnswerDailyQuestionTool",
       "order": 107
+    },
+    "delegate_task": {
+      "class_path": "deeptutor.capabilities.partner.tasks:DelegateTask",
+      "order": 109
+    },
+    "list_tasks": {
+      "class_path": "deeptutor.capabilities.partner.tasks:ListTasks",
+      "order": 110
+    },
+    "update_task": {
+      "class_path": "deeptutor.capabilities.partner.tasks:UpdateTask",
+      "order": 111
+    },
+    "cancel_task": {
+      "class_path": "deeptutor.capabilities.partner.tasks:CancelTask",
+      "order": 112
     },
     "check_later": {
       "class_path": "deeptutor.capabilities.partner.tools:CheckLaterTool",

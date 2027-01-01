@@ -772,6 +772,7 @@ export default function PartnerChat({
         event?: StreamEvent;
         failure?: unknown;
         activity_id?: string;
+        attachments?: unknown;
         channel?: string;
         external?: boolean;
         supports_steering?: boolean;
@@ -1057,6 +1058,7 @@ export default function PartnerChat({
                   ? data.timestamp
                   : new Date().toISOString(),
               delivery: incomingDelivery,
+              attachments: normalizeHistoryAttachments(data.attachments),
             },
           ];
         });
