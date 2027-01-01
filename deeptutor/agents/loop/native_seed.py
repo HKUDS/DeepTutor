@@ -147,6 +147,13 @@ async def native_seed(
                 context_window=pipeline.llm_config.context_window,
                 model=pipeline.model,
                 max_tokens=pipeline.loop_max_tokens,
+                binding=getattr(pipeline.llm_config, "binding", None),
+                base_url=str(
+                    getattr(pipeline.llm_config, "base_url", "")
+                    or getattr(pipeline.llm_config, "effective_url", "")
+                    or ""
+                )
+                or None,
             ),
             "outputTokens": provider["completion"].get("max_tokens")
             or provider["completion"].get("max_completion_tokens")
@@ -159,6 +166,13 @@ async def native_seed(
                 model=pipeline.model,
                 context_window=pipeline.llm_config.context_window,
                 source=getattr(pipeline.llm_config, "context_window_source", None),
+                binding=getattr(pipeline.llm_config, "binding", None),
+                base_url=str(
+                    getattr(pipeline.llm_config, "base_url", "")
+                    or getattr(pipeline.llm_config, "effective_url", "")
+                    or ""
+                )
+                or None,
             ),
         },
         "tools": specs,

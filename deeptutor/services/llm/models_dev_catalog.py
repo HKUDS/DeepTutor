@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 import gzip
 import json
 import logging
+import math
+import os
 from pathlib import Path
 import re
 import threading
@@ -361,16 +363,27 @@ def distill_models_dev_payload(
                 entry["out"] = outputs
 
             ctx = limit.get("context")
-            if isinstance(ctx, (int, float)) and not isinstance(ctx, bool) and ctx > 0:
+            if (
+                isinstance(ctx, (int, float))
+                and not isinstance(ctx, bool)
+                and math.isfinite(ctx)
+                and ctx > 0
+            ):
                 entry["ctx"] = int(ctx)
             max_out = limit.get("output")
-            if isinstance(max_out, (int, float)) and not isinstance(max_out, bool) and max_out > 0:
+            if (
+                isinstance(max_out, (int, float))
+                and not isinstance(max_out, bool)
+                and math.isfinite(max_out)
+                and max_out > 0
+            ):
                 entry["out_max"] = int(max_out)
 
             cost_out = cost.get("output")
             if (
                 isinstance(cost_out, (int, float))
                 and not isinstance(cost_out, bool)
+                and math.isfinite(cost_out)
                 and cost_out >= 0
             ):
                 entry["co"] = round(float(cost_out), 4)
@@ -520,6 +533,45 @@ def _build_index(
     )
 
 
+def refreshed_catalog_cache_path() -> Path:
+    """Shared on-disk cache for an online refresh, so every worker sees it."""
+    from deeptutor.runtime.home import get_runtime_data_root
+
+    return get_runtime_data_root() / "cache" / "models_dev_catalog.json.gz"
+
+
+def _load_cached_index() -> _CatalogIndex | None:
+    path = refreshed_catalog_cache_path()
+    try:
+        if not path.is_file():
+            return None
+        payload = json.loads(gzip.decompress(path.read_bytes()).decode("utf-8"))
+        if not isinstance(payload, Mapping):
+            return None
+        fetched_at = payload.get("fetched_at")
+        return _build_index(
+            payload,
+            source="remote",
+            fetched_at=str(fetched_at) if fetched_at else None,
+        )
+    except Exception:
+        logger.warning("Ignoring unreadable models.dev catalog cache at %s", path, exc_info=True)
+        return None
+
+
+def _write_cached_snapshot(snapshot: Mapping[str, Any]) -> None:
+    path = refreshed_catalog_cache_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+        tmp.write_bytes(encode_snapshot_gzip(snapshot))
+        os.replace(tmp, path)
+    except OSError:
+        logger.warning(
+            "Could not persist refreshed models.dev catalog cache at %s", path, exc_info=True
+        )
+
+
 def _load_bundled_index() -> _CatalogIndex:
     if not BUNDLED_SNAPSHOT_PATH.is_file():
         logger.warning("Bundled models.dev snapshot not found at %s", BUNDLED_SNAPSHOT_PATH)
@@ -544,16 +596,25 @@ def _get_index() -> _CatalogIndex:
     global _active_index
     with _catalog_lock:
         if _active_index is None:
-            _active_index = _load_bundled_index()
+            _active_index = _load_cached_index() or _load_bundled_index()
         return _active_index
 
 
+def _clear_cached_index() -> None:
+    path = refreshed_catalog_cache_path()
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        logger.warning("Could not remove models.dev catalog cache at %s", path, exc_info=True)
+
+
 def reset_models_dev_catalog() -> None:
-    """Reset in-memory catalog state back to lazy bundled-snapshot loading."""
+    """Reset catalog state back to the bundled snapshot, dropping any refresh cache."""
     global _active_index, _last_refresh_error
     with _catalog_lock:
         _active_index = None
         _last_refresh_error = None
+        _clear_cached_index()
 
 
 def get_models_dev_catalog_status() -> dict[str, Any]:
@@ -595,11 +656,9 @@ async def refresh_models_dev_catalog(
                 raw_data,
                 snapshot_date=fetched_now.strftime("%Y-%m-%d"),
             )
-            new_index = _build_index(
-                snapshot,
-                source="remote",
-                fetched_at=fetched_now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            )
+            fetched_at = fetched_now.strftime("%Y-%m-%dT%H:%M:%SZ")
+            snapshot["fetched_at"] = fetched_at
+            new_index = _build_index(snapshot, source="remote", fetched_at=fetched_at)
         except httpx.TimeoutException as exc:
             msg = "Timed out while fetching models.dev catalog."
             with _catalog_lock:
@@ -615,12 +674,13 @@ async def refresh_models_dev_catalog(
             with _catalog_lock:
                 _last_refresh_error = msg
             raise ModelsDevRefreshError(msg) from exc
-        except (ValueError, TypeError) as exc:
+        except (ValueError, TypeError, OverflowError) as exc:
             msg = f"Invalid models.dev catalog payload: {exc}"
             with _catalog_lock:
                 _last_refresh_error = msg
             raise ModelsDevRefreshError(msg) from exc
 
+        _write_cached_snapshot(snapshot)
         with _catalog_lock:
             _active_index = new_index
             _last_refresh_error = None
@@ -748,9 +808,10 @@ def lookup_catalog_context_window(
     model_id: str | None,
     *,
     binding: str | None = None,
+    base_url: str | None = None,
 ) -> int | None:
     """Resolve published total context capacity for *model_id*, or ``None`` if ambiguous."""
-    rec = lookup_catalog_model(model_id, binding=binding)
+    rec = lookup_catalog_model(model_id, binding=binding, base_url=base_url)
     if rec is not None and rec.context_window is not None:
         return rec.context_window
 
