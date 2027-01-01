@@ -417,7 +417,7 @@ def _collect_material(trace_count: int) -> _Material:
     # One ordering across everything, then take the head. Over-fetching above
     # is what makes the cut meaningful: filtering after a limit would let a run
     # of placeholder titles eat the whole allowance.
-    hits.sort(key=lambda hit: (hit.ts != "", hit.ts), reverse=True)
+    hits.sort(key=recall.recency_key, reverse=True)
     for hit in hits:
         if len(topics) >= trace_count:
             break
