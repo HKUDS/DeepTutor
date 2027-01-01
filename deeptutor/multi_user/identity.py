@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
 import logging
+import os
 from pathlib import Path
 import secrets
 import threading
@@ -166,7 +168,50 @@ def _read_users_document(path: Path) -> tuple[dict[str, Any], str]:
     return {}, ""
 
 
+@dataclass(frozen=True)
+class _UsersSnapshot:
+    """Canonical accounts together with the file state they were read from."""
+
+    path: Path
+    signature: tuple[int, ...]
+    users: dict[str, dict[str, Any]]
+
+
+# A file changed this recently may be changed again without a visible change to
+# its timestamps, because some filesystems record them in steps of up to two seconds.
+_SNAPSHOT_SETTLE_NS = 2_000_000_000
+# Guarded by ``_USERS_WRITE_LOCK``. The records are shared between requests, so
+# they must be copied before they leave this module.
+_users_snapshot: _UsersSnapshot | None = None
+
+
+def _store_signature(stat: os.stat_result) -> tuple[int, ...]:
+    return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+def _remember_users(stat: os.stat_result, users: dict[str, dict[str, Any]]) -> None:
+    """Keep ``users`` for later reads of the same, settled store file.
+
+    ``stat`` must be taken before the file is read. A write that lands during
+    the read then leaves a signature the next lookup cannot match.
+    """
+    global _users_snapshot
+    if time.time_ns() - max(stat.st_mtime_ns, stat.st_ctime_ns) < _SNAPSHOT_SETTLE_NS:
+        return
+    _users_snapshot = _UsersSnapshot(USERS_FILE, _store_signature(stat), users)
+
+
+def _copy_record(record: dict[str, Any]) -> dict[str, Any]:
+    """Copy one account; only the nested values need the slower deep copy."""
+    return {
+        key: deepcopy(value) if isinstance(value, (dict, list)) else value
+        for key, value in record.items()
+    }
+
+
 def _write_users(users: dict[str, dict[str, Any]]) -> None:
+    global _users_snapshot
+    _users_snapshot = None
     # Every writer -- registration, admin provisioning, role/disable changes,
     # legacy migration -- funnels through here, so this check is a backstop that
     # any future writer inherits. Registration is the one existing writer that
@@ -285,22 +330,71 @@ def load_users(  # nosec B107 - empty defaults mean "no env fallback supplied".
     env_username: str = "",
     env_password_hash: str = "",
 ) -> dict[str, dict[str, Any]]:
-    """Load canonical users, migrating legacy records and env fallback in memory."""
+    """Load canonical users, migrating legacy records and env fallback in memory.
+
+    The result is the caller's own copy. Use :func:`load_user` when only one
+    account is needed: its cost does not grow with the number of accounts.
+    """
     with _USERS_WRITE_LOCK:
-        return _load_users_locked(env_username, env_password_hash)
+        stored = _stored_users_locked(env_username, env_password_hash)
+        users = {username: _copy_record(record) for username, record in stored.items()}
+
+    # The bootstrap admin is merged in whenever it is configured, not only when
+    # the store is empty. Falling back to it only for an empty store locked the
+    # operator who bootstrapped the deployment out of their own instance the
+    # moment the first real account was written (#849). A stored record with the
+    # same username wins, so the account can later be adopted into the store.
+    # The merge is deliberately in-memory only; no write path passes the env
+    # arguments, so the bootstrap hash is never persisted into ``users.json``
+    # where a rotation of ``auth.json`` could no longer supersede it.
+    if env_username and env_password_hash and env_username not in users:
+        return {env_username: _env_admin_record(env_password_hash), **users}
+    return users
 
 
-def _load_users_locked(env_username: str, env_password_hash: str) -> dict[str, dict[str, Any]]:
+def load_user(  # nosec B107 - empty defaults mean "no env fallback supplied".
+    username: str,
+    env_username: str = "",
+    env_password_hash: str = "",
+) -> dict[str, Any] | None:
+    """Return a copy of one account, with the same precedence as ``load_users``."""
+    with _USERS_WRITE_LOCK:
+        record = _stored_users_locked(env_username, env_password_hash).get(username)
+        if record is not None:
+            return _copy_record(record)
+    if env_username and env_password_hash and username == env_username:
+        return _env_admin_record(env_password_hash)
+    return None
+
+
+def _stored_users_locked(env_username: str, env_password_hash: str) -> dict[str, dict[str, Any]]:
+    """Return the canonical stored accounts; the result is shared and read-only.
+
+    Every authenticated request comes through here, so an unchanged store is
+    recognised from its file signature instead of being parsed again. Edits by
+    another worker or an operator change the signature and are read at once.
+    """
     migrate_legacy_multi_user_tree()
     users: dict[str, dict[str, Any]] | None = None
     problem = ""
+    stat: os.stat_result | None = None
     try:
-        USERS_FILE.stat()
+        stat = USERS_FILE.stat()
     except FileNotFoundError:
         users = _migrate_legacy_users()
     except OSError as exc:
         problem = str(exc)
     else:
+        snapshot = _users_snapshot
+        if (
+            snapshot is not None
+            and snapshot.path == USERS_FILE
+            and snapshot.signature == _store_signature(stat)
+        ):
+            _ensure_primary_workspace_owner(
+                snapshot.users, env_username if env_password_hash else ""
+            )
+            return snapshot.users
         users, problem = _read_users_document(USERS_FILE)
     if problem:
         _warn_unreadable_store(USERS_FILE, problem)
@@ -323,25 +417,13 @@ def _load_users_locked(env_username: str, env_password_hash: str) -> dict[str, d
 
     if changed:
         _write_users(canonical)
+    elif stat is not None and not problem:
+        _remember_users(stat, canonical)
 
     # An unreadable store is not a first boot. Never infer ownership from
     # the bootstrap overlay until we can inspect the existing accounts.
     if not problem:
         _ensure_primary_workspace_owner(canonical, env_username if env_password_hash else "")
-
-    # The bootstrap admin is merged in whenever it is configured, not only when
-    # the store is empty. Falling back to it only for an empty store locked the
-    # operator who bootstrapped the deployment out of their own instance the
-    # moment the first real account was written (#849). A stored record with the
-    # same username wins, so the account can later be adopted into the store.
-    # The merge is deliberately in-memory only; no write path passes the env
-    # arguments, so the bootstrap hash is never persisted into ``users.json``
-    # where a rotation of ``auth.json`` could no longer supersede it.
-    if env_username and env_password_hash and env_username not in canonical:
-        merged = {env_username: _env_admin_record(env_password_hash)}
-        merged.update(canonical)
-        return merged
-
     return canonical
 
 
@@ -482,13 +564,14 @@ def list_user_info(  # nosec B107 - empty defaults mean "no env fallback supplie
 
 
 def get_user(username: str) -> dict[str, Any] | None:
-    return load_users().get(username)
+    return load_user(username)
 
 
 def get_user_by_id(user_id: str) -> tuple[str, dict[str, Any]] | None:
-    for username, record in load_users().items():
-        if str(record.get("id") or "") == user_id:
-            return username, record
+    with _USERS_WRITE_LOCK:
+        for username, record in _stored_users_locked("", "").items():
+            if str(record.get("id") or "") == user_id:
+                return username, _copy_record(record)
     return None
 
 

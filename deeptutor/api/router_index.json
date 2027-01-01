@@ -1,5 +1,162 @@
 {
-  "fingerprint": "01a0b2da07736e62ec5ffe69e5ca7997c6ab11911e5bfe9d6128d5a054d8018e",
+  "fingerprint": {
+    "__init__.py": {
+      "sha256": "787d275a3b7ed8e0e33fa30b766325fe581ca03d6709ea74787a9424e4e3d359"
+    },
+    "_partners_channel_schema.py": {
+      "sha256": "4c66783e1686cf721b11f1f746580f4de562f9d7506b0b6aec868f3e39091f73"
+    },
+    "agent_config.py": {
+      "sha256": "515a4e4cf2e35195ec614bc124d506cd896ff7c1fe41c7286a63f42cc4a01a87"
+    },
+    "attachments.py": {
+      "sha256": "a62c7b0206122e85452216976fa38d4a697e59e18227fba798ccc99ceab1f241"
+    },
+    "auth.py": {
+      "sha256": "3186ef85bbaaa0c029cc6ce89a9a967774ec503a350b25290a99ddec6d993a94"
+    },
+    "book.py": {
+      "sha256": "7fed4ee5ed9ebea244160763556814fb19fbf359b6b3efcae9c23db4172d57af"
+    },
+    "calendar.py": {
+      "sha256": "2592e8d7e5c36afefc5b877aceade198a6a26a0f73a91e4596693c3af0326307"
+    },
+    "capabilities.py": {
+      "sha256": "6c28ce2cf5ed8d4bb0a08ff3889e3ef1a70fa94d7c20ae12b33f0120065d87bd"
+    },
+    "capabilities_settings.py": {
+      "sha256": "f1f414bcb1ffa9ee1f939a21d2660e9af4b07c39376b1f6d854066fef70f988e"
+    },
+    "co_writer.py": {
+      "sha256": "bf135cd000071772d1c84c6a05fc3ef59bad56045a21334ddf657db9ead5649f"
+    },
+    "creations.py": {
+      "sha256": "221cd3ca4501066a826401bcd79a6b82c55cc3f413d36958bf9ccc1d4a673be6"
+    },
+    "dashboard.py": {
+      "sha256": "2a8af42596b98dbfcca6a8d2005ca1f36948c7b86520b317d401d81aaf5de64f"
+    },
+    "feedback.py": {
+      "sha256": "cfaaefb0c6a96595e26bccdfb4f051b23e394275c25d7e94167ac9a8b50304c6"
+    },
+    "file_library.py": {
+      "sha256": "1ece5197bd4d4cb35aaab2a2491c568196313745f499f9a79810a6b9d10a2779"
+    },
+    "file_preview.py": {
+      "sha256": "ce9c73cc09ffb07c6e33cc72fd91a3734a0ae7f995856f47051465630c182c69"
+    },
+    "imports.py": {
+      "sha256": "0b391d5fe945b6404f43c00f136314bd9c3473bc349dbe385e023ff0155cd034"
+    },
+    "knowledge.py": {
+      "sha256": "420118f3b406c493537dbd64de60b6edffe42f16768bb2a02def0b3395d84fb6"
+    },
+    "learning_journal.py": {
+      "sha256": "a0f128465812e7e16852757167f8e804fa8c782bd0b5618d0dd91c027bea165f"
+    },
+    "marginnote4.py": {
+      "sha256": "0bfd755f683d67da9599096b6340068c01bc41a1ab60c252f8045a940e0e4b13"
+    },
+    "mastery_path.py": {
+      "sha256": "34ac2dc8622809d193f5684ce591b2c662447d58aed9c63434cb6517eb193e5d"
+    },
+    "mcp_settings.py": {
+      "sha256": "4787a534650f000b20f15ba7749506c4579901f3ceff1f9a0a680033406d569e"
+    },
+    "memory.py": {
+      "sha256": "31a3e5151c48b21a92c42ff3aa25543394aea4b27b638047dbb312a247fc31d6"
+    },
+    "modules.py": {
+      "sha256": "83770b4c55edb92293a8a3e85067906b32cb0f999546fbc8d0c61f7e77b531ae"
+    },
+    "multi_user.py": {
+      "sha256": "64865ff232927e2e9a027dbd62d95c460857a943f3cbd8303a8d320238932637"
+    },
+    "notebook.py": {
+      "sha256": "ecfcfcea554f48da3be220d4031d46b4d257ba3bffd384fc236ce241eacd1848"
+    },
+    "outputs.py": {
+      "sha256": "b0880a931f576d27d981184b362cb440d0ff0474db21d36de68621806cd8e0c6"
+    },
+    "partner_groups.py": {
+      "sha256": "5648a3e67efdd1162e0334f91c868832439b83147599f311d312d6e65393cc22"
+    },
+    "partners.py": {
+      "sha256": "731ac55942c38ad5509a4e078883a6eb8b5b275ea42c6d0e79be39548b366f09"
+    },
+    "personas.py": {
+      "sha256": "02173860034f5eff0f99551169ea9a50031bcd02c955defef02f1ab4a282f041"
+    },
+    "plugins.py": {
+      "sha256": "1b149c069737f01116f35a450be1d5aa79fe0e76bd98fa64b68c8967f3b5dad8"
+    },
+    "practice.py": {
+      "sha256": "52352438934eb965427ae4d35de4a6d9551695629a0b02402567694ed538ca0e"
+    },
+    "question.py": {
+      "sha256": "005ade831d653dff55fb5a73f8867041c4312b86f1a9ee3c8674a55d92146a82"
+    },
+    "question_notebook.py": {
+      "sha256": "e4f5de4b2e632e48c8f677f23f4431c80d7c0fb3904f23e42860aed746f16d1f"
+    },
+    "quiz_judge.py": {
+      "sha256": "e0c84b4c3471ab180a5934f47eaf42654d7a6fd10965857f0755854ccb76279f"
+    },
+    "reading.py": {
+      "sha256": "98deec1eca9827fb6a1903d04e74cf371487a801d6cb3a67be7a611bf3a755a8"
+    },
+    "reading_extensions.py": {
+      "sha256": "a06feac6ccb5d736bcf874c51360ea9329409c4b17ceb4aa709dba4bdfde7be8"
+    },
+    "render_storage.py": {
+      "sha256": "ae8f35ce320f227dad18d86882ec1ad954e18e572a652a5ab8da1ea905d5839c"
+    },
+    "sessions.py": {
+      "sha256": "6cb78392e1d44eb9293e57b476d8247e4936647f70ec0854c555932f344ca1bc"
+    },
+    "settings.py": {
+      "sha256": "14260399119f1e30185d076a5c1ae0ce5ec7dab070e2cbc7c8aeeb2b08b22b9a"
+    },
+    "skills.py": {
+      "sha256": "e77c9a0b48f83db2f0003ca45b4651ddb5a4a24f70f5d7aadefa828ea99559eb"
+    },
+    "space_cli_apps.py": {
+      "sha256": "7cb7125b80e23cf3a88a447746ba62db6d1389ea5e3270dedf5667fee99228f4"
+    },
+    "space_mcp.py": {
+      "sha256": "967203b9021057aff7b2502684ff8a4c035d92446aafd439f6af547f1a9ae420"
+    },
+    "subagents.py": {
+      "sha256": "7857f5c8a6fd8282dd4a76ee367be96cf7cc4056439f950ee15dca6d651c95c2"
+    },
+    "system.py": {
+      "sha256": "69ec6ad577bb4fea44bbf186489c388c157aa2aa5e028fefed65c9ca052b135c"
+    },
+    "task_board.py": {
+      "sha256": "66ad0b23888cf0f835b81680a59576e86ae3d52ad5fdaba20ed379f0d4d016b1"
+    },
+    "tools.py": {
+      "sha256": "f00daa8009ed310364715af4574275ab820e1aba9a316ca5c93a27b6a36e61a1"
+    },
+    "unified_ws.py": {
+      "sha256": "ab4b2b40db802ad6ed21b46abe62bc30e4c8d4cb68ee327ea334cc2c3025f0ab"
+    },
+    "video_learning.py": {
+      "sha256": "17b788db06433c9cc9c92efd3ba0e48114c9d0e32c97952ce09dc78ecfaf180e"
+    },
+    "visualizers.py": {
+      "sha256": "42c7c27d0ae707d23827ac4c11bc93d2545036917656cc121730e49f190ce3b0"
+    },
+    "voice.py": {
+      "sha256": "0aec765657d533144a0e9a5c0a2f99e764994234018584374065744b8d223a62"
+    },
+    "workspace.py": {
+      "sha256": "448984b1df93d6f1a72be7d54c7ae4f02a17536de373800751119236a4b8a0cd"
+    },
+    "workspace_files.py": {
+      "sha256": "c321d05f0630c4b0da146df6ee73714ad634e51b705beef19d7c0346bb565736"
+    }
+  },
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1479,6 +1636,14 @@
         "kind": "http",
         "methods": [
           "DELETE"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/pin",
+        "name": "set_topic_pinned",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {
@@ -3626,6 +3791,14 @@
         ]
       },
       {
+        "path": "/{session_id}/attachments/{attachment_id}/skill",
+        "name": "install_skill_from_attachment",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/{session_id}/quiz-results",
         "name": "record_quiz_results",
         "kind": "http",
@@ -3757,6 +3930,38 @@
       }
     ],
     "deeptutor.api.routers.practice:router": [
+      {
+        "path": "/duplicates/preview",
+        "name": "preview_duplicates",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/duplicates/archive",
+        "name": "archive_duplicates",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/duplicates/archived",
+        "name": "archived_duplicates",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/duplicates/restore",
+        "name": "restore_duplicate",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
       {
         "path": "/summary",
         "name": "summary",
@@ -4354,6 +4559,22 @@
         ]
       },
       {
+        "path": "/model-catalog/status",
+        "name": "get_model_catalog_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/model-catalog/refresh",
+        "name": "refresh_model_catalog_online",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/theme",
         "name": "update_theme",
         "kind": "http",
@@ -4732,6 +4953,22 @@
         ]
       },
       {
+        "path": "/registrations/{workspace_id}/removal-preview",
+        "name": "preview_workspace_removal",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/registrations/{workspace_id}/remove",
+        "name": "remove_registered_workspace",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "",
         "name": "get_workspace_settings",
         "kind": "http",
@@ -5106,6 +5343,30 @@
       {
         "path": "/install",
         "name": "install_skill",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{name}/share",
+        "name": "review_skill_share",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{name}/share/suggest",
+        "name": "suggest_skill_card",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{name}/share",
+        "name": "share_skill_to_eduhub",
         "kind": "http",
         "methods": [
           "POST"

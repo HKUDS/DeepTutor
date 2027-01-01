@@ -99,6 +99,22 @@ def test_recent_keeps_only_the_newest_of_a_repeated_label(
     assert hits[0].days_ago == 1
 
 
+def test_recent_compares_instants_before_deduplication(monkeypatch: pytest.MonkeyPatch) -> None:
+    _stub_stamps(
+        monkeypatch,
+        {
+            "book": [
+                _stamp("Chain rule", "2026-08-10T14:00:00+08:00"),
+                _stamp("chain RULE", "2026-08-10T07:00:00Z"),
+            ]
+        },
+    )
+
+    hits = recall.recent(days=None)
+
+    assert [hit.ts for hit in hits] == ["2026-08-10T07:00:00Z"]
+
+
 def test_recent_same_label_on_different_surfaces_is_kept(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

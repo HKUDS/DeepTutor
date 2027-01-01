@@ -802,6 +802,13 @@ def test_local_cli_options_are_version_and_backend_specific(monkeypatch, tmp_pat
     command = str(executable)
     options = mineru_backend._local_parse_options
     config = MinerUConfig()
+    for version in ("", "unrecognized", "2.6.1", "mineru, version 2.6.1"):
+        mineru_backend._cached_cli_version.cache_clear()
+        monkeypatch.setattr(mineru_backend, "local_cli_version", lambda _cmd, v=version: v)
+        saved = MinerUConfig(model_version="pipeline")
+        assert options(command, saved) == []
+        with pytest.raises(MinerUError, match="cannot apply the selected parsing options"):
+            options(command, MinerUConfig(model_version="pipeline", is_ocr=True))
     for version in ("", "unrecognized"):
         mineru_backend._cached_cli_version.cache_clear()
         monkeypatch.setattr(mineru_backend, "local_cli_version", lambda _cmd, v=version: v)

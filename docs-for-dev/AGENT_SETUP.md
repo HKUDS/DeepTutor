@@ -124,6 +124,16 @@ The process environment variable `DEEPTUTOR_STREAM_IDLE_TIMEOUT_SECONDS`
 overrides the saved setting. Invalid values fall back to 90 seconds, and
 changes apply to the next provider call without a restart.
 
+The other three waits of one request — opening the connection, sending the
+request and waiting for a free pooled connection — default to 60 seconds each.
+Only a provider that makes its own HTTP calls reads them, which today is the
+OpenAI Codex sign-in; SDK-backed providers keep the limits their SDK sets.
+Set `llm_connect_timeout_seconds`, `llm_write_timeout_seconds` and
+`llm_pool_timeout_seconds` in the same file, or override one with
+`DEEPTUTOR_LLM_CONNECT_TIMEOUT_SECONDS`, `DEEPTUTOR_LLM_WRITE_TIMEOUT_SECONDS`
+or `DEEPTUTOR_LLM_POOL_TIMEOUT_SECONDS`. Values are clamped to 5–300 seconds
+and apply to the next request.
+
 Write a UTF-8 JSON file such as `setup.json`, replacing the model placeholder
 with the user's choice:
 

@@ -262,6 +262,11 @@ def check_local_cli_version(command: str, *, model_version: str) -> str:
     """Reject only choices the installed CLI cannot honor."""
     backend = canonical_mineru_backend("local", model_version)
     version, supported, _warning = local_cli_compatibility(command)
+    # Older saved installations used "pipeline" as the default while the
+    # CLI ran without flags. Preserve that operation on legacy/unknown CLIs
+    # without advertising an explicit backend switch they cannot perform.
+    if backend == "pipeline" and supported == (MINERU_DEFAULT_LOCAL_BACKEND,):
+        return version
     if backend not in supported:
         raise MinerUError(
             f"Local MinerU CLI {version or 'with an unknown version'} does not support "
@@ -276,7 +281,11 @@ def _local_parse_options(command: str | None, config: MinerUConfig) -> list[str]
         return []
     version = check_local_cli_version(command, model_version=config.model_version)
     backend = canonical_mineru_backend("local", config.model_version)
-    if not mineru_version_is_current(version) and backend == MINERU_DEFAULT_LOCAL_BACKEND:
+    version_match = _VERSION_LINE.fullmatch(version)
+    legacy_default = backend == MINERU_DEFAULT_LOCAL_BACKEND or (
+        backend == "pipeline" and not (version_match and version_match.group(1) == "3")
+    )
+    if not mineru_version_is_current(version) and legacy_default:
         if (
             not config.enable_formula
             or not config.enable_table

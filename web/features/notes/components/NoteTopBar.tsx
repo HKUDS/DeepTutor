@@ -41,6 +41,7 @@ export default function NoteTopBar({
   onInsertFavorite,
   onExport,
   onImport,
+  onArchive,
   onDelete,
 }: {
   page: NotePage | null
@@ -61,6 +62,7 @@ export default function NoteTopBar({
   onInsertFavorite: () => void
   onExport: (format: 'md' | 'docx' | 'anki') => void
   onImport?: () => void
+  onArchive?: (page: NotePage) => void
   onDelete?: (page: NotePage) => void
 }) {
   const { t } = useTranslation()
@@ -128,6 +130,7 @@ export default function NoteTopBar({
             onInsertFavorite={onInsertFavorite}
             onExport={onExport}
             onImport={onImport}
+            onArchive={onArchive}
             onDelete={onDelete}
           />
         )}
