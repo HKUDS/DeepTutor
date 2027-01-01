@@ -23,4 +23,4 @@ contributors:
 2. 试着问“第 3 讲和第 5 讲怎样定义抽样误差？请分别列出讲义和页码。”
 3. 点开引用，核对原文。如果缺少一份讲义，给出文件名，让导师重新检索。
 
-参见[核对附件引用](/zh-cn/docs/learn/ask-with-a-source/)。
+参见[核对附件引用](/zh-cn/manual/university/course-reading/)。

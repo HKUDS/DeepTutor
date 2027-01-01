@@ -23,4 +23,4 @@ contributors:
 2. Ask a question that ties two lectures together, such as “Compare how lectures 3 and 5 define sampling error. Cite the lecture and page for each claim.”
 3. Open the cited passages and check them before you rely on the answer. If a lecture is missing, name its title and ask the tutor to search the knowledge base again.
 
-[Check a citation from attached material](/docs/learn/ask-with-a-source/)
+[Check a citation from attached material](/manual/university/course-reading/)
