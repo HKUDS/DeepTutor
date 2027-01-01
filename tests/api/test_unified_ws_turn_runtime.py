@@ -1088,6 +1088,7 @@ def _pictured_document(kind, body):
         ("docx", 200000, 150000, False),
         ("pptx", 200000, 150000, False),
         ("txt", 10, 20, True),
+        ("zip", 200000, 150000, True),
         ("docx", 75, 2000, True),
         ("pptx", 75, 2000, True),
     ],
@@ -1120,12 +1121,25 @@ async def test_replay_keeps_stored_document_text(
     limits = (20_000_000, 25_000_000, per_doc, total)
     monkeypatch.setattr(document_extractor, "_current_limits", lambda: limits)
     duplicates = kind == "txt" and per_doc > 10
-    if duplicates:
-        uploads = [("one", b"Optics"), ("two", b"Algebra")]
+    if kind == "zip":
+        from io import BytesIO
+        from zipfile import ZipFile
+
+        data = BytesIO()
+        with ZipFile(data, "w") as archive:
+            archive.writestr("notes.txt", b"a" * 12_000)
+        uploads = [
+            ("one", "notes.zip", data.getvalue()),
+            ("two", "book.txt", b"b" * 9_980),
+            ("three", "solution.txt", b"Answer is 42."),
+        ]
+    elif duplicates:
+        uploads = [("one", "notes.txt", b"Optics"), ("two", "notes.txt", b"Algebra")]
     elif kind == "txt":
-        uploads = [("one", b"a" * 50)]
+        uploads = [("one", "notes.txt", b"a" * 50)]
     else:
-        uploads = [("one", _pictured_document(kind, "a" * (149950 if total == 150000 else 20)))]
+        body = "a" * (149950 if total == 150000 else 20)
+        uploads = [("one", f"notes.{kind}", _pictured_document(kind, body))]
 
     def request():
         return {
@@ -1135,10 +1149,10 @@ async def test_replay_keeps_stored_document_text(
                 {
                     "type": "file",
                     "id": key,
-                    "filename": f"notes.{kind}",
+                    "filename": filename,
                     "base64": base64.b64encode(text).decode(),
                 }
-                for key, text in uploads
+                for key, filename, text in uploads
             ],
         }
 
@@ -1151,10 +1165,10 @@ async def test_replay_keeps_stored_document_text(
     docs = [a for a in saved["attachments"] if a["type"] == "file"]
     assert len(docs) == len(uploads)
     assert all(a["extracted_text"] and not a["base64"] for a in docs)
-    if kind != "txt":
+    if kind in {"docx", "pptx"}:
         assert "embedded images from this file" in docs[0]["extracted_text"]
     if tighten:
-        limits = (*limits[:2], 7, 12)
+        limits = (*limits[:2], 10_000, 20_000) if kind == "zip" else (*limits[:2], 7, 12)
     runtime = TurnRuntimeManager(store)
     _, retry = await runtime.regenerate_last_turn(
         session["id"], overrides={"replay_snapshot": True} if resend else None
@@ -1168,6 +1182,11 @@ async def test_replay_keeps_stored_document_text(
         async for _ in runtime.subscribe_turn(fresh["id"], after_seq=0):
             pass
         assert replay != first
+        if kind == "zip":
+            if capability == "chat":
+                assert replay[1]["at-three"] == "Answer is 42."
+            else:
+                assert "[File: solution.txt]\nAnswer is 42." in replay[0]
         assert replay == captured[2]
         return
     assert replay == first

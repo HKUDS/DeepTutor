@@ -221,11 +221,33 @@ def _limit_document(text: str, original: int, per_doc: int, remaining: int | Non
     return body
 
 
-def _limit_replayed_text(text: str, saved: dict | None, per_doc: int, remaining: int) -> str:
+_TURN_NOTICE = re.compile(r"\.\.\. \(truncated, (\d{1,20}) chars total; turn quota hit\)\Z")
+
+
+def _limit_replayed_text(
+    text: str, saved: dict | None, per_doc: int, remaining: int, *, is_archive: bool
+) -> str:
+    if is_archive:
+        # describe_zip clips the preview itself, without a per-document notice.
+        # Only the turn limit can add a suffix to a stored ZIP preview.
+        original = len(text)
+        if saved:
+            original = saved["original"]
+            remaining = min(remaining, saved["remaining"])
+        elif (turn := _TURN_NOTICE.search(text)) and int(turn[1]) > turn.start():
+            original = int(turn[1])
+            remaining = min(remaining, turn.start())
+        return _limit_document(text, min(original, per_doc), per_doc, remaining)
+
     if saved:
-        # Never enlarge the saved prefix when settings have been relaxed.
-        per_doc = min(per_doc, saved["per_doc"])
-        remaining = min(remaining, saved["remaining"])
+        # Rebuild notices under today's limits whenever the saved prefix is
+        # sufficient. Otherwise retain the limit that cut off the source text.
+        needed = min(saved["original"], per_doc, remaining)
+        if needed > min(saved["per_doc"], saved["remaining"]):
+            if saved["per_doc"] <= saved["remaining"]:
+                per_doc = saved["per_doc"]
+            else:
+                remaining = saved["remaining"]
         body = _limit_document(text, saved["original"], per_doc, remaining)
         return body + text[saved["image_offset"] :]
 
@@ -241,7 +263,7 @@ def _limit_replayed_text(text: str, saved: dict | None, per_doc: int, remaining:
         r"\n\[\d+ more embedded images in this file not attached \(count/size limit\)\]\Z", "", body
     )
     images = text[len(body) :]
-    turn = re.search(r"\.\.\. \(truncated, (\d{1,20}) chars total; turn quota hit\)\Z", body)
+    turn = _TURN_NOTICE.search(body)
     if turn and int(turn[1]) > turn.start():
         # The turn cut may have removed part of the earlier notice, including
         # the source length. Preserve the known intermediate count.
@@ -1564,7 +1586,11 @@ def extract_documents_from_records(
                     )
                 else:
                     text = _limit_replayed_text(
-                        replay_text, replay_limits, max_chars_per_doc, remaining
+                        replay_text,
+                        replay_limits,
+                        max_chars_per_doc,
+                        remaining,
+                        is_archive=is_archive,
                     )
                     record["extracted_text"] = text
                     record["extracted_chars"] = len(text)
