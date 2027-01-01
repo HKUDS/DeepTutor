@@ -66,6 +66,16 @@ const choiceQuestion: QuizQuestion = {
   difficulty: "easy",
 };
 
+const multipleSelectQuestion: QuizQuestion = {
+  question_id: "q_ms",
+  question: "Which of these are prime numbers?",
+  question_type: "multiple_select",
+  options: { A: "2", B: "4", C: "5", D: "9" },
+  correct_answer: "A,C",
+  explanation: "2 and 5 are prime.",
+  difficulty: "easy",
+};
+
 const conceptQuestion: QuizQuestion = {
   question_id: "q_2",
   question: "The Earth is perfectly flat.",
@@ -182,6 +192,67 @@ describe("QuizViewer smoke", () => {
       screen.getByRole("button", { name: /AI Judge/ }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Check Answer/ })).toBeNull();
+  });
+
+  it("exposes independent pressed states for multiple-select options", async () => {
+    const user = userEvent.setup();
+    renderViewer([multipleSelectQuestion]);
+    const first = screen.getByRole("button", { name: /2/ });
+    const third = screen.getByRole("button", { name: /5/ });
+
+    expect(first).toHaveAttribute("aria-pressed", "false");
+    await user.click(first);
+    await user.click(third);
+    expect(first).toHaveAttribute("aria-pressed", "true");
+    await user.click(first);
+    expect(first).toHaveAttribute("aria-pressed", "false");
+    expect(third).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("grades multiple_select by exact set match (order-free)", async () => {
+    const user = userEvent.setup();
+    renderViewer([multipleSelectQuestion]);
+    expect(screen.getByText("Select all that apply.")).toBeInTheDocument();
+    // Pick C then A — order must not matter.
+    await user.click(screen.getByRole("button", { name: /5/ }));
+    await user.click(screen.getByRole("button", { name: /2/ }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    expect(screen.getByText("Correct")).toBeInTheDocument();
+  });
+
+  it("marks a partial multiple_select answer incorrect", async () => {
+    const user = userEvent.setup();
+    renderViewer([multipleSelectQuestion]);
+    await user.click(screen.getByRole("button", { name: /2/ }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    expect(screen.getByText("Incorrect")).toBeInTheDocument();
+    // Both correct options highlight green after submission.
+    expect(screen.getByRole("button", { name: /5/ }).className).toContain(
+      "border-green-500",
+    );
+  });
+
+  it("paints a wrong multiple_select pick red, unlike an unselected option", async () => {
+    const user = userEvent.setup();
+    renderViewer([multipleSelectQuestion]);
+    // A,B,C against correct A,C: B is a wrong pick, D merely unselected.
+    await user.click(screen.getByRole("button", { name: /2/ }));
+    await user.click(screen.getByRole("button", { name: /4/ }));
+    await user.click(screen.getByRole("button", { name: /5/ }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    expect(screen.getByText("Incorrect")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /4/ }).className).toContain(
+      "border-red-400",
+    );
+    expect(screen.getByRole("button", { name: /9/ }).className).not.toContain(
+      "border-red-400",
+    );
+    expect(screen.getByRole("button", { name: /2/ }).className).toContain(
+      "border-green-500",
+    );
+    expect(screen.getByRole("button", { name: /5/ }).className).toContain(
+      "border-green-500",
+    );
   });
 
   it("marks a wrong choice selection as incorrect and highlights both options", async () => {
