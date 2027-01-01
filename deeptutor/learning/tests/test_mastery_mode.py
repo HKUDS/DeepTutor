@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import time
 
 import pytest
 
@@ -27,6 +28,8 @@ from deeptutor.learning.storage import LearningStore
 from deeptutor.tools.mastery_tool import (
     MasteryAssessTool,
     MasteryBuildTool,
+    MasteryDeferObjectiveTool,
+    MasteryGradeTool,
     MasteryModeTool,
     MasteryQuizTool,
     MasteryReviseTool,
@@ -212,6 +215,220 @@ async def test_review_may_re_examine_something_already_mastered_even_when_not_du
         explanation="复习时又讲了一遍。",
     )
     assert again.success is True
+
+
+@pytest.mark.asyncio
+async def test_a_choice_label_is_assessed_as_the_statement_the_learner_picked(path_id, monkeypatch):
+    """A statement-choice card sends only its label as the learner message.
+
+    Grading that letter as the Feynman explanation always fails. The stored
+    option body is what the learner actually chose, so the assessor must see
+    the statement instead.
+    """
+    from deeptutor.learning import semantic_assessment
+    from deeptutor.learning.models import (
+        InteractionStatus,
+        MasteryInteraction,
+        PendingOption,
+        PendingQuestion,
+    )
+
+    await _build(path_id)
+    kp = f"{path_id}_m0_kp0"
+    question = PendingQuestion(
+        question_id="choice-1",
+        knowledge_point_id=kp,
+        question_type="choice",
+        prompt="Which statement is fully correct?",
+        expected_answer="C",
+        options=[
+            PendingOption(label="A", body="A statement with a sign error."),
+            PendingOption(
+                label="C",
+                body="The complete correct statement the learner selected.",
+            ),
+        ],
+    )
+    interaction = MasteryInteraction(
+        interaction_id="choice-1",
+        path_id=path_id,
+        question=question,
+        status=InteractionStatus.GRADED,
+        session_id="session-1",
+        user_answer="C",
+        result={"is_correct": True, "result": "correct"},
+    )
+    store = LearningStore()
+    store.mutate(path_id, lambda tx: tx.put_interaction(interaction))
+
+    seen: list[str] = []
+
+    async def judge(_config, items):
+        seen.extend(item["answer"] for item in items)
+        return {
+            item["question_id"]: semantic_assessment.Verdict(
+                result="correct", confidence=0.99, feedback="ok"
+            )
+            for item in items
+        }
+
+    monkeypatch.setattr(semantic_assessment, "judge_answers", judge)
+    result = await MasteryAssessTool().execute(
+        _mastery_path_id=path_id,
+        _mastery_session_mode=STUDY,
+        _session_id="session-1",
+        _mastery_answer_question_id="choice-1",
+        knowledge_point_id=kp,
+        _learner_message="C",
+    )
+
+    assert result.success, result.content
+    assert seen == ["The complete correct statement the learner selected."]
+
+
+@pytest.mark.asyncio
+async def test_choice_label_is_not_restored_from_another_sessions_question(path_id, monkeypatch):
+    """An old choice from a different conversation must not be graded here."""
+    from deeptutor.learning import semantic_assessment
+    from deeptutor.learning.models import (
+        InteractionStatus,
+        MasteryInteraction,
+        PendingOption,
+        PendingQuestion,
+    )
+
+    await _build(path_id)
+    kp = f"{path_id}_m0_kp0"
+    question = PendingQuestion(
+        question_id="choice-other-session",
+        knowledge_point_id=kp,
+        question_type="choice",
+        prompt="Which statement is fully correct?",
+        expected_answer="C",
+        options=[
+            PendingOption(label="C", body="Option statement from another session."),
+        ],
+    )
+    interaction = MasteryInteraction(
+        interaction_id="choice-other-session",
+        path_id=path_id,
+        question=question,
+        status=InteractionStatus.GRADED,
+        session_id="session-other",
+        user_answer="C",
+        result={"is_correct": True, "result": "correct"},
+    )
+    store = LearningStore()
+    store.mutate(path_id, lambda tx: tx.put_interaction(interaction))
+
+    seen: list[str] = []
+
+    async def judge(_config, items):
+        seen.extend(item["answer"] for item in items)
+        return {
+            item["question_id"]: semantic_assessment.Verdict(
+                result="incorrect", confidence=0.99, feedback="not bound"
+            )
+            for item in items
+        }
+
+    monkeypatch.setattr(semantic_assessment, "judge_answers", judge)
+    await MasteryAssessTool().execute(
+        _mastery_path_id=path_id,
+        _mastery_session_mode=STUDY,
+        _session_id="session-current",
+        _mastery_answer_question_id="choice-other-session",
+        knowledge_point_id=kp,
+        _learner_message="C",
+    )
+
+    assert seen == ["C"]
+
+
+@pytest.mark.asyncio
+async def test_choice_label_is_not_restored_from_an_older_question(path_id, monkeypatch):
+    """A newer question in the same session must not fall back to an older one."""
+    from deeptutor.learning import semantic_assessment
+    from deeptutor.learning.models import (
+        InteractionStatus,
+        MasteryInteraction,
+        PendingOption,
+        PendingQuestion,
+    )
+
+    await _build(path_id)
+    kp = f"{path_id}_m0_kp0"
+
+    def interaction(
+        question_id: str,
+        *,
+        created_at: float,
+        answer: str,
+        option: str,
+    ) -> MasteryInteraction:
+        return MasteryInteraction(
+            interaction_id=question_id,
+            path_id=path_id,
+            question=PendingQuestion(
+                question_id=question_id,
+                knowledge_point_id=kp,
+                question_type="choice",
+                prompt="Which statement is fully correct?",
+                expected_answer=answer,
+                options=[PendingOption(label=answer, body=option)],
+            ),
+            status=InteractionStatus.GRADED,
+            session_id="session-1",
+            user_answer=answer,
+            created_at=created_at,
+            result={"is_correct": True, "result": "correct"},
+        )
+
+    store = LearningStore()
+    store.mutate(
+        path_id,
+        lambda tx: (
+            tx.put_interaction(
+                interaction(
+                    "choice-old",
+                    created_at=1.0,
+                    answer="C",
+                    option="Option statement from the older question.",
+                )
+            ),
+            tx.put_interaction(
+                interaction(
+                    "choice-new",
+                    created_at=2.0,
+                    answer="B",
+                    option="Option statement from the newer question.",
+                )
+            ),
+        ),
+    )
+
+    seen: list[str] = []
+
+    async def judge(_config, items):
+        seen.extend(item["answer"] for item in items)
+        return {
+            item["question_id"]: semantic_assessment.Verdict(
+                result="incorrect", confidence=0.99, feedback="not bound"
+            )
+            for item in items
+        }
+
+    monkeypatch.setattr(semantic_assessment, "judge_answers", judge)
+    await MasteryAssessTool().execute(
+        _mastery_path_id=path_id,
+        _mastery_session_mode=STUDY,
+        _session_id="session-1",
+        _mastery_answer_question_id="choice-new",
+        knowledge_point_id=kp,
+        _learner_message="C",
+    )
+
+    assert seen == ["C"]
 
 
 # ── switching ──────────────────────────────────────────────────────────────
@@ -419,6 +636,219 @@ def _pack(language: str) -> dict:
 
     prompts = Path(__file__).resolve().parents[2] / "capabilities" / "mastery" / "prompts"
     return yaml.safe_load((prompts / language / "mastery_loop.yaml").read_text(encoding="utf-8"))
+
+
+@pytest.mark.asyncio
+async def test_due_review_in_study_switches_to_review_and_returns_to_study(path_id):
+    """When a due review interrupts study, the study->review->study sequence works end-to-end."""
+    await MasteryBuildTool().execute(
+        _mastery_path_id=path_id,
+        _mastery_session_mode=OUTLINE,
+        path_name="Addition",
+        modules=[
+            {
+                "name": "Basics",
+                "knowledge_points": [
+                    {"name": "Objective A", "type": "memory"},
+                    {"name": "Objective B", "type": "memory"},
+                ],
+            }
+        ],
+    )
+    kp_a, kp_b = f"{path_id}_m0_kp0", f"{path_id}_m0_kp1"
+    quiz, grade, status_tool = MasteryQuizTool(), MasteryGradeTool(), MasteryStatusTool()
+
+    async def pose(kp: str, mode: str, prompt: str = "What is 2 + 2?", expected: str = "4"):
+        return await quiz.execute(
+            _mastery_path_id=path_id,
+            _mastery_session_mode=mode,
+            knowledge_point_id=kp,
+            question=prompt,
+            expected_answer=expected,
+            question_type="short",
+        )
+
+    mastered = False
+    for _ in range(3):
+        assert (await pose(kp_a, STUDY)).success is True
+        graded = await grade.execute(
+            _mastery_path_id=path_id, _mastery_session_mode=STUDY, answer="4"
+        )
+        assert graded.success is True
+        mastered = json.loads(graded.content)["mastered"]
+    assert mastered is True
+
+    before_due = json.loads(
+        (await status_tool.execute(_mastery_path_id=path_id, _mastery_session_mode=STUDY)).content
+    )
+    assert before_due["next"]["action"] == "probe"
+    assert before_due["next"]["knowledge_point_id"] == kp_b
+
+    store = LearningStore()
+    progress = store.load(path_id)
+    assert progress is not None and progress.review_queue
+    for task in progress.review_queue:
+        task.due_at = time.time() - 60
+    store.save(progress)
+
+    when_due = json.loads(
+        (await status_tool.execute(_mastery_path_id=path_id, _mastery_session_mode=STUDY)).content
+    )
+    assert when_due["mode"] == STUDY
+    assert when_due["next"]["action"] == "review"
+    assert when_due["next"]["knowledge_point_id"] == kp_a
+
+    bound: list[str] = []
+    switched_to_review = await MasteryModeTool().execute(
+        _mastery_path_id=path_id,
+        _mastery_session_mode=STUDY,
+        _bind_active_mode=bound.append,
+        mode=REVIEW,
+        reason="due review",
+    )
+    assert switched_to_review.success is True
+    assert bound[-1] == REVIEW
+
+    assert (await pose(kp_a, bound[-1], "Refresh: what is 2 + 2?")).success is True
+    review_grade = await grade.execute(
+        _mastery_path_id=path_id, _mastery_session_mode=bound[-1], answer="4"
+    )
+    assert review_grade.success is True
+
+    after_review = json.loads(
+        (
+            await status_tool.execute(_mastery_path_id=path_id, _mastery_session_mode=bound[-1])
+        ).content
+    )
+    assert after_review["next"]["action"] == "probe"
+    assert after_review["next"]["knowledge_point_id"] == kp_b
+
+    # Unmastered Objective B stays gated until switching back to study.
+    assert (await pose(kp_b, bound[-1], "What is 3 + 3?", "6")).success is False
+
+    switched_to_study = await MasteryModeTool().execute(
+        _mastery_path_id=path_id,
+        _mastery_session_mode=bound[-1],
+        _bind_active_mode=bound.append,
+        mode=STUDY,
+        reason="back to study",
+    )
+    assert switched_to_study.success is True
+    assert bound[-1] == STUDY
+    assert (await pose(kp_b, bound[-1], "What is 3 + 3?", "6")).success is True
+
+
+@pytest.mark.asyncio
+async def test_declining_due_review_in_study_can_continue_to_next_unmastered_objective(path_id):
+    """If the learner declines a due review in study, defer refuses the mastered item,
+    full mastery_status exposes the next unmastered objective, and study accepts quizzing it."""
+    await MasteryBuildTool().execute(
+        _mastery_path_id=path_id,
+        _mastery_session_mode=OUTLINE,
+        path_name="Addition",
+        modules=[
+            {
+                "name": "Basics",
+                "knowledge_points": [
+                    {"name": "Objective A", "type": "memory"},
+                    {"name": "Objective B", "type": "memory"},
+                ],
+            }
+        ],
+    )
+    kp_a, kp_b = f"{path_id}_m0_kp0", f"{path_id}_m0_kp1"
+    quiz, grade, status_tool, defer_tool = (
+        MasteryQuizTool(),
+        MasteryGradeTool(),
+        MasteryStatusTool(),
+        MasteryDeferObjectiveTool(),
+    )
+
+    for _ in range(3):
+        posed = await quiz.execute(
+            _mastery_path_id=path_id,
+            _mastery_session_mode=STUDY,
+            knowledge_point_id=kp_a,
+            question="What is 2 + 2?",
+            expected_answer="4",
+            question_type="short",
+        )
+        assert posed.success is True
+        graded = await grade.execute(
+            _mastery_path_id=path_id, _mastery_session_mode=STUDY, answer="4"
+        )
+        assert graded.success is True
+
+    store = LearningStore()
+    progress = store.load(path_id)
+    assert progress is not None and progress.review_queue
+    for task in progress.review_queue:
+        task.due_at = time.time() - 60
+    store.save(progress)
+
+    brief = json.loads(
+        (
+            await status_tool.execute(
+                _mastery_path_id=path_id, _mastery_session_mode=STUDY, _working_brief=True
+            )
+        ).content
+    )
+    assert brief["next"]["action"] == "review"
+    assert brief["next"]["knowledge_point_id"] == kp_a
+    brief_kp_ids = [kp["id"] for m in brief["map"]["modules"] for kp in m["knowledge_points"]]
+    assert brief_kp_ids == [kp_a]
+
+    deferred = await defer_tool.execute(_mastery_path_id=path_id, _mastery_session_mode=STUDY)
+    assert deferred.success is False
+    assert "already mastered" in deferred.content
+
+    full_status = json.loads(
+        (await status_tool.execute(_mastery_path_id=path_id, _mastery_session_mode=STUDY)).content
+    )
+    full_kp_ids = [kp["id"] for m in full_status["map"]["modules"] for kp in m["knowledge_points"]]
+    assert kp_b in full_kp_ids
+
+    continued = await quiz.execute(
+        _mastery_path_id=path_id,
+        _mastery_session_mode=STUDY,
+        knowledge_point_id=kp_b,
+        question="What is 3 + 3?",
+        expected_answer="6",
+        question_type="short",
+    )
+    assert continued.success is True
+    # Objective A remains due in the review queue for later.
+    refreshed = store.load(path_id)
+    assert refreshed is not None
+    assert any(
+        task.knowledge_point_id == kp_a and task.due_at <= time.time()
+        for task in refreshed.review_queue
+    )
+
+
+def test_review_playbook_routes_due_reviews_through_review_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The review playbook bullet and session.study must agree on due reviews in study mode."""
+    monkeypatch.chdir(tmp_path)
+    for language in ("zh", "en"):
+        pack = _pack(language)
+        study = pack["session"]["study"]
+        review_lines = [
+            line for line in pack["playbook"].splitlines() if line.startswith("- **`review`**")
+        ]
+        assert len(review_lines) == 1, language
+        bullet = review_lines[0]
+        for token in ("`mastery_mode`", "`mastery_status`", "`review`", "`study`", "`next`"):
+            assert token in bullet, (language, token)
+        if language == "en":
+            assert "when a review is due, offer to switch" in study
+            assert "switch back to `study`" in bullet
+            assert "keep studying" in bullet
+        else:
+            assert "有到期复习时，提议切过去" in study
+            assert "切回 `study`" in bullet
+            assert "继续学新内容" in bullet
 
 
 def test_study_never_offers_to_do_the_reviewing_itself(

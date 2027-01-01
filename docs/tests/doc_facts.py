@@ -20,7 +20,7 @@ from pathlib import Path
 import re
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DOCS_ROOT = REPO_ROOT / "docs" / "src" / "content" / "docs"
+DOCS_ROOT = REPO_ROOT / "docs" / "pages"
 SURFACE_PATH = REPO_ROOT / "docs" / "tests" / "docs_surface.json"
 
 
@@ -32,12 +32,12 @@ def documentation_pages(locale: str = "all") -> list[Path]:
     ``zh-cn/`` mirror, and a check that silently covered only one of them would
     have passed on 58 of 116 pages while reporting nothing.
     """
-    pages = sorted(path for pattern in ("*.md", "*.mdx") for path in DOCS_ROOT.rglob(pattern))
+    pages = sorted(DOCS_ROOT.rglob("*.md"))
     if locale == "all":
         return pages
     if locale == "zh":
-        return [page for page in pages if "zh-cn" in page.relative_to(DOCS_ROOT).parts]
-    return [page for page in pages if "zh-cn" not in page.relative_to(DOCS_ROOT).parts]
+        return [page for page in pages if page.relative_to(DOCS_ROOT).parts[:1] == ("zh-cn",)]
+    return [page for page in pages if page.relative_to(DOCS_ROOT).parts[:1] == ("en",)]
 
 
 def page_body(page: Path) -> str:

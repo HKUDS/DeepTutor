@@ -46,6 +46,18 @@ def test_missing_success_falls_back_to_the_error_marker() -> None:
     assert [q["question_id"] for q in got] == ["1", "3"]
 
 
+def test_unresolved_validation_issues_are_not_extracted() -> None:
+    """``issues`` surviving repair means still invalid — not gradable."""
+    summary = {
+        "results": [
+            {"qa_pair": _qa("1"), "metadata": {}},
+            {"qa_pair": _qa("2"), "metadata": {"issues": ["duplicate_json_keys"]}},
+        ]
+    }
+    got = QuizGenerator._extract_questions(summary)
+    assert [q["question_id"] for q in got] == ["1"]
+
+
 def test_malformed_entries_are_skipped_not_crashed() -> None:
     summary = {"results": ["nonsense", None, 42, {"qa_pair": "not a dict"}]}
     assert QuizGenerator._extract_questions(summary) == []
@@ -151,3 +163,28 @@ def test_progress_reaches_the_books_own_stream() -> None:
     assert "get_book_bus(ctx.book_id)" in source, (
         "quiz must publish into the book's long-lived bus, not a throwaway one"
     )
+
+
+def test_quiz_forwards_the_books_entire_scope_only_when_rag_enabled(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock, Mock
+
+    from deeptutor.book.blocks.base import BlockContext
+    from deeptutor.book.models import Block, BlockType, Chapter, Page
+
+    pipeline = Mock()
+    pipeline.run = AsyncMock(return_value={"summary": {"results": [{"qa_pair": _qa("1")}]}})
+    monkeypatch.setattr("deeptutor.agents.question.pipeline.QuestionPipeline", lambda **_: pipeline)
+    monkeypatch.setattr("deeptutor.book.event_hub.get_book_bus", lambda _: object())
+    ctx = BlockContext(
+        book_id="example",
+        chapter=Chapter(title="Motion"),
+        page=Page(),
+        block=Block(type=BlockType.QUIZ),
+        knowledge_bases=["mechanics", "calculus"],
+    )
+    for enabled in (True, False):
+        ctx.rag_enabled = enabled
+        asyncio.run(QuizGenerator()._generate(ctx))
+        request = pipeline.run.await_args.kwargs["context"]
+        assert request.knowledge_bases == (ctx.knowledge_bases if enabled else [])

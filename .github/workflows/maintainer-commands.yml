@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   dispatch:
-    name: Execute maintainer slash command
+    name: Execute slash command
     runs-on: ubuntu-latest
     if: >-
       github.event.comment.user.type != 'Bot' &&
@@ -27,6 +27,7 @@ jobs:
         contains(github.event.comment.body, '/assign') ||
         contains(github.event.comment.body, '/label') ||
         contains(github.event.comment.body, '/unlabel') ||
+        contains(github.event.comment.body, '/ready') ||
         contains(github.event.comment.body, '/need-info') ||
         contains(github.event.comment.body, '/needs-info') ||
         contains(github.event.comment.body, '/close') ||
@@ -45,6 +46,7 @@ jobs:
           sparse-checkout: |
             .github/maintainers.yml
             .github/scripts/maintainer-commands.mjs
+            .github/scripts/workflow-states.mjs
 
       - name: Run maintainer command handler
         run: node .github/scripts/maintainer-commands.mjs

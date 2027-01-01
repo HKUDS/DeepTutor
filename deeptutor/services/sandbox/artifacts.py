@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass
-import mimetypes
 import os
 from pathlib import Path
 from urllib.parse import quote
 
 from deeptutor.services.path_service import PathService, get_path_service
+from deeptutor.utils.filenames import file_mime_type
 
 ArtifactFileSignature = tuple[int, int, int]
 ArtifactSnapshot = dict[str, ArtifactFileSignature]
@@ -175,7 +175,6 @@ def collect_public_artifact_batch(
 
             url = workspace_url("/files/outputs/" + quote(rel_posix, safe="/"))
             exposed_path = str(file_path.resolve())
-        mime_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
         artifacts.append(
             SandboxArtifact(
                 filename=file_path.name,
@@ -183,7 +182,7 @@ def collect_public_artifact_batch(
                 relative_path=rel_posix,
                 url=url,
                 size_bytes=stat.st_size,
-                mime_type=mime_type,
+                mime_type=file_mime_type(file_path.name),
             )
         )
 

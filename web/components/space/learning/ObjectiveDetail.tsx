@@ -30,6 +30,11 @@ export function ObjectiveDetail({
   return (
     <div className="mt-1 mb-2 ml-5 space-y-3 border-l border-[var(--border)] pl-3">
       <GateBar report={report} />
+      {report.repeated_failure_candidate && (
+        <Row label={t("Possible recurring difficulty")}>
+          {t("Repeated independent failures: {{count}}", { count: report.repeated_failure_candidate.count })}
+        </Row>
+      )}
 
       {report.review && (
         <Row label={t("Spaced review")}>

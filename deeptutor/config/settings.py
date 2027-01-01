@@ -2,8 +2,9 @@
 Configuration Settings for DeepTutor
 
 Environment Variables:
-    LLM_RETRY__MAX_RETRIES: Maximum retry attempts for LLM calls (default: 3)
-    LLM_RETRY__BASE_DELAY: Base delay between retries in seconds (default: 1.0)
+    LLM_RETRY__MAX_RETRIES: Retries of a background call, overriding
+        "llm_task_max_retries" in the system settings (default: 8)
+    LLM_RETRY__BASE_DELAY: Base delay between retries in seconds (default: 5.0)
     LLM_RETRY__EXPONENTIAL_BACKOFF: Whether to use exponential backoff (default: True)
 
     DEEPTUTOR_LIMITS__TOPIC_GENERATION__MAX_SOURCES: Sources a generated
@@ -27,7 +28,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class LLMRetryConfig(BaseModel):
-    max_retries: int = Field(default=8, description="Maximum retry attempts for LLM calls")
     base_delay: float = Field(default=5.0, description="Base delay between retries in seconds")
     exponential_backoff: bool = Field(
         default=True, description="Whether to use exponential backoff"

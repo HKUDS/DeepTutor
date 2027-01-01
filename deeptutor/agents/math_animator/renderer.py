@@ -32,6 +32,11 @@ QUALITY_FLAG_MAP = {
 class ManimRenderError(RuntimeError):
     """Raised when Manim rendering fails."""
 
+    def __init__(self, message: str, *, summary: str = "Manim rendering failed.") -> None:
+        super().__init__(message)
+        # Only this short, application-authored summary can enter Book diagnostics.
+        self.summary = summary
+
 
 class ManimRenderService:
     def __init__(
@@ -228,7 +233,10 @@ class ManimRenderService:
                 # The renderer's stderr is still the cause if the source file
                 # disappeared while Manim was running.
                 generated_code = ""
-            raise ManimRenderError(build_repair_error_message(detail, code=generated_code))
+            raise ManimRenderError(
+                build_repair_error_message(detail, code=generated_code),
+                summary=f"Manim exited with code {return_code}.",
+            )
 
     async def _emit_progress(self, message: str, raw: bool = False) -> None:
         if self.progress_callback is None:

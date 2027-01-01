@@ -222,6 +222,34 @@ test('a page load that never settles fails after its deadline', async () => {
   await new Promise(resolve => setImmediate(resolve));
 });
 
+test('bundled initialization and backend ignore user-site Python packages', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'Open DeepTutor test '));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const sourcePath = path.join(root, 'core');
+  const webPath = path.join(root, 'web');
+  await mkdir(path.join(sourcePath, 'deeptutor_cli'), { recursive: true });
+  await writeFile(path.join(sourcePath, 'deeptutor_cli/main.py'), '');
+  await mkdir(path.join(webPath, '.next'), { recursive: true });
+  await writeFile(path.join(webPath, 'server.js'), '');
+
+  const runtime = new SourceRuntime();
+  const calls = [];
+  runtime.group.run = async (_command, args) => { calls.push(args); };
+  runtime.group.spawn = (_command, args) => {
+    calls.push(args);
+    throw new Error('stop before launching the backend');
+  };
+  await runtime.start({
+    schemaVersion: 1, mode: 'bundled', sourcePath, webPath,
+    pythonPath: process.execPath, nodePath: process.execPath, runtimeHome: path.join(root, 'data'),
+  }, path.join(root, 'cache'));
+
+  assert.deepEqual(calls.map(args => args.slice(0, 4)), [
+    ['-s', '-m', 'deeptutor_cli.main', 'init'],
+    ['-s', '-m', 'deeptutor_cli.main', 'serve'],
+  ]);
+});
+
 test('public placeholders are patched in a cache, preserving immutable bundle', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'Open DeepTutor test '));
   t.after(() => rm(root, { recursive: true, force: true }));

@@ -219,6 +219,34 @@ def retrieve_visual(
     source_hash: str = "",
 ) -> VisualEvidence:
     """Exact references are resolved strictly; ambiguity never becomes similarity."""
+    # Lookup, source validation and pixels must observe the same raw/manifest
+    # transaction. Async callers offload this entire synchronous operation.
+    with VisualAssetStore(kb_dir).transaction():
+        return _retrieve_visual(
+            kb_dir,
+            kb_name,
+            query=query,
+            source_path=source_path,
+            asset_id=asset_id,
+            figure=figure,
+            page=page,
+            region=region,
+            source_hash=source_hash,
+        )
+
+
+def _retrieve_visual(
+    kb_dir: Path,
+    kb_name: str,
+    *,
+    query: str,
+    source_path: str,
+    asset_id: str,
+    figure: str,
+    page: int | None,
+    region: list[float] | None,
+    source_hash: str,
+) -> VisualEvidence:
     store = VisualAssetStore(kb_dir)
     records = store._read_manifest()
     explicit_labels = figure_labels(figure)

@@ -2,6 +2,7 @@
 
 import logging
 from typing import Any, Dict
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -20,37 +21,44 @@ class CohereEmbeddingAdapter(BaseEmbeddingAdapter):
     SUPPORTS_INPUT_TYPE = True
 
     MODELS_INFO = {
+        "embed-v5.0-pro": {
+            "dimensions": [256, 512, 768, 1024, 1536, 2048],
+            "default": 2048,
+            "multimodal": True,
+        },
+        "embed-v5.0-fast": {
+            "dimensions": [256, 512, 768, 1024, 1536, 2048],
+            "default": 2048,
+            "multimodal": True,
+        },
+        # Cohere itself defaults to 1536. Indexes built without a configured size
+        # hold 1024, and changing this would no longer match them.
         "embed-v4.0": {
             "dimensions": [256, 512, 1024, 1536],
             "default": 1024,
-            "api_version": "v2",
             "multimodal": True,
         },
-        "embed-english-v3.0": {
-            "dimensions": [1024],
-            "default": 1024,
-            "api_version": "v1",
-            "multimodal": False,
-        },
-        "embed-multilingual-v3.0": {
-            "dimensions": [1024],
-            "default": 1024,
-            "api_version": "v1",
-            "multimodal": False,
-        },
+        "embed-english-v3.0": {"dimensions": [1024], "default": 1024, "multimodal": False},
+        "embed-multilingual-v3.0": {"dimensions": [1024], "default": 1024, "multimodal": False},
         "embed-multilingual-light-v3.0": {
             "dimensions": [384],
             "default": 384,
-            "api_version": "v1",
             "multimodal": False,
         },
-        "embed-english-light-v3.0": {
-            "dimensions": [384],
-            "default": 384,
-            "api_version": "v1",
-            "multimodal": False,
-        },
+        "embed-english-light-v3.0": {"dimensions": [384], "default": 384, "multimodal": False},
     }
+
+    def _shape(self) -> str:
+        """Which request format to speak: the address decides, it serves only one.
+
+        Every current model is available on v2, so v1 is left to those who
+        address it on purpose.
+        """
+        path = urlsplit(self.base_url or "").path
+        for version in ("v1", "v2"):
+            if f"/{version}/" in path:
+                return version
+        return self.api_version or "v2"
 
     async def embed(self, request: EmbeddingRequest) -> EmbeddingResponse:
         headers = {
@@ -61,10 +69,7 @@ class CohereEmbeddingAdapter(BaseEmbeddingAdapter):
 
         model_name = request.model or self.model
         model_info = self.MODELS_INFO.get(model_name, {})
-        # `api_version` is now purely a request-shape selector (v1 vs v2 payload).
-        # The URL itself is whatever the user configured. Resolution order:
-        #   explicit self.api_version (catalog/env override) → MODELS_INFO entry → "v2"
-        api_version = self.api_version or model_info.get("api_version") or "v2"
+        api_version = self._shape()
         dimension = request.dimensions or self.dimensions
 
         input_type = request.input_type or "search_document"
@@ -97,8 +102,8 @@ class CohereEmbeddingAdapter(BaseEmbeddingAdapter):
             if request.contents:
                 # Cohere v2 multimodal: `inputs: [{content: [{type, text|image_url}]}]`
                 # We translate the simple [{text|image|video}] contract into v2's
-                # nested form. v2 cannot mix text+image in one input, so each
-                # content dict becomes its own input item.
+                # nested form. Each content dict is one input: Cohere would
+                # embed several parts of one input into a single vector.
                 inputs = []
                 for item in request.contents:
                     if not isinstance(item, dict):
@@ -164,13 +169,12 @@ class CohereEmbeddingAdapter(BaseEmbeddingAdapter):
     def get_model_info(self) -> Dict[str, Any]:
         model_info = self.MODELS_INFO.get(self.model, {})
         dimensions_list = model_info.get("dimensions", [])
-        api_version = self.api_version or model_info.get("api_version") or "v2"
         return {
             "model": self.model,
             "dimensions": model_info.get("default", self.dimensions),
             "supports_variable_dimensions": len(dimensions_list) > 1
             if isinstance(dimensions_list, list)
             else False,
-            "multimodal": bool(model_info.get("multimodal", False)) and api_version != "v1",
+            "multimodal": bool(model_info.get("multimodal", False)) and self._shape() != "v1",
             "provider": "cohere",
         }

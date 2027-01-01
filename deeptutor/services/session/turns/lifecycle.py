@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Callable
 import contextlib
-import hashlib
 import inspect
 import json
 import logging
@@ -14,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from deeptutor.core.stream import StreamEvent, StreamEventType
 from deeptutor.services.session.protocol import SessionStoreProtocol
-from deeptutor.services.session.scope import store_scope
+from deeptutor.services.session.scope import coordination_scope
 
 from .._turn_runtime_shared import (
     _coerce_bool,
@@ -52,10 +51,7 @@ class TurnLifecycle:
 
             turn_engine = get_turn_engine()
         self.turn_engine = turn_engine
-        scope_digest = hashlib.sha256(
-            store_scope(self.store).cache_key.encode("utf-8")
-        ).hexdigest()[:16]
-        self._coordination_scope = scope_digest
+        self._coordination_scope = coordination_scope(self.store)
         self._lock = asyncio.Lock()
         self._executions: dict[str, _TurnExecution] = {}
         self._accepting_turns = True
@@ -252,19 +248,24 @@ class TurnLifecycle:
                             execution.task.cancel()
                         return
                     if command.kind == "submit_user_reply":
+                        version = command.payload.get("waiting_version")
+                        if version is not None:
+                            turn = await self.store.get_turn(execution.turn_id)
+                            if not turn or turn.get("state_version") != version:
+                                continue
                         delivered = await self.submit_user_reply(
                             execution.turn_id,
                             text=command.payload.get("text"),
                             answers=command.payload.get("answers"),
                         )
-                        if not delivered:
+                        if not delivered and execution.turn_id not in self._reply_queues:
                             turn = await self.store.get_turn(execution.turn_id)
                             persisted_status = str((turn or {}).get("status") or "")
                             logger.warning(
                                 "submit_user_reply command %s for turn %s was "
                                 "accepted (lease owner=%s) but not delivered: no "
                                 "waiter is registered (persisted status=%s)",
-                                command.command_id,
+                                command.payload.get("reply_command_id") or command.command_id,
                                 execution.turn_id,
                                 lease.owner_id,
                                 persisted_status or "unknown",
@@ -360,7 +361,7 @@ class TurnLifecycle:
         """Deliver a user reply to a turn that's paused on ``ask_user``.
 
         Returns ``True`` if the turn was waiting and the reply was
-        accepted; ``False`` if no waiter is registered (turn finished,
+        accepted or already pending; ``False`` if no waiter is registered (turn finished,
         was cancelled, or the model never asked).
 
         Accepts either ``text`` (single free-form reply, legacy single-
@@ -372,12 +373,23 @@ class TurnLifecycle:
         event-loop tick and substitutes the reply into the matching
         ``role=tool`` message.
         """
-        queue = self._reply_queues.get(turn_id)
-        if queue is None:
-            return False
-        payload: dict[str, Any] = {"text": text or "", "answers": answers}
-        await queue.put(payload)
-        return True
+        async with self._lock:
+            queue = self._reply_queues.get(turn_id)
+            execution = self._executions.get(turn_id)
+            if queue is None or execution is None:
+                return False
+            # Duplicate delivery while a reply is pending is idempotent. Once
+            # drained, the closed gate also rejects replies during the CAS.
+            if not execution.awaiting_user_reply:
+                return not queue.empty()
+            try:
+                queue.put_nowait({"text": text or "", "answers": answers})
+            except asyncio.QueueFull:
+                return True
+            # Close admission before the waiter drains the queue. Its durable
+            # waiting_input -> running transition can still be in flight.
+            execution.awaiting_user_reply = False
+            return True
 
     async def subscribe_turn(
         self,

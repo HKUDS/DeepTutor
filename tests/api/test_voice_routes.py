@@ -331,3 +331,19 @@ def test_stt_rejects_empty_upload(client: TestClient) -> None:
         files={"file": ("empty.webm", b"", "audio/webm")},
     )
     assert resp.status_code == 400
+
+
+@pytest.mark.parametrize("second", ["mp3", "different-rate"])
+def test_qwen3_rejects_incompatible_clips(second):
+    from deeptutor.services.voice.adapters.dashscope import _join_wav_clips
+    from deeptutor.services.voice.audio import pcm_to_wav
+    from deeptutor.services.voice.base import VoiceProviderError
+
+    pcm = bytes(40)
+    clips = [(pcm_to_wav(pcm), "audio/wav")]
+    if second == "mp3":
+        clips.append((b"ID3" + pcm, "audio/mpeg"))
+    else:
+        clips.append((pcm_to_wav(pcm, sample_rate=16000), "audio/wav"))
+    with pytest.raises(VoiceProviderError, match="Could not join DashScope WAV clips"):
+        _join_wav_clips(clips)

@@ -1,222 +1,144 @@
-# DeepTutor Documentation
+# DeepTutor Public Content (`docs/`)
 
-Public documentation for DeepTutor, published at [https://docs.deeptutor.info](https://docs.deeptutor.info). The site is Astro and Starlight. This file is the authoring guide for `docs/`.
-
-Three sites stay separate:
+This directory holds the **public content layer** for the DeepTutor documentation and User Manual. The Astro/Starlight site shell, layout components, styles, EduHub Worker, and Cloudflare deployment pipelines live in the private site repository (`DeepTutor-HKU/opensource-site`), which consumes this directory and `eduhub/` as read-only data according to [docs/contract/site.contract.json](contract/site.contract.json).
 
 | Surface | Role |
 | --- | --- |
-| `docs/` | This site. End users, self-hosters, and integrators. |
-| [deeptutor.info](https://deeptutor.info/) | Marketing site. Its source is not in this repository. The docs homepage reproduces that landing. |
-| `docs-for-dev/` | Internal notes. Unpublished, and not linked from the sidebar. A public page may link to a file on GitHub when the reader needs the internal manual. |
+| `docs/pages/<locale>/docs/` | Documentation pages (published under `/docs/`, `/zh-cn/docs/`, `/ja/docs/`, …). |
+| `docs/pages/<locale>/manual/` | Audience-grouped User Manual guides (published under `/manual/`, `/zh-cn/manual/`, …). |
+| `docs/media/` | Static screenshots, GIFs, provider icons, and channel icons referenced by Markdown pages. |
+| `docs/data/manual-audiences.json` | Machine-readable list of User Manual audience groups. |
+| `eduhub/` | Community Agent Skills catalog and packages. |
+| `docs-for-dev/` | Internal developer notes. Unpublished and not part of the site. |
 
-The repository root `README.md` is the GitHub project page. It is not the source of truth for this site.
+The repository root `README.md` is the GitHub project page, not the source of truth for the docs site.
 
-## Design
+## Content Contract & Rules
 
-Diátaxis decides the job of a page. The sidebar follows the reader's path. A quadrant name never appears in a folder, a slug, or a sidebar label.
-
-Every page except the splash homepage sets exactly one `quadrant` in frontmatter. One page, one job. A first-success lesson and the durable task page are two pages that link to each other. Do not fold the task page's controls, fields, or ratings into the lesson, and do not turn the task page into a lesson.
-
-| Value | Job |
-| --- | --- |
-| `tutorial` | One path to a first success. After each key step, say what the reader should see. One plain sentence of why, then a link. No alternate branches, parameters, or architecture. |
-| `how-to` | Steps for one task. Link out for theory and for parameter lists. |
-| `reference` | Parameters, schemas, and catalogs. Prefer a code source over a second prose copy. Place it last in its sidebar group. |
-| `explanation` | How a design fits together. No procedures. Use it for an area's front door or a concept page at the end of the group. |
-
-Welcome (`welcome.mdx`) is the front door. Each card names the goal the reader can reach: a title, one sentence, and a link. Install cards open the install tutorials. The six study cards open the Learn lessons, not the how-to pages.
-
-### Sidebar
-
-Add a page under the group that owns the task, with a `zh-CN` label. Inside a group, put the explanation home first, how-tos next, and reference or remaining concept pages last. Keep an existing URL when only the sidebar membership changes.
-
-| Group | What belongs here |
-| --- | --- |
-| Get started | Welcome, install choices, Desktop, Docker, providers, changelog |
-| Learn (`learn/`, label 跟着做) | End-user lessons: one connected study session, study with your materials, solve a photo, practice a topic, research a question, make one figure, follow a path |
-| Learning workspace | Workspace how-tos from Workspaces through Calendar. Agent loop and memory stay last. The study-session lesson is listed under Learn; its file can remain `learning-workspace/index.md` |
-| Multimodal studio | Which generator to use, then Visualize, Math Animator, and Video Lesson. The Learn figure lesson uses Visualize only and links here |
-| Customize | Overview, then personas, skills, MCP, CLI apps, EduHub, agents, RAG |
-| Channels | Create a partner, then domestic and international IM. Channel schema last |
-| Self-hosting | Runtime home, then install and operations how-tos, then troubleshooting. Desktop editions and configuration files last |
-| Developers | Architecture; then CLI, REPL, Python SDK, agent handoff, and contributing; then capabilities, commands, turn protocol, and HTTP API |
-
-The Python SDK is a tutorial for someone embedding DeepTutor. It stays under Developers. Learn is only for a person using the product.
-
-Home, Learning, and Resources follow the active workspace. Partners and Personalization belong to the account. Say that when a page could mix the two.
-
-### Install paths
-
-Desktop (`get-started/desktop/`) is the only default install tutorial. Docker (`get-started/docker/`) is a second tutorial and stops at the first successful run; mark that page `tutorial`. Host folders, reverse proxies, local models, and upgrades stay on `self-hosting/docker/`.
-
-PyPI, source, CLI-only, multi-user, and troubleshooting are self-hosting how-tos. `get-started/` explains the choice and links to them. It does not repeat their steps.
-
-### Tutorial voice
-
-Write tutorials as a person guiding the reader. Use "you", active voice, and short sentences. Match the meaning across English and Chinese. English follows the Google and Microsoft developer style. Chinese should read as written Chinese, not as a translation.
-
-On the first use of a product term such as provider, profile, capability, skill, or MCP, add a short clause that says what it does. Leave code blocks, commands, environment variables, paths, API fields, UI labels, links, images, heading levels, and MDX components unchanged when editing prose.
-
-Do not use "simply", "just", "easy", "easily", or "obviously", or the Chinese 只需, 很容易, 轻松, and 显然.
-
-### Facts that must stay accurate
-
-Settings in the product are **Settings → Models & services** (设置 → 模型与服务). Configuration lives in `data/user/settings/*.json`. Process environment variables override only a few startup values. `.env.example` documents Podman host ports, not application settings.
-
-Desktop data and logs:
-
-| | macOS | Windows |
-| --- | --- | --- |
-| Data | `~/Library/Application Support/Open DeepTutor/workspace/data` | `%LOCALAPPDATA%\Open DeepTutor\workspace\data` |
-| Logs | `~/Library/Application Support/Open DeepTutor/logs/runtime.log` | `%LOCALAPPDATA%\Open DeepTutor\logs\runtime.log` |
-
-Public download links use the unversioned files on the latest GitHub Release. Packaging and signing stay in `apps/desktop/README.md`. The changelog keeps the five newest user-visible releases. Older notes point at GitHub Releases and `assets/releases/`.
-
-Hand-write a reference page when the prose is the guide. Generate or check it when the page would drift from code:
-
-- `docs/scripts/generate_reference.py` rewrites the capability table and appends the HTTP route index from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_index.json`. Run it after those sources change, then commit the generated Markdown.
-- `channels/schema.md` stays hand-written in both locales. `check_docs.py` requires every config field declared under `deeptutor/partners/channels` to appear in the matching section. Channel how-tos describe the platform steps and link here for fields.
-
-Move content to the successor page before deleting the old one, and add a redirect.
-
-## Homepage
-
-`src/components/HomeLanding.astro` renders the marketing landing for both locales: navigation, hero, product shot, eight places, and four install tabs in this order: PyPI, Docker, source, CLI. Both `index.mdx` files import that component and do not set Starlight `hero` frontmatter. Desktop install stays on the Welcome cards, not on this landing.
-
-The Docs button and the Docs nav item open Welcome (`/welcome/` and `/zh-cn/welcome/`). Eight-place and footer links use the current docs slugs. Community and Collaborate stay on deeptutor.info. `src/styles/landing.css` hides the Starlight header, sidebar, and the splash `<h1 id="_top">`. Hide that heading, not the content panel that contains the landing.
+- **Pure `.md` only** — `.mdx`, JSX, `import`/`export`, `<script>`, `<iframe>`, `on*` event attributes, and `javascript:` URLs are rejected by `check_content.py` and by the private site build.
+- **One language is enough** — Write a page in the language you know. The folder under `docs/pages/` declares its language (see [Languages](#languages)); translations of the same page share the same relative path. No translation is required.
+- **Strict frontmatter** — Validated against [docs/contract/frontmatter.schema.json](contract/frontmatter.schema.json). Required fields: `title`, `description` (≤ 240 chars), and `quadrant` (`tutorial`, `how-to`, `reference`, or `explanation`). Optional fields: `sidebar`, `prev`, `next`, `draft`, `contributors`. Unknown fields are rejected.
+- **Root-relative links** — Link to docs pages as `/docs/<section>/<page>/` and to media as `/screenshots/dev/<file>`, `/gifs/<file>`, `/provider-icons/<file>`, or `/channel-icons/<file>`. A locale prefix (`/zh-cn/docs/...`) is optional: the site keeps every internal link in the reader's language.
 
 ## Languages
 
-English is the source locale at `/`. Simplified Chinese is the mirror at `/zh-cn/`, with the same relative path. Other README languages do not get Starlight locales.
+The site interface supports the same twelve languages as the repository README. Content folders use these locale codes:
 
-Add both files together:
+| Folder | Language | Published under |
+| --- | --- | --- |
+| `en` | English | `/` |
+| `zh-cn` | 简体中文 | `/zh-cn/` |
+| `zh-tw` | 繁體中文 | `/zh-tw/` |
+| `ja` | 日本語 | `/ja/` |
+| `es` | Español | `/es/` |
+| `fr` | Français | `/fr/` |
+| `ar` | العربية | `/ar/` |
+| `ru` | Русский | `/ru/` |
+| `hi` | हिन्दी | `/hi/` |
+| `pt` | Português | `/pt/` |
+| `th` | ไทย | `/th/` |
+| `pl` | Polski | `/pl/` |
 
-```text
-src/content/docs/learning-workspace/chat.md
-src/content/docs/zh-cn/learning-workspace/chat.md
+`docs/contract/site.contract.json` is the source of truth for this list. When a page has no version in the reader's language, the site shows an existing version (Chinese readers see the other Chinese script first, everyone else English first) with a notice in the reader's language that links to the other versions and to the contribution guide.
+
+## Contributor credit
+
+Each language version of a page can credit the people who wrote it. The site shows “This page was contributed by …” at the bottom of the page, in the reader's language, with each name linking to `https://github.com/<github>`:
+
+```yaml
+contributors:
+  - name: Ada Lovelace   # the name to show
+    github: ada-l        # GitHub username, without @
 ```
 
-Starlight rewrites Markdown links between locales. It does not rewrite `href` values in MDX or Astro components. Chinese `LinkCard`, hero actions, and landing links must start with `/zh-cn/`.
-
-Quote a frontmatter `description` that contains a colon.
+Ask before adding someone: the credit is public. When translating a page, keep the original contributors and add the translator.
 
 ## Layout
 
 ```text
-src/content/docs/            English pages
-src/content/docs/zh-cn/      Simplified Chinese pages
-src/components/              HomeLanding, header, social icons
-src/styles/                  global.css, starlight.css, landing.css
-public/screenshots/dev/      Product screenshots and their manifest
-astro.config.mjs             Locales, sidebar, redirects
-src/content.config.ts        Docs schema, including quadrant
-scripts/check_docs.py        Locale, quadrant, screenshot, channel, and link checks
-scripts/generate_reference.py
+docs/
+  README.md                         This authoring guide
+  contract/
+    site.contract.json              Contract version, locales, areas, routes, security policy
+    frontmatter.schema.json         JSON Schema for page frontmatter
+  pages/
+    <locale>/                       en, zh-cn, zh-tw, ja, es, fr, ar, ru, hi, pt, th, pl
+      docs/<section>/<page>.md      Documentation pages in that language
+      manual/<audience>/<guide>.md  User Manual guides in that language
+  media/
+    screenshots/                    Product screenshots and SHA-256 manifest
+    gifs/                           Lesson GIFs (translations of a page use the same GIFs)
+    provider-icons/                 Model provider SVG icons
+    channel-icons/                  IM channel SVG icons
+  data/
+    manual-audiences.json           User Manual audience list
+    manual-audiences.schema.json    Schema for manual-audiences.json
+  scripts/
+    check_content.py                Zero-Node static validator (contract, security, links, locales, media, code-sync)
+    generate_reference.py           Regenerate capabilities & HTTP route index pages
+  tests/
+    docs_surface.json               Exported CLI/API surface snapshot
+    test_doc_contracts.py           Verifies documented CLI commands & HTTP routes exist
+    test_check_content.py           Unit tests for check_content.py
+    test_eduhub_ownership.py        EduHub PR ownership tests
 ```
 
-When a slug moves, add both `/old/` and `/zh-cn/old/` to `redirects` in `astro.config.mjs`, pointing at the final slug. Prefer that final slug in new links. Do not rewrite a short fragment such as `/partners/` across the tree; it also appears inside paths like `data/partners/`.
+## Authoring Guidelines
 
-Legacy `/explore/`, `/ecosystem/`, `/partners/`, `/tutorbot/`, `/cli/`, and `/contributing/` URLs already redirect. Leave the pre-existing `/docs` redirect conflict alone.
+### Diátaxis Quadrants
 
-## Screenshots
+Every page sets exactly one `quadrant` in frontmatter:
 
-Use `public/screenshots/dev/` and refer to files as `/screenshots/dev/<name>.png`. Images that also exist in `assets/figs/web-dev/` must keep that manifest's SHA-256. Capture new shots from a local DeepTutor UI with synthetic demo data. Do not include personal history, credentials, or private paths.
+| Value | Job |
+| --- | --- |
+| `tutorial` | One path to a first success. After each key step, say what the reader should see. |
+| `how-to` | Concrete steps for one task. Link out for theory and full parameter lists. |
+| `reference` | Parameters, schemas, and catalogs. Prefer generated code sources over duplicate prose. |
+| `explanation` | How a design fits together. No step-by-step procedures. |
 
-## Guide GIFs
+### Voice & Accuracy
 
-Learn-page demos live in `webreel.config.json` ([webreel](https://webreel.dev) schema). One video object per lesson. `npm run update-gifs` records every video in that file, then shortens the GIF by dropping frames. Pass a name after `--` when you want one of them, for example `npm run update-gifs -- learn-ask-with-source`. Each lesson shows the GIF directly under Before you begin.
+- Use active voice, short sentences, and concrete UI labels matching `web/locales/{en,zh}/app.json`.
+- Avoid filler qualifiers like "simply", "just", "easy", "easily", "obviously" (or 只需, 很容易, 轻松, 显然).
+- Settings live in `data/user/settings/*.json` (**Settings → Models & services** / 设置 → 模型与服务).
+- Quote any frontmatter `description` that contains a colon.
+- Adding a new User Manual guide under `docs/pages/<locale>/manual/<audience>/` is picked up automatically by the site sidebar and manual index. Adding a new docs page requires mentioning the desired sidebar group in your PR description so maintainers can add it to the site shell.
 
-Adding another learn page is one more object in that JSON, plus the same `/gifs/<name>.gif` image in the English page and the Chinese mirror. Then run `npm run update-gifs` again.
+### Generated & Synced Reference Pages
 
-The command attaches to the DeepTutor UI already running at `http://localhost:3782/chat?dt_workspace=`. It does not start or stop DeepTutor, and it does not seed the current home. Keep `dt_workspace` on every URL. Leave login, admin, and settings pages that show credentials or local paths out of the config. webreel downloads Chrome and ffmpeg into `~/.webreel` on first use. A `type` step must not also carry a `selector`: webreel searches for `text` before `selector`, and `charDelay` must not be `0`. Click the field, then type the sentence.
+- After changing `deeptutor/modules/manifests/*.json` or `deeptutor/api/router_index.json`, run:
+  ```bash
+  python3 docs/scripts/generate_reference.py
+  ```
+- `docs/pages/{en,zh-cn}/docs/channels/schema.md` stays hand-written in both locales; `check_content.py` verifies every field declared under `deeptutor/partners/channels/` is documented.
+- After changing CLI commands or HTTP/WS routes, regenerate `docs/tests/docs_surface.json` with `python scripts/export_docs_surface.py` and commit it alongside the code change.
 
-## Local development
+### Screenshots & GIFs
 
-CI uses Node.js 22. For local builds on Node.js 22, use version 22.23.4 or later.
+- Store screenshots in `docs/media/screenshots/dev/` and reference them as `/screenshots/dev/<name>.png`. Files tracked in `assets/figs/web-dev/manifest.json` must preserve their manifest SHA-256.
+- Store lesson GIFs in `docs/media/gifs/` and reference them as `/gifs/<name>.gif`; every translation of a page references the same GIFs.
 
-```bash
-cd docs
-npm ci
-npm run dev
-```
+## Local Validation (No Node.js Needed)
 
-Build and preview:
-
-```bash
-npm run build
-npm run preview
-```
-
-Set `ASTRO_TELEMETRY_DISABLED=1` if the Astro telemetry directory cannot be created.
-
-## Checks
-
-From the repository root, check your edits before committing:
-
-```bash
-python -m pip install pytest pytest-asyncio
-python docs/scripts/preflight.py
-```
-
-The preflight checks sources and page examples across both locales. It uses the same CLI/API input paths as CI to decide whether to compare the snapshot with the live app. By default it checks your working tree against HEAD, including untracked inputs. After committing, pass `--base upstream/feat/public-docs` (use your own target remote) to include changes since the branch forked.
-
-For CLI/API changes, use the project Python environment with `requirements/full.txt` and `requirements/partners.txt` installed. If you deliberately changed a command or route, run `python docs/scripts/preflight.py --update-surface` to regenerate the JSON and find outdated examples in one pass. Review and commit the snapshot with the page fixes.
-
-Add `--build` to build the site and check its links after the source checks pass. This requires Node.js 22 and `npm ci` in `docs/`. To check an already built site independently, `python docs/scripts/check_docs.py dist` checks both sources and links.
-
-The `docs-locale-parity` and `docs-markdownlint` pre-commit hooks check locale paths and Markdown before a commit. To run them on the full checkout:
+Contributors can verify every content rule locally with Python alone:
 
 ```bash
-pre-commit run docs-locale-parity --all-files
-pre-commit run docs-markdownlint --all-files
-```
-
-After a fresh docs build, run `python3 docs/scripts/audit_public_assets.py` from the repository root to list public files whose paths do not appear in the source or build. Check dynamic paths and any links from outside the docs site before removing a candidate.
-
-After changing a module manifest or `router_index.json`:
-
-```bash
-python3 docs/scripts/generate_reference.py
-```
-
-The command reference under `developers/reference/` is hand-written, so it needs
-the separate contract check. It compares every command and endpoint the pages
-mention — prose, fenced examples, and both locales — against a surface artifact
-exported from the live CLI and API:
-
-```bash
+python3 -m pip install "PyYAML==6.0.2" pytest pytest-asyncio
+python3 -X utf8 docs/scripts/check_content.py
+python3 -X utf8 scripts/validate_eduhub.py
 pytest -q docs/tests
 ```
 
-The artifact at `docs/tests/docs_surface.json` is generated by
-`python scripts/export_docs_surface.py` and committed, which is why the check
-needs no runtime dependencies. `tests/api/test_docs_surface_export.py` fails
-when the committed artifact drifts from the live CLI and API, and
-`python scripts/export_docs_surface.py --check` reproduces that locally. After
-changing a command group or a route, regenerate the artifact and commit it with
-the code change. On PRs targeting `feat/public-docs`, **Check docs surface**
-compares the snapshot with the live app when the Python code, dependencies,
-exporter, snapshot, or its workflow changes. A prose-only PR skips the runtime
-dependency installation and still runs the page checks in the Docs workflow.
-
-## Deployment
-
-See [production deployment](DEPLOYMENT.md) for the Cloudflare Workers build, deployment, and rollback procedure.
-
-### PR previews (GitHub Pages)
-
-Same-repo pull requests that touch docs build a subpath preview and publish it to the `gh-pages` branch under `pr-<number>/`, then post or update a comment on the PR with links to both locales. Closing the PR removes `pr-<number>/` automatically.
-
-Fork repositories publish branch previews to their own `gh-pages` branch under `branch-<slug>/` on `push` (any branch except `gh-pages`) and `workflow_dispatch`. For pull requests opened from forks, `.github/workflows/docs-fork-preview-comment.yml` posts or updates a PR comment with the inferred fork preview URL and setup instructions without checking out PR code.
-
-For the first preview in a fork, enable Actions and push a change under `docs/` to the branch containing `docs.yml`. This works even when the workflow is only on the PR branch. The first successful preview publish creates `gh-pages`.
-
-In **Settings → Pages**, set **Source** to **Deploy from a branch**, branch `gh-pages`, folder `/ (root)`. If `gh-pages` uses a custom domain without a committed `CNAME` file, set the repository variable `DOCS_PREVIEW_SITE` (for example `https://docs.deeptutor.info`).
-
-To test a subpath preview build locally:
+Pre-commit hooks check page locale folders and Markdown lint automatically:
 
 ```bash
-cd docs && DOCS_BASE=/DeepTutor/pr-1 DOCS_NOINDEX=1 ASTRO_TELEMETRY_DISABLED=1 npm run build && cd ..
-DOCS_BASE=/DeepTutor/pr-1 python3 docs/scripts/check_docs.py dist
+pre-commit run docs-locale-layout --all-files
+pre-commit run docs-markdownlint --all-files
 ```
+
+## CI & PR Previews
+
+Every PR touching `docs/` or `eduhub/` runs two checks:
+
+1. **`content-checks`** (this repository): runs `check_content.py`, `validate_eduhub.py`, and `pytest -q docs/tests` with zero secrets.
+2. **`site-build`** (private site repository): fetches this PR commit as read-only data, builds the full site, checks links, deploys a Cloudflare Workers preview URL, and posts the preview link + check status back to the PR (including fork PRs).
