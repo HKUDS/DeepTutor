@@ -36,6 +36,15 @@ test("bounds an absurd range instead of expanding it", () => {
   assert.ok(found[0].locators.length <= 41);
 });
 
+test("ignores range bounds that no longer advance as safe integers", () => {
+  // Past 2^53, `n += 1` stops moving; the old loop never terminated.
+  assert.deepEqual(
+    findLocatorCitations("[p.10000000000000000-10000000000000001]"),
+    [],
+  );
+  assert.deepEqual(findLocatorCitations("[p.9007199254740992]"), []);
+});
+
 test("ignores brackets that are not locator citations", () => {
   for (const input of [
     "[12]",
@@ -228,6 +237,7 @@ test("locatorFromHref only accepts the reader's own anchors", () => {
   assert.equal(locatorFromHref(`${LOCATOR_HREF_PREFIX}0`), null);
   assert.equal(locatorFromHref(`${LOCATOR_HREF_PREFIX}abc`), null);
   assert.equal(locatorFromHref(null), null);
+  assert.equal(locatorFromHref(`${LOCATOR_HREF_PREFIX}9007199254740992`), null);
   assert.equal(locatorFromHref(undefined), null);
 });
 
@@ -438,4 +448,13 @@ test("absorption is still idempotent", () => {
     "It is on page 3 of the document [p.3].",
   );
   assert.equal(linkifyLocatorCitations(once), once);
+});
+
+test("discarded list entries cannot reappear as links to unverified pages", () => {
+  for (const invalid of ["9007199254740992", "4-9007199254740992", "9007199254740992-4"]) {
+    assert.equal(
+      linkifyLocatorCitations(`[p.3,${invalid}]`, { allowedLocators: [3], maxLocator: 10 }),
+      "[p.3](#dt-locator-3)",
+    );
+  }
 });

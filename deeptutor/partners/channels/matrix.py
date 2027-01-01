@@ -1,6 +1,7 @@
 """Matrix (Element) channel — inbound sync + outbound message/media delivery."""
 
 import asyncio
+from dataclasses import dataclass, field
 import logging
 import mimetypes
 from pathlib import Path
@@ -49,6 +50,7 @@ from deeptutor.partners.bus.queue import MessageBus
 from deeptutor.partners.channels.base import BaseChannel
 from deeptutor.partners.config.schema import DeliveryOverrides
 from deeptutor.partners.helpers import safe_filename
+from deeptutor.partners.matrix_threads import JoinedThreads, thread_session_key
 
 TYPING_NOTICE_TIMEOUT_MS = 30_000
 # Must stay below TYPING_NOTICE_TIMEOUT_MS so the indicator doesn't expire mid-processing.
@@ -59,6 +61,9 @@ _ATTACH_TOO_LARGE = "[attachment: {} - too large]"
 _ATTACH_FAILED = "[attachment: {} - download failed]"
 _ATTACH_UPLOAD_FAILED = "[attachment: {} - upload failed]"
 _DEFAULT_ATTACH_NAME = "attachment"
+# Synapse's wording when the chosen thread root is itself a reply, edit or
+# thread message. It reports the generic M_UNKNOWN code, so the text decides.
+_INVALID_THREAD_ROOT_ERROR = "cannot start threads from an event with a relation"
 _MSGTYPE_MAP = {"m.image": "image", "m.audio": "audio", "m.video": "video", "m.file": "file"}
 
 MATRIX_MEDIA_EVENT_FILTER = (RoomMessageMedia, RoomEncryptedMedia)
@@ -199,6 +204,19 @@ class MatrixConfig(DeliveryOverrides):
     group_policy: Literal["open", "mention", "allowlist"] = "open"
     group_allow_from: list[str] = Field(default_factory=list)
     allow_room_mentions: bool = False
+    # Room ids ("*" for every group room) where a mention or the prefix below
+    # opens a thread with its own conversation.
+    auto_thread_rooms: list[str] = Field(default_factory=list)
+    auto_thread_prefix: str = ""
+
+
+@dataclass(frozen=True)
+class _MatrixRoute:
+    """Where an accepted message belongs and how its answer is placed."""
+
+    body: str | None = None  # Text without the thread prefix, when one was used.
+    session_key: str | None = None  # None keeps the room-wide conversation.
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class MatrixChannel(BaseChannel):
@@ -231,6 +249,7 @@ class MatrixChannel(BaseChannel):
         )
         self._server_upload_limit_bytes: int | None = None
         self._server_upload_limit_checked = False
+        self._joined_threads_cache: JoinedThreads | None = None
 
     async def start(self) -> None:
         """Start Matrix client and begin sync loop."""
@@ -365,8 +384,29 @@ class MatrixChannel(BaseChannel):
         if self.config.e2ee_enabled:
             kwargs["ignore_unverified_devices"] = True
         response = await self.client.room_send(**kwargs)
+        if self._is_invalid_thread_root(response, content):
+            # The server refused the event outright, so nothing was delivered
+            # and a plain reply cannot duplicate it.
+            relates_to = content["m.relates_to"]
+            self._joined_threads.forget(room_id, relates_to["event_id"])
+            kwargs["content"] = {
+                **content,
+                "m.relates_to": {"m.in_reply_to": relates_to["m.in_reply_to"]},
+            }
+            response = await self.client.room_send(**kwargs)
         if isinstance(response, RoomSendError):
             raise RuntimeError(f"Matrix message delivery failed: {response}")
+
+    @staticmethod
+    def _is_invalid_thread_root(response: Any, content: dict[str, Any]) -> bool:
+        """True only when the server definitively rejected our thread root."""
+        relates_to = content.get("m.relates_to")
+        return (
+            isinstance(response, RoomSendError)
+            and isinstance(relates_to, dict)
+            and relates_to.get("rel_type") == "m.thread"
+            and _INVALID_THREAD_ROOT_ERROR in str(response.message).lower()
+        )
 
     async def _resolve_server_upload_limit_bytes(self) -> int | None:
         """Query homeserver upload limit once per channel lifecycle."""
@@ -463,7 +503,7 @@ class MatrixChannel(BaseChannel):
             return
         text = msg.content or ""
         candidates = self._collect_outbound_media_candidates(msg.media)
-        relates_to = self._build_thread_relates_to(msg.metadata)
+        relates_to = self._build_relates_to(msg.metadata)
         is_progress = bool((msg.metadata or {}).get("_progress"))
         try:
             failures: list[str] = []
@@ -603,6 +643,80 @@ class MatrixChannel(BaseChannel):
             return self._is_bot_mentioned(event)
         return False
 
+    @property
+    def _joined_threads(self) -> JoinedThreads:
+        # Lazy: ``state_dir`` depends on the partner id, which may be assigned
+        # after construction.
+        if self._joined_threads_cache is None:
+            self._joined_threads_cache = JoinedThreads(self.state_dir() / "joined_threads.json")
+        return self._joined_threads_cache
+
+    def _auto_threads_enabled(self, room: MatrixRoom) -> bool:
+        rooms = self.config.auto_thread_rooms
+        return ("*" in rooms or room.room_id in rooms) and not self._is_direct_room(room)
+
+    def _strip_auto_thread_prefix(self, event: RoomMessage) -> str | None:
+        """Return the text after the configured prefix, or None without one."""
+        prefix = self.config.auto_thread_prefix.strip()
+        body = getattr(event, "body", None)
+        # A media body is a file name, not something the sender addressed to us.
+        if not prefix or not isinstance(event, RoomMessageText) or not isinstance(body, str):
+            return None
+        body = body.lstrip()
+        if body[: len(prefix)].casefold() != prefix.casefold():
+            return None
+        rest = body[len(prefix) :]
+        if rest and prefix[-1].isalnum() and not (rest[0].isspace() or rest[0] in ":,"):
+            return None  # "!ai" must not match "!airplane".
+        if rest[:1] in {":", ","}:
+            rest = rest[1:]
+        return rest.strip() or body
+
+    def _resolve_route(self, room: MatrixRoom, event: RoomMessage) -> _MatrixRoute | None:
+        """Decide whether to answer, and in which conversation.
+
+        Auto-threads only add to what the room policy already accepts: the
+        sender allowlist and the room allowlist still decide first, and any
+        message that neither addresses the bot nor continues one of its threads
+        is handled as it would be without the option.
+        """
+        accepted = self._should_process_message(room, event)
+        if not self._auto_threads_enabled(room):
+            return _MatrixRoute() if accepted else None
+        if not self.is_allowed(event.sender) or (
+            self.config.group_policy == "allowlist" and not accepted
+        ):
+            return None
+
+        body = self._strip_auto_thread_prefix(event)
+        addressed = body is not None or self._is_bot_mentioned(event)
+        root_id = self._event_thread_root_id(event)
+        continues = root_id is not None and (room.room_id, root_id) in self._joined_threads
+        if not addressed and not continues:
+            return _MatrixRoute() if accepted else None
+
+        relates_to = self._event_source_content(event).get("m.relates_to")
+        if root_id is None and relates_to:
+            # Replies and edits cannot be thread roots, so answer them inline.
+            target = event.event_id
+            if isinstance(relates_to, dict) and relates_to.get("rel_type") == "m.replace":
+                target = relates_to.get("event_id")
+            return _MatrixRoute(body=body, metadata={"reply_to_event_id": target})
+
+        root_id = root_id or event.event_id
+        self._joined_threads.join(room.room_id, root_id)
+        return _MatrixRoute(
+            body=body,
+            session_key=thread_session_key(room.room_id, root_id),
+            metadata={
+                "thread_root_event_id": root_id,
+                "thread_reply_to_event_id": event.event_id,
+                # Participants share one history, so linked accounts must not
+                # move their turns into a personal conversation.
+                "is_group": True,
+            },
+        )
+
     def _media_dir(self) -> Path:
         return self.media_dir()
 
@@ -645,6 +759,16 @@ class MatrixChannel(BaseChannel):
             "m.in_reply_to": {"event_id": reply_to},
             "is_falling_back": True,
         }
+
+    @classmethod
+    def _build_relates_to(cls, metadata: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Thread relation when there is a thread, else a plain reply if asked for."""
+        if thread := cls._build_thread_relates_to(metadata):
+            return thread
+        reply_to = (metadata or {}).get("reply_to_event_id")
+        if not isinstance(reply_to, str) or not reply_to:
+            return None
+        return {"m.in_reply_to": {"event_id": reply_to}}
 
     def _event_attachment_type(self, event: MatrixMediaEvent) -> str:
         msgtype = self._event_source_content(event).get("msgtype")
@@ -795,22 +919,27 @@ class MatrixChannel(BaseChannel):
         return meta
 
     async def _on_message(self, room: MatrixRoom, event: RoomMessageText) -> None:
-        if event.sender == self.config.user_id or not self._should_process_message(room, event):
+        if event.sender == self.config.user_id:
+            return
+        if (route := self._resolve_route(room, event)) is None:
             return
         await self._start_typing_keepalive(room.room_id)
         try:
             await self._handle_message(
                 sender_id=event.sender,
                 chat_id=room.room_id,
-                content=event.body,
-                metadata=self._base_metadata(room, event),
+                content=event.body if route.body is None else route.body,
+                metadata={**self._base_metadata(room, event), **route.metadata},
+                session_key=route.session_key,
             )
         except Exception:
             await self._stop_typing_keepalive(room.room_id, clear_typing=True)
             raise
 
     async def _on_media_message(self, room: MatrixRoom, event: MatrixMediaEvent) -> None:
-        if event.sender == self.config.user_id or not self._should_process_message(room, event):
+        if event.sender == self.config.user_id:
+            return
+        if (route := self._resolve_route(room, event)) is None:
             return
         attachment, marker = await self._fetch_media_attachment(room, event)
         parts: list[str] = []
@@ -828,7 +957,7 @@ class MatrixChannel(BaseChannel):
 
         await self._start_typing_keepalive(room.room_id)
         try:
-            meta = self._base_metadata(room, event)
+            meta = {**self._base_metadata(room, event), **route.metadata}
             meta["attachments"] = []
             if attachment:
                 meta["attachments"] = [attachment]
@@ -838,6 +967,7 @@ class MatrixChannel(BaseChannel):
                 content="\n".join(parts),
                 media=[attachment["path"]] if attachment else [],
                 metadata=meta,
+                session_key=route.session_key,
             )
         except Exception:
             await self._stop_typing_keepalive(room.room_id, clear_typing=True)

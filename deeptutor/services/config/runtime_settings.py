@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
+from functools import wraps
+import ipaddress
 import json
 import logging
 import os
@@ -13,6 +15,7 @@ from typing import Any, Callable
 from deeptutor.services.file_io import atomic_write_json as _atomic_write_json
 from deeptutor.services.path_service import get_path_service
 
+from .catalog_lock import catalog_lock
 from .image_description import normalize_image_description_model
 from .origins import normalize_origins
 
@@ -49,6 +52,24 @@ DEFAULT_SYSTEM_SETTINGS: dict[str, Any] = {
     # validated against the FETCH_PROVIDERS table in _normalize_system.
     # DEEPTUTOR_FETCH_BACKEND is the deployment override.
     "web_fetch_backend": "local",
+    # How long DeepTutor waits and how often it tries again, whichever vendor
+    # serves the call; vendor adapters receive these and never pick their own.
+    # Bounds are in HARNESS_LIMIT_RANGES. Edited in Settings → Model
+    # configuration and read per call, so a change needs no restart.
+    "llm_stream_idle_timeout_seconds": 90,
+    # The other three limits of one HTTP request — opening the connection,
+    # sending the request, and waiting for a free pooled connection. Only
+    # providers that make their own HTTP calls read them; SDK-backed ones keep
+    # the timeouts their SDK picks.
+    "llm_connect_timeout_seconds": 60,
+    "llm_write_timeout_seconds": 60,
+    "llm_pool_timeout_seconds": 60,
+    "llm_chat_max_retries": 2,
+    "llm_task_max_retries": 8,
+    "imagegen_timeout_seconds": 300,
+    "videogen_timeout_seconds": 600,
+    # Unset, a count saved with the search account or in main.yaml still applies.
+    "web_search_max_results": None,
     # Reference policy applied after every web-search provider. This belongs in
     # runtime JSON so packaged installs and the settings service share one
     # source of truth; project main.yaml is intentionally not an operator
@@ -97,6 +118,19 @@ DEFAULT_SYSTEM_SETTINGS: dict[str, Any] = {
         "whitelist": [],
         "blacklist": [],
     },
+    # SSRF policy shared by the MCP, web_fetch and partner guards
+    # (deeptutor/services/net_policy.py, issues #2739 / #2789 / #2889).
+    # ``network_synthetic_ranges`` lists the private CIDRs a local Fake-IP
+    # proxy synthesises for public hostnames (Clash: 198.18.0.0/15, Loon:
+    # fd27:712::/32). A hostname answer inside one is treated as public;
+    # IP-literal URLs, loopback, link-local and cloud-metadata answers stay
+    # refused. ``ssrf_protection_enabled=false`` drops only the
+    # RFC1918/CGNAT/ULA layer, for self-hosted deployments that reach LAN
+    # targets; the always-refused answers above are unaffected.
+    # Deployment overrides: DEEPTUTOR_SSRF_SYNTHETIC_RANGES and
+    # DEEPTUTOR_SSRF_PROTECTION_ENABLED.
+    "ssrf_protection_enabled": True,
+    "network_synthetic_ranges": [],
 }
 
 # Clamp bounds for the chat attachment knobs. The MB ceilings are deliberately
@@ -105,6 +139,18 @@ DEFAULT_SYSTEM_SETTINGS: dict[str, Any] = {
 CHAT_ATTACHMENT_MAX_FILE_MB_RANGE = (1, 1024)
 CHAT_ATTACHMENT_MAX_TOTAL_MB_RANGE = (1, 2048)
 CHAT_ATTACHMENT_CHARS_RANGE = (10_000, 5_000_000)
+
+HARNESS_LIMIT_RANGES: dict[str, tuple[int, int]] = {
+    "llm_stream_idle_timeout_seconds": (30, 1800),
+    "llm_connect_timeout_seconds": (5, 300),
+    "llm_write_timeout_seconds": (5, 300),
+    "llm_pool_timeout_seconds": (5, 300),
+    "llm_chat_max_retries": (0, 10),
+    "llm_task_max_retries": (0, 10),
+    "imagegen_timeout_seconds": (30, 3600),
+    "videogen_timeout_seconds": (60, 7200),
+    "web_search_max_results": (1, 10),
+}
 # Zero is a real choice here — it turns prior-image re-injection off for a
 # deployment whose model or bandwidth cannot afford it.
 CHAT_PRIOR_IMAGE_REINJECT_RANGE = (0, 20)
@@ -362,6 +408,15 @@ DEFAULT_IMA_SETTINGS: dict[str, Any] = {
     "api_key": "",
 }
 
+# Zotero account credentials shared by Zotero KB source sync and ``zotero_search``.
+# Kept in its own JSON file so keys stay out of KB metadata and can be overridden
+# via ``ZOTERO_USER_ID`` / ``ZOTERO_API_KEY``.
+DEFAULT_ZOTERO_SETTINGS: dict[str, Any] = {
+    "version": 1,
+    "user_id": "",
+    "api_key": "",
+}
+
 # LlamaIndex local RAG engine. These are the retrieval + chunking knobs the
 # default engine exposes; they were previously hardcoded / env-only. Kept in
 # their own JSON file so the engine's detail page can read/write them.
@@ -503,6 +558,16 @@ def _coerce_float(value: Any, default: float) -> float:
         return default
 
 
+def _harness_limit(value: Any, key: str) -> int | None:
+    """A stored limit within its range, or the default when it is not a number."""
+    try:
+        limit = int(str(value).strip())
+    except (TypeError, ValueError):
+        return DEFAULT_SYSTEM_SETTINGS[key]
+    low, high = HARNESS_LIMIT_RANGES[key]
+    return max(low, min(limit, high))
+
+
 def _coerce_clamped_int(value: Any, default: int, low: int, high: int) -> int:
     coerced = _coerce_int(value, default)
     return max(low, min(high, coerced))
@@ -593,6 +658,33 @@ def _string_or_list(value: Any) -> str | list[str]:
     return _string(value)
 
 
+def _network_cidr_list(value: Any) -> list[str]:
+    """Keep only the valid CIDRs, in the operator's order.
+
+    A typo must not break the settings load: the guards read this list on the
+    request path, so an unparsable entry is dropped (and logged once here) and
+    everything else keeps working.
+    """
+    if isinstance(value, (list, tuple)):
+        raw = list(value)
+    else:
+        raw = _string(value).replace(";", ",").replace("\n", ",").split(",")
+    networks: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        text = _string(item)
+        if not text or text in seen:
+            continue
+        try:
+            ipaddress.ip_network(text, strict=False)
+        except ValueError:
+            logger.warning("Ignoring invalid network_synthetic_ranges entry %r", text)
+            continue
+        seen.add(text)
+        networks.append(text)
+    return networks
+
+
 def _normalize_web_fetch_backend(value: Any) -> str:
     """Validate the web_fetch backend against the FETCH_PROVIDERS table.
 
@@ -614,6 +706,25 @@ def _normalize_web_fetch_backend(value: Any) -> str:
         )
         return DEFAULT_FETCH_PROVIDER
     return backend if backend in SUPPORTED_FETCH_PROVIDERS else DEFAULT_FETCH_PROVIDER
+
+
+_RAG_PIPELINES = frozenset(
+    {"llamaindex", "pageindex", "ima", "graphrag", "lightrag", "lightrag_server"}
+)
+
+
+def _pipeline_lock(name: str):
+    """Reads can persist defaults and migrations, so serialize them with patches."""
+
+    def decorate(method):
+        @wraps(method)
+        def locked(self, *args, **kwargs):
+            with catalog_lock(self.path_for(name)):
+                return method(self, *args, **kwargs)
+
+        return locked
+
+    return decorate
 
 
 class RuntimeSettingsService:
@@ -770,6 +881,7 @@ class RuntimeSettingsService:
         _atomic_write_json(self.path_for(DOCUMENT_PARSING_SETTINGS_NAME), payload)
         return payload["engines"][DOCUMENT_PARSING_ENGINE_MINERU]
 
+    @_pipeline_lock("pageindex")
     def load_pageindex(self, *, include_process_overrides: bool = True) -> dict[str, Any]:
         payload = self._load_or_create(
             "pageindex",
@@ -780,6 +892,7 @@ class RuntimeSettingsService:
             payload = self._apply_pageindex_process_overrides(payload)
         return payload
 
+    @_pipeline_lock("pageindex")
     def save_pageindex(self, settings: dict[str, Any]) -> dict[str, Any]:
         payload = self._normalize_pageindex({**DEFAULT_PAGEINDEX_SETTINGS, **settings})
         _atomic_write_json(self.path_for("pageindex"), payload)
@@ -800,17 +913,38 @@ class RuntimeSettingsService:
         _atomic_write_json(self.path_for("query_rewrite"), payload)
         return payload
 
+    @_pipeline_lock("ima")
     def load_ima(self, *, include_process_overrides: bool = True) -> dict[str, Any]:
         payload = self._load_or_create("ima", DEFAULT_IMA_SETTINGS, self._normalize_ima)
         if include_process_overrides:
             payload = self._apply_ima_process_overrides(payload)
         return payload
 
+    @_pipeline_lock("ima")
     def save_ima(self, settings: dict[str, Any]) -> dict[str, Any]:
         payload = self._normalize_ima({**DEFAULT_IMA_SETTINGS, **settings})
         _atomic_write_json(self.path_for("ima"), payload)
         return payload
 
+    @_pipeline_lock("zotero")
+    def load_zotero(self, *, include_process_overrides: bool = True) -> dict[str, Any]:
+        payload = self._load_or_create("zotero", DEFAULT_ZOTERO_SETTINGS, self._normalize_zotero)
+        if include_process_overrides:
+            payload = self._apply_zotero_process_overrides(payload)
+        return payload
+
+    @_pipeline_lock("zotero")
+    def save_zotero(self, settings: dict[str, Any]) -> dict[str, Any]:
+        payload = self._normalize_zotero({**DEFAULT_ZOTERO_SETTINGS, **settings})
+        _atomic_write_json(self.path_for("zotero"), payload)
+        return payload
+
+    @_pipeline_lock("zotero")
+    def update_zotero(self, updates: dict[str, Any]) -> dict[str, Any]:
+        current = self.load_zotero(include_process_overrides=False)
+        return self.save_zotero({**current, **updates})
+
+    @_pipeline_lock("llamaindex")
     def load_llamaindex(self, *, include_process_overrides: bool = True) -> dict[str, Any]:
         payload = self._load_or_create(
             "llamaindex",
@@ -821,19 +955,23 @@ class RuntimeSettingsService:
             payload = self._apply_llamaindex_process_overrides(payload)
         return payload
 
+    @_pipeline_lock("llamaindex")
     def save_llamaindex(self, settings: dict[str, Any]) -> dict[str, Any]:
         payload = self._normalize_llamaindex({**DEFAULT_LLAMAINDEX_SETTINGS, **settings})
         _atomic_write_json(self.path_for("llamaindex"), payload)
         return payload
 
+    @_pipeline_lock("graphrag")
     def load_graphrag(self) -> dict[str, Any]:
         return self._load_or_create("graphrag", DEFAULT_GRAPHRAG_SETTINGS, self._normalize_graphrag)
 
+    @_pipeline_lock("graphrag")
     def save_graphrag(self, settings: dict[str, Any]) -> dict[str, Any]:
         payload = self._normalize_graphrag({**DEFAULT_GRAPHRAG_SETTINGS, **settings})
         _atomic_write_json(self.path_for("graphrag"), payload)
         return payload
 
+    @_pipeline_lock("lightrag")
     def load_lightrag(self) -> dict[str, Any]:
         path = self.path_for("lightrag")
         if path.exists():
@@ -851,11 +989,13 @@ class RuntimeSettingsService:
             return normalized
         return self._load_or_create("lightrag", DEFAULT_LIGHTRAG_SETTINGS, self._normalize_lightrag)
 
+    @_pipeline_lock("lightrag")
     def save_lightrag(self, settings: dict[str, Any]) -> dict[str, Any]:
         payload = self._normalize_lightrag({**DEFAULT_LIGHTRAG_SETTINGS, **settings})
         _atomic_write_json(self.path_for("lightrag"), payload)
         return payload
 
+    @_pipeline_lock("lightrag_server")
     def load_lightrag_server(self) -> dict[str, Any]:
         return self._load_or_create(
             "lightrag_server",
@@ -863,10 +1003,32 @@ class RuntimeSettingsService:
             self._normalize_lightrag_server,
         )
 
+    @_pipeline_lock("lightrag_server")
     def save_lightrag_server(self, settings: dict[str, Any]) -> dict[str, Any]:
         payload = self._normalize_lightrag_server({**DEFAULT_LIGHTRAG_SERVER_SETTINGS, **settings})
         _atomic_write_json(self.path_for("lightrag_server"), payload)
         return payload
+
+    def update_rag_pipeline(
+        self,
+        name: str,
+        updates: dict[str, Any],
+        *,
+        validate: Callable[[dict, dict], None] | None = None,
+    ) -> dict[str, Any]:
+        """Validate and persist a partial update against the latest stored settings."""
+        if name not in _RAG_PIPELINES:
+            raise ValueError(f"Unknown RAG pipeline: {name}")
+        with catalog_lock(self.path_for(name)):
+            load = getattr(self, f"load_{name}")
+            if name in {"llamaindex", "pageindex", "ima"}:
+                current = load(include_process_overrides=False)
+            else:
+                current = load()
+            candidate = {**current, **updates}
+            if validate:
+                validate(current, candidate)
+            return getattr(self, f"save_{name}")(candidate)
 
     def ensure_defaults(self) -> None:
         self.load_system(include_process_overrides=False)
@@ -888,6 +1050,7 @@ class RuntimeSettingsService:
         integrations = self.load_integrations()
         return {
             "DEEPTUTOR_VERSION_CHECK_ENABLED": _bool_env(system["version_check_enabled"]),
+            "DEEPTUTOR_STREAM_IDLE_TIMEOUT_SECONDS": str(system["llm_stream_idle_timeout_seconds"]),
             "BACKEND_PORT": str(system["backend_port"]),
             "BACKEND_WORKERS": str(system["backend_workers"]),
             "FRONTEND_PORT": str(system["frontend_port"]),
@@ -1059,6 +1222,16 @@ class RuntimeSettingsService:
             payload["capability_routing_enabled"] = value
         if value := self._process_env_value("DEEPTUTOR_FETCH_BACKEND"):
             payload["web_fetch_backend"] = value
+        if value := self._process_env_value("DEEPTUTOR_STREAM_IDLE_TIMEOUT_SECONDS"):
+            payload["llm_stream_idle_timeout_seconds"] = value
+        if value := self._process_env_value("DEEPTUTOR_LLM_CONNECT_TIMEOUT_SECONDS"):
+            payload["llm_connect_timeout_seconds"] = value
+        if value := self._process_env_value("DEEPTUTOR_LLM_WRITE_TIMEOUT_SECONDS"):
+            payload["llm_write_timeout_seconds"] = value
+        if value := self._process_env_value("DEEPTUTOR_LLM_POOL_TIMEOUT_SECONDS"):
+            payload["llm_pool_timeout_seconds"] = value
+        if value := self._process_env_value("LLM_RETRY__MAX_RETRIES"):
+            payload["llm_task_max_retries"] = value
         if value := self._process_env_value("CHAT_ATTACHMENT_MAX_FILE_MB"):
             payload["chat_attachment_max_file_mb"] = value
         if value := self._process_env_value("CHAT_ATTACHMENT_MAX_TOTAL_MB"):
@@ -1069,6 +1242,18 @@ class RuntimeSettingsService:
             payload["chat_attachment_max_chars_total"] = value
         if value := self._process_env_value("CHAT_PRIOR_IMAGE_REINJECT_MAX"):
             payload["chat_prior_image_reinject_max"] = value
+        if value := self._process_env_value("DEEPTUTOR_SSRF_PROTECTION_ENABLED"):
+            payload["ssrf_protection_enabled"] = value
+        # The MCP-only name from PR #2857 stays honoured so a deployment that
+        # already configured it does not have to migrate; merge both when set
+        # so effective network settings match ``net_policy.current_policy()``.
+        synthetic_env_values = [
+            raw
+            for env_name in ("DEEPTUTOR_SSRF_SYNTHETIC_RANGES", "DEEPTUTOR_MCP_FAKE_IP_RANGES")
+            if (raw := self._process_env_value(env_name))
+        ]
+        if synthetic_env_values:
+            payload["network_synthetic_ranges"] = ",".join(synthetic_env_values)
         guard = dict(payload.get("security_guard") or {})
         for env_name, key in _SECURITY_GUARD_ENV_KEYS:
             if value := self._process_env_value(env_name):
@@ -1200,6 +1385,21 @@ class RuntimeSettingsService:
         return {
             "version": 1,
             "client_id": _string(settings.get("client_id")),
+            "api_key": _string(settings.get("api_key")),
+        }
+
+    def _apply_zotero_process_overrides(self, settings: dict[str, Any]) -> dict[str, Any]:
+        payload = dict(settings)
+        if value := self._process_env_value("ZOTERO_USER_ID"):
+            payload["user_id"] = value
+        if value := self._process_env_value("ZOTERO_API_KEY"):
+            payload["api_key"] = value
+        return self._normalize_zotero(payload)
+
+    def _normalize_zotero(self, settings: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "version": 1,
+            "user_id": _string(settings.get("user_id")),
             "api_key": _string(settings.get("api_key")),
         }
 
@@ -1557,6 +1757,7 @@ class RuntimeSettingsService:
                 settings.get("capability_routing_enabled"), False
             ),
             "web_fetch_backend": _normalize_web_fetch_backend(settings.get("web_fetch_backend")),
+            **{key: _harness_limit(settings.get(key), key) for key in HARNESS_LIMIT_RANGES},
             "web_search_source_filtering": {
                 "enabled": _coerce_bool(source_filter.get("enabled"), True),
                 "blocked_domains": _string_or_list(source_filter.get("blocked_domains")),
@@ -1603,6 +1804,10 @@ class RuntimeSettingsService:
                 "whitelist": _host_list(guard.get("whitelist")),
                 "blacklist": _host_list(guard.get("blacklist")),
             },
+            "ssrf_protection_enabled": _coerce_bool(settings.get("ssrf_protection_enabled"), True),
+            "network_synthetic_ranges": _network_cidr_list(
+                settings.get("network_synthetic_ranges")
+            ),
         }
 
     def _normalize_auth(self, settings: dict[str, Any]) -> dict[str, Any]:
@@ -1805,6 +2010,17 @@ def load_document_parsing_settings() -> dict[str, Any]:
     return get_runtime_settings_service().load_document_parsing()
 
 
+def load_zotero_settings() -> dict[str, Any]:
+    return get_runtime_settings_service().load_zotero()
+
+
+def may_use_saved_zotero_credentials() -> bool:
+    """The saved Zotero ID and key belong to the administrators, not to every account."""
+    from deeptutor.multi_user.context import get_current_user
+
+    return get_current_user().is_admin
+
+
 def export_runtime_settings_to_env(*, overwrite: bool = True) -> dict[str, str]:
     return get_runtime_settings_service().export_environment(overwrite=overwrite)
 
@@ -1825,6 +2041,7 @@ __all__ = [
     "DEFAULT_PAGEINDEX_SETTINGS",
     "DEFAULT_QUERY_REWRITE_SETTINGS",
     "DEFAULT_SYSTEM_SETTINGS",
+    "DEFAULT_ZOTERO_SETTINGS",
     "DOCUMENT_PARSING_ENGINE_DOCLING",
     "DOCUMENT_PARSING_ENGINE_LITEPARSE",
     "DOCUMENT_PARSING_ENGINE_MARKITDOWN",
@@ -1857,4 +2074,6 @@ __all__ = [
     "load_mineru_settings",
     "load_query_rewrite_settings",
     "load_system_settings",
+    "load_zotero_settings",
+    "may_use_saved_zotero_credentials",
 ]

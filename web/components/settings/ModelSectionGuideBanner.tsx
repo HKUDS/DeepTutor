@@ -6,9 +6,7 @@ import { useTranslation } from "react-i18next";
 import { subPanelClass } from "./shared";
 
 export type ModelSectionGuideKind =
-  | "connections"
   | "llm"
-  | "task-models"
   | "embedding"
   | "search"
   | "voice"
@@ -23,23 +21,11 @@ const GUIDE_CONFIG: Record<
     ifUnsetKey: string;
   }
 > = {
-  connections: {
-    badgeKey: "modelGuide.badge.sharedCredentials",
-    tone: "required",
-    purposeKey: "modelGuide.connections.purpose",
-    ifUnsetKey: "modelGuide.connections.ifUnset",
-  },
   llm: {
     badgeKey: "quickSetup.progress.required",
     tone: "required",
     purposeKey: "modelGuide.llm.purpose",
     ifUnsetKey: "modelGuide.llm.ifUnset",
-  },
-  "task-models": {
-    badgeKey: "modelGuide.badge.autoByDefault",
-    tone: "optional",
-    purposeKey: "modelGuide.taskModels.purpose",
-    ifUnsetKey: "modelGuide.taskModels.ifUnset",
   },
   embedding: {
     badgeKey: "quickSetup.progress.recommended",

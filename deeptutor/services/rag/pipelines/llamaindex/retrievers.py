@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
-from functools import lru_cache
+from collections.abc import Callable
+from functools import lru_cache, wraps
 import hashlib
 import json
 import logging
 from pathlib import Path
 import shutil
-from typing import Any
+from threading import Lock
+from typing import Any, NamedTuple
+from weakref import ReferenceType, WeakKeyDictionary, ref
 
 from llama_index.core.llms.mock import MockLLM
 from llama_index.core.retrievers import BaseRetriever, QueryFusionRetriever
 from llama_index.core.retrievers.fusion_retriever import FUSION_MODES
+from llama_index.core.schema import MetadataMode
 from llama_index.core.vector_stores.utils import node_to_metadata_dict
 
 from .config import (
@@ -114,19 +118,42 @@ def has_complete_bm25_sidecar(index: Any, storage_dir: Path) -> bool:
         return False
 
 
-def _set_similarity_top_k(retriever: Any, top_k: int) -> Any:
-    if hasattr(retriever, "similarity_top_k"):
-        retriever.similarity_top_k = top_k
-    return retriever
+# The storage layer owns index lifetimes (LRU, idle expiry, workspace and
+# embedding binding). Derived corpora must never keep their owner alive.
+_index_caches: WeakKeyDictionary[Any, Callable] = WeakKeyDictionary()
+_index_caches_lock = Lock()
+_build_locks = tuple(Lock() for _ in range(32))
 
 
-def _corpus_size(index: Any) -> int | None:
-    """Best-effort count of indexed nodes (the BM25 corpus size)."""
-    docstore = getattr(index, "docstore", None)
-    docs = getattr(docstore, "docs", None)
-    if isinstance(docs, dict):
-        return len(docs)
-    return None
+def _new_index_cache(owner: ReferenceType) -> Callable:
+    @lru_cache(maxsize=4)
+    def cached(build: Callable, args: tuple) -> Any:
+        return build(owner(), *args)
+
+    return cached
+
+
+def _cache_index_build(build: Callable) -> Callable:
+    @wraps(build)
+    def get(index: Any, *args: Any) -> Any:
+        # WeakKeyDictionary follows the key's equality; only identity keys can
+        # safely bind a corpus to a particular loaded index and workspace.
+        if type(index).__eq__ is not object.__eq__:
+            return build(index, *args)
+        try:
+            owner = ref(index)
+            hash(owner)
+        except TypeError:
+            return build(index, *args)
+        with _index_caches_lock:
+            cached = _index_caches.get(index)
+            if cached is None:
+                cached = _index_caches[index] = _new_index_cache(owner)
+        # Serialize only colliding builds. Retrieval runs outside these locks.
+        with _build_locks[hash((owner, build, args)) % len(_build_locks)]:
+            return cached(build, args)
+
+    return get
 
 
 def bm25_available() -> bool:
@@ -134,24 +161,48 @@ def bm25_available() -> bool:
     return _import_bm25_retriever() is not None
 
 
-@lru_cache(maxsize=4)
-def _rebuilt_bm25_retriever(bm25_cls: Any, index: Any, top_k: int) -> Any:
-    """Reuse a rebuild for this loaded index; published versions load new identities."""
-    return bm25_cls.from_defaults(
-        index=index, similarity_top_k=top_k, token_pattern=BM25_TOKEN_PATTERN
+@_cache_index_build
+def _lexical_index(
+    index: Any, bm25_cls: Any, token_pattern: str, persist_dir: Path | None, revision: tuple
+) -> Any:
+    # The loaded index identity binds this corpus to its version and workspace.
+    # A sidecar may also be replaced independently of the vector index.
+    if persist_dir is not None:
+        loaded = bm25_cls.from_persist_dir(str(persist_dir))
+        if _sidecar_revision(persist_dir) != revision or not _uses_current_bm25_tokens(persist_dir):
+            raise ValueError("BM25 sidecar changed during loading")
+        return loaded
+    return bm25_cls.from_defaults(index=index, similarity_top_k=1, token_pattern=token_pattern)
+
+
+def _sidecar_revision(directory: Path) -> tuple:
+    files = []
+    for path in directory.iterdir():
+        info = path.stat()
+        files.append((path.name, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+    return tuple(sorted(files))
+
+
+def _bm25_query(template: Any, top_k: int) -> Any:
+    # Each request owns its tokenizer, callback manager and top-k. Only corpus
+    # data and the read-only BM25 scores are shared, even across concurrent calls.
+    retriever = type(template)(
+        existing_bm25=template.bm25,
+        similarity_top_k=min(top_k, len(template.corpus)),
+        token_pattern=BM25_TOKEN_PATTERN,
+        skip_stemming=template.skip_stemming,
+        corpus_weight_mask=template.corpus_weight_mask,
+        verbose=template._verbose,
     )
+    # from_defaults holds the node records on the adapter; a loaded sidecar
+    # holds them on its engine as well. Keep the same records in both cases.
+    retriever.corpus = template.corpus
+    return retriever
 
 
 def build_bm25_retriever(index: Any, storage_dir: Path, *, top_k: int) -> Any | None:
     """Build or load LlamaIndex's official BM25 retriever if available."""
     top_k = max(1, int(top_k))
-    # BM25 raises ("k of N is larger than the number of available scores") when
-    # similarity_top_k exceeds the corpus size — so a small knowledge base (e.g. a
-    # single short document) would crash hybrid retrieval at query time. Clamp to
-    # the node count so it returns what it has instead of erroring.
-    corpus_size = _corpus_size(index)
-    if corpus_size:
-        top_k = min(top_k, corpus_size)
     bm25_cls = _import_bm25_retriever()
     if bm25_cls is None:
         # #1792: an INFO line was invisible in normal runs, so deployments on
@@ -169,16 +220,17 @@ def build_bm25_retriever(index: Any, storage_dir: Path, *, top_k: int) -> Any | 
     if persist_dir.exists():
         try:
             if _uses_current_bm25_tokens(persist_dir):
-                retriever = bm25_cls.from_persist_dir(str(persist_dir))
-                # The upstream adapter does not persist its token_pattern.
-                retriever.token_pattern = BM25_TOKEN_PATTERN
-                return _set_similarity_top_k(retriever, top_k)
+                template = _lexical_index(
+                    index, bm25_cls, BM25_TOKEN_PATTERN, persist_dir, _sidecar_revision(persist_dir)
+                )
+                return _bm25_query(template, top_k)
             logger.info("Using document-based BM25 for outdated persisted tokenization")
         except Exception as exc:
             logger.warning("Failed to load persisted BM25 retriever from %s: %s", persist_dir, exc)
 
     try:
-        return _rebuilt_bm25_retriever(bm25_cls, index, top_k)
+        template = _lexical_index(index, bm25_cls, BM25_TOKEN_PATTERN, None, ())
+        return _bm25_query(template, top_k)
     except Exception as exc:
         logger.warning("Failed to build BM25 retriever; falling back to vector retrieval: %s", exc)
         return None
@@ -200,8 +252,31 @@ def persist_bm25_retriever(index: Any, storage_dir: Path, *, top_k: int) -> bool
         shutil.rmtree(persist_dir, ignore_errors=True)
 
     try:
-        retriever = bm25_cls.from_defaults(
-            index=index, similarity_top_k=top_k, token_pattern=BM25_TOKEN_PATTERN
+        import bm25s
+        import Stemmer
+
+        nodes = index.docstore.docs.values()
+        stemmer = Stemmer.Stemmer("english")
+        # Match the LlamaIndex adapter's tokenization. Stream the input text and
+        # serialize each corpus row during save, after the scoring buffers are released.
+        engine = bm25s.BM25(
+            corpus=(node_to_metadata_dict(node) | {"node_id": node.node_id} for node in nodes)
+        )
+        engine.index(
+            bm25s.tokenize(
+                (node.get_content(metadata_mode=MetadataMode.EMBED) for node in nodes),
+                stopwords="en",
+                stemmer=stemmer,
+                token_pattern=BM25_TOKEN_PATTERN,
+                show_progress=False,
+            ),
+            show_progress=False,
+        )
+        retriever = bm25_cls(
+            existing_bm25=engine,
+            stemmer=stemmer,
+            similarity_top_k=top_k,
+            token_pattern=BM25_TOKEN_PATTERN,
         )
     except Exception as exc:
         logger.warning("Failed to build BM25 retriever for persistence: %s", exc)
@@ -333,8 +408,22 @@ def _scope_matcher(document_keys: tuple[str, ...], raw_root: Path | None) -> Any
     return node_in_scope
 
 
-@lru_cache(maxsize=4)
-def _scoped_index(index: Any, document_keys: tuple[str, ...], raw_root: str = "") -> Any:
+class _ScopedCorpus(NamedTuple):
+    index: Any
+    node_ids: frozenset[str]
+    lexical: Any
+
+
+def _scoped_corpus(index: Any, document_keys: tuple[str, ...], raw_root: str) -> _ScopedCorpus:
+    return _build_scoped_corpus(
+        index, document_keys, raw_root, _import_bm25_retriever(), BM25_TOKEN_PATTERN
+    )
+
+
+@_cache_index_build
+def _build_scoped_corpus(
+    index: Any, document_keys: tuple[str, ...], raw_root: str, bm25_cls: Any, token_pattern: str
+) -> _ScopedCorpus:
     """Reuse stored vectors in an isolated corpus; FAISS ignores node_ids filters.
 
     This never embeds the documents again. The small LRU dies with the loaded
@@ -372,12 +461,33 @@ def _scoped_index(index: Any, document_keys: tuple[str, ...], raw_root: str = ""
         copy.embedding = by_node[node.node_id]
         nodes.append(copy)
     if not nodes:
-        return None
-    return VectorStoreIndex(
+        return _ScopedCorpus(None, frozenset(), None)
+    scoped_index = VectorStoreIndex(
         nodes=nodes,
         embed_model=index._embed_model,
         storage_context=storage_context_for_nodes(nodes),
     )
+    # VectorStoreIndex may skip nodes without embeddable content. Use the final
+    # index mapping for the top-k bound and the scope membership check.
+    stored_ids = scoped_index.index_struct.nodes_dict.values()
+    node_ids = frozenset(stored_ids)
+    lexical = None
+    if bm25_cls is not None and node_ids:
+        # These same nodes are still available from the original docstore.
+        # Deserializing them again from the freshly built scope is unnecessary.
+        lexical = bm25_cls.from_defaults(
+            nodes=[documents[node_id] for node_id in stored_ids],
+            similarity_top_k=1,
+            token_pattern=token_pattern,
+        )
+    return _ScopedCorpus(scoped_index, node_ids, lexical)
+
+
+def clear_retriever_cache() -> None:
+    # In-flight builds finish in their detached cache for existing readers.
+    with _index_caches_lock:
+        _index_caches.clear()
+    _legacy_page_retriever.cache_clear()
 
 
 def retrieve_scoped_nodes(
@@ -389,20 +499,15 @@ def retrieve_scoped_nodes(
     raw_root: Path | None = None,
 ) -> list[Any]:
     """Restrict the corpus before retrieval, including the BM25 component."""
-    index = _scoped_index(
+    scope = _scoped_corpus(
         index, tuple(sorted(set(document_keys))), str(raw_root) if raw_root else ""
     )
-    if index is None:
+    if not scope.node_ids:
         return []
-    nodes = list(index.docstore.docs.values())
-    ids = {node.node_id for node in nodes}
-    count = min(top_k, len(nodes))
-    vector = index.as_retriever(similarity_top_k=count)
-    bm25_cls = _import_bm25_retriever()
-    if bm25_cls is not None:
-        lexical = bm25_cls.from_defaults(
-            nodes=nodes, similarity_top_k=count, token_pattern=BM25_TOKEN_PATTERN
-        )
+    count = min(top_k, len(scope.node_ids))
+    vector = scope.index.as_retriever(similarity_top_k=count)
+    if scope.lexical is not None:
+        lexical = _bm25_query(scope.lexical, count)
         retriever = QueryFusionRetriever(
             [vector, _MatchedOnlyRetriever(lexical)],
             llm=MockLLM(),
@@ -413,7 +518,7 @@ def retrieve_scoped_nodes(
         )
     else:
         retriever = vector
-    return [hit for hit in retriever.retrieve(query) if hit.node.node_id in ids][:count]
+    return [hit for hit in retriever.retrieve(query) if hit.node.node_id in scope.node_ids][:count]
 
 
 class _UnstemmedPageRetriever:
