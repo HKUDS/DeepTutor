@@ -9,7 +9,8 @@ import time
 from typing import Any
 from uuid import uuid4
 
-from .context_window_detection import detect_context_window
+from .catalog_windows import persist_diagnostic_window
+from .context_window_detection import ContextWindowDetectionResult, detect_context_window
 from .embedding_endpoint import redact_embedding_endpoint_for_display
 from .model_catalog import get_model_catalog_service, redact_catalog_secrets
 from .provider_runtime import (
@@ -134,8 +135,15 @@ class ConfigTestRunner:
                     model=model,
                 )
 
+            result_fields = {}
             if service == "llm":
-                asyncio.run(self._test_llm(run, catalog))
+                detection = asyncio.run(self._test_llm(run, catalog))
+                if not run.cancelled and detection.source == "metadata":
+                    # A diagnostic draft may name an inactive, saved model. The
+                    # compare-and-set never applies draft settings or selects it.
+                    result_fields["context_window_saved"] = persist_diagnostic_window(
+                        get_model_catalog_service(), catalog, detection
+                    )
             elif service == "task":
                 asyncio.run(self._test_task(run, catalog))
             elif service == "embedding":
@@ -158,7 +166,7 @@ class ConfigTestRunner:
                     "stt": "Speech endpoint responded to a silent connection probe. Recognition quality was not tested.",
                     "videogen": "Video task submitted. Generation and playback were not verified.",
                 }.get(service, f"{service.upper()} test completed successfully.")
-                run.emit("completed", message)
+                run.emit("completed", message, **result_fields)
         except Exception as exc:
             run.status = "failed"
             run.emit("failed", str(exc))
@@ -231,7 +239,9 @@ class ConfigTestRunner:
             "model_known": model_known,
         }
 
-    async def _test_llm(self, run: TestRun, catalog: dict[str, Any]) -> None:
+    async def _test_llm(
+        self, run: TestRun, catalog: dict[str, Any]
+    ) -> ContextWindowDetectionResult:
         from deeptutor.services.llm import get_token_limit_kwargs
         from deeptutor.services.llm.config import LLMConfig
         from deeptutor.services.llm.factory import complete_with_config
@@ -297,7 +307,7 @@ class ConfigTestRunner:
         run.emit(
             "context_window",
             (
-                f"Context capacity unknown; conservative budget {detection.context_window} tokens."
+                "Deployment capacity unavailable. Using the agent context setting."
                 if detection.source == "default"
                 else f"Detected context window {detection.context_window} tokens ({detection.source})."
             ),
@@ -306,10 +316,7 @@ class ConfigTestRunner:
             detail=detection.detail,
             detected_at=detection.detected_at,
         )
-        run.emit(
-            "info",
-            "Context window detection is available in Settings and was not written automatically.",
-        )
+        return detection
 
     async def _test_task(self, run: TestRun, catalog: dict[str, Any]) -> None:
         from deeptutor.services.model_selection.tasks import task_service_configured
@@ -622,13 +629,13 @@ class ConfigTestRunner:
         run.emit("info", f"Request target: {resolved.base_url}")
         run.emit(
             "info",
-            "Submitting a probe task to validate endpoint + auth + model. "
-            "The render is not awaited (it is slow and billable).",
+            "Checking endpoint, key and model. Providers without a free check start one "
+            "short video, which is billed like any other; its result is not awaited.",
         )
         task_id = await probe_video("A short test clip of a calm ocean wave.", catalog=catalog)
         run.emit(
             "response",
-            "Video task accepted — connection is valid.",
+            "The provider accepted the request — connection is valid.",
             task_id=task_id,
         )
 

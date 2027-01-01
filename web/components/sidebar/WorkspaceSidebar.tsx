@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { LayoutSidebarShell } from "@/features/ui-layout/slots";
 import { reconcileUnread } from "@/lib/session-unread";
+import { reconcileLiveSessionIds } from "@/lib/chat-idle-recovery";
 import { LogoutButton } from "@/components/auth/LogoutButton";
 import { AdminLink } from "@/components/auth/AdminLink";
 import { ProfileLink } from "@/components/auth/ProfileLink";
@@ -70,6 +71,7 @@ export default function WorkspaceSidebar() {
     ReadingCollectionLabel[]
   >([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
+  const [sessionsFailed, setSessionsFailed] = useState(false);
   const hasLoadedSessionsRef = useRef(false);
   const refreshRequestRef = useRef(0);
 
@@ -93,8 +95,11 @@ export default function WorkspaceSidebar() {
       setMasteryTopics(nextTopics);
       setReadingCollections(nextCollections);
       hasLoadedSessionsRef.current = true;
+      setSessionsFailed(false);
     } catch (error) {
       console.error("Failed to load sessions", error);
+      if (request === refreshRequestRef.current)
+        setSessionsFailed(!hasLoadedSessionsRef.current);
     } finally {
       if (request === refreshRequestRef.current) setLoadingSessions(false);
     }
@@ -125,9 +130,14 @@ export default function WorkspaceSidebar() {
   // client's own view on purpose: a persisted ``status`` of "running" outlives
   // the turn that wrote it whenever a turn dies without a terminal event, and
   // ordering by it would nail a long-dead conversation to the top.
+  const liveSessionIds = useMemo(
+    () => reconcileLiveSessionIds(sessionStatuses, sessions),
+    [sessionStatuses, sessions],
+  );
   const liveSessions = useMemo(
     () =>
       sessions.map((session) => {
+        if (!liveSessionIds.has(session.session_id)) return session;
         const runtime = sessionStatuses[session.session_id];
         return runtime
           ? {
@@ -137,11 +147,7 @@ export default function WorkspaceSidebar() {
             }
           : session;
       }),
-    [sessionStatuses, sessions],
-  );
-  const liveSessionIds = useMemo(
-    () => new Set(Object.keys(sessionStatuses)),
-    [sessionStatuses],
+    [liveSessionIds, sessionStatuses, sessions],
   );
 
   // Track which sessions finished while the reader was elsewhere. This lives
@@ -266,6 +272,8 @@ export default function WorkspaceSidebar() {
       readingCollections={readingCollections}
       activeSessionId={selectedSessionId}
       loadingSessions={loadingSessions}
+      sessionsFailed={sessionsFailed}
+      onRetrySessions={refreshSessions}
       onNewChat={handleNewChat}
       onSelectSession={handleSelectSession}
       onRenameSession={handleRenameSession}

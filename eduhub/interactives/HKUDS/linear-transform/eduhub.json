@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Matrix transform & eigenvectors",
+  "name_zh": "线性变换与特征向量",
+  "summary": "Drag 2D basis vectors i-hat and j-hat on a grid to watch space deform, area scale by the determinant, and real eigenvector axes emerge.",
+  "summary_zh": "在坐标网格中直接拖动基向量 î 与 ĵ，实时观察空间变形、行列式面积缩放与特征向量轴。",
+  "category": "stem",
+  "tags": ["linear-algebra", "matrix", "eigenvector", "determinant", "线性代数", "矩阵变换", "特征向量"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

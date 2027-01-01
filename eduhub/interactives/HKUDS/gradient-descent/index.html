@@ -1,0 +1,989 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gradient descent &amp; optimizers · 梯度下降与优化器地形</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --sgd: #b0501e;
+  --sgd-soft: #faece7;
+  --mom: #185fa5;
+  --mom-soft: #e6f1fb;
+  --adam: #0f6e56;
+  --adam-soft: rgba(15, 110, 86, 0.11);
+  --purple: #534ab7;
+  --canvas-bg: #fcfbf8;
+  --grid: #efede7;
+  --axis: #d8d4ca;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --sgd: #d4734b;
+    --sgd-soft: rgba(212, 115, 75, 0.18);
+    --mom: #85b7eb;
+    --mom-soft: rgba(133, 183, 235, 0.16);
+    --adam: #5dcaa5;
+    --adam-soft: rgba(93, 202, 165, 0.14);
+    --purple: #afa9ec;
+    --canvas-bg: #1e1c1a;
+    --grid: #2b2825;
+    --axis: #46423d;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(14px, 2vw, 20px) clamp(14px, 2.6vw, 28px) clamp(16px, 2vw, 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 3px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.5px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+  white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px 12px;
+}
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 9px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-weight: 450;
+}
+.swatch {
+  width: 14px;
+  height: 2.5px;
+  border-radius: 99px;
+  display: inline-block;
+}
+.stage-grid {
+  display: grid;
+  grid-template-columns: 1.38fr 1fr;
+  gap: 14px;
+  align-items: stretch;
+}
+.canvas-box, .loss-box {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+canvas#landscape {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 620 / 310;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--canvas-bg);
+  cursor: crosshair;
+  touch-action: none;
+}
+.loss-box {
+  background: var(--canvas-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px 6px;
+}
+.loss-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  color: var(--muted-ink);
+  margin-bottom: 4px;
+}
+.loss-title strong { color: var(--ink); font-weight: 550; }
+svg#lossChart {
+  display: block;
+  width: 100%;
+  height: auto;
+  flex: 1;
+}
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.22fr 1fr;
+  gap: 12px;
+  align-items: stretch;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.sliders-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 16px;
+}
+.ctrl-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 10px;
+  align-items: center;
+}
+.ctrl-row label { font-size: 12.5px; font-weight: 500; }
+.ctrl-row output {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--sgd);
+}
+input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--sgd);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--sgd);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.btn-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.btn {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--ink);
+  font: 500 12px/1 inherit;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background-color 120ms;
+}
+.btn:hover { background: var(--secondary); }
+.btn.primary {
+  background: var(--sgd);
+  border-color: var(--sgd);
+  color: #ffffff;
+}
+.opt-chip {
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--muted-ink);
+  font: 550 11.5px/1 inherit;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.opt-chip[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--secondary);
+  border-color: var(--border-strong);
+}
+.dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label { font-size: 11.5px; color: var(--muted-ink); }
+.kpi-val {
+  margin-top: 2px;
+  font-size: clamp(18px, 2vw, 22px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.18;
+}
+.kpi-val.sgd { color: var(--sgd); }
+.kpi-val.mom { color: var(--mom); }
+.kpi-val.adam { color: var(--adam); }
+.insight {
+  margin-top: auto;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted-ink);
+}
+@media (max-width: 780px) {
+  .stage-grid, .bottom-grid, .sliders-pair { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  .kpi-strip { grid-template-columns: 1fr; gap: 6px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Gradient descent &amp; optimizers</h1>
+      <p class="subtitle" data-i18n="subtitle">Click anywhere on the loss landscape to compare how SGD, Momentum, and Adam navigate curvature.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Loss surface preset">
+        <button type="button" data-surface="valley" aria-pressed="true" data-i18n="sValley">Elliptical Valley</button>
+        <button type="button" data-surface="rosenbrock" aria-pressed="false" data-i18n="sRosen">Rosenbrock</button>
+        <button type="button" data-surface="saddle" aria-pressed="false" data-i18n="sSaddle">Saddle Point</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="surface">
+    <div class="stage-head">
+      <div class="legend">
+        <span class="legend-item"><span class="swatch" style="background:var(--sgd)"></span><span>SGD</span></span>
+        <span class="legend-item"><span class="swatch" style="background:var(--mom)"></span><span data-i18n="legMom">Momentum (β=0.85)</span></span>
+        <span class="legend-item"><span class="swatch" style="background:var(--adam)"></span><span>Adam</span></span>
+        <span class="legend-item"><span style="color:var(--purple);font-size:13px;line-height:1">★</span><span data-i18n="legMin">Optimum</span></span>
+      </div>
+      <span id="startReadout" style="font-variant-numeric:tabular-nums"></span>
+    </div>
+    <div class="stage-grid">
+      <div class="canvas-box">
+        <canvas id="landscape" width="620" height="310" role="img" aria-label="2D loss contour landscape with optimizer paths"></canvas>
+      </div>
+      <div class="loss-box">
+        <div class="loss-title">
+          <strong data-i18n="lossTitle">Loss vs. iteration (log scale)</strong>
+          <span id="stepBadge" style="font-variant-numeric:tabular-nums"></span>
+        </div>
+        <svg id="lossChart" viewBox="0 0 400 264" role="img" aria-label="Optimizer loss comparison chart"></svg>
+      </div>
+    </div>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="sliders-pair">
+        <div class="ctrl-row">
+          <label for="lr" data-i18n="lblLr">Learning rate (η)</label>
+          <output id="outLr">0.14</output>
+          <input id="lr" type="range" min="0.005" max="0.40" step="0.005" value="0.14">
+        </div>
+        <div class="ctrl-row">
+          <label for="steps" data-i18n="lblSteps">Iterations (T)</label>
+          <output id="outSteps">55</output>
+          <input id="steps" type="range" min="10" max="100" step="1" value="55">
+        </div>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn primary" id="animateBtn" data-i18n="btnReplay">Replay Steps</button>
+        <button type="button" class="btn" id="resetBtn" data-i18n="btnReset">Reset Start</button>
+        <span style="flex:1"></span>
+        <button type="button" class="opt-chip" data-opt="sgd" aria-pressed="true"><i class="dot" style="background:var(--sgd)"></i>SGD</button>
+        <button type="button" class="opt-chip" data-opt="mom" aria-pressed="true"><i class="dot" style="background:var(--mom)"></i>Momentum</button>
+        <button type="button" class="opt-chip" data-opt="adam" aria-pressed="true"><i class="dot" style="background:var(--adam)"></i>Adam</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label" data-i18n="kpiSgd">SGD Final Loss</div>
+          <div class="kpi-val sgd" id="valSgd">—</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiMom">Momentum Loss</div>
+          <div class="kpi-val mom" id="valMom">—</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiAdam">Adam Loss</div>
+          <div class="kpi-val adam" id="valAdam">—</div>
+        </div>
+      </div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const SURFACES = {
+    valley: {
+      bounds: { x0: -2.4, x1: 2.4, y0: -1.4, y1: 1.4 },
+      start: [-2.15, 0.95],
+      minPt: [0, 0],
+      defaultLr: 0.13,
+      lrMax: 0.25,
+      lrStep: 0.005,
+      adamScale: 1.05,
+      f: (x, y) => 0.20 * x * x + 7.2 * y * y,
+      grad: (x, y) => [0.40 * x, 14.4 * y],
+      contourMax: 14
+    },
+    rosenbrock: {
+      bounds: { x0: -1.8, x1: 2.0, y0: -0.6, y1: 2.4 },
+      start: [-1.25, 1.55],
+      minPt: [1, 1],
+      defaultLr: 0.004,
+      lrMax: 0.015,
+      lrStep: 0.0005,
+      adamScale: 24,
+      f: (x, y) => 0.15 * ((1 - x) * (1 - x) + 18 * (y - x * x) * (y - x * x)),
+      grad: (x, y) => [
+        0.15 * (-2 * (1 - x) - 72 * x * (y - x * x)),
+        0.15 * (36 * (y - x * x))
+      ],
+      contourMax: 25
+    },
+    saddle: {
+      bounds: { x0: -2.0, x1: 2.0, y0: -1.4, y1: 1.4 },
+      start: [0.06, 1.05],
+      minPt: [1.35, 0],
+      minPt2: [-1.35, 0],
+      defaultLr: 0.12,
+      lrMax: 0.35,
+      lrStep: 0.005,
+      adamScale: 1.2,
+      f: (x, y) => 0.35 * (x * x - 1.8) * (x * x - 1.8) + 1.4 * y * y,
+      grad: (x, y) => [1.4 * x * (x * x - 1.8), 2.8 * y],
+      contourMax: 5.5
+    }
+  };
+
+  const I18N = {
+    en: {
+      title: "Gradient descent & optimizers",
+      subtitle: "Click anywhere on the loss contour to compare SGD, Momentum, and Adam trajectories.",
+      sValley: "Elliptical Valley", sRosen: "Rosenbrock", sSaddle: "Saddle Point",
+      legMom: "Momentum (β=0.85)", legMin: "Optimum",
+      lossTitle: "Loss vs. iteration (log scale)",
+      lblLr: "Learning rate (η)", lblSteps: "Iterations (T)",
+      btnReplay: "Replay Steps", btnStop: "Stop", btnReset: "Reset Start",
+      kpiSgd: "SGD Final Loss", kpiMom: "Momentum Loss", kpiAdam: "Adam Loss",
+      startPrefix: "Click contour to move start",
+      diverged: "Diverged",
+      stepLabel: (k, n) => `Step ${k} / ${n}`,
+      insDiverge: "Learning rate η is too steep for raw SGD — its updates overshoot the ravine walls while Adam's normalized steps stay stable.",
+      insValley: (s, m, a) => `In an ill-conditioned valley, SGD zig-zags across steep walls (L=${s}) while Momentum damps oscillations (L=${m}) and Adam adapts per axis (L=${a}).`,
+      insRosen: (s, m, a) => `Along the curved Rosenbrock banana valley, Momentum builds speed along the floor (L=${m}) and Adam adapts step sizes (L=${a}) past SGD (L=${s}).`,
+      insSaddle: (s, m, a) => `Near the saddle at (0, 0), gradients vanish along x; Adam's adaptive normalization escapes rapidly (L=${a}) while vanilla SGD stalls longer (L=${s}).`
+    },
+    zh: {
+      title: "梯度下降与优化器地形",
+      subtitle: "点击二维损失等高线任意起点，对比 SGD、Momentum 与 Adam 在不同曲率地形上的收敛表现。",
+      sValley: "椭圆山谷", sRosen: "罗森布罗克谷", sSaddle: "鞍点地形",
+      legMom: "动量法 (β=0.85)", legMin: "最优点",
+      lossTitle: "损失收敛曲线（对数坐标）",
+      lblLr: "学习率 (η)", lblSteps: "迭代步数 (T)",
+      btnReplay: "动画回放", btnStop: "停止", btnReset: "重置起点",
+      kpiSgd: "SGD 最终损失", kpiMom: "动量法损失", kpiAdam: "Adam 损失",
+      startPrefix: "点击等高线重设起点",
+      diverged: "已发散",
+      stepLabel: (k, n) => `第 ${k} / ${n} 步`,
+      insDiverge: "学习率 η 过大导致原生 SGD 在陡壁间震荡发散，而 Adam 依靠自适应步长归一化仍保持稳定下降。",
+      insValley: (s, m, a) => `在狭长椭圆山谷中，SGD 在陡坡反复折返（L=${s}），Momentum 累积动量抑制震荡（L=${m}），Adam 按坐标轴自适应缩放（L=${a}）。`,
+      insRosen: (s, m, a) => `面对弯曲的罗森布罗克香蕉谷，动量法沿谷底顺势加速（L=${m}），Adam 灵活调节各维步长（L=${a}），收敛远快于 SGD（L=${s}）。`,
+      insSaddle: (s, m, a) => `在 (0, 0) 鞍点附近水平梯度极小，Adam 通过二阶矩归一化迅速逃离鞍点（L=${a}），原生 SGD 则停滞更久（L=${s}）。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let surfaceKey = "valley";
+  let startPt = [...SURFACES.valley.start];
+  let lr = SURFACES.valley.defaultLr;
+  let totalSteps = 55;
+  let visibleStep = 55;
+  let visibleOpts = { sgd: true, mom: true, adam: true };
+  let playing = false;
+  let rafId = 0;
+
+  const canvas = document.getElementById("landscape");
+  const ctx = canvas.getContext("2d");
+  const lossSvg = document.getElementById("lossChart");
+  const lrEl = document.getElementById("lr");
+  const stepsEl = document.getElementById("steps");
+  const outLr = document.getElementById("outLr");
+  const outSteps = document.getElementById("outSteps");
+  const startReadout = document.getElementById("startReadout");
+  const stepBadge = document.getElementById("stepBadge");
+  const valSgd = document.getElementById("valSgd");
+  const valMom = document.getElementById("valMom");
+  const valAdam = document.getElementById("valAdam");
+  const insightEl = document.getElementById("insight");
+  const animateBtn = document.getElementById("animateBtn");
+  const resetBtn = document.getElementById("resetBtn");
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function runOptimizers() {
+    const s = SURFACES[surfaceKey];
+    const clampBound = 20;
+    const traces = { sgd: [], mom: [], adam: [] };
+
+    // SGD
+    let x = startPt[0], y = startPt[1], div = false;
+    traces.sgd.push({ x, y, l: s.f(x, y) });
+    for (let t = 1; t <= totalSteps; t++) {
+      if (div) { traces.sgd.push({ x, y, l: NaN }); continue; }
+      const [gx, gy] = s.grad(x, y);
+      x -= lr * gx; y -= lr * gy;
+      const l = s.f(x, y);
+      if (!Number.isFinite(l) || Math.abs(x) > clampBound || Math.abs(y) > clampBound || l > 1e5) {
+        div = true; traces.sgd.push({ x, y, l: NaN });
+      } else traces.sgd.push({ x, y, l });
+    }
+
+    // Momentum
+    x = startPt[0]; y = startPt[1]; div = false;
+    let vx = 0, vy = 0;
+    const beta = 0.82;
+    traces.mom.push({ x, y, l: s.f(x, y) });
+    for (let t = 1; t <= totalSteps; t++) {
+      if (div) { traces.mom.push({ x, y, l: NaN }); continue; }
+      const [gx, gy] = s.grad(x, y);
+      vx = beta * vx + gx;
+      vy = beta * vy + gy;
+      x -= lr * 0.36 * vx; y -= lr * 0.36 * vy;
+      const l = s.f(x, y);
+      if (!Number.isFinite(l) || Math.abs(x) > clampBound || Math.abs(y) > clampBound || l > 1e5) {
+        div = true; traces.mom.push({ x, y, l: NaN });
+      } else traces.mom.push({ x, y, l });
+    }
+
+    // Adam
+    x = startPt[0]; y = startPt[1]; div = false;
+    let mx = 0, my = 0, rx = 0, ry = 0;
+    const b1 = 0.88, b2 = 0.99, eps = 1e-8;
+    const adamLr = Math.min(0.32, lr * s.adamScale);
+    traces.adam.push({ x, y, l: s.f(x, y) });
+    for (let t = 1; t <= totalSteps; t++) {
+      const [gx, gy] = s.grad(x, y);
+      mx = b1 * mx + (1 - b1) * gx;
+      my = b1 * my + (1 - b1) * gy;
+      rx = b2 * rx + (1 - b2) * gx * gx;
+      ry = b2 * ry + (1 - b2) * gy * gy;
+      const mxh = mx / (1 - Math.pow(b1, t));
+      const myh = my / (1 - Math.pow(b1, t));
+      const rxh = rx / (1 - Math.pow(b2, t));
+      const ryh = ry / (1 - Math.pow(b2, t));
+      x -= adamLr * mxh / (Math.sqrt(rxh) + eps);
+      y -= adamLr * myh / (Math.sqrt(ryh) + eps);
+      traces.adam.push({ x, y, l: s.f(x, y) });
+    }
+    return traces;
+  }
+
+  let bgCacheKey = "";
+  let bgImageData = null;
+
+  function ensureContourBg() {
+    const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const key = `${surfaceKey}:${dark}`;
+    if (key === bgCacheKey && bgImageData) return bgImageData;
+
+    const W = canvas.width, H = canvas.height;
+    const s = SURFACES[surfaceKey];
+    const { x0, x1, y0, y1 } = s.bounds;
+    const img = ctx.createImageData(W, H);
+    const data = img.data;
+
+    for (let py = 0; py < H; py++) {
+      const wy = y1 - (py / (H - 1)) * (y1 - y0);
+      for (let px = 0; px < W; px++) {
+        const wx = x0 + (px / (W - 1)) * (x1 - x0);
+        const val = s.f(wx, wy);
+        const norm = Math.min(1, Math.log1p(val * 1.8) / Math.log1p(s.contourMax * 1.8));
+        // Subtle topographic contour lines
+        const band = norm * 14;
+        const frac = band - Math.floor(band);
+        const isLine = frac < 0.065 || frac > 0.935;
+
+        let r, g, b;
+        if (!dark) {
+          // Warm cream -> soft sand -> subtle warm slate
+          if (norm < 0.5) {
+            const u = norm / 0.5;
+            r = 250 - u * 11;
+            g = 248 - u * 15;
+            b = 241 - u * 21;
+          } else {
+            const u = (norm - 0.5) / 0.5;
+            r = 239 - u * 24;
+            g = 233 - u * 29;
+            b = 220 - u * 25;
+          }
+          if (isLine) { r -= 14; g -= 14; b -= 13; }
+        } else {
+          if (norm < 0.5) {
+            const u = norm / 0.5;
+            r = 30 + u * 13;
+            g = 29 + u * 11;
+            b = 27 + u * 9;
+          } else {
+            const u = (norm - 0.5) / 0.5;
+            r = 43 + u * 20;
+            g = 40 + u * 15;
+            b = 36 + u * 12;
+          }
+          if (isLine) { r += 10; g += 10; b += 10; }
+        }
+        const idx = (py * W + px) * 4;
+        data[idx] = Math.max(0, Math.min(255, r));
+        data[idx + 1] = Math.max(0, Math.min(255, g));
+        data[idx + 2] = Math.max(0, Math.min(255, b));
+        data[idx + 3] = 255;
+      }
+    }
+    bgCacheKey = key;
+    bgImageData = img;
+    return img;
+  }
+
+  function worldToPx(wx, wy) {
+    const { x0, x1, y0, y1 } = SURFACES[surfaceKey].bounds;
+    return [
+      ((wx - x0) / (x1 - x0)) * canvas.width,
+      ((y1 - wy) / (y1 - y0)) * canvas.height
+    ];
+  }
+  function pxToWorld(px, py) {
+    const { x0, x1, y0, y1 } = SURFACES[surfaceKey].bounds;
+    return [
+      x0 + (px / canvas.width) * (x1 - x0),
+      y1 - (py / canvas.height) * (y1 - y0)
+    ];
+  }
+
+  function drawStar(cx, cy, color) {
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.strokeStyle = cssVar("--card");
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? 8.5 : 3.8;
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const x = cx + r * Math.cos(a), y = cy + r * Math.sin(a);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawLandscape(traces) {
+    const W = canvas.width, H = canvas.height;
+    const s = SURFACES[surfaceKey];
+    const colSgd = cssVar("--sgd");
+    const colMom = cssVar("--mom");
+    const colAdam = cssVar("--adam");
+    const colPurple = cssVar("--purple");
+    const colInk = cssVar("--ink");
+    const colMuted = cssVar("--muted-ink");
+    const colCard = cssVar("--card");
+    const colAxis = cssVar("--axis");
+
+    ctx.putImageData(ensureContourBg(), 0, 0);
+
+    // Subtle zero axes
+    const [zx, zy] = worldToPx(0, 0);
+    ctx.save();
+    ctx.strokeStyle = colAxis;
+    ctx.globalAlpha = 0.55;
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1;
+    if (zx > 0 && zx < W) { ctx.beginPath(); ctx.moveTo(zx, 0); ctx.lineTo(zx, H); ctx.stroke(); }
+    if (zy > 0 && zy < H) { ctx.beginPath(); ctx.moveTo(0, zy); ctx.lineTo(W, zy); ctx.stroke(); }
+    ctx.restore();
+
+    // Optimum markers
+    const [mx, my] = worldToPx(s.minPt[0], s.minPt[1]);
+    drawStar(mx, my, colPurple);
+    if (s.minPt2) {
+      const [mx2, my2] = worldToPx(s.minPt2[0], s.minPt2[1]);
+      drawStar(mx2, my2, colPurple);
+      // Saddle cross at origin
+      ctx.save();
+      ctx.strokeStyle = colMuted;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(zx - 5, zy - 5); ctx.lineTo(zx + 5, zy + 5);
+      ctx.moveTo(zx + 5, zy - 5); ctx.lineTo(zx - 5, zy + 5);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const drawPath = (pts, color) => {
+      const end = Math.min(visibleStep, pts.length - 1);
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.4;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      let started = false;
+      let lastValid = null;
+      for (let i = 0; i <= end; i++) {
+        if (!Number.isFinite(pts[i].l)) break;
+        const [px, py] = worldToPx(pts[i].x, pts[i].y);
+        if (!started) { ctx.moveTo(px, py); started = true; }
+        else ctx.lineTo(px, py);
+        lastValid = [px, py];
+      }
+      ctx.stroke();
+
+      // Step dots
+      ctx.fillStyle = color;
+      const stride = end > 40 ? 4 : 2;
+      for (let i = stride; i < end; i += stride) {
+        if (!Number.isFinite(pts[i].l)) break;
+        const [px, py] = worldToPx(pts[i].x, pts[i].y);
+        ctx.beginPath(); ctx.arc(px, py, 2.3, 0, Math.PI * 2); ctx.fill();
+      }
+      if (lastValid) {
+        ctx.fillStyle = color;
+        ctx.strokeStyle = colCard;
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(lastValid[0], lastValid[1], 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+      ctx.restore();
+    };
+
+    if (visibleOpts.sgd) drawPath(traces.sgd, colSgd);
+    if (visibleOpts.mom) drawPath(traces.mom, colMom);
+    if (visibleOpts.adam) drawPath(traces.adam, colAdam);
+
+    // Start point marker
+    const [sx, sy] = worldToPx(startPt[0], startPt[1]);
+    ctx.save();
+    ctx.fillStyle = colInk;
+    ctx.strokeStyle = colCard;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(sx, sy, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.restore();
+
+    // Axis corner labels
+    ctx.save();
+    ctx.fillStyle = colMuted;
+    ctx.font = "500 11px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.fillText("w₁ →", W - 36, H - 10);
+    ctx.fillText("↑ w₂", 10, 18);
+    ctx.restore();
+  }
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function drawLossChart(traces) {
+    lossSvg.replaceChildren();
+    const W = 400, H = 264;
+    const pad = { l: 44, r: 16, t: 14, b: 28 };
+    const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+    const colGrid = cssVar("--grid");
+    const colAxis = cssVar("--axis");
+    const colMuted = cssVar("--muted-ink");
+    const colCard = cssVar("--card");
+    const colors = { sgd: cssVar("--sgd"), mom: cssVar("--mom"), adam: cssVar("--adam") };
+
+    const minLog = -3.5; // ~0.0003
+    const initL = Math.max(0.5, traces.sgd[0].l);
+    const maxLog = Math.max(0.8, Math.ceil(Math.log10(initL * 1.8)));
+
+    const xOf = (t) => pad.l + (t / totalSteps) * pw;
+    const yOf = (l) => {
+      const lv = Math.max(minLog, Math.min(maxLog, Math.log10(Math.max(1e-4, l))));
+      return pad.t + ((maxLog - lv) / (maxLog - minLog)) * ph;
+    };
+
+    for (let e = Math.ceil(minLog); e <= Math.floor(maxLog); e++) {
+      const y = pad.t + ((maxLog - e) / (maxLog - minLog)) * ph;
+      lossSvg.append(svgEl("line", { x1: pad.l, y1: y, x2: W - pad.r, y2: y, stroke: colGrid, "stroke-width": 1 }));
+      const lbl = e >= 0 ? String(Math.pow(10, e)) : `10^${e}`;
+      lossSvg.append(svgEl("text", { x: pad.l - 6, y: y + 3.5, "text-anchor": "end", fill: colMuted, "font-size": 10 }, lbl));
+    }
+    lossSvg.append(svgEl("line", { x1: pad.l, y1: H - pad.b, x2: W - pad.r, y2: H - pad.b, stroke: colAxis, "stroke-width": 1 }));
+    lossSvg.append(svgEl("line", { x1: pad.l, y1: pad.t, x2: pad.l, y2: H - pad.b, stroke: colAxis, "stroke-width": 1 }));
+
+    const xTicks = [0, Math.round(totalSteps / 2), totalSteps];
+    xTicks.forEach(t => {
+      const x = xOf(t);
+      lossSvg.append(svgEl("text", { x, y: H - pad.b + 15, "text-anchor": "middle", fill: colMuted, "font-size": 10 }, String(t)));
+    });
+    lossSvg.append(svgEl("text", { x: pad.l + pw / 2, y: H - 2, "text-anchor": "middle", fill: colMuted, "font-size": 10 }, lang === "zh" ? "迭代步数" : "Iterations"));
+
+    ["sgd", "mom", "adam"].forEach(key => {
+      if (!visibleOpts[key]) return;
+      const pts = traces[key];
+      const end = Math.min(visibleStep, pts.length - 1);
+      const segs = [];
+      let lastPt = null;
+      for (let i = 0; i <= end; i++) {
+        if (!Number.isFinite(pts[i].l)) break;
+        const px = xOf(i), py = yOf(pts[i].l);
+        segs.push(`${segs.length ? "L" : "M"}${px.toFixed(1)} ${py.toFixed(1)}`);
+        lastPt = [px, py];
+      }
+      if (segs.length > 1) {
+        lossSvg.append(svgEl("path", {
+          d: segs.join(" "), fill: "none", stroke: colors[key],
+          "stroke-width": 2.2, "stroke-linecap": "round", "stroke-linejoin": "round"
+        }));
+      }
+      if (lastPt) {
+        lossSvg.append(svgEl("circle", { cx: lastPt[0], cy: lastPt[1], r: 3.8, fill: colors[key], stroke: colCard, "stroke-width": 1.6 }));
+      }
+    });
+  }
+
+  function fmtLoss(v, t) {
+    if (!Number.isFinite(v)) return t.diverged;
+    if (v < 0.001) return v.toExponential(1);
+    if (v < 10) return v.toFixed(3);
+    return v.toFixed(1);
+  }
+
+  function render() {
+    const t = I18N[lang];
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const key = el.getAttribute("data-i18n");
+      if (typeof t[key] === "string") el.textContent = t[key];
+    });
+    document.querySelectorAll("[data-surface]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.surface === surfaceKey)));
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    document.querySelectorAll("[data-opt]").forEach(b => b.setAttribute("aria-pressed", String(visibleOpts[b.dataset.opt])));
+    animateBtn.textContent = playing ? t.btnStop : t.btnReplay;
+
+    outLr.textContent = lr < 0.02 ? lr.toFixed(4) : lr.toFixed(3);
+    outSteps.textContent = String(totalSteps);
+    startReadout.textContent = `${t.startPrefix} · w₀ = (${startPt[0].toFixed(2)}, ${startPt[1].toFixed(2)})`;
+    stepBadge.textContent = t.stepLabel(visibleStep, totalSteps);
+
+    const traces = runOptimizers();
+    drawLandscape(traces);
+    drawLossChart(traces);
+
+    const idx = Math.min(visibleStep, totalSteps);
+    const lS = traces.sgd[idx].l, lM = traces.mom[idx].l, lA = traces.adam[idx].l;
+    valSgd.textContent = fmtLoss(lS, t);
+    valMom.textContent = fmtLoss(lM, t);
+    valAdam.textContent = fmtLoss(lA, t);
+
+    if (!Number.isFinite(lS)) insightEl.textContent = t.insDiverge;
+    else if (surfaceKey === "valley") insightEl.textContent = t.insValley(fmtLoss(lS, t), fmtLoss(lM, t), fmtLoss(lA, t));
+    else if (surfaceKey === "rosenbrock") insightEl.textContent = t.insRosen(fmtLoss(lS, t), fmtLoss(lM, t), fmtLoss(lA, t));
+    else insightEl.textContent = t.insSaddle(fmtLoss(lS, t), fmtLoss(lM, t), fmtLoss(lA, t));
+  }
+
+  function stopAnim() {
+    playing = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = 0;
+  }
+
+  function setSurface(key) {
+    stopAnim();
+    surfaceKey = key;
+    const s = SURFACES[key];
+    startPt = [...s.start];
+    lr = s.defaultLr;
+    lrEl.min = String(s.lrStep);
+    lrEl.max = String(s.lrMax);
+    lrEl.step = String(s.lrStep);
+    lrEl.value = String(lr);
+    visibleStep = totalSteps;
+    render();
+  }
+
+  function pickStart(e) {
+    const rect = canvas.getBoundingClientRect();
+    const px = ((e.clientX - rect.left) / rect.width) * canvas.width;
+    const py = ((e.clientY - rect.top) / rect.height) * canvas.height;
+    const [wx, wy] = pxToWorld(Math.max(6, Math.min(canvas.width - 6, px)), Math.max(6, Math.min(canvas.height - 6, py)));
+    stopAnim();
+    startPt = [wx, wy];
+    visibleStep = totalSteps;
+    render();
+  }
+
+  let dragging = false;
+  canvas.addEventListener("pointerdown", (e) => { dragging = true; canvas.setPointerCapture(e.pointerId); pickStart(e); });
+  canvas.addEventListener("pointermove", (e) => { if (dragging) pickStart(e); });
+  canvas.addEventListener("pointerup", () => { dragging = false; });
+
+  lrEl.oninput = () => { stopAnim(); lr = Number(lrEl.value); visibleStep = totalSteps; render(); };
+  stepsEl.oninput = () => { stopAnim(); totalSteps = Number(stepsEl.value); visibleStep = totalSteps; render(); };
+
+  animateBtn.onclick = () => {
+    if (playing) { stopAnim(); render(); return; }
+    playing = true;
+    visibleStep = 1;
+    let last = performance.now();
+    const tick = (now) => {
+      if (!playing) return;
+      if (now - last >= 45) {
+        last = now;
+        visibleStep = Math.min(totalSteps, visibleStep + 1);
+        render();
+        if (visibleStep >= totalSteps) { stopAnim(); render(); return; }
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    render();
+    rafId = requestAnimationFrame(tick);
+  };
+
+  resetBtn.onclick = () => {
+    stopAnim();
+    startPt = [...SURFACES[surfaceKey].start];
+    lr = SURFACES[surfaceKey].defaultLr;
+    lrEl.value = String(lr);
+    visibleStep = totalSteps;
+    render();
+  };
+
+  document.querySelectorAll("[data-surface]").forEach(btn => btn.onclick = () => setSurface(btn.dataset.surface));
+  document.querySelectorAll("[data-lang]").forEach(btn => btn.onclick = () => { lang = btn.dataset.lang; render(); });
+  document.querySelectorAll("[data-opt]").forEach(btn => btn.onclick = () => {
+    const k = btn.dataset.opt;
+    const next = { ...visibleOpts, [k]: !visibleOpts[k] };
+    if (!next.sgd && !next.mom && !next.adam) return;
+    visibleOpts = next;
+    render();
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { bgCacheKey = ""; render(); });
+
+  setSurface("valley");
+})();
+</script>
+</body>
+</html>

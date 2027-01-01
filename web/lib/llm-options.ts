@@ -21,6 +21,10 @@ export interface LLMOption extends LLMSelection {
   /** Human-readable provider name from the registry ("OpenRouter"). */
   provider_label?: string;
   context_window?: number;
+  context_window_source?: "global" | "manual" | "metadata" | "known_model" | "default";
+  effective_context_window?: number;
+  output_target?: number;
+  known_output_limit?: number;
   reasoning_effort?: string;
   supported_reasoning_efforts?: string[] | null;
   /** Server-resolved reasoning control capability (single source of truth). */
@@ -55,6 +59,16 @@ export function sameLLMSelection(
  *  first successful load, which callers treat as "option unresolved".
  */
 let lastKnownOptions: LLMOption[] = [];
+let revision = 0;
+const listeners = new Set<() => void>();
+
+/** Settings can be applied over a still-mounted chat, without a focus event. */
+export function subscribeLLMOptionsInvalidation(refresh: () => void) {
+  listeners.add(refresh);
+  return () => {
+    listeners.delete(refresh);
+  };
+}
 
 export function readLastKnownLLMOptions(): LLMOption[] {
   return lastKnownOptions;
@@ -70,10 +84,12 @@ export async function listLLMOptions(options?: {
   force?: boolean;
   timeoutMs?: number;
 }): Promise<LLMOptionsResponse> {
+  const requestedRevision = revision;
   return withClientCache<LLMOptionsResponse>(
     LLM_OPTIONS_CACHE_KEY,
     async () => {
       const controller = new AbortController();
+      const unsubscribe = subscribeLLMOptionsInvalidation(() => controller.abort());
       const timeout = setTimeout(
         () => controller.abort(),
         options?.timeoutMs ?? DEFAULT_LLM_OPTIONS_TIMEOUT_MS,
@@ -87,19 +103,32 @@ export async function listLLMOptions(options?: {
           throw new Error(`Failed to load LLM options: ${response.status}`);
         }
         const data = (await response.json()) as LLMOptionsResponse;
-        lastKnownOptions = Array.isArray(data.options) ? data.options : [];
+        const models = Array.isArray(data.options) ? data.options : [];
+        if (requestedRevision === revision) lastKnownOptions = models;
         return {
           active: data.active ?? null,
-          options: lastKnownOptions,
+          options: models,
         };
       } finally {
+        unsubscribe();
         clearTimeout(timeout);
       }
     },
     { force: options?.force },
+  ).then(
+    // A mounted selector can still be awaiting a pre-save request. Follow
+    // the new shared request even when the old transport ignores abort().
+    (result) => requestedRevision === revision ? result : listLLMOptions(),
+    (error) => {
+      if (requestedRevision !== revision) return listLLMOptions();
+      throw error;
+    },
   );
 }
 
 export function invalidateLLMOptionsCache(): void {
+  revision++;
   invalidateClientCache(LLM_OPTIONS_CACHE_KEY);
+  // A listener can start a fresh load synchronously. Only cancel old ones.
+  for (const notify of [...listeners]) notify();
 }

@@ -22,7 +22,13 @@ import type {
   SyncFolderResponse,
 } from "@/features/knowledge/model/types";
 import { listLinkedFolders } from "@/features/knowledge/api/folders";
+import {
+  folderChangeConfirmed,
+  OutcomeUnknownError,
+  type FolderChange,
+} from "@/features/knowledge/model/outcome";
 import ProcessLogs from "@/components/common/ProcessLogs";
+import FolderChangeNotice, { type FolderNotice } from "./FolderChangeNotice";
 import LinkFolderModal from "./LinkFolderModal";
 
 interface KbLinkedFoldersSectionProps {
@@ -31,6 +37,8 @@ interface KbLinkedFoldersSectionProps {
   onLinkFolder: (folderPath: string) => Promise<void>;
   onUnlinkFolder: (folderId: string) => Promise<void>;
   onSyncFolder: (folderId: string) => Promise<SyncFolderResponse>;
+  /** Reload the knowledge base, so work the server did start shows up. */
+  onReload?: () => Promise<void>;
 }
 
 export default function KbLinkedFoldersSection({
@@ -39,6 +47,7 @@ export default function KbLinkedFoldersSection({
   onLinkFolder,
   onUnlinkFolder,
   onSyncFolder,
+  onReload,
 }: KbLinkedFoldersSectionProps) {
   const { t } = useTranslation();
   const kbRef = knowledgeBaseRef(kb);
@@ -56,19 +65,31 @@ export default function KbLinkedFoldersSection({
     Record<string, SyncFolderResponse>
   >({});
   const observedSyncTaskRef = useRef<string | null>(null);
+  const [notices, setNotices] = useState<FolderNotice[]>([]);
 
-  const refresh = useCallback(async () => {
+  const readFolders = useCallback(async () => {
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 15_000);
-    setLoading(true);
-    setLoadError(null);
-    setError(null);
     try {
       const result = await listLinkedFolders(kbRef, {
         signal: controller.signal,
       });
       setFolders(result);
+      return result;
+    } finally {
+      window.clearTimeout(timeout);
+    }
+  }, [kbRef]);
+
+  /** Resolves to false when the list could not be read. */
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    setError(null);
+    try {
+      await readFolders();
       setError(null);
+      return true;
     } catch (err) {
       let message: string;
       if (err instanceof DOMException && err.name === "AbortError") {
@@ -78,11 +99,11 @@ export default function KbLinkedFoldersSection({
       }
       setLoadError(message);
       setError(message);
+      return false;
     } finally {
-      window.clearTimeout(timeout);
       setLoading(false);
     }
-  }, [kbRef, t]);
+  }, [readFolders, t]);
 
   useEffect(() => {
     void refresh();
@@ -106,10 +127,55 @@ export default function KbLinkedFoldersSection({
     syncingId !== null || (task?.kind === "sync" && task.executing);
   const readOnly = Boolean(kb.read_only);
 
+  const setNotice = (change: FolderChange, state: FolderNotice["state"]) =>
+    setNotices((current) => [
+      ...current.filter((notice) => notice.change.path !== change.path),
+      { change, state },
+    ]);
+
+  const dismissNotice = (path: string) =>
+    setNotices((current) =>
+      current.filter((notice) => notice.change.path !== path),
+    );
+
+  /** Look for the change in a fresh list. Never sends the change again. */
+  const checkChange = async (change: FolderChange) => {
+    setNotice(change, "checking");
+    let state: FolderNotice["state"];
+    try {
+      const confirmed = folderChangeConfirmed(change, await readFolders());
+      state = confirmed ? "confirmed" : "unconfirmed";
+      setLoadError(null);
+      setError(null);
+      void onReload?.();
+    } catch {
+      state = "unreachable";
+    }
+    // Compare by identity: a dismissed or newer notice must not be replaced.
+    setNotices((current) =>
+      current.map((notice) =>
+        notice.change === change ? { change, state } : notice,
+      ),
+    );
+  };
+
   const handleLink = async (folderPath: string) => {
+    const change: FolderChange = {
+      action: "link",
+      path: folderPath,
+      knownIds: folders.map((folder) => folder.id),
+    };
     setError(null);
-    await onLinkFolder(folderPath);
-    await refresh();
+    dismissNotice(folderPath);
+    try {
+      await onLinkFolder(folderPath);
+    } catch (err) {
+      if (!(err instanceof OutcomeUnknownError)) throw err;
+      void checkChange(change);
+      return;
+    }
+    // The folder is linked even if the list cannot be reloaded to show it.
+    if (!(await refresh())) setNotice(change, "confirmed");
   };
 
   const handleUnlink = async (folder: LinkedFolderInfo) => {
@@ -124,11 +190,20 @@ export default function KbLinkedFoldersSection({
     }
     setUnlinkingId(folder.id);
     setError(null);
+    dismissNotice(folder.path);
     try {
       await onUnlinkFolder(folder.id);
       setFolders((current) => current.filter((item) => item.id !== folder.id));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (err instanceof OutcomeUnknownError) {
+        void checkChange({
+          action: "unlink",
+          path: folder.path,
+          folderId: folder.id,
+        });
+      } else {
+        setError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
       setUnlinkingId(null);
     }
@@ -138,6 +213,7 @@ export default function KbLinkedFoldersSection({
     setSyncingId(folder.id);
     setActiveSyncFolderId(folder.id);
     setError(null);
+    dismissNotice(folder.path);
     setSyncResults((current) => {
       const next = { ...current };
       delete next[folder.id];
@@ -157,7 +233,16 @@ export default function KbLinkedFoldersSection({
         observedSyncTaskRef.current = result.task_id;
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (err instanceof OutcomeUnknownError) {
+        void checkChange({
+          action: "sync",
+          path: folder.path,
+          folderId: folder.id,
+          lastSync: folder.last_sync,
+        });
+      } else {
+        setError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
       setSyncingId(null);
       if (!queued) setActiveSyncFolderId(null);
@@ -169,9 +254,21 @@ export default function KbLinkedFoldersSection({
     void refresh();
   };
 
+  const noticeList = notices.map((notice) => (
+    <FolderChangeNotice
+      key={notice.change.path}
+      notice={notice}
+      onCheck={() => void checkChange(notice.change)}
+      onDismiss={() => dismissNotice(notice.change.path)}
+    />
+  ));
+
   if (folders.length === 0 && (loading || loadError)) {
     return (
       <div className="flex flex-col items-center justify-center gap-2 py-10">
+        {noticeList.length > 0 && (
+          <div className="mb-2 w-full space-y-2">{noticeList}</div>
+        )}
         {loadError ? (
           <>
             <p
@@ -259,6 +356,8 @@ export default function KbLinkedFoldersSection({
           )}
         </div>
       )}
+
+      {noticeList.length > 0 && <div className="space-y-2">{noticeList}</div>}
 
       {task?.kind === "sync" &&
         (task.taskId || task.logs.length > 0 || task.executing) && (

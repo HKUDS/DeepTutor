@@ -32,6 +32,24 @@ The default admin scope uses this layout:
 | `data/partners/<partner-id>/` | Synthetic Partner workspaces |
 | `data/system/` | Accounts, grants, audit records, indexes, and owner credentials |
 
+### Multi-user workspace ownership
+
+Single-user installations keep the existing `data/user/` layout. With local
+accounts, the first administrator retains this workspace. Other administrators
+and ordinary users keep individual roots under `data/users/<user-id>/` across
+role changes. The model catalog remains a deployment setting.
+
+The first account-store load records the owner in
+`data/system/auth/primary_workspace_owner.json`. For an existing deployment,
+the configured bootstrap account takes precedence, followed by the first
+record in registration order. If accounts were removed or reordered before
+upgrade, verify that order against your records before starting the new
+version. Back up the account store and owner marker together. No historical
+files are copied into other administrators’ private workspaces. Demoting the
+original administrator switches that user to a personal root. Restoring their
+admin role restores access to the historical root. Deleting the original
+account does not transfer the historical root to its replacement.
+
 A selected Content Workspace can be outside `data/user`. In that case its
 private learning state is under `<workspace>/.deeptutor/data/`, while account
 settings, credentials, Memory, and workspace registrations remain in the
