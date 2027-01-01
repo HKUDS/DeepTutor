@@ -2,6 +2,8 @@
 
 import { useState, type FormEvent } from 'react'
 import { ArrowRight, Loader2 } from 'lucide-react'
+import { ChatGPTPlanCard } from './ChatGPTPlanCard'
+import { CHATGPT_PLAN_PROVIDER } from '@/lib/chatgpt-plan'
 import { useTranslation } from 'react-i18next'
 import ProviderIcon from '@/components/common/ProviderIcon'
 import { useSettings } from '@/features/settings/store/SettingsStore'
@@ -133,6 +135,16 @@ export function SetupConnectStep({
     if (result.status === 'connected' || result.status === 'unavailable') await save(result)
     else setFailure(result)
   }
+
+  if (option.value === CHATGPT_PLAN_PROVIDER)
+    return (
+      <div className="space-y-4">
+        <ChatGPTPlanCard />
+        <button type="button" className={registryButton} onClick={onBack}>
+          {t('Back')}
+        </button>
+      </div>
+    )
 
   // Codex signs in through its own account entry, which appears once it is done.
   const managed = option.value === 'openai_codex'

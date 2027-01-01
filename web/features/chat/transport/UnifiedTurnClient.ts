@@ -1,3 +1,4 @@
+import { CHATGPT_PLAN_LOGIN_REQUIRED } from "@/lib/chatgpt-plan";
 import type {
   ClientCommand,
   ServerEvent,
@@ -61,6 +62,8 @@ function toStreamEvent(event: ServerEvent): StreamEvent | null {
       timestamp: Date.now() / 1000,
       metadata: {
         reason: event.error_code,
+        ...(event.rejection_reason === CHATGPT_PLAN_LOGIN_REQUIRED
+          ? { error_code: event.rejection_reason } : {}),
         retryable: event.retryable,
         turn_terminal: terminal,
         ...(terminal ? { status: "failed" } : {}),
@@ -97,6 +100,9 @@ export class UnifiedTurnClient {
   private readonly runtime: TurnRuntimeClient;
   private connectionState: RuntimeConnectionState = "idle";
   private closeNotified = false;
+  private readonly retryAfterRecovery = () => {
+    if (!this.connected) this.runtime.manualRetry();
+  };
 
   constructor(
     onEvent: (event: StreamEvent) => void,
@@ -129,6 +135,9 @@ export class UnifiedTurnClient {
   }
 
   connect(): void {
+    if (typeof window !== "undefined") {
+      window.addEventListener("deeptutor:runtime-recovered", this.retryAfterRecovery);
+    }
     this.runtime.connect();
   }
 
@@ -146,6 +155,9 @@ export class UnifiedTurnClient {
   }
 
   disconnect(): void {
+    if (typeof window !== "undefined") {
+      window.removeEventListener("deeptutor:runtime-recovered", this.retryAfterRecovery);
+    }
     this.runtime.stop();
     this.runtime.setResumeCursor(null, 0);
     this.connectionState = "stopped";

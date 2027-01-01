@@ -497,7 +497,8 @@
             "research_outline_active",
             "research_outline_restart_required",
             "research_outline_unconfirmed",
-            "research_outline_unsupported"
+            "research_outline_unsupported",
+            "chatgpt_plan_login_required"
           ],
           "title": "Rejection Reason",
           "type": "string"

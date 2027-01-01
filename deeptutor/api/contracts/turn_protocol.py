@@ -235,6 +235,7 @@ class ProtocolErrorEvent(WireModel):
         "research_outline_restart_required",
         "research_outline_unconfirmed",
         "research_outline_unsupported",
+        "chatgpt_plan_login_required",
     ] = ""
     blocking_turn_id: str = ""
     blocking_submission_id: str = ""

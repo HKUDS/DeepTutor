@@ -1,3 +1,4 @@
+import { CHATGPT_PLAN_PROVIDER } from './chatgpt-plan'
 import type {
   Catalog,
   CatalogModel,
@@ -182,7 +183,8 @@ function moveKeyOut(
 /** Accounts another entry may use too: everything but one model's private key. */
 export function reusableSources(catalog: Catalog): ProviderSource[] {
   return providerRegistry(catalog).filter(
-    ({ id, source }) =>
+    ({ id, source, provider }) =>
+      provider !== CHATGPT_PLAN_PROVIDER &&
       !('managed_by' in source && source.managed_by) &&
       !('provider_only' in source && source.provider_only && providerModels(catalog, id).length)
   )

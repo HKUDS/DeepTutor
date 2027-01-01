@@ -16,6 +16,7 @@ import {
   shareConnection,
   type OwnConnection,
 } from '@/lib/own-connection'
+import { CHATGPT_PLAN_PROVIDER } from '@/lib/chatgpt-plan'
 import { formatConfiguredProviderName } from '@/lib/provider-branding'
 import {
   newConnectionValues,
@@ -141,7 +142,9 @@ export function ModelConnection({ row, managed }: { row: RegistryModelRow; manag
       </div>
       {changing ? (
         <ProviderPicker
-          options={providerCatalog(providers, connectionTargets, uiLanguage, service)}
+          options={providerCatalog(providers, connectionTargets, uiLanguage, service).filter(
+            option => option.value !== CHATGPT_PLAN_PROVIDER
+          )}
           onPick={pickVendor}
           saved={reusableSources(draft).filter(item => item.id !== source?.id && declared(item))}
           onSaved={pickSaved}
