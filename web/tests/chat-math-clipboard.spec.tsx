@@ -6,6 +6,7 @@ import rehypeRaw from 'rehype-raw'
 import remarkMath from 'remark-math'
 import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import RichCodeBlock from '@/components/common/RichCodeBlock'
+import RichMarkdownRenderer from '@/components/common/RichMarkdownRenderer'
 import { getMarkdownMathPlugins, preloadMarkdownMath } from '@/components/common/markdown-math-loader'
 import {
   CHAT_MATH_CLIPBOARD_TYPE,
@@ -195,6 +196,41 @@ it.each([
   expect(encode(range).custom).toBeNull()
   range.selectNodeContents(root)
   expect(encode(range).custom).toBeNull()
+})
+
+it('projects a rendered Markdown table and surrounding formulas into matching clipboard formats', () => {
+  const { container } = render(<RichMarkdownRenderer enableMath content={String.raw`Intro $q$.
+
+| Symbol | Value |
+| --- | --- |
+| Root | $\sqrt{x}$ |
+| Empty | |
+
+End $z$.`} />)
+  const root = container.querySelector('.md-renderer')!
+  const range = document.createRange()
+  range.selectNodeContents(root)
+  const { plain, custom, blocks } = encode(range)
+  expect(plain).toBe('Intro $q$.\n\nSymbol\tValue\nRoot\t$\\sqrt{x}$\nEmpty\t\n\nEnd $z$.')
+  expect(blocks?.map(block => block.kind)).toEqual(['paragraph', 'table', 'paragraph'])
+  expect(decode(plain.replace('Symbol\tValue', 'Symbol Value'), custom)).toBeNull()
+  const malformed = JSON.parse(custom!)
+  malformed.blocks[1].rows[2].pop()
+  expect(decode(plain, JSON.stringify(malformed))).toBeNull()
+
+  range.setStart(root.querySelector('p')!.firstChild!, 2)
+  const trailingText = root.querySelectorAll('p')[1].lastChild as Text
+  range.setEnd(trailingText, trailingText.length - 1)
+  expect(encode(range).plain).toBe(plain.slice(2, -1))
+  range.selectNodeContents(root)
+
+  const value = root.querySelector('tbody td:nth-child(2)')!
+  value.setAttribute('colspan', '2')
+  expect(encode(range).custom).toBeNull()
+  value.removeAttribute('colspan')
+  range.setStart(root.querySelector('tbody td')!.firstChild!, 1)
+  expect(encode(range).custom).toBeNull()
+  expect(textFromDomSelection(document.getSelection(), true)).toContain('oot\t$\\sqrt{x}$\nEmpty')
 })
 
 it('keeps a selected multiline display formula whole', () => {

@@ -11,10 +11,10 @@ import { truncateAtCodePointBoundary } from "@/lib/text-codepoints";
 export const MAX_SELECTED_TEXT_LENGTH = 12_000;
 
 /** Collapse selection-only whitespace while preserving paragraph breaks. */
-export function normalizeSelectedText(value: string): string {
+export function normalizeSelectedText(value: string, preserveTabs = false): string {
   const normalized = value
     .replace(/\r\n?/g, "\n")
-    .replace(/[\t\f\v ]+/g, " ")
+    .replace(preserveTabs ? /[\f\v ]+/g : /[\t\f\v ]+/g, " ")
     .replace(/ *\n */g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
@@ -47,16 +47,17 @@ export function extractTexAnnotationFromHtml(html: string): string | null {
 }
 
 /** Prefer original LaTeX over rendered KaTeX glyphs in a DOM selection. */
-export function textFromDomSelection(selection: Selection | null): string {
+export function textFromDomSelection(selection: Selection | null, tableSeparators = false): string {
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
     return "";
   }
   return normalizeSelectedText(
-    rewriteRangePreferringKatexLatex(selection.getRangeAt(0)),
+    rewriteRangePreferringKatexLatex(selection.getRangeAt(0), tableSeparators),
+    tableSeparators,
   );
 }
 
-function rewriteRangePreferringKatexLatex(range: Range): string {
+function rewriteRangePreferringKatexLatex(range: Range, tableSeparators: boolean): string {
   const roots = intersectingKatexRoots(range);
   if (roots.length === 0) return range.toString();
 
@@ -94,6 +95,16 @@ function rewriteRangePreferringKatexLatex(range: Range): string {
     );
   });
 
+  if (tableSeparators) {
+    for (const cell of holder.querySelectorAll("th, td")) {
+      if (cell.nextElementSibling?.matches("th, td")) cell.after("\t");
+    }
+    for (const row of holder.querySelectorAll("tr")) row.after("\n");
+    for (const table of holder.querySelectorAll("table")) {
+      table.before("\n\n");
+      table.after("\n\n");
+    }
+  }
   return holder.textContent ?? range.toString();
 }
 

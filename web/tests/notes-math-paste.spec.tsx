@@ -121,6 +121,35 @@ it('uses the normal paste behavior for an ordinary plain-text clipboard', async 
   expect(note.formulas()).toEqual([])
 })
 
+it('pastes the Chat table as editable cells with TeX and reopens its saved blocks', async () => {
+  const note = await mountNote()
+  const text = (value: string) => ({ kind: 'text', value })
+  const table = { kind: 'table', rows: [
+    [[text('Symbol')], [text('Value')]],
+    [[text('Root')], [{ kind: 'inlineMath', value: String.raw`\sqrt{x}` }]],
+    [[text('Empty')], []],
+  ] }
+  paste(note.editor, {
+    'text/plain': 'Symbol\tValue\nRoot\t$\\sqrt{x}$\nEmpty\t',
+    [CHAT_MATH_CLIPBOARD_TYPE]: JSON.stringify({ version: 3, blocks: [table] }),
+  })
+  const checkTable = (editor: HTMLElement) => {
+    const rows = Array.from(editor.querySelectorAll('tr'))
+    expect(rows.map(row => row.cells.length)).toEqual([2, 2, 2])
+    expect(Array.from(rows[0].cells, cell => [cell.tagName, cell.textContent])).toEqual([
+      ['TH', 'Symbol'], ['TH', 'Value'],
+    ])
+    expect(rows[1].cells[1].querySelector('annotation')?.textContent).toBe(String.raw`\sqrt{x}`)
+    expect(rows[2].cells[1].textContent).toBe('')
+  }
+  await waitFor(() => checkTable(note.editor))
+  const saved = note.onChange.mock.lastCall?.[0] as NoteBlock[]
+  expect(saved.map(block => block.type)).toContain('table')
+  note.unmount()
+  const reopened = await mountNote(saved)
+  await waitFor(() => checkTable(reopened.editor))
+})
+
 it('preserves the selected LaTeX as text when pasting into a code block', async () => {
   const note = await mountNote([{ id: 'code', type: 'codeBlock', props: {}, content: '' }])
   paste(note.editor, chatClipboard)
