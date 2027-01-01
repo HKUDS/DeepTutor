@@ -102,13 +102,13 @@ def _parse_one_op(raw_op: Any) -> Op | None:
             return AddOp(
                 section=str(raw_op.get("section", "")).strip(),
                 text=str(raw_op.get("text", "")).strip(),
-                refs=[str(r) for r in raw_op.get("refs", []) if r],
+                refs=_parse_refs(raw_op.get("refs")),
             )
         if kind == "edit":
             return EditOp(
                 target_id=str(raw_op.get("target_id", "")).strip(),
                 new_text=str(raw_op.get("new_text", "")).strip(),
-                new_refs=[str(r) for r in raw_op.get("new_refs", []) if r],
+                new_refs=_parse_refs(raw_op.get("new_refs")),
             )
         if kind == "delete":
             return DeleteOp(
@@ -118,6 +118,15 @@ def _parse_one_op(raw_op: Any) -> Op | None:
     except Exception:  # noqa: BLE001 — be permissive at the parse layer
         return None
     return None
+
+
+def _parse_refs(raw: Any) -> list[str]:
+    # LLMs sometimes return a bare string instead of a one-element list.
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, list):
+        return []
+    return [str(r) for r in raw if r]
 
 
 # ── Shared text extraction ───────────────────────────────────────────────
