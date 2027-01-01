@@ -4521,7 +4521,7 @@ class SQLiteSessionStore:
             ).fetchone()
             if existing is not None:
                 original = _json_loads(str(existing["assessment_json"]), {})
-                identity_fields = (
+                identity_fields: tuple[str, ...] = (
                     "origin_type",
                     "origin_ref",
                     "turn_id",
