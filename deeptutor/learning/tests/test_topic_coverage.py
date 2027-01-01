@@ -272,6 +272,74 @@ async def test_a_file_outside_its_knowledge_base_is_marked_unavailable(
 # ── what the route left out ──────────────────────────────────────────────────
 
 
+async def _draft_with_inventory(
+    monkeypatch: pytest.MonkeyPatch, documents: list[str], modules: list[dict]
+) -> dict:
+    sources = [_kb_source(documents)]
+    monkeypatch.setattr(
+        "deeptutor.learning.topic_generation.ground_topic_sources", AsyncMock(return_value=sources)
+    )
+    monkeypatch.setattr(
+        "deeptutor.learning.topic_generation.complete",
+        AsyncMock(return_value=_draft_response(modules)),
+    )
+    return await generate_topic_draft(name="Course", goal="Learn", sources=sources, language="en")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("documents", "material", "missing"),
+    [
+        (["1.pdf", "11.pdf"], "1.pdf", ["11.pdf"]),
+        (["1.pdf", "11.pdf"], "11.pdf", ["1.pdf"]),
+        (["a/x.pdf", "b/x.pdf"], r"A\X.PDF", ["b/x.pdf"]),
+        (["a/x.pdf", "b/x.pdf"], "x.pdf", ["a/x.pdf", "b/x.pdf"]),
+        (["x.pdf", "a/x.pdf"], "x.pdf", ["a/x.pdf"]),
+        (["a/x.pdf"], "other/x.pdf", ["a/x.pdf"]),
+    ],
+)
+async def test_coverage_matches_paths_or_unambiguous_filenames(
+    monkeypatch: pytest.MonkeyPatch, documents: list[str], material: str, missing: list[str]
+) -> None:
+    result = await _draft_with_inventory(monkeypatch, documents, [_region("Start", [material])])
+
+    assert result["coverage"] == {
+        "documents": len(documents),
+        "covered": len(documents) - len(missing),
+        "missing": [{"label": "Course KB", "document": name} for name in missing],
+        "reported": True,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "modules",
+    [
+        [_region("", ["b.pdf"]), _region("Keep", ["a.pdf"])],
+        [_region(str(i), ["a.pdf"]) for i in range(DEFAULT_MODULE_LIMIT)]
+        + [_region("Over limit", ["b.pdf"])],
+    ],
+)
+async def test_discarded_regions_do_not_cover_documents(
+    monkeypatch: pytest.MonkeyPatch, modules: list[dict]
+) -> None:
+    result = await _draft_with_inventory(monkeypatch, ["a.pdf", "b.pdf"], modules)
+
+    assert result["discarded_module_count"] == 1
+    assert len(result["modules"]) == len(modules) - 1
+    assert result["coverage"]["covered"] == 1
+    assert result["coverage"]["missing"] == [{"label": "Course KB", "document": "b.pdf"}]
+
+
+@pytest.mark.asyncio
+async def test_only_discarded_regions_named_materials(monkeypatch: pytest.MonkeyPatch) -> None:
+    result = await _draft_with_inventory(
+        monkeypatch, ["a.pdf"], [_region("Keep"), _region("", ["a.pdf"])]
+    )
+
+    assert result["coverage"] == {"documents": 1, "covered": 0, "missing": [], "reported": False}
+
+
 @pytest.mark.asyncio
 async def test_uncovered_documents_are_reported_back(
     monkeypatch: pytest.MonkeyPatch,
