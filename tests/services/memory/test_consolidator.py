@@ -71,3 +71,50 @@ def test_parse_ops_handles_prose_prefix() -> None:
 def test_parse_ops_returns_empty_on_garbage() -> None:
     assert _parse_ops_response("not json at all") == []
     assert _parse_ops_response('{"not_ops": []}') == []
+
+
+def test_parse_ops_tolerates_trailing_brace_prose() -> None:
+    # Mirrors update-mode regression: prose after the payload — including
+    # stray braces — must not extend the slice past the real JSON value.
+    raw = '{"ops":[{"op":"add","section":"S","text":"ok","refs":[]}]} trailing {note}'
+    ops = _parse_ops_response(raw)
+    assert len(ops) == 1
+    assert isinstance(ops[0], AddOp)
+    assert ops[0].text == "ok"
+
+
+def test_parse_ops_takes_first_json_value_when_output_has_several() -> None:
+    # A second JSON object after the first must not corrupt the parse.
+    raw = (
+        'first {"ops":[{"op":"add","section":"S","text":"dup","refs":[]}]} '
+        'second {"ops":[]}'
+    )
+    ops = _parse_ops_response(raw)
+    assert len(ops) == 1
+    assert ops[0].text == "dup"
+
+
+def test_parse_ops_tolerates_language_tagged_fence() -> None:
+    raw = (
+        "```json\n"
+        '{"ops": [{"op": "add", "section": "S", "text": "ok", "refs": []}]}\n'
+        "```"
+    )
+    ops = _parse_ops_response(raw)
+    assert len(ops) == 1
+    assert ops[0].text == "ok"
+
+
+def test_parse_ops_skips_bracket_prose_before_the_payload() -> None:
+    # Bracket prose earlier in the output must not shadow the real object.
+    raw = 'the refs list [] was empty: {"ops":[{"op":"add","section":"S","text":"ok","refs":[]}]}'
+    ops = _parse_ops_response(raw)
+    assert len(ops) == 1
+    assert ops[0].text == "ok"
+
+
+def test_extract_json_object_handles_single_line_fence() -> None:
+    from deeptutor.services.memory.consolidator.parse import extract_json_object
+
+    snippet = extract_json_object('```json {"ops": []}```')
+    assert snippet == '{"ops": []}'

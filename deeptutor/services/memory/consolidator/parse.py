@@ -45,7 +45,7 @@ def parse_action(raw: str) -> ParsedAction | None:
     Returns ``None`` on any malformed input; the loop driver renders a
     correction hint to the next turn so the model can self-recover.
     """
-    snippet = _extract_json_object(raw)
+    snippet = extract_json_object(raw)
     if snippet is None:
         return None
     try:
@@ -70,7 +70,7 @@ def parse_action(raw: str) -> ParsedAction | None:
 
 def _parse_ops_response(raw: str) -> list[Op]:
     """Tolerant parse of a legacy ``{"ops":[...]}`` envelope into ``Op``."""
-    snippet = _extract_json_object(raw)
+    snippet = extract_json_object(raw)
     if snippet is None:
         logger.warning("memory consolidate: no JSON object in payload")
         return []
@@ -123,13 +123,32 @@ def _parse_one_op(raw_op: Any) -> Op | None:
 # ── Shared text extraction ───────────────────────────────────────────────
 
 
-def _extract_json_object(raw: str) -> str | None:
-    """Strip code fences and pull out the first top-level JSON object."""
-    text = raw.strip()
-    text = re.sub(r"^```[a-zA-Z]*\s*", "", text)
-    text = re.sub(r"\s*```$", "", text)
-    start = text.find("{")
-    end = text.rfind("}")
-    if start == -1 or end == -1 or end <= start:
-        return None
-    return text[start : end + 1]
+_FENCE_LEAD_RE = re.compile(r"^```[a-zA-Z]*\s*")
+_FENCE_TRAIL_RE = re.compile(r"\s*```$")
+
+
+def extract_json_object(raw: str) -> str | None:
+    """Strip code fences and pull out the first complete JSON value.
+
+    Robust to model output that wraps or trails the payload: every ``{`` /
+    ``[`` position is tried with ``raw_decode`` and the first complete,
+    non-empty value wins. Prose braces, an empty ``[]``/``{}`` fragment, or a
+    second JSON object therefore cannot shadow or corrupt the real slice —
+    the three LLM-facing consolidator parsers share this one implementation
+    so they cannot drift apart.
+    """
+    text = _FENCE_LEAD_RE.sub("", raw.strip())
+    text = _FENCE_TRAIL_RE.sub("", text)
+    starts = [match.start() for match in re.finditer(r"[\{\[]", text)]
+    last = len(starts) - 1
+    for index, start in enumerate(starts):
+        try:
+            value, end = json.JSONDecoder().raw_decode(text[start:])
+        except json.JSONDecodeError:
+            continue
+        # An empty container is almost always prose (e.g. "the refs [] was
+        # empty"); skip it while other candidates remain.
+        if value in ([], {}) and index != last:
+            continue
+        return text[start : start + end]
+    return None

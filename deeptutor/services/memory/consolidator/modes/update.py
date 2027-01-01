@@ -44,6 +44,7 @@ from deeptutor.services.memory.consolidator.modes._runtime import (
     today_iso,
     write_doc_checkpoint,
 )
+from deeptutor.services.memory.consolidator.parse import extract_json_object
 from deeptutor.services.memory.consolidator.references import (
     ExtractedFact,
     refs_in_span_l2,
@@ -597,7 +598,7 @@ def _parse_facts(raw: str) -> list[ExtractedFact]:
     """Tolerant JSON parse → list[ExtractedFact]. Empty on any failure."""
     if not raw:
         return []
-    snippet = _extract_json_object(raw)
+    snippet = extract_json_object(raw)
     if snippet is None:
         return []
     try:
@@ -619,22 +620,6 @@ def _parse_facts(raw: str) -> list[ExtractedFact]:
             continue
         out.append(ExtractedFact(text=text, refs=refs, section=section))
     return out
-
-
-def _extract_json_object(raw: str) -> str | None:
-    text = raw.strip()
-    if text.startswith("```"):
-        text = text.split("\n", 1)[1] if "\n" in text else text
-        if text.rstrip().endswith("```"):
-            text = text.rstrip()[:-3]
-    start = text.find("{")
-    if start == -1:
-        return None
-    try:
-        _parsed, end = json.JSONDecoder().raw_decode(text[start:])
-    except json.JSONDecodeError:
-        return None
-    return text[start : start + end]
 
 
 def _append_facts_to_doc(
