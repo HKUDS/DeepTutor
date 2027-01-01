@@ -2275,6 +2275,7 @@
   "System tools": "Strumenti di sistema",
   "Built-in tools": "Strumenti integrati",
   "Mounted automatically when the context calls for it — a knowledge base attached, memory available, the sandbox enabled. Deny any you don't want this partner to have.": "Montato automaticamente quando il contesto lo richiede: una knowledge base collegata, memoria disponibile, sandbox abilitato. Nega tutto ciò che non vuoi che questo partner abbia.",
+  "Partners can use shared MCP tools. Personal OAuth connections are unavailable, even when all tools are selected.": "I partner possono usare gli strumenti MCP condivisi. Le connessioni OAuth personali non sono disponibili nemmeno selezionando tutti gli strumenti.",
   "MCP tools": "Strumenti MCP",
   "Loading your library…": "Caricamento della tua libreria…",
   "No knowledge bases available.": "Nessuna base di conoscenza disponibile.",

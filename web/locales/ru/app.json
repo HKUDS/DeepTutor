@@ -1,4 +1,5 @@
 {
+  "Partners can use shared MCP tools. Personal OAuth connections are unavailable, even when all tools are selected.": "Партнёрам доступны общие инструменты MCP. Личные подключения OAuth недоступны даже при выборе всех инструментов.",
   "Mount as knowledge base": "Подключить как базу знаний",
   "Removing this mount keeps the MCP server and its data.": "После отключения сервер MCP и его данные сохранятся.",
   "GitHub repository": "Репозиторий GitHub",
