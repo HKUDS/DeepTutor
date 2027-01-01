@@ -107,6 +107,9 @@ def plan_listing(
         return Listing(at("/v1/models"), {"page_size": 1000})
     if _on(host, "modelgo.ai"):
         return Listing(at("/v1/models"), {})
+    if _on(host, "modelflare.dev"):
+        # Asked this way, each row also says whether it is a text, image or video model.
+        return Listing(at("/v1/models"), {"scope": "authorized"})
     if _on(host, "novita.ai"):
         return Listing(at("/openai/v1/models"), {}, fallback=at("/openai/models"))
     if _on(host, "requesty.ai"):
