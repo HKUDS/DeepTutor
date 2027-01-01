@@ -1,6 +1,7 @@
 ---
 name: skill-creator
-description: Design and author DeepTutor skills (SKILL.md packages). Use when the user wants to create a new skill, improve an existing skill, or asks how skills work.
+description: Design and author DeepTutor skills (SKILL.md packages). Use when the user wants to create
+  a new skill, improve an existing skill, or asks how skills work.
 ---
 
 # Skill Creator
@@ -26,18 +27,23 @@ my-skill/
 └── references/       (optional: docs loaded on demand via read_skill)
 ```
 
-Frontmatter schema:
+Skills follow the open Agent Skills specification (agentskills.io), so the
+same folder works in DeepTutor, Claude, Codex and other compatible agents.
+The frontmatter may contain only `name`, `description`, `license`,
+`compatibility`, `allowed-tools` and `metadata`; everything DeepTutor-specific
+goes under `metadata` as strings:
 
 ```yaml
 ---
-name: my-skill            # lowercase, digits, hyphens; max 64 chars
-description: One line stating WHAT it does and WHEN to use it.
-tags: [tool]              # optional, user-facing organisation
-always: false             # optional: eager-inject into every turn
-requires:                 # optional availability gates
-  bins: [git]             # host CLI binaries
-  env: [GITHUB_TOKEN]     # environment variables
-  sandbox: shell          # needs the shell execution sandbox
+name: my-skill            # a-z, 0-9, single hyphens; max 64 chars; = folder name
+description: One line stating WHAT it does and WHEN to use it.  # max 1024 chars
+license: MIT              # optional
+metadata:                 # optional, string values only
+  tags: tool, study                    # user-facing organisation
+  deeptutor-always: "true"             # eager-inject into every turn
+  deeptutor-requires-bins: git         # host CLI binaries
+  deeptutor-requires-env: GITHUB_TOKEN # environment variables
+  deeptutor-requires-sandbox: shell    # needs the shell execution sandbox
 ---
 ```
 

@@ -197,8 +197,11 @@ notices:
   provider_model_missing: "The model does not exist or this account cannot access it ({provider} / {model})."
   provider_server_error: "The model provider returned a server-side error ({provider}); retry later."
   provider_error: "The model provider call failed ({provider}): {error}"
+  provider_request_rejected: "{model} refused this request ({provider}, HTTP {status}): {error} Resending it unchanged is unlikely to help. Switch to another model, or check this connection in Settings."
   provider_stream_interrupted: "The model provider interrupted this response ({provider}). Please retry."
-  context_window_guard: "Trimmed older tool results to keep this turn within the model's context window."
+  context_window_guard: "Context was compacted for this request. The original conversation is preserved."
+  context_input_too_large: "This request exceeds the model context window. Shorten the input or select a larger window."
+  context_compaction_stats: "Summarized {batches} tool batches, shortened {results} results and omitted {rows} history messages."
   tool_schema_fallback: "Provider rejected native tool schemas; retrying without tools."
   ask_questions_fallback_prompt: "What is the most important goal or constraint I should account for?"
   image_fallback: "Model does not support image input; retrying without images."
@@ -217,3 +220,7 @@ empty:
   user_answered: "User answered:"
   no_tool_traces: "No tools were actually called in this turn."
   no_intermediate_trace: "No intermediate execution trace was provided."
+
+
+partner_rag_guidance: >-
+  Answer casual messages directly. Use rag with the relevant subject for requests about a textbook, past paper, page reference or personal source.

@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Bohr atom & electron shell builder",
+  "name_zh": "原子结构与电子排布",
+  "summary": "Build elements 1 through 20 by adding protons, neutrons, and electrons to inspect Bohr shells, atomic mass, ion charge, and valence stability.",
+  "summary_zh": "增减质子、中子与电子构建 1–20 号元素，实时查看玻尔电子层排布、质量数、离子电荷与最外层稳定性。",
+  "category": "stem",
+  "tags": ["chemistry", "atoms", "bohr-model", "electrons", "原子结构", "电子排布", "化学"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

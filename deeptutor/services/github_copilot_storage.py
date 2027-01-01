@@ -43,6 +43,23 @@ def _default_state() -> CopilotAuthState:
     return CopilotAuthState()
 
 
+@contextmanager
+def locked_private_directory(owner_root: Path, root: Path, *files: Path) -> Iterator[None]:
+    """Hold the lock of an owner-only directory, refusing links anywhere on the way."""
+    dirs: list[Path] = []
+    if owner_root.parent.name == "user-secrets":
+        dirs.append(owner_root.parent)
+    dirs.extend((owner_root, root.parent, root))
+    for directory in dirs:
+        _assert_safe_directory(directory)
+        directory.mkdir(parents=True, exist_ok=True)
+        os.chmod(directory, stat.S_IRWXU)
+    with _locked_file(root / "auth.lock"):
+        for path in files:
+            _assert_safe_regular_path(path)
+        yield
+
+
 class GitHubCopilotStorage:
     def __init__(self, owner_root: Path) -> None:
         self.owner_root = owner_root
@@ -54,19 +71,13 @@ class GitHubCopilotStorage:
     @contextmanager
     def _locked(self) -> Iterator[None]:
         try:
-            with self._thread_lock:
-                dirs: list[Path] = []
-                if self.owner_root.parent.name == "user-secrets":
-                    dirs.append(self.owner_root.parent)
-                dirs.extend((self.owner_root, self.root.parent, self.root))
-                for directory in dirs:
-                    _assert_safe_directory(directory)
-                    directory.mkdir(parents=True, exist_ok=True)
-                    os.chmod(directory, stat.S_IRWXU)
-                with _locked_file(self.root / "auth.lock"):
-                    _assert_safe_regular_path(self.credentials_path)
-                    _assert_safe_regular_path(self.state_path)
-                    yield
+            with (
+                self._thread_lock,
+                locked_private_directory(
+                    self.owner_root, self.root, self.credentials_path, self.state_path
+                ),
+            ):
+                yield
         except CodexAuthError as exc:
             raise RuntimeError("GitHub Copilot credential storage uses an unsafe path.") from exc
         except OSError as exc:
@@ -384,9 +395,8 @@ def resolve_copilot_owner_id() -> str:
     """Resolve the distinct human account owner for GitHub Copilot credentials.
 
     CLI runs (no request scope) and partner turns map to ``LOCAL_ADMIN_ID``.
-    Authenticated human accounts — including distinct administrators who share
-    ``admin_scope`` in production — each map to their own ``user.id`` so two
-    admins never share or cancel each other's Copilot login.
+    Authenticated human accounts use their own ``user.id``, including the
+    primary administrator who shares the historical workspace with local-admin.
     """
     from deeptutor.core.identities import is_partner_user_id
     from deeptutor.multi_user.context import get_current_user_or_none
@@ -405,14 +415,18 @@ def get_copilot_owner_scope() -> tuple[Path, str]:
     return get_runtime_home(), resolve_copilot_owner_id()
 
 
-def get_github_copilot_storage() -> GitHubCopilotStorage:
+def get_owner_secrets_root() -> Path:
+    """The private directory of the account behind the current request."""
     from deeptutor.multi_user.paths import USER_SECRETS_DIRNAME
 
     # Resolve home and owner per call without pre-creating or resolving symlinks:
-    # GitHubCopilotStorage._locked() validates every path component first.
+    # locked_private_directory() validates every path component first.
     runtime_home, owner_id = get_copilot_owner_scope()
-    owner_root = runtime_home / "data" / "system" / USER_SECRETS_DIRNAME / owner_id
-    return GitHubCopilotStorage(owner_root)
+    return runtime_home / "data" / "system" / USER_SECRETS_DIRNAME / owner_id
+
+
+def get_github_copilot_storage() -> GitHubCopilotStorage:
+    return GitHubCopilotStorage(get_owner_secrets_root())
 
 
 __all__ = [

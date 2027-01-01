@@ -258,6 +258,8 @@ async def test_im_retries_only_the_saved_reply_and_rechecks_the_task(
     from tests.services.companion.test_with_module_c import bind_feishu
 
     clock, r, old, restart = scenario
+    # The fixture delivers at 20:00 UTC, which can be quiet hours on the host.
+    r.queue.patch_settings(runner.partner_id, timezone="UTC")
     r.agreements.delete(owner.id, old.agreement_id)
     attempts = bind_feishu(
         SimpleNamespace(manager=get_partner_manager(), pid=runner.partner_id, owner=owner),

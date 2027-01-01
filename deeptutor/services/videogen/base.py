@@ -29,15 +29,14 @@ async def video_poll_budget(seconds: float, task_id: str) -> AsyncIterator[None]
 
 
 class BaseVideogenAdapter(ABC):
-    """Abstract text-to-video adapter (task lifecycle: submit → poll → download)."""
+    """Abstract text-to-video adapter."""
 
     @abstractmethod
-    async def submit_task(self, prompt: str, config: VideogenConfig) -> str:
-        """Submit a generation task and return its provider task id.
+    async def probe(self, prompt: str, config: VideogenConfig) -> str:
+        """Check endpoint, key and model for the Settings "Test connection" button.
 
-        Used both by :meth:`generate` and by the Settings "Test connection"
-        probe, which validates endpoint + auth + model without waiting for the
-        (slow, billable) render to finish.
+        Returns what the provider answered with, usually a task id. Vendors
+        without a free check start a real, billed render and do not wait for it.
         """
 
     @abstractmethod

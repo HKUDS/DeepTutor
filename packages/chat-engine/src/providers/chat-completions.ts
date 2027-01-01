@@ -34,6 +34,10 @@ export class ProviderFailure extends Error {
   }
 }
 
+export class ContextRejected extends ProviderFailure {
+  constructor() { super("Model provider rejected the context length", false); }
+}
+
 /** HTTP and provider wire compatibility live here, never in the scheduler. */
 export async function complete(
   config: ProviderConfig,
@@ -106,6 +110,10 @@ async function request(
         const text = (
           await readBody(response.body, controller.signal, 65_536)
         ).toLowerCase();
+        if (response.status === 400 && !observed &&
+            /context_length_exceeded|maximum context length|prompt is too long|context window exceeded|exceeds the context window/.test(text)) {
+          throw new ContextRejected();
+        }
         if (
           response.status === 400 &&
           body.stream_options &&
@@ -244,6 +252,7 @@ async function request(
       return result;
     } catch (error) {
       signal.throwIfAborted();
+      if (error instanceof ContextRejected) throw error;
       if (error instanceof ProviderProgressPause) throw new ProviderFailure(error.message, true, true);
       if (!retrySafe && !(error instanceof ProviderFailure)) throw new ProviderFailure("Provider operation paused: create or stream outcome is uncertain. No replacement was submitted; the remote operation may still be running.", true, true);
       if (

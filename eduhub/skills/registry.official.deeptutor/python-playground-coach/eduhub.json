@@ -1,0 +1,40 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "python-playground-coach",
+  "summary": "Teach beginner Python through tiny runnable challenges, hints, and debugging questions. Use when the learner wants to learn Python basics, understand an error, or build a small first program.",
+  "category": "skills-interests",
+  "tags": [
+    "python",
+    "coding",
+    "beginner"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1781696275028,
+  "updated_at": 1781696275028,
+  "stats": {
+    "downloads": 337,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "python-playground-coach",
+    "version": "1.0.0",
+    "sha256": "30d3079cd6844ab84eb5e2c96c2dd8df5d8a03d59769a82efbd845905d4bea79",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

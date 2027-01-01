@@ -2,22 +2,22 @@
  * The kinds of artifact create mode can author. A kind is an adapter: the
  * capability, tool, store and router never branch on it (see
  * `deeptutor/services/creations/kinds.py`); this table is the web client's
- * mirror, used by the tray menu, the lead chip, and the draft card.
+ * mirror, used by the Create menu, the lead chip and the draft card.
  */
 
-import { UserRound, Wand2, type LucideIcon } from "lucide-react";
+import { AppWindow, UserRound, Wand2, type LucideIcon } from "lucide-react";
 
-export type CreationKind = "skill" | "persona";
+export type CreationKind = "skill" | "persona" | "html";
 
 export interface CreationKindDef {
   kind: CreationKind;
   icon: LucideIcon;
   /** i18n key for the kind's own name — reuses the existing "Skill" / "Persona" entries. */
   labelKey: string;
+  /** i18n key for the line under the kind in the Create menu, for kinds it offers. */
+  hintKey?: string;
   /** i18n key for the composer placeholder shown while this kind is being authored. */
   placeholderKey: string;
-  /** i18n key for the one-line hint shown under the kind in the Create menu. */
-  hintKey: string;
   /** i18n key for the draft card's header ("Skill draft" / "Persona draft"). */
   draftHeaderKey: string;
   /** i18n key for the draft card's "manage your X" link label. */
@@ -31,8 +31,8 @@ export const CREATE_KINDS: Record<CreationKind, CreationKindDef> = {
     kind: "skill",
     icon: Wand2,
     labelKey: "Skill",
+    hintKey: "composer.create.hint.skill",
     placeholderKey: "composer.create.placeholder.skill",
-    hintKey: "composer.tray.createHintSkill",
     draftHeaderKey: "composer.create.draft.headerSkill",
     manageLabelKey: "composer.create.manageSkills",
     href: "/space/skills",
@@ -42,17 +42,27 @@ export const CREATE_KINDS: Record<CreationKind, CreationKindDef> = {
     icon: UserRound,
     labelKey: "Persona",
     placeholderKey: "composer.create.placeholder.persona",
-    hintKey: "composer.tray.createHintPersona",
     draftHeaderKey: "composer.create.draft.headerPersona",
     manageLabelKey: "composer.create.managePersonas",
     href: "/space/personas",
   },
+  html: {
+    kind: "html",
+    icon: AppWindow,
+    labelKey: "HTML",
+    hintKey: "composer.create.hint.html",
+    placeholderKey: "composer.create.placeholder.html",
+    draftHeaderKey: "composer.create.draft.headerHtml",
+    manageLabelKey: "composer.create.managePages",
+    href: "/space/html",
+  },
 };
 
-export const CREATION_KIND_ORDER: CreationKind[] = ["skill", "persona"];
+/** What the Create menu offers. A persona is written on its own page. */
+export const CREATE_MENU: CreationKind[] = ["skill", "html"];
 
 export function isCreationKind(value: unknown): value is CreationKind {
-  return value === "skill" || value === "persona";
+  return typeof value === "string" && Object.hasOwn(CREATE_KINDS, value);
 }
 
 export function creationKindDef(value: string | null | undefined): CreationKindDef | null {
