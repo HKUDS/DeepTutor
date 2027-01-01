@@ -139,8 +139,14 @@ export async function withWin32GuiLock(fn, timeoutMs = 180_000) {
 }
 
 /** Runtime stub for main.mjs fixtures that also supports cold-start reopens in the same home. */
+const fixtureManifest = { runtimeId: 'win32-native-fixture', coreVersion: '0.0.0', signature: 'fixture' };
+
 export async function installBundle() {
-  return { destination: '', manifest: { runtimeId: 'win32-native-fixture', coreVersion: '0.0.0' } };
+  return { destination: '', manifest: fixtureManifest };
+}
+
+export async function verifiedInstalledManifest() {
+  return fixtureManifest;
 }
 
 export function bundleConfig() {
