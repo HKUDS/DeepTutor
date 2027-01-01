@@ -267,9 +267,19 @@ def register(app: typer.Typer) -> None:
         """Show details of a knowledge base."""
         mgr = _get_kb_manager()
         try:
-            info = mgr.get_info(name)
+            kb_names = mgr.list_knowledge_bases()
+            if name not in kb_names:
+                typer.echo(f"Knowledge base '{name}' not found.", err=True)
+                raise typer.Exit(code=1)
+            info = mgr.get_info(
+                name,
+                refresh_config=False,
+                default_name=mgr.get_default(available_names=kb_names),
+            )
+        except typer.Exit:
+            raise
         except Exception as exc:
-            console.print(f"[red]Knowledge base '{name}' not found: {exc}[/]")
+            typer.echo(f"Could not read knowledge base '{name}': {exc}", err=True)
             raise typer.Exit(code=1) from exc
         console.print_json(json.dumps(info, indent=2, ensure_ascii=False, default=str))
 
