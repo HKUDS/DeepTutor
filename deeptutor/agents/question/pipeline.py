@@ -1460,7 +1460,9 @@ class QuestionPipeline:
             return None
 
         # Zero-char defaults: the summarizer has no estimate fallback.
-        record_streamed_usage(self.usage, usage_seen)
+        record_streamed_usage(
+            self.usage, usage_seen, agent_name="tool_summarizer", stage=f"tool:{tool_name}"
+        )
         await stream.progress(
             "",
             source=SOURCE,

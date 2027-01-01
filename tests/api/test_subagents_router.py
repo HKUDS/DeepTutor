@@ -10,6 +10,8 @@ from __future__ import annotations
 import importlib
 import json
 from pathlib import Path
+import unicodedata
+import uuid
 
 import pytest
 
@@ -31,6 +33,8 @@ else:  # pragma: no cover
 
 
 class _FakeKBManager:
+    _UNSET = object()
+
     def __init__(self) -> None:
         self.kbs: dict[str, dict] = {}
 
@@ -43,21 +47,48 @@ class _FakeKBManager:
     def register_subagent_connection(
         self, name, agent_kind, *, cwd="", partner_id="", description=""
     ):
-        if name in self.kbs:
-            raise ValueError(f"A knowledge base named '{name}' already exists.")
+        from deeptutor.services.subagent.sessions import forget_connection
+
+        canonical = unicodedata.normalize("NFC", name)
+        if canonical in self.kbs:
+            raise ValueError(f"A knowledge base named '{canonical}' already exists.")
         entry = {
-            "path": name,
+            "name": canonical,
+            "path": canonical,
             "type": "subagent",
             "agent_kind": agent_kind,
             "cwd": cwd,
             "partner_id": partner_id,
-            "description": description or f"Connected subagent: {name}",
+            "connection_id": uuid.uuid4().hex,
+            "description": description or f"Connected subagent: {canonical}",
         }
-        self.kbs[name] = entry
+        self.kbs[canonical] = entry
+        forget_connection(canonical)
         return entry
 
-    def delete_knowledge_base(self, name, confirm=False):
+    def delete_knowledge_base(
+        self,
+        name,
+        confirm=False,
+        *,
+        expected_type=None,
+        expected_connection_id=_UNSET,
+    ):
+        from deeptutor.services.subagent.sessions import forget_connection
+
+        entry = self.kbs.get(name)
+        if entry is None:
+            raise ValueError(f"Knowledge base not found: {name}")
+        if expected_type is not None and entry.get("type") != expected_type:
+            raise ValueError(f"Knowledge base not found: {name}")
+        if (
+            expected_connection_id is not self._UNSET
+            and entry.get("connection_id") != expected_connection_id
+        ):
+            raise ValueError(f"Knowledge base not found: {name}")
         self.kbs.pop(name, None)
+        if entry.get("type") == "subagent":
+            forget_connection(name)
         return True
 
 
@@ -71,11 +102,15 @@ def client(monkeypatch, tmp_path):
         lambda: ["claude_code", "codex", "grok", "hermes_remote", "partner"],
     )
     monkeypatch.setattr("deeptutor.services.rag.linked_kb.assert_path_allowed", lambda p: Path(p))
-    # Isolate settings persistence to a temp file — the PUT path otherwise
-    # writes the developer's real data/user/settings/subagent.json.
+    # Isolate settings and session persistence to temp files — tests must never
+    # touch the developer's real data/user/settings/*.json.
     monkeypatch.setattr(
         "deeptutor.services.subagent.config._settings_path",
         lambda: tmp_path / "subagent.json",
+    )
+    monkeypatch.setattr(
+        "deeptutor.services.subagent.sessions._path",
+        lambda: tmp_path / "subagent_sessions.json",
     )
 
     async def fake_detect():
@@ -496,3 +531,268 @@ async def test_sidebar_closed_after_first_frame_cancels_waiting_consult(monkeypa
     lines = [json.loads(c) async for c in resp2.body_iterator]
     assert lines[-1]["done"] is True
     assert backend.calls == [("chat-1", None), ("side-ok", "sess-1")]
+
+
+def _setup_real_manager_subagent(monkeypatch, tmp_path, backend):
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+    from deeptutor.services.subagent import sessions as sess
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "sessions.json")
+    monkeypatch.setattr(
+        "deeptutor.services.subagent.config._settings_path",
+        lambda: tmp_path / "subagent.json",
+    )
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path / "kbs"))
+    monkeypatch.setattr(subagents_module, "account_kb_manager", lambda: manager)
+    monkeypatch.setattr(
+        "deeptutor.multi_user.knowledge_access.resolve_kb_metadata",
+        lambda ref: manager.get_metadata(ref),
+    )
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda kind: backend)
+    return manager, sess
+
+
+def test_real_manager_connection_id_and_unicode_roundtrip(monkeypatch, tmp_path):
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+    from deeptutor.services.subagent import sessions as sess
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "sessions.json")
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path / "kbs"))
+    entry = manager.register_subagent_connection("Cafe\u0301", "claude_code")
+    assert entry["path"] == "Caf\u00e9"
+    assert entry["connection_id"]
+    meta = manager.get_metadata("Caf\u00e9")
+    assert meta["connection_id"] == entry["connection_id"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("preseed", [False, True])
+async def test_sidebar_disconnect_during_inflight_consult_does_not_resurrect_session(
+    monkeypatch, tmp_path, preseed
+):
+    """Disconnecting while a sidebar consult is in flight (first-ever or resumed)
+    must not resurrect the cleared session mapping or advertise the dead id."""
+    import asyncio
+
+    from tests.capabilities.test_subagent_capability import _ControlledBackend
+
+    backend = _ControlledBackend()
+    entered, release = backend.gate("in-flight")
+    manager, sess = _setup_real_manager_subagent(monkeypatch, tmp_path, backend)
+    entry = manager.register_subagent_connection("MyClaude", "claude_code")
+    skey = sess.session_key("chat-disc", "MyClaude")
+    if preseed:
+        sess.remember_session(
+            skey,
+            "sess-old",
+            kind="claude_code",
+            connection="MyClaude",
+            connection_id=entry["connection_id"],
+        )
+
+    async def run_sidebar():
+        resp = await subagents_module.message_connection(
+            "MyClaude",
+            subagents_module.SubagentMessageRequest(
+                chat_session_id="chat-disc", message="in-flight"
+            ),
+        )
+        return [json.loads(c) async for c in resp.body_iterator]
+
+    task = asyncio.create_task(run_sidebar())
+    await asyncio.wait_for(entered.wait(), timeout=2.0)
+
+    deleted = await subagents_module.delete_connection("MyClaude")
+    assert deleted == {"status": "disconnected", "name": "MyClaude"}
+    assert sess.get_session(skey) is None
+
+    release.set()
+    frames = await asyncio.wait_for(task, timeout=2.0)
+    assert frames[-1] == {"done": True, "success": True, "session_id": ""}
+    assert sess.get_session(skey) is None
+    assert getattr(sess, "_session_locks", {}) == {}
+
+
+@pytest.mark.asyncio
+async def test_disconnect_and_same_name_reconnect_aba_isolated(monkeypatch, tmp_path):
+    """After disconnect + immediate same-name reconnect, an in-flight consult from
+    the old connection must not poison the new connection's session mapping."""
+    import asyncio
+
+    from tests.capabilities.test_subagent_capability import _ControlledBackend
+
+    backend = _ControlledBackend()
+    old_entered, old_release = backend.gate("from-old")
+    manager, sess = _setup_real_manager_subagent(monkeypatch, tmp_path, backend)
+    old_entry = manager.register_subagent_connection("MyClaude", "claude_code")
+    skey = sess.session_key("chat-aba", "MyClaude")
+    sess.remember_session(
+        skey,
+        "sess-old",
+        kind="claude_code",
+        connection="MyClaude",
+        connection_id=old_entry["connection_id"],
+    )
+
+    async def run_sidebar(msg: str):
+        resp = await subagents_module.message_connection(
+            "MyClaude",
+            subagents_module.SubagentMessageRequest(chat_session_id="chat-aba", message=msg),
+        )
+        return [json.loads(c) async for c in resp.body_iterator]
+
+    t_old = asyncio.create_task(run_sidebar("from-old"))
+    await asyncio.wait_for(old_entered.wait(), timeout=2.0)
+
+    await subagents_module.delete_connection("MyClaude")
+    new_entry = manager.register_subagent_connection("MyClaude", "codex")
+    assert new_entry["connection_id"] != old_entry["connection_id"]
+
+    t_new = asyncio.create_task(run_sidebar("from-new"))
+    old_release.set()
+    old_frames, new_frames = await asyncio.wait_for(asyncio.gather(t_old, t_new), timeout=2.0)
+
+    assert old_frames[-1] == {"done": True, "success": True, "session_id": ""}
+    assert new_frames[-1] == {"done": True, "success": True, "session_id": "sess-1"}
+    assert backend.calls == [("from-old", "sess-old"), ("from-new", None)]
+    assert sess.get_session(skey, expected_connection_id=new_entry["connection_id"]) == "sess-1"
+    assert getattr(sess, "_session_locks", {}) == {}
+
+
+@pytest.mark.asyncio
+async def test_queued_sidebar_consult_fails_cleanly_after_disconnect(monkeypatch, tmp_path):
+    """A sidebar consult queued on session_lock when the connection is disconnected
+    must fail cleanly without invoking backend.consult or resurrecting the session."""
+    import asyncio
+
+    from tests.capabilities.test_subagent_capability import (
+        _ControlledBackend,
+        _wait_for_contention,
+        _watch_session_lock,
+    )
+
+    backend = _ControlledBackend()
+    first_entered, first_release = backend.gate("first")
+    manager, sess = _setup_real_manager_subagent(monkeypatch, tmp_path, backend)
+    manager.register_subagent_connection("MyClaude", "claude_code")
+    waiter_queued = _watch_session_lock(monkeypatch, sess)
+
+    async def run_sidebar(msg: str):
+        resp = await subagents_module.message_connection(
+            "MyClaude",
+            subagents_module.SubagentMessageRequest(chat_session_id="chat-q", message=msg),
+        )
+        return [json.loads(c) async for c in resp.body_iterator]
+
+    t1 = asyncio.create_task(run_sidebar("first"))
+    await asyncio.wait_for(first_entered.wait(), timeout=2.0)
+    t2 = asyncio.create_task(run_sidebar("queued"))
+    await _wait_for_contention(waiter_queued, backend.second_entered)
+
+    await subagents_module.delete_connection("MyClaude")
+    first_release.set()
+    frames1, frames2 = await asyncio.wait_for(asyncio.gather(t1, t2), timeout=2.0)
+
+    assert frames1[-1] == {"done": True, "success": True, "session_id": ""}
+    assert any(f.get("channel") == "error" for f in frames2)
+    assert frames2[-1] == {"done": True, "success": False}
+    assert backend.calls == [("first", None)]
+    assert sess.get_session(sess.session_key("chat-q", "MyClaude")) is None
+    assert getattr(sess, "_session_locks", {}) == {}
+
+
+@pytest.mark.asyncio
+async def test_concurrent_delete_and_generic_kb_delete_preserve_replacement(monkeypatch, tmp_path):
+    """Delayed dedicated/generic DELETEs must not remove a same-name replacement,
+    generic KB deletion invalidates subagent sessions, and cancelled DELETE still
+    invalidates once the worker commits deletion."""
+    import asyncio
+
+    from fastapi import HTTPException
+
+    from deeptutor.api.routers import knowledge as knowledge_router
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+    from deeptutor.services.subagent import sessions as sess
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "sessions.json")
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path / "kbs"))
+    monkeypatch.setattr(subagents_module, "account_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router, "_writable_kb", lambda kb_name: (manager, kb_name, None))
+
+    # 1. Generic KB deletion invalidates subagent sessions; ordinary KB delete does not.
+    e1 = manager.register_subagent_connection("MyClaude", "claude_code")
+    skey = sess.session_key("chat-gen", "MyClaude")
+    sess.remember_session(skey, "sid-1", connection="MyClaude", connection_id=e1["connection_id"])
+    gen_before = sess.connection_generation("MyClaude")
+    res = knowledge_router._delete_kb("MyClaude")
+    assert "deleted" in res["message"]
+    assert sess.get_session(skey) is None
+    assert sess.connection_generation("MyClaude") == gen_before + 1
+
+    # 2. Delayed conditional DELETE cannot delete a replacement connection.
+    e2 = manager.register_subagent_connection("MyClaude", "claude_code")
+    assert manager.delete_knowledge_base(
+        "MyClaude",
+        confirm=True,
+        expected_type="subagent",
+        expected_connection_id=e2["connection_id"],
+    )
+    e3 = manager.register_subagent_connection("MyClaude", "codex")
+    with pytest.raises(ValueError, match="not found"):
+        manager.delete_knowledge_base(
+            "MyClaude",
+            confirm=True,
+            expected_type="subagent",
+            expected_connection_id=e2["connection_id"],
+        )
+    assert manager.get_metadata("MyClaude")["connection_id"] == e3["connection_id"]
+
+    # 2b. Delayed ordinary-KB / disappeared-KB generic deletion via router cannot
+    # delete a same-name replacement subagent (even when get_metadata() saw {}).
+    orig_get_meta = manager.get_metadata
+    monkeypatch.setattr(manager, "get_metadata", lambda _name: {})
+    with pytest.raises(HTTPException) as exc_info:
+        knowledge_router._delete_kb("MyClaude")
+    assert exc_info.value.status_code == 404
+    monkeypatch.setattr(manager, "get_metadata", orig_get_meta)
+    assert manager.get_metadata("MyClaude")["connection_id"] == e3["connection_id"]
+
+    # 3. Cancelled DELETE coroutine still invalidates after worker commits deletion.
+    import threading
+
+    skey3 = sess.session_key("chat-cancel", "MyClaude")
+    sess.remember_session(skey3, "sid-3", connection="MyClaude", connection_id=e3["connection_id"])
+    worker_started = asyncio.Event()
+    allow_worker_commit = threading.Event()
+    worker_done = threading.Event()
+    loop = asyncio.get_running_loop()
+    orig_delete = manager.delete_knowledge_base
+
+    def slow_delete(*args, **kwargs):
+        loop.call_soon_threadsafe(worker_started.set)
+        assert allow_worker_commit.wait(timeout=2.0)
+        try:
+            return orig_delete(*args, **kwargs)
+        finally:
+            worker_done.set()
+
+    monkeypatch.setattr(manager, "delete_knowledge_base", slow_delete)
+    del_task = asyncio.create_task(subagents_module.delete_connection("MyClaude"))
+    await asyncio.wait_for(worker_started.wait(), timeout=2.0)
+    del_task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await del_task
+    # Release the worker thread only after cancellation is confirmed; deletion
+    # must still complete and invalidate the cleared session.
+    allow_worker_commit.set()
+    assert await asyncio.to_thread(worker_done.wait, 2.0)
+    assert sess.get_session(skey3) is None
+
+    # 4. Registry _save OSError after connect still prevents new connection from
+    # consuming leftover persisted session (via connection_id mismatch).
+    sess.remember_session(skey3, "sid-leftover", connection="MyClaude", connection_id="old-id")
+    orig_save = sess._save
+    monkeypatch.setattr(sess, "_save", lambda _d: (_ for _ in ()).throw(OSError("disk full")))
+    e4 = manager.register_subagent_connection("MyClaude", "claude_code")
+    monkeypatch.setattr(sess, "_save", orig_save)
+    assert sess.get_session(skey3, expected_connection_id=e4["connection_id"]) is None

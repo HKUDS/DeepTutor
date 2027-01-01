@@ -137,6 +137,37 @@ async def test_an_agent_run_is_written_as_rounds_and_tool_rows(monkeypatch) -> N
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [({"step": 0}, {"step": 1}), ({"message_id": "a"}, {"message_id": "b"})],
+)
+async def test_handoff_joins_partial_text_within_a_block(first, second) -> None:
+    writer = handoff._Writer(StreamBus(), {"name": "Tutor"})
+    relay = handoff._AgentRelay(writer)
+
+    for text in ("ha", "ha", "!"):
+        await relay(SubagentEvent("text", text, meta={"partial": True, **first}))
+    await relay(SubagentEvent("text", "Next", meta={"partial": True, **second}))
+
+    assert "".join(writer.answer) == "haha!\n\nNext"
+
+
+@pytest.mark.asyncio
+async def test_handoff_splits_anonymous_partial_text_at_tools_not_chunks() -> None:
+    writer = handoff._Writer(StreamBus(), {"name": "Tutor"})
+    relay = handoff._AgentRelay(writer)
+    meta = {"partial": True, "message_id": None}
+
+    await relay(SubagentEvent("text", "Look", meta=meta))
+    await relay(SubagentEvent("text", "ing", meta=meta))
+    await relay(SubagentEvent("tool", "Search: docs"))
+    await relay(SubagentEvent("tool_result", "result"))
+    await relay(SubagentEvent("text", "Found it.", meta=meta))
+
+    assert "".join(writer.answer) == "Looking\n\nFound it."
+
+
+@pytest.mark.asyncio
 async def test_a_partner_reply_is_forwarded_as_its_own_work(monkeypatch) -> None:
     """The partner already speaks this protocol: its events pass through,
     tagged with who wrote them, and its own turn frames stay behind."""
@@ -290,4 +321,66 @@ async def test_handoff_and_sidebar_share_session_serialization(monkeypatch, tmp_
     assert backend.max_in_flight == 1
     assert backend.calls == [("from-sidebar", None), ("Why does BM25 saturate?", "sess-1")]
     assert sess.get_session(sess.session_key("chat-1", "Claude Code")) == "sess-1"
+    assert getattr(sess, "_session_locks", {}) == {}
+
+
+@pytest.mark.asyncio
+async def test_handoff_subagent_disconnect_blocks_stale_writeback_and_queued_run(
+    monkeypatch, tmp_path
+) -> None:
+    """Disconnecting during in-flight handoff prevents session resurrection;
+    a queued handoff after disconnect raises HandoffError without calling backend."""
+    import deeptutor.multi_user.knowledge_access as access
+    import deeptutor.services.subagent as subagent
+    from deeptutor.services.subagent import sessions as sess
+    from deeptutor.services.subagent.config import BackendConfig
+    from tests.capabilities.test_subagent_capability import (
+        _ControlledBackend,
+        _wait_for_contention,
+        _watch_session_lock,
+    )
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "sessions.json")
+    waiter_queued = _watch_session_lock(monkeypatch, sess)
+    meta = {
+        "type": "subagent",
+        "agent_kind": "claude_code",
+        "name": "Claude Code",
+        "cwd": "/repo",
+        "connection_id": "conn-h1",
+    }
+    monkeypatch.setattr(access, "resolve_kb_metadata", lambda ref: meta)
+    monkeypatch.setattr(
+        subagent,
+        "load_subagent_settings",
+        lambda: SimpleNamespace(backend=lambda kind: BackendConfig()),
+    )
+
+    backend = _ControlledBackend()
+    first_entered, first_release = backend.gate("first-q")
+    monkeypatch.setattr(subagent, "get_backend", lambda kind: backend)
+
+    skey = sess.session_key("chat-1", "Claude Code")
+    sess.remember_session(skey, "sess-old", connection="Claude Code", connection_id="conn-h1")
+
+    async def run_handoff(msg: str):
+        bus = StreamBus()
+        ctx = _context("subagent:Claude Code")
+        ctx.user_message = msg
+        return await _drain(bus, lambda: handoff.HandoffCapability().run(ctx, bus))
+
+    t1 = asyncio.create_task(run_handoff("first-q"))
+    await asyncio.wait_for(first_entered.wait(), timeout=2.0)
+    t2 = asyncio.create_task(run_handoff("queued-q"))
+    await _wait_for_contention(waiter_queued, backend.second_entered)
+
+    sess.forget_connection("Claude Code")
+    first_release.set()
+    events1 = await asyncio.wait_for(t1, timeout=2.0)
+    with pytest.raises(handoff.HandoffError, match="disconnected"):
+        await asyncio.wait_for(t2, timeout=2.0)
+
+    assert any(e.type == StreamEventType.RESULT for e in events1)
+    assert backend.calls == [("first-q", "sess-old")]
+    assert sess.get_session(skey) is None
     assert getattr(sess, "_session_locks", {}) == {}

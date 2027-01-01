@@ -393,6 +393,7 @@ class OpenAICodexProvider(LLMProvider):
                 return LLMResponse(
                     content=f"Error calling Codex: {exc}",
                     finish_reason="error",
+                    provider_specific_fields={"status_code": exc.status_code},
                 )
             except CodexAuthError as exc:
                 return LLMResponse(
