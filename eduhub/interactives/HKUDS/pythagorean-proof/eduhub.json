@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Pythagorean theorem area proof",
+  "name_zh": "勾股定理面积拼图",
+  "summary": "Adjust legs a and b and scrub the rearrangement slider to slide four congruent triangles and transform a² + b² directly into c².",
+  "summary_zh": "自由调整直角边 a 与 b 并拖动证明滑块，平滑移动四个全等直角三角形，将 a² 与 b² 面积无缝拼成 c²。",
+  "category": "stem",
+  "tags": ["math", "geometry", "pythagorean", "proof", "勾股定理", "几何", "面积拼图"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

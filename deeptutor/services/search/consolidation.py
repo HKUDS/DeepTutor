@@ -14,7 +14,7 @@ from jinja2 import BaseLoader, Environment
 
 from deeptutor.services.llm import get_llm_client
 
-from .types import WebSearchResponse
+from .types import SearchResult, WebSearchResponse
 
 _logger = logging.getLogger(__name__)
 
@@ -135,6 +135,20 @@ PROVIDER_TEMPLATES = {
 }
 
 
+# Page text shown per result, the same amount the Jina template shows.
+_BODY_LIMIT = 2000
+
+
+def _result_text(result: SearchResult) -> list[str]:
+    """The blurb and the page text, without repeating one inside the other."""
+    snippet, body = result.snippet.strip(), result.content.strip()
+    if snippet and snippet in body:
+        snippet = ""
+    if len(body) > _BODY_LIMIT:
+        body = f"{body[:_BODY_LIMIT].rstrip()}…"
+    return [part for part in (snippet, body) if part]
+
+
 class AnswerConsolidator:
     """Consolidate raw SERP results into a formatted answer.
 
@@ -158,12 +172,15 @@ class AnswerConsolidator:
         custom_template: str | None = None,
         llm_config: dict[str, Any] | None = None,
         max_results: int = 5,
-        autoescape: bool = True,
+        autoescape: bool | None = None,
     ):
         self.use_llm = use_llm
         self.custom_template = custom_template
         self.llm_config = llm_config or {}
         self.max_results = max_results
+        # The answer is Markdown for the model, so HTML escaping would corrupt URLs and text.
+        if autoescape is None:
+            autoescape = custom_template is not None
         self.jinja_env = Environment(loader=BaseLoader(), autoescape=autoescape)  # nosec B701
 
         if self.custom_template is not None and autoescape:
@@ -355,10 +372,10 @@ Consolidate these results into structured grounding context."""
 
         for i, result in enumerate(response.search_results[: self.max_results], 1):
             lines.append(f"**[{i}] {result.title}**")
-            if result.snippet:
-                lines.append(f"{result.snippet}")
-            if result.source:
-                lines.append(f"*Source: {result.source}*")
+            lines.extend(_result_text(result))
+            origin = " · ".join(filter(None, (result.source, result.date)))
+            if origin:
+                lines.append(f"*Source: {origin}*")
             lines.append(f"🔗 [{result.url}]({result.url})")
             lines.append("")
 

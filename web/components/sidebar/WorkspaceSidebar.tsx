@@ -2,12 +2,13 @@
 
 import { activeWorkspaceId, navigateTask } from "@/lib/workspace-scope";
 import { sessionWorkspaceId } from "@/lib/session-api";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { LayoutSidebarShell } from "@/features/ui-layout/slots";
 import { reconcileUnread } from "@/lib/session-unread";
+import { reconcileLiveSessionIds } from "@/lib/chat-idle-recovery";
 import { LogoutButton } from "@/components/auth/LogoutButton";
 import { AdminLink } from "@/components/auth/AdminLink";
 import { ProfileLink } from "@/components/auth/ProfileLink";
@@ -28,9 +29,30 @@ import {
   fetchMasteryTopicIndex,
   type MasteryTopicLabel,
 } from "@/lib/learning-api";
-import { readingWorkspaceIdOf, sessionRoute } from "@/lib/mastery-session";
-import { readingCollectionRoute } from "@/lib/learning-routes";
+import { bookPageOf, notePageIdOf, readingWorkspaceIdOf, sessionRoute } from "@/lib/mastery-session";
+import { bookRoute, readingCollectionRoute } from "@/lib/learning-routes";
 import { subscribeSessionChanges } from "@/lib/session-events";
+
+function isViewingSession(session: SessionSummary | undefined): boolean {
+  if (!session) return false;
+  // The persistent runtime retains its selection on Resources. Read the URL
+  // after the mutation resolves, since navigation can also happen in flight.
+  const current = new URL(window.location.href);
+  if (activeWorkspaceId() !== sessionWorkspaceId(session)) return false;
+  const target = new URL(sessionRoute(session), current.origin);
+  const normalizePath = (pathname: string) => pathname.replace(/\/$/, "")
+    .split("/").map(segment => encodeURIComponent(decodeURIComponent(segment))).join("/");
+  try {
+    const pathname = normalizePath(current.pathname);
+    // Learning conversations can also be opened through the generic chat route.
+    if (pathname === `/chat/${encodeURIComponent(session.session_id)}`) return true;
+    return pathname === normalizePath(target.pathname) &&
+      (!target.searchParams.has("chat") ||
+        current.searchParams.get("chat") === target.searchParams.get("chat"));
+  } catch {
+    return false;
+  }
+}
 
 export default function WorkspaceSidebar() {
   const { t } = useTranslation();
@@ -38,7 +60,7 @@ export default function WorkspaceSidebar() {
   const {
     newSession,
     configureSession,
-    cancelSessionTurn,
+    forgetSession,
     selectedSessionId,
     sessionStatuses,
     sidebarRefreshToken,
@@ -49,13 +71,9 @@ export default function WorkspaceSidebar() {
     ReadingCollectionLabel[]
   >([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
+  const [sessionsFailed, setSessionsFailed] = useState(false);
   const hasLoadedSessionsRef = useRef(false);
   const refreshRequestRef = useRef(0);
-  const selectedSessionIdRef = useRef(selectedSessionId);
-  useLayoutEffect(() => {
-    selectedSessionIdRef.current = selectedSessionId;
-    return () => { selectedSessionIdRef.current = null; };
-  }, [selectedSessionId]);
 
   const refreshSessions = useCallback(async () => {
     const request = ++refreshRequestRef.current;
@@ -77,8 +95,11 @@ export default function WorkspaceSidebar() {
       setMasteryTopics(nextTopics);
       setReadingCollections(nextCollections);
       hasLoadedSessionsRef.current = true;
+      setSessionsFailed(false);
     } catch (error) {
       console.error("Failed to load sessions", error);
+      if (request === refreshRequestRef.current)
+        setSessionsFailed(!hasLoadedSessionsRef.current);
     } finally {
       if (request === refreshRequestRef.current) setLoadingSessions(false);
     }
@@ -109,9 +130,14 @@ export default function WorkspaceSidebar() {
   // client's own view on purpose: a persisted ``status`` of "running" outlives
   // the turn that wrote it whenever a turn dies without a terminal event, and
   // ordering by it would nail a long-dead conversation to the top.
+  const liveSessionIds = useMemo(
+    () => reconcileLiveSessionIds(sessionStatuses, sessions),
+    [sessionStatuses, sessions],
+  );
   const liveSessions = useMemo(
     () =>
       sessions.map((session) => {
+        if (!liveSessionIds.has(session.session_id)) return session;
         const runtime = sessionStatuses[session.session_id];
         return runtime
           ? {
@@ -121,11 +147,7 @@ export default function WorkspaceSidebar() {
             }
           : session;
       }),
-    [sessionStatuses, sessions],
-  );
-  const liveSessionIds = useMemo(
-    () => new Set(Object.keys(sessionStatuses)),
-    [sessionStatuses],
+    [liveSessionIds, sessionStatuses, sessions],
   );
 
   // Track which sessions finished while the reader was elsewhere. This lives
@@ -192,36 +214,42 @@ export default function WorkspaceSidebar() {
       setSessions((prev) =>
         prev.filter((session) => session.session_id !== sessionId),
       );
-      if (selectedSessionIdRef.current === sessionId) {
-        cancelSessionTurn(sessionId);
-        newSession({ workspaceId: activeWorkspaceId() || null });
-        // A reading conversation was open beside its material; deleting it
-        // should leave the reader on that material, not throw them to /chat.
+      forgetSession?.(sessionId);
+      if (isViewingSession(deleted)) {
+        // A conversation open beside a reading material, book chapter, or note
+        // should leave the learner on that document, not throw them to /chat.
+        const workspaceId = sessionWorkspaceId(deleted);
         const readingId = deleted ? readingWorkspaceIdOf(deleted) : "";
-        navigateTask(
-          readingId
-            ? readingCollectionRoute(readingId, sessionWorkspaceId(deleted))
-            : "/chat",
-          router.push,
-        );
+        const book = deleted ? bookPageOf(deleted) : null;
+        const notePageId = deleted ? notePageIdOf(deleted) : "";
+        const destination = readingId
+          ? readingCollectionRoute(readingId, workspaceId)
+          : book
+            ? bookRoute(book.bookId, book.pageId || null, workspaceId)
+            : notePageId
+              ? `/co-writer/${encodeURIComponent(notePageId)}`
+              : "/chat";
+        navigateTask(destination, router.push);
       }
     },
-    [cancelSessionTurn, newSession, router, t, sessions],
+    [forgetSession, router, t, sessions],
   );
 
   const handleOrganizeSession = useCallback(
     async (sessionId: string, patch: SessionOrganizationPatch) => {
-      const updated = await updateSessionOrganization(sessionId, patch, sessionWorkspaceId(sessions.find(item => item.session_id === sessionId)));
+      const source = sessions.find(item => item.session_id === sessionId);
+      const updated = await updateSessionOrganization(sessionId, patch, sessionWorkspaceId(source));
+      const movedAway = "workspace_id" in patch &&
+        (updated.preferences?.workspace_id || "") !== sessionWorkspaceId(source);
       if ("workspace_id" in patch) {
-        configureSession({ workspaceId: updated.preferences?.workspace_id ?? null }, sessionId);
-        if (selectedSessionId === sessionId) {
-          navigateTask(sessionRoute({ ...sessions.find(row => row.session_id === sessionId)!,
+        if (movedAway) forgetSession?.(sessionId);
+        else configureSession({ workspaceId: updated.preferences?.workspace_id ?? null }, sessionId);
+        if (source && isViewingSession(source)) {
+          navigateTask(sessionRoute({ ...source,
             preferences: updated.preferences, content_workspace_id: updated.preferences?.workspace_id || "" }), router.push);
         }
       }
       // A conversation moved to another workspace has left this list.
-      const movedAway = "workspace_id" in patch &&
-        (updated.preferences?.workspace_id || "") !== activeWorkspaceId();
       setSessions((previous) =>
         movedAway
           ? previous.filter((session) => session.session_id !== sessionId)
@@ -232,7 +260,7 @@ export default function WorkspaceSidebar() {
             ),
       );
     },
-    [configureSession, sessions, selectedSessionId, router],
+    [configureSession, forgetSession, sessions, router],
   );
 
   return (
@@ -244,6 +272,8 @@ export default function WorkspaceSidebar() {
       readingCollections={readingCollections}
       activeSessionId={selectedSessionId}
       loadingSessions={loadingSessions}
+      sessionsFailed={sessionsFailed}
+      onRetrySessions={refreshSessions}
       onNewChat={handleNewChat}
       onSelectSession={handleSelectSession}
       onRenameSession={handleRenameSession}

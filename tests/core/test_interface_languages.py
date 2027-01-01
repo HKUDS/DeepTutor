@@ -37,6 +37,9 @@ def test_registry_and_both_backend_normalizers_agree(code):
         ("deutsch", "de"),
         ("ua", "uk"),
         ("jp", "ja"),
+        ("es-ES", "es"),
+        ("Spanish", "es"),
+        ("español", "es"),
     ],
 )
 def test_region_and_name_aliases_survive_startup(raw, expected):
@@ -61,14 +64,14 @@ def test_legacy_migration_and_explicit_reply_preference_remain_separate(code):
     }
 
 
-@pytest.mark.parametrize("code", ["es", "es-ES", "Spanish"])
+@pytest.mark.parametrize("code", ["ar", "ar-SA", "Arabic"])
 def test_unshipped_interface_languages_are_not_activated(code):
     assert normalize_ui_language(code) is None
     assert launch_language(code) is None
     assert _normalize_language(code) == "en"
 
 
-@pytest.mark.parametrize("code", ["es"])
+@pytest.mark.parametrize("code", ["ar", "fa"])
 def test_output_only_languages_remain_valid_reply_preferences(code):
     assert code not in SUPPORTED_UI_LANGUAGES
     assert resolve_languages({"language": "ko", "response_language": code}) == {

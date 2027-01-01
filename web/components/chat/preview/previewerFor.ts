@@ -15,6 +15,7 @@ export type PreviewKind =
   | "image"
   | "video"
   | "svg"
+  | "html"
   | "markdown"
   | "code"
   | "text"
@@ -69,6 +70,16 @@ const PLAIN_TEXT_EXTS = new Set([
   ".env",
   ".conf",
 ]);
+
+/**
+ * True for formats that can hold nothing but characters, so there is no
+ * embedded or linked figure an extractor could miss. Markdown, HTML and
+ * notebooks are text too, but they can reference images and do not qualify.
+ */
+export function isPlainTextFile(filename: string): boolean {
+  return PLAIN_TEXT_EXTS.has(extOf(filename));
+}
+
 const RASTER_IMAGE_EXTS = new Set([
   ".png",
   ".jpg",
@@ -102,6 +113,11 @@ export function previewKindFor(source: FilePreviewSource): PreviewKind {
   if (ext === ".svg" || mime === "image/svg+xml") return "svg";
   if (isImage(source, ext)) return "image";
   if (VIDEO_EXTS.has(ext) || mime.startsWith("video/")) return "video";
+  // HTML gets its own renderer: static by default, with an explicit
+  // opt-in to run its scripts in an opaque-origin sandbox (#3604). This
+  // must precede the code-language check, which maps .html to markup.
+  if (ext === ".html" || ext === ".htm" || mime === "text/html")
+    return "html";
   if (MARKDOWN_EXTS.has(ext) || mime === "text/markdown") return "markdown";
   if (
     DOCX_EXTS.has(ext) ||
