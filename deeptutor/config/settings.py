@@ -110,8 +110,25 @@ class BookInputLimits(BaseModel):
     max_source_chars: int = Field(default=80_000, ge=1)
 
 
+class BookEvidenceLimits(BaseModel):
+    """Source text kept by exploration and passed to each writing stage."""
+
+    record_chunk_chars: int = Field(default=3000, ge=1)
+    max_report_chunks: int = Field(default=96, ge=1)
+    kb_chunk_chars: int = Field(default=1200, ge=1)
+    summary_chunks: int = Field(default=24, ge=1)
+    summary_chunk_chars: int = Field(default=320, ge=1)
+    spine_chunks: int = Field(default=18, ge=1)
+    spine_chunk_chars: int = Field(default=280, ge=1)
+    section_outline_chars: int = Field(default=1800, ge=1)
+    section_chunks: int = Field(default=8, ge=1)
+    subsection_chunks: int = Field(default=3, ge=1)
+    subsection_chunk_chars: int = Field(default=320, ge=1)
+
+
 class LimitsSettings(BaseSettings):
     topic_materials: TopicMaterialLimits = Field(default_factory=TopicMaterialLimits)
+    book_evidence: BookEvidenceLimits = Field(default_factory=BookEvidenceLimits)
     book_inputs: BookInputLimits = Field(default_factory=BookInputLimits)
 
     # The `DEEPTUTOR_LIMITS__` prefix, not a bare `DEEPTUTOR_`, is what makes the
