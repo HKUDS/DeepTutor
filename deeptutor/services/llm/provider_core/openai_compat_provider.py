@@ -53,9 +53,11 @@ from deeptutor.services.llm.reasoning_params import (
     strip_reasoning_kwargs,
 )
 from deeptutor.services.llm.request_compat import (
+    apply_reasoning_effort_tools_retry,
     classify_reasoning_param_error,
     is_forced_tool_choice_unsupported,
     is_response_format_unsupported,
+    reasoning_effort_tools_retry_mode,
 )
 from deeptutor.services.llm.stream_timeout import get_stream_idle_timeout_seconds
 from deeptutor.services.llm.thinking_levels import responses_effort
@@ -1361,6 +1363,18 @@ class OpenAICompatProvider(LLMProvider):
                     current_kwargs = dict(current_kwargs)
                     current_kwargs.pop("response_format", None)
                     stripped_response_format = True
+                    continue
+
+                if (
+                    not stripped_reasoning
+                    and current_kwargs.get("tools")
+                    and reasoning_effort_tools_retry_mode(exc) == "none"
+                ):
+                    retry = apply_reasoning_effort_tools_retry(current_kwargs, "none")
+                    if retry is None:
+                        raise
+                    current_kwargs = retry
+                    stripped_reasoning = True
                     continue
 
                 if (

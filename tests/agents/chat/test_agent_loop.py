@@ -4006,13 +4006,15 @@ async def test_ask_questions_uses_a_card_when_provider_rejects_tool_schemas(
 
 
 @pytest.mark.asyncio
-async def test_reasoning_effort_tools_rejection_drops_reasoning_effort_and_keeps_tools(
+@pytest.mark.parametrize(
+    ("default_conflict", "reject_none"), [(False, False), (True, False), (True, True)]
+)
+async def test_reasoning_effort_tools_rejection_keeps_tools(
     monkeypatch: pytest.MonkeyPatch,
+    default_conflict: bool,
+    reject_none: bool,
 ) -> None:
-    """When a provider rejects combining ``reasoning_effort`` with ``tools``,
-    the loop must drop ``reasoning_effort`` and keep native tools enabled rather
-    than degrading to tool-less prose (#2439).
-    """
+    """Both rejection modes preserve native tools across the current turn."""
 
     class _ReasoningToolsRejectingClient:
         def __init__(self) -> None:
@@ -4026,7 +4028,25 @@ async def test_reasoning_effort_tools_rejection_drops_reasoning_effort_and_keeps
                     self.parent.calls.append(
                         {**kwargs, "messages": list(kwargs.get("messages") or [])}
                     )
-                    if kwargs.get("tools") and "reasoning_effort" in kwargs:
+                    if len(self.parent.calls) > 3:
+                        raise AssertionError("reasoning fallback alternated indefinitely")
+                    if reject_none and kwargs.get("reasoning_effort") == "none":
+                        raise ValueError("Function tools with reasoning_effort are not supported")
+                    if (
+                        kwargs.get("tools")
+                        and default_conflict
+                        and kwargs.get("reasoning_effort") != "none"
+                    ):
+                        raise ValueError(
+                            "On this model, function tools conflict with the default "
+                            "'reasoning_effort' in Chat Completions. To disable reasoning "
+                            "in Chat, set 'reasoning_effort' to 'none'."
+                        )
+                    if (
+                        kwargs.get("tools")
+                        and not default_conflict
+                        and "reasoning_effort" in kwargs
+                    ):
                         raise ValueError(
                             "400 Function tools with reasoning_effort are not supported for "
                             "gpt-6-luna in /v1/chat/completions."
@@ -4058,18 +4078,37 @@ async def test_reasoning_effort_tools_rejection_drops_reasoning_effort_and_keeps
     monkeypatch.setattr(
         pipeline,
         "_completion_kwargs",
-        lambda max_tokens=4096: {"max_completion_tokens": max_tokens, "reasoning_effort": "high"},
+        lambda max_tokens=4096: (
+            {"max_completion_tokens": max_tokens}
+            if default_conflict
+            else {"max_completion_tokens": max_tokens, "reasoning_effort": "high"}
+        ),
     )
 
-    events = await _run(
-        pipeline,
-        UnifiedContext(session_id="s-reasoning-tools", user_message="Search for deep tutor"),
-    )
+    context = UnifiedContext(session_id="s-reasoning-tools", user_message="Search for deep tutor")
+    if reject_none:
+        bus = StreamBus()
+        _, consumer = await _collect_bus_events(bus)
+        try:
+            with pytest.raises((ValueError, LLMProviderError), match="not supported"):
+                await pipeline.run(context, bus)
+        finally:
+            await bus.close()
+            await consumer
+        assert len(client.calls) == 2
+        assert all("tools" in call for call in client.calls)
+        return
+
+    events = await _run(pipeline, context)
 
     assert len(client.calls) == 3
-    assert "tools" in client.calls[0] and client.calls[0].get("reasoning_effort") == "high"
-    assert "tools" in client.calls[1] and "reasoning_effort" not in client.calls[1]
-    assert "tools" in client.calls[2] and "reasoning_effort" not in client.calls[2]
+    assert all("tools" in call for call in client.calls)
+    if default_conflict:
+        assert "reasoning_effort" not in client.calls[0]
+        assert all(call["reasoning_effort"] == "none" for call in client.calls[1:])
+    else:
+        assert client.calls[0]["reasoning_effort"] == "high"
+        assert all("reasoning_effort" not in call for call in client.calls[1:])
     assert [item["name"] for item in registry.executed] == ["web_search"]
     assert not any(event.metadata.get("tool_schema_fallback") for event in events)
     assert "Found it." in _contents(events)
