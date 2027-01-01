@@ -20006,6 +20006,11 @@ export interface components {
        */
       readonly research_restart_of: string | null;
       /**
+       * Select Branch On Success
+       * @default false
+       */
+      readonly select_branch_on_success: boolean;
+      /**
        * Selection Tutor Context
        * @default null
        */
