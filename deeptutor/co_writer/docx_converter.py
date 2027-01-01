@@ -467,8 +467,7 @@ def _cell_raw_text(cell: Any) -> str:
         from deeptutor.utils.document_images import MATH_NS, render_docx_text
 
         has_omml = any(
-            child.tag in (f"{{{MATH_NS}}}oMath", f"{{{MATH_NS}}}oMathPara")
-            for child in tc.iter()
+            child.tag in (f"{{{MATH_NS}}}oMath", f"{{{MATH_NS}}}oMathPara") for child in tc.iter()
         )
         if has_omml:
             paragraphs = getattr(cell, "paragraphs", None)
@@ -819,7 +818,7 @@ def _add_hyperlink(paragraph: Any, text: str, url: str) -> None:
         run = docx.oxml.OxmlElement("w:r")
         r_pr = docx.oxml.OxmlElement("w:rPr")
         style = docx.oxml.OxmlElement("w:rStyle")
-        style.set(qn("r:val"), "Hyperlink")
+        style.set(qn("w:val"), "Hyperlink")
         r_pr.append(style)
         run.append(r_pr)
         node = docx.oxml.OxmlElement("w:t")

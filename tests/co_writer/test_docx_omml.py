@@ -17,9 +17,7 @@ def _omml(inner: str):
 
 
 def _omml_para(inner: str):
-    return parse_xml(
-        f'<m:oMathPara xmlns:m="{_MATH_NS}"><m:oMath>{inner}</m:oMath></m:oMathPara>'
-    )
+    return parse_xml(f'<m:oMathPara xmlns:m="{_MATH_NS}"><m:oMath>{inner}</m:oMath></m:oMathPara>')
 
 
 def _frac(num: str, den: str) -> str:
