@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -16,6 +17,11 @@ from deeptutor.services.rag.pipelines.llamaindex.exercise_lookup import (
 
 def text(s, page=1, **kwargs):
     return {"type": "text", "text": s, "original_page": page, **kwargs}
+
+
+def listing(*items, page=1):
+    """A numbered or lettered list, as MinerU and Docling return it."""
+    return {"type": "list", "list_items": list(items), "original_page": page}
 
 
 class ExerciseLookupTests(unittest.TestCase):
@@ -34,6 +40,77 @@ class ExerciseLookupTests(unittest.TestCase):
             "解释随机误差",
         ]:
             self.assertEqual(requested_exercises(query)[0], [], query)
+
+    def test_a_measurement_in_a_question_is_not_an_exercise_number(self):
+        for query in [
+            "The problem says the mass is 2.5 kg and the speed is 3.2 m/s",
+            "How do I solve this problem: 2.5x + 3.1 = 0?",
+            "problem 2.5x + 3 = 0",
+            "solve this problem: 2.5 * 3.1",
+            "the problem uses 2.5/x",
+            "In this exercise x = 2.5",
+            "I have a problem with version 3.11 of Python",
+            "Which exercises does section 3.5 have?",
+            "exercise 2.5 hours per day",
+            "find the pH when 2.5 mol is added",
+            "find 2.5% of 80",
+            "a car in the problem moves for 2.5 s",
+            "这道题目里 3.5 米是什么意思",
+            "这道题的质量是2.5千克，怎么解",
+            "题目：2.5千克的物体",
+            "这道题目的答案为2.5",
+            "In this problem the answer is 2.5, why?",
+            "In this problem the final temperature was 36.6",
+            "In this problem x is 2.5",
+            "The problem states the pH is 6.5",
+            "题目中质量为2.5，怎么做",
+            "题目里x的值是3.5，怎么解",
+        ]:
+            self.assertEqual(requested_exercises(query)[0], [], query)
+
+    def test_a_dotted_exercise_number_is_still_found(self):
+        for query, keys in [
+            ("9.1", [(9, 1)]),
+            ("Exercise 3.5 asks for a proof", [(3, 5)]),
+            ("Exercise 3.5 A block slides down", [(3, 5)]),
+            ("Exercise 3.5 N students sit", [(3, 5)]),
+            ("Exercise 3.5 = ?", [(3, 5)]),
+            ("Exercise 3.5* is hard", [(3, 5)]),
+            ("exercise 3.5a - a hint", [(3, 5)]),
+            ("solve problem #3.5 for me", [(3, 5)]),
+            ("How do I solve 3.5 in this exercise?", [(3, 5)]),
+            ("Exercise 3.5, where the mass is 2.5 kg", [(3, 5)]),
+            ("Exercises 3.1, 3.2, and 3.5", [(3, 1), (3, 2), (3, 5)]),
+            ("Exercises 3.5/3.6", [(3, 5), (3, 6)]),
+            ("find 3.5/3.6", [(3, 5), (3, 6)]),
+            ("请讲解习题里的2-13倍数问题", [(2, 13)]),
+            ("Solve 3.5 and 3.6 problems", [(3, 5), (3, 6)]),
+            ("帮我找一下2.13", [(2, 13)]),
+            ("我要问的题目是2.13", [(2, 13)]),
+            ("习题2.13度量空间", [(2, 13)]),
+            ("找2.13度量空间", [(2, 13)]),
+            ("教材2.13、2.14习题", [(2, 13), (2, 14)]),
+            ("习题9.1至9.3", [(9, 1), (9, 2), (9, 3)]),
+            ("My homework problem is 3.5, how do I start?", [(3, 5)]),
+            ("The exercise I need is 3.5", [(3, 5)]),
+            ("the hardest problem was 3.5", [(3, 5)]),
+            ("The problem I can't answer is 3.5", [(3, 5)]),
+            ("The exercise on density is 3.5", [(3, 5)]),
+            ("The exercise I did this time was 4.2", [(4, 2)]),
+            ("作业是3.5和3.6这两道习题", [(3, 5), (3, 6)]),
+            ("题目是3.5", [(3, 5)]),
+            ("题号为3.5，怎么做", [(3, 5)]),
+        ]:
+            self.assertEqual(requested_exercises(query)[0], keys, query)
+
+    def test_long_input_with_many_numbers_is_read_in_linear_time(self):
+        started = time.perf_counter()
+        requested_exercises("find 3.5" + "3.5 " * 12_000 + "exercise 3.5 " * 4_000)
+        requested_exercises("exercise 3.5" + " " * 50_000 + "3.6")
+        self.assertLess(time.perf_counter() - started, 2)
+
+    def test_a_range_from_an_impossible_number_does_not_fail(self):
+        self.assertEqual(requested_exercises("习题2-0至2-3")[0], [(2, 3)])
 
     def test_join_cross_page_table_and_stop_at_next_problem(self):
         blocks = [
@@ -69,6 +146,119 @@ class ExerciseLookupTests(unittest.TestCase):
         self.assertEqual([(x.chapter, x.number) for x in found], [(2, 13), (2, 14)])
         self.assertIn("续文", found[1].parts)
 
+    def test_listed_parts_stay_with_their_exercise(self):
+        found = collect_exercises(
+            [
+                text("Exercises"),
+                text("3.5 A block slides down a ramp. Find:"),
+                listing("(a) its acceleration", "(b) its speed after 2 s", page=2),
+                text("3.6 Next problem.", 2),
+            ]
+        )
+        self.assertEqual([(x.chapter, x.number) for x in found], [(3, 5), (3, 6)])
+        self.assertEqual(found[0].parts[1:], ["(a) its acceleration", "(b) its speed after 2 s"])
+        self.assertEqual(found[0].pages, {1, 2})
+        self.assertEqual(found[1].parts, ["3.6 Next problem."])
+
+    def test_exercises_returned_as_a_list_are_found(self):
+        found = collect_exercises(
+            [
+                text("Exercises"),
+                listing("3.1 Find the speed.", "3.2 Find each value:", "(a) mass"),
+                listing("3.3 Find the time.", page=2),
+                text("第四章 能量"),
+                text("习题"),
+                text("1. 按步骤"),
+                listing("1. 画图", "2. 求解"),
+                text("2. 求加速度。"),
+                listing("3. 求速度。", "4. 求位移。"),
+            ]
+        )
+        self.assertEqual(
+            [(x.chapter, x.number) for x in found],
+            [(3, 1), (3, 2), (3, 3), (4, 1), (4, 2), (4, 3), (4, 4)],
+        )
+        self.assertEqual(found[1].parts, ["3.2 Find each value:", "(a) mass"])
+        self.assertEqual(found[2].pages, {2})
+        self.assertEqual(found[4].parts, ["2. 求加速度。"])
+
+    def test_instructions_before_the_first_exercise_are_not_exercises(self):
+        instructions = listing("1. 写出单位", "2. 画出受力图")
+        for first in ["3.1 求加速度", "1. 求加速度"]:
+            found = collect_exercises(
+                [text("第三章 力学"), text("习题"), instructions, text(first)]
+            )
+            self.assertEqual([(x.chapter, x.number) for x in found], [(3, 1)])
+            self.assertEqual(found[0].parts, [first])
+
+    def test_a_list_inside_an_exercise_does_not_start_new_ones(self):
+        steps = ["1. Draw the forces.", "2. Find the acceleration.", "3. Check the units."]
+        misread = ["1. Draw the forces.", "3. Check the units."]
+        local = [text("第三章 力学"), text("习题")]
+        for name, blocks in {
+            "chapter-qualified section": [
+                text("Exercises"),
+                text("3.1 Follow these steps."),
+                listing(*steps),
+                text("3.2 Next."),
+            ],
+            "chapter-qualified section, step 2 not recognized": [
+                text("Exercises"),
+                text("3.1 Follow these steps."),
+                listing(*misread),
+                text("3.2 Next."),
+            ],
+            "chapter-local section": [
+                *local,
+                text("2. 按步骤"),
+                listing(*steps[:2]),
+                text("3. 下一题"),
+            ],
+            "steps that continue on the next page": [
+                *local,
+                text("2. 按步骤"),
+                listing(*steps[:2]),
+                listing(*steps[2:], page=2),
+                text("3. 下一题", 2),
+            ],
+            "measurements": [
+                *local,
+                text("2. 已知："),
+                listing("3.2 kg block", "3.5 m ramp"),
+                text("3. 下一题"),
+            ],
+            "an ellipsis": [
+                text("Exercises"),
+                text("3.1 Find the sum."),
+                listing("(a) 1 + 2 + ... + n", "(b) 1 + 4 + ... + n^2"),
+                text("3.2 Next."),
+            ],
+        }.items():
+            with self.subTest(name):
+                found = collect_exercises(blocks)
+                self.assertEqual(len(found), 2)
+                self.assertEqual(found[1].number, found[0].number + 1)
+                items = [i for b in blocks for i in b.get("list_items", [])]
+                self.assertEqual(found[0].parts[1:], items)
+
+    def test_a_new_section_can_number_its_exercises_differently(self):
+        found = collect_exercises(
+            [
+                text("第三章 力学"),
+                text("思考题"),
+                text("3-1 惯性"),
+                text("习题"),
+                text("1. 求加速度。"),
+                listing("2. 求速度。"),
+            ]
+        )
+        self.assertEqual([(x.chapter, x.number) for x in found], [(3, 1), (3, 1), (3, 2)])
+
+    def test_a_bibliography_is_not_part_of_the_last_exercise(self):
+        references = {**listing("1. Smith, Mechanics."), "sub_type": "ref_text"}
+        found = collect_exercises([text("Exercises"), text("3.5 Last one."), references])
+        self.assertEqual(found[0].parts, ["3.5 Last one."])
+
     def test_figure_equation_and_section_numbers_are_not_questions(self):
         found = collect_exercises(
             [
@@ -86,6 +276,43 @@ class ExerciseLookupTests(unittest.TestCase):
         self.assertEqual([(x.chapter, x.number) for x in found], [(2, 13), (2, 14)])
         self.assertIn("公式2-16", found[0].parts)
         self.assertIn("50.82, 50.83;", found[0].parts)
+
+    def test_an_ellipsis_in_an_exercise_does_not_end_the_section(self):
+        for exercise in [
+            "3.5 Show that 1 + 2 + ... + n = n(n+1)/2.",
+            "3.5 求 1+2+…+n。",
+            "3.5 求 1+2+……+100",
+            "3.5 Let x_1, ..., x_n be real numbers.",
+            "3.5 Find the next term: 1, 1/2, 1/4, ...",
+            "3.5 Sum the integers 1, 2, 3, ... 10",
+            "3.5 求 1、2、……100 的和",
+            "3.5 Find 1 + 2 + ... 10",
+            "3.5 Think about what happens next...",
+        ]:
+            found = collect_exercises(
+                [text("Exercises"), text("3.4 First."), text(exercise), text("3.6 Next.")]
+            )
+            self.assertEqual([x.number for x in found], [4, 5, 6], exercise)
+            self.assertEqual(found[1].parts, [exercise])
+
+    def test_a_table_of_contents_still_ends_the_section(self):
+        for line in [
+            "第三章 复变积分……45",
+            "3.1 Contour integrals ........ 45",
+            "Exercises 3.1 ........ 45",
+            "3.1 Contour integrals ... 45",
+            "3.1 Contour integrals ........ 45-50",
+            "What is a limit? ........ 45",
+            "Exercises 3.1 ... 45",
+            "第三章 复变积分……(45)",
+            "第三章 复变积分……45页",
+            "Preface …… iv",
+        ]:
+            found = collect_exercises(
+                [text("习题"), text("2-13 求值"), text(line), text("3-1 正文")]
+            )
+            self.assertEqual([(x.chapter, x.number) for x in found], [(2, 13)], line)
+            self.assertEqual(found[0].parts, ["2-13 求值"])
 
     def test_problem_types_and_images_are_preserved(self):
         found = collect_exercises(
@@ -223,6 +450,23 @@ class PipelineRoutingTests(unittest.IsolatedAsyncioTestCase):
                 ):
                     result = await p.search("习题2-13", "kb", top_k=1)
             self.assertEqual(result, expected)
+
+    async def test_a_question_with_a_measurement_keeps_existing_retrieval(self):
+        from deeptutor.services.rag.pipelines.llamaindex.pipeline import LlamaIndexPipeline
+
+        exercise = {"content": "2.5 An unrelated exercise", "sources": [1]}
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "kb").mkdir()
+            p = LlamaIndexPipeline(kb_base_dir=tmp)
+            with (
+                patch.object(p, "_configure_settings", side_effect=RuntimeError("original path")),
+                patch(
+                    "deeptutor.services.rag.pipelines.llamaindex.exercise_lookup.lookup_exercises",
+                    return_value=exercise,
+                ),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "original path"):
+                    await p.search("The problem says the mass is 2.5 kg", "kb")
 
     async def test_concept_queries_keep_existing_retrieval(self):
         from deeptutor.services.rag.pipelines.llamaindex.pipeline import LlamaIndexPipeline

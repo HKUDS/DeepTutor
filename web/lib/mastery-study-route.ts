@@ -30,7 +30,14 @@ export function isMasteryDraftSessionReady({
   );
 }
 
-/** Sending the first turn requires a committed local draft, not a server ID. */
+/**
+ * Sending the first turn requires a committed local draft, not a server ID.
+ *
+ * The mode is deliberately not compared with the route's requested mode: the
+ * route only seeds the draft, and the learner may switch modes (e.g. pressing
+ * 复习 on an empty draft) before its first turn. Requiring the two to match
+ * left the screen waiting for a session that would never load.
+ */
 export function isMasteryDraftSendReady(input: {
   binding: { routeKey: string; draftKey: string } | null;
   routeKey: string;
@@ -39,7 +46,6 @@ export function isMasteryDraftSendReady(input: {
   masteryPathId: string | null;
   pathId: string;
   masterySessionMode: string | null;
-  requestedMode: string;
 }): boolean {
   return Boolean(
     input.binding &&
@@ -47,6 +53,6 @@ export function isMasteryDraftSendReady(input: {
     input.binding.draftKey === input.sessionKey &&
     input.workspaceMode === "mastery_path" &&
     input.masteryPathId === input.pathId &&
-    input.masterySessionMode === input.requestedMode,
+    input.masterySessionMode,
   );
 }

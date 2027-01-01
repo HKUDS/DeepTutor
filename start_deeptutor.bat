@@ -42,7 +42,7 @@ echo Install the dependencies first, for example:
 echo   py -3.11 -m venv .venv
 echo   .venv\Scripts\python.exe -m pip install -r requirements/full.txt
 echo   .venv\Scripts\python.exe -m pip install -e . --no-deps
-echo   cd web ^&^& npm ci --legacy-peer-deps
+echo   cd web ^&^& npm ci
 set "EXIT_CODE=1"
 goto :done
 

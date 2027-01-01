@@ -158,6 +158,9 @@ services:
       dockerfile: Dockerfile.runner
     container_name: deeptutor-sandbox-runner
     restart: unless-stopped
+    # Reap reparented exited orphan descendants so repeated timeouts cannot
+    # accumulate zombies against pids_limit while server.py stays non-PID-1.
+    init: true
 
     # Share the content workspace at the SAME stable path as the main app.
     # The whole tree is readable so workspace_list/read and shell tools can use

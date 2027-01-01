@@ -63,6 +63,23 @@ def _progress_with_objective() -> LearningProgress:
     )
 
 
+def test_mastery_assess_is_bound_to_the_answered_card() -> None:
+    capability, context = MasteryLoopCapability(), _context()
+    context.metadata["mastery_card_answer_question_id"] = "card-1"
+    bound = capability.augment_kwargs("mastery_assess", {"knowledge_point_id": "kp-1"}, context)
+    assert bound["_mastery_answer_question_id"] == "card-1"
+
+    fallback = _context()
+    fallback.metadata["mastery_card_grade"] = {"question_id": "card-2"}
+    bound = capability.augment_kwargs("mastery_assess", {"knowledge_point_id": "kp-1"}, fallback)
+    assert bound["_mastery_answer_question_id"] == "card-2"
+
+    unbound = capability.augment_kwargs(
+        "mastery_assess", {"knowledge_point_id": "kp-1"}, _context()
+    )
+    assert unbound["_mastery_answer_question_id"] == ""
+
+
 @pytest.mark.parametrize("case", ["explanation", "ready", "retried", "rebound", "delivered"])
 def test_settlement_delivery_requires_fresh_quiz_preparation_receipt(case, tmp_path, monkeypatch):
     _use_store_root(monkeypatch, tmp_path)
@@ -1129,3 +1146,51 @@ def test_seed_names_the_option_the_learner_picked_not_just_its_letter():
     seed = MasteryLoopCapability()._grade_seed(context)
 
     assert "Idempotency key plus an atomic claim in the backend" in seed
+
+
+def test_delivered_teaching_after_a_failed_quiz_completes_the_turn():
+    """A quiz that could not be posed must not discard a delivered explanation.
+
+    The tutor selected mastery_quiz, the card never posted, and it pivoted to
+    teaching: the explanation was delivered in the visible reply and recorded
+    against the objective. Rejecting that turn as an incomplete interactive step
+    threw away real work (#2860).
+    """
+    capability = MasteryLoopCapability()
+    context = _context()
+
+    capability.augment_kwargs("mastery_quiz", {}, context)
+    assert capability.finish_instruction(context, "先讲清楚这一定义。") is not None
+
+    note_kwargs = capability.augment_kwargs("mastery_note_explained", {}, context)
+    note_kwargs["_mark_teaching_pivot"]()
+
+    assert capability.finish_instruction(context, "先讲清楚这一定义。") is None
+    state = context.extension("mastery")
+    assert state["quiz_requested"] is False
+    assert state["quiz_awaiting_grade"] is False
+
+
+def test_a_later_quiz_attempt_after_the_teaching_pivot_needs_its_card():
+    """Retrying the quiz re-arms the requirement; the pivot only covers the
+    attempt that was already abandoned."""
+    capability = MasteryLoopCapability()
+    context = _context()
+
+    capability.augment_kwargs("mastery_quiz", {}, context)
+    capability.augment_kwargs("mastery_note_explained", {}, context)["_mark_teaching_pivot"]()
+
+    capability.augment_kwargs("mastery_quiz", {}, context)
+    assert capability.finish_instruction(context, "先讲清楚这一定义。") is not None
+
+
+def test_quiz_attempt_without_delivered_teaching_still_fails():
+    """No explanation was recorded, so the selected quiz stays outstanding."""
+    capability = MasteryLoopCapability()
+    context = _context()
+
+    capability.augment_kwargs("mastery_quiz", {}, context)
+
+    instruction = capability.finish_instruction(context, "先讲清楚这一定义。")
+    assert instruction is not None
+    assert "mastery_quiz" in instruction

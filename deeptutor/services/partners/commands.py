@@ -333,7 +333,7 @@ class PartnerCommandHandler:
             return PartnerCommandResult("\n".join(lines), metadata)
 
         choice: dict[str, Any] | None = None
-        if len(args) == 1 and args[0].isdigit():
+        if len(args) == 1 and args[0].isdecimal():
             index = int(args[0]) - 1
             if 0 <= index < len(options):
                 choice = options[index]
@@ -356,7 +356,7 @@ class PartnerCommandHandler:
                     choice = next(
                         (row for row in profile_options if row["model_id"] == args[1]), None
                     )
-        if choice is None and not (len(args) == 1 and args[0].isdigit()):
+        if choice is None and not (len(args) == 1 and args[0].isdecimal()):
             requested_name = " ".join(args)
             matches = [
                 row for row in options if row["model"].casefold() == requested_name.casefold()

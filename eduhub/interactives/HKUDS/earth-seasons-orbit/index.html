@@ -1,0 +1,843 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Earth's orbit, seasons &amp; daylight · 地球公转与四季昼夜</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --primary: #b0501e;
+  --primary-soft: #faece7;
+  --blue: #185fa5;
+  --blue-soft: #e6f1fb;
+  --teal: #0f6e56;
+  --purple: #534ab7;
+  --rose: #993556;
+  --sun: #d97706;
+  --sun-soft: rgba(217, 119, 6, 0.16);
+  --space-bg: #faf8f3;
+  --grid: #efede7;
+  --axis: #d8d4ca;
+  --night-fill: rgba(28, 36, 54, 0.62);
+  --day-fill: #e8f3fc;
+  --land-fill: #94bfa8;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --primary: #d4734b;
+    --primary-soft: rgba(212, 115, 75, 0.18);
+    --blue: #85b7eb;
+    --blue-soft: rgba(133, 183, 235, 0.15);
+    --teal: #5dcaa5;
+    --purple: #afa9ec;
+    --rose: #ed93b1;
+    --sun: #f59e0b;
+    --sun-soft: rgba(245, 158, 11, 0.22);
+    --space-bg: #1c1a18;
+    --grid: #2b2825;
+    --axis: #46423d;
+    --night-fill: rgba(10, 14, 24, 0.72);
+    --day-fill: #27435e;
+    --land-fill: #4f7d68;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(16px, 2.1vw, 22px) clamp(16px, 2.8vw, 32px) clamp(18px, 2.1vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.2px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.layout {
+  display: grid;
+  grid-template-columns: 1.48fr 1fr;
+  gap: 14px;
+  align-items: stretch;
+}
+.surface, .side-panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 14px 18px;
+  min-width: 0;
+}
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 13px;
+  flex-wrap: wrap;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink);
+  font-weight: 450;
+}
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.svg-wrap {
+  touch-action: none;
+  user-select: none;
+}
+svg#scene {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  background: var(--space-bg);
+  border: 1px solid var(--border);
+}
+.earth-drag { cursor: grab; }
+.earth-drag:active { cursor: grabbing; }
+.side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 10px;
+  align-items: center;
+}
+.ctrl label { font-size: 12.5px; font-weight: 500; color: var(--ink); }
+.ctrl output {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-col, var(--blue));
+}
+.ctrl input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+.ctrl input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--blue));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--blue));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl.orbit { --accent-col: var(--primary); }
+.ctrl.tilt { --accent-col: var(--purple); }
+.ctrl.lat { --accent-col: var(--blue); }
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px 14px;
+  padding: 11px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.stat-label {
+  font-size: 11.5px;
+  color: var(--muted-ink);
+}
+.stat-val {
+  margin-top: 2px;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.daylight-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dl-row {
+  display: grid;
+  grid-template-columns: 54px 1fr 48px;
+  gap: 8px;
+  align-items: center;
+  font-size: 11.8px;
+}
+.dl-track {
+  height: 8px;
+  border-radius: 99px;
+  background: var(--muted);
+  overflow: hidden;
+  display: flex;
+}
+.dl-day { height: 100%; border-radius: 99px 0 0 99px; }
+.dl-val {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.side-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.insight {
+  font-size: 12.4px;
+  line-height: 1.52;
+  color: var(--muted-ink);
+}
+.reset-row {
+  display: flex;
+  justify-content: flex-end;
+}
+.reset-btn {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--muted-ink);
+  font: 500 12px/1 inherit;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.reset-btn:hover { background: var(--secondary); color: var(--ink); }
+@media (max-width: 840px) {
+  .layout { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Earth's orbit, seasons &amp; daylight</h1>
+      <p class="subtitle" data-i18n="subtitle">Drag Earth around the Sun and tune axial tilt to inspect solar angle, subsolar latitude, and daylight hours.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Solstices and equinoxes">
+        <button type="button" data-season="mar" aria-pressed="false" data-i18n="pMar">Mar 20</button>
+        <button type="button" data-season="jun" aria-pressed="true" data-i18n="pJun">Jun 21</button>
+        <button type="button" data-season="sep" aria-pressed="false" data-i18n="pSep">Sep 22</button>
+        <button type="button" data-season="dec" aria-pressed="false" data-i18n="pDec">Dec 21</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="layout">
+    <div class="surface">
+      <div class="stage-head">
+        <div class="legend">
+          <span><i class="dot" style="background:var(--sun)"></i><span data-i18n="legSun">Sunlight &amp; subsolar ray</span></span>
+          <span><i class="dot" style="background:var(--purple)"></i><span data-i18n="legAxis">Axial tilt</span></span>
+          <span><i class="dot" style="background:var(--blue)"></i><span data-i18n="legLat">Comparison latitudes</span></span>
+        </div>
+        <span data-i18n="dragHint">Drag Earth along orbit</span>
+      </div>
+      <div class="svg-wrap">
+        <svg id="scene" viewBox="0 0 680 436" role="img" aria-label="Earth orbit and sunlight inclination diagram"></svg>
+      </div>
+    </div>
+
+    <div class="side-panel">
+      <div class="ctrl orbit">
+        <label for="daySlider" data-i18n="lblDate">Orbital date</label>
+        <output id="outDate">Jun 21</output>
+        <input id="daySlider" type="range" min="0" max="364" step="1" value="171">
+      </div>
+      <div class="ctrl tilt">
+        <label for="tiltSlider" data-i18n="lblTilt">Axial tilt (obliquity)</label>
+        <output id="outTilt">23.5°</output>
+        <input id="tiltSlider" type="range" min="0" max="45" step="0.5" value="23.5">
+      </div>
+      <div class="ctrl lat">
+        <label for="latSlider" data-i18n="lblLat">Reference latitude (±)</label>
+        <output id="outLat">40° N / S</output>
+        <input id="latSlider" type="range" min="0" max="66" step="1" value="40">
+      </div>
+
+      <div class="stats-grid">
+        <div>
+          <div class="stat-label" data-i18n="kSubsolar">Subsolar latitude</div>
+          <div class="stat-val" style="color:var(--primary)" id="valSubsolar">23.5° N</div>
+        </div>
+        <div>
+          <div class="stat-label" data-i18n="kSeason">Season (N / S)</div>
+          <div class="stat-val" style="color:var(--teal)" id="valSeason">Summer / Winter</div>
+        </div>
+        <div>
+          <div class="stat-label" id="lblNoonN">Noon sun altitude (40°N)</div>
+          <div class="stat-val" style="color:var(--blue)" id="valNoonN">73.5°</div>
+        </div>
+        <div>
+          <div class="stat-label" id="lblNoonS">Noon sun altitude (40°S)</div>
+          <div class="stat-val" style="color:var(--rose)" id="valNoonS">26.5°</div>
+        </div>
+      </div>
+
+      <div class="daylight-bars">
+        <div class="dl-row">
+          <span id="dlLblN" style="color:var(--blue);font-weight:600">40° N</span>
+          <div class="dl-track"><div class="dl-day" id="dlBarN" style="background:var(--blue)"></div></div>
+          <span class="dl-val" id="dlValN">15.0 h</span>
+        </div>
+        <div class="dl-row">
+          <span id="dlLblS" style="color:var(--rose);font-weight:600">40° S</span>
+          <div class="dl-track"><div class="dl-day" id="dlBarS" style="background:var(--rose)"></div></div>
+          <span class="dl-val" id="dlValS">9.0 h</span>
+        </div>
+      </div>
+
+      <div class="side-foot">
+        <div class="insight" id="insight"></div>
+        <div class="reset-row">
+          <button type="button" class="reset-btn" id="resetBtn" data-i18n="btnReset">Reset Earth (23.5°)</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  const VERNAL_DAY = 79; // Mar 20 (0-indexed: Jan 1 = 0)
+  const PRESET_DAYS = { mar: 79, jun: 171, sep: 264, dec: 354 };
+
+  const I18N = {
+    en: {
+      title: "Earth's orbit, seasons & daylight",
+      subtitle: "Drag Earth around the Sun and tune axial tilt to inspect solar angle, subsolar latitude, and daylight hours.",
+      pMar: "Mar 20", pJun: "Jun 21", pSep: "Sep 22", pDec: "Dec 21",
+      legSun: "Sunlight & subsolar ray", legAxis: "Axial tilt", legLat: "Comparison latitudes",
+      dragHint: "Drag Earth along orbit",
+      lblDate: "Orbital date", lblTilt: "Axial tilt (obliquity)", lblLat: "Reference latitude (±)",
+      kSubsolar: "Subsolar latitude", kSeason: "Season (N / S)",
+      noonPrefix: "Noon altitude", btnReset: "Reset Earth (23.5°)",
+      orbitTitle: "Heliocentric Orbit (Top View)", globeTitle: "Sunlight Cross-Section",
+      sunLbl: "Sun", eqLbl: "Equator", subLbl: "Subsolar",
+      mMar: "Mar Equinox", mJun: "Jun Solstice", mSep: "Sep Equinox", mDec: "Dec Solstice",
+      seasons: ["Spring", "Summer", "Autumn", "Winter"],
+      insZero: "With 0° axial tilt, sunlight always strikes the Equator directly—every latitude gets 12 hours of daylight year-round and seasons disappear.",
+      insEq: (d) => `Near the equinox (${d}), the subsolar point crosses the Equator, giving both hemispheres nearly equal 12-hour days and nights.`,
+      insSol: (d, dec, hemi, opp, dlH, dlO, lat) => `On ${d}, sunlight hits ${dec} directly: the ${hemi} Hemisphere leans toward the Sun (${dlH} h daylight at ${lat}°), while the ${opp} leans away (${dlO} h).`
+    },
+    zh: {
+      title: "地球公转与四季昼夜",
+      subtitle: "拖动地球沿公转轨道运行并调节黄赤交角，直观观察太阳直射点、入射角度与南北半球昼长变化。",
+      pMar: "春分 3/20", pJun: "夏至 6/21", pSep: "秋分 9/22", pDec: "冬至 12/21",
+      legSun: "太阳光线与直射点", legAxis: "地轴倾角", legLat: "对比纬度",
+      dragHint: "可直接沿轨道拖动地球",
+      lblDate: "公转日期", lblTilt: "黄赤交角（地轴倾角）", lblLat: "对比参考纬度（±）",
+      kSubsolar: "太阳直射纬度", kSeason: "南北半球季节",
+      noonPrefix: "正午太阳高度", btnReset: "恢复地球倾角 (23.5°)",
+      orbitTitle: "公转轨道俯视图", globeTitle: "太阳光入射剖面图",
+      sunLbl: "太阳", eqLbl: "赤道", subLbl: "直射点",
+      mMar: "春分 3月", mJun: "夏至 6月", mSep: "秋分 9月", mDec: "冬至 12月",
+      seasons: ["春", "夏", "秋", "冬"],
+      insZero: "当地轴倾角为 0° 时，太阳全年直射赤道，全球各地昼夜永远平分为 12 小时，四季更替随之消失。",
+      insEq: (d) => `${d}前后太阳直射赤道附近，南北半球受光均匀，全球昼夜时长均接近 12 小时。`,
+      insSol: (d, dec, hemi, opp, dlH, dlO, lat) => `${d}太阳直射 ${dec}，${hemi}半球向太阳倾斜（${lat}°处白昼 ${dlH} 小时），而${opp}半球昼短夜长（仅 ${dlO} 小时）。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let dayOfYear = 171;
+  let tiltDeg = 23.5;
+  let refLat = 40;
+  let dragging = false;
+
+  const svg = document.getElementById("scene");
+  const daySlider = document.getElementById("daySlider");
+  const tiltSlider = document.getElementById("tiltSlider");
+  const latSlider = document.getElementById("latSlider");
+  const outDate = document.getElementById("outDate");
+  const outTilt = document.getElementById("outTilt");
+  const outLat = document.getElementById("outLat");
+  const valSubsolar = document.getElementById("valSubsolar");
+  const valSeason = document.getElementById("valSeason");
+  const lblNoonN = document.getElementById("lblNoonN");
+  const lblNoonS = document.getElementById("lblNoonS");
+  const valNoonN = document.getElementById("valNoonN");
+  const valNoonS = document.getElementById("valNoonS");
+  const dlLblN = document.getElementById("dlLblN");
+  const dlLblS = document.getElementById("dlLblS");
+  const dlBarN = document.getElementById("dlBarN");
+  const dlBarS = document.getElementById("dlBarS");
+  const dlValN = document.getElementById("dlValN");
+  const dlValS = document.getElementById("dlValS");
+  const insightEl = document.getElementById("insight");
+
+  const OCX = 192, OCY = 228, ORX = 128, ORY = 112;
+  const GCX = 520, GCY = 232, GR = 96;
+
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const rad = (d) => (d * Math.PI) / 180;
+  const deg = (r) => (r * 180) / Math.PI;
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function formatDate(doy) {
+    let rem = ((Math.round(doy) % 365) + 365) % 365;
+    for (let m = 0; m < 12; m++) {
+      if (rem < MONTH_DAYS[m]) {
+        return lang === "zh" ? `${m + 1}月${rem + 1}日` : `${MONTHS_EN[m]} ${rem + 1}`;
+      }
+      rem -= MONTH_DAYS[m];
+    }
+    return lang === "zh" ? "12月31日" : "Dec 31";
+  }
+
+  function solarDeclination(doy, tilt) {
+    const lambda = ((doy - VERNAL_DAY) / 365) * 2 * Math.PI;
+    return deg(Math.asin(Math.sin(rad(tilt)) * Math.sin(lambda)));
+  }
+
+  function daylightHours(latDeg, decDeg) {
+    const x = -Math.tan(rad(latDeg)) * Math.tan(rad(decDeg));
+    if (x <= -1) return 24;
+    if (x >= 1) return 0;
+    return (2 * deg(Math.acos(x))) / 15;
+  }
+
+  function seasonIdx(doy) {
+    const shift = ((doy - VERNAL_DAY) % 365 + 365) % 365;
+    return Math.floor((shift / 365) * 4) % 4;
+  }
+
+  function fmtLat(val) {
+    if (Math.abs(val) < 0.2) return "0.0°";
+    return `${Math.abs(val).toFixed(1)}° ${val > 0 ? "N" : "S"}`;
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const colInk = cssVar("--ink");
+    const colMuted = cssVar("--muted-ink");
+    const colPrimary = cssVar("--primary");
+    const colBlue = cssVar("--blue");
+    const colPurple = cssVar("--purple");
+    const colRose = cssVar("--rose");
+    const colSun = cssVar("--sun");
+    const colSunSoft = cssVar("--sun-soft");
+    const colAxis = cssVar("--axis");
+    const colGrid = cssVar("--grid");
+    const colNight = cssVar("--night-fill");
+    const colDay = cssVar("--day-fill");
+    const colLand = cssVar("--land-fill");
+    const colCard = cssVar("--card");
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    document.querySelectorAll("[data-season]").forEach(b => {
+      const target = PRESET_DAYS[b.dataset.season];
+      b.setAttribute("aria-pressed", String(Math.abs(dayOfYear - target) <= 2));
+    });
+
+    const dateStr = formatDate(dayOfYear);
+    const dec = solarDeclination(dayOfYear, tiltDeg);
+    const dlN = daylightHours(refLat, dec);
+    const dlS = daylightHours(-refLat, dec);
+    const noonN = Math.max(0, 90 - Math.abs(refLat - dec));
+    const noonS = Math.max(0, 90 - Math.abs(-refLat - dec));
+    const sN = seasonIdx(dayOfYear);
+    const sS = (sN + 2) % 4;
+
+    outDate.textContent = dateStr;
+    outTilt.textContent = `${tiltDeg.toFixed(1)}°`;
+    outLat.textContent = `${refLat}° N / S`;
+    valSubsolar.textContent = fmtLat(dec);
+    valSeason.textContent = tiltDeg < 0.5 ? (lang === "zh" ? "无四季" : "None") : `${t.seasons[sN]} / ${t.seasons[sS]}`;
+    lblNoonN.textContent = `${t.noonPrefix} (${refLat}°N)`;
+    lblNoonS.textContent = `${t.noonPrefix} (${refLat}°S)`;
+    valNoonN.textContent = `${noonN.toFixed(1)}°`;
+    valNoonS.textContent = `${noonS.toFixed(1)}°`;
+
+    dlLblN.textContent = `${refLat}° N`;
+    dlLblS.textContent = `${refLat}° S`;
+    dlBarN.style.width = `${(dlN / 24) * 100}%`;
+    dlBarS.style.width = `${(dlS / 24) * 100}%`;
+    dlValN.textContent = `${dlN.toFixed(1)} h`;
+    dlValS.textContent = `${dlS.toFixed(1)} h`;
+
+    if (tiltDeg < 0.5) {
+      insightEl.textContent = t.insZero;
+    } else if (Math.abs(dec) < 2.2) {
+      insightEl.textContent = t.insEq(dateStr);
+    } else {
+      const northHigh = dec > 0;
+      const hemi = northHigh ? (lang === "zh" ? "北" : "Northern") : (lang === "zh" ? "南" : "Southern");
+      const opp = northHigh ? (lang === "zh" ? "南" : "Southern") : (lang === "zh" ? "北" : "Northern");
+      insightEl.textContent = t.insSol(
+        dateStr, fmtLat(dec), hemi, opp,
+        (northHigh ? dlN : dlS).toFixed(1),
+        (northHigh ? dlS : dlN).toFixed(1),
+        refLat
+      );
+    }
+
+    svg.replaceChildren();
+    const defs = svgEl("defs");
+    const clip = svgEl("clipPath", { id: "globeClip" });
+    clip.append(svgEl("circle", { cx: GCX, cy: GCY, r: GR }));
+    defs.append(clip);
+
+    const sunGrad = svgEl("radialGradient", { id: "sunGlow" });
+    sunGrad.append(
+      svgEl("stop", { offset: "0%", "stop-color": "#fbbf24" }),
+      svgEl("stop", { offset: "65%", "stop-color": colSun }),
+      svgEl("stop", { offset: "100%", "stop-color": colSun, "stop-opacity": "0" })
+    );
+    defs.append(sunGrad);
+    svg.append(defs);
+
+    // Panel divider & titles
+    svg.append(svgEl("line", { x1: 368, y1: 18, x2: 368, y2: 418, stroke: colGrid, "stroke-width": 1.2 }));
+    svg.append(svgEl("text", { x: OCX, y: 28, "text-anchor": "middle", fill: colMuted, "font-size": 11.5, "font-weight": 600 }, t.orbitTitle));
+    svg.append(svgEl("text", { x: GCX, y: 28, "text-anchor": "middle", fill: colMuted, "font-size": 11.5, "font-weight": 600 }, t.globeTitle));
+
+    // Orbit ellipse
+    svg.append(svgEl("ellipse", {
+      cx: OCX, cy: OCY, rx: ORX, ry: ORY,
+      fill: "none", stroke: colAxis, "stroke-width": 1.6, "stroke-dasharray": "5 5"
+    }));
+
+    // Cardinal markers: Mar bottom (90°), Jun right (0°), Sep top (270°), Dec left (180°)
+    // Wait: counter-clockwise from top view: Mar = bottom (y+), Jun = right (x+), Sep = top (y-), Dec = left (x-)
+    // Let orbitAngle = ((dayOfYear - VERNAL_DAY)/365)*2π; at Mar (0): angle = π/2 (bottom); Jun (π/2): angle = 0 (right); Sep (π): -π/2 (top); Dec (3π/2): π (left).
+    const orbitMarkers = [
+      { key: "mar", a: Math.PI / 2, lbl: t.mMar, tx: OCX, ty: OCY + ORY + 22 },
+      { key: "jun", a: 0, lbl: t.mJun, tx: OCX + ORX - 6, ty: OCY - 32 },
+      { key: "sep", a: -Math.PI / 2, lbl: t.mSep, tx: OCX, ty: OCY - ORY - 14 },
+      { key: "dec", a: Math.PI, lbl: t.mDec, tx: OCX - ORX + 6, ty: OCY - 32 }
+    ];
+    orbitMarkers.forEach(m => {
+      const mx = OCX + Math.cos(m.a) * ORX;
+      const my = OCY + Math.sin(m.a) * ORY;
+      svg.append(svgEl("circle", { cx: mx, cy: my, r: 3.5, fill: colAxis }));
+      svg.append(svgEl("text", {
+        x: m.tx, y: m.ty, "text-anchor": "middle",
+        fill: colMuted, "font-size": 10.5, "font-weight": 550
+      }, m.lbl));
+    });
+
+    // Sun at center of orbit
+    svg.append(svgEl("circle", { cx: OCX, cy: OCY, r: 42, fill: "url(#sunGlow)", opacity: 0.35 }));
+    svg.append(svgEl("circle", { cx: OCX, cy: OCY, r: 22, fill: colSun }));
+    svg.append(svgEl("text", { x: OCX, y: OCY + 4, "text-anchor": "middle", fill: "#ffffff", "font-size": 11, "font-weight": 650 }, t.sunLbl));
+
+    // Earth position on orbit
+    const lambda = ((dayOfYear - VERNAL_DAY) / 365) * 2 * Math.PI;
+    const screenAngle = Math.PI / 2 - lambda;
+    const ex = OCX + Math.cos(screenAngle) * ORX;
+    const ey = OCY + Math.sin(screenAngle) * ORY;
+
+    // Line from Sun to Earth
+    svg.append(svgEl("line", {
+      x1: OCX + Math.cos(screenAngle) * 26, y1: OCY + Math.sin(screenAngle) * 26,
+      x2: ex, y2: ey, stroke: colSun, "stroke-width": 1.6, "stroke-dasharray": "3 3", opacity: 0.75
+    }));
+
+    // Orbit Earth draggable handle (axis leans consistently to the left-up so Jun on right tilts North toward Sun!)
+    const gEarth = svgEl("g", { class: "earth-drag" });
+    gEarth.append(svgEl("circle", { cx: ex, cy: ey, r: 24, fill: "transparent" }));
+    gEarth.append(svgEl("circle", { cx: ex, cy: ey, r: 15, fill: colBlue, stroke: colCard, "stroke-width": 2.2 }));
+    // Night half facing away from Sun
+    const awayAng = deg(screenAngle);
+    gEarth.append(svgEl("path", {
+      d: `M ${ex} ${ey - 14} A 14 14 0 0 1 ${ex} ${ey + 14} Z`,
+      fill: colNight,
+      transform: `rotate(${awayAng.toFixed(1)} ${ex} ${ey})`
+    }));
+    // Fixed axial tilt vector pointing left-up (toward Sun at Jun on right)
+    const axisLen = 22;
+    const axTilt = rad(tiltDeg);
+    const adx = -Math.sin(axTilt) * axisLen;
+    const ady = -Math.cos(axTilt) * axisLen;
+    gEarth.append(svgEl("line", {
+      x1: ex - adx, y1: ey - ady, x2: ex + adx, y2: ey + ady,
+      stroke: colPurple, "stroke-width": 2.2, "stroke-linecap": "round"
+    }));
+    gEarth.append(svgEl("circle", { cx: ex + adx, cy: ey + ady, r: 2.8, fill: colPurple }));
+    gEarth.append(svgEl("text", {
+      x: ex, y: ey + 30, "text-anchor": "middle",
+      fill: colInk, stroke: colCard, "stroke-width": 3, "paint-order": "stroke",
+      "font-size": 11, "font-weight": 650
+    }, dateStr));
+    gEarth.addEventListener("pointerdown", (e) => {
+      dragging = true;
+      svg.setPointerCapture(e.pointerId);
+      updateOrbitFromPointer(e);
+    });
+    svg.append(gEarth);
+
+    // RIGHT SIDE: Zoomed-in Sunlight Cross-Section
+    // Sunbeams come horizontally from left (x = 382 to globe)
+    const rayYs = [-66, -33, 0, 33, 66];
+    rayYs.forEach(ry => {
+      const y = GCY + ry;
+      const hitX = GCX - Math.sqrt(Math.max(0, GR * GR - ry * ry));
+      const isCenter = ry === 0;
+      svg.append(svgEl("line", {
+        x1: 382, y1: y, x2: hitX - 4, y2: y,
+        stroke: isCenter ? colPrimary : colSun,
+        "stroke-width": isCenter ? 2.4 : 1.5,
+        "stroke-opacity": isCenter ? 0.95 : 0.6
+      }));
+      // Arrowhead
+      svg.append(svgEl("polygon", {
+        points: `${hitX - 2},${y} ${hitX - 10},${y - 4} ${hitX - 10},${y + 4}`,
+        fill: isCenter ? colPrimary : colSun,
+        opacity: isCenter ? 0.95 : 0.65
+      }));
+    });
+
+    // Globe sphere
+    svg.append(svgEl("circle", { cx: GCX, cy: GCY, r: GR, fill: colDay, stroke: colBlue, "stroke-width": 1.6 }));
+
+    // Stylized subtle landmasses + latitude lines rotated by effective tilt toward sun (-dec)
+    // If dec > 0 (June), North Pole tilts LEFT (toward sunbeams from left), so rotate by -dec degrees!
+    const gRot = svgEl("g", {
+      "clip-path": "url(#globeClip)",
+      transform: `rotate(${(-dec).toFixed(2)} ${GCX} ${GCY})`
+    });
+    // Subtle organic continent shapes
+    gRot.append(svgEl("ellipse", { cx: GCX - 28, cy: GCY - 34, rx: 34, ry: 22, fill: colLand, opacity: 0.42 }));
+    gRot.append(svgEl("ellipse", { cx: GCX + 32, cy: GCY - 22, rx: 28, ry: 18, fill: colLand, opacity: 0.36 }));
+    gRot.append(svgEl("ellipse", { cx: GCX - 10, cy: GCY + 34, rx: 26, ry: 24, fill: colLand, opacity: 0.38 }));
+
+    // Latitude lines: Equator, Tropics (±tilt), Reference Latitudes (±refLat)
+    const drawLat = (lat, color, dash, width) => {
+      const ly = GCY - Math.sin(rad(lat)) * GR;
+      const halfW = Math.cos(rad(lat)) * GR;
+      gRot.append(svgEl("line", {
+        x1: GCX - halfW, y1: ly, x2: GCX + halfW, y2: ly,
+        stroke: color, "stroke-width": width, "stroke-dasharray": dash || "none"
+      }));
+    };
+    drawLat(0, colInk, "4 3", 1.4);
+    if (tiltDeg >= 1) {
+      drawLat(tiltDeg, colSun, "3 3", 1.1);
+      drawLat(-tiltDeg, colSun, "3 3", 1.1);
+    }
+    if (refLat > 0) {
+      drawLat(refLat, colBlue, "none", 2.0);
+      drawLat(-refLat, colRose, "none", 2.0);
+    }
+    svg.append(gRot);
+
+    // Night terminator half (always right half since sunlight comes from left!)
+    svg.append(svgEl("rect", {
+      x: GCX, y: GCY - GR, width: GR + 2, height: GR * 2,
+      fill: colNight, "clip-path": "url(#globeClip)"
+    }));
+    // Terminator line
+    svg.append(svgEl("line", {
+      x1: GCX, y1: GCY - GR, x2: GCX, y2: GCY + GR,
+      stroke: colInk, "stroke-opacity": 0.35, "stroke-width": 1.2, "stroke-dasharray": "4 3"
+    }));
+
+    // Earth axis rod sticking out of poles
+    const rotRad = rad(-dec);
+    const pLen = GR + 24;
+    const nx = GCX + Math.sin(rotRad) * pLen;
+    const ny = GCY - Math.cos(rotRad) * pLen;
+    const sx = GCX - Math.sin(rotRad) * pLen;
+    const sy = GCY + Math.cos(rotRad) * pLen;
+    svg.append(svgEl("line", { x1: sx, y1: sy, x2: nx, y2: ny, stroke: colPurple, "stroke-width": 2.4, "stroke-linecap": "round" }));
+    svg.append(svgEl("text", { x: nx, y: ny - 7, "text-anchor": "middle", fill: colPurple, "font-size": 11.5, "font-weight": 700 }, "N"));
+    svg.append(svgEl("text", { x: sx, y: sy + 14, "text-anchor": "middle", fill: colPurple, "font-size": 11.5, "font-weight": 700 }, "S"));
+
+    // Highlighted Subsolar Point (always at leftmost point of globe!)
+    svg.append(svgEl("circle", { cx: GCX - GR, cy: GCY, r: 5.5, fill: colPrimary, stroke: colCard, "stroke-width": 2 }));
+    svg.append(svgEl("text", {
+      x: GCX - GR + 10, y: GCY - 9, fill: colPrimary,
+      stroke: colCard, "stroke-width": 3.5, "paint-order": "stroke",
+      "font-size": 11, "font-weight": 650
+    }, `${t.subLbl} ${fmtLat(dec)}`));
+
+    // Equator label at right rim
+    const eqRx = GCX + Math.cos(rotRad) * (GR + 8);
+    const eqRy = GCY + Math.sin(rotRad) * (GR + 8);
+    svg.append(svgEl("text", {
+      x: Math.min(668, eqRx + 4), y: eqRy + 4, "text-anchor": "start",
+      fill: colMuted, "font-size": 10.5, "font-weight": 550
+    }, t.eqLbl));
+
+    // Bottom caption on globe side showing day/night split
+    svg.append(svgEl("text", {
+      x: GCX - 48, y: 404, "text-anchor": "middle", fill: colSun, "font-size": 11.5, "font-weight": 600
+    }, lang === "zh" ? "← 昼半球 (受光)" : "← Day side"));
+    svg.append(svgEl("text", {
+      x: GCX + 48, y: 404, "text-anchor": "middle", fill: colMuted, "font-size": 11.5, "font-weight": 550
+    }, lang === "zh" ? "夜半球 →" : "Night side →"));
+  }
+
+  function updateOrbitFromPointer(e) {
+    const rect = svg.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * 680;
+    const y = ((e.clientY - rect.top) / rect.height) * 436;
+    const ang = Math.atan2((y - OCY) / ORY, (x - OCX) / ORX);
+    let lambda = Math.PI / 2 - ang;
+    while (lambda < 0) lambda += 2 * Math.PI;
+    while (lambda >= 2 * Math.PI) lambda -= 2 * Math.PI;
+    dayOfYear = (Math.round(VERNAL_DAY + (lambda / (2 * Math.PI)) * 365) % 365 + 365) % 365;
+    daySlider.value = String(dayOfYear);
+    render();
+  }
+
+  svg.addEventListener("pointermove", (e) => { if (dragging) updateOrbitFromPointer(e); });
+  svg.addEventListener("pointerup", () => { dragging = false; });
+  svg.addEventListener("click", (e) => {
+    const rect = svg.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * 680;
+    if (x < 365) updateOrbitFromPointer(e);
+  });
+
+  daySlider.oninput = () => { dayOfYear = Number(daySlider.value); render(); };
+  tiltSlider.oninput = () => { tiltDeg = Number(tiltSlider.value); render(); };
+  latSlider.oninput = () => { refLat = Number(latSlider.value); render(); };
+
+  document.querySelectorAll("[data-season]").forEach(btn => {
+    btn.onclick = () => {
+      dayOfYear = PRESET_DAYS[btn.dataset.season];
+      daySlider.value = String(dayOfYear);
+      render();
+    };
+  });
+  document.getElementById("resetBtn").onclick = () => {
+    dayOfYear = 171; tiltDeg = 23.5; refLat = 40;
+    daySlider.value = "171"; tiltSlider.value = "23.5"; latSlider.value = "40";
+    render();
+  };
+  document.querySelectorAll("[data-lang]").forEach(btn => {
+    btn.onclick = () => { lang = btn.dataset.lang; render(); };
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

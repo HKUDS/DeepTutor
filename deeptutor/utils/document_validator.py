@@ -11,6 +11,9 @@ import unicodedata
 
 from deeptutor.utils.filenames import fit_filename_bytes
 
+# Characters never kept in a folder segment of a user-supplied relative path.
+_BAD_PATH_CHARS = re.compile(r'[\\:*?"<>|\x00-\x1f]')
+
 
 class DocumentValidator:
     """Document validation utilities"""
@@ -150,6 +153,36 @@ class DocumentValidator:
         # Keep the name writable: a single path component is limited to 255
         # UTF-8 bytes on ext4, so trim the stem instead of failing at open().
         return fit_filename_bytes(safe_name, suffix=ext)
+
+    @staticmethod
+    def sanitize_relative_dir(rel_path: str | None, *, normalize: bool = True) -> str:
+        """Return a safe POSIX relative folder path (folders only, no traversal).
+
+        Used for every user-supplied folder layout — a browser folder pick and
+        the members of an uploaded archive — so both land under ``raw/`` the
+        same way. ``\\`` separators are accepted, empty and ``.`` segments
+        are dropped (so an absolute path is re-rooted), unsafe characters are
+        removed and each segment is capped at 128 characters. Segments are
+        NFC-normalised by default like file names. Existing-path lookups may
+        preserve the caller's spelling by passing ``normalize=False``.
+
+        Raises:
+            ValueError: If any segment is ``..``.
+        """
+        if not rel_path:
+            return ""
+        parts: list[str] = []
+        normalized = unicodedata.normalize("NFC", str(rel_path)) if normalize else str(rel_path)
+        for raw_seg in normalized.replace("\\", "/").split("/"):
+            seg = raw_seg.strip()
+            if seg in ("", "."):
+                continue
+            if seg == "..":
+                raise ValueError("Invalid folder path")
+            safe = fit_filename_bytes(_BAD_PATH_CHARS.sub("", seg).strip().strip(".")[:128])
+            if safe:
+                parts.append(safe)
+        return "/".join(parts)
 
     @staticmethod
     def get_file_info(filename: str, file_size: int) -> dict:

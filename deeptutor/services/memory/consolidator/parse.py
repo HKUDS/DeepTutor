@@ -45,7 +45,7 @@ def parse_action(raw: str) -> ParsedAction | None:
     Returns ``None`` on any malformed input; the loop driver renders a
     correction hint to the next turn so the model can self-recover.
     """
-    snippet = _extract_json_object(raw)
+    snippet = extract_json_object(raw, key="action")
     if snippet is None:
         return None
     try:
@@ -70,7 +70,7 @@ def parse_action(raw: str) -> ParsedAction | None:
 
 def _parse_ops_response(raw: str) -> list[Op]:
     """Tolerant parse of a legacy ``{"ops":[...]}`` envelope into ``Op``."""
-    snippet = _extract_json_object(raw)
+    snippet = extract_json_object(raw, key="ops")
     if snippet is None:
         logger.warning("memory consolidate: no JSON object in payload")
         return []
@@ -123,13 +123,31 @@ def _parse_one_op(raw_op: Any) -> Op | None:
 # ── Shared text extraction ───────────────────────────────────────────────
 
 
-def _extract_json_object(raw: str) -> str | None:
-    """Strip code fences and pull out the first top-level JSON object."""
-    text = raw.strip()
-    text = re.sub(r"^```[a-zA-Z]*\s*", "", text)
-    text = re.sub(r"\s*```$", "", text)
-    start = text.find("{")
-    end = text.rfind("}")
-    if start == -1 or end == -1 or end <= start:
-        return None
-    return text[start : end + 1]
+_FENCE_LEAD_RE = re.compile(r"^```[a-zA-Z]*\s*")
+_FENCE_TRAIL_RE = re.compile(r"\s*```$")
+
+
+def extract_json_object(raw: str, *, key: str | None = None) -> str | None:
+    """Find a complete envelope, skipping citations and unrelated JSON examples."""
+    text = _FENCE_TRAIL_RE.sub("", _FENCE_LEAD_RE.sub("", raw.strip()))
+    decoder = json.JSONDecoder()
+    end = 0
+    empty = None
+    for match in re.finditer(r"[\{\[]", text):
+        start = match.start()
+        if start < end:
+            continue
+        try:
+            value, end = decoder.raw_decode(text, start)
+        except (json.JSONDecodeError, RecursionError):
+            continue
+        if key is not None:
+            if isinstance(value, dict):
+                if key not in value:
+                    continue
+            elif key != "edits" or not any(isinstance(op, dict) and "op" in op for op in value):
+                continue
+        if value:
+            return text[start:end]
+        empty = text[start:end]
+    return empty

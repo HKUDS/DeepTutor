@@ -480,3 +480,22 @@ async def test_mastery_profile_revision_errors_include_current_path_revision(mon
     assert not stale_rev.success
     assert "changed" in stale_rev.content.lower()
     assert f"path_revision is {current_rev}" in stale_rev.content
+
+
+def test_limit_error_lists_existing_keys_and_recovers_in_one_batch(system):
+    store, service = system
+    record(store, service, [preference(f"p{i}", f"Rule {i}") for i in range(6)])
+    with pytest.raises(ValueError, match="limit") as excinfo:
+        record(store, service, [preference("overflow", "New rule")])
+    message = str(excinfo.value)
+    for i in range(6):
+        assert f"p{i}" in message
+    assert "remove" in message
+    record(
+        store,
+        service,
+        [{"kind": "preference", "op": "remove", "key": "p0"}, preference("overflow", "New rule")],
+    )
+    preferences = store.load("path").learner_profile.teaching_preferences
+    assert "overflow" in preferences and "p0" not in preferences
+    assert len(preferences) == 6

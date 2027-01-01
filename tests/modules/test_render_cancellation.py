@@ -10,7 +10,7 @@ import pytest
 
 @pytest.mark.parametrize("group_exists", [False, True])
 def test_cleanup_rechecks_group_after_permission_race(monkeypatch, group_exists):
-    from deeptutor.runtime import process
+    from deeptutor.utils import process
 
     calls = []
 
@@ -36,7 +36,7 @@ def test_cleanup_rechecks_group_after_permission_race(monkeypatch, group_exists)
 
 @pytest.mark.parametrize("returncode", [0, 128])
 def test_windows_cleanup_targets_the_entire_owned_tree(monkeypatch, returncode):
-    from deeptutor.runtime import process
+    from deeptutor.utils import process
 
     calls = []
     monkeypatch.setattr(process, "sys", SimpleNamespace(platform="win32"))
