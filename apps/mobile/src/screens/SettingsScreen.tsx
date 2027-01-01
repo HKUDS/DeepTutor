@@ -8,6 +8,7 @@ export function SettingsScreen({
   authenticated,
   busy = false,
   error,
+  onDirect,
   onChangeServer,
   onOpenKnowledge,
   onSignOut,
@@ -16,6 +17,7 @@ export function SettingsScreen({
   authenticated: boolean;
   busy?: boolean;
   error?: string | null;
+  onDirect?: () => void;
   onChangeServer: () => void;
   onOpenKnowledge: () => void;
   onSignOut: () => void;
@@ -59,6 +61,9 @@ export function SettingsScreen({
           busy={busy}
         />
       ) : null}
+      {onDirect && (
+        <Action title="Direct chat" tone="secondary" onPress={onDirect} disabled={busy} />
+      )}
     </FormScreen>
   );
 }

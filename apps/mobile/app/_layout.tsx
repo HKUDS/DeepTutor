@@ -1,4 +1,4 @@
-import { Stack } from 'expo-router';
+import { Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { AppSessionProvider, useAppSession } from '../src/appSession';
 import { ChatRuntimeProvider } from '../src/chatSession';
@@ -22,6 +22,7 @@ function SessionStack() {
           headerTintColor: theme.text,
         }}
       >
+        <Stack.Screen name="backend" options={{ headerShown: false }} />
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Protected guard={phase === 'connect'}>
           <Stack.Screen name="server" options={{ headerShown: false }} />
@@ -57,9 +58,10 @@ function SessionStack() {
 }
 
 export default function RootLayout() {
+  const backendEnabled = usePathname() !== "/";
   return (
-    <AppSessionProvider>
-      <ChatRuntimeProvider>
+    <AppSessionProvider enabled={backendEnabled}>
+      <ChatRuntimeProvider enabled={backendEnabled}>
         <SessionStack />
       </ChatRuntimeProvider>
     </AppSessionProvider>

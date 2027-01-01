@@ -3,7 +3,9 @@
   "compilerOptions": {
     "types": ["jest"],
     "paths": {
-      "@/*": ["../../web/*"]
+      "@/*": ["../../web/*"],
+      "mdast-util-from-markdown": ["./node_modules/mdast-util-from-markdown"],
+      "mdast": ["./node_modules/@types/mdast/index.d.ts"]
     }
   },
   "include": ["**/*.ts", "**/*.tsx"],

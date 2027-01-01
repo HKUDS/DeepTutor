@@ -6,11 +6,13 @@ export function ServerScreen({
   initialAddress = '',
   busy = false,
   error,
+  onDirect,
   onConnect,
 }: {
   initialAddress?: string;
   busy?: boolean;
   error?: string | null;
+  onDirect?: () => void;
   onConnect: (address: string) => void;
 }) {
   const [address, setAddress] = useState(initialAddress);
@@ -44,6 +46,9 @@ export function ServerScreen({
         disabled={!canConnect && !busy}
         onPress={connect}
       />
+      {onDirect && (
+        <Action title="Direct chat" tone="secondary" onPress={onDirect} disabled={busy} />
+      )}
     </FormScreen>
   );
 }

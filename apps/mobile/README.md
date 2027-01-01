@@ -1,18 +1,38 @@
 # DeepTutor Mobile
 
-This Android and iOS prototype connects to an existing DeepTutor API. It supports
-connecting to a server, signing in when required, and starting a conversation
-with streamed replies. The web and mobile clients use the same turn protocol
-and transport. Expo SDK 57 and Expo Dev Client are integrated into the checked-in
+The Android and iOS app opens in direct chat. Configure a compatible model
+endpoint in settings, or choose **DeepTutor · Server address** to use a
+DeepTutor server. The server flow starts at `/backend`. You can return to
+direct chat from server setup, sign-in or server settings. Both modes render
+Markdown, code and math.
+
+Direct mode keeps model credentials and the optional six-digit parent PIN in
+SecureStore. The PIN protects the local API settings only. Chat history uses
+AsyncStorage. Local materials, study paths and practice progress stay on the
+device and are separate from the server account. If the app cannot read its
+configuration or history, retry loading before saving changes.
+
+Android can index text from unencrypted PDFs locally (up to 32 MiB, 300 pages
+and 500,000 characters). Document questions and practice can link back to
+the indexed page and version. Scanned pages require a text layer. The iOS
+build does not include this native extractor. Local practice works offline.
+AI study plans require a model connection. Check the destination before
+confirming generation. The first analysis may send the entire indexed text
+in batches. Saved section summaries let an interrupted analysis resume.
+
+## Server mode
+
+The web and mobile clients use the same turn protocol and transport.
+Expo SDK 57 and Expo Dev Client are integrated into the checked-in
 React Native projects. Keep `android/` and `ios/` under source control.
 
 ## Client architecture
 
-- `app/` contains the Expo Router routes. The root layout exposes server setup,
+- `app/` contains the Expo Router routes. The server flow exposes setup,
   sign-in, or the authenticated stack according to the current server session.
   Removing access removes the corresponding screens from navigation history.
 - `src/screens/`, `src/components/`, and `src/theme/` render native UI and own
-  transient UI state such as drafts. They do not make API calls.
+  transient UI state such as drafts.
 - `src/features/server/` and `src/features/auth/` own the selected origin and
   the result of the server's auth check. A stored origin is a preference. The
   server determines whether the user must sign in again.
