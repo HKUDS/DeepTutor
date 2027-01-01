@@ -415,6 +415,7 @@
   "True": "참",
   "False": "거짓",
   "AI Judge": "AI 채점",
+  "Review your answer and retry, or use AI Judge.": "답을 확인하고 다시 시도하거나 AI 채점을 사용하세요.",
   "AI Judgment": "AI 채점 결과",
   "No answer recorded.": "기록된 답안이 없습니다.",
   "Ask anything about this question, your answer, or the AI judgment.": "이 문제나 작성한 답안, AI 채점 결과에 대해 자유롭게 질문하세요.",
