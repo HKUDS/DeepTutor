@@ -625,3 +625,382 @@ def test_known_context_window_readout_is_not_clamped():
     info = resolve_window_info(model="gemini-2.5-pro")
     assert info.window == 1048576
     assert info.estimated is False
+
+
+def test_runtime_snapshots_do_not_double_count_or_drop_system_overhead() -> None:
+    memory_body = "Prefers geometric intuition."
+    journal_body = "Working through eigenvalues."
+    shipped_system = (
+        "## general\nyou are\n\n---\n\n## runtime_snapshot_policy\nUse latest.\n\nReply in English."
+    )
+    memory_snapshot = f"[Runtime context: memory]\n{memory_body}"
+    journal_snapshot = f"[Runtime context: learning_journal]\n{journal_body}"
+    summary_snapshot = "[Conversation summary]\nEarlier discussion of matrices."
+    wire_messages = [
+        {"role": "system", "content": shipped_system},
+        {"role": "user", "content": memory_snapshot},
+        {"role": "user", "content": journal_snapshot},
+        {"role": "user", "content": summary_snapshot},
+        {"role": "user", "content": "Explain eigenvalues"},
+    ]
+    blocks = [
+        PromptBlock("general", "you are"),
+        PromptBlock("memory", memory_body),
+        PromptBlock("learning_journal", journal_body),
+    ]
+
+    budget = _budget(
+        blocks=blocks,
+        request=LLMRequestSnapshot(
+            messages=wire_messages,
+            runtime_snapshots={
+                1: "memory",
+                2: "learning_journal",
+                3: "conversation_summary",
+            },
+        ),
+    )
+
+    tokens = _tokens(budget)
+    assert tokens["system_prompt"] == _chars(shipped_system)
+    assert tokens["memory"] == _chars(memory_snapshot)
+    assert tokens["learning_journal"] == _chars(journal_snapshot)
+    assert tokens["messages"] == _chars(summary_snapshot) + _chars("Explain eigenvalues")
+    assert budget["used_tokens"] == _chars(shipped_system) + count_conversation_tokens(
+        wire_messages, _chars
+    )
+
+
+def _expected_sent_tokens(call: dict[str, Any], counter: Any = _chars) -> int:
+    import json
+
+    messages = call["messages"]
+    system_tokens = counter(messages[0]["content"])
+    conversation_tokens = count_conversation_tokens(messages, counter)
+    tool_tokens = sum(
+        counter(json.dumps(schema, ensure_ascii=False, default=str))
+        for schema in (call.get("tools") or [])
+    )
+    return system_tokens + conversation_tokens + tool_tokens
+
+
+@pytest.mark.asyncio
+async def test_runtime_snapshots_in_end_to_end_turn_are_not_double_counted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("deeptutor.services.session.context_builder.count_tokens", _chars)
+    monkeypatch.setattr(
+        "deeptutor.agents.loop.pipeline.get_llm_config",
+        lambda: SimpleNamespace(
+            binding="openai",
+            model="gpt-test",
+            api_key="k",
+            base_url="u",
+            api_version=None,
+            context_window=128000,
+        ),
+    )
+    client = _ScriptedChatClient(
+        [
+            SimpleNamespace(
+                choices=[SimpleNamespace(delta=SimpleNamespace(content="Answer.", tool_calls=None))]
+            )
+        ]
+    )
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.registry = _Registry()  # type: ignore[assignment]
+    monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["rag"])
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
+
+    memory_text = "remembered learner preference " * 200
+    journal_text = "study milestone progress note " * 200
+
+    bus = StreamBus()
+    events: list[StreamEvent] = []
+
+    async def _consume() -> None:
+        async for event in bus.subscribe():
+            events.append(event)
+
+    consumer = asyncio.create_task(_consume())
+    await asyncio.sleep(0)
+    await pipeline.run(
+        UnifiedContext(
+            session_id="s-runtime",
+            user_message="Explain gradient descent",
+            language="en",
+            memory_context=memory_text,
+            learning_journal_context=journal_text,
+            metadata={"turn_id": "t1"},
+            runtime=TurnRuntimeContext(workspace=WorkspaceRuntimeContext()),
+        ),
+        bus,
+    )
+    await asyncio.sleep(0)
+    await bus.close()
+    await consumer
+
+    sent_call = client.calls[-1]
+    assert all("_context_snapshot" not in msg for msg in sent_call["messages"])
+
+    result = [e for e in events if e.type == StreamEventType.RESULT][-1]
+    budget = result.metadata["metadata"]["context_budget"]
+    tokens = _tokens(budget)
+
+    assert budget["used_tokens"] == _expected_sent_tokens(sent_call)
+    assert tokens["messages"] == _chars(sent_call["messages"][-1]["content"])
+    assert tokens["memory"] > 0
+    assert tokens["learning_journal"] > 0
+
+
+@pytest.mark.asyncio
+async def test_replayed_unchanged_runtime_snapshot_is_not_double_counted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("deeptutor.services.session.context_builder.count_tokens", _chars)
+    monkeypatch.setattr(
+        "deeptutor.agents.loop.pipeline.get_llm_config",
+        lambda: SimpleNamespace(
+            binding="openai",
+            model="gpt-test",
+            api_key="k",
+            base_url="u",
+            api_version=None,
+            context_window=128000,
+        ),
+    )
+    client = _ScriptedChatClient(
+        [
+            SimpleNamespace(
+                choices=[
+                    SimpleNamespace(delta=SimpleNamespace(content="Follow-up.", tool_calls=None))
+                ]
+            )
+        ]
+    )
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.registry = _Registry()  # type: ignore[assignment]
+    monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["rag"])
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
+
+    memory_text = "remembered learner preference " * 200
+    prior_memory_snapshot = f"[Runtime context: memory]\n{memory_text.strip()}"
+
+    bus = StreamBus()
+    events: list[StreamEvent] = []
+
+    async def _consume() -> None:
+        async for event in bus.subscribe():
+            events.append(event)
+
+    consumer = asyncio.create_task(_consume())
+    await asyncio.sleep(0)
+    await pipeline.run(
+        UnifiedContext(
+            session_id="s-replay",
+            user_message="Now give a geometric intuition",
+            language="en",
+            memory_context=memory_text,
+            metadata={"turn_id": "t2"},
+            runtime=TurnRuntimeContext(
+                workspace=WorkspaceRuntimeContext(),
+                model_history=[
+                    {
+                        "role": "user",
+                        "content": prior_memory_snapshot,
+                        "_context_snapshot": "memory",
+                    },
+                    {"role": "user", "content": "Explain gradient descent"},
+                    {
+                        "role": "assistant",
+                        "content": "Gradient descent follows the negative gradient.",
+                    },
+                ],
+            ),
+        ),
+        bus,
+    )
+    await asyncio.sleep(0)
+    await bus.close()
+    await consumer
+
+    sent_call = client.calls[-1]
+    assert (
+        sum(1 for msg in sent_call["messages"] if msg.get("content") == prior_memory_snapshot) == 1
+    )
+
+    result = [e for e in events if e.type == StreamEventType.RESULT][-1]
+    budget = result.metadata["metadata"]["context_budget"]
+    assert budget["used_tokens"] == _expected_sent_tokens(sent_call)
+
+
+@pytest.mark.asyncio
+async def test_updated_runtime_snapshot_attributes_both_versions_to_segment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("deeptutor.services.session.context_builder.count_tokens", _chars)
+    monkeypatch.setattr(
+        "deeptutor.agents.loop.pipeline.get_llm_config",
+        lambda: SimpleNamespace(
+            binding="openai",
+            model="gpt-test",
+            api_key="k",
+            base_url="u",
+            api_version=None,
+            context_window=128000,
+        ),
+    )
+    client = _ScriptedChatClient(
+        [
+            SimpleNamespace(
+                choices=[
+                    SimpleNamespace(delta=SimpleNamespace(content="Updated.", tool_calls=None))
+                ]
+            )
+        ]
+    )
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.registry = _Registry()  # type: ignore[assignment]
+    monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["rag"])
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
+
+    old_memory = "old preference " * 80
+    new_memory = "updated preference " * 80
+    old_snapshot = f"[Runtime context: memory]\n{old_memory.strip()}"
+    new_snapshot = f"[Runtime context: memory]\n{new_memory.strip()}"
+
+    bus = StreamBus()
+    events: list[StreamEvent] = []
+
+    async def _consume() -> None:
+        async for event in bus.subscribe():
+            events.append(event)
+
+    consumer = asyncio.create_task(_consume())
+    await asyncio.sleep(0)
+    await pipeline.run(
+        UnifiedContext(
+            session_id="s-updated-memory",
+            user_message="Continue with linear algebra",
+            language="en",
+            memory_context=new_memory,
+            metadata={"turn_id": "t2"},
+            runtime=TurnRuntimeContext(
+                workspace=WorkspaceRuntimeContext(),
+                model_history=[
+                    {"role": "user", "content": old_snapshot, "_context_snapshot": "memory"},
+                    {"role": "user", "content": "Explain vectors"},
+                    {"role": "assistant", "content": "Vectors have magnitude and direction."},
+                ],
+            ),
+        ),
+        bus,
+    )
+    await asyncio.sleep(0)
+    await bus.close()
+    await consumer
+
+    sent_call = client.calls[-1]
+    result = [e for e in events if e.type == StreamEventType.RESULT][-1]
+    budget = result.metadata["metadata"]["context_budget"]
+    tokens = _tokens(budget)
+
+    assert budget["used_tokens"] == _expected_sent_tokens(sent_call)
+    assert tokens["memory"] == _chars(old_snapshot) + _chars(new_snapshot)
+    assert tokens["messages"] == (
+        _chars("Explain vectors")
+        + _chars("Vectors have magnitude and direction.")
+        + _chars(sent_call["messages"][-1]["content"])
+    )
+
+
+@pytest.mark.asyncio
+async def test_tool_schema_fallback_attributes_restored_manifest_to_tool_manifest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("deeptutor.services.session.context_builder.count_tokens", _chars)
+
+    class _SchemaRejectingClient:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, Any]] = []
+
+            class _Completions:
+                def __init__(self, parent: _SchemaRejectingClient) -> None:
+                    self.parent = parent
+
+                async def create(self, **kwargs: Any) -> Any:
+                    self.parent.calls.append(
+                        {**kwargs, "messages": list(kwargs.get("messages") or [])}
+                    )
+                    if len(self.parent.calls) == 1:
+                        raise ValueError("unsupported parameter: tools")
+                    return _stream(
+                        [
+                            SimpleNamespace(
+                                choices=[
+                                    SimpleNamespace(
+                                        delta=SimpleNamespace(content="Fallback.", tool_calls=None)
+                                    )
+                                ]
+                            )
+                        ]
+                    )
+
+            self.chat = SimpleNamespace(completions=_Completions(self))
+
+    monkeypatch.setattr(
+        "deeptutor.agents.loop.pipeline.get_llm_config",
+        lambda: SimpleNamespace(
+            binding="openai",
+            model="gpt-test",
+            api_key="k",
+            base_url="u",
+            api_version=None,
+            context_window=128000,
+        ),
+    )
+    client = _SchemaRejectingClient()
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.registry = _Registry()  # type: ignore[assignment]
+    monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["rag"])
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
+
+    bus = StreamBus()
+    events: list[StreamEvent] = []
+
+    async def _consume() -> None:
+        async for event in bus.subscribe():
+            events.append(event)
+
+    consumer = asyncio.create_task(_consume())
+    await asyncio.sleep(0)
+    await pipeline.run(
+        UnifiedContext(
+            session_id="s-fallback",
+            user_message="Explain gradient descent",
+            language="en",
+            metadata={"turn_id": "t1"},
+            runtime=TurnRuntimeContext(workspace=WorkspaceRuntimeContext()),
+        ),
+        bus,
+    )
+    await asyncio.sleep(0)
+    await bus.close()
+    await consumer
+
+    assert len(client.calls) == 2
+    retry_call = client.calls[-1]
+    manifest_messages = [
+        msg
+        for msg in retry_call["messages"]
+        if isinstance(msg.get("content"), str)
+        and msg["content"].startswith("[Runtime context: tools]\n")
+    ]
+    assert len(manifest_messages) == 1
+
+    result = [e for e in events if e.type == StreamEventType.RESULT][-1]
+    budget = result.metadata["metadata"]["context_budget"]
+    tokens = _tokens(budget)
+
+    assert tokens["tool_manifest"] == _chars(manifest_messages[0]["content"])
+    assert tokens["messages"] == _chars(retry_call["messages"][-1]["content"])

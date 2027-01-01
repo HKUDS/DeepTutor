@@ -105,8 +105,8 @@ def test_web_search_rejects_deprecated_provider(monkeypatch) -> None:
     _patch_runtime(
         monkeypatch,
         ResolvedSearchConfig(
-            provider="exa",
-            requested_provider="exa",
+            provider="baidu",
+            requested_provider="baidu",
             unsupported_provider=True,
             deprecated_provider=True,
         ),
@@ -610,6 +610,37 @@ def test_web_search_consolidates_every_result_the_user_asked_for(monkeypatch) ->
     assert "**[8] Result 8**" in result["answer"]
 
 
+@pytest.mark.parametrize("provider", ["serper", "serper_scholar", "jina", "brave"])
+def test_web_search_answer_keeps_urls_and_text_unescaped(monkeypatch, provider: str) -> None:
+    url = "https://example.edu/document?repid=rep1&type=pdf"
+    code = 'if a < b && c: print("x")'
+
+    class _SpecialCharactersProvider(_FakeProvider):
+        def search(self, query: str, **kwargs):
+            return WebSearchResponse(
+                query=query,
+                answer="",
+                provider=self.name,
+                citations=[],
+                search_results=[SearchResult(title="Bayes' theorem", url=url, snippet=code)],
+            )
+
+    _patch_runtime(
+        monkeypatch,
+        ResolvedSearchConfig(provider="serper", requested_provider="serper", api_key="key"),
+    )
+    monkeypatch.setattr(
+        "deeptutor.services.search.get_provider",
+        lambda name, **kwargs: _SpecialCharactersProvider(provider),
+    )
+
+    answer = web_search("Bayes' theorem")["answer"]
+
+    assert "**[1] Bayes' theorem**" in answer or "## [1] Bayes' theorem" in answer
+    assert url in answer
+    assert code in answer
+
+
 def test_web_search_filters_answer_provider_citations_with_renumbering(monkeypatch) -> None:
     class _AnswerProvider(_FakeProvider):
         def __init__(self, name: str):
@@ -923,6 +954,65 @@ def test_settings_from_config_defaults_and_educational_flag(monkeypatch) -> None
     assert enabled["content_filtering"] is False
 
 
+def test_resolve_moderation_api_key_falls_back_to_official_openai_catalog(monkeypatch) -> None:
+    from deeptutor.services.search.source_filter import resolve_moderation_api_key
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("DEEPTUTOR_OPENAI_API_KEY", raising=False)
+
+    official = {
+        "connections": [
+            {
+                "id": "conn-proxy",
+                "provider": "openai",
+                "base_url": "https://proxy.example/v1",
+                "api_key": "sk-proxy-must-not-be-used",
+            },
+            {
+                "id": "conn-openai",
+                "provider": "openai",
+                "base_url": "https://api.openai.com/v1",
+                "api_key": "sk-official-connection",
+            },
+        ],
+        "services": {
+            "llm": {
+                "profiles": [
+                    {
+                        "id": "openai-llm",
+                        "binding": "openai",
+                        "base_url": "",
+                        "api_key": "sk-profile-fallback",
+                    }
+                ]
+            }
+        },
+    }
+    assert resolve_moderation_api_key(official) == "sk-official-connection"
+
+    profile_only = {"connections": [], "services": official["services"]}
+    assert resolve_moderation_api_key(profile_only) == "sk-profile-fallback"
+
+    proxy_only = {
+        "connections": [official["connections"][0]],
+        "services": {
+            "llm": {
+                "profiles": [
+                    {
+                        "binding": "openai_codex",
+                        "base_url": "https://api.openai.com/v1",
+                        "api_key": "sk-oauth-not-api",
+                    }
+                ]
+            }
+        },
+    }
+    assert resolve_moderation_api_key(proxy_only) == ""
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-env-wins")
+    assert resolve_moderation_api_key(official) == "sk-env-wins"
+
+
 def test_source_filter_optional_web_risk_uses_injected_requester() -> None:
     looked_up: list[str] = []
 
@@ -1122,3 +1212,13 @@ def test_concurrent_web_risk_calls_share_inflight_lookup() -> None:
         assert first.result(timeout=2) == {url}
         assert second.result(timeout=2) == {url}
     assert calls == 1
+
+
+def test_custom_search_templates_preserve_escaping_by_default() -> None:
+    from deeptutor.services.search.consolidation import AnswerConsolidator
+
+    template = "{{ title }}"
+    renderer = AnswerConsolidator(custom_template=template)
+    assert renderer.jinja_env.from_string(template).render(title="<b>") == "&lt;b&gt;"
+    plain = AnswerConsolidator(custom_template=template, autoescape=False)
+    assert plain.jinja_env.from_string(template).render(title="<b>") == "<b>"

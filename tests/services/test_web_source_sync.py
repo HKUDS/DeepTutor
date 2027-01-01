@@ -387,6 +387,40 @@ async def test_sync_source_indexing_failure_keeps_previous_hashes(tmp_path: Path
     assert state["page_hashes"] == {filename: "old"}
 
 
+def test_web_crawl_waits_for_raw_staging_lock(tmp_path: Path):
+    import asyncio
+    import threading
+
+    from deeptutor.knowledge.staging import raw_staging_lock
+
+    raw = tmp_path / "kb" / "raw"
+    raw.mkdir(parents=True)
+    source = {"id": "a", "url": "https://a.example/docs", "page_hashes": {}}
+    result = CrawlResult(pages=[CrawledPage("https://a.example/docs/intro", "A", "body", "a")])
+    done = threading.Event()
+    outcomes = []
+
+    def run():
+        try:
+            outcomes.append(asyncio.run(crawl_and_diff(source, raw)))
+        finally:
+            done.set()
+
+    with patch(
+        "deeptutor.services.web_source.crawler.crawl_docs_site",
+        new_callable=AsyncMock,
+        return_value=result,
+    ):
+        with raw_staging_lock(raw):
+            worker = threading.Thread(target=run)
+            worker.start()
+            assert not done.wait(0.5)
+            assert not list(raw.iterdir())
+        worker.join(10)
+    assert done.is_set() and outcomes[0].ok
+    assert len(outcomes[0].changed_paths) == 1
+
+
 @pytest.mark.asyncio
 async def test_sources_with_same_page_path_use_distinct_raw_files(tmp_path: Path):
     raw_dir = tmp_path / "raw"

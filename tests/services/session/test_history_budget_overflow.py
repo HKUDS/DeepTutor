@@ -9,7 +9,11 @@ import pytest
 
 from deeptutor.core.stream import StreamEventType
 from deeptutor.services.llm.provider_core.openai_compat_provider import OpenAICompatProvider
-from deeptutor.services.session.context_builder import ContextBuilder, HistoryBudgetExceeded
+from deeptutor.services.session.context_builder import (
+    ContextBuilder,
+    HistoryBudgetExceeded,
+    _ContextSummaryAgent,
+)
 from deeptutor.services.session.sqlite_store import SQLiteSessionStore
 from tests.services.session.test_model_history import turn_record
 
@@ -59,6 +63,55 @@ async def test_oversized_last_exchange_is_rejected_without_changing_durable_hist
     assert (state.get("summary_up_to_msg_id") or 0) < before[-1]["id"]
     if not summarizes:
         assert (state.get("summary_up_to_msg_id") or 0) == watermark
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("oversized", ["arguments", "result"])
+async def test_retained_exchange_cannot_seed_a_sibling_summary(tmp_path, monkeypatch, oversized):
+    monkeypatch.setenv("DEEPTUTOR_CHAT_ENGINE", "python")
+    prompts = []
+
+    async def stream(_self, **kwargs):
+        prompts.append(kwargs["user_prompt"])
+        yield "Branch A chose optics."
+
+    monkeypatch.setattr("deeptutor.agents.base_agent.get_agent_params", lambda _module: {})
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    db = tmp_path / "history.db"
+    store = SQLiteSessionStore(db)
+    sid = (await store.create_session())["id"]
+    root = await store.add_message(sid, "user", "Choose a topic")
+    payload = "optics " * 3000
+    record = turn_record(payload if oversized == "result" else "short evidence")
+    if oversized == "arguments":
+        record["messages"][1]["tool_calls"][0]["function"]["arguments"] = json.dumps(
+            {"query": payload}
+        )
+    first = await store.add_message(
+        sid, "assistant", "Optics", parent_message_id=root, metadata={"model_turn": record}
+    )
+    other = await store.add_message(sid, "assistant", "Algebra", parent_message_id=root)
+    config = SimpleNamespace(
+        model="gpt-test", binding="openai", context_window=4096, max_tokens=512
+    )
+    builder = ContextBuilder(store)
+    if oversized == "arguments":
+        result = await builder.build(session_id=sid, leaf_message_id=first, llm_config=config)
+        assert result.token_count <= result.budget
+    else:
+        with pytest.raises(HistoryBudgetExceeded):
+            await builder.build(session_id=sid, leaf_message_id=first, llm_config=config)
+
+    reopened = SQLiteSessionStore(db)
+    sibling = await ContextBuilder(reopened).build(
+        session_id=sid, leaf_message_id=other, llm_config=config
+    )
+    assert sibling.conversation_summary == ""
+    assert "Algebra" in sibling.context_text
+    state = await reopened.get_session(sid)
+    assert not state["compressed_summary"]
+    assert not state["summary_up_to_msg_id"]
+    assert prompts == []
 
 
 @pytest.mark.asyncio

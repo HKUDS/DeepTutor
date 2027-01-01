@@ -4,7 +4,11 @@ Runs with Python only (no Node.js, no Astro build, no secrets). Contributors
 and CI invoke the exact same command:
 
     python3 docs/scripts/check_content.py
-    python3 docs/scripts/check_content.py staged-parity
+    python3 docs/scripts/check_content.py staged-locales
+
+Pages are written in one language. A page may exist in any subset of the
+contract's locales; the site shows readers an existing version when theirs is
+missing, so no translation is required.
 """
 
 from __future__ import annotations
@@ -55,6 +59,8 @@ ESM_LINE_RE = re.compile(
     r"^[ \t]*(?:import\s+(?:[\w*{}\s,]+\s+from\s+)?['\"]|export\s+(?:default|const|let|var|function|class|type|interface)\b)",
     re.MULTILINE,
 )
+
+GITHUB_LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$")
 
 MD_LINK_RE = re.compile(r"(!?)\[[^\]]*\]\(([^)\s]+)(?:\s+[\"'][^\"']*[\"'])?\)")
 HTML_ATTR_URL_RE = re.compile(r"""\b(href|src)\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
@@ -121,6 +127,19 @@ def page_rel_to_url(rel_posix: str, contract: dict[str, Any]) -> str | None:
     if slug:
         return f"{prefix}{area_base}/{slug}/"
     return f"{prefix}{area_base}/"
+
+
+def locale_prefixes(contract: dict[str, Any]) -> list[str]:
+    """URL prefixes of every site locale, e.g. ["", "/zh-cn", "/ja"]."""
+    return [cfg["urlPrefix"] for cfg in contract["locales"].values()]
+
+
+def strip_locale_prefix(url: str, contract: dict[str, Any]) -> str:
+    """`/ja/docs/x/` -> `/docs/x/`; `/zh-cn/` -> `/`. Root URLs pass through."""
+    for prefix in locale_prefixes(contract):
+        if prefix and (url == prefix or url.startswith(prefix + "/")):
+            return url[len(prefix) :] or "/"
+    return url
 
 
 def load_audiences(contract: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
@@ -343,6 +362,44 @@ def validate_frontmatter_dict(data: dict[str, Any], schema: dict[str, Any], rel:
     if "draft" in data and not isinstance(data["draft"], bool):
         errors.append(f"{rel}: `draft` must be a boolean")
 
+    if "contributors" in data:
+        errors.extend(_validate_contributors(data["contributors"], props["contributors"], rel))
+
+    return errors
+
+
+def _validate_contributors(value: Any, spec: dict[str, Any], rel: str) -> list[str]:
+    """`contributors: [{name, github}]` credits the people who wrote this version."""
+    ctx = f"{rel}: `contributors`"
+    if not isinstance(value, list) or not value:
+        return [f"{ctx} must be a non-empty list of {{name, github}} entries"]
+    errors: list[str] = []
+    if len(value) > spec["maxItems"]:
+        errors.append(f"{ctx} lists more than {spec['maxItems']} people")
+    item_props = spec["items"]["properties"]
+    seen: set[str] = set()
+    for idx, item in enumerate(value):
+        item_ctx = f"{ctx}[{idx}]"
+        if not isinstance(item, dict):
+            errors.append(f"{item_ctx} must be a mapping with `name` and `github`")
+            continue
+        unknown = set(item.keys()) - set(item_props.keys())
+        if unknown:
+            errors.append(f"{item_ctx}: unknown field(s): {', '.join(sorted(unknown))}")
+        name = item.get("name")
+        if not isinstance(name, str) or not name.strip():
+            errors.append(f"{item_ctx}.name must be a non-empty string (the name to show)")
+        elif len(name) > item_props["name"]["maxLength"]:
+            errors.append(f"{item_ctx}.name exceeds {item_props['name']['maxLength']} chars")
+        github = item.get("github")
+        if not isinstance(github, str) or not GITHUB_LOGIN_RE.match(github):
+            errors.append(
+                f"{item_ctx}.github must be a GitHub username without `@` or URL, got {github!r}"
+            )
+        elif github.lower() in seen:
+            errors.append(f"{item_ctx}.github {github!r} is listed twice")
+        else:
+            seen.add(github.lower())
     return errors
 
 
@@ -384,22 +441,31 @@ def check_body_security(body: str, contract: dict[str, Any], rel: str) -> list[s
     return errors
 
 
+def locale_versions(paths: set[str], contract: dict[str, Any]) -> dict[str, list[str]]:
+    """Map each locale-free page path (`docs/a.md`) to the locale dirs that have it."""
+    order = [cfg["dir"] for cfg in contract["locales"].values()]
+    versions: dict[str, list[str]] = {}
+    for path in paths:
+        head, _, rest = path.partition("/")
+        if head in order and rest:
+            versions.setdefault(rest, []).append(head)
+    return {rest: sorted(dirs, key=order.index) for rest, dirs in versions.items()}
+
+
 def check_locale_paths(paths: set[str], contract: dict[str, Any]) -> list[str]:
+    """Every page lives under a declared locale folder. One language is enough."""
     if not paths:
         return ["no pages found in docs/pages"]
-    en_dir = contract["locales"]["en"]["dir"] + "/"
-    zh_dir = contract["locales"]["zh-cn"]["dir"] + "/"
-    en = {p.removeprefix(en_dir) for p in paths if p.startswith(en_dir)}
-    zh = {p.removeprefix(zh_dir) for p in paths if p.startswith(zh_dir)}
-    errors = []
-    if en - zh:
-        errors.append("only English: " + ", ".join(sorted(en - zh)))
-    if zh - en:
-        errors.append("only Chinese: " + ", ".join(sorted(zh - en)))
-    return errors
+    locale_dirs = [cfg["dir"] for cfg in contract["locales"].values()]
+    return [
+        f"docs/pages/{path}: unknown locale folder {path.split('/', 1)[0]!r} "
+        f"(use one of {', '.join(locale_dirs)})"
+        for path in sorted(paths)
+        if path.split("/", 1)[0] not in locale_dirs
+    ]
 
 
-def check_staged_parity() -> list[str]:
+def check_staged_locales() -> list[str]:
     contract = load_contract()
     pages_rel = contract["paths"]["pagesRoot"]
     indexed = subprocess.check_output(
@@ -420,11 +486,20 @@ def check_pages_and_links(contract: dict[str, Any], schema: dict[str, Any]) -> l
     rel_paths = {p.relative_to(pages_root).as_posix() for p in md_files}
     errors = check_locale_paths(rel_paths, contract)
 
-    valid_routes: set[str] = set(contract.get("privateRoutes", []))
+    # Every page and shell route renders under every locale prefix: a missing
+    # version shows an existing one, so any locale's URL is a valid target.
+    logical_routes = {
+        strip_locale_prefix(route, contract) for route in contract.get("privateRoutes", [])
+    }
     for rel in rel_paths:
         url = page_rel_to_url(rel, contract)
         if url:
-            valid_routes.add(url)
+            logical_routes.add(strip_locale_prefix(url, contract))
+    valid_routes = {
+        (prefix + route if route != "/" else (prefix + "/" if prefix else "/"))
+        for prefix in locale_prefixes(contract)
+        for route in logical_routes
+    }
 
     def normalize_route(path_part: str) -> str:
         if path_part in {"", "/"}:
@@ -502,8 +577,6 @@ def check_gifs(contract: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     pages_root = ROOT / contract["paths"]["pagesRoot"]
     gifs_dir = ROOT / contract["paths"]["mediaRoot"] / "gifs"
-    en_dir = contract["locales"]["en"]["dir"] + "/"
-    zh_dir = contract["locales"]["zh-cn"]["dir"] + "/"
 
     by_page: dict[str, set[str]] = {}
     missing: set[str] = set()
@@ -517,13 +590,16 @@ def check_gifs(contract: dict[str, Any]) -> list[str]:
                 missing.add(name)
     for name in sorted(missing):
         errors.append(f"missing gif {name}")
-    for rel, names in sorted(by_page.items()):
-        if not rel.startswith(en_dir):
-            continue
-        zh_rel = zh_dir + rel.removeprefix(en_dir)
-        zh_names = by_page.get(zh_rel, set())
-        if names != zh_names:
-            errors.append(f"{rel} gif refs {sorted(names)} != {zh_rel} {sorted(zh_names)}")
+    # Translations of one page show the same lesson GIFs. The first existing
+    # version in contract order is the reference.
+    for rest, dirs in sorted(locale_versions(set(by_page), contract).items()):
+        ref_rel = f"{dirs[0]}/{rest}"
+        for locale_dir in dirs[1:]:
+            rel = f"{locale_dir}/{rest}"
+            if by_page[rel] != by_page[ref_rel]:
+                errors.append(
+                    f"{rel} gif refs {sorted(by_page[rel])} != {ref_rel} {sorted(by_page[ref_rel])}"
+                )
     return errors
 
 
@@ -718,12 +794,13 @@ def run_all_checks() -> list[str]:
 
 def main() -> int:
     mode = sys.argv[1] if len(sys.argv) > 1 else "all"
-    if mode == "staged-parity":
-        errors = check_staged_parity()
+    # `staged-parity` is the old name, kept so existing local hooks still run.
+    if mode in {"staged-locales", "staged-parity"}:
+        errors = check_staged_locales()
     elif mode in {"all", "source"}:
         errors = run_all_checks()
     else:
-        print(f"Unknown mode: {mode!r} (expected 'all' or 'staged-parity')", file=sys.stderr)
+        print(f"Unknown mode: {mode!r} (expected 'all' or 'staged-locales')", file=sys.stderr)
         return 2
     if errors:
         print("\n".join(errors))

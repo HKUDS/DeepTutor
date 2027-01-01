@@ -50,6 +50,84 @@ def test_mastery_sources_are_bounded_and_material_labelled(tmp_path: Path) -> No
     assert len(records[0]["output"]) <= 500
 
 
+def test_mastery_sources_sample_later_units_instead_of_only_the_opening(tmp_path: Path) -> None:
+    root = tmp_path / "reading"
+    reading = ReadingStore(root)
+    catalog = ReadingCatalogStore(root)
+    units = ["目录 " + "第1讲 函数 ....... 2 " * 20]
+    for page in range(2, 10):
+        units.append(f"第{page - 1}讲 正文 {'定义与例题 ' * 40}")
+    manifest = reading.ingest_units("a" * 16, filename="book.pdf", unit="page", units=units)
+    catalog.register_manifest(manifest)
+    workspace = catalog.create_workspace("Plan", [manifest.material_id])
+
+    records = mastery_source_records(
+        workspace.workspace_id,
+        catalog=catalog,
+        reading_store=reading,
+        max_chars_per_material=1200,
+    )
+
+    text = records[0]["output"]
+    assert len(text) <= 1200
+    assert "[page 2]" in text and "[page 9]" in text
+    assert "正文" in text
+
+
+def test_mastery_sources_share_total_budget(tmp_path: Path) -> None:
+    reading = ReadingStore(tmp_path / "reading")
+    catalog = ReadingCatalogStore(tmp_path / "reading")
+    ids = ["a" * 16, "b" * 16]
+    for key in ids:
+        manifest = reading.ingest_units(
+            key, filename=key + ".md", units=[f"Topic {n} " * 30 for n in range(12)]
+        )
+        catalog.register_manifest(manifest)
+    workspace = catalog.create_workspace("Plan", ids)
+
+    records = mastery_source_records(
+        workspace.workspace_id,
+        catalog=catalog,
+        reading_store=reading,
+        material_ids=[ids[1], ids[0], ids[1]],
+        max_chars_per_material=500,
+        max_total_chars=600,
+    )
+
+    assert [record["id"] for record in records] == [ids[1], ids[0]]
+    assert all(len(record["output"]) <= 300 for record in records)
+
+
+def test_mastery_sources_skip_image_placeholders(tmp_path: Path) -> None:
+    reading = ReadingStore(tmp_path / "reading")
+    catalog = ReadingCatalogStore(tmp_path / "reading")
+    manifest = reading.ingest_units(
+        "c" * 16,
+        filename="scan.pdf",
+        unit="page",
+        units=[
+            "[图片 1: cover.jpg]",
+            "（图版或空白页，见原书）",
+            "Real content here",
+            "[image 4: scan.png]",
+            "More content",
+        ],
+    )
+    catalog.register_manifest(manifest)
+    workspace = catalog.create_workspace("Scan", [manifest.material_id])
+
+    records = mastery_source_records(
+        workspace.workspace_id,
+        catalog=catalog,
+        reading_store=reading,
+        max_chars_per_material=500,
+    )
+
+    text = records[0]["output"]
+    assert "[page 3]" in text and "[page 5]" in text
+    assert "图片" not in text and "image 4" not in text
+
+
 def _workspace(tmp_path: Path):
     root = tmp_path / "reading"
     reading = ReadingStore(root)

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { numericEquivalent } from '@/lib/numeric-answer'
+import { numericEquivalent, sameAnswerText } from '@/lib/numeric-answer'
 
 interface Vector {
   user: string
@@ -39,6 +39,19 @@ describe('numericEquivalent', () => {
       ['a', true],
       ['b', false],
     ])
+  })
+})
+
+describe('sameAnswerText', () => {
+  it('preserves symbol case before the numeric check', () => {
+    expect(sameAnswerText('5 MW', '5 mW')).toBe(false)
+    expect(sameAnswerText('2MHz', '2mHz')).toBe(false)
+    expect(sameAnswerText('CO', 'Co')).toBe(false)
+    expect(sameAnswerText('2 mHz', '2MHz')).toBe(false)
+    expect(sameAnswerText('Speed of light', 'speed of light')).toBe(true)
+    expect(sameAnswerText('Co', 'CO')).toBe(false)
+    expect(sameAnswerText('NaCl', 'NaCl')).toBe(true)
+    expect(sameAnswerText('Photosynthesis', 'photosynthesis')).toBe(true)
   })
 })
 

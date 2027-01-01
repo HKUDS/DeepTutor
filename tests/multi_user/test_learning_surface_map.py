@@ -61,6 +61,8 @@ from deeptutor.api.routers.auth import _learning_surface_for_path
         ("/api/dashboard/learning-library/materials-private", "GET", ""),
         ("/api/partners", "GET", ""),
         ("/api/memory/overview", "GET", ""),
+        # Feedback is posted in public under the reader's own GitHub name.
+        ("/api/feedback/issues", "POST", ""),
         ("", "GET", ""),
     ],
 )
@@ -134,12 +136,12 @@ def test_learner_kb_get_allowlist(path: str, route_path: str, expected: str) -> 
         ("/api/settings/draft", "PUT", "/api/settings/draft", "chat"),
         ("/api/settings/draft", "DELETE", "/api/settings/draft", "chat"),
         # Workspace self-management.
-        ("/api/settings/workspace", "PUT", "/api/settings/workspace", "chat"),
+        ("/api/settings/workspace", "PUT", "/api/settings/workspace", ""),
         (
             "/api/settings/workspace/validate",
             "POST",
             "/api/settings/workspace/validate",
-            "chat",
+            "",
         ),
         (
             "/api/settings/workspace/registrations",
@@ -216,6 +218,16 @@ def test_learner_settings_write_allowlist(
         # The chat composer records a question and reads answers aloud.
         ("/api/voice/stt", "POST", "/api/voice/stt", "chat"),
         ("/api/voice/tts", "POST", "/api/voice/tts", "chat"),
+        ("/api/dashboard/suggestions", "GET", "/api/dashboard/suggestions", "chat"),
+        (
+            "/api/dashboard/suggestions/refresh",
+            "POST",
+            "/api/dashboard/suggestions/refresh",
+            "chat",
+        ),
+        ("/api/dashboard/suggestions", "GET", "/api/dashboard/{entry_id}", ""),
+        ("/api/dashboard/suggestions", "POST", "/api/dashboard/suggestions", ""),
+        ("/api/dashboard/suggestions/refresh", "GET", "/api/dashboard/suggestions/refresh", ""),
         # Exact route template and method only: the admin voice catalog shares
         # the prefix, and the router serves no GET under it.
         ("/api/voice/stt", "GET", "/api/voice/stt", ""),
@@ -225,12 +237,30 @@ def test_learner_settings_write_allowlist(
         ("/api/voice/tts/clone", "POST", "/api/voice/tts/clone", ""),
     ],
 )
-def test_learner_voice_allowlist(path: str, method: str, route_path: str, expected: str) -> None:
+def test_learner_chat_allowlist(path: str, method: str, route_path: str, expected: str) -> None:
     assert _learning_surface_for_path(path, method, route_path=route_path) == expected
     if expected:
         # Without the resolved route template the guard must stay denied:
         # prefix matching alone cannot tell these from admin operations.
         assert _learning_surface_for_path(path, method) == ""
+
+
+def test_reading_only_learner_can_list_workspaces_but_cannot_change_storage(monkeypatch):
+    from deeptutor.api.routers.auth import require_auth, require_learning_surface
+    from deeptutor.multi_user import learning_access
+
+    monkeypatch.setattr(
+        learning_access, "current_learning_policy", lambda: {"allowed_surfaces": ["reading"]}
+    )
+    app = FastAPI(dependencies=[Depends(require_learning_surface)])
+    app.dependency_overrides[require_auth] = lambda: None
+    path = "/api/settings/workspace/registrations"
+    app.add_api_route(path, lambda: {}, methods=["GET", "POST"])
+    app.add_api_route(path + "/system-snapshot", lambda: {}, methods=["GET"])
+    client = TestClient(app)
+    assert client.get(path).status_code == 200
+    assert client.post(path).status_code == 403
+    assert client.get(path + "/system-snapshot").status_code == 403
 
 
 def test_route_template_is_passed_to_surface_guard(monkeypatch) -> None:
@@ -702,11 +732,13 @@ def test_display_presentation_read_keeps_real_auth_and_method_boundary(display_s
     )
     # These methods have no real endpoint. FastAPI returns 405 before a handler
     # dependency runs; the separate guard matrix tests their policy exclusion.
-    for method in ("PUT", "POST", "PATCH", "DELETE", "HEAD", "OPTIONS"):
+    for method in ("PUT", "POST", "PATCH", "DELETE", "OPTIONS"):
         assert (
             client.request(method, "/api/settings/display", headers=headers["bob"]).status_code
             == 405
         )
+    # FastAPI 0.169+ routes HEAD to the GET endpoint, where the guard refuses it.
+    assert client.head("/api/settings/display", headers=headers["bob"]).status_code in {403, 405}
 
 
 @pytest.mark.parametrize(

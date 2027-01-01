@@ -25,6 +25,7 @@ stable ``invoke name="..."`` / ``parameter name="..."`` structure does.
 from __future__ import annotations
 
 import json
+import math
 import re
 from typing import Any, Iterable
 
@@ -181,18 +182,46 @@ def _coerce_param_value(
     explicitly_string = schema_types == {"string"}
 
     # DeepSeek commonly marks every DSML parameter ``string=true``, including
-    # JSON arrays and objects. A declared container schema wins over that wire
-    # hint. Without a schema, retain the provider's explicit string contract.
-    if expects_container:
+    # JSON arrays, objects and scalars. A declared non-string schema wins
+    # over that wire hint when the value parses as the declared type, so a
+    # boolean false does not reach the tool as the truthy string "false".
+    # Values that do not parse as the declared type fall through and keep
+    # the raw string, as container mismatches already did. Without a schema,
+    # retain the provider's explicit string contract. A schema that also
+    # allows string keeps the provider's string reading for scalars, where
+    # the two readings cannot be told apart; containers keep their existing
+    # schema-first behaviour.
+    if expects_container or (schema_types and "string" not in schema_types):
         try:
             parsed = json.loads(stripped)
         except (TypeError, ValueError):
             pass
         else:
-            matches_array = "array" in schema_types and isinstance(parsed, list)
-            matches_object = "object" in schema_types and isinstance(parsed, dict)
-            if matches_array or matches_object:
-                return parsed
+            if isinstance(parsed, bool):
+                if "boolean" in schema_types:
+                    return parsed
+            elif isinstance(parsed, int):
+                if schema_types & {"integer", "number"}:
+                    return parsed
+            elif isinstance(parsed, float):
+                # json.loads accepts NaN/Infinity, which are not JSON
+                # numbers; keep them raw rather than emitting invalid JSON
+                # in the arguments string.
+                if not math.isfinite(parsed):
+                    return raw
+                if "integer" in schema_types and parsed.is_integer():
+                    return int(parsed)
+                if "number" in schema_types:
+                    return parsed
+            elif parsed is None:
+                if "null" in schema_types:
+                    return None
+            elif isinstance(parsed, list):
+                if "array" in schema_types:
+                    return parsed
+            elif isinstance(parsed, dict):
+                if "object" in schema_types:
+                    return parsed
 
     if _looks_like_string(attrs) or explicitly_string:
         return raw
@@ -238,8 +267,9 @@ def extract_dsml_tool_calls(
 ) -> tuple[list[dict[str, Any]], str]:
     """Parse DSML tool-call markup out of ``text``.
 
-    ``tool_schemas`` supplies JSON-Schema types for parameters. Container
-    schemas deliberately override DeepSeek's blanket ``string=true`` hint.
+    ``tool_schemas`` supplies JSON-Schema types for parameters. Declared
+    non-string schemas deliberately override DeepSeek's blanket
+    ``string=true`` hint when the value parses as the declared type.
     Returns ``(tool_calls, cleaned_text)``. ``tool_calls`` is empty and
     ``cleaned_text is text`` when no well-formed invoke block is present, so the
     caller can treat "no calls" as "not a DSML round" and fall through

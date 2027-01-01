@@ -2,6 +2,7 @@
 
 import Markdown from '@/components/common/MarkdownRenderer'
 import { practiceMarkdown } from '@/lib/practice-content'
+import { questionBankAnswerKeys } from '@/lib/question-bank-answers'
 import { randomUuid } from '@/lib/random-uuid'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -28,11 +29,13 @@ export function PracticeSession({
   questions,
   onClose,
   backLabel,
+  questionBank = false,
 }: {
   ids?: number[]
   questions?: PracticeRef[]
   onClose: () => void
   backLabel?: string
+  questionBank?: boolean
 }) {
   const [queue, setQueue] = useState<PracticeRef[]>(
     () => questions ?? (ids ?? []).map(id => ({ id }))
@@ -100,6 +103,7 @@ export function PracticeSession({
           key={`${index}:${queue[index].content_workspace_id}:${queue[index].id}`}
           id={queue[index].id}
           workspaceId={queue[index].content_workspace_id}
+          questionBank={questionBank}
           onBusy={setSaving}
           onSaved={(due, rating) => {
             if (rating === 'again') setQueue(current => [...current, current[index]])
@@ -126,12 +130,14 @@ export function PracticeSession({
 function PracticeTurn({
   id,
   workspaceId,
+  questionBank,
   onSaved,
   onSkip,
   onBusy,
 }: {
   id: number
   workspaceId?: string
+  questionBank: boolean
   onSaved: (due: number | null, rating: PracticeRating) => void
   onSkip: () => void
   onBusy: (busy: boolean) => void
@@ -145,6 +151,7 @@ function PracticeTurn({
   const [error, setError] = useState('')
   const [conflict, setConflict] = useState(false)
   const [reload, setReload] = useState(0)
+  const bankScope: [questionBank?: true] = questionBank ? [true] : []
   const pending = useRef(false)
   const submission = useRef<{
     request_id: string
@@ -173,7 +180,7 @@ function PracticeTurn({
     onBusy(true)
     setError('')
     try {
-      const verdict = await checkPracticeAnswer(id, answer, workspaceId)
+      const verdict = await checkPracticeAnswer(id, answer, workspaceId, ...bankScope)
       setCorrect(verdict.correct)
       setRevealed(true)
     } catch (err) {
@@ -199,7 +206,7 @@ function PracticeTurn({
       self_report: selfReport,
     }
     try {
-      const result = await savePracticeReview(id, submission.current, workspaceId)
+      const result = await savePracticeReview(id, submission.current, workspaceId, ...bankScope)
       onSaved(result.due_at, result.rating)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -222,7 +229,9 @@ function PracticeTurn({
   }
   const entry = question?.entry
   const multi =
-    entry?.question_type === 'multi_choice' || entry?.question_type === 'multiple_select'
+    entry?.question_type === 'multi_choice' ||
+    entry?.question_type === 'multiple_select' ||
+    (questionBank && !!entry && questionBankAnswerKeys(entry.correct_answer, entry.options, 'infer').length > 1)
   const choices = Object.entries(entry?.options || {})
   return (
     <div className="rounded-2xl border border-border bg-card p-5 sm:p-8">

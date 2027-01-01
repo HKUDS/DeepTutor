@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
-import { agentMarker, edition, runtimeLayout, runtimePath, targetId } from '../src/platform.mjs';
+import { agentMarker, edition, frameFileURL, runtimeLayout, runtimePath, targetId } from '../src/platform.mjs';
 import { canonicalManifest, verifyManifest } from '../src/bundles.mjs';
 
 test('each build target is named in full and in short', () => {
@@ -51,4 +51,12 @@ test('Finder launch discovers host CLI paths after the bundled runtimes', () => 
     assert.ok(paths.includes('/usr/local/bin'));
     assert.ok(paths.some(p => p.endsWith('/.local/bin')));
   }
+});
+
+test('the shell URL matches the frame URL Chromium reports for a lowercase drive', () => {
+  // Chromium upper-cases the drive letter of a Windows file URL; Node keeps the launch case.
+  assert.equal(frameFileURL('d:\\Apps\\Open DeepTutor\\src\\index.html', 'win32'), 'file:///D:/Apps/Open%20DeepTutor/src/index.html');
+  assert.equal(frameFileURL('C:\\Apps\\src\\index.html', 'win32'), 'file:///C:/Apps/src/index.html');
+  assert.equal(frameFileURL('\\\\server\\share\\src\\index.html', 'win32'), 'file://server/share/src/index.html');
+  assert.equal(frameFileURL('/Applications/d:/src/index.html', 'darwin'), 'file:///Applications/d:/src/index.html');
 });
