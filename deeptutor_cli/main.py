@@ -117,7 +117,10 @@ def run_capability(
         history_refs=history_ref,
     )
     client = DeepTutorApp(workspace_id=workspace) if workspace is not None else DeepTutorApp()
-    maybe_run(run_turn_and_render(app=client, request=request, fmt=fmt))
+    result = maybe_run(run_turn_and_render(app=client, request=request, fmt=fmt))
+    # A failed turn still streams to its end, so the exit code comes from its status.
+    if result is not None and result[1]["status"] in {"failed", "cancelled"}:
+        raise typer.Exit(code=1)
 
 
 @app.command()
