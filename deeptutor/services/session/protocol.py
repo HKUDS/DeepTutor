@@ -184,6 +184,7 @@ class TurnRepository(Protocol):
         error: str = "",
         failure_code: str = "",
         retryable: bool = False,
+        branch_choices: dict[str, int | str] | None = None,
     ) -> bool: ...
 
     async def append_events(
@@ -335,7 +336,12 @@ class SessionStoreProtocol(SessionRepository, TurnRepository, MessageRepository,
     ) -> bool: ...
 
     async def update_session_preferences(
-        self, session_id: str, preferences: dict[str, Any], *, touch: bool = True
+        self,
+        session_id: str,
+        preferences: dict[str, Any],
+        *,
+        touch: bool = True,
+        merge_selected_branches: bool = False,
     ) -> bool: ...
 
     async def update_session_preferences_if_unset(
