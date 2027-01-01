@@ -99,3 +99,45 @@ def test_late_id_attaches_to_existing_unidentified_call():
     preview = _accumulate_streamed_tool_call(buffers, _delta("actual", None, "}"))
     assert preview == {"id": "actual", "name": "one", "arguments": "{}"}
     assert len(buffers) == 1
+
+
+def test_parallel_tool_calls_reusing_one_index_are_kept_apart() -> None:
+    # Ollama's /v1 and some compatible servers send ``index: 0`` for every call.
+    deltas = [
+        _delta("call_1", "get_weather", '{"city": "Paris"}', index=0),
+        _delta("call_2", "get_time", '{"zone":', index=0),
+        _delta(None, None, ' "UTC"}', index=0),
+    ]
+    response = OpenAICompatProvider._parse_chunks([_chunk(delta) for delta in deltas])
+    assert [(c.id, c.name, c.arguments) for c in response.tool_calls] == [
+        ("call_1", "get_weather", {"city": "Paris"}),
+        ("call_2", "get_time", {"zone": "UTC"}),
+    ]
+
+    buffers = {}
+    previews = [_accumulate_streamed_tool_call(buffers, delta) for delta in deltas]
+    assert previews[-1] == {"id": "call_2", "name": "get_time", "arguments": '{"zone": "UTC"}'}
+
+
+def test_split_call_does_not_swallow_a_later_index() -> None:
+    deltas = [
+        _delta("a", "one", "{}", index=0),
+        _delta("b", "two", "{}", index=0),
+        _delta("c", "three", "{", index=1),
+        _delta(None, None, "}", index=1),
+        _delta("a", None, " ", index=0),
+    ]
+    response = OpenAICompatProvider._parse_chunks([_chunk(delta) for delta in deltas])
+    assert [(c.id, c.name) for c in response.tool_calls] == [
+        ("a", "one"),
+        ("b", "two"),
+        ("c", "three"),
+    ]
+
+
+def test_new_id_on_an_argument_fragment_stays_in_its_call() -> None:
+    buffers = {}
+    _accumulate_streamed_tool_call(buffers, _delta("a", "one", "{", index=0))
+    preview = _accumulate_streamed_tool_call(buffers, _delta("b", None, "}", index=0))
+    assert preview == {"id": "b", "name": "one", "arguments": "{}"}
+    assert len(buffers) == 1

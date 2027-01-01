@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { extractWords, gradeSlots, isCjkChar, wordSlots } from '@/app/(workspace)/learning/language/listening/dictation'
+import { extractWords, gradeSlots, isCjkChar, wordSlots } from '@/app/(shell)/(workspace)/learning/language/listening/dictation'
 
 it('extracts word slots with first-character hints, CJK flag, and surrounding punctuation', () => {
   expect(wordSlots('"I\'m learning," 你好!')).toEqual([

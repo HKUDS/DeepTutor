@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ListeningWorkspace } from '@/app/(workspace)/learning/language/listening/ListeningWorkspace'
+import { ListeningWorkspace } from '@/app/(shell)/(workspace)/learning/language/listening/ListeningWorkspace'
 import { initI18n } from '@/i18n/init'
 import { getSessionOrganization, type SessionSummary } from '@/lib/session-api'
 import { requestJson, requestVoid } from '@/shared/api/client'

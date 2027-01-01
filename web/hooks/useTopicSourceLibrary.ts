@@ -61,7 +61,19 @@ export interface SourceLibrary {
   chats: SourceCandidate[]
   /** Questions from every workspace, each carrying its origin. */
   questionSets: SourceCandidate[]
-  questionPage?: { hasMore: boolean; loading: boolean; search: (query: string) => void; more: () => void }
+  /** The question bank is searched and paged by the server, unlike the other kinds. */
+  questionPage?: {
+    /** The search `questionSets` answers; null until a first page lands. */
+    query: string | null
+    /** Questions matching `query`, including those not loaded yet. */
+    matches: number
+    /** Every question in the bank, whatever the search. Undefined while unknown. */
+    total?: number
+    hasMore: boolean
+    loading: boolean
+    search: (query: string) => void
+    more: () => void
+  }
   /** Co-Writer drafts — the learner's own writing on the subject. */
   drafts: SourceCandidate[]
   /** Study partners and partner groups; their transcripts load on open. */
@@ -143,6 +155,10 @@ const SOURCE_FIELDS: SourceField[] = [
 //: Every field starts out loading; each clears as its own request settles.
 const INITIAL_LIBRARY: SourceLibrary = { ...EMPTY_LIBRARY, loadingKinds: [...SOURCE_FIELDS] }
 
+//: `query`, `offset` and `total` describe the rows on screen, never a request
+//: still in flight or one that failed.
+const INITIAL_QUESTION_PAGE = { query: null as string | null, offset: 0, total: 0, loading: false }
+
 type Translate = (cn: string, en: string, vars?: Record<string, string | number>) => string
 
 /**
@@ -165,15 +181,25 @@ function questionCandidate(row: Record<string, unknown>, tr: Translate): SourceC
 export function useTopicSourceLibrary(tr: Translate) {
   const [library, setLibrary] = useState<SourceLibrary>(INITIAL_LIBRARY)
   const [loading, setLoading] = useState(true)
-  const [questionPage, setQuestionPage] = useState({ query: '', offset: 0, total: 0, loading: false })
+  const [questionPage, setQuestionPage] = useState(INITIAL_QUESTION_PAGE)
+  const [questionTotal, setQuestionTotal] = useState<{ epoch: number; count?: number }>({ epoch: 0 })
   const [questionSeen, setQuestionSeen] = useState<Record<string, SourceCandidate>>({})
   const questionEpoch = useRef(0)
+  // The search last asked for; null after a failure, so asking again retries.
+  const wantedQuestions = useRef<string | null>('')
+  // An unsearched answer knows the size of the bank even when a newer search
+  // has replaced its rows. Only a newer unsearched answer may correct it.
+  const noteQuestionTotal = useCallback((epoch: number, count: number | undefined) => {
+    setQuestionTotal(previous => (epoch < previous.epoch ? previous : { epoch, count }))
+  }, [])
   const loadQuestions = useCallback(async (query: string, offset = 0) => {
     const epoch = ++questionEpoch.current
-    setQuestionPage(previous => ({ ...previous, query, loading: true }))
+    wantedQuestions.current = query
+    setQuestionPage(previous => ({ ...previous, loading: true }))
     try {
       const params = new URLSearchParams({ search: query, offset: String(offset), limit: '50' })
       const value = await sourceRequest<{ items: Record<string, unknown>[]; total: number }>(`/api/dashboard/source-library/practice?${params}`)
+      if (!query) noteQuestionTotal(epoch, value.total)
       if (epoch !== questionEpoch.current) return
       const rows = value.items.map(row => questionCandidate(row, tr))
       setQuestionSeen(previous => ({ ...previous, ...Object.fromEntries(rows.map(row => [row.key, row])) }))
@@ -181,16 +207,27 @@ export function useTopicSourceLibrary(tr: Translate) {
       setQuestionPage({ query, offset: offset + rows.length, total: value.total, loading: false })
     } catch {
       if (epoch !== questionEpoch.current) return
+      // A failed "Load more" leaves its rows in place, and they still answer the search.
+      if (!offset) wantedQuestions.current = null
       setLibrary(previous => ({ ...previous, loadingKinds: (previous.loadingKinds ?? []).filter(kind => kind !== 'questionSets'), failures: [...new Set([...previous.failures, 'practice'])] }))
       setQuestionPage(previous => ({ ...previous, loading: false }))
     }
-  }, [tr])
-  const searchQuestions = useCallback((query: string) => { void loadQuestions(query) }, [loadQuestions])
-  const moreQuestions = useCallback(() => { if (!questionPage.loading) void loadQuestions(questionPage.query, questionPage.offset) }, [loadQuestions, questionPage])
+  }, [noteQuestionTotal, tr])
+  const searchQuestions = useCallback((text: string) => {
+    const query = text.trim()
+    // Coming back to the tab must not throw away the pages already loaded.
+    if (query !== wantedQuestions.current) void loadQuestions(query)
+  }, [loadQuestions])
+  const moreQuestions = useCallback(() => {
+    if (!questionPage.loading && questionPage.query !== null) void loadQuestions(questionPage.query, questionPage.offset)
+  }, [loadQuestions, questionPage])
 
   useEffect(() => {
     let disposed = false
     const questionVersion = ++questionEpoch.current
+    wantedQuestions.current = ''
+    setQuestionPage(INITIAL_QUESTION_PAGE)
+    setQuestionTotal({ epoch: questionVersion })
     setQuestionSeen({})
     setLibrary(INITIAL_LIBRARY)
     setLoading(true)
@@ -269,7 +306,11 @@ export function useTopicSourceLibrary(tr: Translate) {
         `/api/dashboard/source-library/${kind}`
       )
         .then(value => {
-          if (disposed || (kind === 'practice' && questionVersion !== questionEpoch.current)) return
+          if (disposed) return
+          if (kind === 'practice') {
+            noteQuestionTotal(questionVersion, value.total)
+            if (questionVersion !== questionEpoch.current) return
+          }
           const rows = mapRows(kind, value.items)
           if (kind === 'practice') {
             setQuestionPage({ query: '', offset: rows.length, total: value.total ?? rows.length, loading: false })
@@ -277,7 +318,14 @@ export function useTopicSourceLibrary(tr: Translate) {
           }
           land(KIND_FIELD[kind], rows, value.unavailable_workspaces.length ? kind : undefined)
         })
-        .catch(() => land(KIND_FIELD[kind], [], kind))
+        .catch(() => {
+          if (kind === 'practice') {
+            // A newer search owns the list now; this failure must not empty it.
+            if (questionVersion !== questionEpoch.current) return
+            wantedQuestions.current = null
+          }
+          land(KIND_FIELD[kind], [], kind)
+        })
     )
 
     tasks.push(
@@ -318,7 +366,7 @@ export function useTopicSourceLibrary(tr: Translate) {
       disposed = true
       questionEpoch.current += 1
     }
-  }, [tr])
+  }, [noteQuestionTotal, tr])
 
   // Child lists are fetched per row, only when the learner opens one: a
   // workspace with a dozen libraries, categories and partners would otherwise
@@ -375,7 +423,7 @@ export function useTopicSourceLibrary(tr: Translate) {
       ].filter(candidate => candidate.selectable !== false),
     [library, childLists, questionSeen]
   )
-  return { library: { ...library, questionPage: { hasMore: questionPage.offset < questionPage.total, loading: questionPage.loading, search: searchQuestions, more: moreQuestions } }, loading, candidates, childLists, loadChildren }
+  return { library: { ...library, questionPage: { query: questionPage.query, matches: questionPage.total, total: questionTotal.count, hasMore: questionPage.offset < questionPage.total, loading: questionPage.loading, search: searchQuestions, more: moreQuestions } }, loading, candidates, childLists, loadChildren }
 }
 
 /** One expandable row's children, by kind. Throws so the caller can show why. */

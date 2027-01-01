@@ -16,10 +16,10 @@ export function killTree(pid, log = () => {}) {
 export class ProcessGroup {
   constructor(log = () => {}) { this.children = new Set(); this.log = log; this.stopping = false; }
 
-  spawn(command, args, options = {}) {
+  spawn(command, args, { stopOnStdinClose = false, ...options } = {}) {
     if (this.stopping) throw new Error('Startup was cancelled');
     // POSIX children lead their own process group; Windows children stay in this tree for taskkill /T.
-    const child = spawn(command, args, { ...options, detached: !WINDOWS, windowsHide: true, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(command, args, { ...options, detached: !WINDOWS, windowsHide: true, shell: false, stdio: [stopOnStdinClose ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
     this.children.add(child);
     child.on('error', error => { child.failure = error; });
     child.stdout.on('data', chunk => this.log(chunk));
@@ -48,7 +48,12 @@ export class ProcessGroup {
 
   signal(child, signal) {
     if (!child.pid) return;
-    if (WINDOWS) return void killTree(child.pid, this.log);
+    if (WINDOWS) {
+      if (!this.alive(child)) return;
+      if (signal === 'SIGTERM' && child.stdin) child.stdin.end();
+      else killTree(child.pid, this.log);
+      return;
+    }
     try { process.kill(-child.pid, signal); }
     catch (error) { if (error.code !== 'ESRCH') this.log(`${error.message}\n`); }
   }

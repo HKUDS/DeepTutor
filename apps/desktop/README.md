@@ -10,6 +10,56 @@ Settings; no credentials or user data ship with the app. Optional external
 tools (Manim/LaTeX, partner CLIs, remote services) keep their usual
 requirements.
 
+## Optional Manim renderer
+
+The bundled backend does not include Manim or a TeX distribution. To use Math
+Animator, Book animation blocks, or Visualize's Manim output, an operator can
+set `DEEPTUTOR_MANIM_PYTHON` to the **absolute executable path** of a separate
+Python environment containing Manim. The same interpreter is used for the
+dependency check, layout probe, and video/image render. No DeepTutor package
+is needed in that environment.
+
+Create the environment with an independently installed Python, not the
+packaged desktop Python. For example, after installing the system prerequisites
+described in [Manim's installation guide](https://docs.manim.community/en/stable/installation/uv.html):
+
+```sh
+/absolute/path/to/python3 -m venv "$HOME/.venvs/deeptutor-manim"
+"$HOME/.venvs/deeptutor-manim/bin/python" -m pip install 'manim>=0.19.0'
+```
+
+Quit the desktop app before changing its launch environment. On macOS, launch
+it with the variable explicitly supplied (Finder does not inherit terminal
+exports):
+
+```sh
+open --env "DEEPTUTOR_MANIM_PYTHON=$HOME/.venvs/deeptutor-manim/bin/python" \
+  -a "/Applications/Open DeepTutor.app"
+```
+
+FFmpeg and, for formula scenes, `latex`, `dvisvgm` and the required TeX packages
+must also be available on the launch PATH or in the renderer environment's
+`bin` directory (`Scripts` on Windows). Module readiness includes these tools;
+plain text/geometry rendering can run without TeX. Interpreter import results
+are cached for up to 30 seconds, so allow that interval after installing packages.
+The first native import can take longer and has a 60-second timeout. Concurrent
+execution checks share one probe and its result, cached for 30 seconds after
+completion. The Web module inventory reads only recent cached results without
+waiting or starting imports; otherwise it reports Manim as unverified. Settings
+readiness and actual rendering check the runtime.
+
+An invalid explicit path or failed native import produces an actionable error;
+it never silently falls back to the bundled Python. Without the variable, the
+current backend Python is used as before. Source, wheel and Docker deployments
+can use the same variable. This is operator configuration, not a model or
+per-conversation setting.
+
+The renderer's Python starts with isolated imports, separate from the backend's
+`PYTHONPATH` and user site. A venv created from a hardened, signed bundled Python
+can retain that interpreter's library-validation restrictions; creating a venv
+alone does not solve a signing Team ID mismatch. Keep the desktop app's signing
+and macOS protections intact and use an independently maintained renderer.
+
 ## Editions
 
 | Target        | Name                                          | Short                   | Downloads                                                  |
@@ -17,6 +67,7 @@ requirements.
 | `macos-arm64` | Open DeepTutor for MacOS with Apple Silicon   | MacOS (Apple Silicon)   | `Open-DeepTutor-MacOS-Apple-Silicon-v<version>.dmg`        |
 | `macos-x64`   | Open DeepTutor for MacOS with Intel Silicon   | MacOS (Intel)           | `Open-DeepTutor-MacOS-Intel-v<version>.dmg`                |
 | `windows-x64` | Open DeepTutor for Windows                    | Windows                 | `Open-DeepTutor-Windows-v<version>-Setup.exe`, `…-Portable.zip` |
+| `linux-x64`   | Open DeepTutor for Linux                      | Linux                   | `Open-DeepTutor-Linux-v<version>.AppImage`, `…-v<version>.deb` |
 
 - The app version is the DeepTutor version it bundles, read from
   `deeptutor/__version__.py` via the sealed runtime, so `package.json` stays at
@@ -29,9 +80,9 @@ requirements.
   theme in `data/user/settings/interface.json`, including live changes. On
   Windows, Preferences also changes these settings: it updates the Web page's
   localStorage and sends `/api/settings/ui`, falling back to the settings file
-  while the backend is unavailable. The Web interface supports 13 languages;
+  while the backend is unavailable. The Web interface supports 15 languages;
   shell copy in `src/i18n.mjs` currently covers English, Chinese, German, French,
-  Polish, Ukrainian, Vietnamese, Portuguese and Turkish. Japanese, Korean,
+  Polish, Ukrainian, Vietnamese, Portuguese, Turkish and Russian. Japanese, Korean,
   Italian and Hungarian remain valid Web preferences but shell copy falls back
   to English. Selecting one does not change the saved language to English.
 
@@ -67,15 +118,28 @@ Every build file of a target goes to `.local/<target>/`; downloads go to `out/`.
 | Window   | the shell's own title bar under the traffic lights     | overlay title bar with shell buttons and native popup menus             |
 | Shutdown | SIGTERM to each service's process group, then SIGKILL  | `taskkill /T /F` on each service's tree   |
 
-On Windows, **Open DeepTutor**, **Preferences**, **View**, and **Core** are
-in the title bar. Preferences changes language, theme and Modern/Classic layout;
-**View** also offers always-on-top and force reload. Use the window caption to
-minimize and the focused editor's shortcuts for cut, copy, paste, undo, redo and
-select all. macOS keeps its existing menu structure.
+On Windows, the title bar includes **Open DeepTutor**, **Preferences**, **View**,
+and **Core**. Preferences changes the language, theme and Modern/Classic layout.
+**View** offers always-on-top and force reload. Use the focused editor's shortcuts
+for cut, copy, paste, undo, redo and select all. macOS keeps its existing menus.
 
-Quitting stops the services this app started. It does not stop a separately
-running `deeptutor start`. Web content has no preload, Node integration or
-desktop IPC privileges; only the private shell page owns the native bridge.
+![Windows title bar with the tray button highlighted just left of Minimize](assets/windows-tray.png)
+
+Click **Minimize to System Tray** to hide the window and keep the current page
+and local services running. The regular minimize button still uses the taskbar.
+Click the tray icon, choose **Show Window** from its menu, or launch the app
+again to return to the same window.
+
+By default, **×** and **Alt+F4** quit the app. Turn on **Preferences → Minimize
+to System Tray on Close** to hide the window instead. The title-bar tray button
+leaves this preference unchanged. With the preference off, the tray icon goes
+away when the window returns. If the tray is unavailable, the tray button
+minimizes to the taskbar and closing the window quits normally.
+
+**Quit Open DeepTutor** in the app or tray menu stops the services this app
+started. A separately running `deeptutor start` keeps running. Only the private
+shell page owns the native bridge. Web content has no preload, Node integration
+or desktop IPC privileges.
 
 In Windows conversations, click a file to preview it. The right-click menu
 also lets you save the conversation copy or copy readable text. If the
@@ -87,7 +151,9 @@ unavailable, use **Back to conversation** to close its preview.
 
 Prerequisites (developers only): Node/npm and `uv`. MacOS targets build on a
 Mac (`macos-x64` also on Apple Silicon, through Rosetta); `windows-x64` builds
-on Windows 10+ with NSIS (`makensis`) installed.
+on Windows 10+ with NSIS (`makensis`) installed; `linux-x64` builds on Linux
+with `appimagetool` and `dpkg-deb` available (the CI installs `appimagetool`
+itself).
 
 ```sh
 cd apps/desktop
@@ -179,6 +245,24 @@ Chinese characters, checks UI/API readiness and service shutdown on window
 close, then verifies uninstall preserves learning data and unrelated files.
 `OPEN_DEEPTUTOR_TEST_HOME` selects a disposable desktop home for UI checks.
 
+To reproduce the Create knowledge base check for #3320 and #3353 on Windows
+x64, run these commands in PowerShell from `apps/desktop` with Node 22 or
+newer. The test uses the official v1.7.6 portable ZIP, verifies its SHA-256
+and active runtime, and starts the packaged Electron shell in a fresh profile.
+
+```powershell
+$zip = Join-Path $env:TEMP 'Open-DeepTutor-Windows-v1.7.6-Portable.zip'
+Invoke-WebRequest 'https://github.com/HKUDS/DeepTutor/releases/download/v1.7.6/Open-DeepTutor-Windows-v1.7.6-Portable.zip' -OutFile $zip
+node platforms/windows-x64/smoke-kb-portable.mjs $zip
+```
+
+The test drives the embedded view through a temporary loopback debugger.
+It opens the dialog with no embedding profile, switches engines, then checks
+that an offline SiliconFlow profile for `BAAI/bge-m3` enables Create with
+LlamaIndex. It leaves the dialog open for two minutes while probing both
+health endpoints and checking for a core restart. It makes no model request,
+uploads no files and removes its temporary app and profile on exit.
+
 On Windows, `npm test` also launches real Electron windows for the content-zoom
 regression check (no bundled core or Python services required). It measures the
 rendered viewport and device pixel ratio after zoom commands, Ctrl+Shift+Plus,
@@ -188,3 +272,35 @@ window bounds and a same-origin companion view must stay unscaled. This native
 check is skipped on other platforms; the controller unit tests still run there.
 To run only the native check, use `node --test test/content-zoom-native.test.mjs`
 from `apps/desktop` on an interactive Windows desktop.
+
+On Windows, `npm test` also runs `test/window-native.test.mjs` against real
+Electron windows and the shipped `src/main.mjs`. Each case uses a fresh
+throwaway home, closes through the app's quit handler, checks the saved state,
+and launches a second Electron process to verify cold-start restoration. The
+fixture replaces bundle installation only; it does not launch Python or Next.js
+or modify the installed app's data. It covers rapid minimize/quit, maximized
+and fullscreen state, display-change recovery, and invalid saved configuration.
+The Windows tray test (`node --test test/window-tray-native.test.mjs`) uses
+the same isolated shell to check the title-bar button, the saved close preference,
+tray failure, restore on relaunch and shutdown. It simulates tray clicks and
+Windows session-end events. Non-Windows hosts skip these native cases.
+
+On Windows, `npm test` also runs `test/editing-shortcuts-native.test.mjs` and
+`test/display-scaling-native.test.mjs` against `src/main.mjs`. The shortcut
+suite checks that the Windows title bar exposes four menus with no `Edit` menu,
+keeps menu button presses from taking focus away from the embedded page, and
+delivers `Ctrl+A`, `Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+Z`, `Ctrl+Y`,
+`Ctrl+Shift+Z`, `Ctrl+=`, and `Ctrl+0` through Win32 `SendInput` across
+`<input>`, `<textarea>`, and `contenteditable` editors. The scaling suite
+checks `100%`, `125%`, and `150%` scale factors in light and dark themes,
+`WebContentsView` bounds and content zoom composition, normal bounds stability
+across three cold restarts, and synthetic mixed-DPI display removal across
+normal, minimized, maximized, and fullscreen windows.
+
+Display removal and work-area events in these suites are synthetic, not physical
+monitor disconnection, and non-native scale factors use Chromium DPI flags when
+the host desktop runs at a single OS scale. Physical multi-monitor dragging,
+per-monitor OS DPI changes, and cable unplug/replug still need hardware
+verification. For each, check ordinary, minimized, maximized and fullscreen
+windows, return to normal, and confirm the title bar is reachable and the normal
+bounds survive closing and reopening.

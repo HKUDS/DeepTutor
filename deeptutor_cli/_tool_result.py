@@ -50,7 +50,7 @@ def truncate_for_display(
     if head_lines <= 0:
         return "", _line_count(body)
 
-    lines = body.split("\n")
+    lines = _lines(body)
     if len(lines) <= head_lines:
         head_slice = lines
         hidden = 0
@@ -62,10 +62,15 @@ def truncate_for_display(
     return "\n".join(clipped), hidden
 
 
+def _lines(body: str) -> list[str]:
+    # The newline that ends the last line does not start another one.
+    return body.removesuffix("\n").split("\n")
+
+
 def _line_count(body: str) -> int:
     if not body:
         return 0
-    return body.count("\n") + 1
+    return len(_lines(body))
 
 
 def _clip_long_line(line: str, line_hard_cap: int) -> str:
@@ -133,7 +138,7 @@ class ToolResultBuffer:
         if isinstance(selector, int):
             return self._by_index(selector)
         text = str(selector).strip()
-        if text.isdigit():
+        if text.isdecimal():
             return self._by_index(int(text))
         for entry in reversed(self._entries):
             if entry.label == text:

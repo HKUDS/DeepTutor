@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Voting systems & paradoxes",
+  "name_zh": "投票制度与选举悖论",
+  "summary": "Adjust voter preference blocs or load Spoiler and Condorcet presets to compare Plurality, Ranked-Choice (IRV), and Borda Count winners side by side.",
+  "summary_zh": "调节选民偏好比例或切换搅局者与孔多塞悖论预设，并排对比简单多数制、排序复选制与波达计数法选出的不同胜者。",
+  "category": "humanities-social",
+  "tags": ["social-choice", "voting", "paradox", "political-science", "投票制度", "孔多塞悖论", "社会选择"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

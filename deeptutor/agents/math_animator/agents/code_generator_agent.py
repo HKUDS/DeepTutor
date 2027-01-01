@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 from deeptutor.agents.base_agent import BaseAgent
 from deeptutor.core.trace import build_trace_metadata, new_call_id
 from deeptutor.services.llm import StreamOutcome
-from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT
+from deeptutor.services.llm.structured_retry import retry_reasoning_effort
+from deeptutor.services.prompt.language import append_language_directive
 
 from ..models import ConceptAnalysis, GeneratedCode, SceneDesign
 from ..utils import (
@@ -110,6 +111,7 @@ class CodeGeneratorAgent(BaseAgent):
         current_code: str,
         error_message: str,
         attempt: int,
+        on_progress: Callable[[StreamOutcome | None], Awaitable[None]] | None = None,
         duration_target_seconds: float | None = None,
     ) -> GeneratedCode:
         system_prompt = self.get_prompt("retry_system")
@@ -129,10 +131,11 @@ class CodeGeneratorAgent(BaseAgent):
             error_message=build_repair_error_message(error_message),
             current_code=current_code,
         )
-        return await self._request_generated_code(
+        repaired = await self._request_generated_code(
             user_prompt=user_prompt,
             system_prompt=system_prompt,
             stage="code_retry",
+            on_progress=on_progress,
             call_id_prefix="math-retry",
             trace_meta={
                 "phase": "code_retry",
@@ -144,6 +147,10 @@ class CodeGeneratorAgent(BaseAgent):
             },
         )
 
+        if on_progress:
+            await on_progress(None)
+        return repaired
+
     async def _request_generated_code(
         self,
         *,
@@ -152,6 +159,7 @@ class CodeGeneratorAgent(BaseAgent):
         stage: str,
         call_id_prefix: str,
         trace_meta: dict[str, Any],
+        on_progress: Callable[[StreamOutcome | None], Awaitable[None]] | None = None,
     ) -> GeneratedCode:
         """Retry model-success responses that contain no usable code.
 
@@ -180,13 +188,15 @@ class CodeGeneratorAgent(BaseAgent):
                 attempt=structured_attempt, after_truncation=truncations > 0
             )
             outcome = StreamOutcome()
+            if on_progress:
+                await on_progress(outcome)
             chunks: list[str] = []
             async for chunk in self.stream_llm(
                 user_prompt=user_prompt + retry_instruction,
-                system_prompt=system_prompt,
+                system_prompt=append_language_directive(system_prompt, self.language),
                 response_format={"type": "json_object"},
                 max_tokens=max_tokens or None,
-                reasoning_effort=(RETRY_REASONING_EFFORT if structured_attempt else None),
+                reasoning_effort=(retry_reasoning_effort() if structured_attempt else None),
                 stage=stage,
                 trace_meta=build_trace_metadata(
                     call_id=new_call_id(call_id_prefix),
@@ -196,6 +206,8 @@ class CodeGeneratorAgent(BaseAgent):
                 outcome=outcome,
             ):
                 chunks.append(chunk)
+                if on_progress:
+                    await on_progress(outcome)
             raw_response = "".join(chunks)
 
             try:

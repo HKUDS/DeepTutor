@@ -20,9 +20,8 @@ export default function NoteSourcePicker({
   onInsert: (title: string, markdown: string, url: string, id: string) => void
   onKnowledge: (name: string, workspace: string) => void
 }) {
-  const { t, i18n } = useTranslation()
-  const zh = i18n.language.startsWith('zh')
-  const tr = useMemo(() => catalogTranslate(t, zh), [t, zh])
+  const { t } = useTranslation()
+  const tr = useMemo(() => catalogTranslate(t, false), [t])
   const { library, loading } = useTopicSourceLibrary(tr)
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)

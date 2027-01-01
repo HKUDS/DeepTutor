@@ -3,8 +3,8 @@
 Everything lives under ``<runtime-home>/data`` so a deployment has exactly
 one tree to mount and back up:
 
-* ``data/user``           — the admin workspace (admin scope root is ``data/``)
-* ``data/users/<uid>``    — one workspace per non-admin user
+* ``data/user``           — the historical primary account workspace (root is ``data/``)
+* ``data/users/<uid>``    — individual workspaces for other accounts
 * ``data/partners/<id>``  — partner (synthetic-user) workspaces
 * ``data/system``         — deployment state: accounts, grants, audit, and the
   per-owner secrets of :func:`get_owner_secrets_dir`. Never mounted into the
@@ -17,6 +17,7 @@ in place by :func:`migrate_legacy_multi_user_tree`.
 from __future__ import annotations
 
 from contextlib import contextmanager
+from contextvars import ContextVar
 import logging
 import os
 from pathlib import Path
@@ -28,7 +29,7 @@ from typing import Iterator
 from deeptutor.runtime.home import get_runtime_home
 from deeptutor.services.path_service import PathService
 
-from .models import LOCAL_ADMIN_ID, LOCAL_ADMIN_USERNAME, CurrentUser, UserScope
+from .models import LOCAL_ADMIN_ID, LOCAL_ADMIN_USERNAME, CurrentUser, UserScope, normalize_role
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +41,9 @@ LEGACY_MULTI_USER_ROOT = PROJECT_ROOT / "multi-user"
 USER_SECRETS_DIRNAME = "user-secrets"
 
 _path_services: dict[str, PathService] = {}
+_prepared_paths: ContextVar[tuple[UserScope, PathService] | None] = ContextVar(
+    "prepared_account_paths", default=None
+)
 
 _legacy_migration_lock = threading.Lock()
 _legacy_migration_done = False
@@ -101,9 +105,37 @@ def local_admin_user() -> CurrentUser:
 
 def scope_for_user(user_id: str, *, is_admin: bool) -> UserScope:
     if is_admin:
-        return admin_scope()
+        from .identity import primary_workspace_owner_id
+
+        if user_id == LOCAL_ADMIN_ID or (user_id and user_id == primary_workspace_owner_id()):
+            return admin_scope()
     migrate_legacy_multi_user_tree()
     return UserScope(kind="user", user_id=user_id, root=(USERS_ROOT / user_id).resolve())
+
+
+def local_workspace_users() -> list[CurrentUser]:
+    """Visit each local data root once during recovery and startup migrations."""
+    from deeptutor.services.auth import list_users
+
+    users = [local_admin_user()]
+    for record in list_users():
+        user_id = str(record.get("id") or "").strip()
+        if not user_id or record.get("disabled"):
+            continue
+        role = normalize_role(str(record.get("role") or "user"))
+        scope = scope_for_user(user_id, is_admin=role == "admin")
+        if scope.kind == "admin":
+            # Already handled by the stable local identity, even before login.
+            continue
+        users.append(
+            CurrentUser(
+                id=user_id,
+                username=str(record.get("username") or user_id),
+                role=role,  # type: ignore[arg-type]
+                scope=scope,
+            )
+        )
+    return users
 
 
 def ensure_user_workspace(user_id: str) -> Path:
@@ -156,6 +188,9 @@ def get_account_path_service() -> PathService:
     user = get_current_user_or_none()
     if user is None:
         return PathService.get_instance()
+    prepared = _prepared_paths.get()
+    if prepared is not None and prepared[0] is user.scope:
+        return prepared[1]
     if user.scope.kind == "user":
         ensure_scope_workspace(user.scope)
     return get_path_service_for_scope(user.scope)
@@ -262,14 +297,20 @@ def current_owner_id() -> str:
 
 
 @contextmanager
-def user_context(user: CurrentUser) -> Iterator[None]:
+def user_context(user: CurrentUser, *, prepare_paths: bool = False) -> Iterator[None]:
+    """Bind an account, optionally preparing its directories once for a batch of operations."""
     from deeptutor.services.workspace.context import account_workspace_context
 
     from .context import reset_current_user, set_current_user
 
     token = set_current_user(user)
+    paths_token = None
     try:
         with account_workspace_context(user.scope.root):
+            if prepare_paths:
+                paths_token = _prepared_paths.set((user.scope, get_account_path_service()))
             yield
     finally:
+        if paths_token is not None:
+            _prepared_paths.reset(paths_token)
         reset_current_user(token)

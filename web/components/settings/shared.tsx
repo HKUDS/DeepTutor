@@ -1,13 +1,13 @@
 "use client";
 
 import { PageHeader } from '@/components/layout/FeaturePage'
+import { ChevronDown } from 'lucide-react'
 import { createContext, useContext, useId } from 'react'
 import type {
   CatalogProfile,
   ServiceName,
 } from "@/features/settings/store/SettingsStore";
 import type { AppLanguage } from "@/i18n/init";
-import { getLocale } from "@/lib/datetime";
 
 // Tailwind 3 silently drops `<color>-[var(--token)]/NN`: our tokens are hex
 // literals, so it cannot split them into channels and emits no rule at all.
@@ -30,8 +30,9 @@ export const inputClass = `${fieldControlClass} bg-transparent placeholder:text-
 
 export const nativeSelectClass = `${fieldControlClass} bg-[var(--background)] cursor-pointer`;
 
-// `appearance-none` strips the platform arrow, so `dt-select` paints one back.
-export const selectClass = `${nativeSelectClass} dt-select appearance-none`;
+// `appearance-none` strips the platform arrow, so `dt-select` paints one back;
+// a long label has to stop before it.
+export const selectClass = `${nativeSelectClass} dt-select appearance-none truncate pr-9`;
 
 export const selectOptionClass =
   "bg-[var(--background)] text-[var(--foreground)]";
@@ -76,30 +77,6 @@ export function StatusStripDivider() {
   );
 }
 
-export function formatContextWindowSource(
-  source: string | undefined,
-  t: (key: string) => string,
-): string {
-  if (source === "manual") return t("Manual");
-  if (source === "metadata") return t("Provider metadata");
-  if (source === "known_model") return t("Model catalog (models.dev)");
-  if (source === "default") return t("Conservative fallback (not detected)");
-  return t("Unset");
-}
-
-export function formatContextWindowUpdatedAt(
-  value: string | undefined,
-  language: AppLanguage,
-): string {
-  if (!value) return "";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString(getLocale(language), {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-}
-
 export function activeProfileDetail(
   profile: CatalogProfile | null,
   service: ServiceName,
@@ -124,9 +101,14 @@ export function activeModelDetail(
 // CJK glyphs are already square blocks so we drop both and bump size a hair.
 export function labelClass(
   size: "sm" | "md" | "lg",
-  language: AppLanguage,
+  language: AppLanguage | string,
 ): string {
-  if (language === "zh") {
+  if (
+    language === "zh" ||
+    language === "ja" ||
+    language === "ko" ||
+    language.startsWith("zh-")
+  ) {
     if (size === "sm") return "text-[10.5px] font-medium";
     if (size === "lg") return "text-[12px] font-medium";
     return "text-[11px] font-medium";
@@ -151,26 +133,28 @@ export function useSettingRowLabelId() {
 export function SettingRow({
   title,
   description,
+  descriptionId,
   control,
 }: {
   title: string;
   description?: string;
+  descriptionId?: string;
   control: React.ReactNode;
 }) {
   const titleId = useId();
   return (
-    <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:gap-6 border-t border-[color-mix(in_srgb,var(--border)_50%,transparent)] py-5 first:border-t-0">
+    <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:gap-6 border-t border-[color-mix(in_srgb,var(--border)_50%,transparent)] py-4 first:border-t-0">
       <div className="min-w-0 flex-1">
         <div id={titleId} className="text-[14px] font-medium text-[var(--foreground)]">
           {title}
         </div>
         {description && (
-          <p className="mt-1 text-[13px] leading-relaxed text-[var(--muted-foreground)]">
+          <p id={descriptionId} className="mt-1 text-[13px] leading-relaxed text-[var(--muted-foreground)]">
             {description}
           </p>
         )}
       </div>
-      <div className="max-w-full shrink-0">
+      <div className="w-full max-w-full shrink-0 sm:w-auto">
         <SettingRowLabelContext.Provider value={titleId}>
           {control}
         </SettingRowLabelContext.Provider>
@@ -180,6 +164,9 @@ export function SettingRow({
 }
 
 // Page-level section group. Title + optional description, then children.
+// Settings renders as a floating preferences card (see SettingsMain), so each
+// section is its own card: one hairline-bordered surface with a quiet header,
+// and the rows inside keep dividing themselves with hairlines.
 export function SettingSection({
   title,
   description,
@@ -190,33 +177,89 @@ export function SettingSection({
   children: React.ReactNode;
 }) {
   return (
-    <section className="mb-10">
-      <header className="mb-3">
-        <h2 className="text-[15px] font-semibold tracking-tight text-[var(--foreground)]">
+    <section className="mb-4 rounded-xl border border-[color-mix(in_srgb,var(--border)_60%,transparent)] bg-[color-mix(in_srgb,var(--muted)_10%,var(--background))] px-4 md:px-5">
+      <header className="pb-1 pt-3.5">
+        <h2 className="text-[13.5px] font-semibold tracking-tight text-[var(--foreground)]">
           {title}
         </h2>
         {description && (
-          <p className="mt-1 text-[13px] leading-relaxed text-[var(--muted-foreground)]">
+          <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--muted-foreground)]">
             {description}
           </p>
         )}
       </header>
-      {/* A rule, not a box. The app divides with hairlines and whitespace —
-          a bordered, tinted panel around rows that already separate
-          themselves with hairlines was dividing the same content twice. The
-          top rule is what tells a section where it starts, and it has to live
-          here rather than on the first row because sections also hold custom
-          content (theme tiles, previews) that draws no rule of its own. */}
-      <div className="border-t border-[color-mix(in_srgb,var(--border)_60%,transparent)]">
-        {children}
-      </div>
+      <div>{children}</div>
     </section>
+  );
+}
+
+/** A section most people never open: its title says what is inside. */
+export function FoldedSection({
+  title,
+  description,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  description?: string;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <details
+      open={defaultOpen}
+      className="group mb-4 rounded-xl border border-[color-mix(in_srgb,var(--border)_60%,transparent)] bg-[color-mix(in_srgb,var(--muted)_10%,var(--background))] px-4 md:px-5"
+    >
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-sm py-3.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ring)] [&::-webkit-details-marker]:hidden">
+        <span className="min-w-0">
+          <span className="block text-[13.5px] font-semibold tracking-tight text-[var(--foreground)]">
+            {title}
+          </span>
+          {description && (
+            <span className="mt-1 block text-[12.5px] leading-relaxed text-[var(--muted-foreground)]">
+              {description}
+            </span>
+          )}
+        </span>
+        <ChevronDown
+          size={16}
+          aria-hidden
+          className="shrink-0 text-[var(--muted-foreground)] transition-transform group-open:rotate-180"
+        />
+      </summary>
+      <div className="pb-2">{children}</div>
+    </details>
+  );
+}
+
+/** A titled run of rows inside a section that holds several. */
+export function SettingGroup({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="border-t border-[color-mix(in_srgb,var(--border)_50%,transparent)] pt-4">
+      <h3 className="text-[13px] font-medium text-[var(--foreground)]">{title}</h3>
+      {description && (
+        <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--muted-foreground)]">
+          {description}
+        </p>
+      )}
+      {children}
+    </div>
   );
 }
 
 // Page heading shared across settings sub-pages. The global Save Draft / Apply
 // toolbar (which also shows where this module persists to) lives above this, so
-// each page just owns its title row.
+// each page just owns its title row. Settings is a compact preferences card,
+// not a feature page: the heading stays at card scale (20px) instead of the
+// 30/32px feature-page title, which is scoped to `.dt-page-title`.
 export function SettingsPageHeader({
   title,
   description,
@@ -230,6 +273,32 @@ export function SettingsPageHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <PageHeader title={title} description={description} action={actions} headingTour="tour-page-heading" />
+    <header
+      data-page-header
+      data-level={1}
+      className="mb-4 flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
+    >
+      <div className="min-w-0">
+        <h1
+          data-tour="tour-page-heading"
+          className="text-[20px] font-semibold leading-tight tracking-[-0.02em] text-[var(--foreground)]"
+        >
+          {title}
+        </h1>
+        {description && (
+          <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-[var(--muted-foreground)]">
+            {description}
+          </p>
+        )}
+      </div>
+      {actions && (
+        <div
+          data-page-actions
+          className="flex max-w-full shrink-0 flex-wrap items-center gap-2 [&>div]:max-w-full [&>div]:flex-wrap"
+        >
+          {actions}
+        </div>
+      )}
+    </header>
   );
 }

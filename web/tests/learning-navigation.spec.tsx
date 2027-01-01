@@ -77,17 +77,17 @@ it('labels listening history and filters it under language learning', () => {
   fireEvent.click(row)
   expect(onSelect).toHaveBeenCalledWith('listening-1')
 
-  const filter = screen.getByRole('combobox', { name: 'Filter by type' })
-  expect(within(filter).getByRole('option', { name: 'navigation.languageLearning' })).toHaveValue(
-    'language'
-  )
-  fireEvent.change(filter, { target: { value: 'language' } })
+  const choose = (name: string) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Filter by type' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name }))
+  }
+  choose('navigation.languageLearning')
   expect(screen.getByText('Bilibili · BV1PR')).toBeVisible()
   expect(screen.queryByText('Newly created material')).toBeNull()
-  fireEvent.change(filter, { target: { value: 'practice' } })
+  choose('Practice')
   expect(screen.queryByText('Bilibili · BV1PR')).toBeNull()
   expect(screen.getByText('Newly created material')).toBeVisible()
-  fireEvent.change(filter, { target: { value: 'all' } })
+  choose('All')
 
   fireEvent.click(screen.getByRole('button', { name: 'navigation.searchLearning' }))
   fireEvent.change(screen.getByRole('searchbox', { name: 'navigation.searchLearning' }), {

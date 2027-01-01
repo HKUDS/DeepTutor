@@ -37,6 +37,11 @@ class StreamOutcome:
 
     finish_reason: str = ""
     usage: dict[str, int] = field(default_factory=dict)
+    # Available even when a deadline cancels the stream before a final response.
+    model: str = ""
+    reasoning_chars: int = 0
+    output_chars: int = 0
+    stream_stalled: bool = False
 
     @property
     def truncated(self) -> bool:

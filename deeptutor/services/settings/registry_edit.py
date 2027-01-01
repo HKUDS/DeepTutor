@@ -4,14 +4,11 @@ from copy import deepcopy
 
 from deeptutor.services.config.model_catalog import SERVICE_NAMES, restore_catalog_secrets
 from deeptutor.services.config.provider_links import (
+    CREDENTIAL_FIELDS,
     PROVIDER_FIELDS,
     provider_source,
     referenced_models,
 )
-
-
-def _identity(ref):
-    return {key: ref[key] for key in ("connection_id", "service", "profile_id") if ref.get(key)}
 
 
 def _select_remaining(bucket, service):
@@ -29,6 +26,49 @@ def _select_remaining(bucket, service):
         models = (profile or {}).get("models", [])
         if not any(m["id"] == bucket.get("active_model_id") for m in models):
             bucket["active_model_id"] = models[0]["id"] if models else None
+
+
+def _remove_models(result, used):
+    """Drop a provider's models together with every setting that points at them."""
+    for service, profile_id, model_id in used:
+        bucket = result["services"][service]
+        profile = next(p for p in bucket["profiles"] if p["id"] == profile_id)
+        if service != "search":
+            profile["models"] = [m for m in profile["models"] if m.get("id") != model_id]
+        if service == "search" or not profile["models"]:
+            bucket["profiles"].remove(profile)
+
+    gone = {(service, profile_id, model_id) for service, profile_id, model_id in used}
+
+    def points_at_removed(choice):
+        selection = choice.get("selection") or {}
+        return (
+            choice.get("mode") == "reference"
+            and ("llm", selection.get("profile_id"), selection.get("model_id")) in gone
+        ) or (
+            choice.get("mode") == "profiles"
+            and ("task", choice.get("active_profile_id"), choice.get("active_model_id")) in gone
+        )
+
+    task = result["services"].get("task", {})
+    if points_at_removed(task):
+        task["mode"] = "inherit"
+        task.pop("selection", None)
+    overrides = task.get("overrides")
+    if isinstance(overrides, dict):
+        for kind in [key for key, choice in overrides.items() if points_at_removed(choice)]:
+            overrides.pop(kind)
+        if not overrides:
+            task.pop("overrides")
+    llm = result["services"].get("llm", {})
+    if isinstance(llm.get("fallbacks"), list):
+        llm["fallbacks"] = [
+            entry
+            for entry in llm["fallbacks"]
+            if ("llm", entry.get("profile_id"), entry.get("model_id")) not in gone
+        ]
+    for service in {service for service, _, _ in used}:
+        _select_remaining(result["services"][service], service)
 
 
 def _task_choice(result, bucket, choice):
@@ -66,6 +106,15 @@ def _task_choice(result, bucket, choice):
 
 def merge_registry_edit(current, edit, *, stored_draft=None):
     """Only the addressed entity changes. Models never submit credentials."""
+    models = edit.get("models")
+    if models and edit["kind"] == "model" and not edit.get("delete"):
+        # Several models chosen together become one save, checked like single ones.
+        for model in models:
+            single = {k: v for k, v in edit.items() if k not in {"models", "model_id"}}
+            current = merge_registry_edit(
+                current, {**single, "model": model}, stored_draft=stored_draft
+            )
+        return current
     result = deepcopy(current)
     kind, deleting = edit["kind"], edit.get("delete", False)
     if kind == "provider":
@@ -85,16 +134,24 @@ def merge_registry_edit(current, edit, *, stored_draft=None):
         if source.get("managed_by") and deleting:
             raise ValueError("Manage this account from its authentication settings.")
         if deleting:
-            if referenced_models(result, ref):
+            used = referenced_models(result, ref)
+            if used and not edit.get("cascade"):
                 raise ValueError(
                     "This provider is used by models. Change or remove those models first."
                 )
+            _remove_models(result, used)
             items = (
                 result["connections"]
                 if ref.get("connection_id")
                 else result["services"][ref["service"]]["profiles"]
             )
-            items.remove(source)
+            if source.get("models"):
+                # Its remaining models use other providers; only the key goes.
+                source["provider_ref"] = deepcopy(source["models"][0]["provider_ref"])
+                for field in CREDENTIAL_FIELDS:
+                    source.pop(field, None)
+            elif source in items:
+                items.remove(source)
         else:
             source.update(fields)
             if not str(source.get("name") or "").strip():
@@ -209,10 +266,16 @@ def merge_registry_edit(current, edit, *, stored_draft=None):
                     existing["id"] = model_id
             elif existing is None:
                 raise ValueError("The selected model no longer exists.")
-        if kind == "default" or (not deleting and not bucket.get("active_profile_id")):
+        chosen_id = edit.get("model_id") or model.get("id")
+        # `default_id` names the one of several new entries to switch to.
+        chosen = kind == "default" or (
+            not deleting
+            and edit.get("default_id") == (profile_id if service == "search" else chosen_id)
+        )
+        if chosen or (not deleting and not bucket.get("active_profile_id")):
             bucket["active_profile_id"] = profile_id
             if service != "search":
-                bucket["active_model_id"] = edit.get("model_id") or model.get("id")
+                bucket["active_model_id"] = chosen_id
             if service == "task":
                 bucket["mode"] = "profiles"
         if deleting:

@@ -1,5 +1,6 @@
 import {
   DEFAULT_UI_LAYOUT,
+  UI_LAYOUTS,
   UI_LAYOUT_ATTRIBUTE,
   UI_LAYOUT_STORAGE_KEY,
 } from "@/lib/ui-layout";
@@ -46,10 +47,15 @@ export default function ThemeScript() {
         const layout = localStorage.getItem('${UI_LAYOUT_STORAGE_KEY}');
         document.documentElement.setAttribute(
           '${UI_LAYOUT_ATTRIBUTE}',
-          layout === 'classic' || layout === 'modern' ? layout : '${DEFAULT_UI_LAYOUT}',
+          ${JSON.stringify(UI_LAYOUTS)}.includes(layout) ? layout : '${DEFAULT_UI_LAYOUT}',
         );
       } catch (e) {
         document.documentElement.setAttribute('${UI_LAYOUT_ATTRIBUTE}', '${DEFAULT_UI_LAYOUT}');
+      }
+      // Paint the Windows desktop frame before hydration and keep its marker
+      // on the document root across navigations.
+      if (/\\bOpenDeepTutor\\/\\S+\\s+\\(Windows(?:;|\\))/i.test(navigator.userAgent)) {
+        document.documentElement.dataset.desktopFrame = 'windows';
       }
     })();
   `;

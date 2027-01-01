@@ -12,9 +12,11 @@ vi.mock('next/link', () => ({
     </a>
   ),
 }))
-vi.mock('@/components/sidebar/PageBar', () => ({ useShelfFeature: () => null }))
-vi.mock('@/components/layout/LocationCrumbs', () => ({
+vi.mock('@/components/sidebar/PageBar', () => ({
+  useShelfFeature: () => null,
   FeatureCrumb: () => null,
+}))
+vi.mock('@/components/layout/LocationCrumbs', () => ({
   InstanceCrumb: ({ label }: { label: React.ReactNode }) => <span>{label}</span>,
 }))
 
@@ -35,13 +37,14 @@ function page(blocks: NoteBlock[] | null): NotePage {
     icon: '',
     cover: '',
     pinned: false,
+    archived: false,
     revision: 1,
     created_at: 1,
     updated_at: 1,
   }
 }
 
-function openMenu(blocks: NoteBlock[] | null) {
+async function openMenu(blocks: NoteBlock[] | null) {
   const onExport = vi.fn()
   render(
     <NoteTopBar
@@ -64,16 +67,17 @@ function openMenu(blocks: NoteBlock[] | null) {
     />,
   )
   fireEvent.click(screen.getByRole('button', { name: 'More page actions' }))
+  await screen.findByRole('menu')
   return onExport
 }
 
-it('hides Export flashcards (Anki) when the page has no flashcard block', () => {
-  openMenu([{ id: 'p', type: 'paragraph', props: {}, children: [] }])
+it('hides Export flashcards (Anki) when the page has no flashcard block', async () => {
+  await openMenu([{ id: 'p', type: 'paragraph', props: {}, children: [] }])
   expect(screen.queryByRole('menuitem', { name: 'Export flashcards (Anki)' })).toBeNull()
 })
 
-it('shows Export flashcards (Anki) for nested flashcard blocks and exports as anki', () => {
-  const onExport = openMenu([
+it('shows Export flashcards (Anki) for nested flashcard blocks and exports as anki', async () => {
+  const onExport = await openMenu([
     {
       id: 'cols',
       type: 'noteColumns',

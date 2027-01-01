@@ -87,6 +87,7 @@ from deeptutor.runtime.agentic.tool_dispatch import (
     MAX_PARALLEL_TOOL_CALLS,
     tool_error_message_factory,
 )
+from deeptutor.runtime.agentic.usage import record_streamed_usage
 from deeptutor.runtime.registry.tool_registry import get_tool_registry
 from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.services.config import parse_language
@@ -248,6 +249,11 @@ def _is_citable_tool(name: str) -> bool:
     return name in CITABLE_TOOLS or name.startswith(("pageindex_cloud_", "pageindex_oss_"))
 
 
+_NON_EVIDENCE_TOOL_STATUSES: frozenset[str] = frozenset(
+    {"error", "duplicate", "skipped", "ambiguous"}
+)
+
+
 # Token budget for the note summarization sidecar.
 # How much of the raw tool output we feed into the note summarizer.
 NOTE_RAW_INPUT_TRUNCATE_CHARS = 8000
@@ -265,6 +271,10 @@ DEFAULT_REPHRASE_MAX_QUESTIONS_PER_ROUND = 3
 # every LLM budget; this module keeps only runtime behaviour (iteration
 # caps, tool policy), which is main.yaml's half of the split.
 DEFAULT_BLOCK_MAX_ITERATIONS = 5
+# One iteration is one labeled turn, and a block with tools must spend at least
+# one on TOOL before FINISH. Fewer than this leaves no room to read a result and
+# look again. The Research settings panel states this number to the user.
+MIN_TOOL_BLOCK_ITERATIONS = 4
 DEFAULT_REPORT_STEP_MAX_ATTEMPTS = 3
 DEFAULT_INITIAL_SUBTOPICS = 5
 DEFAULT_MAX_PARALLEL_TOPICS = 3
@@ -422,9 +432,13 @@ class ResearchPipeline:
             if isinstance(planning.get("rephrase"), dict)
             else True
         )
+        # "auto" modes carry their limit under a different key and leave
+        # ``initial_subtopics`` empty.
+        decompose = planning.get("decompose")
+        is_auto = isinstance(decompose, dict) and decompose.get("mode") == "auto"
         self.initial_subtopics = _read_int(
-            planning.get("decompose"),
-            key="initial_subtopics",
+            decompose,
+            key="auto_max_subtopics" if is_auto else "initial_subtopics",
             default=DEFAULT_INITIAL_SUBTOPICS,
         )
 
@@ -544,6 +558,9 @@ class ResearchPipeline:
         skips Phase 1+2 (the user already saw the questions and approved
         a structure) and runs Phase 3+4 directly.
         """
+        self._ui_prompts = get_prompt_manager().load_prompts(
+            module_name="research", agent_name="pipeline", language=context.status_language
+        )
         attachments = list(attachments or [])
         image_attachments = [a for a in attachments if getattr(a, "type", "") == "image"]
         client = self._build_client()
@@ -634,10 +651,12 @@ class ResearchPipeline:
             return preview_payload
 
         # ----- Phase 3 (research blocks) -----
+        # The queue limit bounds what research adds on its own. A confirmed
+        # outline may be longer: the request config bounds it separately.
         refined_topic = topic.strip()
         queue = DynamicTopicQueue(
             f"research_{context.session_id or 'adhoc'}",
-            max_length=self.queue_max_length,
+            max_length=max(self.queue_max_length, len(confirmed_outline)),
         )
         research_cache = (
             Path(context.runtime.workspace.output_dir) / "research"
@@ -962,7 +981,9 @@ class ResearchPipeline:
         native_block_tools = self._use_native_block_tools(block_tool_names)
         prompt_tool_names = block_tool_names if native_block_tools else []
         effective_max_iterations = (
-            max(self.block_max_iterations, 4) if prompt_tool_names else self.block_max_iterations
+            max(self.block_max_iterations, MIN_TOOL_BLOCK_ITERATIONS)
+            if prompt_tool_names
+            else self.block_max_iterations
         )
         tool_schemas = (
             self._build_block_tool_schemas(prompt_tool_names) if native_block_tools else None
@@ -997,7 +1018,6 @@ class ResearchPipeline:
         )
         if workspace_note:
             system_prompt = f"{system_prompt}\n\n{workspace_note}"
-        system_prompt = append_language_directive(system_prompt, self.language)
 
         sibling_topics = self._render_sibling_topics(queue, block)
         user_prompt = self._t(
@@ -1289,6 +1309,7 @@ class ResearchPipeline:
             response = await client.chat.completions.create(
                 model=self.model, messages=messages, stream=False, **kwargs
             )
+            record_streamed_usage(self.usage, getattr(response, "usage", None))
             content = (response.choices[0].message.content if response.choices else "") or ""
             parsed = classify_label(
                 content,
@@ -1955,6 +1976,9 @@ class ResearchPipeline:
                     # ``final_meta`` here would stream a failed attempt and
                     # make a clean retry impossible without duplicated prose.
                     final_meta=None,
+                    # The final label begins a section and does not confirm it
+                    # has finished. Give the provider its configured idle budget.
+                    use_short_final_idle_timeout=False,
                 )
                 resolved_label, body = _recover_report_step_reply(
                     step,
@@ -2315,6 +2339,7 @@ class ResearchPipeline:
         reasoning_effort: str | None = None,
         final_meta: dict[str, Any] | None = None,
         eager_sub_trace: bool = True,
+        use_short_final_idle_timeout: bool = True,
     ) -> LabeledStepResult:
         """Research-flavoured thin wrapper over :func:`run_labeled_step`."""
         if max_tokens is None:
@@ -2336,6 +2361,7 @@ class ResearchPipeline:
             usage=self.usage,
             final_meta=final_meta,
             eager_sub_trace=eager_sub_trace,
+            use_short_final_idle_timeout=use_short_final_idle_timeout,
         )
 
     # ------------------------------------------------------------------
@@ -2349,7 +2375,10 @@ class ResearchPipeline:
         image_attachments: list[Attachment] | None = None,
     ) -> list[dict[str, Any]]:
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": system_prompt},
+            {
+                "role": "system",
+                "content": append_language_directive(system_prompt, self.language),
+            },
             {"role": "user", "content": user_prompt},
         ]
         if image_attachments:
@@ -2387,6 +2416,17 @@ class ResearchPipeline:
     # ------------------------------------------------------------------
     def _t(self, key: str, default: str = "", **kwargs: Any) -> str:
         value: Any = self._prompts
+        # Report headings are document content. Trace labels/notices belong
+        # to the interface even when the report itself uses another language.
+        report_content_labels = {
+            "labels.references_heading",
+            "labels.addendum_title",
+            "labels.addendum_intent",
+            "labels.report_intro_part",
+            "labels.report_conclusion_part",
+        }
+        if key.startswith(("labels.", "notices.")) and key not in report_content_labels:
+            value = getattr(self, "_ui_prompts", self._prompts)
         for part in key.split("."):
             if not isinstance(value, dict) or part not in value:
                 return default
@@ -2494,7 +2534,10 @@ _REPORT_STOPWORDS = {
 }
 
 
-_REPORT_CITATION_MARKER_RE = re.compile(r"`?\[(?P<id>CIT-\d+-\d+|PLAN-\d+)\]`?(?!\s*\()")
+# A Markdown link puts ``(`` directly after ``]``. A space before the paren
+# is ordinary prose ("[CIT-1-01] (2023 data)"), so it must still read as a
+# citation marker rather than a pre-linked one.
+_REPORT_CITATION_MARKER_RE = re.compile(r"`?\[(?P<id>CIT-\d+-\d+|PLAN-\d+)\]`?(?!\()")
 _REPORT_CITATION_LINK_RE = re.compile(r"`?\[(?P<id>CIT-\d+-\d+|PLAN-\d+)\]`?\([^)]*\)")
 _MARKDOWN_HEADING_RE = re.compile(r"^(?P<hashes>#{1,6})\s+(?P<title>.+?)\s*$")
 _LEADING_HEADING_MARKERS_RE = re.compile(r"^(?:#{1,6}\s+)+")
@@ -2872,7 +2915,7 @@ class _BlockLoopHost:
             return
         call_meta_by_id: dict[str, tuple[str, dict[str, Any]]] = {}
         for tc in tool_calls:
-            cid = tc.get("id") or ""
+            cid = str(tc.get("id") or "").strip()
             name = str(tc.get("name") or "")
             raw_args = tc.get("arguments") or {}
             if isinstance(raw_args, str):
@@ -2886,11 +2929,17 @@ class _BlockLoopHost:
 
         for tm in outcome.tool_messages:
             tool_call_id = str(tm.get("tool_call_id") or "")
-            tool_name, tool_args = call_meta_by_id.get(tool_call_id, ("", {}))
+            status = outcome.tool_call_statuses.get(tool_call_id)
+            if status is None:
+                status = outcome.tool_call_statuses.get(tool_call_id.strip())
+            if status in _NON_EVIDENCE_TOOL_STATUSES:
+                continue
+            tool_name, tool_args = call_meta_by_id.get(tool_call_id.strip(), ("", {}))
             if not _is_citable_tool(tool_name):
                 continue
             raw_answer = str(tm.get("content") or "")
-            if not raw_answer.strip():
+            tool_metadata = outcome.tool_metadata_by_id.get(tool_call_id)
+            if status != "empty_content" and not raw_answer.strip():
                 continue
             try:
                 query_key = {
@@ -2900,12 +2949,18 @@ class _BlockLoopHost:
                 query = str(tool_args.get(query_key) or "")
                 if tool_name == "obsidian_list" and not query:
                     query = "/"
-                summary = await self._pipeline._summarise_tool_result(
-                    tool_name=tool_name,
-                    query=query,
-                    raw_answer=raw_answer,
-                    client=self._client,
-                )
+                if status == "empty_content":
+                    summary = self._citations.summarize_metadata_sources(tool_name, tool_metadata)
+                    if not summary:
+                        continue
+                    raw_answer = ""
+                else:
+                    summary = await self._pipeline._summarise_tool_result(
+                        tool_name=tool_name,
+                        query=query,
+                        raw_answer=raw_answer,
+                        client=self._client,
+                    )
                 citation_id = await self._citations.generate_research_citation_id_async(
                     self._block.block_id
                 )
@@ -2917,11 +2972,18 @@ class _BlockLoopHost:
                     raw_answer=raw_answer,
                     summary=summary,
                 )
-                self._block.add_tool_trace(trace)
-                tool_metadata = outcome.tool_metadata_by_id.get(tool_call_id)
-                await self._citations.add_citation_async(
+                registered = await self._citations.add_citation_async(
                     citation_id, tool_name, trace, raw_answer, tool_metadata
                 )
+                if not registered:
+                    logger.warning(
+                        "Citation registration returned False for %s (%s) in %s; keeping raw tool message",
+                        citation_id,
+                        tool_name,
+                        self._block.block_id,
+                    )
+                    continue
+                self._block.add_tool_trace(trace)
                 tm["content"] = f"[{citation_id}] {summary}"
             except Exception:
                 logger.exception(

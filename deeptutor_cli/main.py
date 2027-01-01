@@ -13,7 +13,7 @@ from deeptutor.modules.catalog import manifests, module_enabled
 from deeptutor.runtime.mode import RunMode, set_mode
 
 from .chat import register as register_chat
-from .common import build_turn_request, console, maybe_run
+from .common import OutputFormat, build_turn_request, console, maybe_run
 from .config_cmd import register as register_config
 from .doctor import register as register_doctor
 from .init_cmd import register as register_init
@@ -97,7 +97,9 @@ def run_capability(
     config_json: str | None = typer.Option(
         None, "--config-json", help="Capability config as JSON."
     ),
-    fmt: str = typer.Option("rich", "--format", "-f", help="Output format: rich | json."),
+    fmt: OutputFormat = typer.Option(
+        OutputFormat.rich, "--format", "-f", help="Output format: rich | json."
+    ),
 ) -> None:
     """Run any capability in a single turn (agent-first entry point)."""
     from deeptutor.app import DeepTutorApp
@@ -117,7 +119,10 @@ def run_capability(
         history_refs=history_ref,
     )
     client = DeepTutorApp(workspace_id=workspace) if workspace is not None else DeepTutorApp()
-    maybe_run(run_turn_and_render(app=client, request=request, fmt=fmt))
+    result = maybe_run(run_turn_and_render(app=client, request=request, fmt=fmt))
+    # A failed turn still streams to its end, so the exit code comes from its status.
+    if result is not None and result[1]["status"] in {"failed", "cancelled"}:
+        raise typer.Exit(code=1)
 
 
 @app.command()
@@ -160,6 +165,27 @@ def stop(
         raise typer.Exit(code=1)
 
 
+if sys.platform == "win32":
+
+    def _wait_for_desktop_exit(control_fd: int) -> None:
+        import _thread
+        import _winapi
+        import msvcrt
+        import os
+        import time
+
+        pipe = msvcrt.get_osfhandle(control_fd)
+        try:
+            while True:
+                # A pending read on idle stdin can hang Windows native module loads.
+                if _winapi.PeekNamedPipe(pipe)[0]:
+                    os.read(control_fd, 1)
+                else:
+                    time.sleep(0.25)
+        except BrokenPipeError:
+            _thread.interrupt_main()
+
+
 @app.command()
 def serve(
     host: str = typer.Option("0.0.0.0", help="Bind address."),
@@ -168,6 +194,7 @@ def serve(
 ) -> None:
     """Start the DeepTutor API server."""
     import asyncio
+    import os
     import sys
 
     from deeptutor.modules.catalog import require_module
@@ -204,6 +231,16 @@ def serve(
     if reload and backend_workers > 1:
         console.print("[bold red]Error:[/] --reload cannot be used when backend_workers > 1.")
         raise typer.Exit(code=2)
+
+    if (
+        sys.platform == "win32"
+        and os.environ.pop("DEEPTUTOR_DESKTOP_STOP_ON_STDIN_CLOSE", "") == "1"
+    ):
+        import threading
+
+        threading.Thread(
+            target=_wait_for_desktop_exit, args=(sys.stdin.fileno(),), daemon=True
+        ).start()
 
     # ws_max_size tracks the configured chat-attachment total so base64
     # uploads fit in one WS frame (uvicorn defaults to 16MB).

@@ -117,7 +117,8 @@ class UnifiedContext:
         knowledge_bases: KB names to use for RAG.
         attachments: Images / files sent with the message.
         config_overrides: Per-request config tweaks (e.g. temperature).
-        language: UI / response language ("en" | "zh").
+        language: Requested model reply language (for example "en", "ja", "zh-tw").
+        ui_language: Interface/status locale; None preserves the legacy language fallback.
         memory_context: Memory text in the latest runtime-context snapshot.
         learning_journal_context: Mission and handoff snapshot taken at turn start.
         persona_context: Selected persona's instructions, eagerly injected
@@ -165,6 +166,12 @@ class UnifiedContext:
     capability_output: CapabilityOutput = field(default_factory=CapabilityOutput)
     extension_state: dict[str, dict[str, Any]] = field(default_factory=dict)
     metadata: dict[str, Any] = field(default_factory=dict)
+    ui_language: str | None = None
+
+    @property
+    def status_language(self) -> str:
+        """Interface locale, retaining compatibility with direct SDK/plugin callers."""
+        return self.ui_language or self.language
 
     def extension(self, namespace: str) -> dict[str, Any]:
         """Return an isolated mutable namespace for a loop extension."""

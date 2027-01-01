@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { isPredominantlyChinese, readCaptionFile, splitCaptionTranslation } from '@/app/(workspace)/learning/language/listening/caption-file'
-import { formatCaptionOffset, normalizeCaptionOffset, shiftCaptionCues } from '@/app/(workspace)/learning/language/listening/caption-timing'
+import { isPredominantlyChinese, readCaptionFile, splitCaptionTranslation } from '@/app/(shell)/(workspace)/learning/language/listening/caption-file'
+import { formatCaptionOffset, normalizeCaptionOffset, shiftCaptionCues } from '@/app/(shell)/(workspace)/learning/language/listening/caption-timing'
 
 describe('listening caption file import', () => {
   it('reads WebVTT cue IDs, time ranges, settings, and multiline payloads', async () => {

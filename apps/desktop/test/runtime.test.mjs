@@ -177,6 +177,39 @@ test('readiness polling can be cancelled', async () => {
   await assert.rejects(waitReady('http://127.0.0.1:1', { signal: controller.signal }), /abort/i);
 });
 
+test('Windows lets an owned backend finish shutdown when its control pipe closes', { skip: process.platform !== 'win32' }, async t => {
+  const group = new ProcessGroup();
+  t.after(() => group.stop());
+  const port = await availablePort();
+  const child = group.spawn(process.execPath, ['-e', `
+    const server = require('http').createServer((_req, res) => res.end('ok'));
+    server.listen(${port}, '127.0.0.1');
+    process.stdin.resume();
+    process.stdin.once('end', () => server.close(() => process.exit(0)));
+  `], { stopOnStdinClose: true });
+  await waitReady(`http://127.0.0.1:${port}`, { timeout: 5000, alive: () => group.alive(child) });
+  await group.stop();
+  assert.equal((await child.done).code, 0);
+  assert.equal(await probe(`http://127.0.0.1:${port}`), false);
+});
+
+test('Windows terminates an owned backend that ignores the closed control pipe', { skip: process.platform !== 'win32' }, async t => {
+  let output = '';
+  const group = new ProcessGroup(chunk => { output += chunk; });
+  t.after(() => group.stop());
+  const port = await availablePort();
+  const child = group.spawn(process.execPath, ['-e', `
+    require('http').createServer((_req, res) => res.end('ok')).listen(${port}, '127.0.0.1');
+    process.stdin.resume();
+    process.stdin.once('end', () => console.log('shutdown request received'));
+  `], { stopOnStdinClose: true });
+  await waitReady(`http://127.0.0.1:${port}`, { timeout: 5000 });
+  await group.stop();
+  assert.match(output, /shutdown request received/);
+  assert.equal(group.alive(child), false);
+  assert.equal(await probe(`http://127.0.0.1:${port}`), false);
+});
+
 test('a page load that never settles fails after its deadline', async () => {
   const stuck = new Promise(() => {});
   await assert.rejects(withinTime(stuck, 20, 'page did not load'), /page did not load/);
@@ -187,6 +220,34 @@ test('a page load that never settles fails after its deadline', async () => {
   await assert.rejects(withinTime(failing, 20, 'page did not load'), /page did not load/);
   late(new Error('ERR_FAILED'));
   await new Promise(resolve => setImmediate(resolve));
+});
+
+test('bundled initialization and backend ignore user-site Python packages', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'Open DeepTutor test '));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const sourcePath = path.join(root, 'core');
+  const webPath = path.join(root, 'web');
+  await mkdir(path.join(sourcePath, 'deeptutor_cli'), { recursive: true });
+  await writeFile(path.join(sourcePath, 'deeptutor_cli/main.py'), '');
+  await mkdir(path.join(webPath, '.next'), { recursive: true });
+  await writeFile(path.join(webPath, 'server.js'), '');
+
+  const runtime = new SourceRuntime();
+  const calls = [];
+  runtime.group.run = async (_command, args) => { calls.push(args); };
+  runtime.group.spawn = (_command, args) => {
+    calls.push(args);
+    throw new Error('stop before launching the backend');
+  };
+  await runtime.start({
+    schemaVersion: 1, mode: 'bundled', sourcePath, webPath,
+    pythonPath: process.execPath, nodePath: process.execPath, runtimeHome: path.join(root, 'data'),
+  }, path.join(root, 'cache'));
+
+  assert.deepEqual(calls.map(args => args.slice(0, 4)), [
+    ['-s', '-m', 'deeptutor_cli.main', 'init'],
+    ['-s', '-m', 'deeptutor_cli.main', 'serve'],
+  ]);
 });
 
 test('public placeholders are patched in a cache, preserving immutable bundle', async t => {

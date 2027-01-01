@@ -116,13 +116,17 @@ export function buildStartTurnInput(input: StartTurnInput): StartTurnCommand {
       ? { parent_message_id: input.parentMessageId }
       : {}),
     persist_user_message: input.persistUserMessage ?? true,
+    ...(input.researchOutlineMessageId != null
+      ? { research_outline_message_id: input.researchOutlineMessageId }
+      : {}),
+    ...(input.researchRestartOf ? { research_restart_of: input.researchRestartOf } : {}),
     regenerate: input.regenerate ?? false,
     regenerated_from_message_id: input.regeneratedFromMessageId ?? null,
     superseded_turn_id: input.supersededTurnId ?? null,
     followup_question_context: input.followupQuestionContext ?? null,
     selection_tutor_context: input.selectionTutorContext ?? null,
     subagent_consult_budget: input.subagentConsultBudget ?? null,
-    ...(input.consultPartnerId ? { consult_partner_id: input.consultPartnerId } : {}),
+    ...(input.consultPartnerId != null ? { consult_partner_id: input.consultPartnerId } : {}),
     ...(input.partnerDiscussionGroupId ? { partner_discussion_group_id: input.partnerDiscussionGroupId } : {}),
     ...(input.answerBy ? { answer_by: input.answerBy } : {}),
     auto_route: input.autoRoute ?? null,

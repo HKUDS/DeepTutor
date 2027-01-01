@@ -41,14 +41,28 @@ import {
   leadingTraceEvents,
 } from "@/components/chat/home/AskUserOptions";
 import { StreamingStatus, TraceFlow } from "@/features/chat/trace";
-import { useSmoothStreamText } from "@/hooks/useSmoothStreamText";
+import AssistantResponse from "@/components/common/AssistantResponse";
 import {
+  answerAnchorId,
+  inlineAnswerKey,
+  InlineAnswersProvider,
+  type InlineAnswer,
+  questionAnchorId,
+  scrollToAnchor,
+} from "@/features/chat/inline-answers/context";
+import {
+  readAnswerAttachment,
+  type AnswerAttachmentPayload,
+} from "@/features/chat/inline-answers/answer-attachment";
+import {
+  type FollowupMessage,
   type QuizFollowupTabContext,
   useFollowupThread,
   useQuizFollowupController,
 } from "@/context/QuizFollowupContext";
 import { apiUrl } from "@/lib/api";
 import { isQuoteAttachment, quoteText } from "@/lib/quote-attachments";
+import { isPersistedMessageId } from "@/lib/optimistic-id";
 import { getSession } from "@/lib/session-api";
 
 /** Resolve a possibly-relative AttachmentStore URL to an absolute one. */
@@ -119,7 +133,9 @@ export default function QuizFollowupTabBody({
         const detail = await getSession(followupSessionId);
         if (cancelled || !detail) return;
         const hydrated = (detail.messages ?? []).map((m) => ({
+          id: m.id,
           role: m.role,
+          answers: (m.attachments ?? []).map(readAnswerAttachment).filter(a => a !== null),
           content: m.content || "",
           events: m.events ?? [],
           quotes: (m.attachments ?? []).filter(isQuoteAttachment).map(quoteText),
@@ -151,7 +167,39 @@ export default function QuizFollowupTabBody({
     if (thread.sessionId) onThreadSessionBound?.(thread.sessionId);
   }, [onThreadSessionBound, thread.sessionId]);
 
-  const visibleMessages = thread.messages.filter((m) => m.role !== "system");
+  const visibleMessages = useMemo(
+    () => thread.messages.filter((m) => m.role !== "system").map((message, index) => ({
+      ...message,
+      // Only user bubbles need a temporary scroll target. An interrupted
+      // assistant reply stays read-only until history provides its source ID.
+      id: isPersistedMessageId(message.id)
+        ? message.id
+        : message.role === "user" ? `followup-${index}` : undefined,
+    })),
+    [thread.messages],
+  );
+  const inlineAnswers = useMemo(() => {
+    const attached = new Map<string, InlineAnswer>();
+    for (const message of visibleMessages) {
+      for (const answer of message.answers ?? []) {
+        attached.set(inlineAnswerKey(answer.question_id, answer.source_message_id), {
+          ...answer,
+          messageId: message.id,
+        });
+      }
+    }
+    for (const answer of thread.pendingAnswers) {
+      attached.set(inlineAnswerKey(answer.question_id, answer.source_message_id), answer);
+    }
+    return {
+      attached,
+      attach: (answer: AnswerAttachmentPayload) =>
+        controller.updateThread(context.questionKey, (prev) => ({
+          ...prev,
+          pendingAnswers: [...prev.pendingAnswers, answer],
+        })),
+    };
+  }, [context.questionKey, controller, thread.pendingAnswers, visibleMessages]);
   const isCoding = context.question.question_type === "coding";
   const sideChat = context.sideChat;
   const responder = sideChat?.responder;
@@ -288,6 +336,18 @@ export default function QuizFollowupTabBody({
                             {quote}
                           </div>
                         ))}
+                        {message.answers?.map((answer) => (
+                          <button
+                            type="button"
+                            key={inlineAnswerKey(answer.question_id, answer.source_message_id)}
+                            id={answerAnchorId(message.id, answer.question_id, answer.source_message_id)}
+                            onClick={() => scrollToAnchor(questionAnchorId(answer.source_message_id, answer.question_id))}
+                            className="block w-full text-left hover:underline"
+                          >
+                            <span className="block text-[11px] opacity-80">{answer.question || answer.question_id}</span>
+                            {answer.answer}
+                          </button>
+                        ))}
                         {message.content}
                       </div>
                     </div>
@@ -303,14 +363,15 @@ export default function QuizFollowupTabBody({
                 const isLast = index === visibleMessages.length - 1;
                 const isStreamingThis = isLast && thread.isStreaming;
                 return (
-                  <AssistantThreadMessage
-                    key={`assistant-${index}`}
-                    message={message}
-                    isStreaming={isStreamingThis}
-                    onSubmitUserReply={(reply) =>
-                      controller.submitAskUserReply(context.questionKey, reply)
-                    }
-                  />
+                  <InlineAnswersProvider key={`assistant-${index}`} value={inlineAnswers}>
+                    <AssistantThreadMessage
+                      message={message}
+                      isStreaming={isStreamingThis}
+                      onSubmitUserReply={(reply) =>
+                        controller.submitAskUserReply(context.questionKey, reply)
+                      }
+                    />
+                  </InlineAnswersProvider>
                 );
               })
             )}
@@ -384,11 +445,7 @@ function AssistantThreadMessage({
   isStreaming,
   onSubmitUserReply,
 }: {
-  message: {
-    role: "user" | "assistant" | "system";
-    content: string;
-    events?: import("@/features/chat/model/protocol").StreamEvent[];
-  };
+  message: FollowupMessage;
   isStreaming: boolean;
   onSubmitUserReply: (reply: {
     text?: string;
@@ -409,11 +466,12 @@ function AssistantThreadMessage({
     () => leadingTraceEvents(message.events, segments),
     [message.events, segments],
   );
-  // Smooth the trailing-text growth via the shared rAF typewriter so
-  // the markdown renderer sees a steadily-growing string instead of
-  // bursty deltas. Off when ``isStreaming`` is false — the hook
-  // short-circuits to a pure pass-through in that case.
-  const smoothedContent = useSmoothStreamText(message.content, isStreaming);
+  const responseProps = {
+    className: "text-[13px] leading-[1.6] text-[var(--foreground)]",
+    variant: "compact",
+    messageId: message.id,
+    isStreaming,
+  } as const;
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -422,12 +480,7 @@ function AssistantThreadMessage({
         segments.map((seg) =>
           seg.kind === "text" ? (
             seg.text ? (
-              <div
-                key={seg.key}
-                className="text-[13px] leading-[1.6] text-[var(--foreground)]"
-              >
-                <MarkdownRenderer content={seg.text} variant="compact" />
-              </div>
+              <AssistantResponse key={seg.key} {...responseProps} content={seg.text} />
             ) : null
           ) : seg.kind === "trace" ? (
             <TraceFlow
@@ -445,10 +498,8 @@ function AssistantThreadMessage({
           // follow-up chat does not mount the mastery tools.
           null,
         )
-      ) : smoothedContent ? (
-        <div className="text-[13px] leading-[1.6] text-[var(--foreground)]">
-          <MarkdownRenderer content={smoothedContent} variant="compact" />
-        </div>
+      ) : message.content ? (
+        <AssistantResponse {...responseProps} content={message.content} />
       ) : null}
       {/* Status row pinned to the bottom of the assistant output. */}
       <StreamingStatus

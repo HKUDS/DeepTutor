@@ -1,6 +1,14 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import Tooltip from "@/shared/ui/Tooltip";
 import {
@@ -32,6 +40,17 @@ interface VisualizeConfigPanelProps {
   onToggleCollapsed?: () => void;
 }
 
+// Offered until the catalog answers, or when it cannot be read.
+const BUILTIN_TYPES = [
+  { id: "chartjs", display_name: "Chart.js" },
+  { id: "svg", display_name: "SVG" },
+  { id: "mermaid", display_name: "Mermaid" },
+  { id: "mindmap", display_name: "Mind map" },
+  { id: "html", display_name: "HTML" },
+  { id: "manim_video", display_name: "Animation" },
+  { id: "manim_image", display_name: "Storyboard" },
+];
+
 export default memo(function VisualizeConfigPanel({
   value,
   onChange,
@@ -40,8 +59,13 @@ export default memo(function VisualizeConfigPanel({
 }: VisualizeConfigPanelProps) {
   const { t } = useTranslation();
   const [catalog, setCatalog] = useState<VisualizerCatalogItem[]>([]);
+  const [catalogStatus, setCatalogStatus] = useState<
+    "loading" | "ready" | "failed"
+  >("loading");
   const [catalogError, setCatalogError] = useState("");
+  const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState("");
+  const typesLabelId = useId();
   const importRef = useRef<HTMLInputElement>(null);
   const update = <K extends keyof VisualizeFormConfig>(
     key: K,
@@ -58,7 +82,9 @@ export default memo(function VisualizeConfigPanel({
     try {
       setCatalog(await listVisualizers());
       setCatalogError("");
+      setCatalogStatus("ready");
     } catch (error) {
+      setCatalogStatus("failed");
       setCatalogError(error instanceof Error ? error.message : String(error));
     }
   }, []);
@@ -80,16 +106,23 @@ export default memo(function VisualizeConfigPanel({
     () => catalog.filter((item) => item.installed && !item.enabled),
     [catalog],
   );
+  const catalogKnown = catalogStatus === "ready" || catalog.length > 0;
+  const renderOptions = catalogKnown ? enabledTypes : BUILTIN_TYPES;
   const selected = catalog.find((item) => item.id === value.render_mode);
+
+  const retryCatalog = () => {
+    setCatalogStatus("loading");
+    void refreshCatalog();
+  };
 
   const mutate = async (key: string, action: () => Promise<void>) => {
     setBusy(key);
-    setCatalogError("");
+    setActionError("");
     try {
       await action();
       await refreshCatalog();
     } catch (error) {
-      setCatalogError(error instanceof Error ? error.message : String(error));
+      setActionError(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy("");
     }
@@ -109,27 +142,17 @@ export default memo(function VisualizeConfigPanel({
           className={`${INPUT_CLS} w-full`}
         >
           <option value="auto">{t("Auto")}</option>
-          {enabledTypes.length > 0 ? (
-            enabledTypes.map((item) => (
-              <option key={item.id} value={item.id}>
-                {t(item.display_name)}
-              </option>
-            ))
-          ) : (
-            <>
-              <option value="chartjs">{t("Chart.js")}</option>
-              <option value="svg">{t("SVG")}</option>
-              <option value="mermaid">{t("Mermaid")}</option>
-              <option value="mindmap">{t("Mind map")}</option>
-              <option value="html">{t("HTML")}</option>
-              <option value="manim_video">{t("Animation")}</option>
-              <option value="manim_image">{t("Storyboard")}</option>
-            </>
-          )}
+          {renderOptions.map((item) => (
+            <option key={item.id} value={item.id}>
+              {t(item.display_name)}
+            </option>
+          ))}
           {value.render_mode !== "auto" &&
-          !enabledTypes.some((item) => item.id === value.render_mode) ? (
+          !renderOptions.some((item) => item.id === value.render_mode) ? (
             <option value={value.render_mode} disabled>
-              {value.render_mode} ({t("Unavailable")})
+              {catalogKnown
+                ? `${value.render_mode} (${t("Unavailable")})`
+                : summarizeVisualizeConfig(value, t)}
             </option>
           ) : null}
         </select>
@@ -166,7 +189,52 @@ export default memo(function VisualizeConfigPanel({
         </>
       ) : null}
 
-      <Field label={t("Visualizer Types")} width="min-w-[210px] flex-1">
+      {/* A group, not a <label>: clicking a label presses the first button
+          inside it, which here would install or import something. */}
+      <div
+        role="group"
+        aria-labelledby={typesLabelId}
+        className="flex min-w-[210px] flex-1 flex-col"
+      >
+        <span
+          id={typesLabelId}
+          className="mb-0.5 text-[10px] font-medium text-[var(--muted-foreground)]"
+        >
+          {t("Visualizer Types")}
+        </span>
+        <p
+          role="status"
+          className="text-[11px] text-[var(--muted-foreground)] empty:hidden"
+        >
+          {catalogStatus === "loading"
+            ? t("Loading...")
+            : catalogStatus === "failed"
+              ? null
+              : catalog.length === 0
+                ? t("No visualizer types were found.")
+                : enabledTypes.length === 0
+                  ? t("No visualizer types are enabled.")
+                  : t("Enabled: {{names}}", {
+                      names: enabledTypes
+                        .map((item) => t(item.display_name))
+                        .join(", "),
+                    })}
+        </p>
+        {catalogStatus === "failed" ? (
+          <div
+            role="alert"
+            className="text-[11px] text-[var(--destructive)]"
+          >
+            {t("Visualizer types could not be loaded.")} {catalogError}{" "}
+            <button
+              type="button"
+              onClick={retryCatalog}
+              className="font-semibold underline"
+            >
+              {t("Retry")}
+            </button>
+          </div>
+        ) : null}
         <div className="flex min-h-8 flex-wrap items-center gap-1.5">
           {installableTypes.map((item) => (
             <Tooltip key={item.id} label={t(item.display_name)} description={item.description}>
@@ -256,10 +324,12 @@ export default memo(function VisualizeConfigPanel({
             </span>
           ) : null}
         </div>
-        {catalogError ? (
-          <p className="mt-1 text-[10px] text-red-500">{catalogError}</p>
+        {actionError ? (
+          <p role="alert" className="mt-1 text-[11px] text-[var(--destructive)]">
+            {actionError}
+          </p>
         ) : null}
-      </Field>
+      </div>
     </>
   );
 

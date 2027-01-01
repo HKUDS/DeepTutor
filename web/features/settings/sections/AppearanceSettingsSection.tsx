@@ -13,7 +13,9 @@ import { useTranslation } from "react-i18next";
 import type { CodeBlockThemeId } from "@/components/common/code-block-themes";
 import { CODE_BLOCK_THEME_OPTIONS } from "@/components/common/code-block-themes";
 import { Toggle } from "@/components/settings/Toggle";
+import { useAppShell } from "@/context/AppShellContext";
 import { useUiSettings } from "@/features/settings/store";
+import { LayoutPicker } from "@/components/settings/LayoutPicker";
 import { ThemePreviewCard } from "@/components/settings/ThemePreviewCard";
 import {
   SettingRow,
@@ -60,6 +62,9 @@ export default function AppearanceSettingsPage() {
     updateCodeBlockShowLineNumbers,
     updateCodeBlockWrapLongLines,
   } = useUiSettings();
+  // Browser-local display preference, staged on AppShellContext rather than
+  // the server settings contract: it only changes presentation.
+  const { userMessageMath, setUserMessageMath } = useAppShell();
 
   // All code-block values come straight from the settings context (backed by
   // AppShellContext, the single source of truth), so the toggles reflect the
@@ -80,6 +85,13 @@ export default function AppearanceSettingsPage() {
           "Customize the visual theme, learning text, and code blocks. Apply changes using the bar below.",
         )}
       />
+
+      <SettingSection
+        title={t("Interface layout")}
+        description={t("layout.settingHint")}
+      >
+        <LayoutPicker />
+      </SettingSection>
 
       <SettingSection
         title={t("Theme")}
@@ -208,6 +220,26 @@ export default function AppearanceSettingsPage() {
             {t("Reset learning text")}
           </button>
         </div>
+      </SettingSection>
+
+      <SettingSection
+        title={t("Chat messages")}
+        description={t(
+          "Choose how the messages you send are displayed. Changes take effect immediately.",
+        )}
+      >
+        <SettingRow
+          title={t("Math in my messages")}
+          description={t(
+            "Render $...$ and $$...$$ formulas in your own chat bubbles. Your message is still sent to the model as plain text.",
+          )}
+          control={
+            <Toggle
+              checked={userMessageMath}
+              onChange={setUserMessageMath}
+            />
+          }
+        />
       </SettingSection>
 
       <SettingSection

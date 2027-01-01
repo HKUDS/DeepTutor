@@ -12,6 +12,11 @@ test("the locale registry accepts every supported language", () => {
   assert.equal(isAppLanguage("xx"), false);
   assert.equal(normalizeLanguage("uk-UA"), "uk");
   assert.equal(normalizeLanguage("fr-FR"), "fr");
+  for (const raw of ["es", "es-ES", "es_ES", "Spanish", "Español", "español", "espanol"]) {
+    assert.equal(normalizeLanguage(raw), "es");
+    assert.equal(resolveResponseLanguage(raw, "en"), "es");
+  }
+  assert.equal(getLocale("es"), "es-ES");
   assert.equal(normalizeLanguage("de-AT"), "de");
   assert.equal(normalizeLanguage("pl-PL"), "pl");
   assert.equal(normalizeLanguage("Polish"), "pl");
@@ -45,6 +50,11 @@ test("the locale registry accepts every supported language", () => {
     assert.equal(resolveResponseLanguage(raw, "en"), "hu");
   }
   assert.equal(getLocale("hu"), "hu-HU");
+  for (const raw of ["ru", "ru-RU", "ru_RU", "Russian", "Русский"]) {
+    assert.equal(normalizeLanguage(raw), "ru");
+    assert.equal(resolveResponseLanguage(raw, "en"), "ru");
+  }
+  assert.equal(getLocale("ru"), "ru-RU");
 });
 
 test("response language remains independent from the interface language", () => {
@@ -65,6 +75,14 @@ test("response language remains independent from the interface language", () => 
 test("response language accepts and normalizes the extended registry", () => {
   assert.equal(resolveResponseLanguage("ja", "en"), "ja");
   assert.equal(resolveResponseLanguage("zh-tw", "en"), "zh-tw");
+  assert.equal(resolveResponseLanguage("zh-TW", "en"), "zh-tw");
+  assert.equal(resolveResponseLanguage("zh_TW", "en"), "zh-tw");
+  assert.equal(resolveResponseLanguage("zh-Hant", "en"), "zh-tw");
+  assert.equal(resolveResponseLanguage("zh-Hant-TW", "en"), "zh-tw");
+  assert.equal(resolveResponseLanguage("zh-HK", "en"), "zh-tw");
+  assert.equal(resolveResponseLanguage("繁體中文", "en"), "zh-tw");
+  assert.equal(resolveResponseLanguage("Español", "en"), "es");
+  assert.equal(resolveResponseLanguage("espanol", "en"), "es");
   assert.equal(resolveResponseLanguage("Japanese", "en"), "ja");
   assert.equal(resolveResponseLanguage("zh-cn", "en"), "zh");
   assert.equal(resolveResponseLanguage("pt-BR", "en"), "pt");
@@ -75,6 +93,9 @@ test("response language accepts and normalizes the extended registry", () => {
   assert.equal(resolveResponseLanguage("Malay", "en"), "ms");
   for (const raw of ["hi", "hi-IN", "hi_IN", "Hindi", "हिन्दी", "हिंदी"]) {
     assert.equal(resolveResponseLanguage(raw, "en"), "hi");
+  }
+  for (const raw of ["fa", "fa-IR", "fa_IR", "Persian", "Farsi", "فارسی"]) {
+    assert.equal(resolveResponseLanguage(raw, "en"), "fa");
   }
   assert.equal(resolveResponseLanguage("klingon", "zh"), "zh");
 });
@@ -95,6 +116,35 @@ test("Portuguese dates and times use Brazilian conventions", () => {
     year: "numeric", month: "long", day: "numeric", timeZone: "UTC",
   }), "5 de março de 2026");
   assert.equal(formatTime(date, "pt", {
+    hour: "2-digit", minute: "2-digit", timeZone: "UTC",
+  }), "14:05");
+});
+
+test("Traditional Chinese is registered as a first-class UI locale and uses zh-TW formatting", () => {
+  assert.equal(isAppLanguage("zh-tw"), true);
+  for (const raw of ["zh-tw", "zh-TW", "zh_TW", "zh-Hant", "zh-Hant-TW", "zh-HK", "zh-MO", "Traditional Chinese", "繁體中文"]) {
+    assert.equal(normalizeLanguage(raw), "zh-tw");
+  }
+  assert.equal(normalizeLanguage("zh-CN"), "zh");
+  assert.equal(normalizeLanguage("zh-Hans"), "zh");
+  assert.equal(getLocale("zh-tw"), "zh-TW");
+  const date = new Date("2026-03-05T14:05:00Z");
+  assert.equal(
+    formatDate(date, "zh-tw", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }),
+    new Intl.DateTimeFormat("zh-TW", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }).format(date),
+  );
+  assert.equal(
+    formatTime(date, "zh-tw", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" }),
+    new Intl.DateTimeFormat("zh-TW", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" }).format(date),
+  );
+});
+
+test("Spanish dates and times use Spain conventions", () => {
+  const date = new Date("2026-03-05T14:05:00Z");
+  assert.equal(formatDate(date, "es", {
+    year: "numeric", month: "long", day: "numeric", timeZone: "UTC",
+  }), "5 de marzo de 2026");
+  assert.equal(formatTime(date, "es", {
     hour: "2-digit", minute: "2-digit", timeZone: "UTC",
   }), "14:05");
 });

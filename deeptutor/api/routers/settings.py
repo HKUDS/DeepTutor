@@ -11,6 +11,7 @@ import asyncio
 from collections.abc import Iterator
 import contextlib
 from copy import deepcopy
+import ipaddress
 import json
 import logging
 import time
@@ -18,7 +19,7 @@ from typing import Any, List, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import Response, StreamingResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,7 @@ from deeptutor.services.config.runtime_settings import (
     CHAT_ATTACHMENT_CHARS_RANGE,
     CHAT_ATTACHMENT_MAX_FILE_MB_RANGE,
     CHAT_ATTACHMENT_MAX_TOTAL_MB_RANGE,
+    HARNESS_LIMIT_RANGES,
     compute_ws_max_size,
 )
 from deeptutor.services.config.settings_draft import (
@@ -62,10 +64,12 @@ from deeptutor.services.config.settings_profile import (
     export_settings_profile,
     review_settings_profile_import,
 )
+from deeptutor.services.github_copilot_auth import get_github_copilot_auth_service
 from deeptutor.services.llm.config import clear_llm_config_cache
 from deeptutor.services.model_selection import list_llm_options
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.session.usage_statistics import UsageStatistics
+from deeptutor.services.settings.chat_consult import ChatConsultSettings
 from deeptutor.services.settings.interface_settings import (
     DEFAULT_UI_SETTINGS as INTERFACE_DEFAULTS,
 )
@@ -86,6 +90,12 @@ from deeptutor.services.settings.page_customization import (
 )
 from deeptutor.services.settings.starter_settings import (
     TRACE_COUNT_RANGE as STARTER_TRACE_COUNT_RANGE,
+)
+from deeptutor.services.settings.user_profile import (
+    BIO_MAX,
+    NAME_MAX,
+    get_user_profile,
+    save_user_profile,
 )
 from deeptutor.tools.builtin import USER_TOGGLEABLE_TOOL_NAMES
 
@@ -121,6 +131,7 @@ ResponseLanguage = Literal[
     "tr",
     "hi",
     "hu",
+    "fa",
 ]
 
 
@@ -179,6 +190,17 @@ CHAT_RESPONSE_TIMEOUT_MAX = 1800
 class SidebarNavOrder(BaseModel):
     start: List[str]
     learnResearch: List[str]
+
+
+class UserProfile(BaseModel):
+    """What the reader says about themselves; reaches the system prompt."""
+
+    name: str = Field(default="", max_length=NAME_MAX)
+    bio: str = Field(default="", max_length=BIO_MAX)
+
+
+class UserProfileResponse(BaseModel):
+    profile: UserProfile | None = None
 
 
 class DisplaySettings(BaseModel):
@@ -310,8 +332,14 @@ class RegistryEditPayload(BaseModel):
     profile_id: str | None = None
     model_id: str | None = None
     model: dict[str, Any] | None = None
+    # Several models for one profile, and which of them (or which search
+    # configuration) becomes the default. Without it the default stays put.
+    models: list[dict[str, Any]] | None = None
+    default_id: str | None = None
     config: dict[str, Any] | None = None
     delete: bool = False
+    # Deleting a provider only: also remove the models that use it.
+    cascade: bool = False
 
 
 class CatalogServicePayload(BaseModel):
@@ -383,6 +411,8 @@ class ProviderProbePayload(BaseModel):
     )
     profile_id: str | None = None
     connection_id: str | None = None
+    # Whose stored key a masked one stands for, when that is another provider's.
+    credentials_from: dict[str, Any] | None = None
 
 
 class NetworkSettingsUpdate(BaseModel):
@@ -390,6 +420,10 @@ class NetworkSettingsUpdate(BaseModel):
     frontend_port: int = Field(ge=1, le=65535)
     public_api_base: str = ""
     cors_origins: list[str] = Field(default_factory=list)
+    # SSRF policy (services/net_policy.py). Optional so an older frontend that
+    # predates the card still round-trips the rest of the page.
+    ssrf_protection_enabled: bool | None = None
+    network_synthetic_ranges: list[str] | None = None
 
 
 class ChatAttachmentSettingsUpdate(BaseModel):
@@ -426,6 +460,32 @@ class ChatStarterSettingsUpdate(BaseModel):
 
     trace_count: int = Field(ge=STARTER_TRACE_COUNT_RANGE[0], le=STARTER_TRACE_COUNT_RANGE[1])
     ask_hint_enabled: Optional[bool] = None
+
+
+def _harness_limit_field(name: str) -> Any:
+    low, high = HARNESS_LIMIT_RANGES[name]
+    return Field(default=None, ge=low, le=high)
+
+
+class HarnessSettingsUpdate(BaseModel):
+    """Waits, retries and result counts that hold for every vendor.
+
+    One field per ``HARNESS_LIMIT_RANGES`` entry; one left out keeps its value.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    llm_stream_idle_timeout_seconds: Optional[int] = _harness_limit_field(
+        "llm_stream_idle_timeout_seconds"
+    )
+    llm_connect_timeout_seconds: Optional[int] = _harness_limit_field("llm_connect_timeout_seconds")
+    llm_write_timeout_seconds: Optional[int] = _harness_limit_field("llm_write_timeout_seconds")
+    llm_pool_timeout_seconds: Optional[int] = _harness_limit_field("llm_pool_timeout_seconds")
+    llm_chat_max_retries: Optional[int] = _harness_limit_field("llm_chat_max_retries")
+    llm_task_max_retries: Optional[int] = _harness_limit_field("llm_task_max_retries")
+    imagegen_timeout_seconds: Optional[int] = _harness_limit_field("imagegen_timeout_seconds")
+    videogen_timeout_seconds: Optional[int] = _harness_limit_field("videogen_timeout_seconds")
+    web_search_max_results: Optional[int] = _harness_limit_field("web_search_max_results")
 
 
 class WebFetchSettingsUpdate(BaseModel):
@@ -667,6 +727,16 @@ def _codex_http_exception(error: CodexAuthError) -> HTTPException:
     )
 
 
+def _suggested_models(spec: Any) -> list[str]:
+    """Model IDs to offer when a vendor's listing omits this service, default first."""
+    return list(dict.fromkeys(m for m in (spec.default_model, *spec.models) if m))
+
+
+def _requires_api_key(spec: Any) -> bool:
+    """Whether setup should ask for a key. Local servers and sign-ins need none."""
+    return not (spec.is_local or getattr(spec, "is_oauth", False))
+
+
 def _provider_choices() -> dict[str, list[dict[str, Any]]]:
     """Build dropdown options for provider selection, keyed by service type."""
     from deeptutor.services.config.provider_runtime import (
@@ -693,6 +763,7 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
                 ),
                 "base_url": s.default_api_base,
                 "auth_mode": s.auth_mode,
+                "requires_api_key": _requires_api_key(s),
                 "supports_wire_api_selection": s.supports_wire_api_selection,
                 # Which protocols a profile on this vendor may pick, and the
                 # vendor endpoint each one lives at when that differs.
@@ -719,6 +790,8 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
                 "label": spec.label,
                 "base_url": spec.default_api_base,
                 "default_dim": str(spec.default_dim) if spec.default_dim else "",
+                "models": _suggested_models(spec),
+                "requires_api_key": _requires_api_key(spec),
             }
             for name, spec in EMBEDDING_PROVIDERS.items()
             if name != "custom_openai_sdk"
@@ -765,6 +838,8 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
                 "label": spec.label,
                 "base_url": spec.default_api_base,
                 "default_model": spec.default_model,
+                "models": _suggested_models(spec),
+                "requires_api_key": _requires_api_key(spec),
                 "default_voice": spec.default_voice,
                 "voice_options": voice_options(name, "tts"),
             }
@@ -779,6 +854,8 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
                 "label": spec.label,
                 "base_url": spec.default_api_base,
                 "default_model": spec.default_model,
+                "models": _suggested_models(spec),
+                "requires_api_key": _requires_api_key(spec),
                 "voice_options": voice_options(name, "stt"),
             }
             for name, spec in STT_PROVIDERS.items()
@@ -792,6 +869,8 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
                 "label": spec.label,
                 "base_url": spec.default_api_base,
                 "default_model": spec.default_model,
+                "models": _suggested_models(spec),
+                "requires_api_key": _requires_api_key(spec),
             }
             for name, spec in IMAGEGEN_PROVIDERS.items()
         ],
@@ -804,6 +883,8 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
                 "label": spec.label,
                 "base_url": spec.default_api_base,
                 "default_model": spec.default_model,
+                "models": _suggested_models(spec),
+                "requires_api_key": _requires_api_key(spec),
             }
             for name, spec in VIDEOGEN_PROVIDERS.items()
         ],
@@ -923,6 +1004,33 @@ def _api_base_source(system: dict[str, Any]) -> str:
     return "default_backend_url"
 
 
+def _validated_cidrs(values: list[str]) -> list[str]:
+    """Normalize declared Fake-IP ranges, refusing anything that is not a CIDR.
+
+    Every declared range widens one SSRF exemption, so a value that cannot be
+    parsed must be answered with a 422 rather than dropped quietly.
+    """
+    cleaned: list[str] = []
+    invalid: list[str] = []
+    for raw in values:
+        text = str(raw).strip()
+        if not text:
+            continue
+        try:
+            ipaddress.ip_network(text, strict=False)
+        except ValueError:
+            invalid.append(text)
+            continue
+        if text not in cleaned:
+            cleaned.append(text)
+    if invalid:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Not a CIDR range: {', '.join(invalid)}",
+        )
+    return cleaned
+
+
 def _network_settings_payload() -> dict[str, Any]:
     service = get_runtime_settings_service()
     file_system = service.load_system(include_process_overrides=False)
@@ -939,6 +1047,10 @@ def _network_settings_payload() -> dict[str, Any]:
     )
     auth_enabled = bool(auth["enabled"])
     cookie_secure = bool(auth["cookie_secure"])
+    stored_ranges = list(file_system["network_synthetic_ranges"])
+    effective_ranges = list(effective_system["network_synthetic_ranges"])
+    stored_protection = bool(file_system["ssrf_protection_enabled"])
+    effective_protection = bool(effective_system["ssrf_protection_enabled"])
     return {
         "settings": {
             "backend_port": file_system["backend_port"],
@@ -947,6 +1059,8 @@ def _network_settings_payload() -> dict[str, Any]:
             "cors_origins": normalize_origins(
                 [file_system["cors_origin"], file_system["cors_origins"]]
             ),
+            "ssrf_protection_enabled": stored_protection,
+            "network_synthetic_ranges": stored_ranges,
         },
         "effective": {
             "backend_url": backend_url,
@@ -956,6 +1070,13 @@ def _network_settings_payload() -> dict[str, Any]:
             "cors_mode": "explicit" if auth_enabled else "permissive",
             "cors_origins": cors_origins,
             "allow_remote_http_origins": not auth_enabled,
+            "ssrf_protection_enabled": effective_protection,
+            "network_synthetic_ranges": effective_ranges,
+            # A deployment can pin either key through DEEPTUTOR_SSRF_*; the UI
+            # shows that instead of pretending the form is authoritative.
+            "ssrf_policy_env_override": (
+                stored_protection != effective_protection or stored_ranges != effective_ranges
+            ),
         },
         "auth": {
             "enabled": auth_enabled,
@@ -1081,6 +1202,84 @@ async def logout_codebuddy_auth() -> dict[str, Any]:
     return await get_codebuddy_auth_service().logout()
 
 
+class GitHubCopilotAuthStatusResponse(BaseModel):
+    """Strict public contract for GitHub Copilot web auth endpoints."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    connection: Literal["disconnected", "authorizing", "connected", "error"]
+    operation_state: Literal["waiting", "completed", "cancelled", "failed"] | None = None
+    verification_uri: str | None = None
+    user_code: str | None = None
+    expires_at: float | None = None
+    account_id: str | None = None
+    error_code: str | None = None
+
+    @model_validator(mode="after")
+    def _validate_waiting_invariants(self) -> "GitHubCopilotAuthStatusResponse":
+        if self.operation_state == "waiting" and (
+            self.connection != "authorizing" or not self.verification_uri or not self.user_code
+        ):
+            raise ValueError(
+                "waiting state requires authorizing connection, verification_uri, and user_code"
+            )
+        return self
+
+
+async def _run_copilot_auth_action(
+    response: Response,
+    action: str,
+) -> GitHubCopilotAuthStatusResponse:
+    _require_settings_admin()
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        service = get_github_copilot_auth_service()
+        payload = await getattr(service, action)()
+    except (RuntimeError, OSError):
+        payload = {
+            "connection": "error",
+            "operation_state": "failed",
+            "verification_uri": None,
+            "user_code": None,
+            "expires_at": None,
+            "account_id": None,
+            "error_code": "credentials_invalid",
+        }
+    return GitHubCopilotAuthStatusResponse.model_validate(payload)
+
+
+@router.get(
+    "/providers/github-copilot/auth/status",
+    response_model=GitHubCopilotAuthStatusResponse,
+)
+async def get_github_copilot_auth_status(response: Response) -> GitHubCopilotAuthStatusResponse:
+    return await _run_copilot_auth_action(response, "status")
+
+
+@router.post(
+    "/providers/github-copilot/auth/start",
+    response_model=GitHubCopilotAuthStatusResponse,
+)
+async def start_github_copilot_auth(response: Response) -> GitHubCopilotAuthStatusResponse:
+    return await _run_copilot_auth_action(response, "start_login")
+
+
+@router.post(
+    "/providers/github-copilot/auth/cancel",
+    response_model=GitHubCopilotAuthStatusResponse,
+)
+async def cancel_github_copilot_auth(response: Response) -> GitHubCopilotAuthStatusResponse:
+    return await _run_copilot_auth_action(response, "cancel_login")
+
+
+@router.post(
+    "/providers/github-copilot/auth/logout",
+    response_model=GitHubCopilotAuthStatusResponse,
+)
+async def logout_github_copilot_auth(response: Response) -> GitHubCopilotAuthStatusResponse:
+    return await _run_copilot_auth_action(response, "logout")
+
+
 @router.post("/providers/openai-codex/models/reasoning-effort")
 async def update_openai_codex_reasoning_effort(
     payload: CodexReasoningEffortUpdate,
@@ -1117,16 +1316,22 @@ async def update_network_settings(payload: NetworkSettingsUpdate):
     _require_settings_admin()
     service = get_runtime_settings_service()
     current = service.load_system(include_process_overrides=False)
-    service.save_system(
-        {
-            **current,
-            "backend_port": payload.backend_port,
-            "frontend_port": payload.frontend_port,
-            "next_public_api_base_external": payload.public_api_base.strip(),
-            "cors_origin": "",
-            "cors_origins": normalize_origins(payload.cors_origins),
-        }
-    )
+    update: dict[str, Any] = {
+        **current,
+        "backend_port": payload.backend_port,
+        "frontend_port": payload.frontend_port,
+        "next_public_api_base_external": payload.public_api_base.strip(),
+        "cors_origin": "",
+        "cors_origins": normalize_origins(payload.cors_origins),
+    }
+    if payload.ssrf_protection_enabled is not None:
+        update["ssrf_protection_enabled"] = payload.ssrf_protection_enabled
+    if payload.network_synthetic_ranges is not None:
+        # Reject a typo here instead of letting the file layer drop it silently:
+        # the operator typed a range because something is being blocked, and a
+        # silently-ignored entry looks like the fix did not work.
+        update["network_synthetic_ranges"] = _validated_cidrs(payload.network_synthetic_ranges)
+    service.save_system(update)
     return _network_settings_payload()
 
 
@@ -1190,6 +1395,45 @@ async def update_web_fetch_settings(payload: WebFetchSettingsUpdate):
     return _web_fetch_settings_payload()
 
 
+def _harness_settings_payload() -> dict[str, Any]:
+    from deeptutor.services.config.provider_runtime import resolve_search_max_results
+
+    service = get_runtime_settings_service()
+    stored = service.load_system(include_process_overrides=False)
+    effective = service.load_system(include_process_overrides=True)
+    values = {name: effective[name] for name in HARNESS_LIMIT_RANGES}
+    values["web_search_max_results"] = resolve_search_max_results(
+        get_model_catalog_service().load()
+    )
+    return {
+        "settings": values,
+        "bounds": {name: list(bounds) for name, bounds in HARNESS_LIMIT_RANGES.items()},
+        # Set by the deployment's environment, so saving here would not change them.
+        "locked": [name for name in HARNESS_LIMIT_RANGES if stored[name] != effective[name]],
+    }
+
+
+@router.get("/harness")
+async def get_harness_settings():
+    _require_settings_admin()
+    return _harness_settings_payload()
+
+
+@router.put("/harness")
+async def update_harness_settings(payload: HarnessSettingsUpdate):
+    _require_settings_admin()
+    service = get_runtime_settings_service()
+    current = service.load_system(include_process_overrides=False)
+    locked = _harness_settings_payload()["locked"]
+    changes = {
+        name: value
+        for name, value in payload.model_dump(exclude_none=True).items()
+        if name not in locked
+    }
+    service.save_system({**current, **changes})
+    return _harness_settings_payload()
+
+
 def _chat_attachments_payload() -> dict[str, Any]:
     service = get_runtime_settings_service()
     stored = service.load_system(include_process_overrides=False)
@@ -1219,6 +1463,41 @@ def _chat_attachments_payload() -> dict[str, Any]:
         # old ceiling need a backend restart to actually go through.
         "restart_required_for_larger_uploads": True,
     }
+
+
+@router.get("/chat-consult")
+def get_chat_consult():
+    """Account-owned connections and visible Partners, without connection details."""
+    from deeptutor.services.settings.chat_consult import (
+        account_agents,
+        partner_choices,
+        read_defaults,
+    )
+    from deeptutor.services.subagent.config import (
+        CONSULT_BUDGET_MAX,
+        CONSULT_BUDGET_MIN,
+        get_consult_budget,
+    )
+
+    return {
+        "settings": read_defaults(),
+        "agents": account_agents(),
+        "partners": partner_choices(),
+        "bounds": [CONSULT_BUDGET_MIN, CONSULT_BUDGET_MAX],
+        "system_budget": get_consult_budget(),
+    }
+
+
+@router.put("/chat-consult")
+def update_chat_consult(payload: ChatConsultSettings):
+    from deeptutor.services.settings.chat_consult import account_agents, partner_choices
+
+    if (payload.knowledge_bases and payload.knowledge_bases[0] not in account_agents()) or (
+        payload.consult_partner_id and payload.consult_partner_id not in partner_choices()
+    ):
+        raise HTTPException(status_code=422, detail="Consult target unavailable.")
+    patch_ui_settings(chat_consult=payload.model_dump())
+    return payload
 
 
 @router.get("/chat-attachments")
@@ -1362,10 +1641,21 @@ async def get_mineru_settings():
 
 @router.put("/mineru")
 async def update_mineru_settings(payload: MinerUSettingsUpdate):
+    """Merge explicitly provided fields into stored MinerU settings.
+
+    Uses ``model_fields_set`` semantics like ``PUT /settings/ui``: omitted
+    fields keep their stored values instead of being reset to schema defaults.
+    """
     _require_settings_admin()
     service = get_runtime_settings_service()
     current = service.load_mineru(include_process_overrides=False)
-    # Tri-state token: None keeps the stored value, anything else replaces it.
+    merged = dict(current)
+    for name in payload.model_fields_set:
+        if name == "api_token" or not hasattr(payload, name):
+            continue
+        merged[name] = getattr(payload, name)
+    # Tri-state token: omitted or None keeps the stored value, "" clears it,
+    # and a non-empty string or string array replaces it.
     token = current.get("api_token", "")
     if payload.api_token is not None:
         token = (
@@ -1373,24 +1663,8 @@ async def update_mineru_settings(payload: MinerUSettingsUpdate):
             if isinstance(payload.api_token, list)
             else payload.api_token.strip()
         )
-    service.save_mineru(
-        {
-            "mode": payload.mode,
-            "api_base_url": payload.api_base_url,
-            "api_token": token,
-            "local_cli_path": payload.local_cli_path,
-            "model_download_source": payload.model_download_source,
-            "model_download_endpoint": payload.model_download_endpoint,
-            "model_version": payload.model_version,
-            "language": payload.language,
-            "enable_formula": payload.enable_formula,
-            "enable_table": payload.enable_table,
-            "is_ocr": payload.is_ocr,
-            "max_pages_per_part": current.get("max_pages_per_part", 180),
-            "normalize_tiny_scans": current.get("normalize_tiny_scans", False),
-            "allow_local_model_download": payload.allow_local_model_download,
-        }
-    )
+    merged["api_token"] = token
+    service.save_mineru(merged)
     return _mineru_settings_payload()
 
 
@@ -1440,6 +1714,19 @@ async def get_settings_presets():
     }
 
 
+def _merge_draft(proposed: dict[str, Any], stored: dict[str, Any]) -> dict[str, Any]:
+    """Resolve an incoming draft's masked credentials; refuse one built on defaults.
+
+    A draft holds the whole catalog, and Apply promotes it as it is. While the
+    live catalog is unreadable the page shows the defaults, so a draft of that
+    page would delete every provider once the file is repaired and Apply runs.
+    """
+    service = get_model_catalog_service()
+    if proposed.get("catalog") is not None:
+        service.require_readable()
+    return merge_draft_secrets(proposed, stored, service.load())
+
+
 async def _stage_settings_preset(
     preset_id: str,
     payload: SettingsPresetDraftRequest,
@@ -1460,11 +1747,7 @@ async def _stage_settings_preset(
     extensions.update(deepcopy(incoming.get("extensions") or {}))
     incoming["extensions"] = extensions
 
-    merged = merge_draft_secrets(
-        incoming,
-        stored,
-        get_model_catalog_service().load(),
-    )
+    merged = _merge_draft(incoming, stored)
     preset_draft = preset.draft_extensions()
     tools = preset_draft["tools"]["enabled_tools"]
     preset_draft["tools"]["enabled_tools"] = sanitize_enabled_tools(tools)
@@ -1932,6 +2215,25 @@ async def apply_provider_edit(payload: ProviderEditPayload):
     return {"catalog": redact_catalog_secrets(catalog), "draft": public_draft}
 
 
+def _preserve_llm_fallbacks(
+    service: str, incoming: dict[str, Any], current: dict[str, Any]
+) -> dict[str, Any]:
+    """Keep the fallback chain when an ``llm`` payload does not carry one.
+
+    The settings UI edits providers, not the chain (#2693 P3). Replacing the
+    service wholesale would delete a hand-configured chain on the next Apply,
+    so an absent key means "leave it as it is" rather than "clear it".
+    """
+    payload = dict(incoming)
+    if service == "llm" and "fallbacks" not in payload:
+        existing = (current.get("services") or {}).get("llm", {}).get("fallbacks")
+        # Only carry a chain that exists: inserting an empty key would make an
+        # otherwise unchanged service look edited and reset the runtime clients.
+        if existing:
+            payload["fallbacks"] = deepcopy(existing)
+    return payload
+
+
 @router.post("/apply/service")
 async def apply_catalog_service(payload: CatalogServicePayload):
     """Apply one model service while leaving every other draft untouched.
@@ -1947,7 +2249,9 @@ async def apply_catalog_service(payload: CatalogServicePayload):
     draft_service = get_settings_draft_service()
     stored_draft = draft_service.load()
     proposed = deepcopy(current)
-    proposed.setdefault("services", {})[payload.service] = deepcopy(payload.config)
+    proposed.setdefault("services", {})[payload.service] = _preserve_llm_fallbacks(
+        payload.service, payload.config, current
+    )
     restored = restore_catalog_secrets(proposed, stored_draft.get("catalog") or current)
     restored = restore_catalog_secrets(restored, current)
     if payload.service == "task" and payload.config.get("mode") == "reference":
@@ -2009,11 +2313,7 @@ async def update_settings_draft(payload: SettingsDraftPayload):
         _require_settings_admin()
     service = get_settings_draft_service()
     stored = service.load()
-    merged = merge_draft_secrets(
-        payload.model_dump(),
-        stored,
-        get_model_catalog_service().load(),
-    )
+    merged = _merge_draft(payload.model_dump(), stored)
     if is_empty_draft(merged):
         service.clear()
         return {"draft": None}
@@ -2148,10 +2448,22 @@ async def fetch_models_from_provider(payload: FetchModelsPayload):
 
     if canonical == "claude_code":
         from deeptutor.services.llm.provider_core.claude_code_provider import (
-            fetch_claude_code_catalog,
+            fetch_claude_code_catalog_with_source,
         )
 
-        return {"models": await fetch_claude_code_catalog()}
+        models, source = await fetch_claude_code_catalog_with_source()
+        return {"models": models, "source": source}
+
+    if canonical == "codebuddy":
+        from deeptutor.services.llm.provider_core.codebuddy_models import (
+            fetch_codebuddy_models_with_source,
+        )
+
+        model_ids, source = await fetch_codebuddy_models_with_source(api_key)
+        return {
+            "models": [{"id": model_id, "name": model_id} for model_id in model_ids],
+            "source": source,
+        }
 
     try:
         model_ids = await fetch_llm_models(binding, base_url, api_key, api_format or "auto")
@@ -2185,6 +2497,7 @@ async def resolve_model_capabilities(payload: ModelCapabilitiesQuery):
     per-model override, so a user can see what they are overriding.
     """
     _require_settings_admin()
+    from deeptutor.runtime.agentic.client import native_tools_by_default
     from deeptutor.services.llm.capabilities import effective_capabilities
 
     binding = (payload.binding or "").strip().lower() or "openai"
@@ -2192,7 +2505,11 @@ async def resolve_model_capabilities(payload: ModelCapabilitiesQuery):
     return {
         "binding": binding,
         "model": model,
-        "defaults": effective_capabilities(binding, model),
+        "defaults": {
+            **effective_capabilities(binding, model),
+            # Chat decides this by more than the tables: a cloud vendor is taken to have tools.
+            "tools": native_tools_by_default(binding=binding, model=model),
+        },
     }
 
 
@@ -2301,6 +2618,19 @@ async def update_learning_page_customization(update: LearningPageCustomization):
 async def get_display_settings() -> DisplaySettings:
     """Read learning typography through the authenticated, request-scoped router."""
     return DisplaySettings(**resolve_display_settings(load_ui_settings()))
+
+
+# Private: a name and bio must never enter the public /ui payload.
+@router.get("/user-profile", response_model=UserProfileResponse)
+async def read_user_profile() -> UserProfileResponse:
+    return UserProfileResponse.model_validate({"profile": get_user_profile()})
+
+
+@router.put("/user-profile", response_model=UserProfileResponse)
+async def update_user_profile(update: UserProfile) -> UserProfileResponse:
+    return UserProfileResponse.model_validate(
+        {"profile": save_user_profile(update.name, update.bio)}
+    )
 
 
 @router.put("/ui")
