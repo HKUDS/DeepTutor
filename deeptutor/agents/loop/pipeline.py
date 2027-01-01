@@ -2518,13 +2518,9 @@ class AgenticLoopPipeline:
                 )
             )
         if rag_note and self._is_partner_turn(context):
-            rag_note += (
-                " 日常聊天、问候和可直接解答的问题直接回复。需要核实教材、真题、页码或个人资料时，"
-                "先用 rag 检索对应学科，优先给出可核对的出处。"
-                if self.language == "zh"
-                else " Answer casual messages directly. Use rag with the relevant subject for "
-                "requests about a textbook, past paper, page reference or personal source."
-            )
+            guidance = str(self._prompts.get("partner_rag_guidance") or "").strip()
+            if guidance:
+                rag_note += " " + guidance
         return rag_note + self._kb_manifest_system_note() + self._pageindex_system_note()
 
     async def _prepare_kb_manifests(self, context: UnifiedContext) -> None:

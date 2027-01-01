@@ -235,7 +235,9 @@ class LLMProvider(ABC):
                 value = float(delay)
             except (TypeError, ValueError):
                 continue
-            if value > 0:
+            # Zero is a valid delay ("retry immediately"), not "skip this retry":
+            # an empty schedule means zero retries in `_call_with_retry`.
+            if value >= 0:
                 normalized.append(value)
         return tuple(normalized)
 
