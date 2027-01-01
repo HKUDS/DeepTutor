@@ -478,6 +478,9 @@ class HarnessSettingsUpdate(BaseModel):
     llm_stream_idle_timeout_seconds: Optional[int] = _harness_limit_field(
         "llm_stream_idle_timeout_seconds"
     )
+    llm_connect_timeout_seconds: Optional[int] = _harness_limit_field("llm_connect_timeout_seconds")
+    llm_write_timeout_seconds: Optional[int] = _harness_limit_field("llm_write_timeout_seconds")
+    llm_pool_timeout_seconds: Optional[int] = _harness_limit_field("llm_pool_timeout_seconds")
     llm_chat_max_retries: Optional[int] = _harness_limit_field("llm_chat_max_retries")
     llm_task_max_retries: Optional[int] = _harness_limit_field("llm_task_max_retries")
     imagegen_timeout_seconds: Optional[int] = _harness_limit_field("imagegen_timeout_seconds")
