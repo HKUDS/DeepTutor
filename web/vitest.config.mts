@@ -23,6 +23,7 @@ const domTsSpecs = [
   "tests/settings-scroll.spec.ts",
   "tests/shortcuts.spec.ts",
   "tests/workspace-scope.spec.ts",
+  "tests/writing-draft-cache.spec.ts",
 ];
 
 export default defineConfig({

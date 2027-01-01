@@ -186,6 +186,7 @@ it('starts with all record types and restores them when the filter is cleared', 
     'Practice',
     'Books',
     'Immersive Reading',
+    'languageWriting.recordTitle',
     'navigation.languageLearning',
   ])
   fireEvent.keyDown(document, { key: 'Escape' })

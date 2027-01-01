@@ -12,7 +12,7 @@ import {
 import { bookPageOf, masteryPathIdOf, readingWorkspaceIdOf, sessionRoute } from '@/lib/mastery-session'
 import { sessionWorkspaceId } from '@/lib/session-api'
 
-export type LearningKind = 'books' | 'mastery' | 'reading' | 'watching' | 'practice'
+export type LearningKind = 'books' | 'mastery' | 'reading' | 'watching' | 'practice' | 'writing'
 export type Located<T> = T & { content_workspace_id?: string; content_workspace_name?: string }
 /** One Practice notebook entry as the learning index reads it: identity only, no answers. */
 export interface PracticeEntry {
@@ -29,12 +29,25 @@ export interface PracticeEntry {
   material_id?: string
   material_title?: string
 }
+export interface WritingEntry {
+  task_id: string
+  title: string
+  target_language: string
+  created_at: string
+  updated_at: string
+  submission_count: number
+  review_count: number
+  has_draft: boolean
+  word_count?: number
+  draft_updated_at?: string
+}
 export interface LearningSources {
   books: Located<Book>[]
   mastery: Located<MasteryTopic>[]
   reading: Located<ReadingWorkspace>[]
   practice?: Located<PracticeEntry>[]
   watching: SessionSummary[]
+  writing?: Located<WritingEntry>[]
 }
 export interface LearningActivity {
   key: string
@@ -44,6 +57,7 @@ export interface LearningActivity {
   updatedAt: number
   createdAt: number
   progress?: number
+  writingDraft?: { wordCount: number; editedAt: number }
   /** How many questions a collapsed practice set holds. */
   count?: number
   /** The individual questions of a collapsed practice set. */
@@ -141,6 +155,18 @@ function practiceActivity(entries: readonly Located<PracticeEntry>[]): LearningA
 export function allLearningActivity(sources: LearningSources): LearningActivity[] {
   return [
     ...practiceActivity(sources.practice ?? []),
+    ...(sources.writing ?? []).map(item => ({
+      key: `writing:${item.content_workspace_id || ''}:${item.task_id}`,
+      kind: 'writing' as const,
+      title: item.title,
+      href: scopedUrl(`/learning/language/writing?task=${encodeURIComponent(item.task_id)}`, item.content_workspace_id || ''),
+      updatedAt: Date.parse(item.updated_at) / 1000,
+      createdAt: Date.parse(item.created_at) / 1000,
+      writingDraft: {
+        wordCount: item.word_count ?? 0,
+        editedAt: Date.parse(item.draft_updated_at ?? item.updated_at) / 1000,
+      },
+    })),
     ...sources.books.map(book => ({
       key: `book:${book.content_workspace_id || ''}:${book.id}`,
       kind: 'books' as const,
@@ -248,6 +274,7 @@ export function learningSurfaceStats(
     reading: { count: 0 },
     watching: { count: 0 },
     practice: { count: 0 },
+    writing: { count: 0 },
   }
   // Sorted newest first, so the first activity seen for a kind is its latest.
   for (const activity of allLearningActivity(sources)) {

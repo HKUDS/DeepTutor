@@ -283,6 +283,8 @@ deeptutor chat
 
 ## 📖 Explore DeepTutor
 
+**Guided writing practice** is available under Learning → Language Learning → Writing. Start a free draft or enter your own prompt, target language, and optional CEFR level. Paste a reference from the draft's reference panel. Select a passage to ask for a next step, check it, or get sentence patterns. Proofreading and whole-draft evaluation use the configured language model. Drafts save automatically, and named versions let you revisit and compare revisions. Use the draft's menu in Learning Records to delete the draft and its version history.
+
 Everything is covered in the [documentation](https://deeptutor.info/docs/).
 
 | Docs | What you will find |

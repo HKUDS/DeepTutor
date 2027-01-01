@@ -107,8 +107,16 @@ export const LEARNING_SURFACES: readonly LearningSurface[] = [
 
 ] as const
 
-export const learningSurface = (kind: LearningKind): LearningSurface =>
-  LEARNING_SURFACES.find(surface => surface.kind === (kind === "watching" ? "reading" : kind))!
+export const WRITING_RECORD_SURFACE = {
+  kind: 'writing',
+  href: '/learning/language/writing',
+  title: 'languageWriting.recordTitle',
+  icon: PenLine,
+} as const
+
+export const learningSurface = (kind: LearningKind) =>
+  kind === 'writing' ? WRITING_RECORD_SURFACE
+    : LEARNING_SURFACES.find(surface => surface.kind === (kind === 'watching' ? 'reading' : kind))!
 
 export const LANGUAGE_LEARNING = {
   kind: 'language',

@@ -143,6 +143,13 @@ async def get_learning_index():
 
         return await get_sqlite_session_store().list_notebook_navigation()
 
+    async def writing():
+        from fastapi.concurrency import run_in_threadpool
+
+        from deeptutor.language_learning.storage import LanguageLearningStore
+
+        return await run_in_threadpool(LanguageLearningStore().list_learning_records)
+
     result = {}
     failed = []
     for kind, surface, reader in (
@@ -151,11 +158,14 @@ async def get_learning_index():
         ("reading", "reading", reading),
         ("watching", "reading", watching),
         ("practice", "chat", practice),
+        ("writing", "learning", writing),
     ):
         # Calling a route function directly bypasses its HTTP dependencies.
         # Never load a source that the learner could not open individually.
         result[kind] = []
-        owner = {"watching": "reading", "practice": "notebook"}.get(kind, kind)
+        owner = {"watching": "reading", "practice": "notebook", "writing": "language-learning"}.get(
+            kind, kind
+        )
         if not module_enabled(owner) or not learning_surface_allowed(surface):
             continue
         try:

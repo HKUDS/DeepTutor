@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "language-learning",
+  "distribution": "deeptutor-language-learning",
+  "requires": ["server"],
+  "optional": ["co-writer"],
+  "paths": ["deeptutor/language_learning"],
+  "capabilities": {},
+  "loops": {},
+  "tools": {},
+  "routes": [
+    {
+      "reference": "deeptutor.language_learning.routes:router",
+      "options": {
+        "prefix": "/api/language-learning",
+        "tags": ["language-learning"]
+      },
+      "auth": "learning",
+      "order": 629
+    }
+  ],
+  "http_paths": ["/api/language-learning"],
+  "commands": [],
+  "navigation": ["/learning/language"],
+  "services": [],
+  "requirements": [],
+  "executables": []
+}
