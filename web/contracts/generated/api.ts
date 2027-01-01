@@ -13611,7 +13611,7 @@ export interface components {
        * Format
        * @enum {string}
        */
-      readonly format: "csv" | "json" | "anki";
+      readonly format: "csv" | "xlsx" | "json" | "md" | "anki";
       /** Is Correct */
       readonly is_correct?: boolean | null;
       /**
@@ -20005,6 +20005,11 @@ export interface components {
        * @default null
        */
       readonly research_restart_of: string | null;
+      /**
+       * Select Branch On Success
+       * @default false
+       */
+      readonly select_branch_on_success: boolean;
       /**
        * Selection Tutor Context
        * @default null

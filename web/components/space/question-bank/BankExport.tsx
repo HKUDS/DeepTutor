@@ -8,7 +8,9 @@ import { buildQuestionBankFilter, type QuestionBankController } from "./useQuest
 
 const formats: Record<BankExportFormat, string> = {
   csv: "CSV",
+  xlsx: "Excel (.xlsx)",
   json: "JSON",
+  md: "Markdown",
   anki: "Anki (.txt)",
 };
 
