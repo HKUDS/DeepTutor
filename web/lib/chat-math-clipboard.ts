@@ -18,12 +18,15 @@ const MAX_FORMULAS = 64;
 const MAX_FORMULA_LENGTH = 2_048;
 
 type ClipboardPart = { kind: "text" | "code" | "inlineMath"; value: string };
+const TABLE_ALIGNMENTS = ["left", "center", "right"] as const;
+type TableAlignment = (typeof TABLE_ALIGNMENTS)[number];
 type ClipboardBlock =
   | { kind: "paragraph"; parts: ClipboardPart[] }
+  | { kind: "table"; rows: ClipboardPart[][][]; alignments?: (TableAlignment | null)[] }
   | { kind: "displayMath"; value: string }
   | { kind: "codeBlock"; value: string; language: string };
 
-/** Only complete, directly rendered Markdown blocks can be reconstructed. */
+/** Reconstruct complete Markdown blocks, with clipped prose around a complete table. */
 export function encodeChatMathSelection(
   range: Range,
   renderMath: typeof renderToString | undefined,
@@ -35,20 +38,40 @@ export function encodeChatMathSelection(
   if (!renderer || range.collapsed) return null;
   const start = rendererOffset(renderer, range.startContainer, range.startOffset, false);
   const end = rendererOffset(renderer, range.endContainer, range.endOffset, true);
-  if (start === null || end === null) return null;
+  const first = start === null ? clipParagraph(renderer, range, false) : null;
+  const last = end === null ? clipParagraph(renderer, range, true) : null;
+  const from = first ? first.index + 1 : start;
+  const to = last ? last.index : end;
+  if (from === null || to === null || from > to) return null;
 
   const blocks: ClipboardBlock[] = [];
-  for (const node of Array.from(renderer.childNodes).slice(start, end)) {
+  const nodes = Array.from(renderer.childNodes).slice(from, to);
+  if (first?.node.textContent) nodes.unshift(first.node);
+  if (last?.node.textContent) nodes.push(last.node);
+  for (const node of nodes) {
     if (node instanceof Text && !node.data.trim()) continue;
     const block = readBlock(node, renderMath);
     if (!block) return null;
     blocks.push(block);
   }
+  if ((first || last) && !blocks.some(block => block.kind === "table")) return null;
   const projection = projectClipboardBlocks(blocks);
   if (!projection) return null;
   const { plain } = projection;
   const custom = JSON.stringify({ version: CLIPBOARD_VERSION, blocks });
   return custom.length <= MAX_PAYLOAD_LENGTH ? { plain, custom } : null;
+}
+
+function clipParagraph(renderer: Element, range: Range, end: boolean) {
+  const boundary = end ? range.endContainer : range.startContainer;
+  const paragraph = boundary instanceof Text ? boundary.parentElement : boundary;
+  if (!(paragraph instanceof Element) || !paragraph.matches("p") || paragraph.parentElement !== renderer) return null;
+  const clipped = range.cloneRange();
+  if (end) clipped.setStart(paragraph, 0);
+  else clipped.setEnd(paragraph, paragraph.childNodes.length);
+  const node = paragraph.cloneNode(false) as ChildNode;
+  node.appendChild(clipped.cloneContents());
+  return { node, index: Array.from(renderer.childNodes).indexOf(paragraph) };
 }
 
 function rendererOffset(renderer: Element, node: Node, offset: number, end: boolean): number | null {
@@ -122,6 +145,85 @@ function renderedTex(node: Element, displayMode: boolean, renderMath: typeof ren
   }
 }
 
+function readInline(node: Element, renderMath: typeof renderToString): ClipboardPart[] | null {
+  const parts: ClipboardPart[] = [];
+  for (const child of node.childNodes) {
+    if (child instanceof Text) {
+      if (child.data) parts.push({ kind: "text", value: clipboardLineEndings(child.data) });
+    } else if (child instanceof Element && child.matches("span.katex")) {
+      const tex = renderedTex(child, false, renderMath);
+      if (!tex) return null;
+      parts.push({ kind: "inlineMath", value: tex });
+    } else if (child instanceof Element && child.matches("code") && hasOnlyAttributes(child, inlineCodeAttributes) &&
+        Array.from(child.childNodes).every(part => part instanceof Text) && child.textContent) {
+      parts.push({ kind: "code", value: clipboardLineEndings(child.textContent) });
+    } else {
+      return null;
+    }
+  }
+  return parts;
+}
+
+function tableChildren(node: Element): Element[] | null {
+  return Array.from(node.childNodes).every(child =>
+    child instanceof Element || (child instanceof Text && !child.data.trim()))
+    ? Array.from(node.children)
+    : null;
+}
+
+/** Only a rectangular Markdown table with a single header row fits this fragment. */
+function readTable(wrapper: Element, renderMath: typeof renderToString): ClipboardBlock | null {
+  if (!wrapper.matches("div") || !hasOnlyAttributes(wrapper, {
+    class: /^overflow-x-auto rounded-lg border border-\[var\(--border\)\] shadow-sm my-[124]$/,
+    "data-source-line": /^\d+$/,
+  })) return null;
+  const tables = tableChildren(wrapper);
+  const table = tables?.[0];
+  if (tables?.length !== 1 || !table?.matches("table") || !hasOnlyAttributes(table, {
+    class: "min-w-full divide-y divide-[var(--border)] text-sm",
+  })) return null;
+  const sections = tableChildren(table);
+  if (!sections?.length || sections.length > 2) return null;
+  const [head, body] = sections;
+  if (!head?.matches("thead") || !hasOnlyAttributes(head, { class: "bg-[var(--muted)]" }) ||
+      (body && (!body.matches("tbody") ||
+        !hasOnlyAttributes(body, { class: "divide-y divide-[var(--border)] bg-[var(--card)]" })))) return null;
+  const headers = tableChildren(head);
+  const bodyRows = body ? tableChildren(body) : [];
+  if (headers?.length !== 1 || !bodyRows) return null;
+
+  const rows: ClipboardPart[][][] = [];
+  const alignments: (TableAlignment | null)[] = [];
+  for (const row of [...headers, ...bodyRows]) {
+    if (!row.matches("tr") || !hasOnlyAttributes(row, {
+      class: "transition-colors hover:bg-[var(--muted)]/60",
+    })) return null;
+    const cells = tableChildren(row);
+    if (!cells?.length || (rows.length && cells.length !== rows[0].length)) return null;
+    const parts: ClipboardPart[][] = [];
+    for (const [column, cell] of cells.entries()) {
+      const header = rows.length === 0;
+      const style = cell.getAttribute("style");
+      const alignment = TABLE_ALIGNMENTS.find(value => style === `text-align: ${value};`) ?? null;
+      if (style !== null && !alignment) return null;
+      if (!cell.matches(header ? "th" : "td") || !hasOnlyAttributes(cell, {
+        dir: "auto",
+        ...(style !== null ? { style } : {}),
+        class: header
+          ? /^border-b border-\[var\(--border\)\] text-start font-semibold text-\[var\(--foreground\)\] (px-1\.5 py-1|px-2 py-1\.5|px-3 py-2)$/
+          : /^border-b border-\[var\(--border\)\] text-\[var\(--muted-foreground\)\] (px-1\.5 py-1|px-2 py-1\.5|px-3 py-2)$/,
+      })) return null;
+      if (header) alignments.push(alignment);
+      else if (alignment !== alignments[column]) return null;
+      const content = readInline(cell, renderMath);
+      if (!content) return null;
+      parts.push(content);
+    }
+    rows.push(parts);
+  }
+  return alignments.some(Boolean) ? { kind: "table", rows, alignments } : { kind: "table", rows };
+}
+
 function readBlock(node: ChildNode, renderMath: typeof renderToString): ClipboardBlock | null {
   if (!(node instanceof Element)) return null;
   if (node.matches("span.katex-display")) {
@@ -129,23 +231,10 @@ function readBlock(node: ChildNode, renderMath: typeof renderToString): Clipboar
     return tex ? { kind: "displayMath", value: tex } : null;
   }
   if (node.matches("p") && hasOnlyAttributes(node, paragraphAttributes)) {
-    const parts: ClipboardPart[] = [];
-    for (const child of node.childNodes) {
-      if (child instanceof Text && child.data) {
-        parts.push({ kind: "text", value: clipboardLineEndings(child.data) });
-      } else if (child instanceof Element && child.matches("span.katex")) {
-        const tex = renderedTex(child, false, renderMath);
-        if (!tex) return null;
-        parts.push({ kind: "inlineMath", value: tex });
-      } else if (child instanceof Element && child.matches("code") && hasOnlyAttributes(child, inlineCodeAttributes) &&
-          Array.from(child.childNodes).every(part => part instanceof Text) && child.textContent) {
-        parts.push({ kind: "code", value: clipboardLineEndings(child.textContent) });
-      } else {
-        return null;
-      }
-    }
-    return { kind: "paragraph", parts };
+    const parts = readInline(node, renderMath);
+    return parts && { kind: "paragraph", parts };
   }
+  if (node.firstElementChild?.matches("table")) return readTable(node, renderMath);
 
   let wrapper = node;
   while (wrapper.matches("div[data-chat-copy-code-shell]")) {
@@ -215,9 +304,19 @@ function projectClipboardBlocks(value: unknown): { plain: string; blocks: Clipbo
     projected.push(delimiter + text + delimiter);
     return true;
   };
+  const addParts = (parts: unknown): boolean => {
+    if (!Array.isArray(parts)) return false;
+    partCount += parts.length;
+    return partCount <= MAX_PARTS && parts.every(part => isRecord(part) && Object.keys(part).length === 2 &&
+      (part.kind === "inlineMath" ? addFormula(part.value, false)
+        : (part.kind === "text" || part.kind === "code") && addText(part.value)));
+  };
 
+  let cellCount = 0;
   for (const block of value) {
-    if (!isRecord(block) || Object.keys(block).length !== (block.kind === "codeBlock" ? 3 : 2)) return null;
+    if (!isRecord(block)) return null;
+    const hasAlignments = block.kind === "table" && Object.hasOwn(block, "alignments");
+    if (Object.keys(block).length !== (block.kind === "codeBlock" || hasAlignments ? 3 : 2)) return null;
     if (projected.length) projected.push("\n\n");
     switch (block.kind) {
       case "displayMath":
@@ -228,12 +327,24 @@ function projectClipboardBlocks(value: unknown): { plain: string; blocks: Clipbo
             !addText(block.value)) return null;
         break;
       case "paragraph":
-        if (!Array.isArray(block.parts) || !block.parts.length) return null;
-        partCount += block.parts.length;
-        if (partCount > MAX_PARTS || !block.parts.every(part => isRecord(part) && Object.keys(part).length === 2 &&
-            (part.kind === "inlineMath" ? addFormula(part.value, false)
-              : (part.kind === "text" || part.kind === "code") && addText(part.value)))) return null;
+        if (!Array.isArray(block.parts) || !block.parts.length || !addParts(block.parts)) return null;
         break;
+      case "table": {
+        if (!Array.isArray(block.rows) || !block.rows.length) return null;
+        const width = Array.isArray(block.rows[0]) ? block.rows[0].length : 0;
+        if (!width || (cellCount += width * block.rows.length) > MAX_PARTS) return null;
+        if (hasAlignments && (!Array.isArray(block.alignments) || block.alignments.length !== width ||
+            !block.alignments.every(value => value === null || TABLE_ALIGNMENTS.some(alignment => alignment === value)))) return null;
+        for (const [rowIndex, row] of block.rows.entries()) {
+          if (!Array.isArray(row) || row.length !== width) return null;
+          if (rowIndex) projected.push("\n");
+          for (const [columnIndex, cell] of row.entries()) {
+            if (columnIndex) projected.push("\t");
+            if (!addParts(cell)) return null;
+          }
+        }
+        break;
+      }
       default:
         return null;
     }
