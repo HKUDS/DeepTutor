@@ -97,7 +97,7 @@
       "sha256": "005ade831d653dff55fb5a73f8867041c4312b86f1a9ee3c8674a55d92146a82"
     },
     "question_notebook.py": {
-      "sha256": "e4f5de4b2e632e48c8f677f23f4431c80d7c0fb3904f23e42860aed746f16d1f"
+      "sha256": "2f19df6e5b87935d9936476b925d18cc6389c5fe8ccf096d66563cfab65c98c4"
     },
     "quiz_judge.py": {
       "sha256": "e0c84b4c3471ab180a5934f47eaf42654d7a6fd10965857f0755854ccb76279f"
@@ -112,7 +112,7 @@
       "sha256": "ae8f35ce320f227dad18d86882ec1ad954e18e572a652a5ab8da1ea905d5839c"
     },
     "sessions.py": {
-      "sha256": "6cb78392e1d44eb9293e57b476d8247e4936647f70ec0854c555932f344ca1bc"
+      "sha256": "79572f2e1092989c8d3be55bf1b825ba6ca20ff220688f48681439d5226c25b2"
     },
     "settings.py": {
       "sha256": "ef27f31146df8197b4f35332560c5950df781976eef5d5409923da9fd7bde76a"

@@ -131,7 +131,8 @@ class EntryUpdateRequest(BaseModel):
     @model_validator(mode="after")
     def _grade_is_consistent(self) -> EntryUpdateRequest:
         if self.quiz_attempt_id is not None and all(
-            field is None for field in (self.ai_judgment, self.ai_verdict, self.is_correct, self.result)
+            field is None
+            for field in (self.ai_judgment, self.ai_verdict, self.is_correct, self.result)
         ):
             raise ValueError("quiz_attempt_id is only accepted with a judgment update")
         if self.result is not None:
@@ -235,9 +236,13 @@ class UpsertEntryRequest(BaseModel):
     @model_validator(mode="after")
     def _validate_origin(self) -> "UpsertEntryRequest":
         if self.start_quiz_attempt and (
-            self.origin_type != "conversation" or not self.turn_id or self.user_answer_images is None
+            self.origin_type != "conversation"
+            or not self.turn_id
+            or self.user_answer_images is None
         ):
-            raise ValueError("start_quiz_attempt requires a conversation submission with turn and images")
+            raise ValueError(
+                "start_quiz_attempt requires a conversation submission with turn and images"
+            )
         self.session_id = self.session_id.strip()
         self.origin_ref = self.origin_ref.strip()
         if self.origin_type == "conversation":

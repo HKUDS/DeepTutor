@@ -711,7 +711,8 @@ class SQLiteSessionStore:
             # After the origin rebuild, which copies a fixed column list.
             self._migrate_notebook_entries_add_ai_verdict(conn)
             if not any(
-                row[1] == "quiz_attempt_id" for row in conn.execute("PRAGMA table_info(notebook_entries)")
+                row[1] == "quiz_attempt_id"
+                for row in conn.execute("PRAGMA table_info(notebook_entries)")
             ):
                 conn.execute("ALTER TABLE notebook_entries ADD COLUMN quiz_attempt_id TEXT")
             if not any(
@@ -5468,9 +5469,8 @@ class SQLiteSessionStore:
         grade_write = bool(fields.keys() & {"ai_judgment", "ai_verdict", "is_correct", "result"})
         attempt_id = updates.get("quiz_attempt_id")
         verdict = fields.get("ai_verdict")
-        feedback_only = (
-            fields.keys() <= {"ai_judgment", "ai_verdict"}
-            and (verdict is None or (isinstance(verdict, dict) and verdict.get("final") is False))
+        feedback_only = fields.keys() <= {"ai_judgment", "ai_verdict"} and (
+            verdict is None or (isinstance(verdict, dict) and verdict.get("final") is False)
         )
         if "ai_verdict" in fields:
             fields["ai_verdict_json"] = _json_dumps(fields.pop("ai_verdict"))
