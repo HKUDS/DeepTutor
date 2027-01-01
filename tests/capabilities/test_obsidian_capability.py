@@ -86,6 +86,71 @@ def test_vault_tags_ranked_by_count(tmp_path: Path) -> None:
     assert tags["biology"] == 2  # frontmatter list + inline #biology
 
 
+def test_vault_tags_keep_non_ascii_inline_tags_whole(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text("Notes #café #机器学习 #résumé/日本 end\n", encoding="utf-8")
+    tags = {row["tag"] for row in V.collect_tags(tmp_path)}
+    assert tags == {"café", "机器学习", "résumé/日本"}
+
+
+def test_vault_tags_ignore_numeric_only_hashtags(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text("Fixes #123 and #2024-05 but tagged #y2024\n", encoding="utf-8")
+    assert {row["tag"] for row in V.collect_tags(tmp_path)} == {"y2024"}
+
+
+def test_vault_tags_need_a_leading_word_character(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text("Run #-flag or open #/root then #ok\n", encoding="utf-8")
+    assert {row["tag"] for row in V.collect_tags(tmp_path)} == {"ok"}
+
+
+def test_vault_tags_keep_emoji_in_inline_tags(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text("Ship it #emoji🚀 and #🚀ideas now #🚀\n", encoding="utf-8")
+    tags = {row["tag"] for row in V.collect_tags(tmp_path)}
+    assert tags == {"emoji🚀", "🚀ideas", "🚀"}
+
+
+def test_vault_tags_end_at_sentence_punctuation(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text(
+        'Is it #one? Yes #two, then #three. (see #four) say #five" #six; #seven: #eight!\n',
+        encoding="utf-8",
+    )
+    tags = {row["tag"] for row in V.collect_tags(tmp_path)}
+    assert tags == {"one", "two", "three", "four", "five", "six", "seven", "eight"}
+
+
+def test_vault_tags_end_at_markdown_formatting(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text(
+        "*see #one* ~~old #two~~ ==hi #three== `run #four` \u201cquoted #five\u201d\n| #six| x |\n",
+        encoding="utf-8",
+    )
+    tags = {row["tag"] for row in V.collect_tags(tmp_path)}
+    assert tags == {"one", "two", "three", "four", "five", "six"}
+
+
+def test_vault_tags_end_at_cjk_and_full_width_punctuation(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text(
+        "今天学了 #机器学习。\n标签 #深度学习（重要）\n问 #问题？ 答 #答案、好\n", encoding="utf-8"
+    )
+    tags = {row["tag"] for row in V.collect_tags(tmp_path)}
+    assert tags == {"机器学习", "深度学习", "问题", "答案"}
+
+
+def test_vault_tags_stop_at_a_second_hash_and_ignore_numeric_paths(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text("See #alpha#beta, #2024/05 and #2024/q3\n", encoding="utf-8")
+    assert {row["tag"] for row in V.collect_tags(tmp_path)} == {"alpha", "2024/q3"}
+
+
+def test_vault_string_frontmatter_tags_yield_no_empty_tag(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text('---\ntags: ", alpha,, beta ,"\n---\nbody\n', encoding="utf-8")
+    assert {row["tag"] for row in V.collect_tags(tmp_path)} == {"alpha", "beta"}
+
+
+def test_vault_tags_split_string_frontmatter_tags(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text("---\ntags: alpha, beta\n---\nbody\n", encoding="utf-8")
+    (tmp_path / "b.md").write_text("---\ntags: beta gamma\n---\nbody\n", encoding="utf-8")
+    tags = {row["tag"]: row["count"] for row in V.collect_tags(tmp_path)}
+    assert tags == {"alpha": 1, "beta": 2, "gamma": 1}
+
+
 def test_vault_writes_are_additive(tmp_path: Path) -> None:
     _seed_vault(tmp_path)
     created = V.create_note(
@@ -98,6 +163,70 @@ def test_vault_writes_are_additive(tmp_path: Path) -> None:
     assert "extra line" in (tmp_path / "Chlorophyll.md").read_text(encoding="utf-8")
     V.set_property(tmp_path, "Chlorophyll", "reviewed", "yes")
     assert V.read_note(tmp_path, "Chlorophyll")["frontmatter"]["reviewed"] == "yes"
+
+
+def _set_property(root: Path, note: str, key: str, value) -> str:
+    path = root / "note.md"
+    path.write_text(note, encoding="utf-8")
+    V.set_property(root, "note", key, value)
+    return path.read_text(encoding="utf-8")
+
+
+def test_set_property_leaves_the_other_properties_alone(tmp_path: Path) -> None:
+    note = (
+        "---\n"
+        "# class log\n"
+        "start: 12:30\n"
+        "zip: 01234\n"
+        "version: 1.10  # keep the zero\n"
+        "country: NO\n"
+        "link: [[Photosynthesis]]\n"
+        "status: draft\n"
+        "tags: [a, b]\n"
+        "---\n"
+        "# Title\n\nstatus: not a property\n"
+    )
+    assert _set_property(tmp_path, note, "status", "done") == note.replace(
+        "status: draft", "status: done"
+    )
+    assert _set_property(tmp_path, note, "reviewed", True) == note.replace(
+        "tags: [a, b]\n", "tags: [a, b]\nreviewed: true\n"
+    )
+
+
+def test_set_property_works_when_another_property_is_invalid_yaml(tmp_path: Path) -> None:
+    note = "---\ntitle: Lecture 3: Graphs\nstatus: draft\n---\nbody\n"
+    assert _set_property(tmp_path, note, "status", "done") == note.replace("draft", "done")
+
+
+@pytest.mark.parametrize(
+    "old",
+    [
+        "tags:\n  - a\n  - b",
+        "tags:\n- a\n- b",
+        "tags: [a,\n  b]",
+        "tags: |\n  first\n\n  second",
+        "'tags': a",
+        "tags:",
+    ],
+    ids=["indented-list", "list", "flow-list", "block-text", "quoted-key", "empty"],
+)
+def test_set_property_replaces_the_whole_old_value(tmp_path: Path, old: str) -> None:
+    note = f"---\nid: 1\n{old}\ntags-old: x\n---\nbody\n"
+    assert _set_property(tmp_path, note, "tags", ["c"]) == (
+        "---\nid: 1\ntags:\n- c\ntags-old: x\n---\nbody\n"
+    )
+
+
+def test_set_property_rewrites_a_block_it_cannot_edit_in_place(tmp_path: Path) -> None:
+    note = "---\nid: 1\ntags:\n# the first one\n- a\n- b\n---\nbody\n"
+    assert _set_property(tmp_path, note, "tags", ["c"]) == ("---\nid: 1\ntags:\n- c\n---\nbody\n")
+
+
+@pytest.mark.parametrize("note", ["just text\n", "", "---\n\n---\nbody\n"])
+def test_set_property_adds_frontmatter_when_there_is_none(tmp_path: Path, note: str) -> None:
+    _set_property(tmp_path, note, "status", "done")
+    assert V.read_note(tmp_path, "note")["frontmatter"] == {"status": "done"}
 
 
 def test_vault_refuses_path_traversal(tmp_path: Path) -> None:

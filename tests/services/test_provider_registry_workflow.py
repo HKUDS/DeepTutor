@@ -689,3 +689,179 @@ def test_api_format_defaults_to_auto_when_unset(tmp_path):
     )
 
     assert resolved["api_format"] == "auto"
+
+
+# ── #3155: a legacy connection_id-linked profile keeps its explicit
+# protocol override across saves; only inheriting profiles mirror the
+# connection's protocol.
+
+
+def _connection_linked_profile(tmp_path, *, profile_format, connection_format):
+    store, catalog = fixture(tmp_path)
+    catalog = merge_registry_edit(catalog, provider_edit())
+    profile = catalog["services"]["llm"]["profiles"][0]
+    profile.pop("provider_ref", None)
+    profile["connection_id"] = "account"
+    profile["api_format"] = profile_format
+    saved = store.save(catalog)
+    source = next(c for c in saved["connections"] if c["id"] == "account")
+    source["api_format"] = connection_format
+    saved = store.save(saved)
+    return saved["services"]["llm"]["profiles"][0]
+
+
+def test_connection_mirror_keeps_explicit_profile_protocol(tmp_path):
+    profile = _connection_linked_profile(
+        tmp_path, profile_format="openai_responses", connection_format="auto"
+    )
+
+    assert profile["api_format"] == "openai_responses"
+    assert profile["wire_api"] == "responses"
+
+
+def test_connection_mirror_still_supplies_inherited_protocol(tmp_path):
+    profile = _connection_linked_profile(
+        tmp_path, profile_format="auto", connection_format="openai_responses"
+    )
+
+    assert profile["api_format"] == "openai_responses"
+    assert profile["wire_api"] == "responses"
+
+
+@pytest.mark.parametrize(
+    ("provider", "source_service", "url", "override", "expected"),
+    [
+        # A chat address on the vendor's own host is never a search endpoint.
+        ("deepseek", "llm", "https://api.deepseek.com", "", ""),
+        ("deepseek", "llm", "https://api.deepseek.com/v1", "", ""),
+        ("zhipu", "llm", "https://open.bigmodel.cn/api/coding/paas/v4", "", ""),
+        ("qianfan", "llm", "https://qianfan.baidubce.com/v2", "", ""),
+        # Gateways keep their address, so their key never reaches the vendor.
+        ("deepseek", "llm", "https://gw.test/v1", "", "https://gw.test/v1"),
+        # Addresses entered for search itself are used exactly as written.
+        (
+            "zhipu",
+            "search",
+            "https://open.bigmodel.cn/custom",
+            "",
+            "https://open.bigmodel.cn/custom",
+        ),
+        ("deepseek", "llm", "https://api.deepseek.com", "https://s.test/q", "https://s.test/q"),
+    ],
+)
+def test_search_does_not_inherit_the_vendor_chat_url(
+    provider, source_service, url, override, expected
+):
+    connection = {
+        "id": "account",
+        "provider": provider,
+        "source_service": source_service,
+        "api_key": "k",
+        "base_url": url,
+    }
+    if override:
+        connection["service_overrides"] = {
+            "search": {"enabled": True, "binding": provider, "base_url": override}
+        }
+    profile = {"id": "s", "provider_ref": {"connection_id": "account", "binding": provider}}
+    resolved = resolve_profile_provider({"connections": [connection]}, "search", profile)
+    assert (resolved["provider"], resolved["api_key"], resolved["base_url"]) == (
+        provider,
+        "k",
+        expected,
+    )
+
+
+def test_deleting_a_provider_with_its_models_leaves_nothing_pointing_at_them(tmp_path):
+    _, catalog = fixture(tmp_path)
+    catalog = merge_registry_edit(catalog, provider_edit())
+    catalog = add_model(catalog)
+    services = catalog["services"]
+    shared = next(p for p in services["llm"]["profiles"] if p["id"] != "llm")
+    pointer = {"profile_id": shared["id"], "model_id": "new-model"}
+    services["llm"].update(
+        active_profile_id=shared["id"],
+        active_model_id="new-model",
+        fallbacks=[pointer, {"profile_id": "llm", "model_id": "llm-two"}],
+    )
+    services["task"].update(
+        mode="reference",
+        selection=pointer,
+        overrides={"title": {"mode": "reference", "selection": pointer}},
+    )
+    edit = {"kind": "provider", "ref": {"connection_id": "account"}, "delete": True}
+
+    with pytest.raises(ValueError, match="used by models"):
+        merge_registry_edit(catalog, edit)
+    result = merge_registry_edit(catalog, {**edit, "cascade": True})
+
+    assert result["connections"] == []
+    assert [p["id"] for p in result["services"]["llm"]["profiles"]] == ["llm"]
+    assert result["services"]["llm"]["active_profile_id"] == "llm"
+    assert result["services"]["llm"]["fallbacks"] == [{"profile_id": "llm", "model_id": "llm-two"}]
+    assert result["services"]["task"]["mode"] == "inherit"
+    assert "selection" not in result["services"]["task"]
+    assert "overrides" not in result["services"]["task"]
+
+
+def test_deleting_a_key_keeps_models_that_use_another_provider(tmp_path):
+    _, catalog = fixture(tmp_path)
+    catalog = merge_registry_edit(catalog, provider_edit())
+    ref = {"connection_id": "account", "binding": "custom"}
+    catalog["services"]["embedding"]["profiles"][0]["models"][1]["provider_ref"] = ref
+
+    result = merge_registry_edit(
+        catalog,
+        {
+            "kind": "provider",
+            "ref": {"service": "embedding", "profile_id": "embedding"},
+            "delete": True,
+            "cascade": True,
+        },
+    )
+
+    profile = result["services"]["embedding"]["profiles"][0]
+    assert [m["id"] for m in profile["models"]] == ["embedding-two"]
+    assert "api_key" not in profile
+    assert resolve_profile_provider(result, "embedding", profile, profile["models"][0])[
+        "api_key"
+    ] == ("new-secret")
+
+
+def test_several_models_save_together_and_only_a_named_one_becomes_default(tmp_path):
+    _, catalog = fixture(tmp_path)
+    catalog = merge_registry_edit(catalog, provider_edit())
+    ref = {"connection_id": "account", "binding": "custom"}
+    edit = {
+        "kind": "model",
+        "service": "llm",
+        "profile_id": "together",
+        "models": [
+            {"id": name, "model": name, "name": name, "provider_ref": ref} for name in ("a", "b")
+        ],
+    }
+
+    kept = merge_registry_edit(catalog, edit)["services"]["llm"]
+    switched = merge_registry_edit(catalog, {**edit, "default_id": "b"})["services"]["llm"]
+
+    assert [m["id"] for m in kept["profiles"][-1]["models"]] == ["a", "b"]
+    assert (kept["active_profile_id"], kept["active_model_id"]) == ("llm", "llm-one")
+    assert (switched["active_profile_id"], switched["active_model_id"]) == ("together", "b")
+
+
+def test_a_search_engine_can_be_added_and_made_default_in_one_save(tmp_path):
+    _, catalog = fixture(tmp_path)
+    catalog = merge_registry_edit(catalog, provider_edit(provider="bocha"))
+
+    search = merge_registry_edit(
+        catalog,
+        {
+            "kind": "model",
+            "service": "search",
+            "profile_id": "engine",
+            "default_id": "engine",
+            "config": {"provider_ref": {"connection_id": "account", "binding": "bocha"}},
+        },
+    )["services"]["search"]
+
+    assert search["active_profile_id"] == "engine"

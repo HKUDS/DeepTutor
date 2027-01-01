@@ -54,7 +54,7 @@ interface ChatSessionMenuProps {
   onOrganized: (row: SessionOrganization) => void;
   /** It now lives in another workspace; the page should follow it there. */
   onMoved: (row: SessionDetail) => void;
-  onDeleted: () => void;
+  onDeleted: (sessionId: string) => void;
 }
 
 export default function ChatSessionMenu({
@@ -169,7 +169,7 @@ export default function ChatSessionMenu({
       return;
     }
     void deleteSession(sessionId, workspaceId)
-      .then(onDeleted)
+      .then(() => onDeleted(sessionId))
       .catch((error: unknown) =>
         notify(error instanceof Error ? error.message : t("Couldn't delete this chat"), {
           tone: "error",

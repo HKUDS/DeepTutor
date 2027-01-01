@@ -8,34 +8,40 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Apple-Silicon.dmg"><img alt="Télécharger pour macOS (Apple Silicon)" src="../../assets/figs/badges/download-macos-apple-silicon.svg" height="32"></a>&nbsp;
-  <a href="https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Intel.dmg"><img alt="Télécharger pour macOS (Intel)" src="../../assets/figs/badges/download-macos-intel.svg" height="32"></a>&nbsp;
-  <a href="https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Windows-Setup.exe"><img alt="Télécharger pour Windows (x64)" src="../../assets/figs/badges/download-windows.svg" height="32"></a>&nbsp;
+  <a href="https://github.com/HKUDS/DeepTutor/releases/latest"><img alt="Download the desktop app" src="../../assets/figs/badges/download-desktop.svg" height="32"></a>&nbsp;
   <a href="https://deeptutor.info" target="_blank"><img alt="Documentation — deeptutor.info" src="../../assets/figs/badges/docs.svg" height="32"></a>
+  <img alt="" src="../../assets/figs/badges/divider.svg" height="32">
+  <img alt="Follow" src="../../assets/figs/badges/label-follow.svg" height="32">
+  <a href="https://x.com/itsdeeptutor"><img alt="X" title="X" src="../../assets/figs/badges/social-x.svg" height="32"></a>
+  <a href="https://www.xiaohongshu.com/search_result?keyword=itsdeeptutor"><img alt="Rednote" title="Rednote" src="../../assets/figs/badges/social-rednote.svg" height="32"></a>
+  <a href="https://www.instagram.com/itsdeeptutor/"><img alt="Instagram" title="Instagram" src="../../assets/figs/badges/social-instagram.png" height="32"></a>
+  <img alt="" src="../../assets/figs/badges/divider.svg" height="32">
+  <img alt="Join" src="../../assets/figs/badges/label-join.svg" height="32">
+  <a href="https://discord.gg/eRsjPgMU4t"><img alt="Discord" title="Discord" src="../../assets/figs/badges/social-discord.svg" height="32"></a>
+  <a href="../../assets/figs/community/feishu-group.png"><img alt="Feishu" title="Feishu" src="../../assets/figs/badges/social-feishu.png" height="32"></a>
+  <a href="https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink"><img alt="WeChat" title="WeChat" src="../../assets/figs/badges/social-wechat.png" height="32"></a>
 </p>
+
+---
 
 <p align="center">
-  <a href="../../README.md"><img alt="English" height="40" src="https://img.shields.io/badge/English-CDCFD4"></a>&nbsp;
-  <a href="README_CN.md"><img alt="简体中文" height="40" src="https://img.shields.io/badge/简体中文-CDCFD4"></a>&nbsp;
-  <a href="README_TW.md"><img alt="繁體中文" height="40" src="https://img.shields.io/badge/繁體中文-CDCFD4"></a>&nbsp;
-  <a href="README_JA.md"><img alt="日本語" height="40" src="https://img.shields.io/badge/日本語-CDCFD4"></a>&nbsp;
-  <a href="README_ES.md"><img alt="Español" height="40" src="https://img.shields.io/badge/Español-CDCFD4"></a>&nbsp;
-  <a href="README_FR.md"><img alt="Français" height="40" src="https://img.shields.io/badge/Français-BCDCF7"></a>&nbsp;
-  <a href="README_AR.md"><img alt="Arabic" height="40" src="https://img.shields.io/badge/Arabic-CDCFD4"></a>&nbsp;
-  <a href="README_RU.md"><img alt="Русский" height="40" src="https://img.shields.io/badge/Русский-CDCFD4"></a>&nbsp;
-  <a href="README_HI.md"><img alt="Hindi" height="40" src="https://img.shields.io/badge/Hindi-CDCFD4"></a>&nbsp;
-  <a href="README_PT.md"><img alt="Português" height="40" src="https://img.shields.io/badge/Português-CDCFD4"></a>&nbsp;
-  <a href="README_TH.md"><img alt="Thai" height="40" src="https://img.shields.io/badge/Thai-CDCFD4"></a>&nbsp;
-  <a href="README_PL.md"><img alt="Polski" height="40" src="https://img.shields.io/badge/Polski-CDCFD4"></a>
+  <a href="../../README.md"><img alt="English" width="61" src="https://img.shields.io/badge/English-CDCFD4"></a>
+  <a href="README_CN.md"><img alt="简体中文" width="69" src="https://img.shields.io/badge/简体中文-CDCFD4"></a>
+  <a href="README_TW.md"><img alt="繁體中文" width="69" src="https://img.shields.io/badge/繁體中文-CDCFD4"></a>
+  <a href="README_JA.md"><img alt="日本語" width="54" src="https://img.shields.io/badge/日本語-CDCFD4"></a>
+  <a href="README_ES.md"><img alt="Español" width="66" src="https://img.shields.io/badge/Español-CDCFD4"></a>
+  <a href="README_FR.md"><img alt="Français" width="69" src="https://img.shields.io/badge/Français-BCDCF7"></a>
+  <a href="README_AR.md"><img alt="Arabic" width="56" src="https://img.shields.io/badge/Arabic-CDCFD4"></a>
+  <a href="README_RU.md"><img alt="Русский" width="69" src="https://img.shields.io/badge/Русский-CDCFD4"></a>
+  <a href="README_HI.md"><img alt="Hindi" width="49" src="https://img.shields.io/badge/Hindi-CDCFD4"></a>
+  <a href="README_PT.md"><img alt="Português" width="81" src="https://img.shields.io/badge/Português-CDCFD4"></a>
+  <a href="README_TH.md"><img alt="Thai" width="41" src="https://img.shields.io/badge/Thai-CDCFD4"></a>
+  <a href="README_PL.md"><img alt="Polski" width="51" src="https://img.shields.io/badge/Polski-CDCFD4"></a>
 </p>
-
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](../../LICENSE) [![GitHub release](https://img.shields.io/github/v/release/HKUDS/DeepTutor?style=flat-square&color=brightgreen)](https://github.com/HKUDS/DeepTutor/releases) [![arXiv](https://img.shields.io/badge/arXiv-2604.26962-b31b1b?style=flat-square&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2604.26962) [![Discord](https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/eRsjPgMU4t) [![Feishu](https://img.shields.io/badge/Feishu-Group-00D4AA?style=flat-square&logo=feishu&logoColor=white)](../../assets/figs/community/feishu-group.png) [![WeChat](https://img.shields.io/badge/WeChat-Group-07C160?style=flat-square&logo=wechat&logoColor=white)](https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink)
 
 [Fonctionnalités](#-fonctionnalités-clés) · [Démarrage](#-démarrage) · [Explorer](#-explorer-deeptutor) · [CLI](#%EF%B8%8F-deeptutor-cli--interface-native-à-lagent) · [Écosystème](#-écosystème--eduhub--la-communauté-de-compétences) · [Communauté](#-communauté)
 
 </div>
-
----
 
 > 🤝 **Nous recrutons activement des mainteneurs !** Consultez le [Guide de contribution](../../CONTRIBUTING.md#join-the-team) pour connaître les rôles, les prérequis et la procédure de candidature.
 
@@ -59,6 +65,18 @@
       </a>
     </td>
     <td valign="middle">ModelGo est une plateforme d'API IA qui offre un accès unifié aux principaux modèles, notamment Claude, GPT, Gemini et DeepSeek (40 % de réduction sur v4.1 Flash). <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">Inscrivez-vous</a> et recevez jusqu'à 25 $ de bonus lors de votre recharge.</td>
+  </tr>
+  <tr>
+    <td width="240" align="center" valign="middle">
+      <a href="https://modelflare.dev/sign-up?utm_source=github&amp;utm_campaign=deeptutor">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/modelflare-dark.svg">
+          <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/modelflare.svg">
+          <img src="../../assets/figs/partners/modelflare.svg" alt="Modelflare" height="38">
+        </picture>
+      </a>
+    </td>
+    <td valign="middle">Modelflare propose plus de 200 modèles de texte, d'image et de vidéo à bas coût, jusqu'à 85 % de succès de cache garantis sur GPT et un remboursement sans justification sous 24 heures. <a href="https://modelflare.dev/sign-up?utm_source=github&amp;utm_campaign=deeptutor">Inscrivez-vous</a> et recevez 0,25 $ ; une recharge de 20 $ donne accès aux tarifs GPT ×0,015, et de 50 $ aux tarifs Claude ×0,1.</td>
   </tr>
 </table>
 
@@ -86,13 +104,15 @@
   <a href="#politiques-des-sponsors-et-partenaires">Pourquoi est-ce affiché ?</a>
 </p>
 
-### 📰 Actualités
+<details>
+<summary><b>📰 Actualités</b></summary>
 
-- **2026-10-28** 🚀 **DeepTutor v1.7.0** est arrivé ! Un nouveau look, une navigation plus fluide et des outils d'apprentissage qui fonctionnent mieux ensemble.
+- **2026-12-29** 🚀 **DeepTutor v1.8.0 est disponible !** Nouvelle interface concentrée avec barre d'onglets, configuration rapide et unifiée des modèles, limites de contexte et compactage des sessions, pages HTML interactives et EduHub dans le chat, bases de connaissances MCP et Zotero, améliorations de la banque de questions et du parcours de maîtrise, interface en espagnol et en russe, et zone de notification Windows.
 - **2026-05-22** 🌐 Site de documentation officiel en ligne sur [**deeptutor.info**](https://deeptutor.info/) — guides, références et présentations des capacités en un seul endroit.
 - **2026-04-10** 📄 Notre article est en ligne sur arXiv — lisez le [preprint](https://arxiv.org/abs/2604.26962) pour découvrir la conception et les idées derrière DeepTutor.
-- **2026-01-01** 🎊 Bonne Année ! Rejoignez notre [Discord](https://discord.gg/eRsjPgMU4t), [WeChat](https://github.com/HKUDS/DeepTutor/issues/78) ou les [Discussions](https://github.com/HKUDS/DeepTutor/discussions) — façonnons DeepTutor ensemble.
 - **2025-12-29** 🎓 DeepTutor est officiellement lancé !
+
+</details>
 
 ## ✨ Fonctionnalités Clés
 
@@ -109,7 +129,7 @@ DeepTutor est un espace de travail d'apprentissage natif à l'agent qui relie le
 
 ## 🚀 Démarrage
 
-Choisissez le chemin d'installation qui correspond à votre façon d'utiliser DeepTutor. Les installations depuis un terminal partagent un même répertoire d'exécution : les paramètres privés résident dans `data/user/settings/` sous le répertoire de lancement, ou sous `DEEPTUTOR_HOME` / `deeptutor start --home` lorsqu'ils sont définis explicitement. Après avoir démarré l'application, configurez un fournisseur et un modèle dans **Paramètres → Fournisseurs** et **Modèles de langage**.
+Choisissez le chemin d'installation qui correspond à votre façon d'utiliser DeepTutor. Les installations depuis un terminal partagent un même répertoire d'exécution : les paramètres privés résident dans `data/user/settings/` sous le répertoire de lancement, ou sous `DEEPTUTOR_HOME` / `deeptutor start --home` lorsqu'ils sont définis explicitement. Après avoir démarré l'application, configurez un fournisseur et un modèle dans **Paramètres → Configuration rapide** et **Configuration des modèles** (ou **Modèles de langage**).
 
 ### Laissez votre agent effectuer la configuration
 
@@ -187,7 +207,7 @@ python3 -m venv .venv && source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements/full.txt
 python -m pip install -e . --no-deps
-( cd web && npm ci --legacy-peer-deps )
+( cd web && npm ci )
 deeptutor init
 deeptutor start --dev
 ```
@@ -295,7 +315,7 @@ Avec le profil complet, l'accueil garde **Chat**, **Ask Questions**, **Quiz**, *
 <img src="../../assets/figs/web-dev/co-writer.png" alt="Pages du carnet d’apprentissage" width="900">
 </div>
 
-Le carnet d'apprentissage, anciennement Co-Writer, organise vos propres écrits en pages, sous-pages et blocs dans l'espace de travail actif. Importez des documents Word, organisez une arborescence de pages et insérez des enregistrements originaux des Favoris comme preuves. Les pages affichent leur état d'enregistrement et s'exportent en Markdown ou en Word ; le contenu interactif devient statique dans Word.
+Le carnet d'apprentissage, anciennement Co-Writer, organise vos propres écrits en pages, sous-pages et blocs dans l'espace de travail actif. Importez des documents Word, des fichiers Markdown ou du texte extrait de PDF, organisez une arborescence de pages et insérez des enregistrements originaux des Favoris comme preuves. Les pages affichent leur état d'enregistrement et s'exportent en Markdown ou en Word ; le contenu interactif devient statique dans Word.
 
 **Exporter les cartes mémoire vers Anki.** Les pages du carnet peuvent contenir des Flash Cards. Sur une page qui en contient, ouvrez le menu de la page et choisissez **Exporter les cartes mémoire (Anki)**. Dans la file de révision du carnet, choisissez **Tout exporter pour Anki**. Dans Anki, utilisez **Fichier → Importer** et sélectionnez le fichier `.txt` téléchargé. Les cartes arrivent dans un paquet nommé `DeepTutor::<note title>` avec les champs recto/verso, les tags et les formules mathématiques préservés. Réimporter le même fichier met à jour les cartes existantes au lieu de les dupliquer. Le calendrier de révision propre à DeepTutor n'est pas inclus.
 
@@ -376,7 +396,7 @@ Le moteur LightRAG intégré s'installe avec `pip install 'deeptutor[rag-lightra
 
 Les requêtes LightRAG natives et l'indexation incrémentielle nécessitent la configuration d'embedding enregistrée par l'index publié, incluant le modèle, la dimension et l'identité du point de terminaison. Si elle change, restaurez la configuration d'origine ou reconstruisez avec l'embedding actuel ; les index sans identité d'embedding enregistrée nécessitent une reconstruction. Les vues de détail de la base de connaissances et de version d'index affichent des conseils de récupération, tandis que les fichiers restent disponibles pour la consultation et le téléchargement.
 
-Les réponses HTTP d’embedding compatibles OpenAI dont les vecteurs comportent des indices explicites sont remises dans l’ordre des entrées. Les indices répétés, manquants ou invalides sont rejetés avant que les vecteurs ne parviennent à l’indexation ; les réponses de proxy sans indices conservent l’ordre positionnel. Si une passerelle renvoyait auparavant des vecteurs indexés dans un ordre différent, reconstruisez les index concernés pour remplacer les anciennes associations entre textes et vecteurs. Les fichiers d’index existants sont préservés.
+Les réponses HTTP d’embedding compatibles OpenAI dont les vecteurs comportent des indices explicites sont remises dans l’ordre des entrées. Si seul `index: 0` manque et que chacun des autres indices apparaît exactement une fois, DeepTutor le déduit. Il rejette toute autre omission, les doublons et les indices invalides. Les réponses sans indices conservent leur ordre d’origine. Si une passerelle renvoyait auparavant des vecteurs indexés dans un ordre différent, reconstruisez les index concernés pour remplacer les anciennes associations entre textes et vecteurs. Les fichiers d’index existants sont préservés.
 
 **Évaluer une base de connaissances.** Avec plusieurs moteurs disponibles, « lequel récupère le mieux les informations ici ? » est une question empirique — à laquelle `deeptutor kb eval` apporte une réponse. Rédigez un jeu de questions-réponses (un objet JSON par ligne : une `query` et les passages `gold` qu'une récupération idéale devrait renvoyer), puis évaluez la KB avec `deeptutor kb eval <name> --dataset qa.jsonl --top-k 5 [--mode hybrid] [--save baseline.json]`. Chaque cas est interrogé par le même chemin qu'un tour de chat ; ses citations classées sont comparées aux passages de référence par correspondance exacte du texte ou recouvrement lexical (les seuils sont réglables avec `--min-ratio` ; l'équivalence sémantique n'est pas évaluée), et l'exécution affiche **Recall@k / Precision@k / nDCG@k / MRR / MAP / Hit@k**. Les métriques sont des fonctions pures du classement ; aucun modèle ne juge la sortie. Comparez les rapports enregistrés avec `deeptutor kb eval-diff baseline.json candidate.json` pour connaître les changements par métrique et par cas. Utilisez `--rewrite off` ou `--rewrite standalone` avec `kb eval` pour comparer les requêtes originales et réécrites ; les rapports conservent la provenance de la réécriture. Les cas dont la recherche a échoué (index manquant, identifiants incorrects) n'ont pas de score et sont signalés séparément au lieu de faire baisser les moyennes. PageIndex utilise le raisonnement pour la récupération et ne renvoie pas de fragments classés ; il est donc exclu.
 
@@ -605,7 +625,7 @@ SID=$(deeptutor run deep_research "Survey 2026 papers on RAG" \
 deeptutor run deep_question "Quiz me on that survey" --session "$SID" --format json
 ```
 
-Le dépôt inclut un [`SKILL.md`](../../SKILL.md) racine — un document de passation concis pour la CLI. Demandez explicitement à votre agent de le lire ; son [guide de configuration par un agent](../../docs-for-dev/AGENT_SETUP.md) couvre l’installation et la configuration. Vous pouvez aussi envelopper `deeptutor run` comme un outil dans une boucle LangChain / AutoGen. Recettes complètes : [Agent Handoff](https://deeptutor.info/docs/cli/agent-handoff/).
+Le dépôt inclut un [`SKILL.md`](../../SKILL.md) racine — un document de passation concis pour la CLI. Demandez explicitement à votre agent de le lire ; son [guide de configuration par un agent](../../docs-for-dev/AGENT_SETUP.md) couvre l’installation et la configuration. Vous pouvez aussi envelopper `deeptutor run` comme un outil dans une boucle LangChain / AutoGen. Recettes complètes : [Agent Handoff](https://deeptutor.info/docs/developers/guides/agent-handoff/).
 
 </details>
 
@@ -624,7 +644,7 @@ Cette option vaut `false` par défaut. Elle fonctionne également avec `output_m
 
 Pour les tours SDK, transmettez `config={"enable_visual_review": True}` dans la `TurnRequest` envoyée à `DeepTutorApp.start_turn()`. Les clients API utilisent le même objet `config` avec la valeur JSON `true`. Pour les blocs d'animation des livres, définissez `params={"enable_visual_review": True}` sur le `Block` d'animation.
 
-La révision ajoute des appels au modèle de vision et peut ajouter des appels de réparation et de nouveaux rendus, ce qui augmente le coût et la latence. Elle utilise la limite existante de quatre tentatives, avec un délai de 120 secondes pour la révision et de 180 secondes pour la réparation. Si aucune image n'est disponible ou si le modèle de révision configuré ne peut pas inspecter les images, la révision est ignorée avec un résumé. Une révision infructueuse après toutes les tentatives renvoie le meilleur rendu disponible et son résultat de révision en échec ; un dépassement de délai de révision suit le chemin existant d'erreur et de nouvelle tentative de rendu. Les résultats de capacité exposent `render.visual_review` ; les blocs de livre conservent les mêmes données de révision dans `metadata.visual_review` (`null` lorsque la révision n'a pas été exécutée).
+La révision ajoute des appels au modèle de vision et peut ajouter des appels de réparation et de nouveaux rendus, ce qui augmente le coût et la latence. Elle utilise la limite existante de quatre tentatives, avec un délai de 120 secondes pour la révision. Chaque tentative de réparation dispose par défaut de 180 secondes. Vous pouvez régler ce délai entre 1 et 3600 secondes dans les paramètres de Math Animator. Si aucune image n'est disponible ou si le modèle de révision configuré ne peut pas inspecter les images, la révision est ignorée avec un résumé. Une révision infructueuse après toutes les tentatives renvoie le meilleur rendu disponible et son résultat de révision en échec ; un dépassement de délai de révision suit le chemin existant d'erreur et de nouvelle tentative de rendu. Les résultats de capacité exposent `render.visual_review` ; les blocs de livre conservent les mêmes données de révision dans `metadata.visual_review` (`null` lorsque la révision n'a pas été exécutée).
 
 </details>
 
@@ -646,7 +666,7 @@ Le tableau couvre l’installation complète et les extensions optionnelles ; le
 | `deeptutor chat` | REPL interactif avec contrôles de capacité, outil, KB, carnet et historique |
 | `deeptutor partner list/create/start/stop` | Gérer les partners connectés à IM |
 | `deeptutor kb list/info/create/connect-kiwix/add/search/eval/eval-diff/set-default/delete/list-sources/sync` | Gérer les bases de connaissances, connecter des archives Kiwix, évaluer et comparer les exécutions de récupération et synchroniser les sources GitHub/web enregistrées (avec les commandes d'ajout et de suppression de sources) |
-| `deeptutor skill search/install/list/remove/login/logout/publish/update` | Gérer les compétences, installer depuis les hubs et publier les siennes (`eduhub:<slug>` par défaut, voir Écosystème) |
+| `deeptutor skill search/install/list/remove` | Gérer les compétences et installer depuis les hubs (`eduhub:<slug>` par défaut, voir Écosystème) |
 | `deeptutor memory show/clear` | Inspecter les documents de mémoire L2/L3 ou effacer la mémoire L1/toute |
 | `deeptutor session list/show/open/rename/delete` | Gérer les sessions partagées |
 | `deeptutor notebook list/create/show/add-md/replace-md/remove-record` | Gérer les carnets depuis des fichiers Markdown |
@@ -714,31 +734,31 @@ Codex peut installer [`plugins/deeptutor`](../../plugins/deeptutor) depuis le [m
 
 ## 🧩 Écosystème — EduHub & la Communauté de Compétences
 
-Les compétences DeepTutor utilisent le format ouvert **Agent-Skills** — un dossier avec un livret de jeu `SKILL.md` (frontmatter YAML + Markdown) et des fichiers de référence optionnels. Rien dans ce format n'est spécifique à DeepTutor, donc tout registre qui parle le format devient une source pour votre bibliothèque. DeepTutor inclut **[EduHub](https://eduhub.deeptutor.info/)** — notre propre registre de compétences axé sur l'éducation — configuré comme hub par défaut.
+Les compétences DeepTutor utilisent le format ouvert **Agent-Skills** — un dossier avec un livret de jeu `SKILL.md` (frontmatter YAML + Markdown) et des fichiers de référence optionnels. Rien dans ce format n'est spécifique à DeepTutor, donc tout registre qui parle le format devient une source pour votre bibliothèque. DeepTutor inclut **[EduHub](https://deeptutor.info/eduhub/)** — notre propre registre de compétences axé sur l'éducation — configuré comme hub par défaut.
 
 <details>
 <summary><b>EduHub — l'écosystème de compétences de DeepTutor</b></summary>
 
-[**EduHub**](https://eduhub.deeptutor.info/) est le hub communautaire que DeepTutor a lancé pour partager des compétences d'agent orientées enseignement — tuteurs socratiques, constructeurs de fiches, retours sur les essais, plans d'examen, explicateurs de concepts, et plus encore. Il est intégré à DeepTutor, il n'y a donc rien à configurer : un slug nu ou un préfixe `eduhub:` le résout.
+[**EduHub**](https://deeptutor.info/eduhub/) est le hub communautaire que DeepTutor a lancé pour partager des compétences d'agent orientées enseignement et des leçons HTML interactives — tuteurs socratiques, constructeurs de fiches, retours sur les essais, plans d'examen, explicateurs de concepts et simulations. Il est intégré à DeepTutor, il n'y a donc rien à configurer : le chat peut rechercher et présenter des ressources EduHub directement sous forme de cartes, et un slug nu ou un préfixe `eduhub:` le résout.
 
-**Trouver et installer** — dans le navigateur, ouvrez **Personnalisation → Compétences → Importer depuis EduHub** pour parcourir le catalogue et télécharger une compétence directement dans votre bibliothèque. Depuis le terminal :
+**Trouver et installer** — dans le navigateur, ouvrez **Menu du compte → Applications et extensions → Compétences → Importer depuis EduHub** pour parcourir le catalogue et télécharger une compétence directement dans votre bibliothèque. Depuis le terminal :
 
 ```bash
 deeptutor skill search "socratic tutor"               # search EduHub (the default hub)
 deeptutor skill install socratic-tutor                # fetch → verify → register
-deeptutor skill install eduhub:socratic-tutor@1.2.0   # pin a hub and a version
+deeptutor skill install eduhub:socratic-tutor@1.0.1   # pin a hub and a version
 deeptutor skill list                                  # local skills with their hub provenance
 ```
 
-**Publiez la vôtre** — emballez un `SKILL.md` et partagez-le avec la communauté :
+**Publiez la vôtre** — ouvrez une pull request qui ajoute le dossier de votre compétence ; la page [Contribuer](https://deeptutor.info/contribute/) vous guide (vous ou votre agent de code) :
 
-```bash
-deeptutor skill login                                 # browser sign-in to EduHub
-deeptutor skill publish ./my-skill                    # interactive: pick a track + tags, then upload
-deeptutor skill update                                # roll back or release a new version
+```text
+eduhub/skills/<github-username>/<skill-name>/
+├── SKILL.md        # the skill (Agent Skills format; name = folder name)
+└── eduhub.json     # catalog card: owner, category, version, license
 ```
 
-EduHub est également un registre autonome compatible ClawHub, de sorte que les agents qui ne sont pas DeepTutor (Claude Code, Codex, …) peuvent l'utiliser directement via le CLI `eduhub` — `npx eduhub install socratic-tutor`.
+Chaque téléchargement EduHub se décompresse en un dossier Agent Skills standard, que les agents autres que DeepTutor (Claude Code, Codex, …) peuvent utiliser tel quel — et une compétence écrite pour eux peut être soumise sans modification.
 
 </details>
 
@@ -749,7 +769,7 @@ Quelle que soit la source, chaque importation passe la **même porte de sécurit
 
 - le **verdict de sécurité** du registre est vérifié en premier — les paquets signalés sont refusés sauf si vous passez `--allow-unverified` ;
 - les archives sont extraites de manière défensive avec des contrôles de traversée de chemin, de nombre d'entrées, de taille, de taux de compression, de suffixe et de lien symbolique ; les bits exécutables sont supprimés, tandis que les fichiers sans extension restent autorisés ;
-- le frontmatter est normalisé selon le schéma de DeepTutor et `always:` est **supprimé**, donc une compétence téléchargée ne peut jamais se forcer dans chaque prompt système ;
+- le frontmatter est normalisé au format [Agent Skills](https://agentskills.io/specification) et le drapeau d'injection permanente est **supprimé**, donc une compétence téléchargée ne peut jamais se forcer dans chaque prompt système ;
 - la provenance — hub, version, verdict et heure d'installation — est écrite dans `.hub-lock.json` pour les audits et les mises à jour.
 
 Dans les déploiements multi-utilisateur, les importations depuis le navigateur arrivent dans la couche de compétences de l'appelant authentifié, tandis que les installations via la CLI et la console d'administration ciblent l'espace de travail du propriétaire/administrateur ; les compétences administrateur restent masquées et en lecture seule pour les utilisateurs ordinaires jusqu'à leur attribution.
@@ -783,20 +803,26 @@ Nous espérons que DeepTutor puisse itérer de manière indépendante, libre et 
 
 <table>
   <tr>
-    <td align="center"><a href="https://github.com/pancacake"><img src="https://avatars.githubusercontent.com/u/150592536?v=4&s=80" width="80" height="80" alt="Bingxi Zhao"><br><strong>Bingxi Zhao</strong></a></td>
-    <td align="center"><a href="https://github.com/TyrionH-is-coding"><img src="https://avatars.githubusercontent.com/u/275607548?v=4&s=80" width="80" height="80" alt="Xingyu Hou"><br><strong>Xingyu Hou</strong></a></td>
-    <td align="center"><a href="https://github.com/zzhtx258"><img src="https://avatars.githubusercontent.com/u/175302980?v=4&s=80" width="80" height="80" alt="Jiahao Zhang"><br><strong>Jiahao Zhang</strong></a></td>
-    <td align="center"><a href="https://github.com/ZQR1101"><img src="https://avatars.githubusercontent.com/u/278034003?v=4&s=80" width="80" height="80" alt="ZQR1101"><br><strong>ZQR1101</strong></a></td>
-    <td align="center"><a href="https://github.com/zszz3"><img src="https://avatars.githubusercontent.com/u/91608029?v=4&s=80" width="80" height="80" alt="zszz3"><br><strong>zszz3</strong></a></td>
-    <td align="center"><a href="https://github.com/AleFlyX"><img src="https://avatars.githubusercontent.com/u/167876494?v=4&s=80" width="80" height="80" alt="AleFlyX"><br><strong>AleFlyX</strong></a></td>
+    <td align="center"><a href="https://github.com/ZQR1101"><img src="https://avatars.githubusercontent.com/u/278034003?v=4&s=80" width="80" height="80" alt="ZQR1101"><br><strong>ZQR1101</strong></a><br><sub>Maintainer</sub></td>
+    <td align="center"><a href="https://github.com/zszz3"><img src="https://avatars.githubusercontent.com/u/91608029?v=4&s=80" width="80" height="80" alt="zszz3"><br><strong>zszz3</strong></a><br><sub>Maintainer</sub></td>
+    <td align="center"><a href="https://github.com/AleFlyX"><img src="https://avatars.githubusercontent.com/u/167876494?v=4&s=80" width="80" height="80" alt="AleFlyX"><br><strong>AleFlyX</strong></a><br><sub>Maintainer</sub></td>
+    <td align="center"><a href="https://github.com/Qiuner"><img src="https://avatars.githubusercontent.com/u/149919158?v=4&s=80" width="80" height="80" alt="Qiuner"><br><strong>Qiuner</strong></a><br><sub>Maintainer</sub></td>
+    <td align="center"><a href="https://github.com/OrdoAbChao7"><img src="https://avatars.githubusercontent.com/u/58732249?v=4&s=80" width="80" height="80" alt="OrdoAbChao7"><br><strong>OrdoAbChao7</strong></a><br><sub>Maintainer</sub></td>
+    <td align="center"><a href="https://github.com/JinhangHE126"><img src="https://avatars.githubusercontent.com/u/92627816?v=4&s=80" width="80" height="80" alt="JinhangHE126"><br><strong>JinhangHE126</strong></a><br><sub>Maintainer</sub></td>
   </tr>
   <tr>
-    <td align="center"><a href="https://github.com/Qiuner"><img src="https://avatars.githubusercontent.com/u/149919158?v=4&s=80" width="80" height="80" alt="Qiuner"><br><strong>Qiuner</strong></a></td>
-    <td align="center"><a href="https://github.com/OrdoAbChao7"><img src="https://avatars.githubusercontent.com/u/58732249?v=4&s=80" width="80" height="80" alt="OrdoAbChao7"><br><strong>OrdoAbChao7</strong></a></td>
-    <td align="center"><a href="https://github.com/JinhangHE126"><img src="https://avatars.githubusercontent.com/u/92627816?v=4&s=80" width="80" height="80" alt="JinhangHE126"><br><strong>JinhangHE126</strong></a></td>
-    <td align="center"><a href="https://github.com/panghufattiger996-maker"><img src="https://avatars.githubusercontent.com/u/273328597?v=4&s=80" width="80" height="80" alt="panghufattiger996-maker"><br><strong>panghufattiger996-maker</strong></a></td>
-    <td align="center"><a href="https://github.com/LIziak112"><img src="https://avatars.githubusercontent.com/u/129184753?v=4&s=80" width="80" height="80" alt="LIziak112"><br><strong>LIziak112</strong></a></td>
-    <td align="center"><a href="https://github.com/Frant1cc"><img src="https://avatars.githubusercontent.com/u/159453313?v=4&s=80" width="80" height="80" alt="Frant1cc"><br><strong>Frant1cc</strong></a></td>
+    <td align="center"><a href="https://github.com/TyrionH-is-coding"><img src="https://avatars.githubusercontent.com/u/275607548?v=4&s=80" width="80" height="80" alt="Xingyu Hou"><br><strong>Xingyu Hou</strong></a><br><sub>Community Ops</sub></td>
+    <td align="center"><a href="https://github.com/panghufattiger996-maker"><img src="https://avatars.githubusercontent.com/u/273328597?v=4&s=80" width="80" height="80" alt="panghufattiger996-maker"><br><strong>panghufattiger996-maker</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/LIziak112"><img src="https://avatars.githubusercontent.com/u/129184753?v=4&s=80" width="80" height="80" alt="LIziak112"><br><strong>LIziak112</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/Frant1cc"><img src="https://avatars.githubusercontent.com/u/159453313?v=4&s=80" width="80" height="80" alt="Frant1cc"><br><strong>Frant1cc</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/evan188199-tech"><img src="https://avatars.githubusercontent.com/u/238371241?v=4&s=80" width="80" height="80" alt="evan188199-tech"><br><strong>evan188199-tech</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/Antonio-Faure"><img src="https://avatars.githubusercontent.com/u/209759495?v=4&s=80" width="80" height="80" alt="Antonio-Faure"><br><strong>Antonio-Faure</strong></a><br><sub>Contributor</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/rudycelekli"><img src="https://avatars.githubusercontent.com/u/47457359?v=4&s=80" width="80" height="80" alt="rudycelekli"><br><strong>rudycelekli</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/stefanielizeth73-art"><img src="https://avatars.githubusercontent.com/u/240744009?v=4&s=80" width="80" height="80" alt="stefanielizeth73-art"><br><strong>stefanielizeth73-art</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/lytanjie"><img src="https://avatars.githubusercontent.com/u/18165762?v=4&s=80" width="80" height="80" alt="lytanjie"><br><strong>lytanjie</strong></a><br><sub>Contributor</sub></td>
+    <td align="center"><a href="https://github.com/MohammadHijjawi97"><img src="https://avatars.githubusercontent.com/u/51020382?v=4&s=80" width="80" height="80" alt="MohammadHijjawi97"><br><strong>MohammadHijjawi97</strong></a><br><sub>Contributor</sub></td>
   </tr>
 </table>
 

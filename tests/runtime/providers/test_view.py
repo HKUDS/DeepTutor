@@ -329,3 +329,354 @@ async def test_workspace_can_disable_owned_mcp_without_grant_escalation(registry
     )
     assert not disabled.pool
     assert not (await disabled.registry.execute("mcp_gh_search")).success
+
+
+class _StatusManager(_FakeManager):
+    def __init__(
+        self,
+        *,
+        statuses: dict[str, list[dict[str, Any]]] | None = None,
+        scope_error: Exception | None = None,
+        status_error: Exception | None = None,
+    ) -> None:
+        super().__init__()
+        self.statuses = statuses or {}
+        self.scope_error = scope_error
+        self.status_error = status_error
+
+    async def ensure_scope(self, owner: str) -> list[_McpTool]:
+        self.scope_calls.append(owner)
+        if self.scope_error is not None:
+            raise self.scope_error
+        if self.scope_delay:
+            await asyncio.sleep(self.scope_delay)
+        return self.scopes.get(owner, [])
+
+    def status(self, owner: str = "_shared") -> list[dict[str, Any]]:
+        if self.status_error is not None:
+            raise self.status_error
+        return list(self.statuses.get(owner, []))
+
+
+@pytest.mark.asyncio
+async def test_slow_personal_server_timeout_retains_loaded_tools(
+    registry, monkeypatch, _stub_providers
+) -> None:
+    """A timed-out personal scope must not erase previously loaded tools."""
+    from deeptutor.runtime.providers import view as view_module
+
+    monkeypatch.setattr(view_module, "_OWNER_SCOPE_TIMEOUT_S", 0.01)
+    _grant(monkeypatch, None)
+    _stub_providers.scope_delay = 1.0
+    _stub_providers.scopes["u_ada"] = [_McpTool("mcp_slow_thing", "slow")]
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.load_loaded_tools",
+        lambda session_id: {"mcp_gh_search", "mcp_slow_thing"},
+    )
+    written: list[set[str]] = []
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.session_state.record_loaded_tools",
+        lambda session_id, names, **_: written.append(set(names)),
+    )
+
+    view = await build_tool_view(
+        base_registry=registry,
+        scope=ToolScope(owner_id="u_ada", session_id="s"),
+    )
+    live: list[dict[str, Any]] = []
+    view.attach(live)
+    assert [s["function"]["name"] for s in live] == ["mcp_gh_search"]
+    assert written == []
+
+    # Loading another tool in the same turn must still keep mcp_slow_thing on disk.
+    assert view.loader is not None
+    view.loader.load(["mcp_pageindex_search"])
+    assert written[-1] == {"mcp_gh_search", "mcp_pageindex_search", "mcp_slow_thing"}
+
+    # Next healthy turn restores mcp_slow_thing automatically.
+    _stub_providers.scope_delay = 0.0
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.load_loaded_tools",
+        lambda session_id: set(written[-1]),
+    )
+    recovered = await build_tool_view(
+        base_registry=registry,
+        scope=ToolScope(owner_id="u_ada", session_id="s"),
+    )
+    recovered_live: list[dict[str, Any]] = []
+    recovered.attach(recovered_live)
+    assert {s["function"]["name"] for s in recovered_live} == {
+        "mcp_gh_search",
+        "mcp_pageindex_search",
+        "mcp_slow_thing",
+    }
+
+
+@pytest.mark.asyncio
+async def test_personal_scope_exception_retains_loaded_tools(registry, monkeypatch) -> None:
+    manager = _StatusManager(scope_error=RuntimeError("boom"))
+    monkeypatch.setattr("deeptutor.services.mcp.get_mcp_manager", lambda: manager)
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.load_loaded_tools",
+        lambda session_id: {"mcp_gh_search", "mcp_slow_thing"},
+    )
+    written: list[set[str]] = []
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.session_state.record_loaded_tools",
+        lambda session_id, names, **_: written.append(set(names)),
+    )
+    _grant(monkeypatch, None)
+
+    view = await build_tool_view(
+        base_registry=registry,
+        scope=ToolScope(owner_id="u_ada", session_id="s"),
+    )
+    live: list[dict[str, Any]] = []
+    view.attach(live)
+    assert [s["function"]["name"] for s in live] == ["mcp_gh_search"]
+    assert written == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_status", ["error", "connecting", "needs_auth"])
+async def test_unavailable_server_status_retains_loaded_tools(
+    registry, monkeypatch, bad_status: str
+) -> None:
+    manager = _StatusManager(
+        statuses={
+            "_shared": [
+                {"name": "gh", "status": "connected"},
+                {"name": "down", "status": bad_status},
+            ]
+        }
+    )
+    monkeypatch.setattr("deeptutor.services.mcp.get_mcp_manager", lambda: manager)
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.load_loaded_tools",
+        lambda session_id: {"mcp_gh_search", "mcp_down_query"},
+    )
+    written: list[set[str]] = []
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.session_state.record_loaded_tools",
+        lambda session_id, names, **_: written.append(set(names)),
+    )
+    _grant(monkeypatch, None)
+
+    view = await build_tool_view(base_registry=registry, scope=ToolScope(session_id="s"))
+    live: list[dict[str, Any]] = []
+    view.attach(live)
+    assert [s["function"]["name"] for s in live] == ["mcp_gh_search"]
+    assert written == []
+
+    # Once all configured servers are connected, genuinely removed tools are pruned.
+    manager.statuses["_shared"] = [{"name": "gh", "status": "connected"}]
+    clean_view = await build_tool_view(base_registry=registry, scope=ToolScope(session_id="s"))
+    clean_live: list[dict[str, Any]] = []
+    clean_view.attach(clean_live)
+    assert [s["function"]["name"] for s in clean_live] == ["mcp_gh_search"]
+    assert written == [{"mcp_gh_search"}]
+
+
+@pytest.mark.asyncio
+async def test_unavailable_account_server_status_retains_loaded_tools(
+    registry, monkeypatch
+) -> None:
+    manager = _StatusManager(
+        statuses={
+            "_shared": [{"name": "gh", "status": "connected"}],
+            "u_ada": [{"name": "personal", "status": "error"}],
+        }
+    )
+    monkeypatch.setattr("deeptutor.services.mcp.get_mcp_manager", lambda: manager)
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.load_loaded_tools",
+        lambda session_id: {"mcp_gh_search", "mcp_personal_query"},
+    )
+    written: list[set[str]] = []
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.session_state.record_loaded_tools",
+        lambda session_id, names, **_: written.append(set(names)),
+    )
+    _grant(monkeypatch, None)
+
+    view = await build_tool_view(
+        base_registry=registry,
+        scope=ToolScope(owner_id="u_ada", session_id="s"),
+    )
+    live: list[dict[str, Any]] = []
+    view.attach(live)
+    assert [s["function"]["name"] for s in live] == ["mcp_gh_search"]
+    assert written == []
+
+
+@pytest.mark.asyncio
+async def test_explicit_grant_missing_tool_retained_during_incomplete_discovery(
+    registry, monkeypatch
+) -> None:
+    manager = _StatusManager(
+        statuses={
+            "_shared": [{"name": "gh", "status": "connected"}, {"name": "down", "status": "error"}]
+        }
+    )
+    monkeypatch.setattr("deeptutor.services.mcp.get_mcp_manager", lambda: manager)
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.load_loaded_tools",
+        lambda session_id: {"mcp_gh_search", "mcp_down_query"},
+    )
+    written: list[set[str]] = []
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.session_state.record_loaded_tools",
+        lambda session_id, names, **_: written.append(set(names)),
+    )
+    _grant(monkeypatch, {"mcp_gh_search", "mcp_down_query"})
+
+    view = await build_tool_view(base_registry=registry, scope=ToolScope(session_id="s"))
+    live: list[dict[str, Any]] = []
+    view.attach(live)
+    assert [s["function"]["name"] for s in live] == ["mcp_gh_search"]
+    assert written == []
+
+
+@pytest.mark.asyncio
+async def test_status_inspection_exception_keeps_healthy_tools_and_retains_state(
+    registry, monkeypatch
+) -> None:
+    manager = _StatusManager(status_error=RuntimeError("status unavailable"))
+    monkeypatch.setattr("deeptutor.services.mcp.get_mcp_manager", lambda: manager)
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.load_loaded_tools",
+        lambda session_id: {"mcp_gh_search", "mcp_down_query"},
+    )
+    written: list[set[str]] = []
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.session_state.record_loaded_tools",
+        lambda session_id, names, **_: written.append(set(names)),
+    )
+    _grant(monkeypatch, None)
+
+    view = await build_tool_view(base_registry=registry, scope=ToolScope(session_id="s"))
+    assert {t.name for t in view.pool} == {"mcp_gh_search", "mcp_pageindex_search"}
+    live: list[dict[str, Any]] = []
+    view.attach(live)
+    assert [s["function"]["name"] for s in live] == ["mcp_gh_search"]
+    assert written == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "payload",
+    [None, {}, [None], [{"status": "oops"}], [{"status": []}]],
+)
+async def test_malformed_or_unknown_status_payload_preserves_view_and_state(
+    registry, monkeypatch, payload: Any
+) -> None:
+    class _MalformedStatusManager(_FakeManager):
+        def status(self, owner: str = "_shared"):
+            return payload
+
+    monkeypatch.setattr("deeptutor.services.mcp.get_mcp_manager", lambda: _MalformedStatusManager())
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.load_loaded_tools",
+        lambda session_id: {"mcp_gh_search", "mcp_down_query"},
+    )
+    written: list[set[str]] = []
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.session_state.record_loaded_tools",
+        lambda session_id, names, **_: written.append(set(names)),
+    )
+    _grant(monkeypatch, None)
+
+    view = await build_tool_view(base_registry=registry, scope=ToolScope(session_id="s"))
+    assert {t.name for t in view.pool} == {"mcp_gh_search", "mcp_pageindex_search"}
+    live: list[dict[str, Any]] = []
+    view.attach(live)
+    assert [s["function"]["name"] for s in live] == ["mcp_gh_search"]
+    assert written == []
+
+
+@pytest.mark.asyncio
+async def test_status_iterator_error_preserves_view_and_state(registry, monkeypatch) -> None:
+    def _failing_iter(owner: str = "_shared"):
+        yield {"name": "gh", "status": "connected"}
+        raise RuntimeError("stream failed")
+
+    class _IterErrorManager(_FakeManager):
+        def status(self, owner: str = "_shared"):
+            return _failing_iter(owner)
+
+    monkeypatch.setattr("deeptutor.services.mcp.get_mcp_manager", lambda: _IterErrorManager())
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.load_loaded_tools",
+        lambda session_id: {"mcp_gh_search", "mcp_down_query"},
+    )
+    written: list[set[str]] = []
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.session_state.record_loaded_tools",
+        lambda session_id, names, **_: written.append(set(names)),
+    )
+    _grant(monkeypatch, None)
+
+    view = await build_tool_view(base_registry=registry, scope=ToolScope(session_id="s"))
+    assert {t.name for t in view.pool} == {"mcp_gh_search", "mcp_pageindex_search"}
+    live: list[dict[str, Any]] = []
+    view.attach(live)
+    assert [s["function"]["name"] for s in live] == ["mcp_gh_search"]
+    assert written == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "rows",
+    [[], [{"name": "gh", "status": "connected"}], [{"name": "old", "status": "disabled"}]],
+)
+async def test_complete_status_rows_allow_stale_pruning(
+    registry, monkeypatch, rows: list[dict[str, Any]]
+) -> None:
+    manager = _StatusManager(statuses={"_shared": rows})
+    monkeypatch.setattr("deeptutor.services.mcp.get_mcp_manager", lambda: manager)
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.load_loaded_tools",
+        lambda session_id: {"mcp_gh_search", "mcp_removed_query"},
+    )
+    written: list[set[str]] = []
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.session_state.record_loaded_tools",
+        lambda session_id, names, **_: written.append(set(names)),
+    )
+    _grant(monkeypatch, None)
+
+    view = await build_tool_view(base_registry=registry, scope=ToolScope(session_id="s"))
+    live: list[dict[str, Any]] = []
+    view.attach(live)
+    assert [s["function"]["name"] for s in live] == ["mcp_gh_search"]
+    assert written == [{"mcp_gh_search"}]
+
+
+@pytest.mark.asyncio
+async def test_status_not_queried_when_no_persisted_tools_or_workspace_restricted(
+    registry, monkeypatch
+) -> None:
+    status_calls: list[str] = []
+
+    class _TrackingManager(_FakeManager):
+        def status(self, owner: str = "_shared") -> list[dict[str, Any]]:
+            status_calls.append(owner)
+            return []
+
+    monkeypatch.setattr("deeptutor.services.mcp.get_mcp_manager", lambda: _TrackingManager())
+    _grant(monkeypatch, None)
+
+    # Empty persisted state: no need to inspect status.
+    await build_tool_view(base_registry=registry, scope=ToolScope(session_id="s"))
+    assert status_calls == []
+
+    # Workspace-restricted scope: allowlist already retains absent names.
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.load_loaded_tools",
+        lambda session_id: {"mcp_gh_search", "mcp_other"},
+    )
+    await build_tool_view(
+        base_registry=registry,
+        scope=ToolScope(session_id="s", workspace_mcp=frozenset({"deployment:gh"})),
+    )
+    assert status_calls == []

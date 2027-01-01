@@ -9,7 +9,7 @@ import {
   type ResourceReuse,
 } from "@/lib/resource-reuse";
 
-export function useResourceReusePolicy(scope: string, continuityKey?: number) {
+export function useResourceReusePolicy(scope: string, continuityKey?: number | string) {
   const [byScope, setByScope] = useState<Record<string, ResourceReuse>>({});
   const [previous, setPrevious] = useState({ scope, continuityKey });
   // A draft acquires a server ID after its first send. Preserve its policy

@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "One & two-point perspective studio",
+  "name_zh": "透视画法与灭点工坊",
+  "summary": "Switch between one- and two-point perspective, drag the horizon line and vanishing points, and watch architectural geometry and sightlines reconstruct live.",
+  "summary_zh": "切换一点与两点透视，直接在画布上拖动视平线高度与灭点位置，实时观察建筑透视体块与辅助视线的重构规律。",
+  "category": "arts-design",
+  "tags": ["perspective", "drawing", "architecture", "geometry", "art", "透视", "灭点", "建筑素描"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

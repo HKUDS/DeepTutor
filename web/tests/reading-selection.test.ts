@@ -50,6 +50,41 @@ test("normalises to 0..1 of the container box", () => {
   assert.deepEqual(rects, [[0, 0, 0.5, 0.1]]);
 });
 
+test("keeps a wide gutter between PDF columns out of the highlight", () => {
+  assert.deepEqual(
+    normaliseRects(
+      [box(20, 20, 100, 20), box(400, 20, 50, 20)],
+      box(0, 0, 500, 1000),
+    ),
+    [
+      [0.04, 0.02, 0.24, 0.04],
+      [0.8, 0.02, 0.9, 0.04],
+    ],
+  );
+});
+
+test("groups each run left to right, including word spaces and overlapping rects at any zoom", () => {
+  for (const scale of [0.5, 1, 2]) {
+    const scaled = (x: number, y: number, w: number, h: number) =>
+      box(x * scale, y * scale, w * scale, h * scale);
+    assert.deepEqual(
+      mergeRectsByLine([
+        scaled(80, 10, 12, 16),
+        scaled(8, 12, 6, 7), // Inside the first rect, not the end of the run.
+        scaled(48, 10, 10, 16),
+        scaled(155, 10, 14, 16),
+        scaled(0, 10, 40, 16),
+      ]),
+      [scaled(0, 10, 58, 16), scaled(80, 10, 12, 16), scaled(155, 10, 14, 16)],
+    );
+  }
+});
+
+test("reads client rect coordinates from the prototype, as on DOMRect", () => {
+  const clientRect = Object.create(box(100, 200, 400, 100));
+  assert.deepEqual(normaliseRects([clientRect], PAGE), [[0, 0, 0.5, 0.1]]);
+});
+
 test("normalisation is scroll-independent because both rects are viewport-space", () => {
   const scrolled = normaliseRects(
     [box(100 - 300, 200 - 300, 400, 100)],
@@ -96,6 +131,13 @@ test("cleanQuote collapses the hard wraps a pdf text layer introduces", () => {
 test("cleanQuote bounds an enormous selection", () => {
   assert.equal(cleanQuote("x".repeat(5000)).length, 2000);
   assert.equal(cleanQuote("x".repeat(50), 10).length, 10);
+});
+
+test("cleanQuote never leaves half a surrogate pair at the limit", () => {
+  assert.equal(cleanQuote("a" + "😀", 2), "a");
+  assert.equal(cleanQuote("a" + "😀", 3), "a😀");
+  const clipped = cleanQuote("a" + "😀".repeat(2000), 2001);
+  assert.equal(/[\uD800-\uDBFF]$/.test(clipped), false);
 });
 
 test("cleanQuote tolerates empty input", () => {

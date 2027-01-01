@@ -18,7 +18,7 @@ import uuid
 
 from deeptutor.knowledge.kb_types import MARGINNOTE4_KB_TYPE, is_connected_kb
 from deeptutor.multi_user.context import get_current_user
-from deeptutor.services.config.catalog_lock import catalog_lock
+from deeptutor.services.config.kb_catalog import KnowledgeBaseCatalog
 from deeptutor.services.file_io import atomic_write_json
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.rag.factory import has_ready_provider_index
@@ -30,8 +30,8 @@ from deeptutor.services.workspace.data_migration import (
     assert_no_pending_recovery,
 )
 from deeptutor.services.workspace.knowledge import (
+    _canonical_kb_id,
     _move_aliases_path,
-    canonical_kb_id,
     move_aliases,
     parse_kb_id,
     qualified_kb_id,
@@ -44,12 +44,10 @@ def _config(root: Path) -> dict:
     path = root / "kb_config.json"
     if path.is_symlink():
         raise WorkspaceError("Knowledge configuration cannot be a symbolic link.")
-    if not path.exists():
-        return {"knowledge_bases": {}}
-    value = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(value, dict) or not isinstance(value.get("knowledge_bases"), dict):
-        raise WorkspaceError("Knowledge configuration is damaged.")
-    return value
+    try:
+        return KnowledgeBaseCatalog(path).read(require_entries=True)
+    except ValueError as exc:
+        raise WorkspaceError("Knowledge configuration is damaged.") from exc
 
 
 def _root(workspace_id: str) -> tuple[Path, bool]:
@@ -89,7 +87,8 @@ def preview_kb_move(source_id: str, target_workspace_id: str) -> dict:
     """Return a collision and assignment preview without changing either store."""
     from deeptutor.services.workspace import get_content_workspace_service
 
-    source_id = canonical_kb_id(str(source_id or ""))
+    aliases = move_aliases()
+    source_id = _canonical_kb_id(str(source_id or ""), aliases)
     parsed = parse_kb_id(source_id)
     if parsed is None or not parsed[1]:
         raise WorkspaceError("Choose a knowledge base from the library.")
@@ -129,7 +128,8 @@ def preview_kb_move(source_id: str, target_workspace_id: str) -> dict:
     if name in target_config["knowledge_bases"] or target_dir.exists() or target_dir.is_symlink():
         blockers.append(f"Destination already contains a knowledge base named '{name}'.")
     target_id = qualified_kb_id(name, target_workspace_id)
-    if target_id in move_aliases():
+    old_ids = {source_id, *(key for key in aliases if _canonical_kb_id(key, aliases) == source_id)}
+    if target_id in aliases and target_id not in old_ids:
         blockers.append("Destination ID is reserved by an earlier knowledge-base move.")
     if not source_workspace_id and _shared_grants(name):
         blockers.append(
@@ -145,8 +145,6 @@ def preview_kb_move(source_id: str, target_workspace_id: str) -> dict:
             file_count = byte_count = 0
     else:
         file_count = byte_count = 0
-    aliases = move_aliases()
-    old_ids = {source_id, *(key for key in aliases if canonical_kb_id(key) == source_id)}
     if not source_workspace_id:
         old_ids.add(_legacy_account_id(name))
     assignments = [
@@ -338,7 +336,7 @@ def move_kb(source_id: str, target_workspace_id: str) -> dict:
         source_path = source_root / name
         target_path = target_root / name
         for root in sorted({source_root.resolve(), target_root.resolve()}):
-            locks.enter_context(catalog_lock(root / "kb_config.json"))
+            locks.enter_context(KnowledgeBaseCatalog(root / "kb_config.json").locked())
         source_before = _config(source_root)
         target_before = _config(target_root)
         aliases_before = move_aliases()
@@ -350,7 +348,11 @@ def move_kb(source_id: str, target_workspace_id: str) -> dict:
         target_config_existed = target_config_path.exists()
         old_ids = {
             plan["source_id"],
-            *(key for key in aliases_before if canonical_kb_id(key) == plan["source_id"]),
+            *(
+                key
+                for key in aliases_before
+                if _canonical_kb_id(key, aliases_before) == plan["source_id"]
+            ),
         }
         if not plan["source_workspace_id"]:
             old_ids.add(_legacy_account_id(name))
@@ -404,17 +406,14 @@ def move_kb(source_id: str, target_workspace_id: str) -> dict:
                 target_defaults = target_next.setdefault("defaults", {})
                 if not target_defaults.get("default_kb"):
                     target_defaults["default_kb"] = name
-            atomic_write_json(target_config_path, target_next)
+            KnowledgeBaseCatalog(target_config_path).write(target_next)
             _rewrite_assignments(old_ids, plan["target_id"])
-            aliases_next = {
-                key: (plan["target_id"] if value in old_ids else value)
-                for key, value in aliases_before.items()
-            }
-            aliases_next[plan["source_id"]] = plan["target_id"]
-            if not plan["source_workspace_id"]:
-                aliases_next[_legacy_account_id(name)] = plan["target_id"]
+            target_id = plan["target_id"]
+            aliases_next = aliases_before.copy()
+            aliases_next.pop(target_id, None)
+            aliases_next.update({key: target_id for key in old_ids if key != target_id})
             atomic_write_json(aliases_path, aliases_next)
-            atomic_write_json(source_config_path, source_next)
+            KnowledgeBaseCatalog(source_config_path).write(source_next)
             if source_path.is_dir():
                 source_hidden = source_root / f".kb-moved-{uuid.uuid4().hex}"
                 source_path.rename(source_hidden)
@@ -422,11 +421,11 @@ def move_kb(source_id: str, target_workspace_id: str) -> dict:
             if source_hidden is not None and source_hidden.exists():
                 source_hidden.rename(source_path)
             if source_config_existed:
-                atomic_write_json(source_config_path, source_before)
+                KnowledgeBaseCatalog(source_config_path).write(source_before)
             else:
                 source_config_path.unlink(missing_ok=True)
             if target_config_existed:
-                atomic_write_json(target_config_path, target_before)
+                KnowledgeBaseCatalog(target_config_path).write(target_before)
             else:
                 target_config_path.unlink(missing_ok=True)
             _restore_assignments(assignment_before)

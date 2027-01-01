@@ -295,6 +295,35 @@
 .dt-note-composer-target button:hover {
   background: color-mix(in srgb, var(--primary) 16%, transparent);
 }
+/* After a failed reply: which model a resend would use, and how to change it. */
+.dt-note-composer-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 10px 14px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+.dt-note-composer-recovery p {
+  flex: 1 1 180px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dt-note-composer-recovery button,
+.dt-note-composer-recovery a {
+  flex: none;
+  color: var(--foreground);
+  font-weight: 500;
+}
+.dt-note-composer-recovery button:hover:not(:disabled),
+.dt-note-composer-recovery a:hover {
+  text-decoration: underline;
+}
+.dt-note-composer-recovery button:disabled {
+  opacity: 0.5;
+}
 /* Another block the learner clicked: one tap asks about it in its own thread. */
 .dt-note-composer-focus {
   display: flex;

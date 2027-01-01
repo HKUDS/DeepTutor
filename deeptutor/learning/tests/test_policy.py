@@ -403,6 +403,28 @@ def test_objective_report_gathers_the_whole_evidence_trail():
     assert [e["id"] for e in report["errors"]] == ["e1"]
 
 
+def test_objective_report_excludes_voided_attempts_and_preserves_partial_results():
+    kp = _kp("kp1", KnowledgeType.MEMORY)
+    progress = _progress(kp)
+    progress.quiz_attempts.append(
+        QuizAttempt(question_id="void", knowledge_point_id=kp.id, is_correct=True, voided=True)
+    )
+    report = policy.objective_report(progress, kp.id)
+    assert report["attempts"] == []
+    assert report["correct_count"] == 0
+    assert report["status"] == "new"
+
+    progress.quiz_attempts.append(
+        QuizAttempt(
+            question_id="partial", knowledge_point_id=kp.id, is_correct=False, result="partial"
+        )
+    )
+    report = policy.objective_report(progress, kp.id)
+    assert [attempt["result"] for attempt in report["attempts"]] == ["partial"]
+    assert report["correct_count"] == 0
+    assert report["status"] == "learning"
+
+
 def test_objective_report_carries_qualitative_evidence():
     kp = _kp("kp1", KnowledgeType.CONCEPT)
     progress = _progress(kp)

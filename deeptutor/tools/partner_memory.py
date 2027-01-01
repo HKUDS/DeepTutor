@@ -340,22 +340,17 @@ class PartnerSearchTool(BaseTool):
         limit = max(1, min(limit, 100))
 
         turn = get_partner_turn_context()
-        partner_id = (
-            turn.partner_id
-            if turn and turn.companion_topic and turn.actor
-            else _resolve_partner_id()
-        )
-        if partner_id is None:
-            return ToolResult(
-                content="Error: partner_search is only available inside a partner.",
-                success=False,
-            )
-
-        store = (
-            turn.store
-            if turn is not None and turn.partner_id == partner_id
-            else PartnerSessionStore(get_partner_sessions_dir(partner_id))
-        )
+        if turn is not None:
+            # A bound workspace runs as its owner, but the turn still owns the caller's history.
+            store = turn.store
+        else:
+            partner_id = _resolve_partner_id()
+            if partner_id is None:
+                return ToolResult(
+                    content="Error: partner_search is only available inside a partner.",
+                    success=False,
+                )
+            store = PartnerSessionStore(get_partner_sessions_dir(partner_id))
         needle = query.lower()
         # (timestamp, formatted_line) — collected across all sessions, then
         # sorted most-recent-first and truncated to ``limit``.
@@ -400,15 +395,11 @@ class PartnerSearchTool(BaseTool):
                 if len(selected) != 1:
                     return ToolResult(success=False, content="Choose one available channel.")
                 row = selected[0]
+            if row["topic"] != current["topic"] and not allowed:
+                return ToolResult(success=False, content="Cross-conversation search is off.")
             title = row["name"] or "Main"
             if row["notes"] and (name or needle in row["notes"].lower()):
                 matches.append(("notes", f"[{title} · notes] {row['notes']}"))
-            if row["topic"] != current["topic"] and not allowed:
-                return ToolResult(
-                    content="Cross-conversation search is off.\n"
-                    + "\n".join(text for _, text in matches),
-                    success=bool(matches),
-                )
             summaries = [{"session_key": row["topic"], "title": title}]
         else:
             if source != "channel":

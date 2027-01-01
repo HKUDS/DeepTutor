@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from enum import Enum
 import json
 from pathlib import Path
 import signal
@@ -22,6 +23,12 @@ from deeptutor.app import DeepTutorApp, TurnRequest
 from ._tool_result import ToolResultBuffer, ToolResultEntry
 
 console = Console()
+
+
+class OutputFormat(str, Enum):
+    rich = "rich"
+    json = "json"
+
 
 # Process-wide buffer that backs the ``/show`` REPL command. The buffer
 # lives at module scope so a single ``deeptutor chat`` session shares one
@@ -139,16 +146,16 @@ async def run_turn_and_render(
     session, turn = await app.start_turn(request)
 
     if fmt == "json":
-        await stream_turn_as_json(app=app, turn_id=turn["id"])
-        return session, turn
+        status = await stream_turn_as_json(app=app, turn_id=turn["id"])
+        return session, {**turn, "status": status or "failed"}
 
-    summary = await render_turn_stream(app=app, turn_id=turn["id"])
+    summary, status = await render_turn_stream(app=app, turn_id=turn["id"])
     console.print(
         f"[dim]session={session['id']} turn={turn['id']} "
         f"capability={request.capability}{summary}[/]",
         highlight=False,
     )
-    return session, turn
+    return session, {**turn, "status": status or "failed"}
 
 
 async def regenerate_and_render(
@@ -180,7 +187,7 @@ async def regenerate_and_render(
         await stream_turn_as_json(app=app, turn_id=turn["id"])
         return session, turn
 
-    summary = await render_turn_stream(app=app, turn_id=turn["id"])
+    summary, _status = await render_turn_stream(app=app, turn_id=turn["id"])
     console.print(
         f"[dim]session={session['id']} turn={turn['id']} "
         f"capability={capability}{summary} (regenerated)[/]",
@@ -189,14 +196,25 @@ async def regenerate_and_render(
     return session, turn
 
 
-async def stream_turn_as_json(*, app: DeepTutorApp, turn_id: str) -> None:
+def _final_status(item: dict[str, Any]) -> str | None:
+    """How the turn ended, as carried by its ``done`` event."""
+    if item.get("type") != "done":
+        return None
+    return (item.get("metadata") or {}).get("status") or "completed"
+
+
+async def stream_turn_as_json(*, app: DeepTutorApp, turn_id: str) -> str | None:
     """NDJSON passthrough for ``--format json``.
 
     ``ask_user`` pauses are auto-resolved with an empty reply so headless
     runs cannot hang on a question no one will answer — the model sees
     "(empty reply)" as the tool result and must proceed on its own.
+
+    Returns the turn's final status.
     """
+    status = None
     async for item in app.stream_turn(turn_id):
+        status = _final_status(item) or status
         # One event per line: rich wraps long lines at terminal width,
         # interprets ``[...]`` as markup and ``:name:`` as emoji codes, all of
         # which corrupt NDJSON.
@@ -209,11 +227,13 @@ async def stream_turn_as_json(*, app: DeepTutorApp, turn_id: str) -> None:
         )
         if _ask_user_payload(item) is not None:
             await app.submit_user_reply(turn_id, text="")
+    return status
 
 
-async def render_turn_stream(*, app: DeepTutorApp, turn_id: str) -> str:
+async def render_turn_stream(*, app: DeepTutorApp, turn_id: str) -> tuple[str, str | None]:
     """Render a turn's event stream; returns a ``key=value`` summary suffix
-    (rounds / tools / tokens / cost) for the caller's session line.
+    (rounds / tools / tokens / cost) for the caller's session line, and the
+    turn's final status.
 
     Ctrl-C while the turn is streaming cancels the turn server-side and
     returns control to the caller (the REPL keeps running) instead of
@@ -235,8 +255,10 @@ async def render_turn_stream(*, app: DeepTutorApp, turn_id: str) -> str:
     sigint = _SigintInterceptor(_on_sigint)
     renderer = TurnStreamRenderer(app=app, turn_id=turn_id, sigint=sigint)
     sigint.resume()
+    status = None
     try:
         async for item in app.stream_turn(turn_id):
+            status = _final_status(item) or status
             await renderer.handle(item)
     except TurnInterrupted:
         await _cancel_interrupted_turn(app=app, turn_id=turn_id, renderer=renderer)
@@ -255,7 +277,7 @@ async def render_turn_stream(*, app: DeepTutorApp, turn_id: str) -> str:
     finally:
         sigint.suspend()
         renderer.close()
-    return renderer.summary_suffix()
+    return renderer.summary_suffix(), status
 
 
 async def _cancel_interrupted_turn(
@@ -722,7 +744,7 @@ def _resolve_answer(raw: str, labels: list[str], multi: bool) -> str:
     tokens = [t.strip() for t in cleaned.split(",") if t.strip()] if multi else [cleaned]
     resolved: list[str] = []
     for token in tokens:
-        if token.isdigit() and labels and 1 <= int(token) <= len(labels):
+        if token.isdecimal() and labels and 1 <= int(token) <= len(labels):
             resolved.append(labels[int(token) - 1])
         else:
             resolved.append(token)

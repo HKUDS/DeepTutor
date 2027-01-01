@@ -19,15 +19,25 @@ from typing import Any
 
 import requests
 
-from ..base import BaseSearchProvider
+from ..base import BaseSearchProvider, SearchProviderError, clamp, rows_of
 from ..types import Citation, SearchResult, WebSearchResponse
 from . import register_provider
 
 _RECENCY = ("week", "month", "semiyear", "year")
-# Longer queries are rejected by the API rather than truncated.
+# Longer queries are rejected by the API rather than truncated. A Chinese
+# character uses up two of the 72.
 _QUERY_LIMIT = 72
 # Per-modality ceilings the API enforces.
 _TOP_K_MAX = 50
+
+
+def _fit_query(query: str) -> str:
+    used = 0
+    for index, character in enumerate(query):
+        used += 1 if character.isascii() else 2
+        if used > _QUERY_LIMIT:
+            return query[:index]
+    return query
 
 
 @register_provider("qianfan")
@@ -51,11 +61,12 @@ class QianfanProvider(BaseSearchProvider):
         """Search Baidu Qianfan.
 
         Args:
-            query: Search query. Truncated to 72 chars, which the API enforces.
+            query: Search query. Cut to the length the API accepts: 72 Latin or
+                36 Chinese characters.
             max_results: Result cap (``top_k``, max 50 for web).
             search_recency_filter: Time window; one of ``week``, ``month``,
                 ``semiyear``, ``year``. ``None`` leaves it unbounded.
-            edition: ``standard`` or ``turbo`` (faster, shallower).
+            edition: ``standard``, ``turbo`` (faster, shallower) or ``pro``.
             safe_search: Filter adult content.
             timeout: Request timeout in seconds.
             **kwargs: Additional options, including ``base_url``.
@@ -69,11 +80,9 @@ class QianfanProvider(BaseSearchProvider):
             )
         endpoint = str(kwargs.get("base_url") or self.BASE_URL)
         payload: dict[str, Any] = {
-            "messages": [{"role": "user", "content": query[:_QUERY_LIMIT]}],
+            "messages": [{"role": "user", "content": _fit_query(query)}],
             "search_source": "baidu_search_v2",
-            "resource_type_filter": [
-                {"type": "web", "top_k": max(1, min(int(max_results), _TOP_K_MAX))}
-            ],
+            "resource_type_filter": [{"type": "web", "top_k": clamp(max_results, _TOP_K_MAX)}],
             "edition": edition,
             "safe_search": safe_search,
         }
@@ -88,16 +97,15 @@ class QianfanProvider(BaseSearchProvider):
         if self.proxy:
             request_kwargs["proxies"] = {"http": self.proxy, "https": self.proxy}
         resp = requests.post(endpoint, timeout=timeout, **request_kwargs)
-        if resp.status_code != 200:
-            raise Exception(f"Qianfan API error: {resp.status_code} - {resp.text}")
-
-        data = resp.json()
+        data = self._read(resp)
         # Errors arrive as a 200 carrying `code`/`message` and no references.
         # `code` is documented as error-only, but treat the success codes as
         # success rather than assuming any code at all means failure.
         if data.get("code") not in (None, 0, 200, "0", "200"):
-            raise Exception(f"Qianfan API error: {data.get('code')} - {data.get('message')}")
-        rows = data.get("references") or []
+            raise SearchProviderError(
+                f"Qianfan API error: {data.get('code')} - {self._failure(data)}"
+            )
+        rows = rows_of(data.get("references"))
 
         citations: list[Citation] = []
         search_results: list[SearchResult] = []
