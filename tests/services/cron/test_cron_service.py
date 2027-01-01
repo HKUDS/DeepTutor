@@ -265,20 +265,20 @@ class TestSchedulerLoop:
         assert service.get_job(job.id) is None  # one-shot removed after run
 
     @pytest.mark.asyncio
-    async def test_failed_run_records_error(self, tmp_path):
+    async def test_failed_run_records_error(self, tmp_path, monkeypatch):
         async def on_job(job):
             raise RuntimeError("boom")
 
         service = CronService(store_path=tmp_path / "jobs.json", on_job=on_job)
-        service.add_job(
+        job = service.add_job(
             name="failing",
             message="x",
             schedule=CronSchedule(kind="every", every_seconds=3600),
             owner=_chat_owner(),
         )
-        # Force the job due immediately, then run one tick directly.
-        job = service.list_jobs()[0]
-        job.state.next_run_at_ms = _now_ms() - 10
+        monkeypatch.setattr(
+            "deeptutor.services.cron.service._now_ms", lambda: job.state.next_run_at_ms
+        )
         await service._tick()
         refreshed = service.get_job(job.id)
         assert refreshed is not None  # repeating job survives a failure

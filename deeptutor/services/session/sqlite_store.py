@@ -47,6 +47,7 @@ from deeptutor.utils.secret_files import ensure_private_directory, ensure_privat
 
 from .ask_user_trace import select_ask_user_events
 from .event_preview import MAX_TRACE_PREVIEW_EVENTS, compact_trace_preview
+from .message_branches import merge_branch_choices, visible_branch
 from .migration_lock import exclusive_lock
 from .provider_response_state import redact_private_message_metadata
 from .reading_quiz_help import update_help
@@ -2124,6 +2125,7 @@ class SQLiteSessionStore:
         error: str = "",
         failure_code: str = "",
         retryable: bool = False,
+        branch_choices: dict[str, int | str] | None = None,
     ) -> bool:
         if status not in ALL_TURN_STATUSES:
             raise ValueError(f"Unsupported turn status: {status}")
@@ -2132,7 +2134,7 @@ class SQLiteSessionStore:
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             current = conn.execute(
-                "SELECT status, fencing_token FROM turns WHERE id = ?", (turn_id,)
+                "SELECT status, fencing_token, session_id FROM turns WHERE id = ?", (turn_id,)
             ).fetchone()
             if current is None:
                 return False
@@ -2144,6 +2146,8 @@ class SQLiteSessionStore:
                 return False
             if current["status"] in TERMINAL_TURN_STATUSES and current["status"] != status:
                 return False
+            if branch_choices:
+                self._write_turn_branch_choices(conn, current["session_id"], branch_choices)
             cur = conn.execute(
                 """
                 UPDATE turns
@@ -2167,6 +2171,22 @@ class SQLiteSessionStore:
                 )
         return cur.rowcount > 0
 
+    @staticmethod
+    def _write_turn_branch_choices(
+        conn: sqlite3.Connection, session_id: str, choices: dict[str, int | str]
+    ) -> None:
+        row = conn.execute(
+            "SELECT preferences_json FROM sessions WHERE id = ?", (session_id,)
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Session not found: {session_id}")
+        saved = _json_loads(row["preferences_json"], {})
+        patch = merge_branch_choices(saved, {"selected_branches": choices})
+        conn.execute(
+            "UPDATE sessions SET preferences_json = ? WHERE id = ?",
+            (_json_dumps({**saved, **patch}), session_id),
+        )
+
     async def transition_turn(
         self,
         turn_id: str,
@@ -2177,6 +2197,7 @@ class SQLiteSessionStore:
         error: str = "",
         failure_code: str = "",
         retryable: bool = False,
+        branch_choices: dict[str, int | str] | None = None,
     ) -> bool:
         return await self._run(
             self._transition_turn_sync,
@@ -2187,6 +2208,7 @@ class SQLiteSessionStore:
             error,
             failure_code,
             retryable,
+            branch_choices,
         )
 
     async def update_turn_status(self, turn_id: str, status: str, error: str = "") -> bool:
@@ -2561,9 +2583,11 @@ class SQLiteSessionStore:
         metadata: dict[str, Any] | None = None,
         parent_message_id: int | str | None | _Unset = _PARENT_AUTO,
         replace_assistant_message_id: int | str | None = None,
+        *,
+        connection: sqlite3.Connection | None = None,
     ) -> int:
         now = time.time()
-        with self._connect() as conn:
+        with self._connect() if connection is None else nullcontext(connection) as conn:
             session = conn.execute(
                 "SELECT id, title FROM sessions WHERE id = ?", (session_id,)
             ).fetchone()
@@ -2628,8 +2652,79 @@ class SQLiteSessionStore:
                 "UPDATE sessions SET updated_at = ? WHERE id = ?",
                 (now, session_id),
             )
-            conn.commit()
+            if connection is None:
+                conn.commit()
             return int(cur.lastrowid)
+
+    def _append_chat_reminder_sync(
+        self,
+        session_id: str,
+        parent: int | None,
+        prompt: str,
+        reply: str,
+        metadata: dict[str, Any],
+    ) -> str:
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            session = conn.execute(
+                "SELECT preferences_json FROM sessions WHERE id = ? AND deleted_at IS NULL",
+                (session_id,),
+            ).fetchone()
+            if session is None:
+                return "missing"
+            messages = self._get_messages_sync(session_id, connection=conn)
+            if "cron_due_at_ms" in metadata and any(
+                row["role"] == "assistant"
+                and all(
+                    (row.get("metadata") or {}).get(key) == value for key, value in metadata.items()
+                )
+                for row in messages
+            ):
+                return "duplicate"
+            if conn.execute(
+                """SELECT 1 FROM turns WHERE session_id = ?
+                   AND status IN ('queued', 'running', 'waiting_input')""",
+                (session_id,),
+            ).fetchone():
+                return "busy"
+            if parent is not None and not any(row["id"] == parent for row in messages):
+                return "missing"
+            preferences = _json_loads(session["preferences_json"], {})
+            # Follow growth below the leaf that supplied the model's context,
+            # even if the user has since selected a different ancestor branch.
+            descendants = visible_branch(messages, preferences, after=parent)
+            tail = descendants[-1]["id"] if descendants else parent
+            reminder_id = self._add_message_sync(
+                session_id,
+                "user",
+                prompt,
+                "chat",
+                metadata=metadata,
+                parent_message_id=tail,
+                connection=conn,
+            )
+            self._add_message_sync(
+                session_id,
+                "assistant",
+                reply,
+                "chat",
+                metadata=metadata,
+                parent_message_id=reminder_id,
+                connection=conn,
+            )
+            return "saved"
+
+    async def append_chat_reminder(
+        self,
+        session_id: str,
+        parent: int | None,
+        prompt: str,
+        reply: str,
+        metadata: dict[str, Any],
+    ) -> str:
+        return await self._run(
+            self._append_chat_reminder_sync, session_id, parent, prompt, reply, metadata
+        )
 
     async def add_message(
         self,
@@ -3312,8 +3407,10 @@ class SQLiteSessionStore:
             event["session_id"] = session_id
         return events
 
-    def _get_messages_sync(self, session_id: str) -> list[dict[str, Any]]:
-        with self._connect() as conn:
+    def _get_messages_sync(
+        self, session_id: str, *, connection: sqlite3.Connection | None = None
+    ) -> list[dict[str, Any]]:
+        with self._connect() if connection is None else nullcontext(connection) as conn:
             rows = conn.execute(
                 """
                 SELECT m.id, m.session_id, m.role, m.content, m.capability,
@@ -3953,7 +4050,11 @@ class SQLiteSessionStore:
         )
 
     def _update_session_preferences_sync(
-        self, session_id: str, preferences: dict[str, Any], touch: bool = True
+        self,
+        session_id: str,
+        preferences: dict[str, Any],
+        touch: bool = True,
+        merge_selected_branches: bool = False,
     ) -> bool:
         with self._connect() as conn:
             # The merge below is read-modify-write. IMMEDIATE makes concurrent
@@ -3966,10 +4067,10 @@ class SQLiteSessionStore:
             ).fetchone()
             if current is None:
                 return False
-            merged = {
-                **_json_loads(current["preferences_json"], {}),
-                **(preferences or {}),
-            }
+            saved = _json_loads(current["preferences_json"], {})
+            if merge_selected_branches:
+                preferences = merge_branch_choices(saved, preferences)
+            merged = {**saved, **(preferences or {})}
             merged = upgrade_workspace_preferences(merged)
             # ``touch=False`` records metadata (a link, a migration) without
             # making the conversation look recently used.
@@ -4015,10 +4116,19 @@ class SQLiteSessionStore:
         return cur.rowcount > 0
 
     async def update_session_preferences(
-        self, session_id: str, preferences: dict[str, Any], *, touch: bool = True
+        self,
+        session_id: str,
+        preferences: dict[str, Any],
+        *,
+        touch: bool = True,
+        merge_selected_branches: bool = False,
     ) -> bool:
         return await self._run(
-            self._update_session_preferences_sync, session_id, preferences, touch
+            self._update_session_preferences_sync,
+            session_id,
+            preferences,
+            touch,
+            merge_selected_branches,
         )
 
     async def update_session_preferences_if_unset(
@@ -4383,7 +4493,7 @@ class SQLiteSessionStore:
             ).fetchone()
             if existing is not None:
                 original = _json_loads(str(existing["assessment_json"]), {})
-                identity_fields = (
+                identity_fields: tuple[str, ...] = (
                     "origin_type",
                     "origin_ref",
                     "turn_id",
