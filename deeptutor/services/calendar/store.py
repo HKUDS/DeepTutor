@@ -335,15 +335,18 @@ class CalendarStore:
                         for r in self._series(db, master.id)
                         if r.series_id and r.recurrence_id >= key
                     ]
+                    # The absolute end belongs to the split occurrence alone.
+                    fields = {k: v for k, v in changes.items() if k != "end"}
                     for row in later:
                         if reset:
                             db.execute("DELETE FROM events WHERE id=?", (row.id,))
                         else:
-                            self._put(
+                            self._patch(
                                 db,
                                 row.model_copy(
                                     update={"series_id": new.id, "calendar_id": new.calendar_id}
                                 ),
+                                without_task(fields) if own_link(row, master) else fields,
                             )
                     new.exdates = [] if reset else [x for x in master.exdates if x >= key]
                     self._put(db, new)

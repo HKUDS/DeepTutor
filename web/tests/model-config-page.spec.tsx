@@ -69,6 +69,9 @@ beforeEach(() => {
     llm_chat_max_retries: 2,
     llm_task_max_retries: 8,
     llm_stream_idle_timeout_seconds: 90,
+    llm_connect_timeout_seconds: 60,
+    llm_write_timeout_seconds: 60,
+    llm_pool_timeout_seconds: 60,
     web_search_max_results: 5,
     imagegen_timeout_seconds: 300,
     videogen_timeout_seconds: 600,
@@ -165,11 +168,27 @@ it('says why a limit set by the server cannot be changed', async () => {
   expect(await number('settings.harness.chatRetries')).toBeEnabled()
 })
 
+it('edits the three waits of a connection request like the other limits', async () => {
+  await show()
+  expect(await number('settings.harness.connect')).toHaveValue(60)
+  expect(await number('settings.harness.send')).toHaveValue(60)
+  const wait = await number('settings.harness.connectionWait')
+  expect(wait).toHaveValue(60)
+  expect(wait).toHaveAccessibleDescription('settings.harness.connectionWaitHint')
+
+  fireEvent.change(wait, { target: { value: '45' } })
+  await waitFor(() => expect(settings.draftState).toBe('unsaved'))
+  await act(() => settings.applyCatalog())
+  expect(puts('/api/settings/harness')).toEqual([{ llm_pool_timeout_seconds: 45 }])
+  expect(wait).toHaveValue(45)
+})
+
 it('shows ordinary users only the limit that is theirs', async () => {
   mocks.access = { hideAdminOnly: true }
   await show()
   expect(await number('settings.harness.reconnect')).toHaveValue(180)
   expect(screen.queryByRole('spinbutton', { name: 'settings.harness.chatRetries' })).toBeNull()
+  expect(screen.queryByRole('spinbutton', { name: 'settings.harness.connect' })).toBeNull()
   expect(mocks.fetch.mock.calls.some(([url]) => url === '/api/settings/harness')).toBe(false)
 })
 

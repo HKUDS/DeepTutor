@@ -710,10 +710,21 @@ async def test_partial_deltas_prefer_complete_output_item_done_arguments(consume
 
 
 @pytest.mark.asyncio
-async def test_sdk_provider_native_replay_matches_dispatched_arguments_after_partial_deltas() -> (
-    None
-):
-    """Provider replay items and dispatched tool calls agree when deltas are truncated."""
+@pytest.mark.parametrize(
+    ("delta", "final_fields"),
+    [
+        ('{"topic":"cal', {"arguments": '{"topic":"calculus"}'}),
+        ('{"topic":"calculus"}', {}),
+        ('{"topic":"calculus"}', {"arguments": ""}),
+        ('{"topic":"calculus"}', {"arguments": "   "}),
+        ('{"topic":"calculus"}', {"arguments": "{}"}),
+        ('{"topic":"calculus"}', {"arguments": '{"topic":"cal'}),
+    ],
+)
+async def test_sdk_provider_native_replay_matches_dispatched_arguments(
+    delta: str, final_fields: dict
+) -> None:
+    """The next tool round gets the same arguments as the dispatched call."""
     from unittest.mock import AsyncMock
 
     from deeptutor.services.llm.provider_core.openai_compat_provider import OpenAICompatProvider
@@ -737,7 +748,7 @@ async def test_sdk_provider_native_replay_matches_dispatched_arguments_after_par
         id="fc_1",
         call_id="call_1",
         name="lookup",
-        arguments='{"topic":"calculus"}',
+        **final_fields,
     )
     events = [
         SimpleNamespace(type="response.output_item.done", item=reasoning_item),
@@ -745,7 +756,7 @@ async def test_sdk_provider_native_replay_matches_dispatched_arguments_after_par
         SimpleNamespace(
             type="response.function_call_arguments.delta",
             item_id="fc_1",
-            delta='{"topic":"cal',
+            delta=delta,
         ),
         SimpleNamespace(type="response.output_item.done", item=done_call),
         SimpleNamespace(type="response.completed"),
@@ -772,6 +783,7 @@ async def test_sdk_provider_native_replay_matches_dispatched_arguments_after_par
     assert response.tool_calls[0].arguments == {"topic": "calculus"}
     native_items = response.provider_specific_fields["native_output_items"]
     assert [item["type"] for item in native_items] == ["reasoning", "function_call"]
+    assert vars(done_call).get("arguments") == final_fields.get("arguments")
     assert json.loads(native_items[1]["arguments"]) == response.tool_calls[0].arguments
 
 
@@ -883,6 +895,38 @@ async def test_output_item_done_conflict_preserves_buffered_arguments(
     tool_calls, _ = await _consume_responses_stream(consumer, events)
 
     assert tool_calls[0].arguments == {"topic": "calculus"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("consumer", ["sse", "sdk"])
+@pytest.mark.parametrize(
+    ("arguments_done", "expected"),
+    [
+        ({}, {"topic": "calculus"}),
+        ({"arguments": ""}, {"topic": "calculus"}),
+        ({"arguments": "   "}, {"topic": "calculus"}),
+        ({"arguments": "{}"}, {}),
+    ],
+)
+async def test_arguments_done_only_replaces_deltas_with_nonblank_payload(
+    consumer: str, arguments_done: dict, expected: dict
+) -> None:
+    item = {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "lookup"}
+    events = [
+        {"type": "response.output_item.added", "item": item},
+        {
+            "type": "response.function_call_arguments.delta",
+            "item_id": "fc_1",
+            "delta": '{"topic":"calculus"}',
+        },
+        {"type": "response.function_call_arguments.done", "item_id": "fc_1", **arguments_done},
+        {"type": "response.output_item.done", "item": item},
+        {"type": "response.completed"},
+    ]
+
+    tool_calls, _ = await _consume_responses_stream(consumer, events)
+
+    assert tool_calls[0].arguments == expected
 
 
 @pytest.mark.asyncio
@@ -1152,3 +1196,37 @@ async def test_nonstream_responses_retry_classifies_failed_but_not_cancelled(
     assert len(calls) == expected_calls
     assert result.finish_reason == "error"
     assert result.content == expected_content
+
+
+@pytest.mark.asyncio
+async def test_stream_events_reach_an_observer_once_each_in_order() -> None:
+    events = [
+        {"type": "response.created"},
+        {"type": "response.output_text.delta", "delta": "hel"},
+        {"type": "response.output_text.delta", "delta": "lo"},
+        {"type": "response.completed"},
+    ]
+    seen: list[dict] = []
+    # The observer is told first, so it can tell how far a request had got when
+    # a later event never arrives.
+    order: list[str] = []
+
+    async def on_content_delta(delta: str) -> None:
+        order.append(f"delta:{delta}")
+
+    content, _, _ = await consume_sse(
+        _SSEFixture(events),
+        on_content_delta,
+        on_event=lambda event: (seen.append(event), order.append(event["type"])),
+    )
+
+    assert content == "hello"
+    assert seen == events
+    assert order == [
+        "response.created",
+        "response.output_text.delta",
+        "delta:hel",
+        "response.output_text.delta",
+        "delta:lo",
+        "response.completed",
+    ]

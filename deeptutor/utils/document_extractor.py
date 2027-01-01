@@ -3,11 +3,13 @@
 Bytes-in, text-out. Used by the chat turn runtime to inline the text of
 user-dropped files into the ``effective_user_message`` sent to the LLM.
 
-Three format families:
+Four format families:
   * **Binary Office** (.pdf / .docx / .xlsx / .pptx) — parsed with pymupdf /
     python-docx / openpyxl / python-pptx.
   * **EPUB** (.epub) — ZIP of XHTML documents; text is pulled in the OPF
     spine reading order using only the standard library.
+  * **ZIP** (.zip, chat attachments only) — a digest of what the archive holds;
+    see :mod:`deeptutor.utils.archive_digest`.
   * **Text-like** (plain text, Markdown, source code, JSON, XML, CSV, …) —
     the extension set is imported from ``FileTypeRouter.TEXT_EXTENSIONS`` so
     the chat composer accepts every format the knowledge-base pipeline
@@ -33,6 +35,7 @@ from typing import Any
 from urllib.parse import unquote
 import zipfile
 
+from deeptutor.utils.archive_digest import describe_zip
 from deeptutor.utils.document_images import (
     EmbeddedImage,
     build_marker,
@@ -309,6 +312,22 @@ def _extract_document(
     return (_truncate(text, max_chars) if max_chars is not None else text), images
 
 
+def _extract_zip(
+    filename: str, data: bytes, *, max_bytes: int, max_chars: int
+) -> tuple[str, tuple[EmbeddedImage, ...]]:
+    if len(data) > max_bytes:
+        raise DocumentTooLargeError(
+            f"{filename} exceeds the {max_bytes // (1024 * 1024)} MB per-file limit",
+            filename=filename,
+        )
+    try:
+        return describe_zip(data, max_chars=max_chars), ()
+    except zipfile.BadZipFile as exc:
+        raise CorruptDocumentError(
+            f"{filename} is not a readable ZIP archive ({exc})", filename=filename
+        ) from exc
+
+
 def extract_text_from_path(
     file_path: str | Path,
     *,
@@ -467,7 +486,9 @@ def _extract_pdf(data: bytes, filename: str) -> tuple[str, tuple[EmbeddedImage, 
         ) from exc
 
 
-def _extract_docx(data: bytes, filename: str) -> str:
+def _extract_docx(
+    data: bytes, filename: str, *, prepare_xml: Callable[[Any], None] | None = None
+) -> str:
     """Body text with inline ``[图片 N: name]`` markers where images sit.
 
     The rich OOXML walk is primary: it sees table text that ``doc.paragraphs``
@@ -476,7 +497,7 @@ def _extract_docx(data: bytes, filename: str) -> str:
     XML parser refuses.
     """
     try:
-        rich = extract_docx_rich(data)
+        rich = extract_docx_rich(data, prepare_xml=prepare_xml)
     except Exception as exc:
         rich = None
         logger.info("docx rich extraction failed on %s; falling back: %s", filename, exc)
@@ -509,7 +530,7 @@ def _extract_docx(data: bytes, filename: str) -> str:
             primary_error = exc
             logger.info("python-docx failed on %s; falling back to raw OOXML: %s", filename, exc)
 
-    fallback = _extract_docx_ooxml(data, filename)
+    fallback = _extract_docx_ooxml(data, filename, prepare_xml=prepare_xml)
     # The raw OOXML path shares the namespace-aware renderer used by rich
     # extraction, so it preserves native math and table content that
     # python-docx's ``Paragraph.text`` can silently flatten or omit. Prefer it
@@ -556,6 +577,9 @@ def _extract_xlsx(data: bytes, filename: str) -> str:
     try:
         sheets: list[str] = []
         for ws in wb.worksheets:
+            # Stream each row to its actual end. A stale sheet range can hide cells,
+            # and padding every row to the widest one wastes the chat text budget.
+            ws.reset_dimensions()
             rows: list[str] = []
             for row in ws.iter_rows(values_only=True):
                 row_text = "\t".join(str(cell) if cell is not None else "" for cell in row)
@@ -687,6 +711,8 @@ class _EpubHTMLTextParser(HTMLParser):
             self._ignored_depth += 1
         elif not self._ignored_depth and tag == "br":
             self.parts.append("\n")
+        elif not self._ignored_depth and tag in _EPUB_BLOCK_TAGS:
+            self.parts.append("\n\n")
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
@@ -707,11 +733,14 @@ def _epub_render_text(element: Any, parts: list[str]) -> None:
 
     Element text is emitted before its children and each child's tail after
     it, preserving the document's word spacing. Block-level tags contribute a
-    paragraph break; ``script``/``style`` subtrees are dropped entirely.
+    paragraph break on both sides, so a nested block does not run into its
+    parent's text; ``script``/``style`` subtrees are dropped entirely.
     """
     tag = _local_name(element.tag) if isinstance(element.tag, str) else ""
     if tag in {"head", "script", "style"}:
         return
+    if tag in _EPUB_BLOCK_TAGS:
+        parts.append("\n\n")
     if element.text:
         parts.append(element.text)
     if tag == "br":
@@ -1183,7 +1212,9 @@ def _extract_paragraph_text(
     return [text] if text else []
 
 
-def _extract_docx_ooxml(data: bytes, filename: str) -> str:
+def _extract_docx_ooxml(
+    data: bytes, filename: str, *, prepare_xml: Callable[[Any], None] | None = None
+) -> str:
     with _open_ooxml(data, filename) as zf:
         names = zf.namelist()
         content_members = ["word/document.xml"]
@@ -1200,6 +1231,8 @@ def _extract_docx_ooxml(data: bytes, filename: str) -> str:
             root = _parse_xml_member(zf, member, filename)
             if root is None:
                 continue
+            if prepare_xml is not None:
+                prepare_xml(root)
             for paragraph in docx_paragraphs(root):
                 text = render_docx_text(paragraph, nested_paragraphs=False).strip()
                 if text:
@@ -1488,7 +1521,8 @@ def extract_documents_from_records(
         record = dict(raw)
         replay_text = record.pop("_replay_text", None)
         filename = str(record.get("filename") or "")
-        if not is_document_extension(filename):
+        is_archive = _ext(filename) == ".zip"
+        if not is_archive and not is_document_extension(filename):
             updated.append(record)
             continue
 
@@ -1543,12 +1577,17 @@ def extract_documents_from_records(
         retain_markdown = retain_native_pdf_markdown and _ext(filename) == ".pdf"
 
         try:
-            text, images = _extract_document(
-                filename,
-                data,
-                max_bytes=max_file_bytes,
-                max_chars=None if retain_markdown else max_chars_per_doc,
-            )
+            if is_archive:
+                text, images = _extract_zip(
+                    filename, data, max_bytes=max_file_bytes, max_chars=max_chars_per_doc
+                )
+            else:
+                text, images = _extract_document(
+                    filename,
+                    data,
+                    max_bytes=max_file_bytes,
+                    max_chars=None if retain_markdown else max_chars_per_doc,
+                )
         except DocumentExtractionError as exc:
             logger.info("Document extraction failed for %s: %s", filename, exc)
             doc_texts.append(f"[File: {filename} — could not be read: {exc}]")

@@ -41,6 +41,22 @@ export const QUICK_PROVIDERS: QuickProviderPreset[] = [
     taglineKey: "quickSetup.vendor.siliconflow.tagline",
     keyUrl: "https://cloud.siliconflow.cn/account/ak",
     recommendedModels: ["deepseek-ai/DeepSeek-V4.1-Flash", "zai-org/GLM-5.3", "Qwen/Qwen3.5-9B"],
+    // The .cn and .com platforms are separate accounts; a key from one is
+    // rejected by the other, so the console link and endpoint move together.
+    regions: [
+      {
+        id: "cn",
+        labelKey: "quickSetup.region.siliconflow.cn",
+        baseUrl: "https://api.siliconflow.cn/v1",
+        keyUrl: "https://cloud.siliconflow.cn/account/ak",
+      },
+      {
+        id: "global",
+        labelKey: "quickSetup.region.siliconflow.global",
+        baseUrl: "https://api.siliconflow.com/v1",
+        keyUrl: "https://cloud.siliconflow.com/account/ak",
+      },
+    ],
   },
   {
     id: "zhipu",
