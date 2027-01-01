@@ -244,6 +244,31 @@ it('keeps the empty first and last cells in a partial table plain-text selection
   expect(textFromDomSelection(document.getSelection(), true)).toBe('\t$x^2$\ttail\n\tLast\t')
 })
 
+it('keeps leading, trailing and consecutive empty rows in a partial single-column table', () => {
+  const { container } = render(<RichMarkdownRenderer enableMath content={`**Before paragraph.**
+
+| Values |
+| --- |
+| |
+| $x^2$ |
+| |
+| |
+| $y^2$ |
+| |
+
+After paragraph.`} />)
+  const root = container.querySelector('.md-renderer')!
+  const range = document.createRange()
+  range.selectNodeContents(root.querySelector('tbody')!)
+  expect(encode(range).custom).toBeNull()
+  expect(textFromDomSelection(document.getSelection(), true)).toBe('\n$x^2$\n\n\n$y^2$\n')
+
+  range.selectNodeContents(root)
+  expect(encode(range).custom).toBeNull()
+  expect(textFromDomSelection(document.getSelection(), true))
+    .toBe('Before paragraph.\n\nValues\n\n$x^2$\n\n\n$y^2$\n\n\nAfter paragraph.')
+})
+
 it('keeps a selected multiline display formula whole', () => {
   const root = renderMath(display)
   const range = document.createRange()
