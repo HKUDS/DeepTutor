@@ -28,7 +28,11 @@ async def generate_image(
     Returns a list of ``(image_bytes, content_type)``. ``size`` / ``quality`` /
     ``style`` override the catalog defaults for this call.
     """
-    from deeptutor.services.config.provider_runtime import resolve_imagegen_runtime_config
+    from deeptutor.services.config.provider_runtime import (
+        IMAGEGEN_PROVIDERS,
+        resolve_imagegen_runtime_config,
+    )
+    from deeptutor.services.llm.service_usage import IMAGES, ServiceMeasurement
 
     prompt = (prompt or "").strip()
     if not prompt:
@@ -41,7 +45,20 @@ async def generate_image(
     if style:
         config.style = style
     adapter = get_imagegen_adapter(config.adapter)
-    return await adapter.generate(prompt, config, n=max(1, n))
+    meter = ServiceMeasurement(
+        "imagegen",
+        provider=config.provider_name,
+        model=config.model,
+        spec=IMAGEGEN_PROVIDERS.get(config.provider_name),
+        base_url=config.base_url,
+    )
+    try:
+        images = await adapter.generate(prompt, config, n=max(1, n))
+    except BaseException:
+        meter.finish(status="failed")
+        raise
+    meter.finish(units={IMAGES: len(images)})
+    return images
 
 
 __all__ = ["GenerationProviderError", "ImagegenConfig", "generate_image"]

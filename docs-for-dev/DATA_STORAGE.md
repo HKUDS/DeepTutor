@@ -21,6 +21,7 @@ The default admin scope uses this layout:
 | --- | --- |
 | `data/user/settings/` | JSON/YAML settings and provider credentials |
 | `data/user/chat_history.db` | SQLite sessions, messages, turns, question-bank entries, and practice data |
+| `data/user/usage.sqlite3` | Usage ledger: identifiers and counts for model calls and for other paid calls (embeddings, web search, speech, images). Never prompts, keys or replies |
 | `data/user/.runtime/` | Private runtime state such as `workspaces.sqlite3` |
 | `data/user/workspace/` | Default Content Workspace and generated artifacts |
 | `data/user/workspace/notebook/` | Favorite collections and their index as JSON files (legacy directory name) |

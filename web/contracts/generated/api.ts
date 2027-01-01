@@ -18665,6 +18665,56 @@ export interface components {
        */
       readonly text: string;
     };
+    /**
+     * ServiceUsage
+     * @description Calls paid for without being model calls, per service and provider.
+     *
+     *     ``units`` adds up what each kind of call used: tokens and items for
+     *     embeddings, characters for speech, images, videos. ``billing`` is how the
+     *     provider is paid for: ``api`` (an API key), ``subscription``, ``local`` or
+     *     ``free``.
+     */
+    readonly ServiceUsage: {
+      /**
+       * Billing
+       * @default
+       */
+      readonly billing: string;
+      /**
+       * Calls
+       * @default 0
+       */
+      readonly calls: number;
+      /**
+       * Duration Seconds
+       * @default 0
+       */
+      readonly duration_seconds: number;
+      /**
+       * Failed Calls
+       * @default 0
+       */
+      readonly failed_calls: number;
+      /**
+       * Model
+       * @default
+       */
+      readonly model: string;
+      /**
+       * Provider
+       * @default
+       */
+      readonly provider: string;
+      /** Service */
+      readonly service: string;
+      /**
+       * Units
+       * @default {}
+       */
+      readonly units: {
+        readonly [key: string]: number;
+      };
+    };
     /** SessionBranchBody */
     readonly SessionBranchBody: {
       /** New Key */
@@ -20253,8 +20303,18 @@ export interface components {
       readonly active_days: number;
       /** Days */
       readonly days: readonly components["schemas"]["DailyUsage"][];
+      /**
+       * Measured Services
+       * @default []
+       */
+      readonly measured_services: readonly string[];
       /** Models */
       readonly models: readonly components["schemas"]["ModelUsage"][];
+      /**
+       * Services
+       * @default []
+       */
+      readonly services: readonly components["schemas"]["ServiceUsage"][];
       /** Sessions */
       readonly sessions: number;
       /** Timezone */
@@ -21317,6 +21377,7 @@ export type SchemaRuntimeStatus = components["schemas"]["RuntimeStatus"];
 export type SchemaServerPayload = components["schemas"]["ServerPayload"];
 export type SchemaServicePreviewPayload =
   components["schemas"]["ServicePreviewPayload"];
+export type SchemaServiceUsage = components["schemas"]["ServiceUsage"];
 export type SchemaSessionBranchBody =
   components["schemas"]["SessionBranchBody"];
 export type SchemaSessionDetail = components["schemas"]["SessionDetail"];

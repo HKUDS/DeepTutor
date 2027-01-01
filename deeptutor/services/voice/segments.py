@@ -16,6 +16,7 @@ import re
 from deeptutor.services.voice.base import (
     BaseTTSAdapter,
     VoiceProviderError,
+    speech_meter,
     synthesize_with_timeout,
 )
 from deeptutor.services.voice.config import TTSConfig
@@ -91,17 +92,44 @@ async def synthesize_segments(
     return await asyncio.to_thread(join_audio, parts)
 
 
+async def _counted(
+    stream: AsyncGenerator[bytes, None], piece: str, config: TTSConfig
+) -> AsyncGenerator[bytes, None]:
+    """Count one streamed speech request in the usage ledger when its stream ends."""
+    from deeptutor.services.llm.service_usage import CHARACTERS
+
+    meter = speech_meter("tts", config)
+    # Until the stream has been read to its end, the listener stopped or the
+    # turn was cancelled.
+    status = "interrupted"
+    try:
+        async with aclosing(stream):
+            async for chunk in stream:
+                yield chunk
+        status = "completed"
+    except BaseException as exc:
+        if not isinstance(exc, (GeneratorExit, asyncio.CancelledError)):
+            status = "failed"
+        raise
+    finally:
+        meter.finish(status=status, units={CHARACTERS: len(piece)})
+
+
 def stream_segments(
     adapter: BaseTTSAdapter, pieces: list[str], config: TTSConfig
 ) -> AsyncGenerator[bytes, None] | None:
     """The pieces as one PCM stream, or ``None`` when the provider cannot stream."""
     first = adapter.stream_pcm(pieces[0], config)
+    if first is not None:
+        first = _counted(first, pieces[0], config)
     if first is None or len(pieces) == 1:
         return first
 
     async def chained() -> AsyncGenerator[bytes, None]:
         for index, piece in enumerate(pieces):
-            stream = adapter.stream_pcm(piece, config) if index else first
+            stream = (
+                first if index == 0 else _counted(adapter.stream_pcm(piece, config), piece, config)
+            )
             async with aclosing(stream):
                 async for chunk in stream:
                     yield chunk

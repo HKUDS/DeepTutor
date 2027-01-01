@@ -14,7 +14,7 @@ Open **Settings** from the gear icon at the bottom of the left sidebar (or from 
 
 | Group | Sections | What it controls |
 | --- | --- | --- |
-| **Personal** | **General**, **Workspace**, **Data migration**, **Appearance**, **Usage statistics** | UI and linked model output language, subject workspaces and storage migration, interface layout (`New` / `Previous` / `Classic`), themes, reading typography, math/code display, and model usage activity. |
+| **Personal** | **General**, **Workspace**, **Data migration**, **Appearance**, **Usage statistics** | UI and linked model output language, subject workspaces and storage migration, interface layout (`New` / `Previous` / `Classic`), themes, reading typography, math/code display, and usage statistics for model calls and other metered calls. |
 | **Models & services** | **Quick setup**, **Model configuration**, **Language models**, **Embedding models**, **Search**, **Voice**, **Multimodal generation** | 3-stage setup wizard and saved provider connections (with **DeepTutor** first), default/background/fallback models, global context window, harness limits, vendor search and web fetch, unified TTS + STT, and unified image + video generation. |
 | **Learning & conversation** | **Conversation**, **Attachments**, **Video Learning**, **Learner profile**, **Learning progress**, **Guardian**, **Memory** | Empty-chat starting points, upload caps (admin), YouTube/Invidious playback (admin), learner profile and guardian controls, reading & learning progress overview (`/settings/progress`), and memory consolidator tuning. |
 | **Features & integrations** | **Tools**, **Partners & agents**, **Knowledge & documents** | Eight user-toggleable built-in tools, 11 subagent connectors, and eight document parsing engines plus the image description model. |
@@ -51,6 +51,12 @@ A Partner can bind an owner workspace to share its current materials. Manage tho
 The two language toggles live on **Settings → General** (`/settings/general`) alongside guided setup shortcuts: **Interface language** covers navigation, settings, and status text; **Model output language** sets the default language of chat and capability responses. When both match, changing the interface language also updates the output language after confirming; when they already differ, only the interface changes.
 
 ![Appearance settings](/screenshots/dev/appearance.png)
+
+### Usage statistics
+
+**Usage statistics** (`/settings/usage`) totals what this account used during the chosen year, per day and per model. Besides model tokens, it lists the other calls DeepTutor makes that can cost money: embeddings, web searches, generated images and videos, speech synthesis and transcription, content moderation, and queries to hosted knowledge bases. Each is counted per call, with what the provider reported (tokens, items, characters, images) and how it is paid for: API key, subscription, local or free.
+
+The figures are measured locally from DeepTutor's own calls. They are not the provider's invoice, and calls that plugins, MCP servers or CLI apps make on their own are not counted. The ledger under `data/user/usage.sqlite3` holds identifiers and counts only, never prompts, keys or replies.
 
 ## Models & services
 
