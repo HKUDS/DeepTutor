@@ -42,6 +42,13 @@ class ToolRegistry:
         self._tools: dict[str, BaseTool] = {}
         self._builtin_specs: dict[str, BuiltinToolSpec] = {}
 
+    def without(self, names: tuple[str, ...]) -> ToolRegistry:
+        """为本轮排除指定工具，同时覆盖已加载实例和延迟加载的内置工具。"""
+        registry = ToolRegistry()
+        registry._tools = {k: v for k, v in self._tools.items() if k not in names}
+        registry._builtin_specs = {k: v for k, v in self._builtin_specs.items() if k not in names}
+        return registry
+
     def register(self, tool: BaseTool) -> None:
         name = tool.name
         self._tools[name] = tool

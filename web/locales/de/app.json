@@ -7617,5 +7617,7 @@
   "Switch to": "Wechseln zu",
   "Changing personality keeps your conversation and history unchanged.": "Ein Persönlichkeitswechsel lässt Unterhaltung und Verlauf unverändert.",
   "Something went wrong. Try again.": "Etwas ist schiefgelaufen. Bitte versuche es erneut.",
-  "Couldn't reconcile this message. You can try again.": "Diese Nachricht konnte nicht abgeglichen werden. Du kannst es erneut versuchen."
+  "Couldn't reconcile this message. You can try again.": "Diese Nachricht konnte nicht abgeglichen werden. Du kannst es erneut versuchen.",
+  "Search past conversations": "Frühere Unterhaltungen durchsuchen",
+  "Allow your companion to search Chat and other channels during conversations and scheduled tasks.": "Dein Lernpartner darf bei Gesprächen und geplanten Aufgaben den Chat und andere Kanäle durchsuchen."
 }

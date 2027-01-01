@@ -7653,5 +7653,7 @@
   "Switch to": "Переключиться на",
   "Changing personality keeps your conversation and history unchanged.": "При смене характера беседа и история сохраняются.",
   "Something went wrong. Try again.": "Что-то пошло не так. Повторите попытку.",
-  "Couldn't reconcile this message. You can try again.": "Не удалось синхронизировать сообщение. Попробуйте ещё раз."
+  "Couldn't reconcile this message. You can try again.": "Не удалось синхронизировать сообщение. Попробуйте ещё раз.",
+  "Search past conversations": "Поиск по прошлым беседам",
+  "Allow your companion to search Chat and other channels during conversations and scheduled tasks.": "Разрешить напарнику искать в чате и других каналах во время бесед и выполнения задач по расписанию."
 }

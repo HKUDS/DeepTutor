@@ -1,6 +1,5 @@
-"""私人学伴的频道、约定清单与主动联系设置。"""
+"""私人学伴的频道、约定清单、历史检索和主动联系设置。"""
 
-from dataclasses import replace
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -34,6 +33,7 @@ class ReadRequest(BaseModel):
 class SettingsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     paused: bool | None = None
+    history_search: bool | None = None
     timezone: str | None = Field(default=None, max_length=80)
     quiet_start: str | None = Field(default=None, pattern=r"^\d\d:\d\d$")
     quiet_end: str | None = Field(default=None, pattern=r"^\d\d:\d\d$")
@@ -134,6 +134,7 @@ def _state(identity: CompanionIdentity) -> dict:
         "latest_unread": unread[0]["message_id"] if unread else None,
         "settings": {
             "paused": settings.paused,
+            "history_search": settings.history_search,
             "timezone": settings.timezone,
             "quiet_start": settings.quiet_start,
             "quiet_end": settings.quiet_end,
@@ -165,7 +166,7 @@ def open_companion(body: OpenRequest) -> dict:
     queue = get_scheduler().queue
     settings = queue.get_settings(identity.partner_id)
     if body.timezone and not settings.timezone:
-        queue.save_settings(replace(settings, timezone=body.timezone))
+        queue.patch_settings(identity.partner_id, timezone=body.timezone)
     return _state(identity)
 
 
@@ -202,16 +203,15 @@ def change_agreement(body: WebAgreement) -> dict:
 def update_settings(identity: Personal, body: SettingsRequest) -> dict:
     pid = identity.partner_id
     queue = get_scheduler().queue
-    updated = replace(
-        queue.get_settings(pid),
-        **body.model_dump(exclude_none=True, exclude={"daily_cap"}),
-    )
+    changes = body.model_dump(exclude_none=True, exclude={"daily_cap"})
     try:
-        parse_hhmm(updated.quiet_start)
-        parse_hhmm(updated.quiet_end)
+        for value in (body.quiet_start, body.quiet_end):
+            if value is not None:
+                parse_hhmm(value)
         if body.timezone is not None:
             zone(body.timezone)
-        queue.save_settings(updated)
+        if changes:
+            queue.patch_settings(pid, **changes)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
     if body.daily_cap is not None and identity.config.disturbance_cap != body.daily_cap:

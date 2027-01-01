@@ -7635,5 +7635,7 @@
   "Switch to": "Passa a",
   "Changing personality keeps your conversation and history unchanged.": "Cambiare personalità non modifica la conversazione né la cronologia.",
   "Something went wrong. Try again.": "Qualcosa è andato storto. Riprova.",
-  "Couldn't reconcile this message. You can try again.": "Impossibile verificare questo messaggio. Puoi riprovare."
+  "Couldn't reconcile this message. You can try again.": "Impossibile verificare questo messaggio. Puoi riprovare.",
+  "Search past conversations": "Cerca nelle conversazioni passate",
+  "Allow your companion to search Chat and other channels during conversations and scheduled tasks.": "Consenti al tuo compagno di studio di cercare nella Chat e negli altri canali durante le conversazioni e le attività pianificate."
 }

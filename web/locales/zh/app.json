@@ -7617,5 +7617,7 @@
   "Switch to": "切换为",
   "Changing personality keeps your conversation and history unchanged.": "更换性格不会改变对话与历史记录。",
   "Something went wrong. Try again.": "出了点问题，请重试。",
-  "Couldn't reconcile this message. You can try again.": "无法核对这条消息。你可以重试。"
+  "Couldn't reconcile this message. You can try again.": "无法核对这条消息。你可以重试。",
+  "Search past conversations": "检索历史对话",
+  "Allow your companion to search Chat and other channels during conversations and scheduled tasks.": "允许学伴在聊天和履行约定时，按需查阅普通 Chat 和其他频道的对话原文。"
 }

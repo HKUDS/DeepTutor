@@ -13680,6 +13680,17 @@
             ],
             "title": "Daily Cap"
           },
+          "history_search": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History Search"
+          },
           "paused": {
             "anyOf": [
               {

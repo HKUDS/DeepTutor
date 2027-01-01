@@ -224,7 +224,10 @@ async def test_a_reminder_agreement_does_not_offer_the_question_tool(
 
     assert result.outcome == "reply"
     assert result.learning_events == []
-    assert {item["function"]["name"] for item in client.calls[0]["tools"]} == {"partner_read"}
+    assert {item["function"]["name"] for item in client.calls[0]["tools"]} == {
+        "partner_read",
+        "partner_search",
+    }
 
 
 @pytest.mark.asyncio
@@ -378,6 +381,7 @@ async def test_custom_trigger_with_question_text_does_not_offer_the_question_too
     assert result.outcome == "reply"
     assert {item["function"]["name"] for item in client.calls[0]["tools"]} == {
         "partner_read",
+        "partner_search",
         "stay_quiet",
     }
     prompt = "\n".join(str(message["content"]) for message in client.calls[0]["messages"])

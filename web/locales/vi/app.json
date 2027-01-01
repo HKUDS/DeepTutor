@@ -7617,5 +7617,7 @@
   "Switch to": "Chuyển sang",
   "Changing personality keeps your conversation and history unchanged.": "Đổi tính cách không làm thay đổi cuộc trò chuyện và lịch sử.",
   "Something went wrong. Try again.": "Có gì đó không ổn. Hãy thử lại.",
-  "Couldn't reconcile this message. You can try again.": "Không thể đối chiếu tin nhắn này. Bạn có thể thử lại."
+  "Couldn't reconcile this message. You can try again.": "Không thể đối chiếu tin nhắn này. Bạn có thể thử lại.",
+  "Search past conversations": "Tìm trong các cuộc trò chuyện trước",
+  "Allow your companion to search Chat and other channels during conversations and scheduled tasks.": "Cho phép bạn học tìm kiếm trong Chat và các kênh khác khi trò chuyện và thực hiện nhiệm vụ đã lên lịch."
 }

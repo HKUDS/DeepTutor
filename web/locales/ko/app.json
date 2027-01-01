@@ -1631,5 +1631,7 @@
   "Switch to": "전환",
   "Changing personality keeps your conversation and history unchanged.": "성격을 바꿔도 대화와 기록은 그대로 유지됩니다.",
   "Something went wrong. Try again.": "문제가 발생했습니다. 다시 시도하세요.",
-  "Couldn't reconcile this message. You can try again.": "이 메시지를 확인할 수 없습니다. 다시 시도할 수 있습니다."
+  "Couldn't reconcile this message. You can try again.": "이 메시지를 확인할 수 없습니다. 다시 시도할 수 있습니다.",
+  "Search past conversations": "이전 대화 검색",
+  "Allow your companion to search Chat and other channels during conversations and scheduled tasks.": "대화 중이거나 예약된 작업을 수행할 때 학습 파트너가 일반 채팅과 다른 채널의 대화를 검색할 수 있도록 허용합니다."
 }

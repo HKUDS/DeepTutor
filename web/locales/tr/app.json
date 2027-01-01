@@ -7617,5 +7617,7 @@
   "Switch to": "Şuna geç",
   "Changing personality keeps your conversation and history unchanged.": "Kişilik değişikliği sohbeti ve geçmişi değiştirmez.",
   "Something went wrong. Try again.": "Bir sorun oluştu. Tekrar dene.",
-  "Couldn't reconcile this message. You can try again.": "Bu mesaj doğrulanamadı. Tekrar deneyebilirsin."
+  "Couldn't reconcile this message. You can try again.": "Bu mesaj doğrulanamadı. Tekrar deneyebilirsin.",
+  "Search past conversations": "Geçmiş konuşmalarda ara",
+  "Allow your companion to search Chat and other channels during conversations and scheduled tasks.": "Çalışma arkadaşının konuşmalar ve planlanmış görevler sırasında sohbette ve diğer kanallarda arama yapmasına izin ver."
 }

@@ -7653,5 +7653,7 @@
   "Switch to": "Перемкнути на",
   "Changing personality keeps your conversation and history unchanged.": "Зміна особистості не змінює розмову та історію.",
   "Something went wrong. Try again.": "Щось пішло не так. Спробуй ще раз.",
-  "Couldn't reconcile this message. You can try again.": "Не вдалося звірити це повідомлення. Можна спробувати ще раз."
+  "Couldn't reconcile this message. You can try again.": "Не вдалося звірити це повідомлення. Можна спробувати ще раз.",
+  "Search past conversations": "Пошук у попередніх розмовах",
+  "Allow your companion to search Chat and other channels during conversations and scheduled tasks.": "Дозволити навчальному партнеру шукати в чаті та інших каналах під час розмов і запланованих завдань."
 }

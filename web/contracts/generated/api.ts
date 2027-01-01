@@ -19897,6 +19897,8 @@ export interface components {
     readonly SettingsRequest: {
       /** Daily Cap */
       readonly daily_cap?: number | null;
+      /** History Search */
+      readonly history_search?: boolean | null;
       /** Paused */
       readonly paused?: boolean | null;
       /** Quiet End */

@@ -7617,5 +7617,7 @@
   "Switch to": "Váltás erre",
   "Changing personality keeps your conversation and history unchanged.": "A személyiségváltás nem módosítja a beszélgetést és az előzményeket.",
   "Something went wrong. Try again.": "Hiba történt. Próbáld újra.",
-  "Couldn't reconcile this message. You can try again.": "Nem sikerült ellenőrizni ezt az üzenetet. Megpróbálhatod újra."
+  "Couldn't reconcile this message. You can try again.": "Nem sikerült ellenőrizni ezt az üzenetet. Megpróbálhatod újra.",
+  "Search past conversations": "Keresés korábbi beszélgetésekben",
+  "Allow your companion to search Chat and other channels during conversations and scheduled tasks.": "A tanulótársad a beszélgetések és az ütemezett feladatok során kereshet a Chatben és más csatornákon."
 }

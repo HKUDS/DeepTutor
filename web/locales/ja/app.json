@@ -7617,5 +7617,7 @@
   "Switch to": "切り替え",
   "Changing personality keeps your conversation and history unchanged.": "性格を変更しても、会話と履歴は変わりません。",
   "Something went wrong. Try again.": "問題が発生しました。もう一度お試しください。",
-  "Couldn't reconcile this message. You can try again.": "このメッセージを確認できませんでした。もう一度お試しください。"
+  "Couldn't reconcile this message. You can try again.": "このメッセージを確認できませんでした。もう一度お試しください。",
+  "Search past conversations": "過去の会話を検索",
+  "Allow your companion to search Chat and other channels during conversations and scheduled tasks.": "学習パートナーが会話中や予定したタスクの実行時に、通常のチャットや他のチャンネルの会話を検索できるようにします。"
 }
