@@ -98,7 +98,9 @@ class QuizGenerator(BlockGenerator):
                     continue
             else:
                 meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-                if meta.get("error"):
+                # ``issues`` survives the repair attempt: still-invalid items
+                # must not become gradable book questions either.
+                if meta.get("error") or meta.get("issues"):
                     continue
             qa = item.get("qa_pair") or {}
             if not isinstance(qa, dict):

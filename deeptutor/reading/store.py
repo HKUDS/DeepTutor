@@ -871,12 +871,15 @@ class ReadingStore:
     def unit_text(self, material_id: str, locator: int) -> str:
         """Text of one unit. Raises when the locator is out of range."""
         manifest = self.manifest(material_id)
+        return self._read_unit(self._dir(material_id), manifest, locator)
+
+    def _read_unit(self, directory: Path, manifest: MaterialManifest, locator: int) -> str:
         if not 1 <= locator <= manifest.unit_count:
             raise ReadingError(
                 f"{manifest.unit} {locator} is out of range — "
                 f"this material has {manifest.unit_count}."
             )
-        path = self._unit_file(self._dir(material_id), locator)
+        path = self._unit_file(directory, locator)
         try:
             return path.read_text(encoding="utf-8")
         except FileNotFoundError:
@@ -899,12 +902,13 @@ class ReadingStore:
         dropping evidence.
         """
         manifest = self.manifest(material_id)
+        directory = self._dir(material_id)
         wanted = sorted({int(loc) for loc in locators if 1 <= int(loc) <= manifest.unit_count})
         rows: list[tuple[int, str]] = []
         budget = max(0, int(max_chars))
         truncated = False
         for locator in wanted:
-            text = self.unit_text(material_id, locator)
+            text = self._read_unit(directory, manifest, locator)
             if len(text) > budget:
                 if budget > 0:
                     rows.append((locator, text[:budget]))
@@ -1004,8 +1008,9 @@ class ReadingStore:
     def iter_units(self, material_id: str) -> Iterator[tuple[int, str]]:
         """Stream every unit in order — for search and export."""
         manifest = self.manifest(material_id)
+        directory = self._dir(material_id)
         for locator in range(1, manifest.unit_count + 1):
-            yield locator, self.unit_text(material_id, locator)
+            yield locator, self._read_unit(directory, manifest, locator)
 
     def raw_path(self, material_id: str) -> Path | None:
         """The stored original file, or None for text-only materials."""

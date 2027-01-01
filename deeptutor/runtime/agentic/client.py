@@ -241,8 +241,10 @@ class _KeyRotatingCompletions:
 
     async def create(self, **kwargs: Any) -> Any:
         attempts = max(2, len(self._key_pool))
+        tried_keys: set[str] = set()
         for attempt in range(attempts):
-            api_key = self._key_pool.next()
+            api_key = self._key_pool.next(exclude=tried_keys)
+            tried_keys.add(api_key)
             try:
                 return await self._clients[api_key].chat.completions.create(**kwargs)
             except Exception as exc:
@@ -673,6 +675,9 @@ class _ProviderOpenAIStream:
             return
         message = str(getattr(response, "content", "") or "").strip()
         detail = message or "The model provider returned an error."
+        meta = getattr(response, "provider_specific_fields", None)
+        if isinstance(meta, dict) and meta.get("error_category") == "transport":
+            raise LLMProviderTransportError(detail, partial_response=self._emitted_content)
         # A provider may narrow the marker list; fall back to the shared one
         # rather than treating an unclassifiable failure as permanent, which
         # would skip a retry that the base policy would have granted.

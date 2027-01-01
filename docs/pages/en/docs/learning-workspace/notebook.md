@@ -10,7 +10,7 @@ The **Learning notebook** is your writing and thinking space within a workspace.
 
 ## Create and organize pages
 
-1. Choose **New page** to start writing, or **Import document** to edit a Word file (`.docx`), Markdown file or text from a PDF. Run OCR on scans first.
+1. Choose **New page** to start writing, or **Import document** to edit a Word file (`.docx`), Markdown file or text from a PDF. Supported native Word equations become editable math. Word font and color settings are ignored. Normally, unsupported structures such as sums, integrals, function objects, limits, matrices, equation arrays, accents and left scripts appear as `[unsupported equation]`. If the standard Word reader cannot open the file, the fallback reader keeps its plain text for unsupported equations. Both paths mark fractions without a bar to avoid showing them as division. Run OCR on scans first.
 2. Name the page and write your first blocks. Use the page tree to create subpages and move between them.
 3. Pin pages you frequently revisit. Search on the notebook home reaches pages and subpages by title and preview text.
 4. Check the save status in the page header before leaving. If saving fails, resolve the error rather than treating the visible draft as safely stored.

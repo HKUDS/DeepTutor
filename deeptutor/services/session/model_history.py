@@ -135,7 +135,7 @@ def _is_complete_model_turn(value: Any) -> bool:
         if not isinstance(message, dict):
             return False
         role = message.get("role")
-        if role not in {"system", "user", "assistant", "tool"}:
+        if not isinstance(role, str) or role not in {"system", "user", "assistant", "tool"}:
             return False
         if role == "tool":
             call_id = message.get("tool_call_id")
@@ -144,7 +144,9 @@ def _is_complete_model_turn(value: Any) -> bool:
             pending.remove(call_id)
         elif pending:
             return False
-        calls = message.get("tool_calls") or []
+        calls = message.get("tool_calls")
+        if calls is None:
+            calls = []
         if not isinstance(calls, list) or (calls and role != "assistant"):
             return False
         for call in calls:

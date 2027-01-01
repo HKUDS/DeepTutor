@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import contextlib
 from dataclasses import replace
 import json
@@ -13,8 +14,14 @@ import pytest
 
 from deeptutor.services.llm import capabilities, factory, failover
 from deeptutor.services.llm.config import LLMConfig
-from deeptutor.services.llm.exceptions import LLMAPIError, LLMError, LLMRateLimitError
+from deeptutor.services.llm.exceptions import (
+    LLMAPIError,
+    LLMError,
+    LLMProviderTransportError,
+    LLMRateLimitError,
+)
 from deeptutor.services.llm.provider_core.base import LLMResponse
+from deeptutor.services.llm.provider_core.openai_codex_provider import OpenAICodexProvider
 from deeptutor.services.llm.provider_core.openai_compat_provider import OpenAICompatProvider
 from deeptutor.services.provider_registry import find_by_name
 from tests.services.llm.test_factory_provider_exec import (
@@ -223,6 +230,103 @@ async def test_partial_stream_error_reaches_reader_without_splicing(monkeypatch)
     assert chunks == ["partial answer"]
     assert exc.value.partial_response
     assert backup.calls == 0
+
+
+def _codex_primary(monkeypatch, failure: Callable[[], Exception], *, delta: str | None = None):
+    """A real Codex provider whose request raises ``failure()`` before returning.
+
+    ``chat_with_retry`` turns the raise into ``finish_reason="error"``; only the
+    request itself is stubbed, so the retry wrapper and factory run unchanged.
+    """
+    provider = OpenAICodexProvider()
+    calls: list[int] = []
+
+    async def _call_codex(  # noqa: ANN003
+        messages, tools, model, reasoning_effort, tool_choice, on_content_delta=None, **kwargs
+    ):
+        calls.append(1)
+        if delta is not None and on_content_delta is not None:
+            await on_content_delta(delta)
+        raise failure()
+
+    monkeypatch.setattr(provider, "_call_codex", _call_codex)
+    return provider, calls
+
+
+def _codex_transport_error() -> Exception:
+    return LLMProviderTransportError("Codex transport request failed.")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_codex_transport_error_without_retries_falls_back(monkeypatch, streaming) -> None:
+    """#3341 follow-up: the transport category must survive the error response."""
+    primary_provider, calls = _codex_primary(monkeypatch, _codex_transport_error)
+    backup = _ErrorResponseProvider(error=None)
+    primary, _backup = _install_chain(monkeypatch, {"m1": primary_provider, "m2": backup})
+
+    assert await _run_factory(streaming, model="m1", max_retries=0) == "answer from backup"
+    assert len(calls) == 1
+    assert backup.calls == 1
+    assert failover.REGISTRY.state_for(failover.current_owner(), primary) == "cooling"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_transport_error_still_falls_back_after_retries_are_exhausted(
+    monkeypatch, streaming
+) -> None:
+    # A bare socket reset is retried by the wrapper, and its text carries no
+    # marker the factory could re-derive the category from.
+    sleeps = _patch_retry_sleep(monkeypatch)
+    primary_provider, calls = _codex_primary(
+        monkeypatch, lambda: ConnectionResetError("peer reset")
+    )
+    backup = _ErrorResponseProvider(error=None)
+    primary, _backup = _install_chain(monkeypatch, {"m1": primary_provider, "m2": backup})
+
+    assert await _run_factory(streaming, model="m1", max_retries=1) == "answer from backup"
+    assert len(calls) == 2
+    assert len(sleeps) == 1
+    assert backup.calls == 1
+    assert failover.REGISTRY.state_for(failover.current_owner(), primary) == "cooling"
+
+
+@pytest.mark.asyncio
+async def test_codex_transport_error_after_partial_output_does_not_switch(monkeypatch) -> None:
+    primary_provider, _calls = _codex_primary(
+        monkeypatch, _codex_transport_error, delta="partial answer"
+    )
+    backup = _ErrorResponseProvider(error=None)
+    _install_chain(monkeypatch, {"m1": primary_provider, "m2": backup})
+
+    chunks = []
+    with pytest.raises(LLMError) as exc:
+        async for chunk in factory.stream("hello", model="m1", max_retries=0):
+            chunks.append(chunk)
+    assert chunks == ["partial answer"]
+    assert exc.value.partial_response
+    assert backup.calls == 0
+
+
+class _InvalidRequestError(Exception):
+    status_code = 400
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_codex_non_transport_error_is_not_switched(monkeypatch, streaming) -> None:
+    primary_provider, calls = _codex_primary(
+        monkeypatch, lambda: _InvalidRequestError("invalid temperature")
+    )
+    backup = _ErrorResponseProvider(error=None)
+    primary, _backup = _install_chain(monkeypatch, {"m1": primary_provider, "m2": backup})
+
+    with pytest.raises(LLMAPIError, match="invalid temperature"):
+        await _run_factory(streaming, model="m1", max_retries=0)
+    assert len(calls) == 1
+    assert backup.calls == 0
+    assert failover.REGISTRY.state_for(failover.current_owner(), primary) == "closed"
 
 
 def _bound_config(
@@ -572,3 +676,124 @@ async def test_stream_failover_retries_primary_once_then_switches_before_output(
     assert primary.calls == 2
     assert backup.calls == 1
     assert sleeps == [0.5]
+
+
+@pytest.mark.asyncio
+async def test_codex_exhausted_transport_error_stays_switchable_before_output(
+    monkeypatch,
+) -> None:
+    from unittest.mock import patch
+
+    from deeptutor.services.llm.exceptions import LLMProviderTransportError
+    from deeptutor.services.llm.provider_core.openai_codex_provider import OpenAICodexProvider
+
+    provider = OpenAICodexProvider()
+    error = LLMProviderTransportError("Codex transport request failed.")
+    with patch.object(provider, "chat", side_effect=error):
+        result = await provider.chat_with_retry(
+            messages=[{"role": "user", "content": "ping"}], retry_delays=()
+        )
+
+    assert result.finish_reason == "error"
+    assert result.provider_specific_fields == {"error_category": "transport"}
+
+    with pytest.raises(LLMProviderTransportError) as exc_info:
+        factory._raise_for_error_response(result, provider, "openai_codex")
+    assert failover.is_switchable(exc_info.value) is True
+
+    with pytest.raises(LLMProviderTransportError) as partial_info:
+        factory._raise_for_error_response(result, provider, "openai_codex", partial=True)
+    assert failover.is_switchable(partial_info.value) is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status_code,expected_type,expected_switchable",
+    [
+        (401, "LLMAuthenticationError", True),
+        (429, "LLMRateLimitError", True),
+        (503, "LLMAPIError", True),
+    ],
+)
+async def test_codex_http_error_preserves_status_code_for_failover(
+    monkeypatch,
+    status_code: int,
+    expected_type: str,
+    expected_switchable: bool,
+) -> None:
+    from unittest.mock import AsyncMock, patch
+
+    from deeptutor.services.llm.provider_core.openai_codex_provider import (
+        CodexHTTPError,
+        OpenAICodexProvider,
+    )
+
+    provider = OpenAICodexProvider()
+    fake_token = type("Tok", (), {"access_token": "tok", "account_id": "acc", "generation": 1})()
+    fake_service = type(
+        "Svc",
+        (),
+        {
+            "inference_guard": staticmethod(contextlib.nullcontext),
+            "validate_runtime_profile": lambda self, *a, **k: None,
+            "get_token": AsyncMock(return_value=fake_token),
+            "recover_after_unauthorized": AsyncMock(),
+        },
+    )()
+    with (
+        patch(
+            "deeptutor.services.llm.provider_core.openai_codex_provider.get_codex_oauth_service",
+            return_value=fake_service,
+        ),
+        patch(
+            "deeptutor.services.llm.provider_core.openai_codex_provider._request_codex",
+            side_effect=CodexHTTPError(status_code, f"Codex returned HTTP {status_code}."),
+        ),
+    ):
+        result = await provider.chat_with_retry(
+            messages=[{"role": "user", "content": "ping"}], retry_delays=()
+        )
+
+    assert result.finish_reason == "error"
+    assert result.provider_specific_fields == {"status_code": status_code}
+
+    with pytest.raises(LLMError) as exc_info:
+        factory._raise_for_error_response(result, provider, "openai_codex")
+    assert type(exc_info.value).__name__ == expected_type
+    assert failover.is_switchable(exc_info.value) is expected_switchable
+
+
+def test_agent_loop_preserves_transport_category_from_error_response() -> None:
+    from deeptutor.runtime.agentic.client import _ProviderOpenAIStream
+    from deeptutor.services.llm.exceptions import LLMProviderTransportError
+
+    adapter = _ProviderOpenAIStream.__new__(_ProviderOpenAIStream)
+    adapter._provider = object()
+    adapter._emitted_content = False
+    response = LLMResponse(
+        content="Error calling LLM: Codex transport request failed.",
+        finish_reason="error",
+        provider_specific_fields={"error_category": "transport"},
+    )
+    with pytest.raises(LLMProviderTransportError) as exc_info:
+        adapter._raise_for_error_response(response)
+    assert exc_info.value.partial_response is False
+
+    adapter._emitted_content = True
+    with pytest.raises(LLMProviderTransportError) as partial_info:
+        adapter._raise_for_error_response(response)
+    assert partial_info.value.partial_response is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_codex_auth_failure_disables_primary_before_output(monkeypatch, streaming) -> None:
+    class Unauthorized(Exception):
+        status_code = 401
+
+    provider, calls = _codex_primary(monkeypatch, lambda: Unauthorized("invalid credentials"))
+    backup = _ErrorResponseProvider(error=None)
+    primary, _ = _install_chain(monkeypatch, {"m1": provider, "m2": backup})
+    assert await _run_factory(streaming, model="m1", max_retries=0) == "answer from backup"
+    assert len(calls) == backup.calls == 1
+    assert failover.REGISTRY.state_for(failover.current_owner(), primary) == "disabled"

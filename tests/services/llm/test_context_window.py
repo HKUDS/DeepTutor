@@ -22,11 +22,14 @@ def test_grok_is_treated_as_a_large_context_family() -> None:
     128k+ Grok model therefore empties every tool payload and the model
     re-calls the same tool forever.
     """
-    assert looks_like_large_context_model("grok-4.6") is True
+    assert looks_like_large_context_model("grok-99-preview") is True
     assert looks_like_large_context_model("grok-4") is True
-    window = resolve_effective_context_window(model="grok-4.6")
+    assert known_context_window("grok-99-preview") is None
+    window = resolve_effective_context_window(model="grok-99-preview")
     assert window == LARGE_CONTEXT_MODEL_DEFAULT
     assert window > DEFAULT_CONTEXT_WINDOW_FALLBACK
+    # Published Grok releases resolve their exact capacity from models.dev.
+    assert known_context_window("grok-4.6") == 500_000
 
 
 def test_unknown_model_still_uses_the_small_fallback() -> None:
@@ -92,8 +95,10 @@ def test_moonshot_k3_names_do_not_fall_back_to_the_small_window() -> None:
 
 def test_un_annotated_k3_variant_keeps_a_large_window() -> None:
     """Future K3 ids without a table entry must not drop to the 16k guess."""
-    assert looks_like_large_context_model("k3.2-flash") is True
-    assert resolve_effective_context_window(model="k3.2-flash") == LARGE_CONTEXT_MODEL_DEFAULT
+    assert looks_like_large_context_model("k3.9-future") is True
+    assert known_context_window("k3.9-future") is None
+    assert resolve_effective_context_window(model="k3.9-future") == LARGE_CONTEXT_MODEL_DEFAULT
+    assert known_context_window("k3.2-flash") == 1_048_576
 
 
 @pytest.mark.parametrize(

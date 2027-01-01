@@ -13,8 +13,9 @@ to be decided from text. A chunk counts as covering a gold passage when either
 
 The token rule needs both a coverage ratio and a minimum shared-token count, so a
 short generic phrase ("the model") cannot claim a long passage it merely happens
-to appear in. Tokens are ASCII words plus individual CJK characters, which keeps
-a Chinese excerpt comparable without a segmenter dependency.
+to appear in. Tokens are Unicode words plus individual characters for unspaced
+scripts (CJK, Kana, Hangul, Thai), which keeps multilingual excerpts comparable
+without a segmenter dependency.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import re
 from typing import Any
+import unicodedata
 
 #: Share of the shorter side's tokens that must overlap for an overlap match.
 DEFAULT_MIN_RATIO = 0.5
@@ -31,24 +33,70 @@ DEFAULT_MIN_RATIO = 0.5
 DEFAULT_MIN_TOKENS = 4
 
 _WHITESPACE = re.compile(r"\s+")
-# ASCII words and digits, or one token per CJK / Kana / Hangul character.
-_TOKEN = re.compile(
-    r"[0-9a-z]+"
-    r"|[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]"
-)
 
 #: Keys that hold a citation's text across the shipped engines.
 SOURCE_TEXT_KEYS = ("content", "text", "snippet", "excerpt", "summary")
 
 
+def _is_char_token(ch: str) -> bool:
+    """True for scripts written without word spaces (CJK, Kana, Hangul, Thai)."""
+    code = ord(ch)
+    return (
+        0x0E00 <= code <= 0x0E7F
+        or 0x3040 <= code <= 0x30FF
+        or 0x3400 <= code <= 0x4DBF
+        or 0x4E00 <= code <= 0x9FFF
+        or 0xAC00 <= code <= 0xD7AF
+        or 0xF900 <= code <= 0xFAFF
+        or 0x20000 <= code <= 0x2EBEF
+    )
+
+
 def normalize_text(value: str) -> str:
-    """Lower-case ``value`` and collapse whitespace for containment checks."""
-    return _WHITESPACE.sub(" ", (value or "").strip().lower())
+    """NFC-normalize, case-fold, and collapse whitespace for containment checks."""
+    folded = unicodedata.normalize("NFC", value or "").casefold()
+    return _WHITESPACE.sub(" ", folded.strip())
 
 
 def tokenize(value: str) -> list[str]:
-    """Split ``value`` into comparison tokens (ASCII words + CJK characters)."""
-    return _TOKEN.findall((value or "").lower())
+    """Split ``value`` into comparison tokens across Unicode scripts.
+
+    Space-delimited scripts (Latin with diacritics, Cyrillic, Greek, Arabic,
+    Devanagari, etc.) stay intact as words, including combining marks inside a
+    word; unspaced scripts (CJK, Kana, Hangul, Thai) emit one token per base
+    character (with any attached combining marks).
+    """
+    text = unicodedata.normalize("NFC", value or "").casefold()
+    tokens: list[str] = []
+    current: list[str] = []
+    attach_to_last = False
+
+    for ch in text:
+        category = unicodedata.category(ch)
+        if category[0] in ("L", "N"):
+            if _is_char_token(ch):
+                if current:
+                    tokens.append("".join(current))
+                    current.clear()
+                tokens.append(ch)
+                attach_to_last = True
+            else:
+                current.append(ch)
+                attach_to_last = False
+        elif category in ("Mn", "Mc"):
+            if current:
+                current.append(ch)
+            elif attach_to_last:
+                tokens[-1] += ch
+        else:
+            if current:
+                tokens.append("".join(current))
+                current.clear()
+            attach_to_last = False
+
+    if current:
+        tokens.append("".join(current))
+    return tokens
 
 
 def source_text(source: Any) -> str:
