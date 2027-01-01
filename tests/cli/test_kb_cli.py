@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -9,6 +10,39 @@ import typer
 from typer.testing import CliRunner
 
 from deeptutor_cli.kb import _collect_documents
+
+
+def test_info_rejects_a_missing_knowledge_base(tmp_path: Path, monkeypatch) -> None:
+    from deeptutor_cli import kb
+    from deeptutor_cli.main import app
+
+    manager = kb.KnowledgeBaseManager(base_dir=tmp_path)
+    monkeypatch.setattr(kb, "_get_kb_manager", lambda: manager)
+
+    result = CliRunner().invoke(app, ["kb", "info", "missing"])
+
+    assert result.exit_code == 1, result.output
+    assert "Knowledge base 'missing' not found" in result.stderr
+    assert result.stdout == ""
+
+
+def test_info_returns_json_for_a_connected_kb_without_a_local_folder(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from deeptutor_cli import kb
+    from deeptutor_cli.main import app
+
+    manager = kb.KnowledgeBaseManager(base_dir=tmp_path)
+    manager.register_kiwix_kb("physics", "http://localhost:8080", "physics_en")
+    monkeypatch.setattr(kb, "_get_kb_manager", lambda: manager)
+
+    result = CliRunner().invoke(app, ["kb", "info", "physics"])
+
+    assert result.exit_code == 0, result.output
+    info = json.loads(result.stdout)
+    assert info["name"] == "physics"
+    assert info["is_default"] is True
+    assert info["metadata"]["zim_name"] == "physics_en"
 
 
 def test_search_prints_the_retrieved_text_literally(tmp_path: Path, monkeypatch) -> None:

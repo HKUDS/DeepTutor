@@ -1181,3 +1181,309 @@ test("native checkpoints carry the calibration to matching native turns only", (
   other.project([]);
   assert.equal(other.budget().calibrated, false);
 });
+
+test("truncated continuation joins mid-token fragments without separators or trimming", async () => {
+  const fixture = await server((_body, response, count) => {
+    if (count === 1) {
+      frame(response, { content: "pri" }, "length");
+      response.end("data: [DONE]\n\n");
+      return;
+    }
+    answer(response, 'nt("ok")');
+  });
+  const events: EngineEvent[] = [];
+  try {
+    const output = await runNative(
+      input(fixture.endpoint),
+      async (operation, args) => {
+        if (operation === "event") {
+          events.push(args.event as EngineEvent);
+          return null;
+        }
+        if (operation === "checkpoint") return null;
+        throw new Error(`Unexpected Python port ${operation}`);
+      },
+      new AbortController().signal,
+    );
+    assert.equal(output.response, 'print("ok")');
+    assert.equal(output.completed, true);
+    assert.equal(output.state.rounds, 2);
+    assert.equal(
+      events
+        .filter((e) => e.type === "content")
+        .map((e) => e.content)
+        .join(""),
+      'print("ok")',
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("truncated continuation preserves leading indentation and trailing newlines across cutoffs", async () => {
+  const fixture = await server((_body, response, count) => {
+    if (count === 1) {
+      frame(response, { content: "def f():\n" }, "length");
+      response.end("data: [DONE]\n\n");
+      return;
+    }
+    answer(response, "    return 1\n");
+  });
+  const events: EngineEvent[] = [];
+  try {
+    const output = await runNative(
+      input(fixture.endpoint),
+      async (operation, args) => {
+        if (operation === "event") {
+          events.push(args.event as EngineEvent);
+          return null;
+        }
+        if (operation === "checkpoint") return null;
+        throw new Error(`Unexpected Python port ${operation}`);
+      },
+      new AbortController().signal,
+    );
+    assert.equal(output.response, "def f():\n    return 1\n");
+    assert.equal(output.completed, true);
+    assert.equal(
+      events
+        .filter((e) => e.type === "content")
+        .map((e) => e.content)
+        .join(""),
+      "def f():\n    return 1\n",
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("multi-cut JSON continuation preserves whitespace across truncation reason variants", async () => {
+  const fixture = await server((_body, response, count) => {
+    if (count === 1) {
+      frame(response, { content: '{"a":' }, "max_tokens");
+      response.end("data: [DONE]\n\n");
+      return;
+    }
+    if (count === 2) {
+      frame(response, { content: " 4" }, "max_output_tokens");
+      response.end("data: [DONE]\n\n");
+      return;
+    }
+    answer(response, "2}");
+  });
+  const events: EngineEvent[] = [];
+  try {
+    const output = await runNative(
+      input(fixture.endpoint),
+      async (operation, args) => {
+        if (operation === "event") {
+          events.push(args.event as EngineEvent);
+          return null;
+        }
+        if (operation === "checkpoint") return null;
+        throw new Error(`Unexpected Python port ${operation}`);
+      },
+      new AbortController().signal,
+    );
+    assert.equal(output.response, '{"a": 42}');
+    assert.deepEqual(JSON.parse(output.response), { a: 42 });
+    assert.equal(output.state.rounds, 3);
+    assert.equal(
+      events
+        .filter((e) => e.type === "content")
+        .map((e) => e.content)
+        .join(""),
+      '{"a": 42}',
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
+for (const reason of ["length", "max_tokens", "max_output_tokens"] as const) {
+  test(`deferred output preserves verbatim continuation fragments (reason=${reason})`, async () => {
+    const fixture = await server((_body, response, count) => {
+      if (count === 1) {
+        frame(response, { content: "def f():\n" }, reason);
+        response.end("data: [DONE]\n\n");
+        return;
+      }
+      answer(response, "    return 1\n");
+    });
+    const events: EngineEvent[] = [];
+    try {
+      const config = input(fixture.endpoint);
+      config.deferOutput = true;
+      const output = await runNative(
+        config,
+        async (operation, args) => {
+          if (operation === "event") {
+            events.push(args.event as EngineEvent);
+            return null;
+          }
+          if (operation === "checkpoint") return null;
+          throw new Error(`Unexpected Python port ${operation}`);
+        },
+        new AbortController().signal,
+      );
+      assert.equal(output.response, "def f():\n    return 1\n");
+      assert.equal(output.completed, true);
+      assert.equal(
+        events
+          .filter((e) => e.type === "content")
+          .map((e) => e.content)
+          .join(""),
+        "def f():\n    return 1\n",
+      );
+    } finally {
+      await fixture.close();
+    }
+  });
+}
+
+test("non-continuation tool rounds and post-tool answers preserve formatting boundaries", async () => {
+  const fixture = await server((_body, response, count) => {
+    if (count === 1) {
+      frame(response, {
+        content: "Checking the reference.",
+        tool_calls: [
+          {
+            index: 0,
+            id: "lookup-1",
+            function: { name: "lookup_fixture", arguments: "{}" },
+          },
+        ],
+      }, "tool_calls");
+      response.end("data: [DONE]\n\n");
+      return;
+    }
+    answer(response, "  Final answer after tool.  ");
+  });
+  const events: EngineEvent[] = [];
+  try {
+    const config = input(fixture.endpoint);
+    config.tools = [
+      {
+        schema: {
+          type: "function",
+          function: {
+            name: "lookup_fixture",
+            parameters: { type: "object", properties: {} },
+          },
+        },
+        native: false,
+        sensitive: [],
+      },
+    ];
+    const output = await runNative(
+      config,
+      async (operation, args) => {
+        if (operation === "event") {
+          events.push(args.event as EngineEvent);
+          return null;
+        }
+        if (operation === "checkpoint") return null;
+        if (operation === "after_tools") return {};
+        assert.equal(operation, "legacy_tool");
+        return {
+          content: "lookup result",
+          success: true,
+          metadata: {},
+          sources: [],
+          pause: null,
+          terminate: false,
+          modelMessage: null,
+        };
+      },
+      new AbortController().signal,
+    );
+    assert.equal(output.response, "Final answer after tool.");
+    assert.equal(output.completed, true);
+    assert.deepEqual(
+      events.filter((e) => e.type === "content").map((e) => e.content),
+      ["Checking the reference.", "  Final answer after tool.  "],
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("tool calls and finish redirects separate distinct rounds from prior truncated blocks", async () => {
+  const fixture = await server((_body, response, count) => {
+    if (count === 1) {
+      frame(response, { content: "pri" }, "length");
+      response.end("data: [DONE]\n\n");
+      return;
+    }
+    if (count === 2) {
+      frame(response, {
+        tool_calls: [
+          {
+            index: 0,
+            id: "check-1",
+            function: { name: "check_fixture", arguments: "{}" },
+          },
+        ],
+      }, "tool_calls");
+      response.end("data: [DONE]\n\n");
+      return;
+    }
+    if (count === 3) {
+      answer(response, "After tool draft.");
+      return;
+    }
+    answer(response, "  Final corrected answer.  ");
+  });
+  let policyCalls = 0;
+  try {
+    const config = input(fixture.endpoint);
+    config.policyHooks = true;
+    config.tools = [
+      {
+        schema: {
+          type: "function",
+          function: {
+            name: "check_fixture",
+            parameters: { type: "object", properties: {} },
+          },
+        },
+        native: false,
+        sensitive: [],
+      },
+    ];
+    const output = await runNative(
+      config,
+      async (operation, args) => {
+        if (operation === "event" || operation === "checkpoint") return null;
+        if (operation === "after_tools") return {};
+        if (operation === "policy") {
+          const tools = args.tools as string[];
+          if (tools.length) return { redirect: "", override: null, toolPolicy: "keep" };
+          policyCalls++;
+          return {
+            redirect: policyCalls === 1 ? "Revise once more." : "",
+            override: null,
+          };
+        }
+        assert.equal(operation, "legacy_tool");
+        return {
+          content: "checked",
+          success: true,
+          metadata: {},
+          sources: [],
+          pause: null,
+          terminate: false,
+          modelMessage: null,
+        };
+      },
+      new AbortController().signal,
+    );
+    assert.equal(
+      output.response,
+      "pri\n\nAfter tool draft.\n\nFinal corrected answer.",
+    );
+    assert.equal(output.completed, true);
+  } finally {
+    await fixture.close();
+  }
+});

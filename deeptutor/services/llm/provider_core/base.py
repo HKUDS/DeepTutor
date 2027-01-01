@@ -235,7 +235,9 @@ class LLMProvider(ABC):
                 value = float(delay)
             except (TypeError, ValueError):
                 continue
-            if value > 0:
+            # Zero is a valid delay ("retry immediately"), not "skip this retry":
+            # an empty schedule means zero retries in `_call_with_retry`.
+            if value >= 0:
                 normalized.append(value)
         return tuple(normalized)
 
@@ -429,7 +431,9 @@ class LLMProvider(ABC):
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                if getattr(exc, "retryable", None) is False:
+                if getattr(exc, "retryable", None) is False or getattr(
+                    exc, "partial_response", False
+                ):
                     raise
                 status_code = self._status_code_from_exception(exc)
                 caught_exception = exc

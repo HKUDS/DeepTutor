@@ -13,6 +13,7 @@ from deeptutor.services.imagegen.adapters.chat_completions import ChatCompletion
 from deeptutor.services.imagegen.adapters.dashscope import DashScopeImagegenAdapter
 from deeptutor.services.imagegen.adapters.gemini import GeminiImagegenAdapter
 from deeptutor.services.imagegen.adapters.minimax import MiniMaxImagegenAdapter
+from deeptutor.services.imagegen.adapters.modelflare import ModelflareImagegenAdapter
 from deeptutor.services.imagegen.adapters.openai_compat import (
     AzureImagegenAdapter,
     OpenAICompatImagegenAdapter,
@@ -36,6 +37,7 @@ IMAGEGEN_ADAPTERS: dict[str, BaseImagegenAdapter] = {
     "dashscope": DashScopeImagegenAdapter(),
     "gemini": GeminiImagegenAdapter(),
     "minimax": MiniMaxImagegenAdapter(),
+    "modelflare": ModelflareImagegenAdapter(),
     "openrouter": OpenRouterImagegenAdapter(),
     "siliconflow": SiliconFlowImagegenAdapter(),
     "tencent": TencentImagegenAdapter(),
