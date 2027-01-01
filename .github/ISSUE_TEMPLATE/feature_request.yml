@@ -1,6 +1,6 @@
 name: Feature Request
 description: File a feature request
-labels: ["enhancement"]
+labels: ["enhancement", "needs-triage"]
 title: "[Feature Request]:"
 
 body:
@@ -18,6 +18,8 @@ body:
       label: Feature Request Description
       description: A clear and concise description of the feature request you would like.
       placeholder: What does this feature request add or improve?
+    validations:
+      required: true
   - type: dropdown
     id: module
     attributes:
@@ -48,6 +50,23 @@ body:
       label: Use Case
       description: Describe the problem this feature would solve or the use case it would enable.
       placeholder: What problem does this feature solve?
+    validations:
+      required: true
+  - type: textarea
+    id: done_when
+    attributes:
+      label: Done when
+      description: Optional. How would we know this is finished? The issue team completes this before marking the issue `ready`.
+      placeholder: |
+        - [ ] I can ...
+        - [ ] ... still works as before
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Would you like to build it?
+      description: Please wait for the `ready` label before writing code, then comment `/claim`.
+      options:
+        - label: I'd like to work on this once it is ready.
   - type: textarea
     id: additional_context
     attributes:

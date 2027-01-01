@@ -399,3 +399,11 @@ class TestExactVerdictNumeric:
         assert self._verdict("a) 1.000; b) 260", "a) 1.000; b) 250") is None
         assert self._verdict("1250", "Goodwill = 1.250; NCI = 300") is None
         assert self._verdict("a) 1.000; b) 250", "a) 1.000; b) 250").result == "correct"
+
+    def test_partial_named_assignment_reaches_the_llm(self):
+        assert self._verdict("y=3; 4", "x=3; y=4") is None
+        assert self._verdict("a=3; 4", "b=3; a=4") is None
+        assert self._verdict("a) 3; 4", "b=3; a=4").result == "correct"
+        assert self._verdict("3; 4", "x=3; y=4").result == "correct"
+        assert self._verdict("y=4; x=3", "x=3; y=4").result == "correct"
+        assert grade_answer("y=3; 4", "x=3; y=4", "short") is False

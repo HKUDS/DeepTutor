@@ -8,7 +8,7 @@ Interactive Book turns your materials into a **living book** — not a static PD
 
 ## Where it is
 
-Open **Learning → Books** from the left sidebar. Personal books and permitted admin-shared books appear together. Learner accounts need explicit Books access; shared titles also require book permissions. **New book** appears only when personal creation is allowed.
+Open **Learning → Books** (the **Books** top tab under **Learning**, or `/learning/books`). Personal books and permitted admin-shared books appear together. Learner accounts need explicit Books access; shared titles also require book permissions. **New book** appears only when personal creation is allowed.
 
 ![Books in the active workspace](/screenshots/dev/books.png)
 
@@ -37,7 +37,7 @@ A book chapter is built from **typed blocks**. The point is that each block is t
 
 **Interactive blocks** are live HTML widgets. Here, a slider changes the sampling-frequency ratio in real time — the reader learns by manipulating the model, not just reading about it.
 
-Figure and interactive blocks use the same `deeptutor.visualization/v1` result envelope and sandboxed viewer as Home's Visualize capability. That keeps SVG, Mermaid, charts, and HTML interactions consistent between generated pages and standalone visualizations.
+Figure and interactive blocks use the same `deeptutor.visualization/v1` result envelope and sandboxed viewer as Chat's Visualize capability ([Create Mode & Visual Studio](/docs/multimodal-studio/)). That keeps SVG, Mermaid, charts, and HTML interactions consistent between generated pages and standalone visualizations.
 
 ![Interactive book page](/screenshots/dev/book-widget.png)
 
@@ -77,10 +77,10 @@ deeptutor book refresh-fingerprints <book_id>
 
 Books live in the selected workspace. Create `Probability essentials`, select the lecture KB and saved records you actually want it to use, and inspect the chapter spine before compiling. Start with the first chapter when you want to check depth, notation and source coverage before generating the whole book. Read a page, ask its tutor about one unclear step, and keep a concise explanation in Favorites. Use Practice for recall and Mastery Path when your goal is demonstrated ability rather than finishing pages.
 
-Source pickers may retain **Notebook** terminology for saved Favorites collections. These are distinct from the editable Learning notebook at `/co-writer`. A generated book is a new authored resource; source selection does not guarantee every statement is correct. Review citations and compare important claims with the originals.
+Source pickers may retain **Notebook** terminology for saved Favorites collections. These are distinct from the editable Learning notebook under **Resources → Notebook** (`/co-writer`). A generated book is a new authored resource; source selection does not guarantee every statement is correct. Review citations and compare important claims with the originals.
 
 ## See also
 
 - [Knowledge Center](/docs/learning-workspace/knowledge/) — build the document libraries a book is compiled from
-- [Home](/docs/learning-workspace/chat/) — discuss book pages in context
+- [Chat](/docs/learning-workspace/chat/) — discuss book pages in context
 - [CLI commands](/docs/developers/reference/cli/) — book maintenance commands

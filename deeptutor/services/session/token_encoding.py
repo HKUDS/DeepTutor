@@ -21,7 +21,7 @@ fallback around counting can never fire: the call simply never returns
   most, starts one background worker. Importing tiktoken, reading and
   verifying the ranks, and parsing them all run on that daemon worker.
   While acquisition is pending the caller gets ``None`` and keeps its
-  chars/4 heuristic estimate; once the verified encoding is published,
+  local heuristic estimate; once the verified encoding is published,
   later calls return it and counting becomes exact.
 
 A cold, disabled, untrusted or unreadable cache is re-attempted in the
@@ -146,14 +146,14 @@ def _verified_ranks_bytes(cache_dir: str) -> bytes | None:
         if not _warned_untrusted:
             _warned_untrusted = True
             logger.warning(
-                "Cached %s ranks failed verification; token counting keeps the chars/4 estimate",
+                "Cached %s ranks failed verification; token counting keeps the local estimate",
                 ENCODING_NAME,
             )
         return None
     return data
 
 
-def _build_encoding(tiktoken_module: Any, ranks: bytes) -> Any:
+def _build_encoding(tiktoken_module: Any, ranks: bytes, *, o200k: bool = False) -> Any:
     """Build the encoding from already-verified bytes; parse errors propagate.
 
     This is tiktoken's own ``load_tiktoken_bpe`` body (the ``.tiktoken``
@@ -167,10 +167,12 @@ def _build_encoding(tiktoken_module: Any, ranks: bytes) -> Any:
         token, rank = line.split()
         mergeable_ranks[base64.b64decode(token)] = int(rank)
     return tiktoken_module.Encoding(
-        name=ENCODING_NAME,
-        pat_str=_PAT_STR,
+        name="o200k_base" if o200k else ENCODING_NAME,
+        pat_str=_O200K_PATTERN if o200k else _PAT_STR,
         mergeable_ranks=mergeable_ranks,
-        special_tokens=_SPECIAL_TOKENS,
+        special_tokens={"<|endoftext|>": 199999, "<|endofprompt|>": 200018}
+        if o200k
+        else _SPECIAL_TOKENS,
     )
 
 
@@ -212,14 +214,14 @@ def _acquisition_worker(generation: int) -> None:
         try:
             tiktoken_module = _import_tiktoken()
         except Exception:
-            logger.info("tiktoken is not importable; token counting keeps the chars/4 estimate")
+            logger.info("tiktoken is not importable; token counting keeps the local estimate")
             _finish_attempt(generation, latched=True)
             return
         try:
             encoding = _acquire_encoding(tiktoken_module)
         except Exception as exc:
             logger.warning(
-                "Verified local %s ranks could not be built (%s); token counting keeps the chars/4 estimate",
+                "Verified local %s ranks could not be built (%s); token counting keeps the local estimate",
                 ENCODING_NAME,
                 type(exc).__name__,
             )
@@ -273,4 +275,68 @@ def get_local_encoding() -> Any | None:
     return None
 
 
-__all__ = ["ENCODING_NAME", "get_local_encoding"]
+__all__ = ["ENCODING_NAME", "get_local_encoding", "model_encoding", "estimate_text"]
+
+
+def estimate_text(text: str) -> int:
+    """Cold-cache estimate. ASCII averages four characters per token; CJK
+    and emoji can take several tokens per character. Count UTF-8 bytes beyond
+    the first at a higher rate without walking each character in Python.
+    """
+    if not text:
+        return 0
+    extra = 0 if text.isascii() else len(text.encode("utf-8", "replace")) - len(text)
+    return max(1, len(text) // 4 + (extra * 5 + 7) // 8)
+
+
+# Newer OpenAI families use o200k. As with cl100k, never let tiktoken's
+# network-capable loader run, even on a cold or corrupt local cache.
+_O200K_URL = "https://openaipublic.blob.core.windows.net/encodings/o200k_base.tiktoken"
+_O200K_SHA256 = "446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d"
+_O200K_PATTERN = (
+    r"[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]*[\p{Ll}\p{Lm}\p{Lo}\p{M}]+(?i:'s|'t|'re|'ve|'m|'ll|'d)?"
+    r"|[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]+[\p{Ll}\p{Lm}\p{Lo}\p{M}]*(?i:'s|'t|'re|'ve|'m|'ll|'d)?"
+    r"|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n/]*|\s*[\r\n]+|\s+(?!\S)|\s+"
+)
+_o200k = None
+_o200k_next = 0.0
+
+
+def _load_o200k() -> None:
+    global _o200k, _o200k_next
+    try:
+        module = _import_tiktoken()
+        registry = getattr(getattr(module, "registry", None), "ENCODINGS", {})
+        if registry.get("o200k_base") is not None:
+            _o200k = registry["o200k_base"]
+            return
+        directory = _cache_dir()
+        if not directory:
+            return
+        name = hashlib.sha1(_O200K_URL.encode(), usedforsecurity=False).hexdigest()
+        with open(os.path.join(directory, name), "rb") as stream:
+            ranks = stream.read(_MAX_RANKS_BYTES + 1)
+        if hashlib.sha256(ranks).hexdigest() == _O200K_SHA256:
+            _o200k = _build_encoding(module, ranks, o200k=True)
+    except Exception:
+        logger.debug("o200k is not available locally", exc_info=True)
+    finally:
+        _o200k_next = time.monotonic() + _RETRY_INTERVAL_SECONDS
+
+
+def model_encoding(model: str) -> Any | None:
+    """Choose the best available *local* counter, without a registry download."""
+    global _o200k_next
+    name = model.lower().rsplit("/", 1)[-1]
+    if name.startswith(("gpt-4o", "gpt-4.1", "gpt-5", "o1", "o3", "o4")):
+        if _o200k is not None:
+            return _o200k
+        if time.monotonic() >= _o200k_next:
+            with _state_lock:
+                if _o200k is None and time.monotonic() >= _o200k_next:
+                    _o200k_next = float("inf")
+                    try:
+                        threading.Thread(target=_load_o200k, daemon=True, name="dt-o200k").start()
+                    except RuntimeError:
+                        _o200k_next = time.monotonic() + _RETRY_INTERVAL_SECONDS
+    return get_local_encoding()

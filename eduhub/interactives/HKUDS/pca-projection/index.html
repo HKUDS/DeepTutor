@@ -1,0 +1,696 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PCA dimensionality reduction · 主成分分析降维投影</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --primary: #185fa5;
+  --primary-soft: #e6f1fb;
+  --terra: #b0501e;
+  --teal: #0f6e56;
+  --purple: #534ab7;
+  --rose: #993556;
+  --canvas-bg: #fcfbf8;
+  --grid: #efede7;
+  --axis: #d8d4ca;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --primary: #85b7eb;
+    --primary-soft: rgba(133, 183, 235, 0.16);
+    --terra: #d4734b;
+    --teal: #5dcaa5;
+    --purple: #afa9ec;
+    --rose: #e383a5;
+    --canvas-bg: #1e1c1a;
+    --grid: #2b2825;
+    --axis: #46423d;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(14px, 2vw, 20px) clamp(14px, 2.6vw, 28px) clamp(16px, 2vw, 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle { margin: 3px 0 0; color: var(--muted-ink); font-size: 13px; }
+.toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.5px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+  white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px 12px;
+}
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 9px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.swatch { width: 14px; height: 2.5px; border-radius: 99px; display: inline-block; }
+.stage-grid {
+  display: grid;
+  grid-template-columns: 1.24fr 1fr;
+  gap: 14px;
+  align-items: stretch;
+}
+.viz-box {
+  min-width: 0;
+  background: var(--canvas-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px 6px;
+  display: flex;
+  flex-direction: column;
+}
+.viz-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--muted-ink);
+  margin-bottom: 4px;
+}
+.viz-head strong { color: var(--ink); font-weight: 550; }
+svg#scatter {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+svg#scatter:active { cursor: grabbing; }
+svg#curve {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: pointer;
+  user-select: none;
+}
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 12px;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.ctrl-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 10px;
+  align-items: center;
+}
+.ctrl-row label { font-size: 12.5px; font-weight: 500; }
+.ctrl-row output {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+}
+input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.btn-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.btn {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--ink);
+  font: 500 12px/1 inherit;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background-color 120ms;
+}
+.btn:hover { background: var(--secondary); }
+.btn.primary { background: var(--teal); border-color: var(--teal); color: #ffffff; }
+.btn[aria-pressed="true"]:not(.primary) { background: var(--muted); border-color: transparent; }
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label { font-size: 11.5px; color: var(--muted-ink); }
+.kpi-val {
+  margin-top: 2px;
+  font-size: clamp(18px, 2vw, 22px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.kpi-val.teal { color: var(--teal); }
+.kpi-val.terra { color: var(--terra); }
+.kpi-val.purple { color: var(--purple); }
+.insight { margin-top: auto; font-size: 12.5px; line-height: 1.5; color: var(--muted-ink); }
+@media (max-width: 780px) {
+  .stage-grid, .bottom-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  .kpi-strip { grid-template-columns: 1fr; gap: 6px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">PCA dimensionality reduction</h1>
+      <p class="subtitle" data-i18n="subtitle">Rotate the 1D projection axis to maximize preserved variance and minimize orthogonal reconstruction error.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Point cloud preset">
+        <button type="button" data-ds="correlated" aria-pressed="true" data-i18n="dsCorr">Correlated</button>
+        <button type="button" data-ds="elongated" aria-pressed="false" data-i18n="dsElong">Tilted Ellipse</button>
+        <button type="button" data-ds="isotropic" aria-pressed="false" data-i18n="dsIso">Near-Isotropic</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="surface">
+    <div class="stage-head">
+      <div class="legend">
+        <span class="legend-item"><i class="dot" style="background:var(--ink)"></i><span data-i18n="legData">2D Samples</span></span>
+        <span class="legend-item"><i class="dot" style="background:var(--primary)"></i><span data-i18n="legProj">1D Projections</span></span>
+        <span class="legend-item"><span class="swatch" style="background:var(--terra)"></span><span data-i18n="legErr">Residual drop-lines</span></span>
+      </div>
+      <span data-i18n="hint">Drag scatter canvas or curve to rotate axis θ</span>
+    </div>
+
+    <div class="stage-grid">
+      <div class="viz-box">
+        <div class="viz-head">
+          <strong data-i18n="scatTitle">2D Scatter &amp; Orthogonal Projection</strong>
+          <span id="pcBadge" style="font-variant-numeric:tabular-nums"></span>
+        </div>
+        <svg id="scatter" viewBox="0 0 520 278" role="img" aria-label="2D scatter plot with rotatable PCA projection axis"></svg>
+      </div>
+
+      <div class="viz-box">
+        <div class="viz-head">
+          <strong data-i18n="curveTitle">Captured Variance vs. Axis Angle θ</strong>
+          <span id="totalVarBadge" style="font-variant-numeric:tabular-nums"></span>
+        </div>
+        <svg id="curve" viewBox="0 0 420 278" role="img" aria-label="Captured variance ratio across angles"></svg>
+      </div>
+    </div>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="ctrl-row">
+        <label for="angle" data-i18n="lblAngle">Projection axis angle (θ)</label>
+        <output id="outAngle">34°</output>
+        <input id="angle" type="range" min="0" max="179" step="1" value="34">
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn primary" id="snapPc1" data-i18n="btnPc1">Snap to PC1</button>
+        <button type="button" class="btn" id="snapPc2" data-i18n="btnPc2">Snap to PC2</button>
+        <button type="button" class="btn" id="toggleDrops" aria-pressed="true" data-i18n="btnDrops">Drop-lines</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label" data-i18n="kpiVar">Captured Variance</div>
+          <div class="kpi-val teal" id="valVar">90.4%</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiErr">Reconstruction MSE</div>
+          <div class="kpi-val terra" id="valErr">0.14</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiTheta">Offset from PC1</div>
+          <div class="kpi-val purple" id="valOff">0°</div>
+        </div>
+      </div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const I18N = {
+    en: {
+      title: "PCA dimensionality reduction",
+      subtitle: "Rotate a 1D projection axis directly on a 2D scatter cloud to compare preserved variance and reconstruction error.",
+      dsCorr: "Correlated", dsElong: "Tilted Ellipse", dsIso: "Near-Isotropic",
+      legData: "2D points", legProj: "1D projections", legErr: "Orthogonal error",
+      hint: "Drag directly on the scatter plot or click the variance curve to rotate θ",
+      scatTitle: "2D Scatter & Orthogonal Projection", curveTitle: "Captured Variance vs. Angle θ",
+      lblAngle: "Projection axis angle (θ)",
+      btnPc1: "Snap to PC1 (Max)", btnPc2: "Snap to PC2 (Min)", btnDrops: "Drop-lines",
+      kpiVar: "Captured Variance", kpiErr: "Reconstruction MSE", kpiTheta: "Offset from PC1",
+      pcTxt: (a) => `PC1 = ${Math.round(a)}°`,
+      totTxt: (v) => `Total Var = ${v.toFixed(2)}`,
+      insPc1: (pct) => `Aligned with PC1! Capturing ${pct}% of total variance simultaneously minimizes the sum of squared terracotta drop-lines.`,
+      insPc2: (pct) => `Aligned with PC2 (orthogonal to PC1): projected points collapse tightly, retaining only ${pct}% of variance with maximum reconstruction error.`,
+      insIso: (pct) => `When data is nearly circular, every angle captures roughly ${pct}% — dimensionality reduction loses half the signal regardless of θ.`,
+      insMid: (pct, errPct) => `At this angle, ${pct}% of spread survives on the 1D axis while ${errPct}% is lost to orthogonal drop-lines. Drag toward PC1 to shrink residuals.`
+    },
+    zh: {
+      title: "主成分分析降维投影",
+      subtitle: "在二维散点图上直接旋转投影轴角度，直观体会“最大化投影方差”与“最小化重构误差”的等价性。",
+      dsCorr: "强相关点云", dsElong: "斜向扁椭圆", dsIso: "近似各向同性",
+      legData: "原始二维点", legProj: "一维投影点", legErr: "正交重构误差线",
+      hint: "直接拖动散点图或点击右侧曲线旋转投影轴 θ",
+      scatTitle: "二维散点与正交投影", curveTitle: "保留方差占比随角度 θ 变化",
+      lblAngle: "投影轴角度 (θ)",
+      btnPc1: "吸附到 PC1（最大方差）", btnPc2: "吸附到 PC2（最小方差）", btnDrops: "显示垂线",
+      kpiVar: "保留方差占比", kpiErr: "重构均方误差", kpiTheta: "偏离 PC1 角度",
+      pcTxt: (a) => `第一主成分 PC1 = ${Math.round(a)}°`,
+      totTxt: (v) => `总方差 = ${v.toFixed(2)}`,
+      insPc1: (pct) => `已精准对齐第一主成分 PC1！保留 ${pct}% 的总方差同时，橙色正交垂线的平方和误差也达到全局最小。`,
+      insPc2: (pct) => `对齐第二主成分 PC2（与 PC1 正交）：投影点挤作一团，仅保留 ${pct}% 方差且重构误差最大。`,
+      insIso: (pct) => `当点云近似圆形时，任意方向都只能保留约 ${pct}% 方差，强行降维总会损失近一半信息。`,
+      insMid: (pct, errPct) => `当前投影保留了 ${pct}% 方差，其余 ${errPct}% 信息损失在橙色垂线上；向 PC1 方向旋转可同步压缩误差。`
+    }
+  };
+
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0; a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function makeCloud(kind) {
+    const rng = mulberry32(kind === "correlated" ? 77 : kind === "elongated" ? 188 : 299);
+    const randn = () => Math.sqrt(-2 * Math.log(Math.max(1e-7, rng()))) * Math.cos(2 * Math.PI * rng());
+    const cfg = kind === "correlated"
+      ? { sx: 1.45, sy: 0.44, ang: 34 * Math.PI / 180 }
+      : kind === "elongated"
+      ? { sx: 1.65, sy: 0.25, ang: 142 * Math.PI / 180 }
+      : { sx: 0.98, sy: 0.84, ang: 55 * Math.PI / 180 };
+    const pts = [];
+    for (let i = 0; i < 38; i++) {
+      const u = randn() * cfg.sx;
+      const v = randn() * cfg.sy;
+      pts.push([
+        u * Math.cos(cfg.ang) - v * Math.sin(cfg.ang),
+        u * Math.sin(cfg.ang) + v * Math.cos(cfg.ang)
+      ]);
+    }
+    // Zero-center exactly
+    const mx = pts.reduce((a, p) => a + p[0], 0) / pts.length;
+    const my = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+    return pts.map(([x, y]) => [x - mx, y - my]);
+  }
+
+  function analyze(pts) {
+    const n = pts.length;
+    let cxx = 0, cyy = 0, cxy = 0;
+    for (const [x, y] of pts) { cxx += x * x; cyy += y * y; cxy += x * y; }
+    cxx /= n; cyy /= n; cxy /= n;
+    const pc1Rad = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
+    let pc1Deg = ((pc1Rad * 180) / Math.PI) % 180;
+    if (pc1Deg < 0) pc1Deg += 180;
+    const pc2Deg = (pc1Deg + 90) % 180;
+    const totalVar = cxx + cyy;
+    const varAt = (deg) => {
+      const r = (deg * Math.PI) / 180;
+      const c = Math.cos(r), s = Math.sin(r);
+      return c * c * cxx + 2 * c * s * cxy + s * s * cyy;
+    };
+    return { cxx, cyy, cxy, totalVar, pc1Deg, pc2Deg, varAt };
+  }
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let dsKey = "correlated";
+  let pts = makeCloud(dsKey);
+  let stats = analyze(pts);
+  let thetaDeg = Math.round(stats.pc1Deg);
+  let showDrops = true;
+
+  const scatSvg = document.getElementById("scatter");
+  const curveSvg = document.getElementById("curve");
+  const angleEl = document.getElementById("angle");
+  const outAngle = document.getElementById("outAngle");
+  const pcBadge = document.getElementById("pcBadge");
+  const totalVarBadge = document.getElementById("totalVarBadge");
+  const valVar = document.getElementById("valVar");
+  const valErr = document.getElementById("valErr");
+  const valOff = document.getElementById("valOff");
+  const insightEl = document.getElementById("insight");
+  const toggleDrops = document.getElementById("toggleDrops");
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function angleDiff(a, b) {
+    let d = Math.abs(a - b) % 180;
+    return d > 90 ? 180 - d : d;
+  }
+
+  function drawScatter() {
+    scatSvg.replaceChildren();
+    const W = 520, H = 278;
+    const cx = W / 2, cy = H / 2, scale = 44;
+    const colPri = cssVar("--primary");
+    const colTer = cssVar("--terra");
+    const colTeal = cssVar("--teal");
+    const colInk = cssVar("--ink");
+    const colMuted = cssVar("--muted-ink");
+    const colGrid = cssVar("--grid");
+    const colAxis = cssVar("--axis");
+    const colCard = cssVar("--card");
+
+    // Subtle grid
+    for (let gx = -4; gx <= 4; gx++) {
+      const x = cx + gx * scale;
+      scatSvg.append(svgEl("line", { x1: x, y1: 12, x2: x, y2: H - 12, stroke: gx === 0 ? colAxis : colGrid, "stroke-width": 1 }));
+    }
+    for (let gy = -2; gy <= 2; gy++) {
+      const y = cy - gy * scale;
+      scatSvg.append(svgEl("line", { x1: 14, y1: y, x2: W - 14, y2: y, stroke: gy === 0 ? colAxis : colGrid, "stroke-width": 1 }));
+    }
+
+    // PC1 ghost guide
+    const rPc1 = (stats.pc1Deg * Math.PI) / 180;
+    const L = 162;
+    scatSvg.append(svgEl("line", {
+      x1: cx - L * Math.cos(rPc1), y1: cy + L * Math.sin(rPc1),
+      x2: cx + L * Math.cos(rPc1), y2: cy - L * Math.sin(rPc1),
+      stroke: colTeal, "stroke-width": 1.3, "stroke-dasharray": "5 5", "stroke-opacity": 0.65
+    }));
+    const pcLx = cx + (L + 22) * Math.cos(rPc1), pcLy = cy - (L + 22) * Math.sin(rPc1);
+    scatSvg.append(svgEl("text", {
+      x: Math.max(26, Math.min(W - 22, pcLx + 8)), y: Math.max(18, Math.min(H - 12, pcLy + 6)),
+      "text-anchor": "middle", fill: colTeal, "font-size": 10.5, "font-weight": 650
+    }, "PC1"));
+
+    // Active projection axis
+    const rad = (thetaDeg * Math.PI) / 180;
+    const ux = Math.cos(rad), uy = Math.sin(rad);
+    const ax1 = cx - L * ux, ay1 = cy + L * uy;
+    const ax2 = cx + L * ux, ay2 = cy - L * uy;
+
+    // Orthogonal drop lines & projected points
+    for (const [x, y] of pts) {
+      const t = x * ux + y * uy;
+      const px = t * ux, py = t * uy;
+      const sx = cx + x * scale, sy = cy - y * scale;
+      const psx = cx + px * scale, psy = cy - py * scale;
+      if (showDrops) {
+        scatSvg.append(svgEl("line", {
+          x1: sx, y1: sy, x2: psx, y2: psy,
+          stroke: colTer, "stroke-width": 1.25, "stroke-opacity": 0.52
+        }));
+      }
+    }
+
+    scatSvg.append(svgEl("line", {
+      x1: ax1, y1: ay1, x2: ax2, y2: ay2,
+      stroke: colPri, "stroke-width": 2.3, "stroke-linecap": "round"
+    }));
+
+    // Projected 1D dots on axis + original 2D dots
+    for (const [x, y] of pts) {
+      const t = x * ux + y * uy;
+      const psx = cx + (t * ux) * scale, psy = cy - (t * uy) * scale;
+      const sx = cx + x * scale, sy = cy - y * scale;
+      scatSvg.append(svgEl("circle", { cx: psx, cy: psy, r: 3.1, fill: colPri, opacity: 0.9 }));
+      scatSvg.append(svgEl("circle", { cx: sx, cy: sy, r: 3.7, fill: colInk, stroke: colCard, "stroke-width": 1.2, opacity: 0.88 }));
+    }
+
+    // Draggable handle knobs on projection line ends
+    [[ax2, ay2], [ax1, ay1]].forEach(([hx, hy]) => {
+      scatSvg.append(svgEl("circle", { cx: hx, cy: hy, r: 6.5, fill: colCard, stroke: colPri, "stroke-width": 2.4 }));
+    });
+    scatSvg.append(svgEl("text", { x: W - 18, y: H - 10, "text-anchor": "end", fill: colMuted, "font-size": 10 }, "x₁"));
+    scatSvg.append(svgEl("text", { x: cx + 8, y: 20, fill: colMuted, "font-size": 10 }, "x₂"));
+  }
+
+  function drawCurve() {
+    curveSvg.replaceChildren();
+    const W = 420, H = 278;
+    const pad = { l: 42, r: 16, t: 18, b: 32 };
+    const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+    const colPri = cssVar("--primary");
+    const colTeal = cssVar("--teal");
+    const colTer = cssVar("--terra");
+    const colGrid = cssVar("--grid");
+    const colAxis = cssVar("--axis");
+    const colMuted = cssVar("--muted-ink");
+    const colCard = cssVar("--card");
+
+    const xOf = (deg) => pad.l + (deg / 180) * pw;
+    const yOf = (ratio) => pad.t + (1 - ratio) * ph;
+
+    [0, 0.25, 0.5, 0.75, 1].forEach(r => {
+      const y = yOf(r);
+      curveSvg.append(svgEl("line", { x1: pad.l, y1: y, x2: W - pad.r, y2: y, stroke: r === 0 ? colAxis : colGrid, "stroke-width": 1 }));
+      curveSvg.append(svgEl("text", { x: pad.l - 7, y: y + 3.5, "text-anchor": "end", fill: colMuted, "font-size": 10 }, `${Math.round(r * 100)}%`));
+    });
+    [0, 45, 90, 135, 180].forEach(d => {
+      const x = xOf(d);
+      curveSvg.append(svgEl("line", { x1: x, y1: pad.t, x2: x, y2: H - pad.b, stroke: d === 0 ? colAxis : colGrid, "stroke-width": 1 }));
+      curveSvg.append(svgEl("text", { x, y: H - pad.b + 15, "text-anchor": "middle", fill: colMuted, "font-size": 10 }, `${d}°`));
+    });
+    curveSvg.append(svgEl("text", { x: pad.l + pw / 2, y: H - 2, "text-anchor": "middle", fill: colMuted, "font-size": 10 }, lang === "zh" ? "投影轴角度 θ" : "Axis angle θ"));
+
+    // Variance curve & area
+    const ptsC = [];
+    for (let d = 0; d <= 180; d += 2) {
+      const ratio = stats.varAt(d) / stats.totalVar;
+      ptsC.push([xOf(d), yOf(ratio)]);
+    }
+    const pathD = ptsC.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" ");
+    curveSvg.append(svgEl("path", { d: `${pathD} L${xOf(180)} ${yOf(0)} L${xOf(0)} ${yOf(0)} Z`, fill: colTeal, "fill-opacity": 0.11 }));
+    curveSvg.append(svgEl("path", { d: pathD, fill: "none", stroke: colTeal, "stroke-width": 2.3 }));
+
+    // PC1 peak marker
+    const pc1Ratio = stats.varAt(stats.pc1Deg) / stats.totalVar;
+    const px1 = xOf(stats.pc1Deg), py1 = yOf(pc1Ratio);
+    curveSvg.append(svgEl("line", { x1: px1, y1: py1, x2: px1, y2: H - pad.b, stroke: colTeal, "stroke-width": 1.2, "stroke-dasharray": "4 3", "stroke-opacity": 0.6 }));
+    curveSvg.append(svgEl("circle", { cx: px1, cy: py1, r: 4, fill: colTeal }));
+    curveSvg.append(svgEl("text", { x: Math.min(W - pad.r - 22, Math.max(pad.l + 22, px1)), y: Math.max(pad.t + 10, py1 - 8), "text-anchor": "middle", fill: colTeal, "font-size": 10, "font-weight": 650 }, `PC1 ${Math.round(pc1Ratio * 100)}%`));
+
+    // Current theta marker
+    const curRatio = stats.varAt(thetaDeg) / stats.totalVar;
+    const cx = xOf(thetaDeg), cy = yOf(curRatio);
+    curveSvg.append(svgEl("line", { x1: cx, y1: pad.t, x2: cx, y2: cy, stroke: colTer, "stroke-width": 1.6, "stroke-dasharray": "3 3", "stroke-opacity": 0.7 }));
+    curveSvg.append(svgEl("line", { x1: cx, y1: cy, x2: cx, y2: H - pad.b, stroke: colPri, "stroke-width": 1.8 }));
+    curveSvg.append(svgEl("circle", { cx, cy, r: 5.5, fill: colPri, stroke: colCard, "stroke-width": 2 }));
+  }
+
+  function render() {
+    const t = I18N[lang];
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-ds]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.ds === dsKey)));
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    toggleDrops.setAttribute("aria-pressed", String(showDrops));
+
+    const capVar = stats.varAt(thetaDeg);
+    const errMse = Math.max(0, stats.totalVar - capVar);
+    const pct = (capVar / stats.totalVar) * 100;
+    const off = Math.round(angleDiff(thetaDeg, stats.pc1Deg));
+
+    outAngle.textContent = `${thetaDeg}°`;
+    pcBadge.textContent = t.pcTxt(stats.pc1Deg);
+    totalVarBadge.textContent = t.totTxt(stats.totalVar);
+    valVar.textContent = `${pct.toFixed(1)}%`;
+    valErr.textContent = errMse.toFixed(2);
+    valOff.textContent = `${off}°`;
+
+    if (dsKey === "isotropic") insightEl.textContent = t.insIso(pct.toFixed(1));
+    else if (off <= 3) insightEl.textContent = t.insPc1(pct.toFixed(1));
+    else if (off >= 86) insightEl.textContent = t.insPc2(pct.toFixed(1));
+    else insightEl.textContent = t.insMid(pct.toFixed(1), (100 - pct).toFixed(1));
+
+    drawScatter();
+    drawCurve();
+  }
+
+  function setAngleFromScatter(e) {
+    const rect = scatSvg.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * 520 - 260;
+    const y = 139 - ((e.clientY - rect.top) / rect.height) * 278;
+    let deg = Math.round((Math.atan2(y, x) * 180) / Math.PI) % 180;
+    if (deg < 0) deg += 180;
+    thetaDeg = deg;
+    angleEl.value = String(thetaDeg);
+    render();
+  }
+
+  let dragS = false;
+  scatSvg.addEventListener("pointerdown", (e) => { dragS = true; scatSvg.setPointerCapture(e.pointerId); setAngleFromScatter(e); });
+  scatSvg.addEventListener("pointermove", (e) => { if (dragS) setAngleFromScatter(e); });
+  scatSvg.addEventListener("pointerup", () => { dragS = false; });
+
+  curveSvg.addEventListener("click", (e) => {
+    const rect = curveSvg.getBoundingClientRect();
+    const sx = ((e.clientX - rect.left) / rect.width) * 420;
+    const deg = Math.max(0, Math.min(179, Math.round(((sx - 42) / (420 - 58)) * 180)));
+    thetaDeg = deg;
+    angleEl.value = String(thetaDeg);
+    render();
+  });
+
+  angleEl.oninput = () => { thetaDeg = Number(angleEl.value); render(); };
+  document.getElementById("snapPc1").onclick = () => { thetaDeg = Math.round(stats.pc1Deg) % 180; angleEl.value = String(thetaDeg); render(); };
+  document.getElementById("snapPc2").onclick = () => { thetaDeg = Math.round(stats.pc2Deg) % 180; angleEl.value = String(thetaDeg); render(); };
+  toggleDrops.onclick = () => { showDrops = !showDrops; render(); };
+  document.querySelectorAll("[data-ds]").forEach(b => b.onclick = () => {
+    dsKey = b.dataset.ds;
+    pts = makeCloud(dsKey);
+    stats = analyze(pts);
+    thetaDeg = Math.round(stats.pc1Deg) % 180;
+    angleEl.value = String(thetaDeg);
+    render();
+  });
+  document.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => { lang = b.dataset.lang; render(); });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  angleEl.value = String(thetaDeg);
+  render();
+})();
+</script>
+</body>
+</html>

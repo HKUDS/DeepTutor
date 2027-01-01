@@ -292,7 +292,7 @@ async def test_native_history_preserves_summary_boundary_id(native, monkeypatch,
 
 @pytest.mark.asyncio
 async def test_native_history_uses_selected_branch_and_advances_summary_only_for_summarized_rows(
-    native, monkeypatch
+    native, monkeypatch, standard_provider_environment
 ):
     from deeptutor.services.llm.config import LLMConfig
     from deeptutor.services.session import context_builder as module
@@ -339,12 +339,9 @@ async def test_native_history_uses_selected_branch_and_advances_summary_only_for
     assert any("branch-specific-11" in str(m["content"]) for m in result.model_history)
 
 
-def test_unsupported_providers_are_routed_before_native_effects(monkeypatch):
-    from dataclasses import replace
-
-    from deeptutor.runtime.ts_engine.config import compatibility_reason
-    from deeptutor.services.llm.config import LLMConfig
-
+@pytest.fixture
+def standard_provider_environment(monkeypatch):
+    """Keep host proxy and TLS settings from selecting the Python compatibility path."""
     for name in (
         "HTTP_PROXY",
         "HTTPS_PROXY",
@@ -359,6 +356,15 @@ def test_unsupported_providers_are_routed_before_native_effects(monkeypatch):
     monkeypatch.setattr(
         "deeptutor.services.config.load_system_settings", lambda: {"disable_ssl_verify": False}
     )
+
+
+def test_unsupported_providers_are_routed_before_native_effects(
+    monkeypatch, standard_provider_environment
+):
+    from dataclasses import replace
+
+    from deeptutor.runtime.ts_engine.config import compatibility_reason
+    from deeptutor.services.llm.config import LLMConfig
 
     config = LLMConfig(
         binding="openai", model="gpt-4o-mini", api_key="fixture", base_url="http://fixture/v1"

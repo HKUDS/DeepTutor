@@ -9,6 +9,8 @@ interface ProcessLogsProps {
   executing: boolean;
   title?: string;
   emptyMessage?: string;
+  /** Whether the log starts expanded. The reader can always toggle it. */
+  defaultOpen?: boolean;
 }
 
 export default function ProcessLogs({
@@ -16,10 +18,11 @@ export default function ProcessLogs({
   executing,
   title,
   emptyMessage = "Waiting for output...",
+  defaultOpen = true,
 }: ProcessLogsProps) {
   const { t } = useTranslation();
   const resolvedTitle = title ?? t("Process Logs");
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(defaultOpen);
   const logContainerRef = useRef<HTMLDivElement>(null);
   const stickToBottomRef = useRef(true);
 
