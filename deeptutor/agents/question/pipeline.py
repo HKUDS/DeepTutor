@@ -706,6 +706,15 @@ class QuestionPipeline:
                 )
                 qa_pairs.append(qa_pair)
 
+        if not qa_pairs:
+            # No usable question: stream the retry notice as a content
+            # event, not only inside the result payload. Chat rebuilds the
+            # visible reply from content events and session persistence
+            # captures the same events, so a payload-only notice would
+            # leave the bubble (and the reloaded reply) showing just the
+            # introduction with no quiz card behind it.
+            await self._emit_all_questions_failed(stream, finish_text=finish_text)
+
         # ----- Result envelope -----
         result_payload = self._build_result_payload(
             plan,
@@ -1461,6 +1470,39 @@ class QuestionPipeline:
     # ------------------------------------------------------------------
     # Final result envelope
     # ------------------------------------------------------------------
+    def _all_questions_failed_notice(self) -> str:
+        return self._t(
+            "notices.all_questions_failed",
+            default=(
+                "I couldn't generate a usable question this time — "
+                "the generated question failed validation and was "
+                "skipped. Please try again, or narrow the topic."
+            ),
+        )
+
+    async def _emit_all_questions_failed(self, stream: StreamBus, *, finish_text: str) -> None:
+        call_id = new_call_id("quiz-all-failed")
+        meta = build_trace_metadata(
+            call_id=call_id,
+            phase=STAGE_QUIZZING,
+            label=self._t("labels.quiz_step", default="Question"),
+            call_kind="llm_final_response",
+            trace_id=call_id,
+            trace_role="response",
+            trace_group="stage",
+        )
+        notice = self._all_questions_failed_notice()
+        # The introduction already streamed as content; append the notice
+        # after a blank line so the visible/saved reply reads as one
+        # message with each part exactly once.
+        text = f"\n\n{notice}" if finish_text.strip() else notice
+        await stream.content(
+            text,
+            source=SOURCE,
+            stage=STAGE_QUIZZING,
+            metadata=merge_trace_metadata(meta, {"trace_kind": "llm_output"}),
+        )
+
     def _build_result_payload(
         self,
         plan: QuizPlan,
@@ -1506,14 +1548,7 @@ class QuestionPipeline:
             # quiz card to show, so the introduction must not stand alone
             # as the final reply. Say plainly that generation failed and
             # suggest retrying, keeping the streamed preface above it.
-            notice = self._t(
-                "notices.all_questions_failed",
-                default=(
-                    "I couldn't generate a usable question this time — "
-                    "the generated question failed validation and was "
-                    "skipped. Please try again, or narrow the topic."
-                ),
-            )
+            notice = self._all_questions_failed_notice()
             response_body = f"{finish_block}\n\n{notice}" if finish_block else notice
         elif finish_block:
             # Custom mode: the user already watched FINISH stream into the

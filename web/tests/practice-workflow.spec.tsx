@@ -192,3 +192,65 @@ it("keeps a successful preview available when import saving fails", async () => 
   await waitFor(() => expect(onImported).toHaveBeenCalledOnce());
   expect(api.previewPracticeImport).toHaveBeenCalledWith(expect.any(File), "mistakes");
 });
+
+it.each([
+  { picks: ["C", "A"], correct: true },
+  { picks: ["A", "C"], correct: true },
+  { picks: ["A"], correct: false },
+  { picks: ["A", "B", "C"], correct: false },
+])(
+  "renders a saved multiple-select question with checkboxes and exact-set grading ($picks)",
+  async ({ picks, correct }) => {
+    // Notes-to-Practice path: a multiple_select entry saved from Notes must
+    // stay multi-select in Practice (checkboxes, not radios) and grade by
+    // exact set, so C,A and A,C pass while A and A,B,C fail.
+    vi.mocked(api.getPracticeQuestion).mockResolvedValue({
+      entry: {
+        id: 8,
+        session_id: "lesson",
+        session_title: "Lesson",
+        turn_id: "",
+        question_id: "q1",
+        difficulty: "",
+        user_answer: "",
+        source: "deep_question",
+        material_id: "",
+        material_title: "",
+        section_id: "",
+        section_title: "",
+        score_trend: "new",
+        is_correct: false,
+        resolved: false,
+        bookmarked: false,
+        followup_session_id: "",
+        created_at: 100,
+        updated_at: 100,
+        question: "Which are prime?",
+        options: { A: "2", B: "4", C: "5", D: "9" },
+        correct_answer: "A,C",
+        explanation: "2 and 5 are prime.",
+        question_type: "multiple_select",
+      },
+      state: { version: 2, review_count: 1, is_mistake: true, due_at: 100 },
+    });
+    vi.mocked(api.checkPracticeAnswer).mockImplementation(async (_id, answer) => ({
+      correct:
+        [...String(answer).split(",")].sort().join(",") === "A,C",
+    }));
+    render(<PracticeSession ids={[8]} onClose={vi.fn()} />);
+    await screen.findByText("Which are prime?");
+    expect(screen.getAllByRole("checkbox")).toHaveLength(4);
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    for (const pick of picks) {
+      fireEvent.click(
+        screen.getByRole("checkbox", {
+          name: new RegExp(`^${pick} `),
+        }),
+      );
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Check and reveal answer" }));
+    expect(
+      await screen.findByText(correct ? "Correct" : "Needs another try"),
+    ).toBeInTheDocument();
+  },
+);

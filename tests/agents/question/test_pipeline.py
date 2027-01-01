@@ -2508,6 +2508,89 @@ def test_all_questions_failed_tells_the_user_and_suggests_retrying() -> None:
     assert "try again" in response.lower()
 
 
+def test_all_failed_streams_notice_into_visible_and_saved_reply(monkeypatch) -> None:
+    """The retry notice must reach the chat bubble, not only the payload.
+
+    Chat rebuilds the visible reply from content events and session
+    persistence captures the same events, so a notice that only lives in
+    ``payload["response"]`` never shows and is lost on reload. With a
+    non-empty introduction already streamed, the final visible/saved reply
+    must contain the introduction and the notice exactly once each, with
+    no quiz card.
+    """
+    from deeptutor.core.context import UnifiedContext
+    from deeptutor.core.stream import StreamEventType
+    from deeptutor.runtime.stream_bus import StreamBus
+    from deeptutor.services.session._turn_runtime_shared import (
+        _should_capture_assistant_content,
+    )
+
+    pipeline = _make_pipeline()
+    bus = StreamBus()
+    context = UnifiedContext(user_message="quiz me", session_id="all-failed-test")
+    monkeypatch.setattr(
+        "deeptutor.agents.question.pipeline.build_openai_client", lambda config: object()
+    )
+    monkeypatch.setattr(pipeline, "_prepare_pageindex_tools", AsyncMock())
+
+    async def explore(*, stream, **kwargs):
+        await stream.content("Here's a quiz on prime numbers.", source="question")
+        return "Here's a quiz on prime numbers.", "exploration"
+
+    monkeypatch.setattr(pipeline, "_explore", explore)
+    plan = QuizPlan(
+        analysis="primes",
+        templates=[
+            QuizTemplate(
+                question_id="q_1",
+                topic="primes",
+                question_type="multiple_select",
+                difficulty="easy",
+            )
+        ],
+    )
+    monkeypatch.setattr(pipeline, "_plan", AsyncMock(return_value=plan))
+
+    async def quiz_one(*, template: QuizTemplate, **kwargs: Any) -> QuizPair:
+        return QuizPair(
+            question_id=template.question_id,
+            question="Which are prime?",
+            question_type=template.question_type,
+            options={"A": "2", "B": "4", "C": "5", "D": "9"},
+            correct_answer="A,C",
+            explanation="2 and 5 are prime.",
+            metadata={"issues": ["duplicate_json_keys"]},
+        )
+
+    monkeypatch.setattr(pipeline, "_quiz_one", AsyncMock(side_effect=quiz_one))
+
+    async def run():
+        payload = await pipeline.run(
+            context=context, user_message="quiz me", num_questions=1, stream=bus
+        )
+        await bus.close()
+        return payload, [event async for event in bus.subscribe()]
+
+    payload, events = asyncio.run(run())
+    assert payload["summary"]["completed"] == 0
+    assert payload["summary"]["results"] == []
+    # No quiz card was streamed for the failed question.
+    assert not any(
+        (event.metadata or {}).get("call_kind") == CALL_KIND_QUIZ_QUESTION for event in events
+    )
+    notice = pipeline._t("notices.all_questions_failed")
+    # Visible reply (content events) and saved reply (captured subset)
+    # each carry introduction + notice exactly once.
+    for reply in (
+        "".join(event.content or "" for event in events if event.type == StreamEventType.CONTENT),
+        "".join(
+            event.content or "" for event in events if _should_capture_assistant_content(event)
+        ),
+    ):
+        assert reply.count("Here's a quiz on prime numbers.") == 1
+        assert reply.count(notice) == 1
+
+
 @pytest.mark.parametrize(
     ("language", "skipped", "retry"),
     [("en", "skipped", "try again"), ("zh", "跳过", "重试")],
