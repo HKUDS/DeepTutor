@@ -6635,7 +6635,8 @@ export interface paths {
       readonly path?: never;
       readonly cookie?: never;
     };
-    readonly get?: never;
+    /** List Partner Tasks */
+    readonly get: operations["list_partner_tasks_api_partners__partner_id__scheduled_tasks_get"];
     readonly put?: never;
     /** Schedule Partner Task */
     readonly post: operations["schedule_partner_task_api_partners__partner_id__scheduled_tasks_post"];
@@ -6657,6 +6658,44 @@ export interface paths {
     /** Edit Partner Task */
     readonly put: operations["edit_partner_task_api_partners__partner_id__scheduled_tasks__job_id__put"];
     readonly post?: never;
+    /** Delete Partner Task */
+    readonly delete: operations["delete_partner_task_api_partners__partner_id__scheduled_tasks__job_id__delete"];
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/partners/{partner_id}/scheduled-tasks/{job_id}/trigger": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Trigger Partner Task */
+    readonly post: operations["trigger_partner_task_api_partners__partner_id__scheduled_tasks__job_id__trigger_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/partners/{partner_id}/scheduled-tasks/validate": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /**
+     * Validate Partner Task
+     * @description Check session access and schedule validity without storing or executing a job.
+     */
+    readonly post: operations["validate_partner_task_api_partners__partner_id__scheduled_tasks_validate_post"];
     readonly delete?: never;
     readonly options?: never;
     readonly head?: never;
@@ -17917,6 +17956,8 @@ export interface components {
     };
     /** PartnerTaskBody */
     readonly PartnerTaskBody: {
+      /** Enabled */
+      readonly enabled?: boolean | null;
       /** Message */
       readonly message: string;
       /** Name */
@@ -36450,6 +36491,43 @@ export interface operations {
       };
     };
   };
+  readonly list_partner_tasks_api_partners__partner_id__scheduled_tasks_get: {
+    readonly parameters: {
+      readonly query: {
+        readonly session_key: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly partner_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly schedule_partner_task_api_partners__partner_id__scheduled_tasks_post: {
     readonly parameters: {
       readonly query: {
@@ -36539,6 +36617,123 @@ export interface operations {
       };
       readonly path: {
         readonly job_id: string;
+        readonly partner_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["PartnerTaskBody"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly delete_partner_task_api_partners__partner_id__scheduled_tasks__job_id__delete: {
+    readonly parameters: {
+      readonly query: {
+        readonly session_key: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly job_id: string;
+        readonly partner_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly trigger_partner_task_api_partners__partner_id__scheduled_tasks__job_id__trigger_post: {
+    readonly parameters: {
+      readonly query: {
+        readonly session_key: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly job_id: string;
+        readonly partner_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 202: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly validate_partner_task_api_partners__partner_id__scheduled_tasks_validate_post: {
+    readonly parameters: {
+      readonly query: {
+        readonly session_key: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
         readonly partner_id: string;
       };
       readonly cookie?: {

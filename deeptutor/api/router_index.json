@@ -82,7 +82,7 @@
       "sha256": "5648a3e67efdd1162e0334f91c868832439b83147599f311d312d6e65393cc22"
     },
     "partners.py": {
-      "sha256": "731ac55942c38ad5509a4e078883a6eb8b5b275ea42c6d0e79be39548b366f09"
+      "sha256": "b36442c3a3be4fdbc64609c77ca69188093c06fc9cd05569e44a7a97018a3290"
     },
     "personas.py": {
       "sha256": "02173860034f5eff0f99551169ea9a50031bcd02c955defef02f1ab4a282f041"
@@ -6387,11 +6387,43 @@
         ]
       },
       {
+        "path": "/{partner_id}/scheduled-tasks",
+        "name": "list_partner_tasks",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{partner_id}/scheduled-tasks/validate",
+        "name": "validate_partner_task",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/{partner_id}/scheduled-tasks/{job_id}",
         "name": "get_partner_task",
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/{partner_id}/scheduled-tasks/{job_id}",
+        "name": "delete_partner_task",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/{partner_id}/scheduled-tasks/{job_id}/trigger",
+        "name": "trigger_partner_task",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       },
       {
