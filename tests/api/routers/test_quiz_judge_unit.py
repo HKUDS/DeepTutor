@@ -1227,3 +1227,305 @@ class TestRobustTrailer:
         json.dumps(verdict, allow_nan=False)  # browser JSON.parse must accept it
         assert verdict["result"] == "ungraded"
         assert verdict["reason"] == "invalid_verdict"
+
+
+class TestJudgeUsage:
+    """Real router, factory, transport meter and temporary SQLite ledger.
+
+    Only the model provider is substituted. No paid model calls.
+    """
+
+    @staticmethod
+    def install_provider(monkeypatch, provider):
+        from contextlib import nullcontext
+
+        from deeptutor.services.llm import factory
+        from deeptutor.services.llm.config import LLMConfig
+
+        config = LLMConfig(
+            model="test-model", api_key="test", binding="openai", provider_name="openai"
+        )
+        monkeypatch.setattr(factory, "get_llm_config", lambda: config)
+        monkeypatch.setattr(factory, "acquire_runtime_provider", lambda _: nullcontext(provider))
+        monkeypatch.setattr(factory, "chain_configured", lambda: False)
+        monkeypatch.setattr(factory, "_build_retry_delays", lambda *_: [0])
+
+    @staticmethod
+    def ledger_rows():
+        from deeptutor.services.llm import usage_ledger
+
+        return usage_ledger.usage_records(0, 9999999999)
+
+    @staticmethod
+    def assert_matches_ledger(terminal, rows):
+        matching = [row for row in rows if row["turn_id"] == terminal["request_id"]]
+        assert all(row["source"] == "quiz_judge" for row in matching)
+        recorded = {
+            call["call_id"]: call
+            for row in matching
+            for call in row["summaries"][0]["call_details"]
+        }
+        assert recorded.keys() == {call["call_id"] for call in terminal["call_details"]}
+        for call in terminal["call_details"]:
+            assert call.items() <= recorded[call["call_id"]].items()
+            assert call.keys() <= set(quiz_judge._PUBLIC_CALL_FIELDS)
+            assert {"status", "estimated", "total_tokens"} <= call.keys()
+
+    def test_two_concurrent_judgments_match_different_ledger_rows(
+        self, ws_token, reset_spy, monkeypatch
+    ):
+        from deeptutor.services.llm.metrics import current_usage
+        from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse
+
+        class Provider(LLMProvider):
+            provider_name = "test-provider"
+
+            def get_default_model(self):
+                return "test-model"
+
+            async def chat(self, messages, **kwargs):
+                self.entered += 1
+                if self.entered == 2:
+                    self.both_entered.set()
+                await self.both_entered.wait()
+                tokens = 1000 if "question-alpha" in messages[-1]["content"] else 2000
+                return LLMResponse(
+                    content="Correct. " + _trailer(),
+                    usage={"prompt_tokens": tokens, "completion_tokens": tokens // 100},
+                )
+
+        provider = Provider()
+        provider.entered = 0
+        provider.both_entered = asyncio.Event()
+        self.install_provider(monkeypatch, provider)
+        sockets = [
+            _FakeJudgeSocket(_judge_payload(question=question, include_usage=True))
+            for question in ("question-alpha", "question-beta")
+        ]
+
+        async def run():
+            await asyncio.wait_for(
+                asyncio.gather(*(quiz_judge.websocket_quiz_judge(ws) for ws in sockets)), 5
+            )
+            assert current_usage.get() is None
+
+        asyncio.run(run())
+        rows = self.ledger_rows()
+        assert len(rows) == 2
+        ids = set()
+        for i, socket in enumerate(sockets, 1):
+            started, terminal = socket.sent[0], socket.sent[-1]
+            assert started["type"] == "started"
+            assert started["request_id"] == terminal["request_id"]
+            assert terminal["type"] == "done"
+            assert terminal["finish_reason"] == "stop"
+            assert terminal["usage"] == {
+                "prompt_tokens": 1000 * i,
+                "completion_tokens": 10 * i,
+                "total_tokens": 1010 * i,
+            }
+            assert terminal["call_id"] == terminal["call_details"][0]["call_id"]
+            self.assert_matches_ledger(terminal, rows)
+            ids.add(terminal["call_id"])
+        assert len(ids) == 2
+
+    @pytest.mark.parametrize("known_usage", [True, False])
+    def test_failed_judgment_reports_measured_or_unknown_usage(
+        self, ws_token, reset_spy, monkeypatch, known_usage
+    ):
+        from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse
+
+        class Provider(LLMProvider):
+            provider_name = "test-provider"
+
+            def get_default_model(self):
+                return "test-model"
+
+            async def chat(self, messages, **kwargs):
+                return LLMResponse(
+                    content="Invalid model response",
+                    finish_reason="error",
+                    usage={"prompt_tokens": 120, "completion_tokens": 6} if known_usage else {},
+                )
+
+        self.install_provider(monkeypatch, Provider())
+        socket = _FakeJudgeSocket(_judge_payload(include_usage=True))
+        asyncio.run(quiz_judge.websocket_quiz_judge(socket))
+        terminal = socket.sent[-1]
+        assert terminal["type"] == "error"
+        assert terminal["request_id"] == socket.sent[0]["request_id"]
+        assert terminal["finish_reason"] == "error"
+        assert terminal["call_id"] == terminal["call_details"][0]["call_id"]
+        assert terminal["call_details"][0]["status"] == "failed"
+        assert terminal["call_details"][0]["estimated"] is not known_usage
+        assert terminal["usage"] == (
+            {"prompt_tokens": 120, "completion_tokens": 6, "total_tokens": 126}
+            if known_usage
+            else None
+        )
+        self.assert_matches_ledger(terminal, self.ledger_rows())
+
+    @pytest.mark.parametrize("first_known", [True, False])
+    def test_retry_reports_each_call_once_without_claiming_unknown_total(
+        self, ws_token, reset_spy, monkeypatch, first_known
+    ):
+        from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse
+
+        class Provider(LLMProvider):
+            provider_name = "test-provider"
+            attempts = 0
+
+            def get_default_model(self):
+                return "test-model"
+
+            async def chat(self, messages, **kwargs):
+                self.attempts += 1
+                if self.attempts == 1:
+                    return LLMResponse(
+                        content="rate limit exceeded",
+                        finish_reason="error",
+                        usage={"prompt_tokens": 40, "completion_tokens": 2} if first_known else {},
+                    )
+                return LLMResponse(
+                    content=_trailer(), usage={"prompt_tokens": 100, "completion_tokens": 5}
+                )
+
+        provider = Provider()
+        self.install_provider(monkeypatch, provider)
+        socket = _FakeJudgeSocket(_judge_payload(include_usage=True))
+        asyncio.run(quiz_judge.websocket_quiz_judge(socket))
+        terminal = socket.sent[-1]
+        assert terminal["type"] == "done"
+        assert terminal["call_id"] is None
+        assert len(terminal["call_details"]) == len(self.ledger_rows()) == 2
+        assert len({call["call_id"] for call in terminal["call_details"]}) == 2
+        assert terminal["usage"] == (
+            {"prompt_tokens": 140, "completion_tokens": 7, "total_tokens": 147}
+            if first_known
+            else None
+        )
+        self.assert_matches_ledger(terminal, self.ledger_rows())
+
+    def test_opt_in_websocket_receives_usage_and_legacy_remains_unchanged(
+        self, ws_token, reset_spy, monkeypatch
+    ):
+        from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse
+
+        class Provider(LLMProvider):
+            provider_name = "test-provider"
+
+            def get_default_model(self):
+                return "test-model"
+
+            async def chat(self, messages, **kwargs):
+                return LLMResponse(
+                    content=_trailer(),
+                    usage={
+                        "prompt_tokens": 90,
+                        "completion_tokens": 9,
+                        "cache_read_input_tokens": 60,
+                    },
+                )
+
+        self.install_provider(monkeypatch, Provider())
+        app = FastAPI()
+        app.include_router(quiz_judge.router, prefix="/ws")
+        client = TestClient(app)
+        for opt_in in (True, False):
+            with client.websocket_connect("/ws/questions/judge") as ws:
+                ws.send_json(_judge_payload(include_usage=opt_in))
+                started = ws.receive_json()
+                assert started["type"] == "started"
+                assert ws.receive_json()["type"] == "verdict"
+                terminal = ws.receive_json()
+                if opt_in:
+                    assert terminal["type"] == "done"
+                    assert terminal["request_id"] == started["request_id"]
+                    assert terminal["usage"] == {
+                        "prompt_tokens": 90,
+                        "completion_tokens": 9,
+                        "total_tokens": 99,
+                    }
+                    assert terminal["call_details"] == [
+                        {
+                            "call_id": terminal["call_id"],
+                            "status": "completed",
+                            "estimated": False,
+                            "prompt_tokens": 90,
+                            "completion_tokens": 9,
+                            "total_tokens": 99,
+                            "cache_read_input_tokens": 60,
+                        }
+                    ]
+                    self.assert_matches_ledger(terminal, self.ledger_rows())
+                else:
+                    assert started == {"type": "started"}
+                    assert terminal == {"type": "done"}
+        assert len(self.ledger_rows()) == 2
+
+    def test_timeout_after_measured_usage_keeps_call_identity(
+        self, ws_token, reset_spy, monkeypatch
+    ):
+        from deeptutor.services.llm.metrics import CallMeasurement, TurnUsage, current_usage
+
+        async def stream(**kwargs):
+            meter = CallMeasurement(model="test-model")
+            meter.finish(SimpleNamespace(usage={"prompt_tokens": 100, "completion_tokens": 2}))
+            yield "partial"
+            raise TimeoutError()
+
+        monkeypatch.setattr(quiz_judge, "llm_stream", stream)
+        socket = _FakeJudgeSocket(_judge_payload(include_usage=True))
+
+        async def run():
+            previous = TurnUsage(source="previous")
+            token = current_usage.set(previous)
+            try:
+                await quiz_judge.websocket_quiz_judge(socket)
+                assert current_usage.get() is previous
+                assert previous.calls == []
+            finally:
+                current_usage.reset(token)
+
+        asyncio.run(run())
+        terminal = socket.sent[-1]
+        assert terminal["type"] == "error"
+        assert terminal["request_id"] == socket.sent[0]["request_id"]
+        assert terminal["usage"]["total_tokens"] == 102
+        assert terminal["finish_reason"] is None
+        self.assert_matches_ledger(terminal, self.ledger_rows())
+
+    def test_client_disconnect_keeps_request_link_in_ledger(self, ws_token, reset_spy, monkeypatch):
+        from deeptutor.services.llm.metrics import current_usage
+        from deeptutor.services.llm.provider_core.base import LLMProvider
+
+        class Provider(LLMProvider):
+            provider_name = "test-provider"
+
+            def get_default_model(self):
+                return "test-model"
+
+            async def chat(self, **kwargs):
+                raise AssertionError("expected streamed call")
+
+            async def chat_stream(self, *, on_content_delta, **kwargs):
+                await on_content_delta("partial answer")
+                await asyncio.Event().wait()
+
+        self.install_provider(monkeypatch, Provider())
+        socket = _FakeJudgeSocket(_judge_payload(include_usage=True), ok_sends=1)
+
+        async def run():
+            await asyncio.wait_for(quiz_judge.websocket_quiz_judge(socket), 5)
+            assert current_usage.get() is None
+            # Closed by the handler itself, not later by the event loop's shutdown.
+            assert len(self.ledger_rows()) == 1
+
+        asyncio.run(run())
+        rows = self.ledger_rows()
+        assert len(rows) == 1
+        assert rows[0]["turn_id"] == socket.sent[0]["request_id"]
+        assert rows[0]["source"] == "quiz_judge"
+        call = rows[0]["summaries"][0]["call_details"][0]
+        assert call["status"] == "interrupted"
+        assert call["estimated"] is True
