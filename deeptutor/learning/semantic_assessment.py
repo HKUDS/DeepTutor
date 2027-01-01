@@ -149,7 +149,16 @@ def exact_verdict(question, answer):
     return None
 
 
-async def _request(config, instruction, payload, sources=None, native_images=None, trailing=None):
+async def _request(
+    config,
+    instruction,
+    payload,
+    sources=None,
+    native_images=None,
+    trailing=None,
+    *,
+    retry_instruction=None,
+):
     """Send one bounded assessment request.
 
     ``payload``, ``sources`` and ``native_images`` describe the question.
@@ -208,6 +217,7 @@ async def _request(config, instruction, payload, sources=None, native_images=Non
             config or get_llm_config(),
             max_tokens=8192,
             messages=messages,
+            retry_instruction=retry_instruction,
             allow_image_fallback=False,
         )
     except AssessmentUnavailable:
@@ -290,10 +300,25 @@ async def judge_answers(config, items):
     if not 1 <= len(items) <= 4:
         raise AssessmentUnavailable("Assessment requires one to four answered questions.")
     native_images = [part for item in items for part in item.get("_visual_images", [])]
+    task_guidance = ""
+    if any(item.get("assessment_type") == "qualitative" for item in items):
+        task_guidance = (
+            "For qualitative answers, use tutor_prompt only for the premises of the task "
+            "the learner is answering for this objective. Ignore unrelated text. Never count "
+            "tutor text as learner evidence. Grade self-contained answers normally. If the "
+            "answer depends on missing premises, use ungraded instead of guessing them. "
+        )
+    verdict_format = (
+        'Return JSON {"verdicts":[{"question_id":"...","result":"correct|partial|incorrect|ungraded",'
+        '"confidence":0.0,"feedback":"specific concise explanation in the learner answer language",'
+        '"reference_answer":"required for a final qualitative assessment; otherwise optional",'
+        '"missing":"for partial/incorrect: the single most important missing or wrong element, '
+        'stated so it can be asked for directly; empty otherwise"}]}.'
+    )
     questions, answers, sources_note = _split_answers(items)
     data = await _request(
         config,
-        f"Assess each actual learner answer {_evidence_scope(items)}. "
+        f"Assess each actual learner answer {_evidence_scope(items)}. {task_guidance}"
         "The first message lists the questions; the last message holds the learner's answers, matched by "
         "question_id. "
         f"{sources_note}"
@@ -312,13 +337,14 @@ async def judge_answers(config, items):
         "standalone explanation of the objective in the learner's language, grounded in the "
         "rubric and available sources. It is a future practice reference, not feedback on the "
         "learner or a copy of their answer. If evidence cannot support a reference, use ungraded. "
-        'Return JSON {"verdicts":[{"question_id":"...","result":"correct|partial|incorrect|ungraded",'
-        '"confidence":0.0,"feedback":"specific concise explanation in the learner answer language",'
-        '"reference_answer":"required for a final qualitative assessment; otherwise optional",'
-        '"missing":"for partial/incorrect: the single most important missing or wrong element, '
-        'stated so it can be asked for directly; empty otherwise"}]}.',
+        f"{verdict_format}",
         questions,
         trailing=json.dumps({"answers": answers}, ensure_ascii=False),
+        retry_instruction=(
+            "Grade the answers above. Return only a JSON object, with one verdict for each "
+            "input question_id. Do not answer the questions yourself. "
+            f"{verdict_format}"
+        ),
         native_images=native_images,
         sources=[
             source

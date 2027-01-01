@@ -1,5 +1,6 @@
 export type NormalizedQuizQuestionType =
   | "choice"
+  | "multiple_select"
   | "concept"
   | "fill_in_blank"
   | "short_answer"
@@ -8,6 +9,7 @@ export type NormalizedQuizQuestionType =
 
 export const QUIZ_QUESTION_TYPES: ReadonlyArray<NormalizedQuizQuestionType> = [
   "choice",
+  "multiple_select",
   "concept",
   "fill_in_blank",
   "short_answer",
@@ -20,6 +22,10 @@ const QUESTION_TYPE_ALIASES: Record<string, NormalizedQuizQuestionType> = {
   multiple_choice: "choice",
   "multiple-choice": "choice",
   mcq: "choice",
+  multiple_select: "multiple_select",
+  "multiple-select": "multiple_select",
+  multi_select: "multiple_select",
+  select_all_that_apply: "multiple_select",
   concept: "concept",
   true_false: "concept",
   "true-false": "concept",
@@ -54,6 +60,25 @@ export function normalizeQuizQuestionType(
 
 export function isChoiceQuizQuestion(value: unknown): boolean {
   return normalizeQuizQuestionType(value) === "choice";
+}
+
+export function isMultipleSelectQuizQuestion(value: unknown): boolean {
+  return normalizeQuizQuestionType(value) === "multiple_select";
+}
+
+/** Option keys from "A,C" / "AC" / ["A","C"], deduped in A-D order. */
+export function parseOptionKeys(value: unknown): string[] {
+  const tokens = Array.isArray(value)
+    ? value.map((v) => String(v ?? "").trim().toUpperCase())
+    : String(value ?? "")
+        .toUpperCase()
+        .split(/[,;\s]+/)
+        .filter(Boolean);
+  const flat =
+    tokens.length === 1 && tokens[0].length > 1 && /^[A-D]+$/.test(tokens[0])
+      ? tokens[0].split("")
+      : tokens;
+  return ["A", "B", "C", "D"].filter((key) => flat.includes(key));
 }
 
 export function isConceptQuizQuestion(value: unknown): boolean {

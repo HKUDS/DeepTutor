@@ -98,12 +98,16 @@ def _join_api_path(base_url: str, suffix: str) -> str:
     base = (base_url or "").strip()
     if not base:
         raise VoiceProviderError("No endpoint URL configured for this provider.")
-    head, sep, query = base.partition("?")
+    split_at = min(
+        (index for index in (base.find("?"), base.find("#")) if index >= 0),
+        default=len(base),
+    )
+    head, tail = base[:split_at], base[split_at:]
     suffix = suffix.strip("/")
     if head.rstrip("/").endswith(f"/{suffix}"):
         return base
     joined = f"{head.rstrip('/')}/{suffix}"
-    return f"{joined}?{query}" if sep else joined
+    return f"{joined}{tail}"
 
 
 def _chat_audio_format(response_format: str) -> str:

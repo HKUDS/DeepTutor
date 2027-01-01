@@ -42,6 +42,7 @@ import time
 from typing import Any
 
 from deeptutor.services.subagent.process import (
+    env_with_user_bins,
     not_found_detail,
     probe_version,
     resolve_cli_command,
@@ -293,7 +294,7 @@ async def _terminate_subprocess(
     """
     if process.returncode is not None and not force_group:
         return
-    if os.name == "posix":
+    if os.name == "posix" and hasattr(os, "killpg") and hasattr(signal, "SIGKILL"):
         with suppress(ProcessLookupError, PermissionError, OSError):
             os.killpg(process.pid, signal.SIGKILL)
     if process.returncode is None:
@@ -305,10 +306,12 @@ async def _terminate_subprocess(
 
 async def _list_antigravity_models(cli_command: str) -> list[ModelOption]:
     """Run ``agy models`` and return its live account model catalog."""
-    cmd = resolve_cli_command([cli_command, "models"])
+    env = env_with_user_bins(dict(os.environ))
+    cmd = resolve_cli_command([cli_command, "models"], path=env.get("PATH"))
     process: asyncio.subprocess.Process | None = None
     timed_out_or_cancelled = False
     spawn_kwargs: dict[str, Any] = {
+        "env": env,
         "stdin": asyncio.subprocess.DEVNULL,
         "stdout": asyncio.subprocess.PIPE,
         "stderr": asyncio.subprocess.DEVNULL,
@@ -417,13 +420,15 @@ async def _grok_options() -> BackendOptions:
 
 async def _list_cli_models(cli_command: str, *, refresh: bool = False) -> list[ModelOption]:
     """Parse ``<cli> models`` output — one ``provider/model`` slug per line."""
+    env = env_with_user_bins(dict(os.environ))
     cmd = [cli_command, "models"]
     if refresh:
         cmd.append("--refresh")
-    cmd = resolve_cli_command(cmd)
+    cmd = resolve_cli_command(cmd, path=env.get("PATH"))
     try:
         process = await asyncio.create_subprocess_exec(
             *cmd,
+            env=env,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
