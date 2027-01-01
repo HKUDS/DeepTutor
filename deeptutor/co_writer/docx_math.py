@@ -74,7 +74,7 @@ def prepare_native_math(body: Any) -> None:
     wrappers = set()
     equations = []
     for equation in body.iter(*_MATH_TAGS):
-        path = []
+        path: list[Any] = []
         for parent in equation.iterancestors():
             if parent is body:
                 wrappers.update(path)
