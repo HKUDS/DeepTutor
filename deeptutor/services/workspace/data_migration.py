@@ -27,6 +27,7 @@ from deeptutor.services.path_service import get_path_service
 from deeptutor.services.workspace.activity import data_activity
 from deeptutor.services.workspace.context import workspace_context
 from deeptutor.services.workspace.models import WorkspaceError
+from deeptutor.services.workspace.public import public_data_operation
 
 logger = logging.getLogger(__name__)
 
@@ -568,7 +569,7 @@ def export_data(source_id: str, features: list[str], *, include_historical: bool
                 "stores": {
                     store: {"schema_version": store_schema_version(store)} for store in manifests
                 },
-                "plan": plan,
+                "plan": public_data_operation(plan),
                 "sha256": manifests,
             },
         )

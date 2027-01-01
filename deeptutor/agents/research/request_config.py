@@ -16,6 +16,14 @@ from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 ResearchMode = Literal["notes", "report", "comparison", "learning_path"]
 ResearchDepth = Literal["quick", "standard", "deep", "manual"]
 
+# Used when a manual request leaves a value out; the settings panel shows it.
+DEFAULT_MANUAL_VALUE = 3
+
+# Every confirmed topic gets its own research loop, so this bounds the cost of
+# one run. It equals the largest queue a manual request can have (10 + 2) and
+# stays under the scheduler's round limit, so an accepted outline runs in full.
+MAX_CONFIRMED_SUBTOPICS = 12
+
 
 class OutlineItem(BaseModel):
     title: str
@@ -32,6 +40,18 @@ class DeepResearchRequestConfig(BaseModel):
     manual_max_iterations: int | None = None
 
     confirmed_outline: list[OutlineItem] | None = None
+
+    @field_validator("confirmed_outline")
+    @classmethod
+    def validate_confirmed_outline(
+        cls, value: list[OutlineItem] | None
+    ) -> list[OutlineItem] | None:
+        if value is not None and len(value) > MAX_CONFIRMED_SUBTOPICS:
+            raise ValueError(
+                f"the outline has {len(value)} sub-topics, but one run can research at most "
+                f"{MAX_CONFIRMED_SUBTOPICS}. Remove some and start again."
+            )
+        return value
 
     @field_validator("manual_subtopics")
     @classmethod
@@ -74,8 +94,8 @@ def build_research_execution_policy(
     )
     mode_policy = _build_mode_policy(request_config.mode, request_config.depth)
 
-    if request_config.depth == "manual" and request_config.manual_subtopics is not None:
-        n = request_config.manual_subtopics
+    if request_config.depth == "manual":
+        n = request_config.manual_subtopics or DEFAULT_MANUAL_VALUE
         if mode_policy.get("decompose_mode") == "auto":
             mode_policy["auto_max_subtopics"] = n
         else:
@@ -218,8 +238,8 @@ def _build_depth_policy(
     }
 
     if depth == "manual":
-        iters = manual_max_iterations or 3
-        subtopics = manual_subtopics or 3
+        iters = manual_max_iterations or DEFAULT_MANUAL_VALUE
+        subtopics = manual_subtopics or DEFAULT_MANUAL_VALUE
         return {
             "max_iterations": iters,
             "iteration_mode": "fixed",
@@ -240,6 +260,7 @@ def _build_mode_policy(mode: ResearchMode, depth: ResearchDepth) -> dict[str, An
 
 __all__ = [
     "DeepResearchRequestConfig",
+    "MAX_CONFIRMED_SUBTOPICS",
     "OutlineItem",
     "ResearchDepth",
     "ResearchMode",

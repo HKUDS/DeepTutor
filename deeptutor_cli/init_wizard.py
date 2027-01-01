@@ -60,7 +60,7 @@ LLM_FALLBACK_MODELS: dict[str, tuple[str, ...]] = {
         "github-copilot/gpt-4o",
         "github-copilot/claude-sonnet-4",
     ),
-    "openai": ("gpt-4o-mini", "gpt-4o", "o4-mini", "gpt-4.1", "gpt-4.1-mini"),
+    "openai": ("gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra"),
     "anthropic": (
         "claude-sonnet-4-6",
         "claude-opus-4-7",
@@ -76,7 +76,7 @@ LLM_FALLBACK_MODELS: dict[str, tuple[str, ...]] = {
         "deepseek-ai/DeepSeek-V3",
     ),
     "openrouter": (
-        "openai/gpt-4o-mini",
+        "openai/gpt-6-luna",
         "anthropic/claude-sonnet-4-6",
         "deepseek/deepseek-chat",
     ),
@@ -203,6 +203,55 @@ SEARCH_PROVIDERS: tuple[SearchProviderSpec, ...] = (
         env_keys=("FIRECRAWL_API_KEY", "SEARCH_API_KEY"),
         hint="search + full-page markdown",
     ),
+    SearchProviderSpec(
+        name="perplexity_search",
+        label="Perplexity Search",
+        requires_api_key=True,
+        env_keys=("PERPLEXITY_API_KEY", "SEARCH_API_KEY"),
+        hint="ranked results without a written answer",
+    ),
+    SearchProviderSpec(
+        name="exa",
+        label="Exa",
+        requires_api_key=True,
+        env_keys=("EXA_API_KEY", "SEARCH_API_KEY"),
+        hint="semantic search · page text",
+    ),
+    SearchProviderSpec(
+        name="linkup",
+        label="Linkup",
+        requires_api_key=True,
+        env_keys=("LINKUP_API_KEY", "SEARCH_API_KEY"),
+        hint="search for AI agents",
+    ),
+    SearchProviderSpec(
+        name="parallel",
+        label="Parallel",
+        requires_api_key=True,
+        env_keys=("PARALLEL_API_KEY", "SEARCH_API_KEY"),
+        hint="search for AI agents · page excerpts",
+    ),
+    SearchProviderSpec(
+        name="valyu",
+        label="Valyu",
+        requires_api_key=True,
+        env_keys=("VALYU_API_KEY", "SEARCH_API_KEY"),
+        hint="web and academic sources",
+    ),
+    SearchProviderSpec(
+        name="kagi",
+        label="Kagi",
+        requires_api_key=True,
+        env_keys=("KAGI_API_KEY", "SEARCH_API_KEY"),
+        hint="independent index · paid",
+    ),
+    SearchProviderSpec(
+        name="serpapi",
+        label="SerpApi",
+        requires_api_key=True,
+        env_keys=("SERPAPI_API_KEY", "SEARCH_API_KEY"),
+        hint="Google results · paid",
+    ),
     # China-hosted engines. Worth calling out separately in the wizard: they are
     # the ones that stay reachable on mainland networks, where the DuckDuckGo
     # default does not.
@@ -254,6 +303,27 @@ SEARCH_PROVIDERS: tuple[SearchProviderSpec, ...] = (
         requires_api_key=True,
         env_keys=("DEEPSEEK_API_KEY", "SEARCH_API_KEY"),
         hint="own engine · optional page bodies · billed per request",
+    ),
+    SearchProviderSpec(
+        name="moonshot",
+        label="Moonshot (Kimi)",
+        requires_api_key=True,
+        env_keys=("MOONSHOT_API_KEY", "SEARCH_API_KEY"),
+        hint="uses the Kimi API key",
+    ),
+    SearchProviderSpec(
+        name="tencent_search",
+        label="Tencent Cloud Search (腾讯云)",
+        requires_api_key=True,
+        env_keys=("TENCENT_SEARCH_API_KEY", "SEARCH_API_KEY"),
+        hint="China-hosted · paid",
+    ),
+    SearchProviderSpec(
+        name="qiniu_search",
+        label="Qiniu Search (七牛云)",
+        requires_api_key=True,
+        env_keys=("QINIU_SEARCH_API_KEY", "SEARCH_API_KEY"),
+        hint="China-hosted · paid",
     ),
     SearchProviderSpec(
         name="duckduckgo",

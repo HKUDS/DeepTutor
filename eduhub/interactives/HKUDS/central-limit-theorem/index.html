@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Central limit theorem sampler · 中心极限定理抽样器</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --cobalt: #185fa5;
+  --cobalt-fill: rgba(24, 95, 165, 0.62);
+  --terracotta: #b0501e;
+  --teal: #0f6e56;
+  --teal-fill: rgba(15, 110, 86, 0.16);
+  --purple: #534ab7;
+  --grid: #f1efe9;
+  --axis: #d8d4ca;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --cobalt: #85b7eb;
+    --cobalt-fill: rgba(133, 183, 235, 0.65);
+    --terracotta: #d4734b;
+    --teal: #5dcaa5;
+    --teal-fill: rgba(93, 202, 165, 0.20);
+    --purple: #a59ee8;
+    --grid: #2d2a27;
+    --axis: #46423d;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(14px, 2vw, 22px) clamp(14px, 2.6vw, 30px) clamp(16px, 2vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+  white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px 11px;
+}
+.stage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+}
+.swatch {
+  width: 14px;
+  height: 3px;
+  border-radius: 99px;
+  display: inline-block;
+}
+.swatch.box {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+}
+svg#charts {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.24fr 1fr;
+  gap: 13px;
+  align-items: stretch;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 17px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  min-width: 0;
+}
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 12px;
+  align-items: center;
+}
+.ctrl label { font-size: 12.5px; font-weight: 500; }
+.ctrl output {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--cobalt);
+}
+input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--cobalt);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--cobalt);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.btn-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.btn {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--ink);
+  font: 500 12.2px/1 inherit;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color 120ms;
+}
+.btn:hover { background: var(--secondary); }
+.btn.primary {
+  background: var(--cobalt);
+  border-color: var(--cobalt);
+  color: #ffffff;
+}
+.btn.primary:hover { filter: brightness(1.08); }
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label { font-size: 11.2px; color: var(--muted-ink); }
+.kpi-val {
+  margin-top: 2px;
+  font-size: clamp(18px, 2vw, 22px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.kpi-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+.insight {
+  margin-top: auto;
+  font-size: 12.5px;
+  line-height: 1.52;
+  color: var(--muted-ink);
+}
+@media (max-width: 820px) {
+  .bottom-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  .kpi-strip { grid-template-columns: 1fr; gap: 8px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Central limit theorem sampler</h1>
+      <p class="subtitle" data-i18n="subtitle">Average n independent draws from a non-Normal parent and watch sample means converge to a Normal bell curve.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Parent distribution">
+        <button type="button" data-dist="skewed" aria-pressed="true" data-i18n="dSkew">Skewed</button>
+        <button type="button" data-dist="uniform" aria-pressed="false" data-i18n="dUnif">Uniform</button>
+        <button type="button" data-dist="bimodal" aria-pressed="false" data-i18n="dBim">Bimodal</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="surface">
+    <div class="stage-head">
+      <div class="legend">
+        <span><i class="swatch box" style="background:var(--teal-fill);border:1.2px solid var(--teal)"></i><span data-i18n="legParent">Parent X</span></span>
+        <span><i class="swatch box" style="background:var(--cobalt-fill)"></i><span data-i18n="legMeans">Sample means X̄</span></span>
+        <span><i class="swatch" style="background:var(--terracotta)"></i><span data-i18n="legNorm">Normal N(μ, σ²/n)</span></span>
+      </div>
+      <span id="lastSampleReadout" style="font-variant-numeric:tabular-nums">Last x̄ = 0.25</span>
+    </div>
+    <svg id="charts" viewBox="0 0 1020 310" role="img" aria-label="Parent distribution and sampling distribution of means"></svg>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="ctrl">
+        <label for="nRange" data-i18n="lblN">Sample size per draw (n)</label>
+        <output id="outN">n = 8</output>
+        <input id="nRange" type="range" min="1" max="40" step="1" value="8">
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn" id="btn1">+1</button>
+        <button type="button" class="btn primary" id="btn25" data-i18n="b25">+25 Draws</button>
+        <button type="button" class="btn" id="btn200" data-i18n="b200">+200 Draws</button>
+        <button type="button" class="btn" id="btnReset" data-i18n="bReset">Reset (80)</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label" data-i18n="kpiDraws">Total Draws (k)</div>
+          <div class="kpi-val" style="color:var(--ink)" id="valK">80</div>
+          <div class="kpi-sub" id="subN">n = 12 / draw</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiMean">Mean of X̄</div>
+          <div class="kpi-val" style="color:var(--cobalt)" id="valMean">0.29</div>
+          <div class="kpi-sub" id="subMu">True μ = 0.29</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiSD">SD of X̄</div>
+          <div class="kpi-val" style="color:var(--terracotta)" id="valSD">0.068</div>
+          <div class="kpi-sub" id="subTheo">σ/√n = 0.069</div>
+        </div>
+      </div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  // Seeded PRNG so initial 80-draw state is deterministic and iconic
+  let rngState = 20261228;
+  function rand() {
+    rngState = (rngState * 1664525 + 1013904223) >>> 0;
+    return rngState / 4294967296;
+  }
+  function randNormal() {
+    const u1 = Math.max(1e-9, rand()), u2 = rand();
+    return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+  }
+
+  const DISTS = {
+    skewed: {
+      sample: () => 1 - Math.pow(rand(), 1 / 2.4),
+      pdf: (x) => (x < 0 || x > 1) ? 0 : 2.4 * Math.pow(Math.max(0, 1 - x), 1.4),
+      mu: 1 / 3.4,
+      sigma: Math.sqrt(2.4 / (3.4 * 3.4 * 4.4))
+    },
+    uniform: {
+      sample: () => rand(),
+      pdf: (x) => (x >= 0 && x <= 1) ? 1 : 0,
+      mu: 0.5,
+      sigma: Math.sqrt(1 / 12)
+    },
+    bimodal: {
+      sample: () => {
+        const c = rand() < 0.5 ? 0.22 : 0.78;
+        return Math.max(0.01, Math.min(0.99, c + randNormal() * 0.095));
+      },
+      pdf: (x) => {
+        const g = (m, s) => Math.exp(-0.5 * Math.pow((x - m) / s, 2)) / (s * Math.sqrt(2 * Math.PI));
+        return 0.5 * g(0.22, 0.095) + 0.5 * g(0.78, 0.095);
+      },
+      mu: 0.5,
+      sigma: Math.sqrt(0.095 * 0.095 + 0.28 * 0.28)
+    }
+  };
+
+  const I18N = {
+    en: {
+      title: "Central limit theorem sampler",
+      subtitle: "Average n independent draws from a non-Normal parent and watch sample means converge to a Normal bell curve.",
+      dSkew: "Right-Skewed", dUnif: "Uniform", dBim: "Bimodal",
+      legParent: "Parent X", legMeans: "Sample means X̄", legNorm: "Normal N(μ, σ²/n)",
+      lblN: "Sample size per draw (n)", b25: "+25 Draws", b200: "+200 Draws", bReset: "Reset",
+      kpiDraws: "Total Draws (k)", kpiMean: "Mean of X̄", kpiSD: "SD of X̄",
+      pTitle: "Parent Population (X)", mTitle: "Distribution of Sample Means (X̄)",
+      lastLbl: "Latest draw x̄ =", perDraw: "per draw", trueMu: "True μ", theoSD: "σ/√n",
+      ins1: "At n = 1, each sample mean is just one raw observation, so the histogram mirrors the non-Normal parent shape.",
+      insCLT: (n, k, sd, theo) => `Averaging n = ${n} draws across ${k} trials smooths parent skew into a bell curve whose spread (${sd}) tracks σ/√n = ${theo}.`
+    },
+    zh: {
+      title: "中心极限定理抽样器",
+      subtitle: "从非正态总体中每次抽取 n 个样本取均值，直观观察样本均值分布如何收敛至正态钟形曲线。",
+      dSkew: "右偏分布", dUnif: "均匀分布", dBim: "双峰分布",
+      legParent: "总体分布 X", legMeans: "样本均值 X̄", legNorm: "理论正态 N(μ, σ²/n)",
+      lblN: "单次抽样样本量 (n)", b25: "+25 次抽样", b200: "+200 次抽样", bReset: "重置",
+      kpiDraws: "累计抽样次数 (k)", kpiMean: "X̄ 的均值", kpiSD: "X̄ 的标准差",
+      pTitle: "总体分布 (X) 与最近一次样本点", mTitle: "样本均值分布直方图 (X̄)",
+      lastLbl: "最近样本均值 x̄ =", perDraw: "样本/次", trueMu: "总体 μ", theoSD: "σ/√n",
+      ins1: "当 n = 1 时，每次均值就是单个原始观测值，直方图完全复刻总体的非正态形状。",
+      insCLT: (n, k, sd, theo) => `每次取 n = ${n} 个样本做均值，累计 ${k} 次抽样后已呈现光滑钟形分布，实测标准差 ${sd} 紧贴理论值 σ/√n = ${theo}。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let distKey = "skewed";
+  let n = 8;
+  let means = [];
+  let lastSamples = [];
+
+  const svg = document.getElementById("charts");
+  const nRange = document.getElementById("nRange");
+  const outN = document.getElementById("outN");
+  const valK = document.getElementById("valK");
+  const subN = document.getElementById("subN");
+  const valMean = document.getElementById("valMean");
+  const subMu = document.getElementById("subMu");
+  const valSD = document.getElementById("valSD");
+  const subTheo = document.getElementById("subTheo");
+  const insightEl = document.getElementById("insight");
+  const lastSampleReadout = document.getElementById("lastSampleReadout");
+  const cssVar = (k) => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function addDraws(count) {
+    const d = DISTS[distKey];
+    for (let k = 0; k < count; k++) {
+      let sum = 0;
+      const cur = [];
+      for (let i = 0; i < n; i++) {
+        const x = d.sample();
+        sum += x;
+        if (k === count - 1) cur.push(x);
+      }
+      means.push(sum / n);
+      if (k === count - 1) lastSamples = cur;
+    }
+  }
+
+  function resetWithSeed(seedDraws = 80) {
+    rngState = 20261228 + n * 97 + distKey.charCodeAt(0) * 13;
+    means = [];
+    lastSamples = [];
+    addDraws(seedDraws);
+  }
+
+  function normalPdf(x, mu, sd) {
+    const z = (x - mu) / sd;
+    return Math.exp(-0.5 * z * z) / (sd * Math.sqrt(2 * Math.PI));
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const d = DISTS[distKey];
+    const colInk = cssVar("--ink");
+    const colMuted = cssVar("--muted-ink");
+    const colCobalt = cssVar("--cobalt");
+    const colCobaltFill = cssVar("--cobalt-fill");
+    const colTerra = cssVar("--terracotta");
+    const colTeal = cssVar("--teal");
+    const colTealFill = cssVar("--teal-fill");
+    const colGrid = cssVar("--grid");
+    const colAxis = cssVar("--axis");
+    const colCard = cssVar("--card");
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    document.querySelectorAll("[data-dist]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.dist === distKey)));
+
+    outN.textContent = `n = ${n}`;
+    const k = means.length;
+    const empMean = k ? means.reduce((a, b) => a + b, 0) / k : d.mu;
+    const empVar = k > 1 ? means.reduce((acc, v) => acc + Math.pow(v - empMean, 2), 0) / (k - 1) : 0;
+    const empSD = Math.sqrt(empVar);
+    const theoSD = d.sigma / Math.sqrt(n);
+    const latest = means.length ? means[means.length - 1] : d.mu;
+
+    valK.textContent = String(k);
+    subN.textContent = `n = ${n} ${t.perDraw}`;
+    valMean.textContent = empMean.toFixed(3);
+    subMu.textContent = `${t.trueMu} = ${d.mu.toFixed(3)}`;
+    valSD.textContent = empSD.toFixed(3);
+    subTheo.textContent = `${t.theoSD} = ${theoSD.toFixed(3)}`;
+    lastSampleReadout.textContent = `${t.lastLbl} ${latest.toFixed(3)}`;
+
+    insightEl.textContent = n === 1
+      ? t.ins1
+      : t.insCLT(n, k, empSD.toFixed(3), theoSD.toFixed(3));
+
+    svg.replaceChildren();
+
+    // Panel 1: Parent Distribution (left)
+    const p1 = { x: 34, y: 34, w: 318, h: 234 };
+    // Panel 2: Sampling Distribution of X̄ (right)
+    const p2 = { x: 404, y: 34, w: 590, h: 234 };
+
+    // Titles
+    svg.append(svgEl("text", { x: p1.x, y: 19, fill: colInk, "font-size": 12.5, "font-weight": 600 }, t.pTitle));
+    svg.append(svgEl("text", { x: p2.x, y: 19, fill: colInk, "font-size": 12.5, "font-weight": 600 }, t.mTitle));
+
+    // Divider between panels
+    svg.append(svgEl("line", { x1: 374, y1: 16, x2: 374, y2: 288, stroke: colGrid, "stroke-width": 1.2 }));
+
+    // Draw Parent Density
+    const maxP1 = distKey === "skewed" ? 2.8 : distKey === "uniform" ? 1.4 : 2.5;
+    for (let i = 0; i <= 3; i++) {
+      const yy = p1.y + p1.h - (i / 3) * p1.h;
+      svg.append(svgEl("line", { x1: p1.x, y1: yy, x2: p1.x + p1.w, y2: yy, stroke: i === 0 ? colAxis : colGrid, "stroke-width": 1 }));
+    }
+    let pdPath = `M${p1.x} ${p1.y + p1.h}`;
+    for (let i = 0; i <= 100; i++) {
+      const xv = i / 100;
+      const yv = Math.min(maxP1, d.pdf(xv));
+      const sx = p1.x + xv * p1.w;
+      const sy = p1.y + p1.h - (yv / maxP1) * (p1.h - 14);
+      pdPath += ` L${sx.toFixed(1)} ${sy.toFixed(1)}`;
+    }
+    const pdArea = `${pdPath} L${p1.x + p1.w} ${p1.y + p1.h} Z`;
+    svg.append(svgEl("path", { d: pdArea, fill: colTealFill }));
+    svg.append(svgEl("path", { d: pdPath.replace(/^M[^L]+L/, "M"), fill: "none", stroke: colTeal, "stroke-width": 2.2 }));
+
+    // Parent μ line
+    const muX1 = p1.x + d.mu * p1.w;
+    svg.append(svgEl("line", { x1: muX1, y1: p1.y, x2: muX1, y2: p1.y + p1.h, stroke: colMuted, "stroke-dasharray": "4 3", "stroke-width": 1.2 }));
+    svg.append(svgEl("text", { x: muX1, y: p1.y + 12, "text-anchor": "middle", fill: colMuted, "font-size": 10.5, "font-weight": 600 }, `μ=${d.mu.toFixed(2)}`));
+
+    // Latest n sample dots along bottom of Panel 1
+    lastSamples.forEach(s => {
+      svg.append(svgEl("circle", {
+        cx: (p1.x + s * p1.w).toFixed(1), cy: p1.y + p1.h - 6, r: 3.3,
+        fill: colCobalt, stroke: colCard, "stroke-width": 1
+      }));
+    });
+    [0, 0.25, 0.5, 0.75, 1].forEach(tick => {
+      const tx = p1.x + tick * p1.w;
+      svg.append(svgEl("text", { x: tx, y: p1.y + p1.h + 18, "text-anchor": "middle", fill: colMuted, "font-size": 10.8 }, tick.toFixed(2).replace(/\.00$/, "")));
+    });
+
+    // Panel 2: Sampling distribution histogram + theoretical Normal
+    const bins = 32;
+    const binW = 1 / bins;
+    const counts = new Array(bins).fill(0);
+    means.forEach(v => {
+      const idx = Math.max(0, Math.min(bins - 1, Math.floor(v * bins)));
+      counts[idx]++;
+    });
+    const densities = counts.map(c => (k > 0 ? c / (k * binW) : 0));
+    const theoPeak = normalPdf(d.mu, d.mu, theoSD);
+    const maxDens = Math.max(theoPeak * 1.18, ...densities, 1.5);
+
+    for (let i = 0; i <= 4; i++) {
+      const yy = p2.y + p2.h - (i / 4) * p2.h;
+      svg.append(svgEl("line", { x1: p2.x, y1: yy, x2: p2.x + p2.w, y2: yy, stroke: i === 0 ? colAxis : colGrid, "stroke-width": 1 }));
+    }
+
+    // Histogram bars
+    densities.forEach((dens, i) => {
+      if (dens <= 0) return;
+      const bx = p2.x + (i / bins) * p2.w + 1;
+      const bw = Math.max(2, (p2.w / bins) - 2);
+      const bh = (dens / maxDens) * (p2.h - 12);
+      svg.append(svgEl("rect", {
+        x: bx.toFixed(1), y: (p2.y + p2.h - bh).toFixed(1),
+        width: bw.toFixed(1), height: bh.toFixed(1),
+        rx: 2.5, fill: colCobaltFill
+      }));
+    });
+
+    // Theoretical Normal curve overlay
+    let normPath = "";
+    for (let i = 0; i <= 140; i++) {
+      const xv = i / 140;
+      const yv = normalPdf(xv, d.mu, theoSD);
+      const sx = p2.x + xv * p2.w;
+      const sy = p2.y + p2.h - Math.min(1, yv / maxDens) * (p2.h - 12);
+      normPath += `${i ? "L" : "M"}${sx.toFixed(1)} ${sy.toFixed(1)} `;
+    }
+    svg.append(svgEl("path", { d: normPath, fill: "none", stroke: colTerra, "stroke-width": 2.6, "stroke-linecap": "round" }));
+
+    // Latest sample mean marker
+    const lx = p2.x + latest * p2.w;
+    svg.append(svgEl("line", { x1: lx, y1: p2.y + 18, x2: lx, y2: p2.y + p2.h, stroke: colCobalt, "stroke-dasharray": "3 3", "stroke-width": 1.3 }));
+    svg.append(svgEl("circle", { cx: lx, cy: p2.y + p2.h, r: 4.5, fill: colCobalt, stroke: colCard, "stroke-width": 1.8 }));
+
+    [0, 0.2, 0.4, 0.6, 0.8, 1].forEach(tick => {
+      const tx = p2.x + tick * p2.w;
+      svg.append(svgEl("text", { x: tx, y: p2.y + p2.h + 18, "text-anchor": "middle", fill: colMuted, "font-size": 10.8 }, tick.toFixed(1).replace(/\.0$/, "")));
+    });
+  }
+
+  nRange.oninput = () => {
+    n = Number(nRange.value);
+    resetWithSeed(80);
+    render();
+  };
+  document.getElementById("btn1").onclick = () => { addDraws(1); render(); };
+  document.getElementById("btn25").onclick = () => { addDraws(25); render(); };
+  document.getElementById("btn200").onclick = () => { addDraws(200); render(); };
+  document.getElementById("btnReset").onclick = () => { resetWithSeed(80); render(); };
+  document.querySelectorAll("[data-dist]").forEach(btn => {
+    btn.onclick = () => { distKey = btn.dataset.dist; resetWithSeed(80); render(); };
+  });
+  document.querySelectorAll("[data-lang]").forEach(btn => {
+    btn.onclick = () => { lang = btn.dataset.lang; render(); };
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  resetWithSeed(80);
+  render();
+})();
+</script>
+</body>
+</html>

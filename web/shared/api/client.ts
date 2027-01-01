@@ -1,5 +1,5 @@
 import { ApiError, type AppError, type AppErrorScope } from "./errors";
-import { browserReturnPath, loginHref } from "../auth/return-url";
+import { browserReturnPath, isAuthPage, loginHref } from "../auth/return-url";
 import { scopedUrl } from "@/lib/workspace-scope";
 
 export interface RequestOptions extends RequestInit {
@@ -27,7 +27,14 @@ export function setRuntimeAuthEnabled(enabled: boolean): void {
 
 /** Send the browser to login after a 401 while runtime auth is on; true when it did. */
 export function redirectToLogin(status: number): boolean {
-  if (status !== 401 || !runtimeAuthEnabled || typeof window === "undefined") return false;
+  if (
+    status !== 401 ||
+    !runtimeAuthEnabled ||
+    typeof window === "undefined" ||
+    isAuthPage(window.location.pathname)
+  ) {
+    return false;
+  }
   window.location.href = loginHref(browserReturnPath(window.location));
   return true;
 }

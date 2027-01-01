@@ -46,6 +46,7 @@ from deeptutor.services.workspace.data_migration import (
     operations,
     recover_operation,
 )
+from deeptutor.services.workspace.public import public_data_operation
 
 
 def _user(tmp_path: Path, name: str) -> CurrentUser:
@@ -461,9 +462,7 @@ def test_missing_attachment_blocks_import(source, importer):
 
 
 def test_guardian_managed_learner_cannot_import(source, client, monkeypatch):
-    from deeptutor.multi_user import learning_access
-
-    monkeypatch.setattr(learning_access, "current_learning_policy", lambda: {"allowed": []})
+    monkeypatch.setattr(workspace, "current_learning_policy", lambda: {"allowed": []})
     assert _upload(client, source["zip"]).status_code == 403
     response = client.post(
         "/api/settings/workspace/data/import",
@@ -524,6 +523,18 @@ def test_interrupted_import_recovers_only_the_new_workspace(
     assert_no_pending_recovery(reject_unreadable=True)
     # The preview stays usable after recovery.
     assert import_bundle(preview["preview_id"], "Retry")["conversation_count"] == 1
+
+
+def test_import_history_hides_server_folders_from_non_admins(source, importer, tmp_path):
+    preview = preview_import(io.BytesIO(source["zip"]))
+    import_bundle(preview["preview_id"], "Imported")
+    plan = next(row for row in operations() if row.get("kind") == "import")["plan"]
+    member = CurrentUser("bob", "bob", "user", UserScope("user", "bob", tmp_path / "bob"))
+    with user_context(member):
+        public = public_data_operation({"operations": [{"kind": "import", "plan": plan}]})
+    assert public["operations"][0]["plan"] == {
+        key: value for key, value in plan.items() if key not in {"root", "stage"}
+    }
 
 
 def test_failed_import_cleans_up_by_itself(source, importer, monkeypatch):

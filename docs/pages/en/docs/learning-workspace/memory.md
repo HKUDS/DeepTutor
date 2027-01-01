@@ -8,7 +8,7 @@ Memory is DeepTutor's **inspectable** personalization system. It is deliberately
 
 ## Where it is
 
-Open **Personalization → Memory** from the left sidebar. The overview presents all three layers at a glance, with a live count for each, plus **Refresh**, **Memory settings**, and the entry into the **Memory Graph**.
+Open **Account Menu → Personalization → Memory** from the bottom-left sidebar footer (or visit `/memory`). The overview presents all three layers at a glance, with a live count for each, plus **Refresh**, **Memory settings**, and the entry into the **Memory Graph**.
 
 ![Memory overview](/screenshots/dev/memory.png)
 
@@ -49,6 +49,6 @@ Try stating a preference explicitly in Chat, then inspect Memory to verify what 
 
 ## See also
 
-- [Home](/docs/learning-workspace/chat/) — the loop that reads and writes memory
+- [Chat](/docs/learning-workspace/chat/) — the loop that reads and writes memory
 - [Partners](/docs/channels/) — how a partner's memory relates to yours
 - [Settings](/docs/self-hosting/settings/) — the full control plane

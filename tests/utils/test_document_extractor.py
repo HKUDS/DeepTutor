@@ -322,6 +322,29 @@ class TestExtractDocx:
 
 
 class TestExtractXlsx:
+    def test_stale_sheet_dimensions_do_not_hide_cells(self) -> None:
+        data = _make_xlsx({"Grades": [["Name", None, "Score"], ["Marta", None, 98]]})
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(buffer, "w") as target:
+            for name in source.namelist():
+                content = source.read(name)
+                if name == "xl/worksheets/sheet1.xml":
+                    content = content.replace(b'<dimension ref="A1:C2"', b'<dimension ref="A1:A1"')
+                target.writestr(name, content)
+
+        assert extract_text_from_bytes("grades.xlsx", buffer.getvalue()) == (
+            "--- Sheet: Grades ---\nName\t\tScore\nMarta\t\t98"
+        )
+
+    def test_wide_row_does_not_spend_the_text_budget_on_earlier_rows(self) -> None:
+        data = _make_xlsx(
+            {"Grades": [["Name", None, "Score"], ["Marta", None, 98], [None] * 100 + ["Note"]]}
+        )
+
+        text = extract_text_from_bytes("grades.xlsx", data, max_chars=80)
+
+        assert text.startswith("--- Sheet: Grades ---\nName\t\tScore\nMarta\t\t98\n")
+
     def test_ooxml_fallback_distinguishes_booleans_from_numbers(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -474,6 +497,23 @@ class TestExtractEpub:
         assert "100" in text
         assert "Q1" in text
 
+    @pytest.mark.parametrize("trailer", ["", "<p>unclosed"], ids=["xhtml", "html-fallback"])
+    def test_text_before_a_nested_block_keeps_its_own_line(self, trailer: str) -> None:
+        # A parent item's own text is followed directly by its nested list.
+        # The unclosed tag makes the second case take the tolerant HTML parser.
+        data = _make_epub(
+            {
+                "c.xhtml": (
+                    "<ul><li>Fruit<ul><li>Apple</li><li>Pear</li></ul></li><li>Bread</li></ul>"
+                    f"{trailer}"
+                )
+            }
+        )
+
+        lines = extract_text_from_bytes("book.epub", data).splitlines()
+
+        assert lines[:4] == ["Fruit", "Apple", "Pear", "Bread"]
+
     def test_scripts_and_styles_are_dropped(self) -> None:
         data = _make_epub(
             {
@@ -574,7 +614,15 @@ class TestExtractEpub:
         assert infos[0].compress_type == zipfile.ZIP_STORED
         assert mimetype == b"application/epub+zip"
 
-    def test_malformed_xhtml_uses_tolerant_html_fallback(self) -> None:
+    @pytest.mark.parametrize(
+        "body",
+        [
+            "</head><body><p>Broken &nbsp; chapter</p></body>",
+            "<body><p>Broken &nbsp; chapter</p></body>",
+            "<span>Broken &nbsp; chapter</span>",
+        ],
+    )
+    def test_malformed_xhtml_uses_tolerant_html_fallback(self, body: str) -> None:
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as zf:
             zf.writestr("mimetype", "application/epub+zip")
@@ -587,13 +635,19 @@ class TestExtractEpub:
                 '<item id="c1" href="good.xhtml"/></manifest>'
                 '<spine><itemref idref="c0"/><itemref idref="c1"/></spine></package>',
             )
-            zf.writestr("OEBPS/bad.xhtml", "<html><body><p>Broken &nbsp; chapter</p></body></html>")
+            zf.writestr(
+                "OEBPS/bad.xhtml",
+                "<html><head><title>Book metadata</title><style>p { color: red }</style>"
+                f"{body}</html>",
+            )
             zf.writestr("OEBPS/good.xhtml", "<html><body><p>Readable chapter.</p></body></html>")
 
         text = extract_text_from_bytes("book.epub", buf.getvalue())
 
         assert "Readable chapter." in text
         assert "Broken chapter" in text
+        assert "Book metadata" not in text
+        assert "color: red" not in text
 
     def test_rejects_suspicious_compression_ratio(self) -> None:
         buf = io.BytesIO()
@@ -751,6 +805,34 @@ class TestTruncation:
 
 
 class TestExtractDocumentsFromRecords:
+    @pytest.mark.parametrize("per_doc,total", [(10, 200), (200, 10)])
+    def test_replay_keeps_original_truncation_notice(self, per_doc: int, total: int) -> None:
+        limits = (200, 200, per_doc, total)
+        first, records = extract_documents_from_records(
+            [{"filename": "a.txt", "base64": base64.b64encode(b"a" * 50).decode()}],
+            limits=limits,
+        )
+        replay, _ = extract_documents_from_records(
+            [{"filename": "a.txt", "_replay_text": records[0]["extracted_text"]}],
+            limits=limits,
+        )
+        assert "50 chars total" in first[0]
+        assert replay == first
+
+    def test_replay_obeys_reduced_text_budget(self) -> None:
+        records = [
+            {"filename": "notes.docx", "_replay_text": "First"},
+            {"filename": "notes.md", "_replay_text": "Second"},
+            {"filename": "notes.txt", "_replay_text": "Third"},
+        ]
+        contexts, updated = extract_documents_from_records(records, limits=(200, 200, 5, 8))
+        assert contexts[0] == "[File: notes.docx]\nFirst"
+        assert contexts[1].startswith("[File: notes.md]\nSec... (truncated")
+        assert "quota exceeded" in contexts[2]
+        assert updated[1]["extracted_chars"] == len(updated[1]["extracted_text"])
+        assert not updated[2].get("extracted_text")
+        assert all("_replay_text" not in record for record in updated)
+
     def test_pdf_uses_one_image_pass_for_page_markers_and_attachments(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -847,7 +929,7 @@ class TestExtractDocumentsFromRecords:
 
     def test_unsupported_record_is_passthrough(self) -> None:
         records = [
-            {"type": "file", "filename": "foo.zip", "base64": "AAAA", "mime_type": "", "url": ""}
+            {"type": "file", "filename": "foo.exe", "base64": "AAAA", "mime_type": "", "url": ""}
         ]
         doc_texts, updated = extract_documents_from_records(records)
         assert doc_texts == []
