@@ -57,6 +57,13 @@ DEFAULT_SYSTEM_SETTINGS: dict[str, Any] = {
     # Bounds are in HARNESS_LIMIT_RANGES. Edited in Settings → Model
     # configuration and read per call, so a change needs no restart.
     "llm_stream_idle_timeout_seconds": 90,
+    # The other three limits of one HTTP request — opening the connection,
+    # sending the request, and waiting for a free pooled connection. Only
+    # providers that make their own HTTP calls read them; SDK-backed ones keep
+    # the timeouts their SDK picks.
+    "llm_connect_timeout_seconds": 60,
+    "llm_write_timeout_seconds": 60,
+    "llm_pool_timeout_seconds": 60,
     "llm_chat_max_retries": 2,
     "llm_task_max_retries": 8,
     "imagegen_timeout_seconds": 300,
@@ -135,6 +142,9 @@ CHAT_ATTACHMENT_CHARS_RANGE = (10_000, 5_000_000)
 
 HARNESS_LIMIT_RANGES: dict[str, tuple[int, int]] = {
     "llm_stream_idle_timeout_seconds": (30, 1800),
+    "llm_connect_timeout_seconds": (5, 300),
+    "llm_write_timeout_seconds": (5, 300),
+    "llm_pool_timeout_seconds": (5, 300),
     "llm_chat_max_retries": (0, 10),
     "llm_task_max_retries": (0, 10),
     "imagegen_timeout_seconds": (30, 3600),
@@ -1214,6 +1224,12 @@ class RuntimeSettingsService:
             payload["web_fetch_backend"] = value
         if value := self._process_env_value("DEEPTUTOR_STREAM_IDLE_TIMEOUT_SECONDS"):
             payload["llm_stream_idle_timeout_seconds"] = value
+        if value := self._process_env_value("DEEPTUTOR_LLM_CONNECT_TIMEOUT_SECONDS"):
+            payload["llm_connect_timeout_seconds"] = value
+        if value := self._process_env_value("DEEPTUTOR_LLM_WRITE_TIMEOUT_SECONDS"):
+            payload["llm_write_timeout_seconds"] = value
+        if value := self._process_env_value("DEEPTUTOR_LLM_POOL_TIMEOUT_SECONDS"):
+            payload["llm_pool_timeout_seconds"] = value
         if value := self._process_env_value("LLM_RETRY__MAX_RETRIES"):
             payload["llm_task_max_retries"] = value
         if value := self._process_env_value("CHAT_ATTACHMENT_MAX_FILE_MB"):

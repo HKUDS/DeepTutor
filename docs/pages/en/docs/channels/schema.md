@@ -297,6 +297,8 @@ These are the fields on each channel card. The card is rendered from `GET /api/p
 | **Group Policy** | For multi-person rooms: `open` (default) answers every message, `mention` answers only when the bot is mentioned, `allowlist` answers only in rooms listed below. Direct 1:1 chats are always answered. |
 | **Group Allow From** | Room ids (`!abc123:matrix.org`), one per line. Only used with the `allowlist` policy. |
 | **Allow Room Mentions** | Whether an `@room` ping counts as mentioning the bot under the `mention` policy. Off by default. |
+| **Auto Thread Rooms** | Room ids, one per line, or `*` for every group room. In these rooms a mention starts a thread with its own conversation. Empty (default) keeps one conversation per room. See [Give each topic its own thread](/docs/channels/international/matrix/#give-each-topic-its-own-thread). |
+| **Auto Thread Prefix** | Optional text, e.g. `!tutor`, that addresses the bot like a mention in those rooms. It is removed before the Partner reads the message. |
 <a id="mattermost"></a>
 
 ### Mattermost

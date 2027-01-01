@@ -1548,6 +1548,71 @@ class TestLiveTurn:
             await mgr.stop_partner("ada")
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("backup", "success"),
+        [(None, False), ("failed", False), ("recovered", True)],
+        ids=["primary-only", "both-failed", "backup-answered"],
+    )
+    async def test_partner_consult_reports_the_outcome_after_fallback(
+        self, partners_root, fake_orchestrator, monkeypatch, backup, success
+    ):
+        from deeptutor.capabilities.subagent.tools import ConsultSubagentTool
+        from deeptutor.services.partners.manager import PartnerManager
+
+        def failed(reason):
+            return [
+                event(StreamEventType.ERROR, content=reason),
+                event(StreamEventType.RESULT, metadata={"response": ""}),
+                event(StreamEventType.DONE),
+            ]
+
+        primary = {"profile_id": "p1", "model_id": "m1"}
+        secondary = {"profile_id": "p2", "model_id": "m2"}
+        fake_orchestrator.scripts = [failed("primary offline")]
+        # A legitimate answer can quote the human-facing error verbatim.
+        from deeptutor.services.partners.turn_failure import TurnFailure
+
+        answer = TurnFailure("unknown", retryable=True).message()
+        if backup:
+            fake_orchestrator.scripts.append(
+                finish(answer) if success else failed("backup offline")
+            )
+
+        mgr = PartnerManager()
+        monkeypatch.setattr("deeptutor.services.partners.get_partner_manager", lambda: mgr)
+        config = PartnerConfig(
+            name="Ada", llm_selection=primary, backup_llm_selection=secondary if backup else None
+        )
+        mgr.save_config("ada", config, auto_start=False)
+        await mgr.start_partner("ada")
+        state = {}
+        errors = []
+
+        async def sink(_kind, text, metadata):
+            if metadata["subagent_channel"] == "error":
+                errors.append(text)
+
+        try:
+            result = await ConsultSubagentTool().execute(
+                question="hello",
+                event_sink=sink,
+                _subagent={"kind": "partner", "partner_id": "ada", "state": state, "budget": 2},
+            )
+            assert fake_orchestrator.activated_selections == (
+                [primary, secondary] if backup else [primary]
+            )
+            messages = mgr.session_store("ada").messages(state["session_id"])
+            expected = answer if success else messages[-1]["content"]
+            if not success:
+                assert expected and "offline" not in expected
+            assert [msg["content"] for msg in messages] == ["hello", expected]
+            assert result.success is success
+            assert expected in result.content
+            assert all("offline" not in text for text in errors)
+        finally:
+            await mgr.stop_partner("ada")
+
+    @pytest.mark.asyncio
     async def test_second_browser_cannot_replace_an_active_web_turn(
         self, partners_root, fake_orchestrator, monkeypatch
     ):

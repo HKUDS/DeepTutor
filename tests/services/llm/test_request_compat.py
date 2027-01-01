@@ -3,6 +3,8 @@ from __future__ import annotations
 import httpx
 
 from deeptutor.services.llm.request_compat import (
+    apply_reasoning_effort_tools_retry,
+    classify_reasoning_param_error,
     error_text,
     is_image_input_unsupported,
     is_reasoning_effort_tools_incompatible,
@@ -10,6 +12,7 @@ from deeptutor.services.llm.request_compat import (
     is_stream_options_unsupported,
     is_tool_schema_unsupported,
     is_transient_transport_error,
+    reasoning_effort_tools_retry_mode,
     without_reasoning_effort,
 )
 
@@ -83,6 +86,8 @@ def test_logged_error_text_is_bounded() -> None:
     """
     from deeptutor.services.llm.request_compat import (
         _MAX_LOGGED_ERROR_CHARS,
+        apply_reasoning_effort_tools_retry,
+        classify_reasoning_param_error,
         logged_error_text,
     )
 
@@ -135,6 +140,7 @@ def test_response_format_classifier_ignores_unrelated_unsupported_params() -> No
 def test_is_reasoning_param_unsupported_matches_only_400_reasoning_rejections():
     from deeptutor.services.llm import request_compat
     from deeptutor.services.llm.request_compat import (
+        apply_reasoning_effort_tools_retry,
         classify_reasoning_param_error,
         is_reasoning_param_error,
         is_reasoning_param_unsupported,
@@ -1039,3 +1045,129 @@ def test_without_reasoning_effort_strips_top_level_and_extra_body() -> None:
 
     extra_mixed = {"model": "m", "extra_body": {"reasoning_effort": "medium", "other": 1}}
     assert without_reasoning_effort(extra_mixed) == {"model": "m", "extra_body": {"other": 1}}
+
+
+def test_default_reasoning_conflict_is_conditional_and_uses_explicit_none() -> None:
+    text = (
+        "On this model, function tools conflict with the default 'reasoning_effort' "
+        "in Chat Completions. To disable reasoning in Chat, set 'reasoning_effort' to 'none'."
+    )
+    request = httpx.Request("POST", "https://example.invalid/v1/chat/completions")
+    for status in (400, 422, 401, 429):
+        exc = httpx.HTTPStatusError(
+            text, request=request, response=httpx.Response(status, text=text, request=request)
+        )
+        expected = "none" if status in (400, 422) else None
+        assert reasoning_effort_tools_retry_mode(exc) == expected
+        assert classify_reasoning_param_error(exc) == ("value" if expected else None)
+        assert not is_tool_schema_unsupported(exc)
+
+    kwargs = {
+        "model": "m",
+        "tools": [{"type": "function"}],
+        "reasoning_effort": "high",
+        "extra_body": {"reasoning_effort": "low", "other": 1},
+    }
+    assert apply_reasoning_effort_tools_retry(kwargs, "none") == {
+        "model": "m",
+        "tools": [{"type": "function"}],
+        "reasoning_effort": "none",
+        "extra_body": {"other": 1},
+    }
+    assert kwargs["reasoning_effort"] == "high"
+    assert kwargs["extra_body"]["reasoning_effort"] == "low"
+    assert apply_reasoning_effort_tools_retry({"reasoning_effort": "none"}, "none") is None
+    assert (
+        apply_reasoning_effort_tools_retry({"extra_body": {"reasoning_effort": "none"}}, "none")
+        is None
+    )
+    assert apply_reasoning_effort_tools_retry(
+        {"extra_body": {"reasoning_effort": "high"}}, "none"
+    ) == {"reasoning_effort": "none"}
+
+
+def test_openai_compat_provider_retries_default_conflict_without_disabling_other_turns() -> None:
+    import asyncio
+    import json
+
+    from openai import AsyncOpenAI
+
+    from deeptutor.services.llm.capabilities import is_reasoning_params_disabled_at_runtime
+    from deeptutor.services.llm.provider_core.openai_compat_provider import OpenAICompatProvider
+
+    async def run():
+        requests = []
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            payload = json.loads(request.content)
+            requests.append(payload)
+            if payload.get("tools") and payload.get("reasoning_effort") != "none":
+                return httpx.Response(
+                    400,
+                    json={
+                        "error": {
+                            "message": "On this model, function tools conflict with the default "
+                            "'reasoning_effort' in Chat Completions. To disable reasoning in Chat, "
+                            "set 'reasoning_effort' to 'none'.",
+                        }
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "id": "chatcmpl-test",
+                    "object": "chat.completion",
+                    "created": 1,
+                    "model": "default-conflict",
+                    "choices": [
+                        {
+                            "index": 0,
+                            "message": {"role": "assistant", "content": "OK"},
+                            "finish_reason": "stop",
+                        }
+                    ],
+                },
+            )
+
+        url = "https://default-conflict.example.invalid/v1"
+        provider = OpenAICompatProvider(
+            api_key="test-key",
+            api_base=url,
+            default_model="default-conflict",
+            provider_name="custom",
+            wire_api="chat_completions",
+            configure_env=False,
+        )
+        await provider._client.close()
+        async with AsyncOpenAI(
+            api_key="test-key",
+            base_url=url,
+            http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond)),
+            max_retries=0,
+        ) as client:
+            provider._client = client
+            base = {"model": "default-conflict", "messages": [{"role": "user", "content": "hi"}]}
+            tools = [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "search",
+                        "parameters": {"type": "object", "properties": {}},
+                    },
+                }
+            ]
+            result = await provider._create_chat_completion_with_compat_retry(
+                {**base, "tools": tools}
+            )
+            assert result.choices[0].message.content == "OK"
+            assert requests[1] == {**requests[0], "reasoning_effort": "none"}
+            assert requests[1]["tools"] == tools
+            result = await provider._create_chat_completion_with_compat_retry(
+                {**base, "reasoning_effort": "high"}
+            )
+            assert result.choices[0].message.content == "OK"
+            assert requests[2]["reasoning_effort"] == "high"
+            assert not is_reasoning_params_disabled_at_runtime("custom", "default-conflict", url)
+            assert len(requests) == 3
+
+    asyncio.run(run())

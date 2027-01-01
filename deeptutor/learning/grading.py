@@ -29,8 +29,8 @@ def grade_answer(user_answer: str, expected_answer: str, question_type: str = "s
     Returns:
         True if answer is correct.
     """
-    user = user_answer.strip().lower()
-    expected = expected_answer.strip().lower()
+    user = user_answer.strip()
+    expected = expected_answer.strip()
 
     if not expected:
         return False
@@ -38,30 +38,62 @@ def grade_answer(user_answer: str, expected_answer: str, question_type: str = "s
     if question_type == "choice":
         user_norm = user.replace(" ", "")
         expected_norm = expected.replace(" ", "")
-        return user_norm == expected_norm
+        return user_norm.lower() == expected_norm.lower()
 
     if question_type == "short":
-        if user == expected:
+        if same_answer_text(user, expected):
             return True
         # A numeric key is never fuzzy-matched: "1250.60" is not "1250.50".
         # Without a verdict, ambiguous readings fail closed like every miss.
         if _numeric_parts(expected) is not None:
             return numeric_equivalent(user, expected).correct
+        # Compact quantities like 2MHz are outside the number grammar.
+        # A case-only change, even with altered spacing, is not a typo.
+        compact_user, compact_key = "".join(user.split()), "".join(expected.split())
+        if compact_user != compact_key and compact_user.casefold() == compact_key.casefold():
+            return False
         # A changed digit or minus sign is never a typo, even with complex units.
         if _signed_digits(user) != _signed_digits(expected):
             return False
         if len(expected) <= 30:
-            return SequenceMatcher(None, user, expected).ratio() >= 0.85
+            return SequenceMatcher(None, user.lower(), expected.lower()).ratio() >= 0.85
         return False
 
     if question_type == "open":
+        if user.casefold() == expected.casefold() and numeric_equivalent(user, expected).correct:
+            return True
         keywords = [k.strip() for k in re.split(r"[,;，；。\n]+", expected) if k.strip()]
         if not keywords:
             return False
-        matched = sum(1 for kw in keywords if kw in user)
+
+        # Inspect the actual matched spelling, even in a longer response.
+        def contains(keyword: str) -> bool:
+            return keyword in user or any(
+                same_answer_text(match[0], keyword)
+                for match in re.finditer(re.escape(keyword), user, re.IGNORECASE)
+            )
+
+        matched = sum(1 for kw in keywords if contains(kw))
         return matched / len(keywords) >= 0.6
 
     return False
+
+
+_PLAIN_WORD = re.compile(r"[A-Za-z][a-z]{3,}")
+
+
+def same_answer_text(user: str, expected: str) -> bool:
+    """Compare stripped answers without assuming symbols are ordinary prose."""
+    if user == expected:
+        return True
+    # Tolerate capitalization of ordinary words (Photosynthesis). Short
+    # tokens, mixed case and formulas require an exact match or review.
+    if user.lower() != expected.lower() or re.search(r"[0-9]", user):
+        return False
+    return all(
+        a == b or (_PLAIN_WORD.fullmatch(a) is not None and _PLAIN_WORD.fullmatch(b) is not None)
+        for a, b in zip(user.split(" "), expected.split(" "), strict=True)
+    )
 
 
 # Numeric answer equivalence. Shared vectors with the web port
@@ -87,6 +119,8 @@ _CURRENCY |= {"gbp": "gbp", "chf": "chf"}
 _FIXED_UNITS = {"tsd", "teur", "mio", "mrd", "bn", "pi", "dozen", "dutzend"}
 _FIXED_UNITS |= {"hundred", "hundert", "thousand", "tausend", "million", "millionen"}
 _FIXED_UNITS |= {"milliarde", "milliarden", "billion", "billionen"}
+# Only known words may lose their case. Symbol prefixes are significant.
+_UNIT_WORDS = _FIXED_UNITS | {"unit", "units", "stk", "stück"}
 # A part outcome that matches only once the key is rounded to the answer's
 # coarser precision: never a final verdict in either direction.
 _ROUNDED = "rounded"
@@ -168,11 +202,11 @@ def _parse_number(text: str) -> _Number | None:
     percent = post.startswith("%") or post.lower().split(" ")[0] in {"prozent", "percent"}
     if percent:
         post = post[1:] if post.startswith("%") else post.partition(" ")[2]
-    words = post.lower().replace("€", " € ").split()
+    words = post.replace("€", " € ").split()
     currency = re.search(r"[€$£]|eur|usd|gbp|chf", match["pre"], re.IGNORECASE)
-    currencies = {_CURRENCY[w] for w in words if w in _CURRENCY}
+    currencies = {_CURRENCY[w.lower()] for w in words if w.lower() in _CURRENCY}
     currencies |= {_CURRENCY[currency[0].lower()]} if currency else set()
-    units = [w for w in words if w not in _CURRENCY]
+    units = [w for w in words if w.lower() not in _CURRENCY]
     if len(currencies) > 1 or len(units) > 1 or not all(_is_unit(w) for w in units):
         return None  # prose such as "5 or six", or symbols such as "3²"
     try:
@@ -193,6 +227,8 @@ def _parse_number(text: str) -> _Number | None:
     scale = Fraction(1, 100) if percent else 1
     readings = {k: (sign * v * scale, d) for k, (v, d) in readings.items()}
     unit = "".join(units).rstrip(".")  # "Mio." is "Mio"
+    if unit.lower() in _UNIT_WORDS:
+        unit = unit.lower()
     return _Number(readings, implied, percent, "".join(currencies), unit, text.strip())
 
 
@@ -409,4 +445,11 @@ def classify_error(user_answer: str) -> ErrorType:
     return ErrorType.METACOGNITIVE if not user_answer.strip() else ErrorType.APPLICATION_ERROR
 
 
-__all__ = ["NumericPart", "NumericResult", "classify_error", "grade_answer", "numeric_equivalent"]
+__all__ = [
+    "NumericPart",
+    "NumericResult",
+    "classify_error",
+    "grade_answer",
+    "numeric_equivalent",
+    "same_answer_text",
+]
