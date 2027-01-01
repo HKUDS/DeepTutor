@@ -193,6 +193,46 @@ function preservedApiKey(value: unknown): string {
   return (Array.isArray(value) ? value : String(value ?? "")) as unknown as string;
 }
 
+/** One password field per key so a saved pool stays an array the server can restore. */
+function ApiKeyPoolInputs({
+  keys,
+  idPrefix,
+  showKey,
+  disabled,
+  placeholder,
+  fieldClass,
+  onChange,
+}: {
+  keys: string[];
+  idPrefix: string;
+  showKey: boolean;
+  disabled?: boolean;
+  placeholder: string;
+  fieldClass: string;
+  onChange: (index: number, value: string) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="space-y-1.5">
+      {keys.map((key, index) => (
+        <div className="relative" key={index}>
+          <input
+            id={`${idPrefix}-${index}`}
+            type={showKey && key !== "***" ? "text" : "password"}
+            autoComplete="off"
+            disabled={disabled}
+            value={key}
+            aria-label={t("API key {{number}}", { number: index + 1 })}
+            placeholder={placeholder}
+            onChange={(e) => onChange(index, e.target.value)}
+            className={`${fieldClass} pr-3 font-mono placeholder:font-sans`}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function modelAssignedToTask(
   catalog: Catalog,
   profileId: string,
@@ -506,10 +546,13 @@ function ProviderSetupModalInner({
   const activeRegion = regionOfUrl(preset, values.base_url || fallbackUrl);
   const regions = activeRegion && preset?.regions;
   const effectiveUrl = String(values.base_url.trim() || fallbackUrl || "");
-  const isStoredSecret = values.api_key === "***";
-  const hasApiKey = Array.isArray(values.api_key)
-    ? values.api_key.some(Boolean)
-    : Boolean(values.api_key.trim());
+  const apiKeyList = Array.isArray(values.api_key)
+    ? (values.api_key as unknown as string[])
+    : null;
+  const isStoredSecret = apiKeyList
+    ? apiKeyList.every((key) => key === "***")
+    : values.api_key === "***";
+  const hasApiKey = apiKeyList ? apiKeyList.some(Boolean) : Boolean(values.api_key.trim());
   const usesDefaultUrl =
     !values.base_url || values.base_url === fallbackUrl || Boolean(activeRegion);
   const getKeyHref =
@@ -598,6 +641,15 @@ function ProviderSetupModalInner({
     setValues((prev) => ({ ...prev, ...patch }));
   };
 
+  const patchApiKeyAt = (index: number, next: string) => {
+    if (!apiKeyList) return;
+    patchValues({
+      api_key: apiKeyList.map((key, i) =>
+        i === index ? next : key,
+      ) as unknown as string,
+    });
+  };
+
   const buildProbeInput = useCallback((): ProviderProbeInput | null => {
     if (!vendorOption) return null;
     const fields = connectionFields(vendorOption, values);
@@ -605,7 +657,7 @@ function ProviderSetupModalInner({
       ...(source?.ref ?? {}),
       binding: vendorOption.value,
       base_url: String(fields.base_url || defaultBaseUrl(vendorOption, values.api_format)),
-      api_key: fields.api_key as string,
+      api_key: fields.api_key as string | string[],
       api_version: values.api_version,
       api_format: values.api_format,
       extra_headers: values.extra_headers,
@@ -1242,7 +1294,14 @@ function ProviderSetupModalInner({
           });
           const base = item.preserved ?? fresh;
           const manualWin = item.contextWindow.trim();
-          const metadataWin = fresh.context_window;
+          // Keep a window that came from earlier metadata when this save has
+          // no fresh discovery/metadata to read it from again.
+          const preservedMetadataWin =
+            item.preserved?.context_window_source === "metadata" &&
+            item.preserved.context_window
+              ? String(item.preserved.context_window)
+              : "";
+          const metadataWin = fresh.context_window || preservedMetadataWin;
           return {
             ...base,
             id: item.catalogId,
@@ -1607,51 +1666,59 @@ function ProviderSetupModalInner({
                             )
                           )}
                         </div>
-                        <div className="relative">
-                          <input
-                            id={keyInputId}
-                            data-autofocus
-                            type={showKey && !isStoredSecret ? "text" : "password"}
-                            autoComplete="off"
+                        {apiKeyList ? (
+                          <ApiKeyPoolInputs
+                            keys={apiKeyList}
+                            idPrefix={keyInputId}
+                            showKey={showKey}
                             disabled={busy}
-                            value={
-                              Array.isArray(values.api_key)
-                                ? values.api_key.join(",")
-                                : values.api_key
-                            }
                             placeholder={t("quickSetup.placeholder.apiKey")}
-                            onChange={(e) => patchValues({ api_key: e.target.value })}
-                            className={`${tonalFieldClass} pr-14 font-mono placeholder:font-sans`}
+                            fieldClass={tonalFieldClass}
+                            onChange={patchApiKeyAt}
                           />
-                          <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
-                            {Boolean(values.api_key) && !isStoredSecret && (
-                              <button
-                                type="button"
-                                aria-label={
-                                  showKey ? t("Hide") : t("quickSetup.action.showKey")
-                                }
-                                onClick={() => setShowKey((s) => !s)}
-                                className="rounded p-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                              >
-                                {showKey ? (
-                                  <EyeOff size={13.5} strokeWidth={1.5} />
-                                ) : (
-                                  <Eye size={13.5} strokeWidth={1.5} />
-                                )}
-                              </button>
-                            )}
-                            {Boolean(values.api_key) && (
-                              <button
-                                type="button"
-                                aria-label={t("settings.provider.clearApiKey")}
-                                onClick={() => patchValues({ api_key: "" })}
-                                className="rounded p-1 text-[var(--muted-foreground)] hover:text-red-500"
-                              >
-                                <Trash2 size={13} strokeWidth={1.5} />
-                              </button>
-                            )}
+                        ) : (
+                          <div className="relative">
+                            <input
+                              id={keyInputId}
+                              data-autofocus
+                              type={showKey && !isStoredSecret ? "text" : "password"}
+                              autoComplete="off"
+                              disabled={busy}
+                              value={values.api_key}
+                              placeholder={t("quickSetup.placeholder.apiKey")}
+                              onChange={(e) => patchValues({ api_key: e.target.value })}
+                              className={`${tonalFieldClass} pr-14 font-mono placeholder:font-sans`}
+                            />
+                            <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
+                              {Boolean(values.api_key) && !isStoredSecret && (
+                                <button
+                                  type="button"
+                                  aria-label={
+                                    showKey ? t("Hide") : t("quickSetup.action.showKey")
+                                  }
+                                  onClick={() => setShowKey((s) => !s)}
+                                  className="rounded p-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                                >
+                                  {showKey ? (
+                                    <EyeOff size={13.5} strokeWidth={1.5} />
+                                  ) : (
+                                    <Eye size={13.5} strokeWidth={1.5} />
+                                  )}
+                                </button>
+                              )}
+                              {Boolean(values.api_key) && (
+                                <button
+                                  type="button"
+                                  aria-label={t("settings.provider.clearApiKey")}
+                                  onClick={() => patchValues({ api_key: "" })}
+                                  className="rounded p-1 text-[var(--muted-foreground)] hover:text-red-500"
+                                >
+                                  <Trash2 size={13} strokeWidth={1.5} />
+                                </button>
+                              )}
+                            </div>
                           </div>
-                        </div>
+                        )}
                       </div>
                     </div>
 
@@ -1752,38 +1819,46 @@ function ProviderSetupModalInner({
                         >
                           {t("API key")}
                         </label>
-                        <div className="relative">
-                          <input
-                            id={keyInputId}
-                            type={showKey && !isStoredSecret ? "text" : "password"}
-                            autoComplete="off"
+                        {apiKeyList ? (
+                          <ApiKeyPoolInputs
+                            keys={apiKeyList}
+                            idPrefix={keyInputId}
+                            showKey={showKey}
                             disabled={busy}
-                            value={
-                              Array.isArray(values.api_key)
-                                ? values.api_key.join(",")
-                                : values.api_key
-                            }
                             placeholder={t("modelHub.apiKeyOptionalPlaceholder")}
-                            onChange={(e) => patchValues({ api_key: e.target.value })}
-                            className={`${tonalFieldClass} pr-10 font-mono placeholder:font-sans`}
+                            fieldClass={tonalFieldClass}
+                            onChange={patchApiKeyAt}
                           />
-                          {Boolean(values.api_key) && !isStoredSecret && (
-                            <button
-                              type="button"
-                              aria-label={
-                                showKey ? t("Hide") : t("quickSetup.action.showKey")
-                              }
-                              onClick={() => setShowKey((s) => !s)}
-                              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                            >
-                              {showKey ? (
-                                <EyeOff size={13.5} strokeWidth={1.5} />
-                              ) : (
-                                <Eye size={13.5} strokeWidth={1.5} />
-                              )}
-                            </button>
-                          )}
-                        </div>
+                        ) : (
+                          <div className="relative">
+                            <input
+                              id={keyInputId}
+                              type={showKey && !isStoredSecret ? "text" : "password"}
+                              autoComplete="off"
+                              disabled={busy}
+                              value={values.api_key}
+                              placeholder={t("modelHub.apiKeyOptionalPlaceholder")}
+                              onChange={(e) => patchValues({ api_key: e.target.value })}
+                              className={`${tonalFieldClass} pr-10 font-mono placeholder:font-sans`}
+                            />
+                            {Boolean(values.api_key) && !isStoredSecret && (
+                              <button
+                                type="button"
+                                aria-label={
+                                  showKey ? t("Hide") : t("quickSetup.action.showKey")
+                                }
+                                onClick={() => setShowKey((s) => !s)}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                              >
+                                {showKey ? (
+                                  <EyeOff size={13.5} strokeWidth={1.5} />
+                                ) : (
+                                  <Eye size={13.5} strokeWidth={1.5} />
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
                       <div className="space-y-1">
                         <span className="block text-[12px] text-[var(--muted-foreground)]">

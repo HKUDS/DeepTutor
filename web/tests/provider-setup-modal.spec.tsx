@@ -306,6 +306,57 @@ it("preserves the active profile and model default when duplicate remote model n
   });
 });
 
+it("keeps a saved API key pool as an array when one key is edited", async () => {
+  const catalog = sharedProviderCatalog({ apiKey: ["***", "***"] });
+  renderModal(catalog);
+
+  const secondKey = screen.getByLabelText("API key 2");
+  fireEvent.change(secondKey, { target: { value: "sk-new-key" } });
+  fireEvent.click(screen.getByText("modelHub.saveService"));
+
+  await waitFor(() => {
+    expect(mocks.saves.some((edit) => edit.kind === "provider")).toBe(true);
+  });
+  const providerSave = mocks.saves.find((edit) => edit.kind === "provider")!;
+  expect(providerSave.fields?.api_key).toEqual(["***", "sk-new-key"]);
+});
+
+it("keeps the unchanged key pool when saving without edits", async () => {
+  const catalog = sharedProviderCatalog({ apiKey: ["***", "***"] });
+  renderModal(catalog);
+
+  expect(screen.getByLabelText("API key 1")).toBeTruthy();
+  expect(screen.getByLabelText("API key 2")).toBeTruthy();
+  fireEvent.click(screen.getByText("modelHub.saveService"));
+
+  await waitFor(() => {
+    expect(mocks.saves.some((edit) => edit.kind === "provider")).toBe(true);
+  });
+  const providerSave = mocks.saves.find((edit) => edit.kind === "provider")!;
+  expect(providerSave.fields?.api_key).toEqual(["***", "***"]);
+});
+
+it("keeps a metadata context window when no fresh discovery can confirm it", async () => {
+  const catalog = sharedProviderCatalog();
+  catalog.services.llm.profiles[0].models[0] = {
+    ...catalog.services.llm.profiles[0].models[0],
+    context_window: "200000",
+    context_window_source: "metadata",
+  };
+  renderModal(catalog);
+
+  fireEvent.click(screen.getByText("modelHub.saveService"));
+
+  await waitFor(() => {
+    expect(mocks.saves.some((edit) => edit.kind === "model")).toBe(true);
+  });
+  const p1Save = mocks.saves.find(
+    (edit) => edit.kind === "model" && edit.profile_id === "p1",
+  )!;
+  expect(p1Save.models?.[0].context_window).toBe("200000");
+  expect(p1Save.models?.[0].context_window_source).toBe("metadata");
+});
+
 it("shows manual-entry guidance instead of Connected · 0 models when listing is unavailable", async () => {
   mocks.fetch.mockImplementation(async (url: string) => {
     if (url === "/api/settings/test-provider") {
