@@ -8,11 +8,12 @@ keep surfacing zombie KBs the user cannot act on.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import shutil
 
+from deeptutor.knowledge import manager as manager_module
 from deeptutor.knowledge.manager import KnowledgeBaseManager
 
 
@@ -101,6 +102,82 @@ def test_list_keeps_recent_entry_with_missing_dir(tmp_path: Path) -> None:
 
     assert manager.list_knowledge_bases() == ["in-flight"]
     assert "in-flight" in _read_config(manager.config_file).get("knowledge_bases", {})
+
+
+def test_list_handles_mixed_timestamp_formats(tmp_path: Path) -> None:
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path))
+    _seed_kb(manager, "alive")
+    now = datetime.now(timezone.utc)
+    east = timezone(timedelta(hours=14))
+    west = timezone(timedelta(hours=-12))
+    old = now - timedelta(minutes=2)
+    timestamps = {
+        "recent-local": now.astimezone().replace(tzinfo=None).isoformat(),
+        "recent-utc": now.isoformat(),
+        "recent-offset": now.astimezone(west).isoformat(),
+        "stale-local": old.astimezone().replace(tzinfo=None).isoformat(),
+        "stale-utc": old.isoformat().replace("+00:00", "Z"),
+        "stale-offset": old.astimezone(east).isoformat(),
+        "invalid": "invalid timestamp",
+    }
+    manager.config["knowledge_bases"].update(
+        {
+            name: {"path": name, "status": "initializing", "updated_at": timestamp}
+            for name, timestamp in timestamps.items()
+        }
+    )
+    manager._save_config()
+
+    listed = manager.list_knowledge_bases()
+
+    assert listed == ["alive", "recent-local", "recent-offset", "recent-utc"]
+    persisted = _read_config(manager.config_file)["knowledge_bases"]
+    assert set(persisted) == set(listed)
+    for name in listed[1:]:
+        assert persisted[name]["updated_at"] == timestamps[name]
+
+
+def test_list_keeps_legacy_grace_period_after_dst_fall_back(tmp_path: Path, monkeypatch) -> None:
+    transition = datetime(2026, 11, 1, 6, tzinfo=timezone.utc)
+
+    class FallBackClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            current = cls(2026, 11, 1, 6, 0, 25, tzinfo=timezone.utc)
+            return (
+                current.astimezone(tz)
+                if tz is not None
+                else current.astimezone().replace(tzinfo=None)
+            )
+
+        def astimezone(self, tz=None):
+            if tz is None:
+                tz = timezone(timedelta(hours=-4 if self < transition else -5))
+            return super().astimezone(tz)
+
+    monkeypatch.setattr(manager_module, "datetime", FallBackClock)
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path))
+    _seed_kb(manager, "alive")
+    timestamps = {
+        "recent-local": "2026-11-01T01:00:20",
+        "boundary-local": "2026-11-01T00:59:25",
+        "stale-local": "2026-11-01T00:59:24",
+        "recent-aware": "2026-11-01T01:59:55-04:00",
+        "boundary-aware": "2026-11-01T01:59:25-04:00",
+        "stale-aware": "2026-11-01T01:59:24-04:00",
+    }
+    manager.config["knowledge_bases"].update(
+        {
+            name: {"path": name, "status": "initializing", "updated_at": timestamp}
+            for name, timestamp in timestamps.items()
+        }
+    )
+    manager._save_config()
+
+    assert manager.list_knowledge_bases() == ["alive", "recent-aware", "recent-local"]
+    persisted = _read_config(manager.config_file)["knowledge_bases"]
+    assert set(persisted) == {"alive", "recent-aware", "recent-local"}
+    assert persisted["recent-local"]["updated_at"] == timestamps["recent-local"]
 
 
 def test_auto_register_legacy_storage_marks_needs_reindex(tmp_path: Path) -> None:

@@ -69,6 +69,21 @@ test("bare LaTeX inside a table cell stays inside its cell", () => {
   );
 });
 
+test("a trigger inside an open group or script does not split the expression", () => {
+  // `\tau` is an operand of the superscript group, not the start of a formula.
+  // Wrapping from the command would put a `$` inside `{…}` (`x^{($\tau)$}`)
+  // and break the surrounding expression.
+  assert.equal(normalizeMathMarkup("x^{(\\tau)}"), "x^{(\\tau)}");
+  assert.equal(normalizeMathMarkup("x^\\tau"), "x^\\tau");
+  assert.equal(normalizeMathMarkup("x^{2\\tau}"), "x^{2\\tau}");
+  // A top-level trigger later on the line still wraps normally; the open group
+  // ahead of it stays byte-for-byte intact.
+  assert.equal(
+    normalizeMathMarkup("\\t p_x^{(\\tau)}=\\prod_j \\t p_x'^{(j)}"),
+    "\\t p_x^{(\\tau)}=$\\prod_j \\t p_x'^{(j)}$",
+  );
+});
+
 test("bare single-letter scripts in question stems and options render as math (#2805)", () => {
   const cases = [
     ["谐振频率 f_0 = 20 MHz，品质因数 Q_0 = 100，通频带 B_{0.707} = 0.4 MHz。",
@@ -170,6 +185,10 @@ test("a statistics name only reads as maths when it is called", () => {
   const code = "设 $x$ 为变量，代码写成 `var x = 1`。";
   assert.equal(normalizeMathMarkup(code), code);
   assert.equal(normalizeMathMarkup("方差 $Var (N)$ 与 $Cov(X, Y)$。"), "方差 $Var (N)$ 与 $Cov(X, Y)$。");
+  // Actuarial notation calls the same names with brackets; those spans are
+  // formulas too, not prose whose dollars need escaping.
+  assert.equal(normalizeMathMarkup("方差 $Var[X]=9$。"), "方差 $Var[X]=9$。");
+  assert.equal(normalizeMathMarkup("$Cov[X, Y]$ 与 $Var[X+Y]$。"), "$Cov[X, Y]$ 与 $Var[X+Y]$。");
 });
 
 // ---------------------------------------------------------------------------
@@ -277,14 +296,173 @@ test("real formulas survive the same pass", () => {
     "求 $N$ 的方差 $Var(N)$。",
     "> 方差 $Var(N)$ 已知。",
     "统计量 $Cov(X,Y)$ 与 $Corr(X,Y)$。",
+    "每次理赔额 $X$ 相互独立，$E[X]=4$，$Var[X]=9$。",
     "$$\n\\overline{A+B}=\\bar{A}\\bar{B}\n$$",
   ]) {
     assert.equal(normalizeMathMarkup(input), input);
   }
 });
 
+test("a bare abbreviation in dollars is maths, not prose", () => {
+  // A mastery stem wrote "均方误差 $MSE$". `MSE` has no lowercase word for
+  // `wordsAreMath` to recognise and no LaTeX command for the structure test to
+  // settle, so the opening dollar was escaped and the learner saw `$MSE$` as
+  // raw source instead of the abbreviation.
+  const stem =
+    "原样本有 4 个观测值 $1,3,5,7$，样本均值 $\\bar x=4$。用 Bootstrap 估计均值估计量的均方误差 $MSE$。";
+  assert.equal(normalizeMathMarkup(stem), stem);
+  assert.equal(hasInlineMathCandidate("$MSE$"), true);
+  assert.equal(hasMarkdownMath("$MSE$"), true);
+
+  for (const input of [
+    "$MSE$",
+    "报告 $RMSE$、$MLE$、$AIC$ 与 $ANCOVA$。",
+    "$MSE(x)$",
+    "$MSE (x)$",
+  ]) {
+    assert.equal(normalizeMathMarkup(input), input);
+  }
+
+  // A phrase of capitalised words is still prose, not one long symbol.
+  assert.equal(normalizeMathMarkup("$THIS IS PROSE$"), "\\$THIS IS PROSE$");
+});
+
+test("abbreviations joined by operators are an identity, not prose", () => {
+  // A mastery answer ended "…$SST=SSE+SSR$ 和 $F$ 检验的形式完全不变". The
+  // single-abbreviation rule did not cover it (operators break its anchor)
+  // and `wordsAreMath` rejected each token as a word, so both dollars were
+  // escaped and the identity reached the learner as raw source.
+  const sentence =
+    "自由度统一变成 $n-k-1$（减去 $k$ 个斜率加 $1$ 个截距），$SST=SSE+SSR$ 和 $F$ 检验的形式完全不变。";
+  assert.equal(normalizeMathMarkup(sentence), sentence);
+  assert.equal(hasInlineMathCandidate("$SST=SSE+SSR$"), true);
+  assert.equal(hasMarkdownMath("$SST=SSE+SSR$"), true);
+
+  // The same body in a heading must survive the pass too.
+  const heading = "## 六、平方和分解 $SST=SSE+SSR$";
+  assert.equal(normalizeMathMarkup(heading), heading);
+
+  for (const input of [
+    "$SST=SSE+SSR$",
+    "$SST = SSE + SSR$",
+    "$GDP=C+I+G+NX$",
+    "$SSR=174.8-151.88=22.92$",
+    // Abbreviations and one-letter variables can share an identity.
+    "$SST/(n-1)=0.148/4=0.037$",
+    "$SSR/(n-k-1)=0.027/2=0.0135$",
+    "$SSE/k$",
+  ]) {
+    assert.equal(normalizeMathMarkup(input), input);
+  }
+
+  const mixed =
+    "于是 $SST/(n-1)=0.148/4=0.037$ 是总变异按每自由度平摊，$SSR/(n-k-1)=0.027/2=0.0135$ 是残差按每自由度平摊。";
+  assert.equal(normalizeMathMarkup(mixed), mixed);
+
+  // The 60-character bound is a fallback for word-based bodies, not a
+  // property of this structure: the same identity beyond 60 characters is
+  // still notation and must render.
+  const longIdentity = `$${"SST=SSE+SSR+".repeat(7)}SSR$`;
+  assert.ok(longIdentity.length > 61);
+  assert.equal(hasInlineMathCandidate(longIdentity), true);
+  assert.equal(normalizeMathMarkup(longIdentity), longIdentity);
+
+  // A real lowercase word still makes the body prose, not an identity.
+  assert.equal(hasInlineMathCandidate("$SST=the total$"), false);
+
+  // A price line is still currency, not an identity. `or` is a two-letter
+  // lowercase connector; the abbreviation tokens must not pull the two
+  // dollar signs into one formula. The same holds when the connector and
+  // currency words are capitalised.
+  const priceLine = "Standard: $5 USD + TAX or $10 USD + TAX.";
+  assert.equal(hasInlineMathCandidate(priceLine), false);
+  assert.equal(
+    normalizeMathMarkup(priceLine),
+    "Standard: \\$5 USD + TAX or $10 USD + TAX.",
+  );
+  const upperPriceLine = "Standard: $5 USD + TAX OR $10 USD + TAX.";
+  assert.equal(hasInlineMathCandidate(upperPriceLine), false);
+  assert.equal(
+    normalizeMathMarkup(upperPriceLine),
+    "Standard: \\$5 USD + TAX OR $10 USD + TAX.",
+  );
+
+  // Capitalised prose without an operator is still prose.
+  assert.equal(hasInlineMathCandidate("$SST AND SSE$"), false);
+});
+
+test("a long list of numbers separated by control spaces is maths", () => {
+  // A mastery question listed loss values as `$120,\ 145,\ …$`. `\ ` is a
+  // control space, not a `\word` command, and the body has no words either, so
+  // the length bound was the only thing left to reject it — and it escaped the
+  // opening dollar, printing the whole list as raw source.
+  const input = String.raw`$120,\ 145,\ 160,\ 178,\ 195,\ 210,\ 228,\ 240,\ 265,\ 290,\ 310,\ 340$`;
+  assert.equal(hasInlineMathCandidate(input), true);
+  assert.equal(hasMarkdownMath(input), true);
+  assert.equal(normalizeMathMarkup(input), input);
+
+  // A long body with prose in it is still prose, not a formula (in any script).
+  const prose =
+    "$This sentence is long enough to be prose and clearly not a formula$";
+  assert.equal(hasInlineMathCandidate(prose), false);
+  assert.equal(normalizeMathMarkup(prose), "\\$This sentence is long enough to be prose and clearly not a formula$");
+
+  const cyrillicProse =
+    "$50 и ещё очень длинный русский текст без латинских букв до следующего $100";
+  assert.equal(hasInlineMathCandidate(cyrillicProse), false);
+  assert.equal(
+    normalizeMathMarkup(cyrillicProse),
+    "\\$50 и ещё очень длинный русский текст без латинских букв до следующего $100",
+  );
+});
+
 test("an unfinished formula is left alone while streaming", () => {
   assert.equal(normalizeMathMarkup("设 $x^2"), "设 $x^2");
+});
+
+// ---------------------------------------------------------------------------
+// display fences that were never closed
+// ---------------------------------------------------------------------------
+
+test("a display fence cut off mid-formula does not swallow the prose after it", () => {
+  // A reply cut at the model's output limit inside `$$…\Big\`; the continuation
+  // round starts the next section with no closing fence, so micromark would run
+  // one math block over every remaining line. The lesson below it must still
+  // render as prose.
+  const truncated = [
+    "所以",
+    "",
+    "$$\\{\\tau<\\infty\\}=\\Big\\{\\max_{t\\ge 0}\\big(S(t)-ct\\big)>u\\Big\\### 2（续）把破产改写成「一个随机变量的分布」",
+    "",
+    "定义最大总损失",
+    "",
+    "$$L=\\max_{t\\ge 0}\\big(S(t)-ct\\big)\\ \\ge 0 .$$",
+    "",
+    "破产概率就是 $L$ 的生存函数。",
+  ].join("\n");
+
+  const result = normalizeMathMarkup(truncated);
+
+  assert.ok(result.includes("\\$\\$\\{\\tau<\\infty\\}"), result);
+  assert.ok(result.includes("$$L=\\max"), result);
+  assert.ok(result.includes("破产概率就是 $L$ 的生存函数。"), result);
+  assert.equal(normalizeMathMarkup(result), result, "idempotent");
+});
+
+test("a fence alone on its line with no closer is escaped", () => {
+  const result = normalizeMathMarkup("引入\n\n$$\n\\frac{1}{2}\n\n结尾");
+  assert.ok(result.includes("\\$\\$"), result);
+  assert.ok(result.includes("结尾"), result);
+});
+
+test("a closed display block and a one-line $$ pair are left alone", () => {
+  for (const input of [
+    "$$\n\\frac{1}{2}\n$$",
+    "$$x +\ny\n$$",
+    "单行展示 $$x+y$$ 公式",
+  ]) {
+    assert.equal(normalizeMathMarkup(input), input);
+  }
 });
 
 // ---------------------------------------------------------------------------

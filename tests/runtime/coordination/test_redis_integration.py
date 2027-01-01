@@ -197,3 +197,134 @@ async def test_recovery_preserves_shared_events_and_live_owner(coordinator, tmp_
     assert [event["seq"] for event in await coordinator.read_events(lease.turn_id)] == [1, 2, 3]
     assert (await store.get_turn(lease.turn_id))["failure_code"] == "worker_lost"
     assert await recovery.recover_once() == 0
+
+
+async def test_redis_read_events_incremental_cursor_reduces_scanned_rows(
+    coordinator, monkeypatch
+) -> None:
+    """Interleaved publishing + polling scans incremental windows instead of full stream."""
+    turn_id = "turn-incremental-cursor"
+    real_xrange = coordinator.client.xrange
+    xrange_calls: list[tuple[str, int]] = []
+
+    async def spied_xrange(name, min="-", max="+", count=None):  # noqa: A002
+        rows = await real_xrange(name, min=min, max=max, count=count)
+        if _as_str(name) == coordinator._key("events", turn_id):
+            xrange_calls.append((_as_str(min), len(rows)))
+        return rows
+
+    def _as_str(value) -> str:
+        return value.decode() if isinstance(value, bytes) else str(value)
+
+    monkeypatch.setattr(coordinator.client, "xrange", spied_xrange)
+
+    cursor = 0
+    collected = []
+    for batch in range(5):
+        for idx in range(5):
+            await coordinator.publish_event(
+                turn_id,
+                {"type": "content", "content": f"batch-{batch}-{idx}", "items": []},
+            )
+        events = await coordinator.read_events(turn_id, cursor)
+        assert len(events) == 5
+        collected.extend(events)
+        cursor = events[-1]["seq"]
+        assert await coordinator.read_events(turn_id, cursor) == []
+
+    assert [event["seq"] for event in collected] == list(range(1, 26))
+    total_scanned_rows = sum(count for _, count in xrange_calls)
+    # Batch 1 scans 5 rows; batches 2..5 scan 1 boundary + 5 new rows; 5 idle polls scan 1 row
+    # each = 34 total rows vs 150 rows on unmodified full-stream XRANGE - +.
+    assert total_scanned_rows <= 40
+    assert all(min_bound != "-" for min_bound, _ in xrange_calls[1:])
+
+
+async def test_redis_read_events_out_of_order_stale_counter_and_recreation(coordinator) -> None:
+    """Verify real Redis handles out-of-order seqs, stale event_seq, sparse jumps, and recreation."""
+    # 1. Out-of-order requested_seq
+    turn_ooo = "turn-real-ooo"
+    e10 = await coordinator.publish_event(turn_ooo, {"seq": 10, "content": "ten"})
+    e5 = await coordinator.publish_event(turn_ooo, {"seq": 5, "content": "five"})
+    e11 = await coordinator.publish_event(turn_ooo, {"seq": 11, "content": "eleven"})
+    assert await coordinator.read_events(turn_ooo, 0) == [e5, e10, e11]
+    assert await coordinator.read_events(turn_ooo, 5) == [e10, e11]
+    assert await coordinator.read_events(turn_ooo, 10) == [e11]
+    assert await coordinator.read_events(turn_ooo, 11) == []
+
+    # 2. Stale event_seq recreated by idempotent duplicate publish must not hide 4..10
+    turn_stale = "turn-real-stale-seq"
+    published = [
+        await coordinator.publish_event(turn_stale, {"content": f"msg-{i}"}) for i in range(1, 11)
+    ]
+    await coordinator.client.delete(coordinator._key("event_seq", turn_stale))
+    assert await coordinator.publish_event(turn_stale, published[2]) == published[2]
+    assert await coordinator.read_events(turn_stale, after_seq=3) == published[3:]
+
+    # 3. Sparse explicit sequence jump
+    turn_sparse = "turn-real-sparse"
+    s1 = await coordinator.publish_event(turn_sparse, {"seq": 1, "content": "first"})
+    s5000 = await coordinator.publish_event(turn_sparse, {"seq": 5000, "content": "jump"})
+    assert await coordinator.read_events(turn_sparse, 0) == [s1, s5000]
+    assert await coordinator.read_events(turn_sparse, 1) == [s5000]
+    assert await coordinator.read_events(turn_sparse, 5000) == []
+
+    # 4. Stream deletion + recreation while checkpoint is cached
+    turn_recreate = "turn-real-recreate"
+    r1 = await coordinator.publish_event(turn_recreate, {"content": "before-wipe"})
+    assert await coordinator.read_events(turn_recreate, 0) == [r1]
+    await coordinator.client.delete(coordinator._key("events", turn_recreate))
+    r2 = await coordinator.publish_event(turn_recreate, {"content": "after-wipe"})
+    assert await coordinator.read_events(turn_recreate, after_seq=1) == [r2]
+
+
+async def test_redis_recovery_preserves_prefix_when_payload_hash_is_recreated(
+    coordinator, tmp_path
+) -> None:
+    """Deleting and recreating event_payloads mid-turn must never drop events during recovery."""
+    store = SQLiteSessionStore(tmp_path / "recovery_recreated_hash.db")
+    session = await store.ensure_session(None)
+    turn_id = "recover-recreated-hash"
+    lease = await coordinator.acquire_turn(turn_id, session["id"], "worker")
+    assert lease is not None
+    await store.begin_turn(
+        session["id"],
+        "chat",
+        turn_id=lease.turn_id,
+        owner_id=lease.owner_id,
+        fencing_token=lease.fencing_token,
+    )
+    for idx in range(1, 6):
+        await coordinator.publish_event(lease.turn_id, {"type": "content", "content": f"ev-{idx}"})
+    # Warm subscriber cursor before hash loss, then delete event_payloads and publish seq=6.
+    assert [e["seq"] for e in await coordinator.read_events(lease.turn_id, 0)] == [1, 2, 3, 4, 5]
+    await coordinator.client.delete(coordinator._key("event_payloads", lease.turn_id))
+    await coordinator.publish_event(lease.turn_id, {"type": "content", "content": "ev-6"})
+
+    # Simulate lease expiry and run leader recovery.
+    await coordinator.client.pexpire(coordinator._key("lease", "turn", lease.turn_id), 1)
+    await coordinator.client.zadd(coordinator._key("leases", "turns"), {lease.turn_id: 0})
+    await asyncio.sleep(0.02)
+    recovery = TurnRecoveryService(coordinator, store)
+    assert await recovery.recover_once() == 1
+
+    events = await store.get_events(lease.turn_id)
+    assert [event["seq"] for event in events] == [1, 2, 3, 4, 5, 6, 7, 8]
+    assert [event["type"] for event in events] == [
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "error",
+        "done",
+    ]
+    assert [event["content"] for event in events[:6]] == [f"ev-{i}" for i in range(1, 7)]
+    turn = await store.get_turn(lease.turn_id)
+    assert turn is not None
+    assert turn["failure_code"] == "worker_lost"
+    assert turn["retryable"] is True
+    # Repeating recovery must be idempotent and add no duplicates.
+    assert await recovery.recover_once() == 0
+    assert await store.get_events(lease.turn_id) == events

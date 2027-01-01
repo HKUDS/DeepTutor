@@ -17,6 +17,10 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from deeptutor.services.manim_runtime import ManimRuntime
 
 # Finish before the retry manager's 120 s advisory review deadline.
 PROBE_TIMEOUT_S = 90
@@ -184,25 +188,25 @@ def scene_name_of(code: str) -> str | None:
     return m.group(1) if m else None
 
 
-async def geometry_review(code: str):
+async def geometry_review(code: str, *, runtime: ManimRuntime | None = None):
     """Layout review of a video scene; ``None`` when it could not run (never blocks the render)."""
     from deeptutor.agents.math_animator.models import VisualReviewResult
+    from deeptutor.services.manim_runtime import resolve_manim_runtime
 
     scene = scene_name_of(code)
     if not scene:
         return None
+    runtime = runtime or resolve_manim_runtime()
     with tempfile.TemporaryDirectory(prefix="manim-probe-") as tmp:
         path = Path(tmp) / "scene.py"
         path.write_text(code, encoding="utf-8")
         try:
             proc = await asyncio.create_subprocess_exec(
-                sys.executable,
-                str(Path(__file__).resolve()),
-                str(path),
-                scene,
+                *runtime.command(str(Path(__file__).resolve()), str(path), scene),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=tmp,
+                env=runtime.env,
             )
         except (OSError, NotImplementedError):
             # Windows SelectorEventLoop cannot create asyncio subprocesses.

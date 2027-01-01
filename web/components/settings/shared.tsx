@@ -1,13 +1,13 @@
 "use client";
 
 import { PageHeader } from '@/components/layout/FeaturePage'
+import { ChevronDown } from 'lucide-react'
 import { createContext, useContext, useId } from 'react'
 import type {
   CatalogProfile,
   ServiceName,
 } from "@/features/settings/store/SettingsStore";
 import type { AppLanguage } from "@/i18n/init";
-import { getLocale } from "@/lib/datetime";
 
 // Tailwind 3 silently drops `<color>-[var(--token)]/NN`: our tokens are hex
 // literals, so it cannot split them into channels and emits no rule at all.
@@ -30,8 +30,9 @@ export const inputClass = `${fieldControlClass} bg-transparent placeholder:text-
 
 export const nativeSelectClass = `${fieldControlClass} bg-[var(--background)] cursor-pointer`;
 
-// `appearance-none` strips the platform arrow, so `dt-select` paints one back.
-export const selectClass = `${nativeSelectClass} dt-select appearance-none`;
+// `appearance-none` strips the platform arrow, so `dt-select` paints one back;
+// a long label has to stop before it.
+export const selectClass = `${nativeSelectClass} dt-select appearance-none truncate pr-9`;
 
 export const selectOptionClass =
   "bg-[var(--background)] text-[var(--foreground)]";
@@ -74,30 +75,6 @@ export function StatusStripDivider() {
       className="hidden h-7 w-px shrink-0 bg-[color-mix(in_srgb,var(--border)_70%,transparent)] sm:block"
     />
   );
-}
-
-export function formatContextWindowSource(
-  source: string | undefined,
-  t: (key: string) => string,
-): string {
-  if (source === "manual") return t("Manual");
-  if (source === "metadata") return t("Provider metadata");
-  if (source === "known_model") return t("Model catalog (models.dev)");
-  if (source === "default") return t("Conservative fallback (not detected)");
-  return t("Unset");
-}
-
-export function formatContextWindowUpdatedAt(
-  value: string | undefined,
-  language: AppLanguage,
-): string {
-  if (!value) return "";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString(getLocale(language), {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
 }
 
 export function activeProfileDetail(
@@ -156,10 +133,12 @@ export function useSettingRowLabelId() {
 export function SettingRow({
   title,
   description,
+  descriptionId,
   control,
 }: {
   title: string;
   description?: string;
+  descriptionId?: string;
   control: React.ReactNode;
 }) {
   const titleId = useId();
@@ -170,7 +149,7 @@ export function SettingRow({
           {title}
         </div>
         {description && (
-          <p className="mt-1 text-[13px] leading-relaxed text-[var(--muted-foreground)]">
+          <p id={descriptionId} className="mt-1 text-[13px] leading-relaxed text-[var(--muted-foreground)]">
             {description}
           </p>
         )}
@@ -211,6 +190,68 @@ export function SettingSection({
       </header>
       <div>{children}</div>
     </section>
+  );
+}
+
+/** A section most people never open: its title says what is inside. */
+export function FoldedSection({
+  title,
+  description,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  description?: string;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <details
+      open={defaultOpen}
+      className="group mb-4 rounded-xl border border-[color-mix(in_srgb,var(--border)_60%,transparent)] bg-[color-mix(in_srgb,var(--muted)_10%,var(--background))] px-4 md:px-5"
+    >
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-sm py-3.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ring)] [&::-webkit-details-marker]:hidden">
+        <span className="min-w-0">
+          <span className="block text-[13.5px] font-semibold tracking-tight text-[var(--foreground)]">
+            {title}
+          </span>
+          {description && (
+            <span className="mt-1 block text-[12.5px] leading-relaxed text-[var(--muted-foreground)]">
+              {description}
+            </span>
+          )}
+        </span>
+        <ChevronDown
+          size={16}
+          aria-hidden
+          className="shrink-0 text-[var(--muted-foreground)] transition-transform group-open:rotate-180"
+        />
+      </summary>
+      <div className="pb-2">{children}</div>
+    </details>
+  );
+}
+
+/** A titled run of rows inside a section that holds several. */
+export function SettingGroup({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="border-t border-[color-mix(in_srgb,var(--border)_50%,transparent)] pt-4">
+      <h3 className="text-[13px] font-medium text-[var(--foreground)]">{title}</h3>
+      {description && (
+        <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--muted-foreground)]">
+          {description}
+        </p>
+      )}
+      {children}
+    </div>
   );
 }
 

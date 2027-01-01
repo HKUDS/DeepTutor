@@ -144,6 +144,25 @@ async def test_release_excerpt_is_clean_plain_text() -> None:
     assert result.release.excerpt == "Use the new updater with one confirmation."
 
 
+def test_bundled_desktop_uses_the_app_installer_without_package_metadata(monkeypatch) -> None:
+    monkeypatch.setattr(app_update, "_running_in_container", lambda: False)
+    monkeypatch.setattr(app_update, "_running_from_source_checkout", lambda: False)
+    monkeypatch.setattr(app_update, "_distribution_direct_url", lambda: None)
+    monkeypatch.setenv("DEEPTUTOR_DESKTOP_MODE", "bundled")
+
+    installation = app_update.detect_installation()
+
+    assert installation.mode == "desktop"
+    assert not installation.automatic_update
+    assert installation.command == ""
+    assert "GitHub Releases" in installation.reason
+
+    monkeypatch.setenv("DEEPTUTOR_DESKTOP_MODE", "source")
+    assert app_update.detect_installation().mode == "unknown"
+    monkeypatch.setattr(app_update, "_running_from_source_checkout", lambda: True)
+    assert app_update.detect_installation().mode == "source"
+
+
 def test_detect_installation_keeps_source_and_docker_host_managed(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

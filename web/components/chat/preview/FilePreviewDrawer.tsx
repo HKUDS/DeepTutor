@@ -26,6 +26,7 @@ const ImagePreview = dynamic(() => import("./previewers/ImagePreview"));
 const VideoPreview = dynamic(() => import("./previewers/VideoPreview"));
 const SvgPreview = dynamic(() => import("./previewers/SvgPreview"));
 const MarkdownPreview = dynamic(() => import("./previewers/MarkdownPreview"));
+const HtmlPreview = dynamic(() => import("./previewers/HtmlPreview"));
 const TextPreview = dynamic(() => import("./previewers/TextPreview"));
 const DocxPreview = dynamic(() => import("./previewers/DocxPreview"));
 const XlsxPreview = dynamic(() => import("./previewers/XlsxPreview"));
@@ -406,6 +407,8 @@ const PreviewBody = memo(function PreviewBody({
       return <VideoPreview url={previewUrl} filename={filename} />;
     case "svg":
       return <SvgPreview url={previewUrl} filename={filename} />;
+    case "html":
+      return <HtmlPreview url={previewUrl} filename={filename} />;
     case "markdown":
       return (
         <div className="h-full overflow-y-auto">

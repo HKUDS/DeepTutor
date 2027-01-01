@@ -31,6 +31,21 @@ def test_searches_full_visible_transcript_and_returns_latest_match(tmp_path) -> 
     assert len(match["match_excerpt"]) <= 320
 
 
+def test_excerpt_keeps_the_complete_match_at_the_end_of_a_long_message(tmp_path) -> None:
+    store = SQLiteSessionStore(tmp_path / "history.db")
+    session = run(store.create_session(title="Notes", session_id="long"))
+    phrase = "Gaussian elimination " * 8 + "with partial pivoting"
+    run(store.add_message(session["id"], "assistant", "context " * 60 + phrase))
+
+    result = run(store.search_sessions(phrase.lower()))
+
+    [match] = result["sessions"]
+    excerpt = match["match_excerpt"]
+    assert len(excerpt) <= 320
+    assert excerpt.startswith("…")
+    assert excerpt.endswith(phrase)
+
+
 def test_search_is_literal_paginated_and_preserves_history_visibility(tmp_path) -> None:
     store = SQLiteSessionStore(tmp_path / "history.db")
     first = run(store.create_session(title="100%_literal", session_id="first"))
@@ -85,6 +100,20 @@ def test_search_matches_non_ascii_text_regardless_of_case(
     [match] = result["sessions"]
     assert match["session_id"] == expected_session
     assert expected_excerpt in match["match_excerpt"]
+
+
+@pytest.mark.parametrize(("query", "text"), [("STRASSE", "Straße"), ("Straße", "STRASSE")])
+def test_search_casefolds_titles_and_messages_symmetrically(tmp_path, query, text):
+    store = SQLiteSessionStore(tmp_path / "history.db")
+    run(store.create_session(title=text, session_id="title"))
+    run(store.create_session(title="Note", session_id="message"))
+    run(store.add_message("message", "user", text))
+
+    result = run(store.search_sessions(query, limit=10, offset=0))
+
+    assert result["total"] == 2
+    assert {item["session_id"] for item in result["sessions"]} == {"title", "message"}
+    assert all(text in item["match_excerpt"] for item in result["sessions"])
 
 
 def test_search_excerpt_finds_a_match_after_text_that_changes_length_when_folded(

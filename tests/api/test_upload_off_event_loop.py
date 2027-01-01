@@ -50,6 +50,21 @@ def test_saving_uploads_runs_on_a_worker_thread(monkeypatch, tmp_path: Path) -> 
     assert recorded["thread"] != threading.get_ident()
 
 
+def test_checking_zip_name_encoding_runs_on_a_worker_thread(monkeypatch) -> None:
+    recorded: dict[str, Any] = {}
+
+    def _fake_check(files: list[Any], validated: list[Any], encoding: str | None) -> None:
+        recorded["thread"] = threading.get_ident()
+        recorded["encoding"] = encoding
+
+    monkeypatch.setattr(knowledge_router, "_check_zip_name_encoding", _fake_check)
+
+    asyncio.run(knowledge_router._check_zip_name_encoding_off_loop([], [], "gbk"))
+
+    assert recorded["encoding"] == "gbk"
+    assert recorded["thread"] != threading.get_ident()
+
+
 @pytest.mark.asyncio
 async def test_event_loop_keeps_serving_while_an_upload_is_written(
     monkeypatch, tmp_path: Path
