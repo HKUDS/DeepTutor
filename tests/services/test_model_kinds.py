@@ -14,6 +14,8 @@ from deeptutor.services.settings.model_kinds import (
     "row,expected",
     [
         ({"type": "chat"}, {"llm"}),
+        ({"type": "model", "tool_call": True}, {"llm"}),
+        ({"type": "embedding", "tool_call": False}, {"embedding"}),
         ({"type": "image"}, {"imagegen"}),
         ({"type": "text", "sub_type": "embedding"}, {"embedding"}),
         ({"mode": "audio_transcription"}, {"stt"}),
@@ -65,6 +67,8 @@ def test_stated_kinds(row, expected):
         {"output_modalities": ["decisions"]},
         {"endpoints": ["/api/v1/rerank"]},
         {"capabilities": ["Realtime-Audio-Translate"]},
+        {"mode": "realtime", "tool_call": True},
+        {"supportedGenerationMethods": ["bidiGenerateContent"], "tool_call": True},
         {"capabilities": {"completion_chat": False, "embedding": False}},
     ],
 )
@@ -81,7 +85,9 @@ def test_a_use_we_do_not_have_is_not_guessed_from_the_name(row):
         ("gemini-nano-banana-3", {"supportedGenerationMethods": ["generateContent"]}, "imagegen"),
         # Transcription answers in text too.
         ("whisper-1", {"output_modalities": ["text"]}, "stt"),
+        ("whisper-1", {"modalities": {"input": ["audio"], "output": ["text"]}}, "stt"),
         ("tenant-model", {"output_modalities": ["text"]}, "llm"),
+        ("auto/dfmodel", {"modalities": {"input": ["text"], "output": ["text"]}}, "llm"),
         # A chat model that can also talk is not a speech endpoint.
         ("gpt-audio", {"output_modalities": ["text", "audio"]}, "llm"),
         # The embedding model of a vendor that denies chat keeps its name's meaning.
@@ -94,6 +100,20 @@ def test_vague_metadata_and_names_settle_it_together(model_id, row, expected):
 
 def test_text_output_does_not_make_an_ocr_model_a_chat_model():
     assert classify("deepseek-ocr", {"output_modalities": ["text"]}) is None
+    assert (
+        classify("deepseek-ocr", {"modalities": {"input": ["image"], "output": ["text"]}}) is None
+    )
+
+
+def test_tool_calling_routing_groups_beat_misleading_ids():
+    assert classify("auto/dfmodel", {"type": "model", "tool_call": True}) == (
+        ["llm"],
+        "metadata",
+    )
+    assert classify(
+        "group/embed-helper",
+        {"type": "model", "tool_call": True, "modalities": {"output": ["text"]}},
+    ) == (["llm"], "metadata")
 
 
 @pytest.mark.parametrize(
