@@ -230,6 +230,19 @@ deeptutor provider login openai-codex
 OpenAI Codex uses DeepTutor's own OAuth credentials; the external agent's login
 is not automatically reused. Login does not select a model.
 
+### Source limits for books and Mastery Path
+
+Set positive integer process environment variables before starting the server.
+Use `DEEPTUTOR_LIMITS__<GROUP>__<FIELD>`, for example
+`DEEPTUTOR_LIMITS__BOOK_INPUTS__MAX_SOURCE_REFS=48`. Restart all workers after
+a change. Larger inputs can increase memory use and model costs.
+
+| Group | Fields and defaults |
+| --- | --- |
+| `TOPIC_GENERATION` | `MAX_SOURCES=16`, `MAX_SOURCE_EXCERPT=4000`, `MAX_SOURCE_TOTAL=24000`, `MAX_KB_DOCUMENTS=60` |
+| `TOPIC_MATERIALS` | `MAX_CHAPTER_CHARS=24000`, `MAX_CHAPTERS_PER_BOOK=40`, `MAX_NOTEBOOK_CHARS=120000`, `MAX_TOTAL_CHARS=600000`, optional `MAX_BOOK_CHARS` within that total |
+| `BOOK_INPUTS` | `MAX_SOURCE_REFS=32`, `MAX_SOURCE_CHARS=80000` for each of the material and file excerpt groups |
+
 ## 5. Verify and start
 
 ```bash

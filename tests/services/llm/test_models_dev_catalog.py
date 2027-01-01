@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -30,7 +31,10 @@ from deeptutor.services.llm.models_dev_catalog import (
 
 
 @pytest.fixture(autouse=True)
-def _restore_catalog_state():
+def _restore_catalog_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(
+        "deeptutor.services.llm.models_dev_catalog.get_shared_cache_root", lambda: tmp_path
+    )
     reset_models_dev_catalog()
     yield
     reset_models_dev_catalog()
@@ -245,3 +249,144 @@ def test_distill_rejects_empty_payload() -> None:
     with pytest.raises(ValueError, match="zero usable"):
         distill_models_dev_payload({"empty": {"models": {}}})
     assert issubclass(ModelsDevRefreshError, RuntimeError)
+
+
+def test_known_context_window_respects_binding() -> None:
+    # The same model ID has different deployment capacities per publisher.
+    assert known_context_window("grok-4.6") == 500_000
+    assert known_context_window("grok-4.6", binding="xai") == 500_000
+    assert known_context_window("grok-4.6", binding="azure_openai") == 200_000
+
+
+@pytest.mark.asyncio
+async def test_online_refresh_ignores_non_finite_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from deeptutor.services.llm import models_dev_catalog
+
+    raw_payload: dict[str, Any] = {
+        "openai": {
+            "id": "openai",
+            "name": "OpenAI",
+            "api": "https://api.openai.com/v1",
+            "models": {
+                "gpt-9-omni": {
+                    "id": "gpt-9-omni",
+                    "name": "GPT-9 Omni",
+                    "limit": {"context": float("inf"), "output": float("inf")},
+                    "cost": {"output": float("inf")},
+                }
+            },
+        }
+    }
+
+    class FakeResponse:
+        status_code = 200
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, Any]:
+            return raw_payload
+
+    class FakeAsyncClient:
+        def __init__(self, **kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> FakeAsyncClient:
+            return self
+
+        async def __aexit__(self, *args: Any) -> None:
+            return None
+
+        async def get(self, url: str) -> FakeResponse:
+            return FakeResponse()
+
+    monkeypatch.setattr(
+        "deeptutor.services.llm.models_dev_catalog.httpx.AsyncClient", FakeAsyncClient
+    )
+    updated = await refresh_models_dev_catalog()
+    assert updated["source"] == "remote"
+    assert updated["last_error"] is None
+    assert models_dev_catalog.lookup_catalog_model("gpt-9-omni").context_window is None
+
+
+@pytest.mark.asyncio
+async def test_online_refresh_is_shared_across_workers_via_cache(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from deeptutor.services.llm import models_dev_catalog
+
+    raw_payload: dict[str, Any] = {
+        "openai": {
+            "id": "openai",
+            "name": "OpenAI",
+            "api": "https://api.openai.com/v1",
+            "models": {
+                "gpt-9-omni": {
+                    "id": "gpt-9-omni",
+                    "name": "GPT-9 Omni",
+                    "limit": {"context": 2_000_000, "output": 128_000},
+                }
+            },
+        }
+    }
+
+    class FakeResponse:
+        status_code = 200
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, Any]:
+            return raw_payload
+
+    class FakeAsyncClient:
+        def __init__(self, **kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> FakeAsyncClient:
+            return self
+
+        async def __aexit__(self, *args: Any) -> None:
+            return None
+
+        async def get(self, url: str) -> FakeResponse:
+            return FakeResponse()
+
+    monkeypatch.setattr(
+        "deeptutor.services.llm.models_dev_catalog.httpx.AsyncClient", FakeAsyncClient
+    )
+    await refresh_models_dev_catalog()
+    assert models_dev_catalog.refreshed_catalog_cache_path().is_file()
+
+    # A second worker process starts with an empty in-memory index and must
+    # pick up the refreshed snapshot written by the first one.
+    models_dev_catalog._active_index = None
+    status = models_dev_catalog.get_models_dev_catalog_status()
+    assert status["source"] == "remote"
+    assert status["model_count"] == 1
+    assert known_context_window("gpt-9-omni", binding="openai") == 2_000_000
+
+
+def test_warm_worker_observes_refresh_and_recovers_from_broken_cache() -> None:
+    from deeptutor.services.llm import models_dev_catalog as catalog
+
+    assert get_models_dev_catalog_status()["source"] == "bundled"
+    snapshot = distill_models_dev_payload(
+        {
+            "demo": {
+                "id": "demo",
+                "name": "Demo",
+                "models": {
+                    "demo-only": {"id": "demo-only", "name": "Demo", "limit": {"context": 98304}}
+                },
+            }
+        },
+        snapshot_date="2026-12-01",
+    )
+    catalog._write_cached_snapshot(snapshot)
+    assert lookup_catalog_context_window("demo-only") == 98304
+    catalog.refreshed_catalog_cache_path().write_text("{", encoding="utf-8")
+    assert get_models_dev_catalog_status()["source"] == "bundled"
+    assert lookup_catalog_context_window("demo-only") is None

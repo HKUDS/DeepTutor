@@ -15628,6 +15628,8 @@ export interface components {
       readonly followup_session_id?: string | null;
       /** Is Correct */
       readonly is_correct?: boolean | null;
+      /** Quiz Attempt Id */
+      readonly quiz_attempt_id?: string | null;
       /** Resolved */
       readonly resolved?: boolean | null;
       /** Result */
@@ -17579,6 +17581,8 @@ export interface components {
        * @default
        */
       readonly question_type: string;
+      /** Quiz Attempt Id */
+      readonly quiz_attempt_id?: string | null;
       /**
        * Resolved
        * @default false
@@ -20572,6 +20576,11 @@ export interface components {
         | "partner_chat"
         | "import"
         | "manual";
+      /**
+       * Start Quiz Attempt
+       * @default false
+       */
+      readonly start_quiz_attempt: boolean;
       /**
        * Turn Id
        * @default

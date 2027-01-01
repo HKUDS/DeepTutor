@@ -5587,6 +5587,18 @@
             ],
             "title": "Is Correct"
           },
+          "quiz_attempt_id": {
+            "anyOf": [
+              {
+                "format": "uuid4",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiz Attempt Id"
+          },
           "resolved": {
             "anyOf": [
               {
@@ -9920,6 +9932,18 @@
             "default": "",
             "title": "Question Type",
             "type": "string"
+          },
+          "quiz_attempt_id": {
+            "anyOf": [
+              {
+                "format": "uuid4",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiz Attempt Id"
           },
           "resolved": {
             "default": false,
@@ -16880,6 +16904,11 @@
             ],
             "title": "Source",
             "type": "string"
+          },
+          "start_quiz_attempt": {
+            "default": false,
+            "title": "Start Quiz Attempt",
+            "type": "boolean"
           },
           "turn_id": {
             "default": "",

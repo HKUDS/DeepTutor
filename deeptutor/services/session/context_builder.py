@@ -471,6 +471,13 @@ class ContextBuilder:
             context_window=getattr(llm_config, "context_window", None),
             model=str(getattr(llm_config, "model", "") or ""),
             max_tokens=getattr(llm_config, "max_tokens", None),
+            binding=getattr(llm_config, "binding", None),
+            base_url=str(
+                getattr(llm_config, "base_url", "")
+                or getattr(llm_config, "effective_url", "")
+                or ""
+            )
+            or None,
         )
 
     def _history_budget(self, llm_config: LLMConfig) -> int:

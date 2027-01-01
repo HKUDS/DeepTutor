@@ -21,6 +21,8 @@ def llm_config_from_resolved(resolved: ResolvedLLMConfig) -> LLMConfig:
         global_window=global_window,
         context_window=resolved.context_window,
         source=getattr(resolved, "context_window_source", None),
+        binding=getattr(resolved, "binding", None),
+        base_url=str(getattr(resolved, "base_url", "") or "") or None,
     )
     return LLMConfig(
         model=resolved.model,

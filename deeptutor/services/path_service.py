@@ -528,6 +528,11 @@ class PathService:
         self.get_research_reports_dir().mkdir(parents=True, exist_ok=True)
 
 
+def get_shared_cache_root() -> Path:
+    """Process-independent cache for public data shared across workspaces."""
+    return get_runtime_data_root() / "cache"
+
+
 def get_path_service() -> PathService:
     from deeptutor.multi_user.paths import get_current_path_service
 
@@ -542,4 +547,5 @@ __all__ = [
     "PathService",
     "WorkspaceFeature",
     "get_path_service",
+    "get_shared_cache_root",
 ]

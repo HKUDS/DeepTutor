@@ -1588,6 +1588,7 @@
   "True": "Doğru",
   "False": "Yanlış",
   "AI Judge": "Yapay zekâ hakemi",
+  "Review your answer and retry, or use AI Judge.": "Yanıtınızı gözden geçirip tekrar deneyin veya Yapay zekâ hakemi özelliğini kullanın.",
   "AI Judgment": "Yapay zekâ değerlendirmesi",
   "No answer recorded.": "Kayıtlı cevap yok.",
   "Ask anything about this question, your answer, or the AI judgment.": "Bu soru, cevabınız veya yapay zekâ değerlendirmesi hakkında istediğinizi sorun.",
