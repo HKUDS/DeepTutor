@@ -862,9 +862,11 @@ async def test_the_oldest_exchange_can_fit_without_sacrificing_prior_memory(
     head = rows[2:4]
     tool = head[1]["metadata"]["model_turn"]["messages"][2]
     evidence = "the learner fixed a sign error using the diagram"
-    tool["content"] = "opening " * 4450 + evidence + " closing" * 4450
+    # Each padding unit is four ASCII bytes and one cl100k token, so the same
+    # exchange crosses the plan only with prior memory, even as the cache warms.
+    tool["content"] = " key" * 8900 + " " + evidence + " end" * 8900
     prior = json.loads(memory(["hs-tutor-2"]))
-    prior["learner_state"][0]["note"] = "prior misconception " * 580
+    prior["learner_state"][0]["note"] = " old" * 2900
     prior["source_anchors"] = [{"note": "chapter 2, page 8", "archive_ids": ["hs-tutor-2"]}]
     stored = json.dumps(prior)
     store = store_for(rows, summary=stored, watermark=2)
@@ -888,7 +890,7 @@ async def test_the_oldest_exchange_can_fit_without_sacrificing_prior_memory(
             if first_reply == "missing_note":
                 reply["learner_state"] = []
             else:
-                note = evidence if first_reply == "valid" else evidence + " description " * 1040
+                note = evidence if first_reply == "valid" else evidence + " why" * 3380
                 reply["learner_state"][0]["note"] = note
             yield json.dumps(reply)
         else:
