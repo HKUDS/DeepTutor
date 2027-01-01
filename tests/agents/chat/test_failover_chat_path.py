@@ -196,6 +196,7 @@ async def test_anthropic_backup_uses_its_own_effort(
     )
     await client.chat.completions.create(**kwargs)
     request = create.call_args.kwargs
+    assert client.last_reasoning_effort == (effort or None)
     assert request["model"] == config.model
     assert request["tools"][0]["name"] == "lookup"
     if effort == "low":
@@ -206,6 +207,7 @@ async def test_anthropic_backup_uses_its_own_effort(
         assert retry is not None and retry["reasoning_effort"] == ""
         await client.chat.completions.create(**retry)
         assert "thinking" not in create.call_args.kwargs
+        assert client.last_reasoning_effort is None
     else:
         assert "thinking" not in request
         assert request["max_tokens"] == 4096

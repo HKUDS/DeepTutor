@@ -4072,6 +4072,7 @@ async def test_reasoning_effort_tools_rejection_keeps_tools(
     registry = _Registry()
     client = _ReasoningToolsRejectingClient()
     pipeline = AgenticChatPipeline(language="en")
+    pipeline.reasoning_effort = None if default_conflict else "high"
     pipeline.registry = registry
     monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["web_search"])
     monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
@@ -4101,6 +4102,11 @@ async def test_reasoning_effort_tools_rejection_keeps_tools(
 
     events = await _run(pipeline, context)
 
+    budget = pipeline.last_result["metadata"]["context_budget"]
+    if default_conflict:
+        assert budget["reasoning_effort"] == "none"
+    else:
+        assert "reasoning_effort" not in budget
     assert len(client.calls) == 3
     assert all("tools" in call for call in client.calls)
     if default_conflict:
@@ -4135,6 +4141,7 @@ async def test_native_tool_retry_suppresses_turn_effort_on_first_read(monkeypatc
 
     client = _ProviderOpenAIAdapter(Provider(), "high")
     pipeline = AgenticChatPipeline(language="en")
+    pipeline.reasoning_effort = "high"
     pipeline.registry = _Registry()
     monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["web_search"])
     monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
@@ -4152,6 +4159,7 @@ async def test_native_tool_retry_suppresses_turn_effort_on_first_read(monkeypatc
 
     events = await _run(pipeline, context)
     assert seen == [("high", True), ("", True)]
+    assert "reasoning_effort" not in pipeline.last_result["metadata"]["context_budget"]
     assert "Found it." in _contents(events)
 
 

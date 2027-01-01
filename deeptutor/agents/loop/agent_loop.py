@@ -1822,6 +1822,20 @@ class AgentLoop:
             ),
         )
 
+    async def _create_completion(self, kwargs: dict[str, Any]) -> Any:
+        """Capture the accepted attempt, including retries that replace kwargs."""
+        from deeptutor.runtime.agentic.chain_client import ChainClient
+        from deeptutor.runtime.agentic.client import request_reasoning_effort
+
+        response = await self.client.chat.completions.create(**kwargs)
+        if self._last_request is not None:
+            self._last_request.reasoning_effort = (
+                self.client.last_reasoning_effort
+                if isinstance(self.client, ChainClient)
+                else request_reasoning_effort(kwargs, self.client, self.pipeline.reasoning_effort)
+            )
+        return response
+
     async def _single_shot_stream(self, kwargs: dict[str, Any]) -> Any:
         """Serve a non-streaming endpoint through the streaming consumer.
 
@@ -1833,7 +1847,7 @@ class AgentLoop:
         request = dict(kwargs)
         request["stream"] = False
         request.pop("stream_options", None)
-        response = await self.client.chat.completions.create(**request)
+        response = await self._create_completion(request)
         return _single_chunk_stream(response)
 
     async def _create_response_stream(
@@ -1854,7 +1868,7 @@ class AgentLoop:
             # instead of answering in one piece.
             return await self._single_shot_stream(kwargs)
         try:
-            return await self.client.chat.completions.create(**kwargs)
+            return await self._create_completion(kwargs)
         except Exception as exc:
             if (
                 kwargs.get("tools")
@@ -1938,11 +1952,11 @@ class AgentLoop:
                     )
                 kwargs.clear()
                 kwargs.update(retry_kwargs)
-                return await self.client.chat.completions.create(**kwargs)
+                return await self._create_completion(kwargs)
             if "stream_options" in kwargs and is_stream_options_unsupported(exc):
                 retry_kwargs = dict(kwargs)
                 retry_kwargs.pop("stream_options", None)
-                return await self.client.chat.completions.create(**retry_kwargs)
+                return await self._create_completion(retry_kwargs)
             if is_image_input_unsupported(exc) and should_degrade_to_text(
                 self.pipeline.binding,
                 self.pipeline.model,
@@ -1961,7 +1975,7 @@ class AgentLoop:
                         {"trace_kind": "warning", "image_fallback": True},
                     ),
                 )
-                return await self.client.chat.completions.create(**kwargs)
+                return await self._create_completion(kwargs)
             raise
 
 

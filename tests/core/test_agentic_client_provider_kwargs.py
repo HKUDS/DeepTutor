@@ -23,6 +23,23 @@ from deeptutor.services.llm.provider_core.base import LLMResponse, ToolCallReque
 from deeptutor.services.llm.request_compat import is_transient_transport_error
 
 
+@pytest.mark.parametrize(
+    "kwargs,expected",
+    [
+        ({}, None),
+        ({"reasoning_effort": ""}, None),
+        ({"reasoning_effort": "none"}, "none"),
+        ({"extra_body": {"reasoning_effort": "low"}}, "low"),
+        ({"extra_body": {"reasoning": {"effort": "max"}}}, "max"),
+        ({"extra_body": {"enable_thinking": True}}, "high"),
+        ({"model": "MiniMax-M3", "extra_body": {"thinking": {"type": "adaptive"}}}, "high"),
+        ({"extra_body": {"thinking": {"type": "enabled"}}}, None),
+    ],
+)
+def test_runtime_effort_tracks_request_overrides(kwargs, expected):
+    assert agentic_client.request_reasoning_effort(kwargs, object(), "high") == expected
+
+
 def test_agentic_kwargs_leave_deepseek_flash_thinking_to_the_provider() -> None:
     """Flash is no longer switched off — see ``_THINKING_DISABLED_BY_DEFAULT_MODELS``."""
     kwargs = build_completion_kwargs(

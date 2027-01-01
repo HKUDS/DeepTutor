@@ -905,6 +905,33 @@ def build_completion_kwargs(
     return kwargs
 
 
+def request_reasoning_effort(
+    kwargs: dict[str, Any], client: Any, configured: str | None
+) -> str | None:
+    """Read request intent, without inferring an omitted provider default."""
+    extra = kwargs.get("extra_body")
+    if not isinstance(extra, dict):
+        extra = {}
+    effort = extra.get("reasoning_effort", kwargs.get("reasoning_effort"))
+    if effort is None and isinstance(extra.get("reasoning"), dict):
+        effort = extra["reasoning"].get("effort")
+    if effort is None and getattr(client, "_has_reasoning_default", False) is True:
+        effort = configured
+    # A switch can survive removal of a named level on retry. Never infer
+    # a particular intensity from "thinking enabled" alone.
+    if effort is None and "enable_thinking" in extra:
+        effort = configured
+    if effort is None and isinstance(extra.get("thinking"), dict):
+        if extra["thinking"].get("type") == "disabled" and configured in ("none", "minimal"):
+            effort = configured
+        elif (
+            str(kwargs.get("model")).lower() == "minimax-m3"
+            and extra["thinking"].get("type") == "adaptive"
+        ):
+            effort = configured
+    return effort if isinstance(effort, str) and effort else None
+
+
 def build_provider_extra_kwargs(
     *,
     binding: str | None,

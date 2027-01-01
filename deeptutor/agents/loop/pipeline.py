@@ -2356,11 +2356,8 @@ class AgenticLoopPipeline:
                     results=request.plan.shortened,
                     rows=request.plan.removed,
                 )
-        # The composer's runtime readout shows the model; the effective
-        # reasoning effort rides along when one was resolved for the turn
-        # (#641) — a provider default (``None`` here) stays implicit.
-        if budget is not None and self.reasoning_effort:
-            budget["reasoning_effort"] = str(self.reasoning_effort)
+        if budget is not None and request.reasoning_effort:
+            budget["reasoning_effort"] = request.reasoning_effort
         return budget
 
     def _unloaded_deferred_tool_count(self, loaded: set[str]) -> int:

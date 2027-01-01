@@ -14,7 +14,11 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any, Iterable, Sequence
 
-from deeptutor.runtime.agentic.client import LLMClientConfig, build_openai_client
+from deeptutor.runtime.agentic.client import (
+    LLMClientConfig,
+    build_openai_client,
+    request_reasoning_effort,
+)
 from deeptutor.services.llm import failover
 from deeptutor.services.llm.reasoning_params import strip_reasoning_kwargs
 
@@ -70,6 +74,7 @@ class ChainClient:
         self._template = template
         self._owner_id = owner_id
         self._index = 0
+        self.last_reasoning_effort: str | None = None
         self._starts_on_backup = starts_on_backup
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 
@@ -118,6 +123,9 @@ class ChainClient:
         ):
             kwargs.pop("reasoning_effort")
         response = await client.chat.completions.create(**kwargs)
+        self.last_reasoning_effort = request_reasoning_effort(
+            kwargs, client, getattr(self.current.config, "reasoning_effort", None)
+        )
         # Reaching a provider successfully clears its failure ladder, so the
         # cooldown does not escalate after a recovered blip.
         self.record_success()
