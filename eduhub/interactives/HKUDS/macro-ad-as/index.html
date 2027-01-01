@@ -1,0 +1,576 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Macro AD-AS &amp; interest rates · 宏观经济、通胀与利率</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --ad: #185fa5;
+  --sras: #b0501e;
+  --lras: #0f6e56;
+  --rose: #993556;
+  --gap-neg: rgba(153, 53, 86, 0.13);
+  --gap-pos: rgba(176, 80, 30, 0.13);
+  --grid: #f1efe9;
+  --axis: #d8d4ca;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --ad: #85b7eb;
+    --sras: #d4734b;
+    --lras: #5dcaa5;
+    --rose: #ed93b1;
+    --gap-neg: rgba(237, 147, 177, 0.18);
+    --gap-pos: rgba(212, 115, 75, 0.18);
+    --grid: #2d2a27;
+    --axis: #46423d;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(14px, 2vw, 22px) clamp(14px, 2.6vw, 30px) clamp(16px, 2vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+  white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.layout {
+  display: grid;
+  grid-template-columns: 1.36fr 1fr;
+  gap: 14px;
+  align-items: stretch;
+}
+.surface, .side-panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 14px 17px;
+  min-width: 0;
+}
+.chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 13px;
+  flex-wrap: wrap;
+}
+.legend span { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); }
+.swatch { width: 13px; height: 2.8px; border-radius: 99px; display: inline-block; }
+svg#macroSvg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 10px;
+  align-items: center;
+}
+.ctrl label { font-size: 12.4px; font-weight: 500; }
+.ctrl output {
+  font-size: 12.4px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent, var(--ad));
+}
+input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent, var(--ad));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent, var(--ad));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px 14px;
+  padding: 11px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.stat-label { font-size: 11.2px; color: var(--muted-ink); }
+.stat-val {
+  margin-top: 2px;
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.side-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.insight {
+  font-size: 12.4px;
+  line-height: 1.52;
+  color: var(--muted-ink);
+}
+.reset-row { display: flex; justify-content: flex-end; }
+.reset-btn {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--muted-ink);
+  font: 500 12px/1 inherit;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.reset-btn:hover { background: var(--secondary); color: var(--ink); }
+@media (max-width: 820px) {
+  .layout { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Macro AD-AS &amp; interest rates</h1>
+      <p class="subtitle" data-i18n="subtitle">Steer central bank rates, fiscal policy, and supply shocks to balance inflation, GDP, and unemployment.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Macro scenarios">
+        <button type="button" data-sc="oil" aria-pressed="true" data-i18n="scOil">Supply Shock</button>
+        <button type="button" data-sc="stim" aria-pressed="false" data-i18n="scStim">Fiscal Boom</button>
+        <button type="button" data-sc="hike" aria-pressed="false" data-i18n="scHike">Rate Hike</button>
+        <button type="button" data-sc="eq" aria-pressed="false" data-i18n="scEq">Equilibrium</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="layout">
+    <div class="surface">
+      <div class="chart-head">
+        <div class="legend">
+          <span><i class="swatch" style="background:var(--ad)"></i><span data-i18n="legAD">AD (Demand)</span></span>
+          <span><i class="swatch" style="background:var(--sras)"></i><span data-i18n="legSRAS">SRAS (Short-Run)</span></span>
+          <span><i class="swatch" style="background:var(--lras)"></i><span data-i18n="legLRAS">LRAS (Potential Y*)</span></span>
+        </div>
+        <span data-i18n="baseNote">Faint lines = baseline</span>
+      </div>
+      <svg id="macroSvg" viewBox="0 0 600 405" role="img" aria-label="AD-AS macroeconomic equilibrium chart"></svg>
+    </div>
+
+    <div class="side-panel">
+      <div class="ctrl" style="--accent:var(--ad)">
+        <label for="rateRange" data-i18n="lblRate">Central bank interest rate (i)</label>
+        <output id="outRate">3.5%</output>
+        <input id="rateRange" type="range" min="0.5" max="8.0" step="0.25" value="3.5">
+      </div>
+      <div class="ctrl" style="--accent:var(--lras)">
+        <label for="fiscalRange" data-i18n="lblFiscal">Fiscal stimulus / austerity (ΔG)</label>
+        <output id="outFiscal">+0%</output>
+        <input id="fiscalRange" type="range" min="-8" max="8" step="0.5" value="0">
+      </div>
+      <div class="ctrl" style="--accent:var(--sras)">
+        <label for="shockRange" data-i18n="lblShock">Supply cost shock (energy/wages)</label>
+        <output id="outShock">+2.2%</output>
+        <input id="shockRange" type="range" min="-2.5" max="4.0" step="0.2" value="2.2">
+      </div>
+
+      <div class="stats-grid">
+        <div>
+          <div class="stat-label" data-i18n="kpiInf">Inflation (π)</div>
+          <div class="stat-val" id="valInf" style="color:var(--sras)">4.2%</div>
+        </div>
+        <div>
+          <div class="stat-label" data-i18n="kpiGap">Output Gap (Y − Y*)</div>
+          <div class="stat-val" id="valGap" style="color:var(--rose)">−2.4%</div>
+        </div>
+        <div>
+          <div class="stat-label" data-i18n="kpiUnemp">Unemployment (u)</div>
+          <div class="stat-val" id="valUnemp">5.7%</div>
+        </div>
+        <div>
+          <div class="stat-label" data-i18n="kpiRegime">Macro Regime</div>
+          <div class="stat-val" id="valRegime" style="font-size:15.5px">Stagflation</div>
+        </div>
+      </div>
+
+      <div class="side-foot">
+        <div class="insight" id="insight"></div>
+        <div class="reset-row">
+          <button type="button" class="reset-btn" id="resetBtn" data-i18n="btnReset">Reset baseline</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  // Potential output Y* = 100, neutral rate = 3.0%, target inflation = 2.0%, natural unemployment u* = 4.5%
+  // AD: pi = 2 + 0.45*(100 - Y) + adShift
+  // SRAS: pi = 2 + 0.40*(Y - 100) + supplyShock
+  // adShift = -0.75*(rate - 3.0) + 0.42*fiscal
+  const Y_POT = 100, PI_TGT = 2.0, U_NAT = 4.5;
+  const B_AD = 0.45, B_AS = 0.40;
+  const YMIN = 84, YMAX = 116, PIMIN = 0, PIMAX = 8;
+  const W = 600, H = 405;
+  const PAD = { l: 50, r: 24, t: 20, b: 40 };
+  const PW = W - PAD.l - PAD.r, PH = H - PAD.t - PAD.b;
+
+  const SCENARIOS = {
+    oil:  { rate: 3.5, fiscal: 0, shock: 2.2 },
+    stim: { rate: 2.0, fiscal: 5.5, shock: 0 },
+    hike: { rate: 6.5, fiscal: 0, shock: 0.4 },
+    eq:   { rate: 3.0, fiscal: 0, shock: 0 }
+  };
+
+  const I18N = {
+    en: {
+      title: "Macro AD-AS & interest rates",
+      subtitle: "Steer central bank rates, fiscal policy, and supply shocks to balance inflation, GDP, and unemployment.",
+      scOil: "Supply Shock", scStim: "Fiscal Boom", scHike: "Rate Hike", scEq: "Equilibrium",
+      legAD: "AD (Demand)", legSRAS: "SRAS (Supply)", legLRAS: "LRAS (Y*)",
+      baseNote: "Faint dashed = baseline",
+      lblRate: "Central bank interest rate (i)", lblFiscal: "Fiscal stimulus / austerity (ΔG)",
+      lblShock: "Supply / cost shock (energy)",
+      kpiInf: "Inflation (π)", kpiGap: "Output Gap (Y − Y*)",
+      kpiUnemp: "Unemployment (Okun)", kpiRegime: "Macro Regime", btnReset: "Reset baseline",
+      axisY: "Real GDP (Index, Y* = 100)", axisPi: "Inflation π (%)",
+      regBal: "Balanced", regStag: "Stagflation", regBoom: "Overheating", regRec: "Recession", regGold: "Disinflation Boom",
+      insStag: (pi, gap) => `Adverse supply shock pushes SRAS up: inflation rises to ${pi}% while output falls ${gap}% below potential — creating a classic central bank trade-off.`,
+      insBoom: (pi, gap, u) => `Strong aggregate demand pushes output ${gap}% above Y* (unemployment drops to ${u}%), but overheating lifts inflation to ${pi}%.`,
+      insRec: (pi, gap, u) => `Tight policy or weak demand opens a ${gap}% recessionary gap, raising unemployment to ${u}% while cooling inflation to ${pi}%.`,
+      insBal: (pi, u) => `The economy sits near long-run potential Y* = 100 with steady ${pi}% inflation and ${u}% natural unemployment.`
+    },
+    zh: {
+      title: "宏观经济、通胀与利率",
+      subtitle: "调节央行利率、财政支出与供给冲击，动态观察 AD/SRAS 曲线平移及产出缺口、通胀与失业率。",
+      scOil: "供给冲击", scStim: "财政刺激", scHike: "激进加息", scEq: "长期均衡",
+      legAD: "总需求 AD", legSRAS: "短期供给 SRAS", legLRAS: "潜在产出 LRAS",
+      baseNote: "浅虚线 = 基准位置",
+      lblRate: "央行政策利率 (i)", lblFiscal: "财政扩张 / 紧缩 (ΔG)",
+      lblShock: "供给成本冲击（能源/工资）",
+      kpiInf: "通货膨胀率 (π)", kpiGap: "产出缺口 (Y − Y*)",
+      kpiUnemp: "失业率（奥肯定律）", kpiRegime: "宏观状态", btnReset: "恢复基准均衡",
+      axisY: "实际 GDP（指数，Y* = 100）", axisPi: "通胀率 π (%)",
+      regBal: "稳态均衡", regStag: "滞胀压力", regBoom: "经济过热", regRec: "衰退缺口", regGold: "温和繁荣",
+      insStag: (pi, gap) => `负向供给冲击推高 SRAS 曲线：通胀升至 ${pi}% 同时产出低于潜在水平 ${gap}%，央行陷入稳增长与抗通胀两难。`,
+      insBoom: (pi, gap, u) => `总需求扩张将产出推高至潜在水平之上 +${gap}%（失业率降至 ${u}%），但经济过热带动通胀走高至 ${pi}%。`,
+      insRec: (pi, gap, u) => `紧缩政策使总需求左移，形成 ${gap}% 的衰退产出缺口，失业率升至 ${u}%，通胀回落至 ${pi}%。`,
+      insBal: (pi, u) => `宏观经济接近潜在产出 Y* = 100，通胀稳定在 ${pi}% 附近，失业率保持在自然失业率 ${u}%。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let rate = 3.5, fiscal = 0, shock = 2.2;
+  let activeSc = "oil";
+
+  const svg = document.getElementById("macroSvg");
+  const rateRange = document.getElementById("rateRange");
+  const fiscalRange = document.getElementById("fiscalRange");
+  const shockRange = document.getElementById("shockRange");
+  const outRate = document.getElementById("outRate");
+  const outFiscal = document.getElementById("outFiscal");
+  const outShock = document.getElementById("outShock");
+  const valInf = document.getElementById("valInf");
+  const valGap = document.getElementById("valGap");
+  const valUnemp = document.getElementById("valUnemp");
+  const valRegime = document.getElementById("valRegime");
+  const insightEl = document.getElementById("insight");
+
+  const xOf = (y) => PAD.l + ((y - YMIN) / (YMAX - YMIN)) * PW;
+  const yOf = (pi) => PAD.t + (1 - (pi - PIMIN) / (PIMAX - PIMIN)) * PH;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const cssVar = (k) => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const colAD = cssVar("--ad");
+    const colSRAS = cssVar("--sras");
+    const colLRAS = cssVar("--lras");
+    const colRose = cssVar("--rose");
+    const colGapNeg = cssVar("--gap-neg");
+    const colGapPos = cssVar("--gap-pos");
+    const colInk = cssVar("--ink");
+    const colMuted = cssVar("--muted-ink");
+    const colGrid = cssVar("--grid");
+    const colAxis = cssVar("--axis");
+    const colCard = cssVar("--card");
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    document.querySelectorAll("[data-sc]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.sc === activeSc)));
+
+    outRate.textContent = `${rate.toFixed(2)}%`;
+    outFiscal.textContent = `${fiscal >= 0 ? "+" : ""}${fiscal.toFixed(1)}%`;
+    outShock.textContent = `${shock >= 0 ? "+" : ""}${shock.toFixed(1)}%`;
+
+    const adShift = -0.82 * (rate - 3.0) + 0.45 * fiscal;
+    const eqY = clamp(Y_POT + (adShift - shock) / (B_AD + B_AS), YMIN + 1, YMAX - 1);
+    const eqPi = clamp(PI_TGT + B_AS * (eqY - Y_POT) + shock, 0.2, PIMAX - 0.2);
+    const gap = eqY - Y_POT;
+    const unemp = clamp(U_NAT - 0.5 * gap, 2.2, 12.0);
+
+    valInf.textContent = `${eqPi.toFixed(1)}%`;
+    valGap.textContent = `${gap >= 0 ? "+" : ""}${gap.toFixed(1)}%`;
+    valGap.style.color = Math.abs(gap) < 0.7 ? colLRAS : (gap < 0 ? colRose : colSRAS);
+    valUnemp.textContent = `${unemp.toFixed(1)}%`;
+
+    let regime = t.regBal, regCol = colLRAS;
+    if (gap <= -0.8 && eqPi >= 2.8) { regime = t.regStag; regCol = colRose; insightEl.textContent = t.insStag(eqPi.toFixed(1), gap.toFixed(1)); }
+    else if (gap >= 0.8 && eqPi >= 2.5) { regime = t.regBoom; regCol = colSRAS; insightEl.textContent = t.insBoom(eqPi.toFixed(1), gap.toFixed(1), unemp.toFixed(1)); }
+    else if (gap <= -0.8) { regime = t.regRec; regCol = colRose; insightEl.textContent = t.insRec(eqPi.toFixed(1), gap.toFixed(1), unemp.toFixed(1)); }
+    else if (gap >= 0.8) { regime = t.regGold; regCol = colLRAS; insightEl.textContent = t.insBoom(eqPi.toFixed(1), gap.toFixed(1), unemp.toFixed(1)); }
+    else { insightEl.textContent = t.insBal(eqPi.toFixed(1), unemp.toFixed(1)); }
+    valRegime.textContent = regime;
+    valRegime.style.color = regCol;
+
+    svg.replaceChildren();
+    const defs = svgEl("defs");
+    const clip = svgEl("clipPath", { id: "macroClip" });
+    clip.append(svgEl("rect", { x: PAD.l, y: PAD.t, width: PW, height: PH }));
+    defs.append(clip);
+    svg.append(defs);
+
+    // Grid & axes
+    for (let pi = 0; pi <= PIMAX; pi += 2) {
+      const yy = yOf(pi);
+      svg.append(svgEl("line", { x1: PAD.l, y1: yy, x2: W - PAD.r, y2: yy, stroke: pi === 0 ? colAxis : colGrid, "stroke-width": pi === 0 ? 1.3 : 1 }));
+      svg.append(svgEl("text", { x: PAD.l - 9, y: yy + 4, "text-anchor": "end", fill: colMuted, "font-size": 11 }, `${pi}%`));
+    }
+    for (let y = 85; y <= 115; y += 5) {
+      const xx = xOf(y);
+      svg.append(svgEl("line", { x1: xx, y1: PAD.t, x2: xx, y2: H - PAD.b, stroke: y === YMIN ? colAxis : colGrid, "stroke-width": 1 }));
+      svg.append(svgEl("text", { x: xx, y: H - PAD.b + 17, "text-anchor": "middle", fill: y === 100 ? colLRAS : colMuted, "font-size": 11, "font-weight": y === 100 ? 650 : 450 }, y === 100 ? "Y*(100)" : String(y)));
+    }
+    svg.append(svgEl("text", { x: PAD.l - 34, y: PAD.t + PH / 2, transform: `rotate(-90 ${PAD.l - 34} ${PAD.t + PH / 2})`, "text-anchor": "middle", fill: colMuted, "font-size": 11.2, "font-weight": 550 }, t.axisPi));
+    svg.append(svgEl("text", { x: PAD.l + PW / 2, y: H - 5, "text-anchor": "middle", fill: colMuted, "font-size": 11.2, "font-weight": 550 }, t.axisY));
+
+    const gPlot = svgEl("g", { "clip-path": "url(#macroClip)" });
+
+    // Shaded Output Gap strip
+    if (Math.abs(gap) > 0.35) {
+      const gx = Math.min(xOf(eqY), xOf(Y_POT));
+      const gw = Math.abs(xOf(eqY) - xOf(Y_POT));
+      gPlot.append(svgEl("rect", {
+        x: gx, y: PAD.t, width: gw, height: PH,
+        fill: gap < 0 ? colGapNeg : colGapPos
+      }));
+    }
+
+    // LRAS vertical line
+    gPlot.append(svgEl("line", { x1: xOf(Y_POT), y1: PAD.t, x2: xOf(Y_POT), y2: H - PAD.b, stroke: colLRAS, "stroke-width": 2.1, "stroke-dasharray": "6 4" }));
+
+    // Baseline faint AD0 & SRAS0
+    const drawCurve = (fn, color, width, dash, opacity) => {
+      const x1 = YMIN, x2 = YMAX;
+      gPlot.append(svgEl("line", {
+        x1: xOf(x1), y1: yOf(fn(x1)), x2: xOf(x2), y2: yOf(fn(x2)),
+        stroke: color, "stroke-width": width, "stroke-dasharray": dash || "none", "stroke-opacity": opacity
+      }));
+    };
+    const ad0 = (y) => PI_TGT + B_AD * (Y_POT - y);
+    const as0 = (y) => PI_TGT + B_AS * (y - Y_POT);
+    const ad1 = (y) => PI_TGT + B_AD * (Y_POT - y) + adShift;
+    const as1 = (y) => PI_TGT + B_AS * (y - Y_POT) + shock;
+
+    if (Math.abs(adShift) > 0.15) drawCurve(ad0, colAD, 1.5, "4 4", 0.32);
+    if (Math.abs(shock) > 0.15) drawCurve(as0, colSRAS, 1.5, "4 4", 0.32);
+
+    drawCurve(ad1, colAD, 2.8, null, 1);
+    drawCurve(as1, colSRAS, 2.8, null, 1);
+    svg.append(gPlot);
+
+    // Curve labels hugging their actual lines inside margins
+    svg.append(svgEl("text", { x: xOf(Y_POT) + 6, y: PAD.t + 14, fill: colLRAS, "font-size": 11.5, "font-weight": 650 }, "LRAS"));
+    const adLabelPi = 0.65;
+    const adLabelYVal = clamp(Y_POT + (PI_TGT + adShift - adLabelPi) / B_AD, YMIN + 2, YMAX - 2.5);
+    svg.append(svgEl("text", {
+      x: xOf(adLabelYVal) + 12, y: yOf(ad1(adLabelYVal)) - 4,
+      fill: colAD, stroke: colCard, "stroke-width": 3.5, "paint-order": "stroke",
+      "font-size": 12.5, "font-weight": 700
+    }, "AD"));
+    const asLabelPi = 7.15;
+    const asLabelYVal = clamp(Y_POT + (asLabelPi - PI_TGT - shock) / B_AS, YMIN + 3, YMAX - 3.5);
+    svg.append(svgEl("text", {
+      x: xOf(asLabelYVal) + 10, y: yOf(as1(asLabelYVal)) + 14,
+      fill: colSRAS, stroke: colCard, "stroke-width": 3.5, "paint-order": "stroke",
+      "font-size": 12.5, "font-weight": 700
+    }, "SRAS"));
+
+    // Equilibrium projections & point
+    svg.append(svgEl("line", { x1: PAD.l, y1: yOf(eqPi), x2: xOf(eqY), y2: yOf(eqPi), stroke: colMuted, "stroke-dasharray": "3 3", "stroke-width": 1.1 }));
+    svg.append(svgEl("line", { x1: xOf(eqY), y1: yOf(eqPi), x2: xOf(eqY), y2: H - PAD.b, stroke: colMuted, "stroke-dasharray": "3 3", "stroke-width": 1.1 }));
+    svg.append(svgEl("circle", { cx: xOf(eqY), cy: yOf(eqPi), r: 5.5, fill: colInk, stroke: colCard, "stroke-width": 2.2 }));
+    const lblOffX = eqY > 107 ? -10 : 10;
+    const lblAnchor = eqY > 107 ? "end" : "start";
+    svg.append(svgEl("text", {
+      x: xOf(eqY) + lblOffX, y: Math.max(PAD.t + 26, yOf(eqPi) - 9),
+      "text-anchor": lblAnchor, fill: colInk,
+      stroke: colCard, "stroke-width": 3.8, "paint-order": "stroke",
+      "font-size": 11.8, "font-weight": 650
+    }, `E (Y=${eqY.toFixed(1)}, π=${eqPi.toFixed(1)}%)`));
+  }
+
+  rateRange.oninput = () => { rate = Number(rateRange.value); activeSc = ""; render(); };
+  fiscalRange.oninput = () => { fiscal = Number(fiscalRange.value); activeSc = ""; render(); };
+  shockRange.oninput = () => { shock = Number(shockRange.value); activeSc = ""; render(); };
+
+  function applyScenario(key) {
+    activeSc = key;
+    const s = SCENARIOS[key];
+    rate = s.rate; fiscal = s.fiscal; shock = s.shock;
+    rateRange.value = String(rate);
+    fiscalRange.value = String(fiscal);
+    shockRange.value = String(shock);
+    render();
+  }
+
+  document.querySelectorAll("[data-sc]").forEach(btn => {
+    btn.onclick = () => applyScenario(btn.dataset.sc);
+  });
+  document.getElementById("resetBtn").onclick = () => applyScenario("eq");
+  document.querySelectorAll("[data-lang]").forEach(btn => {
+    btn.onclick = () => { lang = btn.dataset.lang; render(); };
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

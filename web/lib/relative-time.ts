@@ -50,7 +50,8 @@ export function formatRelativeTime(timestamp: number, locale: string): string {
     formatter = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
   }
   const abs = Math.abs(diffSeconds);
-  if (abs < 60) return formatter.format(diffSeconds, "second");
+  // "15 seconds ago" is out of date before it is read; this says "now".
+  if (abs < 60) return formatter.format(0, "second");
   // Truncate toward zero: 3599 s is "59 minutes ago", never "60 minutes
   // ago"; rounding up would also print "24 hours" for 23:59:59.
   if (abs < 3600)
@@ -66,4 +67,18 @@ export function formatRelativeTime(timestamp: number, locale: string): string {
   if (abs < 31536000)
     return formatter.format(Math.trunc(diffSeconds / 2592000), "month");
   return formatter.format(Math.trunc(diffSeconds / 31536000), "year");
+}
+
+/** A month heading for older records: "November", with the year once it is not this one. */
+export function formatMonth(timestamp: number, locale: string): string {
+  const date = new Date(timestamp * 1000);
+  const options: Intl.DateTimeFormatOptions =
+    date.getFullYear() === new Date().getFullYear()
+      ? { month: "long" }
+      : { year: "numeric", month: "long" };
+  try {
+    return new Intl.DateTimeFormat(locale || "en", options).format(date);
+  } catch {
+    return new Intl.DateTimeFormat("en", options).format(date);
+  }
 }

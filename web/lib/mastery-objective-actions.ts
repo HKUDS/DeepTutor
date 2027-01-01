@@ -32,3 +32,20 @@ export function deferMasteryObjective(
     "defer objective",
   );
 }
+
+/** ``deferredAt`` names the deferral the learner saw; a newer one is kept. */
+export function resumeMasteryObjective(
+  pathId: string,
+  objectiveId: string,
+  deferredAt: number,
+): Promise<{ status: string; path_revision: number; map: MasteryMap }> {
+  return masteryJson(
+    `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/objectives/${encodeURIComponent(objectiveId)}/resume`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ deferred_at: deferredAt }),
+    },
+    "resume objective",
+  );
+}

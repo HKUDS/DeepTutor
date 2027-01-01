@@ -14,6 +14,7 @@ from deeptutor.api.routers.auth import require_auth
 from deeptutor.multi_user.session_handoff import is_loopback_host
 from deeptutor.services.auth import TokenPayload
 from deeptutor.services.workspace import WorkspaceError, get_content_workspace_service
+from deeptutor.services.workspace.activity import run_workspace_operation
 from deeptutor.services.workspace.render_storage import (
     clean_render_storage,
     inspect_chat_exec_output,
@@ -102,10 +103,8 @@ async def clean_render_cache(
                 payload.fingerprint,
             )
 
-    task = asyncio.create_task(perform())
-    task.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
     try:
-        return await asyncio.shield(task)
+        return await run_workspace_operation(perform())
     except (WorkspaceError, OSError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -185,10 +184,8 @@ async def remove_chat_output_file(
                 payload.fingerprint,
             )
 
-    task = asyncio.create_task(perform())
-    task.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
     try:
-        return await asyncio.shield(task)
+        return await run_workspace_operation(perform())
     except (WorkspaceError, OSError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 

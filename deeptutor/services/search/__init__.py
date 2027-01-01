@@ -121,11 +121,18 @@ def _run_provider(
     query: str,
     provider_kwargs: dict[str, Any],
 ) -> tuple[WebSearchResponse, bool]:
-    """Run one query through *provider_name*, also reporting answer support."""
+    """Run one query, also reporting whether the provider answered it itself."""
     search_provider = get_provider(provider_name, **provider_kwargs)
     _logger.info(f"[{search_provider.name}] Searching: {query[:50]}...")
     response = search_provider.search(query, **provider_kwargs)
-    return response, search_provider.supports_answer
+    # A provider that can write answers does not always write one.
+    response.answer = (response.answer or "").strip()
+    supports_answer = search_provider.supports_answer and bool(response.answer)
+    if not supports_answer:
+        limit = provider_kwargs["max_results"]
+        response.search_results = response.search_results[:limit]
+        response.citations = response.citations[:limit]
+    return response, supports_answer
 
 
 def web_search(
@@ -169,6 +176,7 @@ def web_search(
         )
 
     api_key, base_url = _credentials_for(provider_name, resolved)
+    api_key = provider_kwargs.get("api_key") or api_key
     base_url = provider_kwargs.get("base_url") or base_url
     missing = search_missing_credential(provider_name, api_key, base_url)
     if missing:
