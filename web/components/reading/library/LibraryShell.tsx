@@ -81,7 +81,7 @@ export function LibraryShell({
         </button>
       }
       tabs={
-        <nav className="mt-5 flex gap-1 border-b border-[var(--border)]">
+        <nav data-inner-tabs className="mt-5 flex gap-1 border-b border-[var(--border)]">
           <ViewTab
             href={scopedUrl(READING_HOME)}
             label={t('Collections')}

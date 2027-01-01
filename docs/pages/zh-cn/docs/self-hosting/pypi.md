@@ -4,15 +4,15 @@ description: 说明模块化 full 安装与旧包迁移，并在升级时保留�
 quadrant: how-to
 ---
 
-本页介绍 **1.7.x** 模块化包（当前发布版本为 1.7.6）及从 **1.6.15** 旧布局迁移的方法。Web 应用选择 full 安装范围，终端聊天可只安装 core。要体验当前开发版功能，请[从源码安装](/zh-cn/docs/self-hosting/source/)，或在独立环境构建、安装完整且版本一致的本地 wheel 家族。
+本页介绍 **1.8.x** 模块化包（当前发布版本为 1.8.0）及从 **1.6.15** 旧布局迁移的方法。Web 应用选择 full 安装范围，终端聊天可只安装 core。要体验当前开发版功能，请[从源码安装](/zh-cn/docs/self-hosting/source/)，或在独立环境构建、安装完整且版本一致的本地 wheel 家族。
 
-1.6.15 完整包包含 Web 与 CLI。1.7.x 家族中，**`deeptutor` 提供 core CLI/SDK**，**`deeptutor-cli` 是兼容别名**，完整 Web 应用使用 **`deeptutor[full]`**。功能 wheel 必须与 core 同版本。当前开发环境使用 Python 3.11–3.14 与 Node.js 22 LTS。
+1.6.15 完整包包含 Web 与 CLI。1.8.x 家族中，**`deeptutor` 提供 core CLI/SDK**，**`deeptutor-cli` 是兼容别名**，完整 Web 应用使用 **`deeptutor[full]`**。功能 wheel 必须与 core 同版本。当前开发环境使用 Python 3.11–3.14 与 Node.js 22 LTS。
 
 ## 安装
 
 ```bash
 mkdir -p my-deeptutor && cd my-deeptutor
-python -m pip install "deeptutor[full]==1.7.6"
+python -m pip install "deeptutor[full]==1.8.0"
 deeptutor init     # 提示输入端口 + LLM 提供商 + 可选 embedding/search
 deeptutor start    # 同时启动后端 + 前端；保持终端开着
 ```
@@ -27,16 +27,16 @@ deeptutor start    # 同时启动后端 + 前端；保持终端开着
 
 `deeptutor start` 之后，打开终端里打印的前端地址 —— 默认是 <http://127.0.0.1:3782>。按 `Ctrl+C` 同时停掉后端和前端。
 
-> 跳过 `deeptutor init` 也行，应用会以默认端口和空配置启动，之后可到 **设置 → 模型与服务** 配置 提供方、语言模型、Task Models、Embedding、Search、语音与多模态生成。
+> 跳过 `deeptutor init` 也行，应用会以默认端口和空配置启动，之后可到 **设置 → 模型与服务** 配置快速配置、模型配置、语言模型、嵌入模型、搜索、语音与多模态生成。
 
 ## 模块化包发布后的安装
 
-使用 1.7.x wheel 家族时，在独立 wheel 环境选择所需的安装范围：
+使用 1.8.x wheel 家族时，在独立 wheel 环境选择所需的安装范围：
 
 ```bash
-python -m pip install "deeptutor[full]==1.7.6"  # Web、CLI 与功能模块
+python -m pip install "deeptutor[full]==1.8.0"  # Web、CLI 与功能模块
 # 或只安装 core：
-python -m pip install "deeptutor==1.7.6"
+python -m pip install "deeptutor==1.8.0"
 ```
 
 迁移旧 `deeptutor-cli` 时，先停止应用、备份运行目录，并在安装新家族**之前**执行 `python -m pip uninstall deeptutor-cli`。旧 wheel 拥有新 core 需要的文件，一次性升级可能造成文件被删除。保留 `DEEPTUTOR_HOME`，重启前运行 `python -m pip check` 和 `deeptutor module list`。仅升级裸 core 不会保留完整应用安装范围。
@@ -53,7 +53,7 @@ pip install -U "deeptutor[full]==<version>"
 
 ## 可选 extras
 
-已发布的 1.6.15 完整 wheel 包含 Web 与 CLI；1.7.x 家族改用 `[full]` 选择这些模块。附加能力按 extras 安装 —— 例如全部内置 Partner channel SDK（WeCom、QQ、Slack、飞书、Telegram、钉钉等）：
+已发布的 1.6.15 完整 wheel 包含 Web 与 CLI；1.8.x 家族改用 `[full]` 选择这些模块。附加能力按 extras 安装 —— 例如全部内置 Partner channel SDK（WeCom、QQ、Slack、飞书、Telegram、钉钉等）：
 
 ```bash
 pip install -U "deeptutor[partners]"
@@ -91,6 +91,7 @@ my-deeptutor/
         │   ├── graphrag.json
         │   ├── lightrag.json
         │   ├── lightrag_server.json
+        │   ├── zotero.json
         │   ├── main.yaml
         │   └── agents.yaml
         └── workspace/
@@ -130,7 +131,7 @@ deeptutor start
 | 文件 | 用途 |
 |------|------|
 | `model_catalog.json` | Connections，以及 LLM、task、embedding、search、TTS、STT、图像与视频服务的 profiles |
-| `document_parsing.json`、`pageindex.json`、`ima.json`、`llamaindex.json`、`graphrag.json`、`lightrag.json`、`lightrag_server.json` | 文档解析与知识库引擎设置 |
+| `document_parsing.json`、`pageindex.json`、`ima.json`、`llamaindex.json`、`graphrag.json`、`lightrag.json`、`lightrag_server.json`、`zotero.json` | 文档解析、知识库引擎与 Zotero 同步设置 |
 | `system.json` | 后端 / 前端端口、对外 API base、CORS、SSL 校验、附件目录与上传/提取上限 |
 | `auth.json` | 可选的认证开关、用户名、密码哈希、token / cookie 设置 |
 | `integrations.json` | 可选的 PocketBase 与 sidecar 集成设置 |

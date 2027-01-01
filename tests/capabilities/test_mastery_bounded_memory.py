@@ -9,12 +9,14 @@ import pytest
 
 from deeptutor.capabilities.mastery.history import project_mastery_replay
 from deeptutor.capabilities.mastery.memory import MasteryContextBuilder
+from deeptutor.services.llm.config import LLMConfig
 from deeptutor.services.session.context_builder import (
     ContextBuilder,
     _ContextSummaryAgent,
     count_tokens,
 )
 from deeptutor.services.session.model_history import normalize_model_turn
+from deeptutor.services.session.scope import StoreScope
 
 
 @pytest.fixture(autouse=True)
@@ -24,12 +26,31 @@ def isolated_agent_settings(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def fresh_truncation_backoff():
+def agent_settings_dir(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        "deeptutor.services.config.loader.get_runtime_settings_dir", lambda _root: tmp_path
+    )
+    return tmp_path
+
+
+def set_response_budget(settings_dir, max_tokens):
+    (settings_dir / "agents.yaml").write_text(
+        f"capabilities:\n  chat:\n    responding:\n      max_tokens: {max_tokens}\n",
+        encoding="utf-8",
+    )
+
+
+@pytest.fixture(autouse=True)
+def fresh_memory_backoff():
     from deeptutor.capabilities.mastery import memory as memory_module
 
+    memory_module._truncation_retries.clear()
     memory_module._truncation_backoff.clear()
+    memory_module._invalid_response_backoff.clear()
     yield
+    memory_module._truncation_retries.clear()
     memory_module._truncation_backoff.clear()
+    memory_module._invalid_response_backoff.clear()
 
 
 def records(n=8, padding=2000):
@@ -79,6 +100,7 @@ def records(n=8, padding=2000):
 
 def store_for(rows, summary="", watermark=0):
     store = MagicMock()
+    store.store_scope = StoreScope("test", "memory-store", "learner")
     store.get_session = AsyncMock(
         return_value={"compressed_summary": summary, "summary_up_to_msg_id": watermark}
     )
@@ -140,7 +162,7 @@ async def test_large_window_does_not_postpone_tutoring_compaction_and_recent_pai
 
 
 @pytest.mark.asyncio
-async def test_summary_failure_bounds_inline_history_preserves_exact_recall_and_watermark():
+async def test_summary_failure_bounds_inline_history_preserves_exact_recall_and_watermark(caplog):
     rows = records()
     store = store_for(rows)
     builder = MasteryContextBuilder(store)
@@ -150,6 +172,7 @@ async def test_summary_failure_bounds_inline_history_preserves_exact_recall_and_
         llm_config=SimpleNamespace(model="gpt-6.1-sol", context_window=272000, max_tokens=8192),
     )
     store.update_summary.assert_not_awaited()
+    assert "invalid memory" not in caplog.text
     assert built.token_count <= built.budget
     assert all(f"example {i} failed" in json.dumps(built.history_sources) for i in range(8))
     assert "example 7 failed" in json.dumps(built.model_history)
@@ -347,11 +370,12 @@ async def test_one_oversized_exchange_uses_exact_recall_without_cutting_tool_pai
     original = deepcopy(rows)
     store = store_for(rows)
     builder = MasteryContextBuilder(store)
-    builder._summarize = AsyncMock(side_effect=ValueError("invalid memory"))
+    builder._summarize = AsyncMock(return_value=("", []))
     result = await builder.build(
         session_id="s",
         llm_config=SimpleNamespace(model="gpt-6.1-sol", context_window=272000, max_tokens=8192),
     )
+    builder._summarize.assert_not_awaited()
     store.update_summary.assert_not_awaited()
     assert result.token_count <= result.budget
     assert "hs-tutor-2" in json.dumps(result.model_history)
@@ -389,7 +413,7 @@ async def test_trailing_memory_snapshot_counts_toward_tutoring_budget():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("configured_limit, saved", [(8192, True), (3000, False)])
 async def test_reasoning_allowance_does_not_replace_the_retained_memory_budget(
-    monkeypatch, configured_limit, saved
+    monkeypatch, agent_settings_dir, configured_limit, saved
 ):
     """A 4k combined reasoning/output cap repeatedly cut off live JSON memory."""
     from deeptutor.capabilities.mastery.memory import archive_id
@@ -401,6 +425,7 @@ async def test_reasoning_allowance_does_not_replace_the_retained_memory_budget(
         yield memory([archive_id(g) for g in history_groups(builder._summary_rows)])
 
     monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    set_response_budget(agent_settings_dir, configured_limit)
     store = store_for(records())
     builder = MasteryContextBuilder(store)
     result = await builder.build(
@@ -428,21 +453,114 @@ def _truncating_stream(monkeypatch, calls, *, truncate=lambda kwargs: True):
     return builder_rows
 
 
-async def _build(builder_rows, store, *, max_tokens=4096, model="reasoning-model"):
+async def _build(builder_rows, store, *, model="reasoning-model"):
     builder = MasteryContextBuilder(store)
     builder_rows[:] = [builder]
     return await builder.build(
         session_id="s",
-        llm_config=SimpleNamespace(model=model, context_window=272000, max_tokens=max_tokens),
+        llm_config=LLMConfig(model=model, api_key="sk-test", context_window=272000),
     )
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("configured_limit", "request_limit", "prompt_target"),
+    [
+        (1, 256, 204),
+        (0, 256, 204),
+        (-10, 256, 204),
+        (384.75, 384, 307),
+        ("invalid", 8000, 4915),
+        (".inf", 8000, 4915),
+        (4000, 4000, 3200),
+        (8000, 8000, 4915),
+        (16000, 16000, 4915),
+        (32000, 16384, 4915),
+    ],
+)
+async def test_memory_request_budget_tracks_the_configured_limit(
+    monkeypatch, agent_settings_dir, configured_limit, request_limit, prompt_target
+):
+    calls = []
+
+    def truncate(request):
+        assert f"under {prompt_target} tokens." in request["user_prompt"]
+        return False
+
+    holder = _truncating_stream(monkeypatch, calls, truncate=truncate)
+    store = store_for(records())
+
+    set_response_budget(agent_settings_dir, configured_limit)
+    await _build(holder, store)
+
+    assert calls == [request_limit]
+    store.update_summary.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_truncation_retries_a_smaller_prefix_without_skipping_exchanges(monkeypatch):
+    from deeptutor.capabilities.mastery.memory import archive_id
+    from deeptutor.services.session.model_history import history_groups
+
+    holder, attempted = [], []
+
+    async def stream(_self, **kwargs):
+        ids = [archive_id(g) for g in history_groups(holder[0]._summary_rows)]
+        attempted.append(ids)
+        kwargs["outcome"].finish_reason = "length" if len(ids) > 1 else "stop"
+        yield memory(ids)
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    rows = records(n=26)
+    prior = memory(["hs-tutor-40"])
+    store = store_for(rows, summary=prior, watermark=40)
+
+    await _build(holder, store)
+    store.update_summary.assert_not_awaited()
+    result = await _build(holder, store)
+
+    assert attempted == [["hs-tutor-42", "hs-tutor-44", "hs-tutor-46"], ["hs-tutor-42"]]
+    store.update_summary.assert_awaited_once()
+    _, saved, mark = store.update_summary.await_args.args
+    assert mark == 42 and json.loads(saved)["covered_archive_ids"] == ["hs-tutor-42"]
+    assert "example 21 failed" in result.history_sources["hs-tutor-44"]
+    assert result.token_count <= result.budget
+
+    store.get_session.return_value = {"compressed_summary": saved, "summary_up_to_msg_id": mark}
+    await _build(holder, store)
+    assert attempted[-1] == ["hs-tutor-44"]
+    assert store.update_summary.await_args.args[2] == 44
+
+
+@pytest.mark.asyncio
+async def test_invalid_memory_can_cool_down_after_a_truncated_batch_shrinks(monkeypatch):
+    from deeptutor.services.session.model_history import history_groups
+
+    holder, batch_sizes = [], []
+
+    async def stream(_self, **kwargs):
+        batch_sizes.append(len(history_groups(holder[0]._summary_rows)))
+        kwargs["outcome"].finish_reason = "length" if len(batch_sizes) == 2 else "stop"
+        yield "not json"
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    store = store_for(records(n=26), summary=memory(["hs-tutor-40"]), watermark=40)
+    for _ in range(5):
+        result = await _build(holder, store)
+        assert result.token_count <= result.budget
+
+    # One invalid response to the original batch allows a second call, which
+    # truncates. The smaller batch then gets its own two invalid responses.
+    assert batch_sizes == [3, 3, 1, 1]
+    store.update_summary.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_a_truncated_memory_is_not_retried_on_every_turn(monkeypatch):
-    """The same call, model and limit would be cut off again after another long wait."""
+    """A single exchange cannot be reduced further."""
     calls = []
     holder = _truncating_stream(monkeypatch, calls)
-    store = store_for(records())
+    store = store_for(records(padding=4400))
 
     first = await _build(holder, store)
     second = await _build(holder, store)
@@ -456,19 +574,23 @@ async def test_a_truncated_memory_is_not_retried_on_every_turn(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_raising_the_output_limit_retries_without_waiting_out_the_backoff(monkeypatch):
+async def test_raising_the_output_limit_retries_without_waiting_out_the_backoff(
+    monkeypatch, agent_settings_dir
+):
     calls = []
     holder = _truncating_stream(
         monkeypatch, calls, truncate=lambda kwargs: kwargs["max_tokens"] < 5000
     )
-    store = store_for(records())
+    store = store_for(records(n=2, padding=4400))
 
-    await _build(holder, store, max_tokens=4096)
-    await _build(holder, store, max_tokens=4096)
+    set_response_budget(agent_settings_dir, 4096)
+    await _build(holder, store)
+    await _build(holder, store)
     assert len(calls) == 1
     store.update_summary.assert_not_awaited()
 
-    await _build(holder, store, max_tokens=8192)
+    set_response_budget(agent_settings_dir, 8192)
+    await _build(holder, store)
     assert len(calls) == 2
     assert store.update_summary.await_count == 1
 
@@ -479,7 +601,7 @@ async def test_the_backoff_expires(monkeypatch):
 
     calls = []
     holder = _truncating_stream(monkeypatch, calls)
-    store = store_for(records())
+    store = store_for(records(padding=4400))
     now = [1000.0]
     monkeypatch.setattr(memory_module.time, "monotonic", lambda: now[0])
 
@@ -494,8 +616,162 @@ async def test_the_backoff_expires(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_other_failures_are_still_retried_every_turn(monkeypatch):
+async def test_single_exchange_truncation_cools_down_each_sqlite_branch(monkeypatch, tmp_path):
+    from deeptutor.capabilities.mastery import memory as memory_module
+    from deeptutor.services.session.model_history import history_groups
+    from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+
+    now = [1000.0]
+    monkeypatch.setattr(memory_module.time, "monotonic", lambda: now[0])
+    store = SQLiteSessionStore(tmp_path / "branches.db")
+    await store.create_session(session_id="s")
+    root = await store.add_message("s", "user", "First question")
+    mark = await store.add_message("s", "assistant", "First answer", parent_message_id=root)
+    prior = "Legacy prose: learner prefers smaller examples."
+    await store.update_summary("s", prior, mark)
+
+    archive_ids, leaves = [], []
+    for branch in ("A", "B"):
+        parent = mark
+        for number in range(4):
+            question = f"Question {branch}{number}"
+            answer = f"Answer {branch}{number}" + " token" * 10_100
+            user = await store.add_message("s", "user", question, parent_message_id=parent)
+            parent = await store.add_message(
+                "s",
+                "assistant",
+                answer,
+                parent_message_id=user,
+                metadata={
+                    "model_turn": {
+                        "version": 1,
+                        "messages": [
+                            {"role": "user", "content": question},
+                            {"role": "assistant", "content": answer},
+                        ],
+                        "system": "Tutor",
+                        "tools": [],
+                    }
+                },
+            )
+            if number == 0:
+                archive_ids.append(f"hs-tutor-{parent}")
+        leaves.append(parent)
+
+    attempts = []
+    config = LLMConfig(model="reasoning-model", api_key="sk-test", context_window=272000)
+
+    async def stream(_self, **kwargs):
+        ids = [memory_module.archive_id(group) for group in history_groups(builder._summary_rows)]
+        attempts.append(ids)
+        kwargs["outcome"].finish_reason = "length"
+        yield memory(ids)
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+
+    async def visit(branch):
+        nonlocal builder
+        builder = MasteryContextBuilder(store)
+        result = await builder.build(
+            session_id="s", leaf_message_id=leaves[branch], llm_config=config
+        )
+        session = await store.get_session("s")
+        assert session["summary_up_to_msg_id"] == mark
+        assert session["compressed_summary"] == prior
+        assert result.token_count <= result.budget
+        assert archive_ids[branch] in result.history_sources
+        assert archive_ids[1 - branch] not in result.history_sources
+
+    builder = None
+    for index, branch in enumerate((0, 0, 1, 1, 0, 1)):
+        now[0] = 1000.0 + index
+        await visit(branch)
+    first, second = ([archive] for archive in archive_ids)
+    assert attempts == [first, second]
+
+    now[0] = 1000.0 + memory_module._TRUNCATION_BACKOFF_SECONDS
+    await visit(0)
+    await visit(1)
+    assert attempts == [first, second, first]
+    now[0] += 2
+    await visit(1)
+    assert attempts == [first, second, first, second]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invalid_response", ["not json", memory([])])
+async def test_repeated_invalid_memory_backs_off_with_exact_recall(monkeypatch, invalid_response):
     calls = []
+
+    async def stream(_self, **kwargs):
+        calls.append(kwargs["max_tokens"])
+        kwargs["outcome"].finish_reason = "stop"
+        yield invalid_response
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    store = store_for(records())
+    for _ in range(3):
+        result = await MasteryContextBuilder(store).build(
+            session_id="s",
+            llm_config=SimpleNamespace(
+                model="reasoning-model", context_window=272000, max_tokens=4096
+            ),
+        )
+        assert result.token_count <= result.budget
+        assert "example 0 failed" in json.dumps(result.history_sources)
+    assert len(calls) == 2
+    store.update_summary.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_invalid_response_retries_after_cooldown_and_clears_on_success(monkeypatch):
+    import deeptutor.capabilities.mastery.memory as memory_module
+    from deeptutor.services.session.model_history import history_groups
+
+    now = [1000.0]
+    monkeypatch.setattr(memory_module.time, "monotonic", lambda: now[0])
+    calls = []
+    holder = []
+    store = store_for(records())
+
+    async def stream(_self, **kwargs):
+        calls.append(kwargs["max_tokens"])
+        kwargs["outcome"].finish_reason = "stop"
+        if len(calls) == 3:
+            yield memory(
+                [memory_module.archive_id(g) for g in history_groups(holder[0]._summary_rows)]
+            )
+        else:
+            yield "not json"
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    await _build(holder, store)
+    await _build(holder, store)
+    now[0] += memory_module._INVALID_RESPONSE_BACKOFF_SECONDS - 1
+    await _build(holder, store)
+    assert len(calls) == 2
+    store.update_summary.assert_not_awaited()
+
+    now[0] += 2
+    await _build(holder, store)
+    assert len(calls) == 3
+    store.update_summary.assert_awaited_once()
+
+    # This test store intentionally returns the old watermark again. A valid
+    # response cleared the retry state, so both new attempts are permitted.
+    await _build(holder, store)
+    await _build(holder, store)
+    assert len(calls) == 5
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["model", "limit", "history"])
+async def test_invalid_response_backoff_only_covers_the_same_request(
+    monkeypatch, agent_settings_dir, change
+):
+    calls = []
+    rows = records()
+    store = store_for(rows)
 
     async def stream(_self, **kwargs):
         calls.append(kwargs["max_tokens"])
@@ -503,15 +779,185 @@ async def test_other_failures_are_still_retried_every_turn(monkeypatch):
         yield "not json"
 
     monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
-    store = store_for(records())
-    for _ in range(2):
-        await MasteryContextBuilder(store).build(
-            session_id="s",
-            llm_config=SimpleNamespace(
-                model="reasoning-model", context_window=272000, max_tokens=4096
-            ),
-        )
+    holder = []
+    await _build(holder, store)
+    await _build(holder, store)
+    await _build(holder, store)
     assert len(calls) == 2
+
+    build_kwargs = {}
+    if change == "model":
+        build_kwargs["model"] = "other-model"
+    elif change == "limit":
+        set_response_budget(agent_settings_dir, 8192)
+    else:
+        modified = deepcopy(rows)
+        modified[1]["metadata"]["model_turn"]["messages"][0]["content"] = "Revised first exchange."
+        store.get_messages_for_context.return_value = modified
+    await _build(holder, store, **build_kwargs)
+    assert len(calls) == 3
+    store.update_summary.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_invalid_response_backoff_isolated_by_workspace_store(monkeypatch):
+    calls = []
+
+    async def stream(_self, **kwargs):
+        calls.append(kwargs["user_prompt"])
+        kwargs["outcome"].finish_reason = "stop"
+        yield "not json"
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    first = store_for(records())
+    second = store_for(records())
+    first.store_scope = StoreScope("sqlite", "/workspace/first/chat_history.db", "learner")
+    second.store_scope = StoreScope("sqlite", "/workspace/second/chat_history.db", "learner")
+    await _build([], first)  # session ID and archive IDs are the same in each DB
+    await _build([], first)
+    await _build([], first)
+    assert len(calls) == 2
+    await _build([], second)
+    assert len(calls) == 3
+    assert calls[0] == calls[2]
+    first.update_summary.assert_not_awaited()
+    second.update_summary.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_invalid_response_backoff_isolated_between_sqlite_databases(monkeypatch, tmp_path):
+    from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+
+    calls = []
+
+    async def stream(_self, **kwargs):
+        calls.append(kwargs["user_prompt"])
+        kwargs["outcome"].finish_reason = "stop"
+        yield "not json"
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    stores = [SQLiteSessionStore(tmp_path / name / "chat_history.db") for name in ("a", "b")]
+    for store in stores:
+        await store.create_session(session_id="s")
+        for row in records():
+            await store.add_message("s", row["role"], row["content"], metadata=row.get("metadata"))
+    for _ in range(3):
+        await _build([], stores[0])
+    assert len(calls) == 2
+    await _build([], stores[1])
+    assert len(calls) == 3
+    assert calls[0] == calls[2]
+    for store in stores:
+        session = await store.get_session("s")
+        assert session["summary_up_to_msg_id"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["api_key", "extra_headers"])
+async def test_invalid_response_backoff_respects_provider_account_changes(monkeypatch, change):
+    from deeptutor.capabilities.mastery import memory as memory_module
+    from deeptutor.services.llm.config import (
+        LLMConfig,
+        get_llm_config,
+        reset_scoped_llm_config,
+        set_scoped_llm_config,
+    )
+
+    calls = []
+
+    async def stream(agent, **kwargs):
+        calls.append((agent.api_key, get_llm_config().extra_headers))
+        kwargs["outcome"].finish_reason = "stop"
+        yield "not json"
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    store = store_for(records())
+    config = LLMConfig(
+        model="reasoning-model",
+        api_key=["first-test-key"],
+        base_url="https://example.test/v1",
+        extra_headers={"X-Account": "first-test-account"},
+        context_window=272000,
+        max_tokens=4096,
+    )
+
+    async def build(current):
+        token = set_scoped_llm_config(current)
+        try:
+            return await MasteryContextBuilder(store).build(session_id="s", llm_config=current)
+        finally:
+            reset_scoped_llm_config(token)
+
+    for _ in range(3):
+        await build(config)
+    assert len(calls) == 2
+    new_value = ["second-test-key"] if change == "api_key" else {"X-Account": "second-test-account"}
+    await build(config.model_copy(update={change: new_value}))
+    assert len(calls) == 3
+    assert calls[0] != calls[-1]
+    cache = repr(memory_module._invalid_response_backoff)
+    assert all(
+        secret not in cache
+        for secret in (
+            "first-test-key",
+            "second-test-key",
+            "first-test-account",
+            "second-test-account",
+        )
+    )
+    store.update_summary.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_invalid_response_backoff_is_bounded_and_actual_instruction_changes_retry(
+    monkeypatch,
+):
+    from deeptutor.capabilities.mastery import memory as memory_module
+
+    calls = []
+
+    async def invalid(*_args, **kwargs):
+        calls.append(kwargs["source_text"])
+        return "not json", []
+
+    monkeypatch.setattr(ContextBuilder, "_summarize", invalid)
+    monkeypatch.setattr(memory_module, "_INVALID_RESPONSE_BACKOFF_MAX", 2)
+    builder = MasteryContextBuilder(store_for([]))
+
+    async def reject(source):
+        with pytest.raises(ValueError, match="invalid JSON"):
+            await builder._summarize(
+                session_id="s", language="en", source_text=source, summary_budget=100
+            )
+
+    await reject("first")
+    await reject("first")
+    assert await builder._summarize(
+        session_id="s", language="en", source_text="first", summary_budget=100
+    ) == ("", [])
+    monkeypatch.setattr(
+        builder, "_summary_instruction", lambda _language: "Updated summary instructions"
+    )
+    await reject("first")
+    await reject("second")
+    assert len(memory_module._invalid_response_backoff) == 2
+    assert calls == ["first", "first", "first", "second"]
+
+
+@pytest.mark.asyncio
+async def test_transient_provider_errors_are_not_cooled_down(monkeypatch):
+    calls = []
+
+    async def stream(_self, **kwargs):
+        calls.append(kwargs["max_tokens"])
+        kwargs["outcome"].finish_reason = "error"
+        yield ""
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    store = store_for(records())
+    for _ in range(3):
+        await _build([], store)
+    assert len(calls) == 3
     store.update_summary.assert_not_awaited()
 
 
@@ -520,6 +966,10 @@ async def test_failed_memory_retries_stay_within_the_history_plan_as_the_session
     monkeypatch,
 ):
     """#2496: the watermark stays put, so every retry used to resend the whole backlog."""
+    import deeptutor.capabilities.mastery.memory as memory_module
+
+    now = [1000.0]
+    monkeypatch.setattr(memory_module.time, "monotonic", lambda: now[0])
     prompts = []
 
     async def stream(_self, **kwargs):
@@ -535,6 +985,7 @@ async def test_failed_memory_retries_stay_within_the_history_plan_as_the_session
         result = await MasteryContextBuilder(store).build(session_id="s", llm_config=config)
         store.update_summary.assert_not_awaited()
         assert result.token_count <= result.budget
+        now[0] += memory_module._INVALID_RESPONSE_BACKOFF_SECONDS + 1
 
     exchanges = [prompt.split("New archived exchanges (data):\n", 1)[1] for prompt in prompts]
     assert len(exchanges) == 3
@@ -598,6 +1049,83 @@ async def test_an_oldest_exchange_over_the_plan_sends_no_memory_call(monkeypatch
         assert "distinct-0 " * 15000 in result.history_sources["hs-tutor-2"]
     assert calls == []
     store.update_summary.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("first_reply", ["valid", "missing_note", "over_retained_budget"])
+async def test_the_oldest_exchange_can_fit_without_sacrificing_prior_memory(
+    monkeypatch, caplog, first_reply
+):
+    """A complete exchange fits on its own, but not together with the prior memory."""
+    from deeptutor.capabilities.mastery.memory import archive_text
+
+    rows = records(n=6, padding=3600)
+    head = rows[2:4]
+    tool = head[1]["metadata"]["model_turn"]["messages"][2]
+    evidence = "the learner fixed a sign error using the diagram"
+    # Each padding unit is four ASCII bytes and one cl100k token, so the same
+    # exchange crosses the plan only with prior memory, even as the cache warms.
+    tool["content"] = " key" * 8900 + " " + evidence + " end" * 8900
+    prior = json.loads(memory(["hs-tutor-2"]))
+    prior["learner_state"][0]["note"] = " old" * 2900
+    prior["source_anchors"] = [{"note": "chapter 2, page 8", "archive_ids": ["hs-tutor-2"]}]
+    stored = json.dumps(prior)
+    store = store_for(rows, summary=stored, watermark=2)
+    archives = json.loads(archive_text(head))["messages"]
+    calls = []
+
+    async def stream(_self, **kwargs):
+        prompt = kwargs["user_prompt"]
+        prefix, material = prompt.split("New archived exchanges (data):\n", 1)
+        sent = json.loads(material)
+        ids = list(dict.fromkeys(message.pop("_archive_id") for message in sent))
+        request_tokens = count_tokens(prompt) + count_tokens(kwargs["system_prompt"])
+        calls.append((ids, request_tokens))
+        kwargs["outcome"].finish_reason = "stop"
+        if len(calls) == 1:
+            assert ids == ["hs-tutor-4"]
+            assert sent == archives
+            assert prior["learner_state"][0]["note"] not in prefix
+            store.update_summary.assert_not_awaited()
+            reply = json.loads(memory(ids))
+            if first_reply == "missing_note":
+                reply["learner_state"] = []
+            else:
+                note = evidence if first_reply == "valid" else evidence + " why" * 3380
+                reply["learner_state"][0]["note"] = note
+            yield json.dumps(reply)
+        else:
+            assert store.update_summary.await_count == 1
+            first = json.loads(store.update_summary.await_args.args[1])
+            assert evidence in prefix
+            reply = json.loads(memory(ids))
+            reply["learner_state"] = first["learner_state"] + reply["learner_state"]
+            reply["source_anchors"] = first["source_anchors"]
+            yield json.dumps(reply)
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    result = await _build([], store)
+    assert result.history_sources["hs-tutor-4"] == archive_text(head)
+    assert result.token_count <= result.budget
+    assert calls
+    assert all(tokens <= result.budget for _, tokens in calls)
+    if first_reply == "valid":
+        first, second = [call.args for call in store.update_summary.await_args_list]
+        assert [first[2], second[2]] == [4, 6]
+        first_memory, second_memory = json.loads(first[1]), json.loads(second[1])
+        assert first_memory["covered_archive_ids"] == ["hs-tutor-4"]
+        assert second_memory["covered_archive_ids"] == ["hs-tutor-6"]
+        assert first_memory["learner_state"] == prior["learner_state"] + [
+            {"note": evidence, "archive_ids": ["hs-tutor-4"]}
+        ]
+        assert second_memory["learner_state"][:2] == first_memory["learner_state"]
+        assert second_memory["source_anchors"] == prior["source_anchors"]
+    else:
+        assert len(calls) == 1
+        assert result.conversation_summary == stored
+        store.update_summary.assert_not_awaited()
+        reason = "missing_notes" if first_reply == "missing_note" else "memory_over_budget"
+        assert reason in caplog.text
 
 
 @pytest.mark.asyncio
@@ -705,3 +1233,53 @@ async def test_a_fold_that_echoes_retained_coverage_advances_the_watermark(monke
     assert json.loads(summary)["covered_archive_ids"] == new
     assert watermark == int(new[-1].removeprefix("hs-tutor-"))
     assert result.token_count <= result.budget
+
+
+@pytest.mark.asyncio
+async def test_large_exchanges_drain_faster_than_one_new_exchange_per_turn(monkeypatch):
+    """#3779: one exchange fits a fold, but two together exceed the plan."""
+    prompts = []
+
+    async def stream(_self, **kwargs):
+        prompt = kwargs["user_prompt"]
+        prompts.append(prompt)
+        assert count_tokens(prompt) + count_tokens(kwargs["system_prompt"]) <= 20_000
+        archived = json.loads(prompt.split("New archived exchanges (data):\n", 1)[1])
+        ids = list(dict.fromkeys(message["_archive_id"] for message in archived))
+        kwargs["outcome"].finish_reason = "stop"
+        yield memory(ids)
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    rows = records(n=8, padding=3600)
+    summary, watermark = "", 0
+    backlog = []
+    for turns in range(5, 9):
+        store = store_for(rows[: 2 * turns], summary=summary, watermark=watermark)
+        result = await _build([], store)
+        _, summary, watermark = store.update_summary.await_args.args
+        backlog.append(turns - watermark // 2)
+        assert result.conversation_summary == summary
+        assert result.token_count <= result.budget
+        assert f"example {turns - 1} failed" in json.dumps(result.model_history)
+    assert backlog == [3, 2, 1, 1]
+    assert len(prompts) == 7
+    assert "hs-tutor-2" in prompts[1].split("New archived exchanges", 1)[0]
+
+
+@pytest.mark.asyncio
+async def test_failed_second_fold_keeps_first_watermark_and_private_diagnostics(
+    monkeypatch, caplog
+):
+    replies = iter([memory(["hs-tutor-2"]), "private model output"])
+
+    async def stream(_self, **kwargs):
+        kwargs["outcome"].finish_reason = "stop"
+        yield next(replies)
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    store = store_for(records(n=5, padding=3600))
+    result = await _build([], store)
+    store.update_summary.assert_awaited_once_with("s", result.conversation_summary, 2)
+    assert "hs-tutor-4" in result.history_sources
+    assert "invalid_json" in caplog.text
+    assert "private model output" not in caplog.text

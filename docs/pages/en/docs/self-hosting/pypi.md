@@ -4,15 +4,15 @@ description: Understand the published package layout, the modular full profile, 
 quadrant: how-to
 ---
 
-This page explains the **1.7.x** modular family (the current release is 1.7.6) and migration from the **1.6.15** package layout. Choose the full profile for the Web app or core for terminal chat. For current development features, use [Install from Source](/docs/self-hosting/source/) or build a complete matching local wheel family in a separate environment.
+This page explains the **1.8.x** modular family (the current release is 1.8.0) and migration from the **1.6.15** package layout. Choose the full profile for the Web app or core for terminal chat. For current development features, use [Install from Source](/docs/self-hosting/source/) or build a complete matching local wheel family in a separate environment.
 
-The 1.6.15 full package includes the Web app and CLI. In the 1.7.x family, **`deeptutor` is core CLI/SDK**, **`deeptutor-cli` is a compatibility alias**, and **`deeptutor[full]` selects the full Web application**. Feature wheels must match the core version. Use Python 3.11–3.14 and Node.js 22 LTS for the current development setup.
+The 1.6.15 full package includes the Web app and CLI. In the 1.8.x family, **`deeptutor` is core CLI/SDK**, **`deeptutor-cli` is a compatibility alias**, and **`deeptutor[full]` selects the full Web application**. Feature wheels must match the core version. Use Python 3.11–3.14 and Node.js 22 LTS for the current development setup.
 
 ## Install
 
 ```bash
 mkdir -p my-deeptutor && cd my-deeptutor
-python -m pip install "deeptutor[full]==1.7.6"
+python -m pip install "deeptutor[full]==1.8.0"
 deeptutor init     # prompts for ports + LLM provider + optional embedding/search
 deeptutor start    # starts backend + frontend; keep the terminal open
 ```
@@ -27,16 +27,16 @@ deeptutor start    # starts backend + frontend; keep the terminal open
 
 After `deeptutor start`, open the frontend URL printed in the terminal — by default <http://127.0.0.1:3782>. Press `Ctrl+C` in that terminal to stop both backend and frontend.
 
-> Skipping `deeptutor init` is fine for a quick trial; the app boots with default ports and empty model settings. Configure them later in **Settings → Models & services**: Providers, Language models, Task Models, Embedding, Search, Voice, and Multimodal generation.
+> Skipping `deeptutor init` is fine for a quick trial; the app boots with default ports and empty model settings. Configure them later in **Settings → Models & services**: Quick setup, Model configuration, Language models, Embedding models, Search, Voice, and Multimodal generation.
 
 ## Modular installation after publication
 
-For the 1.7.x wheel family, choose the required installation profile in a separate wheel environment:
+For the 1.8.x wheel family, choose the required installation profile in a separate wheel environment:
 
 ```bash
-python -m pip install "deeptutor[full]==1.7.6"  # Web + CLI + feature modules
+python -m pip install "deeptutor[full]==1.8.0"  # Web + CLI + feature modules
 # Or core only:
-python -m pip install "deeptutor==1.7.6"
+python -m pip install "deeptutor==1.8.0"
 ```
 
 When migrating an old `deeptutor-cli` install, stop DeepTutor, back up its runtime home, and uninstall the old alias **before** installing the new family: `python -m pip uninstall deeptutor-cli`. Its legacy wheel owns files that the new core needs. Preserve `DEEPTUTOR_HOME`, then check `python -m pip check` and `deeptutor module list` before restarting. Upgrading bare core alone does not retain the full application profile.
@@ -53,7 +53,7 @@ pip install -U "deeptutor[full]==<version>"
 
 ## Optional extras
 
-For the published 1.6.15 layout, the full PyPI wheel includes Web + CLI. The 1.7.x family instead uses `[full]` for those modules. Add-ons install as extras — e.g. all built-in Partner channel SDKs (WeCom, QQ, Slack, Feishu, Telegram, DingTalk, …):
+For the published 1.6.15 layout, the full PyPI wheel includes Web + CLI. The 1.8.x family instead uses `[full]` for those modules. Add-ons install as extras — e.g. all built-in Partner channel SDKs (WeCom, QQ, Slack, Feishu, Telegram, DingTalk, …):
 
 ```bash
 pip install -U "deeptutor[partners]"
@@ -91,6 +91,7 @@ my-deeptutor/
         │   ├── graphrag.json
         │   ├── lightrag.json
         │   ├── lightrag_server.json
+        │   ├── zotero.json
         │   ├── main.yaml
         │   └── agents.yaml
         └── workspace/
@@ -130,7 +131,7 @@ Everything under `data/user/settings/` is plain JSON / YAML. The **Settings** pa
 | File | Purpose |
 |------|---------|
 | `model_catalog.json` | Connections and profiles for LLM, task, embedding, search, TTS, STT, image, and video services |
-| `document_parsing.json`, `pageindex.json`, `ima.json`, `llamaindex.json`, `graphrag.json`, `lightrag.json`, `lightrag_server.json` | Document-parsing and Knowledge Base engine settings |
+| `document_parsing.json`, `pageindex.json`, `ima.json`, `llamaindex.json`, `graphrag.json`, `lightrag.json`, `lightrag_server.json`, `zotero.json` | Document-parsing, Knowledge Base engine, and Zotero sync settings |
 | `system.json` | Backend / frontend ports, public API base, CORS, SSL verification, attachment directory and upload/extraction limits |
 | `auth.json` | Optional auth toggle, username, password hash, token / cookie settings |
 | `integrations.json` | Optional PocketBase and sidecar integration settings |

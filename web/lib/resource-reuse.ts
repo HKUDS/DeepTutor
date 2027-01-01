@@ -1,3 +1,5 @@
+import { knowledgeBaseSetHas } from "./knowledge-helpers";
+
 export const RESOURCE_KINDS = [
   "attachments",
   "books",
@@ -40,6 +42,6 @@ export function retainedKnowledgeBases(
   reuse: ResourceReuse,
 ) {
   return names.filter(
-    (name) => reuse[agents.has(name) ? "agent" : "knowledge"],
+    (name) => reuse[knowledgeBaseSetHas(agents, name) ? "agent" : "knowledge"],
   );
 }

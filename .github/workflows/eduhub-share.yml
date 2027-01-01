@@ -1,0 +1,70 @@
+name: EduHub Share
+
+# Turns a skill shared from DeepTutor into a pull request that a maintainer reviews.
+# The issue is data: nothing in it is run or expanded in a shell. Its author is
+# whoever GitHub says opened it, and the skill only goes into that account's folder.
+on:
+  issues:
+    types: [opened]
+  pull_request_target:
+    types: [closed]
+    branches: [dev]
+    paths: ["eduhub/skills/**"]
+
+permissions: {}
+
+jobs:
+  receive:
+    name: Open a pull request for a shared skill
+    if: github.event_name == 'issues' && contains(github.event.issue.body, '<!-- deeptutor-skill-share ')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      statuses: write
+    steps:
+      - name: Check out the trusted catalog and rules
+        uses: actions/checkout@v6
+        with:
+          ref: dev
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # The same versions as Content Checks, which runs again after the merge.
+      - name: Install the catalog checks
+        run: |
+          python -m pip install --disable-pip-version-check "PyYAML==6.0.2"
+          python -m pip install --disable-pip-version-check "fast-langdetect==0.2.5" "fasttext-predict==0.9.2.4" "numpy==1.26.4"
+
+      # No token here: only the next step can write to the repository.
+      - name: Unpack, check and commit the skill
+        run: python -I -X utf8 scripts/receive_skill_share.py prepare "$RUNNER_TEMP/share.json"
+        env:
+          CHECK_CATALOG_LANGUAGE: "1"
+
+      - name: Open the pull request and answer the issue
+        run: |
+          gh auth setup-git
+          python -I -X utf8 scripts/receive_skill_share.py publish "$RUNNER_TEMP/share.json"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  tidy:
+    name: Delete the branch of a merged share
+    if: >-
+      github.event_name == 'pull_request_target' && github.event.pull_request.merged &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'eduhub-share/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$BRANCH"
+        env:
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          GH_TOKEN: ${{ github.token }}

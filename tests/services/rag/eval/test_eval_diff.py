@@ -126,6 +126,26 @@ def test_object_and_serialized_forms_diff_the_same() -> None:
         )
 
 
+def test_round_trip_does_not_change_case_direction() -> None:
+    # The third-ranked hit gives MRR 1/3, stored as 0.3333 in a saved report.
+    report = _report_object((frozenset(), frozenset(), frozenset({0})))
+    saved = report.to_dict()
+
+    for diff in (diff_reports(report, saved), diff_reports(saved, report)):
+        assert not diff.has_regression
+        assert not diff.improved_cases
+        assert all(delta.delta == 0 for delta in diff.cases["q0"].metrics.values())
+
+
+def test_live_case_deltas_keep_full_precision() -> None:
+    baseline = _report_object((frozenset(), frozenset(), frozenset({0})))
+    candidate = _report_object((frozenset(),))
+
+    assert diff_reports(baseline, candidate).cases["q0"].metrics["mrr"].delta == pytest.approx(
+        -1 / 3
+    )
+
+
 def test_reports_at_different_k_are_rejected() -> None:
     with pytest.raises(ValueError, match="different k"):
         diff_reports(_report(k=5), _report(k=3))

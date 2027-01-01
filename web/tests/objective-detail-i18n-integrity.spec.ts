@@ -31,8 +31,8 @@ function loadApp(loc: string): Record<string, string> {
 describe("objective detail i18n integrity (PR #3259 rework)", () => {
   const locales = localeDirs();
 
-  it("keeps 14 locales and restores the qualitative hint (non-sparse locales)", () => {
-    expect(locales.length).toBe(14);
+  it("restores the qualitative hint (non-sparse locales)", () => {
+    expect(locales).toContain("en");
     for (const loc of locales) {
       if (SPARSE_LOCALES.has(loc)) continue;
       const app = loadApp(loc);

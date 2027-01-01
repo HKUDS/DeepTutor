@@ -22,11 +22,14 @@ def test_grok_is_treated_as_a_large_context_family() -> None:
     128k+ Grok model therefore empties every tool payload and the model
     re-calls the same tool forever.
     """
-    assert looks_like_large_context_model("grok-4.6") is True
+    assert looks_like_large_context_model("grok-99-preview") is True
     assert looks_like_large_context_model("grok-4") is True
-    window = resolve_effective_context_window(model="grok-4.6")
+    assert known_context_window("grok-99-preview") is None
+    window = resolve_effective_context_window(model="grok-99-preview")
     assert window == LARGE_CONTEXT_MODEL_DEFAULT
     assert window > DEFAULT_CONTEXT_WINDOW_FALLBACK
+    # Published Grok releases resolve their exact capacity from models.dev.
+    assert known_context_window("grok-4.6") == 500_000
 
 
 def test_unknown_model_still_uses_the_small_fallback() -> None:
@@ -67,6 +70,15 @@ def test_moonshot_k3_family_windows(model: str, expected: int) -> None:
     )
 
 
+@pytest.mark.parametrize("model", ["MiniMax-M4", "minimax/minimax-m4"])
+def test_minimax_m4_history_window(model: str) -> None:
+    assert known_context_window(model) == 1_000_000
+    assert resolve_effective_context_window(model=model) == min(
+        1_000_000, MAX_EFFECTIVE_CONTEXT_WINDOW
+    )
+    assert resolve_effective_context_window(model=model, context_window=200_000) == 200_000
+
+
 def test_moonshot_k3_names_do_not_fall_back_to_the_small_window() -> None:
     """A bare ``k3-256k`` id carries no "kimi"/"moonshot" marker.
 
@@ -83,8 +95,10 @@ def test_moonshot_k3_names_do_not_fall_back_to_the_small_window() -> None:
 
 def test_un_annotated_k3_variant_keeps_a_large_window() -> None:
     """Future K3 ids without a table entry must not drop to the 16k guess."""
-    assert looks_like_large_context_model("k3.2-flash") is True
-    assert resolve_effective_context_window(model="k3.2-flash") == LARGE_CONTEXT_MODEL_DEFAULT
+    assert looks_like_large_context_model("k3.9-future") is True
+    assert known_context_window("k3.9-future") is None
+    assert resolve_effective_context_window(model="k3.9-future") == LARGE_CONTEXT_MODEL_DEFAULT
+    assert known_context_window("k3.2-flash") == 1_048_576
 
 
 @pytest.mark.parametrize(
@@ -105,3 +119,18 @@ def test_sensenova_and_agnes_known_windows(model: str, expected: int) -> None:
 def test_un_annotated_sensenova_and_agnes_keep_a_large_window(model: str) -> None:
     assert looks_like_large_context_model(model) is True
     assert resolve_effective_context_window(model=model) == LARGE_CONTEXT_MODEL_DEFAULT
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        ("ernie-5.1", 128_000),
+        ("doubao-seed-2-0-mini-260428", 256_000),
+        ("Qwen/Qwen3.5-9B", 262_144),
+        ("glm-5.4", 1_000_000),
+        ("claude-sonnet-5-6", 1_000_000),
+        ("openai/gpt-6.3-astra", 1_050_000),
+    ],
+)
+def test_recommended_models_have_a_known_window(model: str, expected: int) -> None:
+    assert known_context_window(model) == expected

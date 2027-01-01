@@ -49,7 +49,45 @@ def test_resolver_reports_missing_sibling_no_path_fallback(
 
     resolved = resolve_models_downloader(str(cli))
     assert resolved["found"] is False
-    assert resolved["path"].endswith("mineru-models-download")
+    assert Path(resolved["path"]).name == "mineru-models-download"
+
+
+@pytest.mark.parametrize("primary_exists", [False, True])
+def test_resolver_falls_back_to_exe_launcher(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, primary_exists: bool
+) -> None:
+    cli = tmp_path / "mineru.exe"
+    cli.touch()
+    if primary_exists:
+        (tmp_path / "mineru-models-download").touch()
+    downloader = tmp_path / "mineru-models-download.exe"
+    downloader.touch()
+    downloader.chmod(0o755)
+    real_access = mineru_models.os.access
+    monkeypatch.setattr(
+        mineru_models.os,
+        "access",
+        lambda path, mode: Path(path).name != "mineru-models-download" and real_access(path, mode),
+    )
+    monkeypatch.setattr(mineru_models.shutil, "which", lambda cmd: pytest.fail("PATH fallback"))
+
+    resolved = resolve_models_downloader(str(cli))
+    assert resolved == {"found": True, "path": str(downloader)}
+
+
+def test_resolver_prefers_exact_name_over_exe_launcher(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(mineru_models.shutil, "which", lambda cmd: pytest.fail("PATH fallback"))
+    for name in ("mineru-models-download", "mineru-models-download.exe"):
+        sibling = tmp_path / name
+        sibling.touch()
+        sibling.chmod(0o755)
+
+    assert resolve_models_downloader(str(tmp_path / "mineru.exe")) == {
+        "found": True,
+        "path": str(tmp_path / "mineru-models-download"),
+    }
 
 
 def test_resolver_falls_back_to_path(monkeypatch: pytest.MonkeyPatch) -> None:

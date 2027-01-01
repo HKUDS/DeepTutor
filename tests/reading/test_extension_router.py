@@ -4,6 +4,7 @@ import asyncio
 from pathlib import Path
 import threading
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -371,19 +372,27 @@ def test_async_reading_action_runs_on_its_event_loop(material, monkeypatch, use_
 @pytest.mark.parametrize("sync_wrapper", [False, True])
 def test_async_reading_action_can_be_retried_after_timeout(material, monkeypatch, sync_wrapper):
     calls = 0
+    timer = asyncio.Timeout(None)
 
     async def run(*_args):
         nonlocal calls
         calls += 1
         if calls == 1:
+            # Expire the real timeout only after the sync wrapper (if any)
+            # has returned the coroutine. A 10 ms deadline can fire earlier
+            # than the first worker handoff on a coarse Windows timer.
+            timer.reschedule(asyncio.get_running_loop().time())
             await asyncio.sleep(1)
         return ReadingExtensionResult(type="card")
 
     handler = (lambda *args: run(*args)) if sync_wrapper else run
-    monkeypatch.setattr(reading_extensions, "ACTION_TIMEOUT_S", 0.01)
     client = _client(monkeypatch, _extension(handler))
     url = f"/api/reading/materials/{material.material_id}/extensions/sample/actions/open"
-    assert client.post(url, json={"locator": 1}).status_code == 503
+    with patch.object(reading_extensions, "asyncio", wraps=asyncio) as router_asyncio:
+        router_asyncio.timeout.return_value = timer
+        assert client.post(url, json={"locator": 1}).status_code == 503
+        router_asyncio.timeout.assert_called_once_with(reading_extensions.ACTION_TIMEOUT_S)
+        assert timer.expired()
     assert client.post(url, json={"locator": 1}).status_code == 200
     assert calls == 2
 

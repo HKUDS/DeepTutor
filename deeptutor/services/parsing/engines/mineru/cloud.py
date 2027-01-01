@@ -535,8 +535,10 @@ def _request_json(
     **kwargs,
 ) -> dict:
     max_attempts = max(2, len(key_pool))
+    tried_keys: set[str] = set()
     for attempt in range(max_attempts):
-        api_key = key_pool.next()
+        api_key = key_pool.next(exclude=tried_keys)
+        tried_keys.add(api_key)
         try:
             response = request(
                 path,

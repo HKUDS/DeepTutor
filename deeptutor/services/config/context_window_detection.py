@@ -17,8 +17,8 @@ from deeptutor.services.llm.context_window import (
     default_context_window_for_model,
     known_context_window,
 )
+from deeptutor.services.llm.model_listing import plan_listing, read_listing
 from deeptutor.services.llm.openai_http_client import disable_ssl_verify_enabled
-from deeptutor.services.llm.utils import build_auth_headers
 
 logger = logging.getLogger(__name__)
 
@@ -45,37 +45,39 @@ class ContextWindowDetectionResult:
     detected_at: str
 
 
-def _model_aliases(model: str) -> set[str]:
-    value = (model or "").strip().lower()
-    if not value:
-        return set()
-    aliases = {value}
-    if "/" in value:
-        aliases.add(value.split("/", 1)[1])
-    return {item for item in aliases if item}
-
-
 def _record_identities(item: Mapping[str, Any]) -> set[str]:
-    aliases: set[str] = set()
-    for key in ("id", "model", "name"):
-        aliases.update(_model_aliases(str(item.get(key, "") or "")))
-    return aliases
+    # A display name shared by multiple models is not a deployment ID.
+    identities = {str(item.get(key) or "").strip().lower() for key in ("id", "model")} - {""}
+    return identities or ({str(item.get("name") or "").strip().lower()} - {""})
 
 
-def _recursive_context_window(value: Any) -> int | None:
+def metadata_context_window(value: Any) -> int | None:
+    """Read a total token window only, never an input or output limit."""
     if isinstance(value, Mapping):
         for key in _CONTEXT_WINDOW_KEYS:
             parsed = coerce_positive_int(value.get(key))
             if parsed is not None:
                 return parsed
+        limit = value.get("limit")
+        if isinstance(limit, Mapping):
+            parsed = coerce_positive_int(limit.get("context"))
+            if parsed is not None:
+                return parsed
         # Search metadata containers only, never unrelated models/endpoints.
-        for key in ("meta", "metadata", "limits", "capabilities", "model_info"):
-            parsed = _recursive_context_window(value.get(key))
+        for key in (
+            "meta",
+            "metadata",
+            "limits",
+            "token_limits",
+            "capabilities",
+            "model_info",
+        ):
+            parsed = metadata_context_window(value.get(key))
             if parsed is not None:
                 return parsed
     elif isinstance(value, list):
         for nested in value:
-            parsed = _recursive_context_window(nested)
+            parsed = metadata_context_window(nested)
             if parsed is not None:
                 return parsed
     return None
@@ -100,23 +102,27 @@ def _iter_model_records(payload: Any) -> Iterable[Mapping[str, Any]]:
 
 
 def _extract_context_window_from_payload(payload: Any, model: str) -> int | None:
-    target_aliases = _model_aliases(model)
-    if not target_aliases:
+    target = (model or "").strip().lower()
+    if not target:
         return None
 
     records = list(_iter_model_records(payload))
-    # Exact full IDs win over namespace-stripped aliases. Ambiguous aliases
-    # must not select whichever provider/quantization happened to sort first.
-    exact = [
-        item
-        for item in records
-        if any(
-            str(item.get(key, "")).strip().lower() == model.strip().lower()
-            for key in ("id", "model", "name")
-        )
-    ]
-    candidates = exact or [item for item in records if _record_identities(item) & target_aliases]
-    windows = {_recursive_context_window(item) for item in candidates}
+    candidates = [item for item in records if target in _record_identities(item)]
+    if not candidates:
+        # Strip a namespace from one side only. "a/model" is never evidence
+        # for "b/model", even when the listing has a single matching suffix.
+        aliases = [
+            item
+            for item in records
+            if any(
+                target == identity.partition("/")[2] or identity == target.partition("/")[2]
+                for identity in _record_identities(item)
+            )
+        ]
+        if len(aliases) != 1:
+            return None
+        candidates = aliases
+    windows = {metadata_context_window(item) for item in candidates}
     windows.discard(None)
     return windows.pop() if len(windows) == 1 else None
 
@@ -130,33 +136,26 @@ async def _detect_from_models_endpoint(
     if not base_url:
         return None
 
-    url = f"{base_url.rstrip('/')}/models"
-    headers = build_auth_headers(primary_api_key(llm_config.api_key), llm_config.binding)
-    headers.pop("Content-Type", None)
-
-    timeout = aiohttp.ClientTimeout(total=12)
+    listing = plan_listing(
+        llm_config.binding, base_url.rstrip("/"), api_format=llm_config.api_format
+    )
     connector = aiohttp.TCPConnector(ssl=False) if disable_ssl_verify_enabled() else None
-    try:
-        async with aiohttp.ClientSession(
-            timeout=timeout,
-            connector=connector,
-            trust_env=True,
-        ) as session:
-            async with session.get(url, headers=headers) as response:
-                if response.status != 200:
-                    if on_log is not None:
-                        on_log(
-                            f"`GET {url}` returned HTTP {response.status}; skipping metadata detection."
-                        )
-                    return None
-                payload = await response.json()
-    except Exception as exc:
-        logger.debug("Context-window metadata request failed for %s: %s", url, exc)
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=12),
+        connector=connector,
+        trust_env=True,
+    ) as session:
+        found = await read_listing(
+            session, listing, primary_api_key(llm_config.api_key), llm_config.extra_headers
+        )
+    if found.status != "connected":
+        logger.debug("Context-window metadata request failed: %s", found.status)
         if on_log is not None:
-            on_log(f"Could not read `{url}` for context-window metadata: {exc}")
+            reason = f"HTTP {found.http_status}" if found.http_status else found.status
+            on_log(f"`GET {listing.url}` returned {reason}; skipping metadata detection.")
         return None
 
-    return _extract_context_window_from_payload(payload, llm_config.model)
+    return _extract_context_window_from_payload(found.rows, llm_config.model)
 
 
 async def detect_context_window(
@@ -177,10 +176,18 @@ async def detect_context_window(
 
     known_window = known_context_window(llm_config.model)
     if known_window is not None:
+        from deeptutor.services.llm.models_dev_catalog import get_models_dev_catalog_status
+
+        snapshot_date = get_models_dev_catalog_status().get("snapshot_date") or ""
+        detail = (
+            f"Matched exact model context capacity from models.dev (snapshot {snapshot_date})."
+            if snapshot_date
+            else "Matched exact model context capacity from models.dev."
+        )
         return ContextWindowDetectionResult(
             context_window=known_window,
             source="known_model",
-            detail="Matched exact model context capacity from models.dev (snapshot 2026-09-17).",
+            detail=detail,
             detected_at=detected_at,
         )
 
@@ -196,4 +203,4 @@ async def detect_context_window(
     )
 
 
-__all__ = ["ContextWindowDetectionResult", "detect_context_window"]
+__all__ = ["ContextWindowDetectionResult", "detect_context_window", "metadata_context_window"]

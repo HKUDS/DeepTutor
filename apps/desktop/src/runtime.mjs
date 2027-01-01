@@ -104,7 +104,10 @@ export class SourceRuntime extends EventEmitter {
       delete env.ELECTRON_RUN_AS_NODE;
       delete env.PYTHONHOME;
       delete env.DEEPTUTOR_DESKTOP_FILE_KEY;
-      await this.group.run(config.pythonPath, ['-m', 'deeptutor_cli.main', 'init', '--non-interactive', '--home', config.runtimeHome],
+      const cli = ['-m', 'deeptutor_cli.main'];
+      // User-site packages can shadow dependencies shipped with the bundled interpreter.
+      if (config.mode === 'bundled') cli.unshift('-s');
+      await this.group.run(config.pythonPath, [...cli, 'init', '--non-interactive', '--home', config.runtimeHome],
         { cwd: config.runtimeHome, env });
       let auth = {};
       try { auth = JSON.parse(await readFile(path.join(config.runtimeHome, 'data/user/settings/auth.json'), 'utf8')); }
@@ -124,12 +127,13 @@ export class SourceRuntime extends EventEmitter {
       if (config.mode === 'source') await this.group.run(config.nodePath, [path.join(webPath, 'scripts/copy-pdfjs-assets.mjs')], { cwd: webPath, env });
       this.update({ step: 'startingCore' });
       this.backend = this.group.spawn(config.pythonPath,
-        ['-m', 'deeptutor_cli.main', 'serve', '--host', '127.0.0.1', '--port', String(backendPort)],
+        [...cli, 'serve', '--host', '127.0.0.1', '--port', String(backendPort)],
         {
           cwd: config.runtimeHome,
           stopOnStdinClose: WINDOWS,
           env: {
             ...env, DEEPTUTOR_DESKTOP_FILE_KEY: process.env.DEEPTUTOR_DESKTOP_FILE_KEY,
+            DEEPTUTOR_DESKTOP_MODE: config.mode,
             DEEPTUTOR_DESKTOP_STOP_ON_STDIN_CLOSE: WINDOWS ? '1' : undefined,
           },
         });

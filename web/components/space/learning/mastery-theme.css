@@ -38,6 +38,15 @@
    full-width minimum preserves KaTeX's centering for equations that fit. */
 .mastery-shell [data-chat-column] [data-chat-message-role="assistant"] .katex-display {
   overflow-x: auto;
+  /* A scroll container with `overflow-x: auto` computes `overflow-y: auto`
+     too, and its padding box is the clip boundary. KaTeX's display box is a
+     few pixels shorter than its own content (vlist struts and baseline
+     descent), and the numerator paints above that box while the denominator
+     paints below it. Reserve height on both sides instead of clipping the
+     formula; the margins give the same amount back so the gap to the next
+     block is unchanged where margins do not collapse. */
+  padding-block: 0.5em;
+  margin-block: 0.5em;
 }
 
 .mastery-shell [data-chat-column] [data-chat-message-role="assistant"] .katex-display > .katex {
