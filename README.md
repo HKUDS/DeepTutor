@@ -62,6 +62,7 @@ DeepTutor is an **agent-native learning workspace** where tutoring, research, an
 
 <p align="center">
 <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/figs/partners/card-modelgo-dark.png"><img src="assets/figs/partners/card-modelgo-light.png" alt="Sponsor: ModelGo, unified AI API access to Claude, GPT, Gemini, and DeepSeek" width="100%"></picture></a><br>
+<a href="https://modelflare.dev/sign-up?utm_source=github&amp;utm_campaign=deeptutor"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/figs/partners/card-modelflare-dark.png"><img src="assets/figs/partners/card-modelflare-light.png" alt="Sponsor: Modelflare, 200+ low-cost text, image, and video models" width="100%"></picture></a><br>
 <a href="https://modelscope.cn/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/figs/partners/card-modelscope-dark.png"><img src="assets/figs/partners/card-modelscope-light.png" alt="Partner: ModelScope" width="50%"></picture></a><a href="https://www.siliconflow.cn/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/figs/partners/card-siliconflow-dark.png"><img src="assets/figs/partners/card-siliconflow-light.png" alt="Partner: SiliconFlow" width="50%"></picture></a>
 </p>
 

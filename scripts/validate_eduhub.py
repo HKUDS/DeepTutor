@@ -523,6 +523,8 @@ def check_pr_ownership(base_ref: str, author_login: str, author_id: int) -> list
     protected = {
         "eduhub/MAINTAINERS.json",
         ".github/workflows/eduhub-ownership.yml",
+        ".github/workflows/eduhub-share.yml",
+        "scripts/receive_skill_share.py",
         "scripts/validate_eduhub.py",
         "scripts/catalog_summaries.py",
         "eduhub/legacy-summaries.json",

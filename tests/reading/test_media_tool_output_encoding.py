@@ -69,3 +69,27 @@ async def test_ffmpeg_failure_surfaces_as_reading_error_on_legacy_code_pages(
 
     with pytest.raises(ReadingError, match="Invalid data found"):
         await ingestion_module._chunk_media_audio(tmp_path / "media.mp3")
+
+
+@pytest.mark.asyncio
+async def test_ffprobe_decodes_utf8_diagnostics_on_legacy_code_pages(monkeypatch, tmp_path) -> None:
+    """A diagnostic on stderr must not break the reader thread or lose a valid duration."""
+    diagnostics = []
+
+    def probe(argv, **kwargs):
+        assert argv[0] == "ffprobe"
+        kwargs.setdefault("encoding", "cp936")
+        child = (
+            "import sys; print('12.5'); sys.stderr.buffer.write(b'\\xe6\\xb1\\x87.mp3: \\xff\\n')"
+        )
+        result = _REAL_RUN([sys.executable, "-c", child], **kwargs)
+        diagnostics.append(result.stderr)
+        return result
+
+    monkeypatch.setattr(
+        ingestion_module.shutil, "which", lambda name: name if name == "ffprobe" else None
+    )
+    monkeypatch.setattr(ingestion_module.subprocess, "run", probe)
+
+    assert await ingestion_module._probe_media(tmp_path / "汇.mp3") == (12.5, b"")
+    assert diagnostics == ["汇.mp3: \ufffd\n"]

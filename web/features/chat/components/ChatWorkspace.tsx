@@ -180,6 +180,7 @@ import { downloadChatMarkdown } from "@/lib/chat-export";
 import { buildVisibleChatOutline, scrollToChatTurn } from "@/lib/chat-outline";
 import { hasMarkdownMath } from "@/lib/latex";
 import { buildConversationNotebookSave } from "@/lib/conversation-notebook-save";
+import { onScreenMessages } from "@/lib/message-branches";
 import { isPlaceholderSessionTitle } from "@/lib/session-title";
 import { isImeComposing } from "@/lib/composer-keyboard";
 import type { SpaceMemoryFile } from "@/lib/space-items";
@@ -1019,14 +1020,18 @@ export default function ChatWorkspace() {
     }
     setWelcomeGreeting(bucket[Math.floor(Math.random() * bucket.length)]);
   }, []);
+  const screenMessages = useMemo(
+    () => onScreenMessages(state.messages, state.selectedBranches),
+    [state.messages, state.selectedBranches],
+  );
   const firstUserTitle = useMemo(
     () =>
-      state.messages
+      screenMessages
         .find((msg) => msg.role === "user")
         ?.content.trim()
         .replace(/\s+/g, " ")
         .slice(0, 80) || "",
-    [state.messages],
+    [screenMessages],
   );
   const persistedSessionTitle = state.sessionTitle.trim();
   const displaySessionTitle = isPlaceholderSessionTitle(persistedSessionTitle)
@@ -1118,14 +1123,14 @@ export default function ChatWorkspace() {
   // persisted one; none yet means nothing to talk about.
   const viewerConversation = useMemo(() => {
     if (!state.sessionId) return null;
-    for (let index = state.messages.length - 1; index >= 0; index -= 1) {
-      const id = state.messages[index]?.id;
+    for (let index = screenMessages.length - 1; index >= 0; index -= 1) {
+      const id = screenMessages[index]?.id;
       if (typeof id === "number" && id > 0) {
         return { title: displaySessionTitle, leafMessageId: id, language: state.language };
       }
     }
     return null;
-  }, [displaySessionTitle, state.language, state.messages, state.sessionId]);
+  }, [displaySessionTitle, screenMessages, state.language, state.sessionId]);
 
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -3081,14 +3086,14 @@ export default function ChatWorkspace() {
   }, []);
 
   const handleDownloadMarkdown = useCallback(() => {
-    if (!state.messages.length) return;
+    if (!screenMessages.length) return;
     const title =
-      state.messages
+      screenMessages
         .find((msg) => msg.role === "user")
         ?.content.trim()
         .slice(0, 80) || "Chat Session";
-    downloadChatMarkdown(state.messages, { title });
-  }, [state.messages]);
+    downloadChatMarkdown(screenMessages, { title });
+  }, [screenMessages]);
 
   return (
     <ResourceReuseContext.Provider value={resourceReuse}>

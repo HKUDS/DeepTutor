@@ -12,6 +12,7 @@ import httpx
 from pydantic import BaseModel, Field, field_validator
 
 from deeptutor.services.app_update import detect_installation
+from deeptutor.utils.public_text import remove_keys
 
 from .account import FeedbackAccount, FeedbackError, github_client
 
@@ -56,12 +57,6 @@ _INSTALL_NAMES = {
 }
 _SYSTEM_NAMES = {"Darwin": "macos", "Windows": "windows", "Linux": "linux"}
 
-# Issues are public, and people paste what they have on screen.
-_SECRET = re.compile(
-    r"\b(?:sk|pk|rk|xai|gsk|tvly|hf|gh[opusr]|github_pat|AKIA|AIza)[-_A-Za-z0-9]{16,}"
-    r"|(?<=Bearer )[-._A-Za-z0-9]{16,}",
-)
-
 
 class FeedbackDraft(BaseModel):
     kind: FeedbackKind
@@ -73,7 +68,7 @@ class FeedbackDraft(BaseModel):
     @field_validator("content", "title")
     @classmethod
     def _without_secrets(cls, value: str) -> str:
-        return _SECRET.sub("[removed key]", value.strip())
+        return remove_keys(value.strip())
 
 
 class FeedbackPreview(BaseModel):
@@ -141,8 +136,12 @@ def build_report(draft: FeedbackDraft) -> FeedbackPreview:
 
 
 async def file_issue(draft: FeedbackDraft, account: FeedbackAccount) -> FiledIssue:
-    """Open the issue as the connected person."""
     report = build_report(draft)
+    return await open_issue(_FORMS[draft.kind].prefix + report.title, report.body, account)
+
+
+async def open_issue(title: str, body: str, account: FeedbackAccount) -> FiledIssue:
+    """Open an issue in DeepTutor's repository as the connected person."""
     access = await account.access_token()
     try:
         async with github_client() as client:
@@ -153,7 +152,7 @@ async def file_issue(draft: FeedbackDraft, account: FeedbackAccount) -> FiledIss
                     "Authorization": f"Bearer {access}",
                     "X-GitHub-Api-Version": "2022-11-28",
                 },
-                json={"title": _FORMS[draft.kind].prefix + report.title, "body": report.body},
+                json={"title": title, "body": body},
             )
     except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ProxyError) as exc:
         raise FeedbackError("github_unreachable", "GitHub did not answer.") from exc

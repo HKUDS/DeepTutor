@@ -26,3 +26,6 @@ def test_book_health_exit_code(monkeypatch, book_id: str, exit_code: int) -> Non
     result = runner.invoke(app, ["book", "health", book_id])
 
     assert result.exit_code == exit_code, result.output
+    if exit_code:
+        assert result.stdout == ""
+        assert "Book missing not found." in result.stderr

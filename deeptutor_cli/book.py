@@ -43,7 +43,7 @@ def register(app: typer.Typer) -> None:
 
         engine = get_book_engine()
         if engine.load_book(book_id) is None:
-            console.print(f"[red]Book {book_id} not found.[/red]")
+            typer.echo(f"Book {book_id} not found.", err=True)
             raise typer.Exit(code=1)
         drift = engine.kb_drift_report(book_id)
         log = engine.log_health(book_id)
