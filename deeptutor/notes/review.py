@@ -41,6 +41,8 @@ def due_cards(storage, now=None):
     now = time.time() if now is None else now
     result = []
     for summary in storage.list_documents():
+        if summary.archived:
+            continue
         doc = storage.load_document(summary.id)
         if doc is None:
             continue

@@ -85,3 +85,48 @@ def test_numeric_text_answers_are_graded(kind, answer, correct):
 def test_non_numeric_or_ambiguous_text_stays_self_assessed(kind, expected, answer):
     entry = {"question_type": kind, "options_json": "{}", "correct_answer": expected}
     assert check_answer(entry, answer) is None
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_choice_label_beats_another_options_body(reverse):
+    options = {"A": "H", "B": "C", "C": "O", "D": "N"}
+    if reverse:
+        options = dict(reversed(list(options.items())))
+    entry = {"question_type": "single_choice", "options": options, "correct_answer": "C"}
+    assert [key for key in options if check_answer(entry, key)] == ["C"]
+    assert check_answer(entry, "c") is True
+    assert check_answer(entry, "B. C") is False
+    assert check_answer(entry, "C) O") is True
+
+
+def test_multi_choice_keys_take_precedence_over_body():
+    entry = {
+        "question_type": "multi_choice",
+        "options": {"A": "AB", "B": "CD", "C": "A,B", "D": "B"},
+        "correct_answer": "AB",
+    }
+    assert check_answer(entry, "A,B") is True
+    assert check_answer(entry, "BA") is True
+    assert check_answer(entry, "A") is False
+    assert check_answer(entry, "C") is False
+
+
+def test_legacy_choice_body_must_resolve_uniquely():
+    entry = {
+        "question_type": "single_choice",
+        "options": {"A": "Paris", "B": "Paris", "C": "Lyon"},
+        "correct_answer": "Paris",
+    }
+    assert check_answer(entry, "A") is None
+    entry["correct_answer"] = "lyon"
+    assert check_answer(entry, "C") is True
+    assert check_answer(entry, "Paris") is None
+
+
+def test_multi_choice_keys_allow_chinese_separators() -> None:
+    row = {
+        "question_type": "multiple_select",
+        "options": {"A": "x", "B": "y", "C": "z"},
+        "correct_answer": "AB",
+    }
+    assert check_answer(row, "b、a") is True

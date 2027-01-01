@@ -16,7 +16,8 @@ import {
   PracticeRequestError,
   type BankQuestionInput,
 } from '@/lib/practice-api'
-import { choiceAnswerKeys, editorType } from '@/lib/question-editor'
+import { editorType } from '@/lib/question-editor'
+import { questionBankAnswerKeys } from '@/lib/question-bank-answers'
 import { bankReturnQuery } from './bank-list-query'
 import { clickedAddress, useLeaveGuard } from './useLeaveGuard'
 
@@ -30,6 +31,7 @@ function draftOf(entry?: NotebookEntry) {
   const options: Record<string, string> =
     choice && entry && Object.keys(entry.options || {}).length ? entry.options : { A: '', B: '' }
   const raw = entry?.correct_answer?.trim().toLowerCase() || ''
+  const explicitMulti = entry?.question_type === 'multi_choice' || entry?.question_type === 'multiple_select'
   return {
     kind,
     question: entry?.question ?? '',
@@ -37,7 +39,11 @@ function draftOf(entry?: NotebookEntry) {
     difficulty: entry?.difficulty || '',
     options,
     answers: choice
-      ? choiceAnswerKeys(entry?.correct_answer || '', options, kind === 'multi_choice')
+      ? questionBankAnswerKeys(
+          entry?.correct_answer,
+          options,
+          explicitMulti ? 'explicit-multiple' : kind === 'multi_choice' ? 'multiple' : 'single',
+        )
       : [],
     truth:
       kind !== 'true_false'

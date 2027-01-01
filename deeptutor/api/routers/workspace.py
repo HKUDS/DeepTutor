@@ -26,6 +26,7 @@ from deeptutor.services.workspace import (
     WorkspaceItem,
     get_content_workspace_service,
 )
+from deeptutor.services.workspace.activity import run_workspace_operation
 from deeptutor.services.workspace.models import MAX_WORKSPACE_INSTRUCTIONS_CHARS
 from deeptutor.services.workspace.public import (
     public_data_operation,
@@ -122,10 +123,9 @@ class KnowledgeMovePayload(BaseModel):
 
 async def _data_operation(function, *args, **kwargs):
     _assert_migration_access()
-    task = asyncio.create_task(asyncio.to_thread(function, *args, **kwargs))
-    task.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
     try:
-        return public_data_operation(await asyncio.shield(task))
+        result = await run_workspace_operation(asyncio.to_thread(function, *args, **kwargs))
+        return public_data_operation(result)
     except (WorkspaceError, OSError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=public_workspace_error(exc)) from exc
 
@@ -276,13 +276,8 @@ async def _migrate_workspaces(path: str, workspace_id: str | None = None) -> dic
                 return await asyncio.to_thread(service.migrate_root, path)
             return await asyncio.to_thread(service.migrate_workspace, workspace_id, path)
 
-    # A disconnected browser must not abandon a copy midway or release the
-    # migration guard while its worker is still copying files.
-    task = asyncio.create_task(perform())
-    # Retrieve a late error even if the requesting client has disconnected.
-    task.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
     try:
-        return await asyncio.shield(task)
+        return await run_workspace_operation(perform())
     except (WorkspaceError, OSError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -371,6 +366,45 @@ async def update_registered_workspace(workspace_id: str, payload: UpdateWorkspac
     except (WorkspaceError, OSError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=public_workspace_error(exc)) from exc
     return {"workspace": _public_edit_result(workspace)}
+
+
+class WorkspaceRemovalPayload(BaseModel):
+    display_name: str
+    path: str
+    conversations: int = Field(ge=0)
+    files: int = Field(ge=0)
+
+
+def _check_removal_scope(workspace_id: str, request: Request) -> None:
+    _require_workspace_edit()
+    # The preview includes a server path and a file count.
+    _require_storage_access()
+    # Settings requests are account scoped, so check the tab's selection explicitly.
+    if workspace_id in (
+        request.query_params.get("dt_workspace"),
+        request.headers.get("x-deeptutor-workspace"),
+    ):
+        raise HTTPException(
+            status_code=409, detail="Switch to another workspace before removing this one."
+        )
+
+
+@settings_router.get("/registrations/{workspace_id}/removal-preview")
+async def preview_workspace_removal(workspace_id: str, request: Request) -> dict:
+    _check_removal_scope(workspace_id, request)
+    return await _data_operation(
+        get_content_workspace_service().preview_workspace_removal, workspace_id
+    )
+
+
+@settings_router.post("/registrations/{workspace_id}/remove")
+async def remove_registered_workspace(
+    workspace_id: str, payload: WorkspaceRemovalPayload, request: Request
+) -> dict:
+    _check_removal_scope(workspace_id, request)
+    return await _data_operation(
+        get_content_workspace_service().remove_workspace, workspace_id, payload.model_dump()
+    )
 
 
 @settings_router.get("")

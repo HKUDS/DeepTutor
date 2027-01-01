@@ -258,11 +258,12 @@ _GRADED_RESULT_SQL = "COALESCE(NULLIF(n.result,''),'graded') NOT IN ('ungraded',
 _GRADED_RESULT_SQL_UNALIASED = (
     "COALESCE(NULLIF(result,''),'graded') NOT IN ('ungraded','voided','')"
 )
-# An entry whose session sits in the recycle bin is hidden from the question
-# bank until the session is restored. ``{entries}`` names the notebook_entries
+# Hide archived duplicates and entries from recycled sessions without
+# losing the original card or its learning history. ``{entries}`` names the notebook_entries
 # alias of the surrounding query, so every listing, count and chip applies the
 # same rule.
-_NOT_RECYCLED_ENTRY_SQL = (
+_VISIBLE_BANK_ENTRY_SQL = (
+    "{entries}.duplicate_archived_at IS NULL AND "
     "NOT EXISTS (SELECT 1 FROM sessions s"
     " WHERE s.id = {entries}.session_id AND s.deleted_at IS NOT NULL)"
 )
@@ -709,6 +710,11 @@ class SQLiteSessionStore:
             self._migrate_notebook_entry_origins(conn)
             # After the origin rebuild, which copies a fixed column list.
             self._migrate_notebook_entries_add_ai_verdict(conn)
+            if not any(
+                row[1] == "duplicate_archived_at"
+                for row in conn.execute("PRAGMA table_info(notebook_entries)")
+            ):
+                conn.execute("ALTER TABLE notebook_entries ADD COLUMN duplicate_archived_at REAL")
             self._migrate_assessment_attempt_origins(conn)
             self._migrate_assessment_attempt_link_state(conn)
             self._migrate_turn_runtime_columns(conn)
@@ -2454,21 +2460,33 @@ class SQLiteSessionStore:
             limit,
         )
 
-    def _update_session_title_sync(self, session_id: str, title: str) -> bool:
+    def _update_session_title_sync(
+        self, session_id: str, title: str, only_default: bool = False
+    ) -> bool:
         with self._connect() as conn:
             cur = conn.execute(
                 """
                 UPDATE sessions
                 SET title = ?, updated_at = ?
-                WHERE id = ?
+                WHERE id = ? AND (? = 0 OR (
+                    deleted_at IS NULL AND TRIM(COALESCE(title, '')) IN ('', 'New conversation')
+                ))
                 """,
-                ((title.strip() or "New conversation")[:100], time.time(), session_id),
+                (
+                    (title.strip() or "New conversation")[:100],
+                    time.time(),
+                    session_id,
+                    only_default,
+                ),
             )
             conn.commit()
         return cur.rowcount > 0
 
     async def update_session_title(self, session_id: str, title: str) -> bool:
         return await self._run(self._update_session_title_sync, session_id, title)
+
+    async def update_default_session_title(self, session_id: str, title: str) -> bool:
+        return await self._run(self._update_session_title_sync, session_id, title, True)
 
     def _delete_session_sync(self, session_id: str) -> bool:
         with self._connect() as conn:
@@ -4141,6 +4159,7 @@ class SQLiteSessionStore:
             # provisional exact-match grade must not re-grade the answer.
             keep_verdict = (
                 images_json is None
+                and not item.get("repair_revision")
                 and not (source == "mastery_path" and item.get("result") == "voided")
                 and existing is not None
                 and existing["user_answer"] == user_answer
@@ -4352,6 +4371,9 @@ class SQLiteSessionStore:
             raise ValueError("attempt_id and question_id are required")
         navigation_session, origin_type, origin_ref = self._notebook_origin(session_id, attempt)
         turn_id = str(attempt.get("turn_id") or "").strip()
+        repair_revision = int(attempt.get("repair_revision") or 0)
+        void_repair = repair_revision > 0 and item["result"] == "voided"
+        origin_key = (origin_type, origin_ref, turn_id, question_id)
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             existing = conn.execute(
@@ -4373,6 +4395,8 @@ class SQLiteSessionStore:
                     "mastery_path_id",
                     "knowledge_point_id",
                 )
+                if repair_revision:
+                    identity_fields += ("repair_revision", "correct_answer")
                 if any(original.get(key) != attempt.get(key) for key in identity_fields):
                     raise ValueError(f"Conflicting assessment submission id: {attempt_id}")
                 entry_id = existing["notebook_entry_id"]
@@ -4403,15 +4427,32 @@ class SQLiteSessionStore:
                 item = {**item, "attempt_count": count}
                 attempt = {**attempt, "attempt_count": count}
             latest = conn.execute(
-                "SELECT occurred_at FROM assessment_attempts "
+                "SELECT occurred_at, COALESCE(json_extract(assessment_json, '$.repair_revision'), 0) "
+                "AS repair_revision FROM assessment_attempts "
                 "WHERE origin_type = ? AND origin_ref = ? AND turn_id = ? AND question_id = ? "
-                "ORDER BY occurred_at DESC LIMIT 1",
-                (origin_type, origin_ref, turn_id, question_id),
+                "ORDER BY repair_revision DESC, occurred_at DESC LIMIT 1",
+                origin_key,
             ).fetchone()
+            if void_repair:
+                card = conn.execute(
+                    "SELECT source, mastery_path_id, material_id FROM notebook_entries "
+                    "WHERE origin_type = ? AND origin_ref = ? AND turn_id = ? AND question_id = ?",
+                    origin_key,
+                ).fetchone()
+                if card is not None and (
+                    card["source"] != "mastery_path"
+                    or (card["mastery_path_id"] or card["material_id"] or "")
+                    not in ("", item["mastery_path_id"])
+                ):
+                    return 0, False, False
             occurred_at = float(attempt.get("occurred_at") or time.time())
-            # Duplicate ids have already returned. A new event on the same
-            # clock tick comes last in the (occurred_at, rowid) replay order.
-            is_latest = latest is None or occurred_at >= float(latest["occurred_at"])
+            # Repairs follow their committed learning revision even when the
+            # asynchronous writes arrive in a different order.
+            is_latest = latest is None or (
+                repair_revision > int(latest["repair_revision"])
+                if repair_revision or latest["repair_revision"]
+                else occurred_at >= float(latest["occurred_at"])
+            )
             path_id = str(attempt.get("mastery_path_id") or "")
             is_mastery = attempt.get("source") == "mastery_path" and bool(path_id)
             is_withdrawal = (
@@ -4426,7 +4467,7 @@ class SQLiteSessionStore:
                     "WHERE origin_type = ? AND origin_ref = ? AND turn_id = ? AND question_id = ? "
                     "AND source = 'mastery_path' AND mastery_path_id = ? "
                     "AND result = 'voided' AND attempt_id GLOB 'withdraw:*' LIMIT 1",
-                    (origin_type, origin_ref, turn_id, question_id, path_id),
+                    (*origin_key, path_id),
                 ).fetchone()
                 is not None
             )
@@ -4465,22 +4506,31 @@ class SQLiteSessionStore:
                 projection_exists = conn.execute(
                     "SELECT 1 FROM notebook_entries WHERE origin_type = ? "
                     "AND origin_ref = ? AND turn_id = ? AND question_id = ?",
-                    (origin_type, origin_ref, turn_id, question_id),
+                    origin_key,
                 ).fetchone()
                 if projection_exists is None:
                     # The original event survived a user's notebook deletion.
                     # Keep the withdrawal event without recreating that card.
                     return 0, False, True
-            upserted = (
-                self._upsert_notebook_entries_in_conn(conn, session_id, [item]) if is_latest else 0
-            )
+            upserted = 0
+            if is_latest and void_repair:
+                # A legacy path can have only labels while the bank has the full
+                # card. Update just its status and verify the stored provenance.
+                upserted = conn.execute(
+                    "UPDATE notebook_entries SET result = 'voided', is_correct = 0, "
+                    "resolved = 1, updated_at = ? WHERE origin_type = ? AND origin_ref = ? "
+                    "AND turn_id = ? AND question_id = ?",
+                    (time.time(), *origin_key),
+                ).rowcount
+            elif is_latest:
+                upserted = self._upsert_notebook_entries_in_conn(conn, session_id, [item])
             row = conn.execute(
                 "SELECT id FROM notebook_entries WHERE origin_type = ? "
                 "AND origin_ref = ? AND turn_id = ? AND question_id = ?",
                 (origin_type, origin_ref, turn_id, question_id),
             ).fetchone()
             if row is None:
-                if prior_withdrawal:
+                if void_repair or not is_latest:
                     return 0, False, True
                 raise ValueError("Assessment projection was not persisted")
             entry_id = int(row["id"])
@@ -4909,7 +4959,7 @@ class SQLiteSessionStore:
     # ---- question bank (notebook_entries) queries -----------------------
 
     @staticmethod
-    def _question_bank_filters(query: QuestionBankQuery) -> tuple[str, str, list[Any]]:
+    def question_bank_filters(query: QuestionBankQuery) -> tuple[str, str, list[Any]]:
         """Build the ``(join, where, params)`` triple shared by list + count.
 
         Kept apart from the SELECT so the row query and the COUNT query can
@@ -4920,7 +4970,7 @@ class SQLiteSessionStore:
         conditions: list[str] = []
         params: list[Any] = []
 
-        conditions.append(_NOT_RECYCLED_ENTRY_SQL.format(entries="n"))
+        conditions.append(_VISIBLE_BANK_ENTRY_SQL.format(entries="n"))
         if query.mistakes_only:
             conditions.append(
                 "EXISTS (SELECT 1 FROM practice_review_state r WHERE r.entry_id = n.id AND r.is_mistake = 1)"
@@ -5045,7 +5095,7 @@ class SQLiteSessionStore:
     ) -> Iterator[dict[str, Any]]:
         """Read one snapshot with the bank's filters, excluding private session data."""
         query = query.normalized()
-        join_sql, where_sql, params = self._question_bank_filters(query)
+        join_sql, where_sql, params = self.question_bank_filters(query)
         if entry_ids is not None:
             placeholders = ",".join("?" for _ in entry_ids) or "NULL"
             where_sql += f" AND n.id IN ({placeholders})"
@@ -5073,7 +5123,7 @@ class SQLiteSessionStore:
 
     def _list_notebook_entries_sync(self, query: QuestionBankQuery) -> dict[str, Any]:
         query = query.normalized()
-        join_sql, where_sql, params = self._question_bank_filters(query)
+        join_sql, where_sql, params = self.question_bank_filters(query)
         order = "ASC" if query.sort == "oldest" else "DESC"
         base = f"""
             SELECT
@@ -5139,7 +5189,7 @@ class SQLiteSessionStore:
                         "n.created_at, n.updated_at "  # nosec B608
                         "FROM notebook_entries n "
                         "LEFT JOIN sessions s ON s.id = n.session_id WHERE "
-                        + _NOT_RECYCLED_ENTRY_SQL.format(entries="n")
+                        + _VISIBLE_BANK_ENTRY_SQL.format(entries="n")
                         + " ORDER BY n.updated_at DESC, n.id DESC"
                     ).fetchall()
                 ]
@@ -5203,7 +5253,7 @@ class SQLiteSessionStore:
             # not scope", empty means "scoped to nothing". The rail's counts sit
             # beside the list, so anything the list excludes must not be counted
             # here either.
-            where = "WHERE " + _NOT_RECYCLED_ENTRY_SQL.format(entries="notebook_entries")
+            where = "WHERE " + _VISIBLE_BANK_ENTRY_SQL.format(entries="notebook_entries")
             params: list[str] = []
             if session_ids is not None:
                 placeholders = ",".join("?" for _ in session_ids) or "NULL"
@@ -5252,7 +5302,9 @@ class SQLiteSessionStore:
         """
         try:
             with self._connect() as conn:
-                row = conn.execute("SELECT 1 FROM notebook_entries LIMIT 1").fetchone()
+                row = conn.execute(
+                    "SELECT 1 FROM notebook_entries WHERE duplicate_archived_at IS NULL LIMIT 1"
+                ).fetchone()
             return row is not None
         except Exception:
             return False
@@ -5271,7 +5323,7 @@ class SQLiteSessionStore:
         self,
         session_ids: Sequence[str] | None = None,
     ) -> list[dict[str, Any]]:
-        where = "material_id != '' AND " + _NOT_RECYCLED_ENTRY_SQL.format(
+        where = "material_id != '' AND " + _VISIBLE_BANK_ENTRY_SQL.format(
             entries="notebook_entries"
         )
         params: list[str] = []
@@ -5445,7 +5497,7 @@ class SQLiteSessionStore:
         values.append(entry_id)
         with self._connect() as conn:
             cur = conn.execute(
-                f"UPDATE notebook_entries SET {set_clause} WHERE id = ?",  # nosec B608
+                f"UPDATE notebook_entries SET {set_clause} WHERE id = ? AND duplicate_archived_at IS NULL",  # nosec B608
                 tuple(values),
             )
             conn.commit()
@@ -5475,7 +5527,10 @@ class SQLiteSessionStore:
 
     def _delete_notebook_entry_sync(self, entry_id: int) -> bool:
         with self._connect() as conn:
-            cur = conn.execute("DELETE FROM notebook_entries WHERE id = ?", (entry_id,))
+            cur = conn.execute(
+                "DELETE FROM notebook_entries WHERE id = ? AND duplicate_archived_at IS NULL",
+                (entry_id,),
+            )
             conn.commit()
         return cur.rowcount > 0
 
@@ -5523,8 +5578,8 @@ class SQLiteSessionStore:
         # created still exists inside a course that has not filled it yet, and
         # dropping the row would make it look deleted. Hence the condition rides
         # on the join instead of a WHERE clause.
-        not_recycled = _NOT_RECYCLED_ENTRY_SQL.format(entries="e")
-        join = f"LEFT JOIN notebook_entries e ON e.id = ec.entry_id AND {not_recycled}"
+        visible = _VISIBLE_BANK_ENTRY_SQL.format(entries="e")
+        join = f"LEFT JOIN notebook_entries e ON e.id = ec.entry_id AND {visible}"
         params: list[str] = []
         if session_ids is not None:
             placeholders = ",".join("?" for _ in session_ids) or "NULL"

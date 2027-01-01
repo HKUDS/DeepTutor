@@ -28,7 +28,7 @@
       "sha256": "f1f414bcb1ffa9ee1f939a21d2660e9af4b07c39376b1f6d854066fef70f988e"
     },
     "co_writer.py": {
-      "sha256": "fa159f1bee983f760d163de7bb0d9a4ab2b474e959faaefaa3b7fedb8dfa28fb"
+      "sha256": "bf135cd000071772d1c84c6a05fc3ef59bad56045a21334ddf657db9ead5649f"
     },
     "creations.py": {
       "sha256": "221cd3ca4501066a826401bcd79a6b82c55cc3f413d36958bf9ccc1d4a673be6"
@@ -49,7 +49,7 @@
       "sha256": "0b391d5fe945b6404f43c00f136314bd9c3473bc349dbe385e023ff0155cd034"
     },
     "knowledge.py": {
-      "sha256": "db3fa82c0edcd637eb5ab6d77407e9eb3a82aec09ab8522c7cfaa13fec9d22a5"
+      "sha256": "7803abf2a221acd74fdbcef647c3ced39c770f3e75e9f451875a5a1e5f64ae57"
     },
     "learning_journal.py": {
       "sha256": "a0f128465812e7e16852757167f8e804fa8c782bd0b5618d0dd91c027bea165f"
@@ -58,7 +58,7 @@
       "sha256": "0bfd755f683d67da9599096b6340068c01bc41a1ab60c252f8045a940e0e4b13"
     },
     "mastery_path.py": {
-      "sha256": "37a71c4e7bd9c9d605963cd78929d4f0a168a07a3ed28112b3859a06a74ddf35"
+      "sha256": "34ac2dc8622809d193f5684ce591b2c662447d58aed9c63434cb6517eb193e5d"
     },
     "mcp_settings.py": {
       "sha256": "4787a534650f000b20f15ba7749506c4579901f3ceff1f9a0a680033406d569e"
@@ -82,7 +82,7 @@
       "sha256": "5648a3e67efdd1162e0334f91c868832439b83147599f311d312d6e65393cc22"
     },
     "partners.py": {
-      "sha256": "f46438bfe9db8631cc4f8fbb57d7475dfc8bbb5068107c91939060a305b96bbd"
+      "sha256": "731ac55942c38ad5509a4e078883a6eb8b5b275ea42c6d0e79be39548b366f09"
     },
     "personas.py": {
       "sha256": "02173860034f5eff0f99551169ea9a50031bcd02c955defef02f1ab4a282f041"
@@ -91,7 +91,7 @@
       "sha256": "1b149c069737f01116f35a450be1d5aa79fe0e76bd98fa64b68c8967f3b5dad8"
     },
     "practice.py": {
-      "sha256": "7793750e19d96dd33349ade99342959e89ab5ae5ca7ad78df396d327c15c7d2e"
+      "sha256": "52352438934eb965427ae4d35de4a6d9551695629a0b02402567694ed538ca0e"
     },
     "question.py": {
       "sha256": "005ade831d653dff55fb5a73f8867041c4312b86f1a9ee3c8674a55d92146a82"
@@ -109,13 +109,13 @@
       "sha256": "a06feac6ccb5d736bcf874c51360ea9329409c4b17ceb4aa709dba4bdfde7be8"
     },
     "render_storage.py": {
-      "sha256": "b91525221c3423e2ee2ce4f9a33487705c806b7a9738d6832f0ad286eda8ca8c"
+      "sha256": "ae8f35ce320f227dad18d86882ec1ad954e18e572a652a5ab8da1ea905d5839c"
     },
     "sessions.py": {
       "sha256": "6cb78392e1d44eb9293e57b476d8247e4936647f70ec0854c555932f344ca1bc"
     },
     "settings.py": {
-      "sha256": "c85f55459ab84f734e1824b3d49380765f58d9e48d1afa7a61f14accf636bae9"
+      "sha256": "ef27f31146df8197b4f35332560c5950df781976eef5d5409923da9fd7bde76a"
     },
     "skills.py": {
       "sha256": "e77c9a0b48f83db2f0003ca45b4651ddb5a4a24f70f5d7aadefa828ea99559eb"
@@ -127,7 +127,7 @@
       "sha256": "967203b9021057aff7b2502684ff8a4c035d92446aafd439f6af547f1a9ae420"
     },
     "subagents.py": {
-      "sha256": "741163ce017d9df5d9283174fd55cab8c23bbbbb3ef188e7d480940ca243f30c"
+      "sha256": "7857f5c8a6fd8282dd4a76ee367be96cf7cc4056439f950ee15dca6d651c95c2"
     },
     "system.py": {
       "sha256": "69ec6ad577bb4fea44bbf186489c388c157aa2aa5e028fefed65c9ca052b135c"
@@ -154,7 +154,7 @@
       "sha256": "0aec765657d533144a0e9a5c0a2f99e764994234018584374065744b8d223a62"
     },
     "workspace.py": {
-      "sha256": "9e0a70d29e681444fb7a119274921fcd4046d501ada798f24cbd63bc7affeb2a"
+      "sha256": "448984b1df93d6f1a72be7d54c7ae4f02a17536de373800751119236a4b8a0cd"
     },
     "workspace_files.py": {
       "sha256": "c321d05f0630c4b0da146df6ee73714ad634e51b705beef19d7c0346bb565736"
@@ -1639,6 +1639,14 @@
         "kind": "http",
         "methods": [
           "DELETE"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/pin",
+        "name": "set_topic_pinned",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {
@@ -3926,6 +3934,38 @@
     ],
     "deeptutor.api.routers.practice:router": [
       {
+        "path": "/duplicates/preview",
+        "name": "preview_duplicates",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/duplicates/archive",
+        "name": "archive_duplicates",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/duplicates/archived",
+        "name": "archived_duplicates",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/duplicates/restore",
+        "name": "restore_duplicate",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/summary",
         "name": "summary",
         "kind": "http",
@@ -4522,6 +4562,22 @@
         ]
       },
       {
+        "path": "/model-catalog/status",
+        "name": "get_model_catalog_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/model-catalog/refresh",
+        "name": "refresh_model_catalog_online",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/theme",
         "name": "update_theme",
         "kind": "http",
@@ -4897,6 +4953,22 @@
         "kind": "http",
         "methods": [
           "PATCH"
+        ]
+      },
+      {
+        "path": "/registrations/{workspace_id}/removal-preview",
+        "name": "preview_workspace_removal",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/registrations/{workspace_id}/remove",
+        "name": "remove_registered_workspace",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       },
       {

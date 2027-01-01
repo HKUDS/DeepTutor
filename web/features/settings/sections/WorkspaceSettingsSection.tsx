@@ -3,8 +3,9 @@
 import Tooltip from "@/shared/ui/Tooltip";
 import { useCallback, useEffect, useId, useState } from 'react'
 import Link from 'next/link'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import dynamic from 'next/dynamic'
-import { Archive, ArchiveRestore, ChevronDown, FileText, Folder, FolderInput, Globe2, Pencil, Plus, Settings2, FolderOpen } from 'lucide-react'
+import { Archive, ArchiveRestore, ChevronDown, FileText, Folder, FolderInput, Globe2, Pencil, Plus, Settings2, FolderOpen, FolderMinus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { SettingSection, SettingsPageHeader, inputClass, subPanelClass } from '@/components/settings/shared'
 import { WorkspaceResourcePicker } from '@/components/workspaces/WorkspaceResourcePicker'
@@ -14,9 +15,10 @@ import { SystemWorkspaceSnapshot } from '@/components/workspaces/SystemWorkspace
 import { useSettingsAccess } from '@/features/settings/navigation/SettingsAccessProvider'
 import { useWorkspaceAccount } from '@/hooks/useWorkspaceAccount'
 import { recoveryPrincipal } from '@/lib/recovery-principal'
-import { onWorkspaceArchived } from '@/lib/workspace-scope'
+import { activeWorkspaceId, onWorkspaceArchived } from '@/lib/workspace-scope'
 import {
   getWorkspaceCatalog, saveWorkspace, migrateWorkspace, workspaceChatHref, inheritedWorkspaceResources,
+  previewWorkspaceRemoval, removeWorkspace, type WorkspaceRemovalPreview,
   type WorkspaceCatalog, type WorkspaceCapabilities, type ChatWorkspaceRegistration,
 } from '@/lib/workspaces-api'
 
@@ -117,6 +119,54 @@ function WorkspaceRow({ row, run, busy, capabilities }: { row: ChatWorkspaceRegi
   )
 }
 
+function ArchivedWorkspaceRemoval({ row, run }: { row: ChatWorkspaceRegistration; run: RunAction }) {
+  const { t } = useTranslation()
+  const [removal, setRemoval] = useState<WorkspaceRemovalPreview | null>(null)
+  const [previewing, setPreviewing] = useState(false)
+  const [previewError, setPreviewError] = useState('')
+  const previewRemoval = async () => {
+    setPreviewing(true)
+    setPreviewError('')
+    try {
+      setRemoval(await previewWorkspaceRemoval(row.workspace_id))
+    } catch (err) {
+      setPreviewError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setPreviewing(false)
+    }
+  }
+  return (
+    <>
+      <button type="button" className={actionClass} disabled={previewing} aria-busy={previewing} onClick={previewRemoval}>
+        <FolderMinus size={14} />{t('Remove workspace')}
+      </button>
+      {previewError && <p role="alert" className="mt-2 text-xs text-[var(--destructive)]">{previewError}</p>}
+      {removal && (
+        <ConfirmDialog
+          open
+          title={t('Remove workspace')}
+          confirmLabel={t('Remove')}
+          tone="danger"
+          busy={previewing}
+          onCancel={() => setRemoval(null)}
+          onConfirm={() => {
+            setRemoval(null)
+            void run(() => removeWorkspace(row.workspace_id, removal))
+          }}
+        >
+          <p className="break-words font-medium text-[var(--foreground)]">{removal.display_name}</p>
+          <p className="mt-1 max-h-28 select-all overflow-auto break-all font-mono text-xs">{removal.path}</p>
+          <dl className="my-3 grid grid-cols-[1fr_auto] gap-x-2">
+            <dt>{t('Conversations')}</dt><dd>{removal.conversations}</dd>
+            <dt>{t('Files')}</dt><dd>{removal.files}</dd>
+          </dl>
+          <p>{t('The folder and its files stay on disk. You will no longer be able to open these conversations in DeepTutor, including from History or Archive.')}</p>
+        </ConfirmDialog>
+      )}
+    </>
+  )
+}
+
 function ArchivedWorkspaces({ rows, run, capabilities }: { rows: ChatWorkspaceRegistration[]; run: RunAction; capabilities: WorkspaceCapabilities }) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
@@ -140,6 +190,9 @@ function ArchivedWorkspaces({ rows, run, capabilities }: { rows: ChatWorkspaceRe
                 <h3 className="min-w-0 flex-1 break-words text-[14px] font-medium">{row.display_name}</h3>
               </div>
               {capabilities.manage_workspaces && <button type="button" className={actionClass} onClick={() => void run(() => saveWorkspace({ archived: false }, row.workspace_id))}><ArchiveRestore size={14} />{t('Restore workspace')}</button>}
+              {capabilities.manage_workspaces && capabilities.manage_storage && activeWorkspaceId() !== row.workspace_id && (
+                <ArchivedWorkspaceRemoval row={row} run={run} />
+              )}
             </div>
             <div className="mt-1.5 min-w-0 sm:pl-[30px]">
               {capabilities.manage_storage && <p className="select-all break-all font-mono text-[11.5px] leading-relaxed text-[var(--muted-foreground)]">{row.path}</p>}
