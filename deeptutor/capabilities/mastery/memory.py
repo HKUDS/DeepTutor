@@ -174,6 +174,26 @@ def _memory_archive_ids(memory: str) -> set[str]:
     return {s for ids in lists if isinstance(ids, list) for s in ids if isinstance(s, str)}
 
 
+def _retain_prior_notes(data: dict, previous: str) -> None:
+    """Keep old evidence when the fold had room only for the new exchange."""
+    try:
+        prior = json.loads(previous)
+    except ValueError:
+        prior = None
+    if (
+        not isinstance(prior, dict)
+        or prior.get("version") != 1
+        or not all(isinstance(prior.get(section), list) for section in _SECTIONS)
+    ):
+        # Older sessions may carry plain-text memory without archive IDs.
+        data["learner_state"].insert(0, {"note": previous, "archive_ids": []})
+        return
+    for section in _SECTIONS:
+        data[section] = prior[section] + [
+            entry for entry in data[section] if entry not in prior[section]
+        ]
+
+
 def _memory_tokens(messages, summary):
     # The answer loop will append the current summary, so reserve it separately.
     tokens = _count_model_context_tokens(deduplicate_user_images(messages))
@@ -267,9 +287,9 @@ class MasteryContextBuilder(ContextBuilder):
         groups = history_groups(older)
         archived = [_archived_messages(g) if g and "id" in g[-1] else [] for g in groups]
 
-        def fits(count):
+        def fits(count, prior):
             sent = [message for part in archived[:count] for message in part]
-            material = _memory_material(self._fold_prior, sent)
+            material = _memory_material(prior, sent)
             return count_tokens(material) + self._fold_overhead <= limit
 
         # Binary search for the longest fitting prefix; each exchange is
@@ -280,7 +300,7 @@ class MasteryContextBuilder(ContextBuilder):
         capped_to_one = end == 1 and len(groups) > 1
         while start < end:
             middle = (start + end + 1) // 2
-            if fits(middle):
+            if fits(middle, self._fold_prior):
                 start = middle
             else:
                 # A failed two-exchange probe identifies an input-budget bottleneck.
@@ -289,9 +309,13 @@ class MasteryContextBuilder(ContextBuilder):
         # Preserve the extra fold for a genuine input-budget bottleneck, even
         # when the truncation cap kept the binary search from probing a pair.
         if capped_to_one and start == 1:
-            self._pair_over_budget = not fits(2)
-        # Not even the oldest exchange fits: _summarize() sends nothing, and the
-        # exchange stays in exact recall without moving the watermark.
+            self._pair_over_budget = not fits(2, self._fold_prior)
+        # If only the existing memory prevents the oldest exchange from fitting,
+        # send that exchange whole and carry the old notes into the validated result.
+        self._fold_without_prior = not start and bool(groups and self._fold_prior) and fits(1, "")
+        if self._fold_without_prior:
+            start = 1
+            self._pair_over_budget = len(groups) > 1
         self._fold_skipped = bool(groups) and start == 0
         folded = sum(len(group) for group in groups[:start])
         return older[:folded], older[folded:] + recent
@@ -471,8 +495,10 @@ class MasteryContextBuilder(ContextBuilder):
                     return "", []
                 _truncation_backoff.pop(archive_key, None)
         generation_budget = getattr(self, "_generation_limit", _DEFAULT_GENERATION_LIMIT)
+        without_prior = getattr(self, "_fold_without_prior", False)
+        prior_in_request = "" if without_prior else previous
         material = (
-            _memory_material(previous, [m for g in groups for m in _archived_messages(g)])
+            _memory_material(prior_in_request, [m for g in groups for m in _archived_messages(g)])
             if groups
             else source_text
         )
@@ -524,11 +550,11 @@ class MasteryContextBuilder(ContextBuilder):
             covered = data.get("covered_archive_ids")
             if not isinstance(covered, list) or not all(isinstance(s, str) for s in covered):
                 raise ValueError("Invalid memory coverage")
-            known = getattr(self, "_archive_ids", expected)
+            known = expected if without_prior else getattr(self, "_archive_ids", expected)
             # Entries may cite IDs retained in the prior memory, and some models
             # echo them as covered too. Accept those; still reject omitted or
             # unseen IDs, and store only the newly folded exchanges.
-            retained = _memory_archive_ids(previous) & known
+            retained = _memory_archive_ids(prior_in_request) & known
             if not expected <= set(covered) <= expected | retained:
                 raise ValueError("Memory omitted or invented an archived exchange")
             data["covered_archive_ids"] = [s for s in dict.fromkeys(covered) if s in expected]
@@ -552,6 +578,8 @@ class MasteryContextBuilder(ContextBuilder):
                     referenced.update(ids)
             if not expected <= referenced:
                 raise ValueError("Archived exchanges lack retained learning notes")
+            if without_prior:
+                _retain_prior_notes(data, previous)
             result = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
             # Providers may ignore max_tokens, so bound complete retained notes too.
             if count_tokens(result) > min(int(summary_budget * 1.5), _RETAINED_MEMORY_LIMIT):

@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import {
@@ -21,11 +21,20 @@ import {
   PageHeader,
   pageActionClass,
 } from "@/components/layout/FeaturePage";
+import { useCreateRequest } from "@/components/learning/create-request";
 import { deleteCoWriterDocument } from "@/lib/co-writer-api";
 import { noteDocumentTypes, useNoteImport } from "@/features/notes/components/useNoteImport";
+import { archivedRoots, visiblePages } from "@/features/notes/model/page-tree";
 import { useNoteDestination } from "@/features/notes/components/useNoteNavigation";
 import { notifyCoWriterChanged } from "@/lib/co-writer-events";
-import { createNote, listNotes, saveNote, type NoteSummary } from "@/lib/notes-api";
+import {
+  createNote,
+  listNotes,
+  NOTE_QUERY_MAX,
+  saveNote,
+  searchNotes,
+  type NoteSummary,
+} from "@/lib/notes-api";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { useMenuPopover } from "@/shared/ui/useMenuPopover";
 import "@/features/notes/components/note-library.css";
@@ -43,6 +52,7 @@ function PageCard({
   locale,
   busy,
   onPin,
+  onArchive,
   onDelete,
 }: {
   page: NoteSummary;
@@ -51,6 +61,7 @@ function PageCard({
   locale: string;
   busy: boolean;
   onPin: () => void;
+  onArchive: () => void;
   onDelete: () => void;
 }) {
   const { t } = useTranslation();
@@ -106,7 +117,10 @@ function PageCard({
               {t(page.pinned ? "Unpin" : "Pin to top")}
             </button>
             <div className="dt-menu-divider" />
-            <NotePageActions compact page={page} hasChildren={childCount > 0} onDelete={() => {
+            <NotePageActions compact page={page} archived={page.archived} hasChildren={childCount > 0} onArchive={() => {
+              setOpen(false);
+              onArchive();
+            }} onDelete={() => {
               setOpen(false);
               onDelete();
             }} />
@@ -118,6 +132,14 @@ function PageCard({
 }
 
 export default function CoWriterHomePage() {
+  return (
+    <Suspense>
+      <CoWriterHome />
+    </Suspense>
+  );
+}
+
+function CoWriterHome() {
   const router = useRouter();
   const { t, i18n } = useTranslation();
   const initial = useNoteDestination();
@@ -126,6 +148,12 @@ export default function CoWriterHomePage() {
   const [creating, setCreating] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [search, setSearch] = useState<{
+    query: string;
+    pages: NoteSummary[];
+    error: string;
+  } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
   const { openFile, importing, dialog } = useNoteImport(pages, setError);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -145,6 +173,27 @@ export default function CoWriterHomePage() {
     void refresh();
   }, [refresh]);
 
+  // The list carries only the opening lines of each page, so the server searches
+  // the rest. Runs again when the list changes (a page pinned or deleted here).
+  const trimmed = query.trim();
+  useEffect(() => {
+    if (!trimmed) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      let next = { query: trimmed, pages: [] as NoteSummary[], error: "" };
+      try {
+        next = { ...next, pages: (await searchNotes(trimmed, controller.signal)).documents };
+      } catch (err) {
+        next = { ...next, error: err instanceof Error ? err.message : String(err) };
+      }
+      if (!controller.signal.aborted) setSearch(next);
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [trimmed, pages, attempt]);
+
   const handleCreate = useCallback(async () => {
     if (creating) return;
     setCreating(true);
@@ -159,6 +208,8 @@ export default function CoWriterHomePage() {
     }
   }, [creating, router]);
 
+  useCreateRequest(() => void handleCreate());
+
   const handlePin = async (page: NoteSummary) => {
     setBusyId(page.id);
     try {
@@ -172,10 +223,26 @@ export default function CoWriterHomePage() {
     }
   };
 
+  const handleArchive = async (page: NoteSummary) => {
+    setBusyId(page.id);
+    try {
+      await saveNote(page.id, { archived: !page.archived, expected_revision: page.revision });
+      notifyCoWriterChanged();
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleDelete = async (page: NoteSummary) => {
     setBusyId(page.id);
     try {
       await deleteCoWriterDocument(page.id);
+      setSearch((found) =>
+        found && { ...found, pages: found.pages.filter((item) => item.id !== page.id) },
+      );
       notifyCoWriterChanged();
       await refresh();
     } catch (err) {
@@ -192,13 +259,20 @@ export default function CoWriterHomePage() {
       if (page.parent_id) counts.set(page.parent_id, (counts.get(page.parent_id) ?? 0) + 1);
     return counts;
   }, [pages]);
-  const needle = query.trim().toLocaleLowerCase();
-  // Browsing shows the notebook's top level; a search reaches every page.
-  const visible = needle
-    ? pages.filter((page) =>
+  const needle = trimmed.toLocaleLowerCase();
+  // An answer to an earlier query is never shown for this one.
+  const answer = needle && search?.query === trimmed ? search : null;
+  const active = visiblePages(pages);
+  const archived = archivedRoots(pages);
+  // Browsing shows the notebook's top level; a search reaches every page. Until
+  // the server answers, or if it cannot, titles and openings still match here.
+  const visible = answer && !answer.error
+    ? answer.pages.map((page) => byId.get(page.id) ?? page).filter((page) => !page.archived)
+    : needle
+    ? active.filter((page) =>
         `${page.title} ${page.preview}`.toLocaleLowerCase().includes(needle),
       )
-    : pages.filter((page) => !page.parent_id || !byId.has(page.parent_id));
+    : active.filter((page) => !page.parent_id || !byId.has(page.parent_id));
   const pinned = visible.filter((page) => page.pinned);
   const rest = visible.filter((page) => !page.pinned);
 
@@ -211,6 +285,7 @@ export default function CoWriterHomePage() {
       locale={i18n.language}
       busy={busyId === page.id}
       onPin={() => void handlePin(page)}
+      onArchive={() => void handleArchive(page)}
       onDelete={() => void handleDelete(page)}
     />
   );
@@ -300,17 +375,36 @@ export default function CoWriterHomePage() {
               <input
                 type="search"
                 value={query}
+                maxLength={NOTE_QUERY_MAX}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={t("Search pages…")}
                 aria-label={t("Search pages")}
               />
             </label>
             <span className="dt-notes-count">
-              {t("{{count}} pages", { count: pages.length })}
+              {t("{{count}} pages", { count: active.length })}
             </span>
           </div>
-          {!visible.length && (
-            <p className="dt-notes-none">{t("No pages match “{{query}}”.", { query: query.trim() })}</p>
+          {answer?.error && (
+            <div className="dt-notes-error" role="alert">
+              {answer.error}{" "}
+              <button
+                type="button"
+                className="underline"
+                onClick={() => {
+                  setSearch(null);
+                  setAttempt((count) => count + 1);
+                }}
+              >
+                {t("Retry")}
+              </button>
+            </div>
+          )}
+          {needle && !answer && !visible.length && (
+            <p className="dt-notes-none" role="status">{t("Searching…")}</p>
+          )}
+          {!visible.length && (!needle || (answer && !answer.error)) && (
+            <p className="dt-notes-none">{t("No pages match “{{query}}”.", { query: trimmed })}</p>
           )}
           {!!pinned.length && (
             <section className="dt-notes-section" aria-label={t("Pinned pages")}>
@@ -322,6 +416,12 @@ export default function CoWriterHomePage() {
             <section className="dt-notes-section" aria-label={t(needle ? "Results" : "Recently edited")}>
               {(pinned.length > 0 || needle) && <h2>{t(needle ? "Results" : "Recently edited")}</h2>}
               <div className="dt-notes-grid">{rest.map(card)}</div>
+            </section>
+          )}
+          {!needle && !!archived.length && (
+            <section className="dt-notes-section" aria-label={t("Archived pages")}>
+              <h2>{t("Archived pages")}</h2>
+              <div className="dt-notes-grid">{archived.map(card)}</div>
             </section>
           )}
         </>

@@ -2,13 +2,15 @@
 
 import { useEffect } from "react";
 import { browserStorage } from "@/shared/storage";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 
 export const SETTINGS_RETURN_KEY = "deeptutor:settings-return";
 
 /** Session-only navigation state; never touches a user's configuration. */
 export default function SettingsReturnTracker() {
   const pathname = usePathname();
+  // Some pages name their record in the query (a partner's conversation).
+  const search = useSearchParams();
   useEffect(() => {
     if (
       !pathname ||
@@ -20,7 +22,7 @@ export default function SettingsReturnTracker() {
       return;
     // Without the workspace: returning from Settings stays in whichever
     // workspace the tab is in by then, instead of switching back.
-    const query = new URLSearchParams(window.location.search);
+    const query = new URLSearchParams(search);
     query.delete("dt_workspace");
     query.delete("workspace");
     try {
@@ -32,6 +34,6 @@ export default function SettingsReturnTracker() {
     } catch {
       /* Storage can be disabled. Returning home remains available. */
     }
-  }, [pathname]);
+  }, [pathname, search]);
   return null;
 }

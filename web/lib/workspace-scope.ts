@@ -1,3 +1,4 @@
+import { recoveryPrincipal } from './recovery-principal'
 import { browserStorage } from '@/shared/storage'
 
 /**
@@ -7,25 +8,30 @@ import { browserStorage } from '@/shared/storage'
  * General) selects it; a URL that names none stays where the tab already is.
  * Links therefore never need to carry the scope to stay put, and leaving a
  * workspace is always an explicit act. A fresh tab resumes the last workspace
- * used in this browser.
+ * used by this account. An unresolved identity never reads shared browser state.
  */
-const STORAGE_KEY = 'deeptutor:workspace'
-
-let remembered: string | null = null
-
-function storedWorkspaceId(): string {
-  remembered ??=
-    browserStorage.readRaw('session', STORAGE_KEY) ?? browserStorage.readRaw('local', STORAGE_KEY) ?? ''
-  return remembered
+function storageKey(owner: string): string {
+  return owner === 'single-user' ? 'deeptutor:workspace' : `deeptutor:workspace:${owner}`
 }
 
-/** Record the scope a URL selected, for this tab and for the next fresh one. */
+let remembered: { owner: string | null; id: string } | null = null
+
+function storedWorkspaceId(): string {
+  const owner = recoveryPrincipal()
+  if (remembered?.owner === owner) return remembered.id
+  if (!owner) return ''
+  const key = storageKey(owner)
+  return browserStorage.readRaw('session', key) ?? browserStorage.readRaw('local', key) ?? ''
+}
+
+/** Only persist a selection after checking the account's catalog. */
 export function rememberWorkspaceId(workspaceId: string): void {
-  if (remembered === workspaceId) return
-  remembered = workspaceId
-  // Unavailable storage (private mode) only costs the next fresh tab its resume.
-  browserStorage.writeRaw('session', STORAGE_KEY, workspaceId)
-  browserStorage.writeRaw('local', STORAGE_KEY, workspaceId)
+  const owner = recoveryPrincipal()
+  remembered = { owner, id: workspaceId }
+  if (!owner) return
+  const key = storageKey(owner)
+  browserStorage.writeRaw('session', key, workspaceId)
+  browserStorage.writeRaw('local', key, workspaceId)
 }
 
 /** The workspace a URL names explicitly, or null when it names none. */
@@ -37,7 +43,7 @@ export function activeWorkspaceId(): string {
   if (typeof window === 'undefined') return ''
   const named = workspaceIdOf(new URLSearchParams(window.location.search))
   if (named !== null) {
-    rememberWorkspaceId(named)
+    remembered = { owner: recoveryPrincipal(), id: named }
     return named
   }
   return storedWorkspaceId()
@@ -57,12 +63,30 @@ export function scopedUrl(path: string, workspaceId = activeWorkspaceId()): stri
 }
 
 let navigate: ((path: string) => void) | undefined
+let replaceRoute: ((path: string) => void) | undefined
 let navigationVersion = 0
 
 /** Installed by the root navigation bridge; callers need no router singleton. */
-export function registerWorkspaceNavigator(push: (path: string) => void): () => void {
+export function registerWorkspaceNavigator(push: (path: string) => void, replace = push): () => void {
   navigate = push
-  return () => { if (navigate === push) navigate = undefined }
+  replaceRoute = replace
+  return () => {
+    if (navigate === push) {
+      navigate = undefined
+      replaceRoute = undefined
+    }
+  }
+}
+
+/** An archived selection must not be restored by Back or by a fresh tab. */
+export function onWorkspaceArchived(workspaceId: string): void {
+  if (!workspaceId || activeWorkspaceId() !== workspaceId) return
+  ++navigationVersion
+  rememberWorkspaceId('')
+  const url = new URL(window.location.href)
+  url.searchParams.delete('workspace')
+  url.searchParams.set('dt_workspace', '')
+  replaceRoute?.(`${url.pathname}${url.search}${url.hash}`)
 }
 
 export async function selectWorkspace(
@@ -70,12 +94,13 @@ export async function selectWorkspace(
   destination = '/learning',
   options?: { beforeNavigate?: () => Promise<void> }
 ): Promise<void> {
+  const owner = recoveryPrincipal()
   const version = ++navigationVersion
   const pending: Promise<void>[] = []
   window.dispatchEvent(new CustomEvent('deeptutor:before-workspace-switch', { detail: pending }))
   try {
     await Promise.all(pending)
-    if (version !== navigationVersion) return
+    if (version !== navigationVersion || owner !== recoveryPrincipal()) return
     await options?.beforeNavigate?.()
   } catch {
     const { notify } = await import('./notifications')
@@ -84,7 +109,7 @@ export async function selectWorkspace(
     window.dispatchEvent(new CustomEvent('deeptutor:workspace-switch-error'))
     return
   }
-  if (version !== navigationVersion) return
+  if (version !== navigationVersion || owner !== recoveryPrincipal()) return
   // Next owns navigation. The workspace layout resets only scoped runtimes;
   // the document, account settings and loaded assets stay in place.
   const url = new URL(scopedUrl(destination, workspaceId), window.location.origin)

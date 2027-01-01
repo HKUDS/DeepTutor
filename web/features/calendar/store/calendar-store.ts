@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { openSharedEventStream } from '@/lib/shared-event-stream'
 import {
   calendarStreamUrl,
   getLayers,
@@ -76,36 +77,33 @@ export function refreshCalendars(): Promise<void> {
 let owners = 0
 let stop: (() => void) | undefined
 
-/** One stream per tab, shared by the page and the reminder runtime. */
+/** One subscription per tab, shared by the page and the reminder runtime. */
 export function startCalendarSync(): () => void {
   if (++owners === 1) {
-    const source =
-      typeof EventSource !== 'undefined'
-        ? new EventSource(calendarStreamUrl(), { withCredentials: true })
-        : null
-    let fallback: ReturnType<typeof setInterval> | undefined
     const poll = () => {
       if (!document.hidden) void refreshCalendars()
     }
-    if (source) {
-      source.onmessage = event => {
+    let fallback: ReturnType<typeof setInterval> | undefined = setInterval(poll, 15_000)
+    const closeStream = openSharedEventStream({
+      name: 'calendar',
+      url: calendarStreamUrl,
+      onData: data => {
         try {
-          noteCalendarRevision(Number(JSON.parse(event.data).revision) || 0)
+          noteCalendarRevision(Number(JSON.parse(data).revision) || 0)
         } catch {
           poll()
         }
-      }
-      source.onerror = () => {
-        fallback ??= setInterval(poll, 15_000)
-      }
-      source.onopen = () => {
+      },
+      // Events and calendars are the account's, whatever workspace a tab shows.
+      onRevision: noteCalendarRevision,
+      onLive: live => {
         clearInterval(fallback)
-        fallback = undefined
-      }
-    } else fallback = setInterval(poll, 15_000)
+        fallback = live ? undefined : setInterval(poll, 15_000)
+      },
+    })
     window.addEventListener('focus', poll)
     stop = () => {
-      source?.close()
+      closeStream()
       clearInterval(fallback)
       window.removeEventListener('focus', poll)
     }

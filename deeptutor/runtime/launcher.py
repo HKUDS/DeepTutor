@@ -1298,6 +1298,27 @@ def _open_frontend_in_browser(url: str) -> None:
         return
 
 
+def _detached_process_alive(state: dict[str, Any] | None) -> bool:
+    """A recycled PID cannot own an earlier launcher's state file."""
+    if not state:
+        return False
+    pid = _coerce_pid(state.get("pid"))
+    if pid is None or not _is_pid_alive(pid):
+        return False
+    started = state.get("started_at")
+    if isinstance(started, bool) or not isinstance(started, (int, float)) or started <= 0:
+        return True  # Legacy state only recorded a PID.
+
+    import psutil
+
+    try:
+        return psutil.Process(pid).create_time() <= started + 1
+    except psutil.NoSuchProcess:
+        return False
+    except psutil.AccessDenied:
+        return True
+
+
 def _launch_detached(
     runtime_home: Path,
     *,
@@ -1309,7 +1330,7 @@ def _launch_detached(
     paths = _detached_launcher_paths(runtime_home)
     existing = _read_detached_state(paths)
     existing_pid = _coerce_pid(existing.get("pid")) if existing is not None else None
-    if _is_pid_alive(existing_pid):
+    if _detached_process_alive(existing):
         _log(_t("start.detached_already_running", pid=existing_pid, log=paths.log))
         return
 
@@ -1412,7 +1433,7 @@ def stop(home: str | Path | None = None, *, timeout: float = 15) -> bool:
     state = _read_detached_state(paths)
     token = str(state.get("token") or "") if state is not None else ""
     pid = _coerce_pid(state.get("pid")) if state is not None else None
-    if not token or not _is_pid_alive(pid):
+    if not token or not _detached_process_alive(state):
         paths.state.unlink(missing_ok=True)
         paths.stop.unlink(missing_ok=True)
         _log(_t("stop.not_running"))
@@ -1424,7 +1445,7 @@ def stop(home: str | Path | None = None, *, timeout: float = 15) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         current = _read_detached_state(paths)
-        if current is None or current.get("token") != token or not _is_pid_alive(pid):
+        if current is None or current.get("token") != token or not _detached_process_alive(current):
             _clear_detached_runtime(paths, token)
             _log(_t("stop.complete"))
             return True

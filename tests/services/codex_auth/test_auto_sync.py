@@ -229,11 +229,13 @@ def test_gpt6_family_fallbacks():
     )
 
     assert "gpt-6" in OPENAI_REASONING_FAMILIES
-    assert default_context_window_for_model(model="gpt-6.2-astra") == LARGE_CONTEXT_MODEL_DEFAULT
+    # A release without a table entry keeps the family's large default.
+    assert default_context_window_for_model(model="gpt-6.9-astra") == LARGE_CONTEXT_MODEL_DEFAULT
     assert (
-        default_context_window_for_model(model="openai/gpt-6.2-astra")
+        default_context_window_for_model(model="openai/gpt-6.9-astra")
         == LARGE_CONTEXT_MODEL_DEFAULT
     )
+    assert default_context_window_for_model(model="openai/gpt-6.2-astra") == 1_050_000
     assert (
         default_context_window_for_model(model="custom-gpt-6-proxy")
         == DEFAULT_CONTEXT_WINDOW_FALLBACK

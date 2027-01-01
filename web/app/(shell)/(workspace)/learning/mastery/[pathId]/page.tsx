@@ -43,10 +43,13 @@ import {
   type Translate,
 } from "@/components/space/learning/format";
 import { PathTitle } from "@/components/space/learning/PathTitle";
+import { MasteryQuestionReview } from "@/components/space/learning/MasteryQuestionReview";
 import { MasteryPathCrumb } from "@/components/layout/instance-crumbs";
 import { ReviewTrail } from "@/components/space/learning/ReviewTrail";
 import { SessionCamp } from "@/components/space/learning/SessionCamp";
 import { useMasteryPathActivity } from "@/hooks/useMasteryPathActivity";
+import Tooltip from "@/shared/ui/Tooltip";
+import { useMenuPopover } from "@/shared/ui/useMenuPopover";
 import {
   deleteProgress,
   fetchMasteryTopic,
@@ -68,6 +71,7 @@ import {
 } from "@/lib/learning-api";
 import {
   deferMasteryObjective,
+  resumeMasteryObjective,
   setMasteryObjectiveOverride,
 } from "@/lib/mastery-objective-actions";
 import { setPendingPrompt } from "@/lib/pending-prompt";
@@ -109,8 +113,11 @@ export default function MasteryTopicPage() {
   const [strategyError, setStrategyError] = useState<string | null>(null);
   const editorTriggerRef = useRef<HTMLElement | null>(null);
   const materialsTriggerRef = useRef<HTMLElement | null>(null);
-  const confirmTriggerRef = useRef<HTMLElement | null>(null);
-  const moveTriggerRef = useRef<HTMLElement | null>(null);
+  // The menu's items unmount as it closes, so its dialogs return focus here.
+  const moreButtonRef = useRef<HTMLButtonElement | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreMenuRef = useMenuPopover<HTMLDivElement>(moreOpen, setMoreOpen);
+  const topicRequestRef = useRef(0);
   const activity = useMasteryPathActivity(pathId || null);
 
   const openEditor = (trigger: HTMLButtonElement) => {
@@ -123,20 +130,16 @@ export default function MasteryTopicPage() {
     setMaterialsOpen(true);
   };
 
-  const openConfirmation = (
-    action: "reset" | "delete",
-    trigger: HTMLButtonElement,
-  ) => {
-    confirmTriggerRef.current = trigger;
-    setConfirmAction(action);
-  };
-
   const loadTopic = useCallback(async () => {
+    // Overlapping reads can finish out of order; only the latest one counts.
+    const request = ++topicRequestRef.current;
     try {
       const next = await fetchMasteryTopic(pathId, { cache: "no-store" });
+      if (request !== topicRequestRef.current) return;
       setTopic(next);
       setError(null);
     } catch (reason) {
+      if (request !== topicRequestRef.current) return;
       const detail = reason instanceof Error ? reason.message : "";
       setError(
         /\(404\)/.test(detail)
@@ -144,7 +147,7 @@ export default function MasteryTopicPage() {
           : t("The map could not be loaded"),
       );
     } finally {
-      setLoading(false);
+      if (request === topicRequestRef.current) setLoading(false);
     }
   }, [pathId, t]);
 
@@ -255,6 +258,25 @@ export default function MasteryTopicPage() {
         : previous,
     );
     await loadTopic();
+  };
+
+  const handleResume = async (objectiveId: string, deferredAt: number) => {
+    try {
+      const result = await resumeMasteryObjective(
+        pathId,
+        objectiveId,
+        deferredAt,
+      );
+      setTopic((previous) =>
+        previous?.path_id === pathId &&
+        previous.path_revision <= result.path_revision
+          ? { ...previous, map: result.map, path_revision: result.path_revision }
+          : previous,
+      );
+    } finally {
+      // A refusal means the objective changed elsewhere; show its latest state.
+      await loadTopic();
+    }
   };
 
   /** Apply the saved name immediately instead of waiting for the next activity poll. */
@@ -443,6 +465,12 @@ export default function MasteryTopicPage() {
   const progress = topic.map.counts.total
     ? Math.round((topic.map.counts.mastered / topic.map.counts.total) * 100)
     : 0;
+  const deferredIds = new Set(
+    topic.map.modules
+      .flatMap((module) => module.knowledge_points)
+      .filter((point) => point.deferred && point.status !== "mastered")
+      .map((point) => point.id),
+  );
   const needsRouteRepair = topic.map.counts.total === 0;
   const nextCta = NEXT_CTA_LABELS[topic.next.action];
   const pendingSessionId =
@@ -477,58 +505,86 @@ export default function MasteryTopicPage() {
           </Link>
           {/* The goal's own actions go up to the page bar, top right. */}
           <PageBarSlot name="actions" className="ml-auto flex items-center gap-1">
-            <button
-              type="button"
-              onClick={(event) => openMaterials(event.currentTarget)}
-              className="dt-quiet-button"
-            >
-              <BookOpen className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{t("Edit materials")}</span>
-            </button>
-            <button
-              type="button"
-              onClick={(event) => openEditor(event.currentTarget)}
-              className="dt-quiet-button"
-            >
-              <PencilRuler className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{t("Edit modules")}</span>
-            </button>
-            <details className="relative">
-              <summary className="dt-quiet-button is-icon cursor-pointer list-none">
+            {/* The sidebar takes its width first, so the words wait for a wide
+                window; until then the icons keep their names. */}
+            <Tooltip label={t("Edit materials")} suppressed={materialsOpen}>
+              <button
+                type="button"
+                onClick={(event) => openMaterials(event.currentTarget)}
+                className="dt-quiet-button"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                <span className="sr-only xl:not-sr-only xl:whitespace-nowrap">
+                  {t("Edit materials")}
+                </span>
+              </button>
+            </Tooltip>
+            <Tooltip label={t("Edit modules")} suppressed={editorOpen}>
+              <button
+                type="button"
+                onClick={(event) => openEditor(event.currentTarget)}
+                className="dt-quiet-button"
+              >
+                <PencilRuler className="h-3.5 w-3.5" />
+                <span className="sr-only xl:not-sr-only xl:whitespace-nowrap">
+                  {t("Edit modules")}
+                </span>
+              </button>
+            </Tooltip>
+            <div ref={moreMenuRef} className="relative">
+              <button
+                ref={moreButtonRef}
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={moreOpen}
+                onClick={() => setMoreOpen((open) => !open)}
+                className="dt-quiet-button is-icon"
+              >
                 <MoreHorizontal className="h-4 w-4" />
                 <span className="sr-only">{t("More actions")}</span>
-              </summary>
-              <div className="absolute right-0 z-20 mt-2 w-44 rounded-xl border border-[var(--border)] bg-[var(--popover)] p-1.5 text-xs shadow-xl">
-                <button
-                  type="button"
-                  onClick={(event) => {
-                    moveTriggerRef.current = event.currentTarget;
-                    setMoveOpen(true);
-                  }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--accent)]"
+              </button>
+              {moreOpen && (
+                <div
+                  role="menu"
+                  aria-label={t("More actions")}
+                  className="absolute right-0 z-20 mt-2 w-44 rounded-xl border border-[var(--border)] bg-[var(--popover)] p-1.5 text-xs shadow-xl"
                 >
-                  <FolderInput className="h-3.5 w-3.5" /> {t("Move to…")}
-                </button>
-                <button
-                  type="button"
-                  onClick={(event) =>
-                    openConfirmation("reset", event.currentTarget)
-                  }
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--accent)]"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" /> {t("Reset progress")}
-                </button>
-                <button
-                  type="button"
-                  onClick={(event) =>
-                    openConfirmation("delete", event.currentTarget)
-                  }
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-red-600 hover:bg-red-500/10"
-                >
-                  <Trash2 className="h-3.5 w-3.5" /> {t("Delete topic")}
-                </button>
-              </div>
-            </details>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      setMoveOpen(true);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--accent)]"
+                  >
+                    <FolderInput className="h-3.5 w-3.5" /> {t("Move to…")}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      setConfirmAction("reset");
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--accent)]"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" /> {t("Reset progress")}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      setConfirmAction("delete");
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-red-600 hover:bg-red-500/10"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> {t("Delete topic")}
+                  </button>
+                </div>
+              )}
+            </div>
           </PageBarSlot>
         </div>
 
@@ -585,13 +641,15 @@ export default function MasteryTopicPage() {
               {t("Next up")}
             </span>
             <div className="min-w-0">
-              <div className="truncate text-[14px] font-medium text-[var(--foreground)]">
+              <div className="break-words text-[14px] font-medium text-[var(--foreground)]">
                 {needsRouteRepair
                   ? t("Design the outline")
                   : topic.next.knowledge_point_name ||
                     t("Celebrate completion")}
               </div>
-              <p className="mt-0.5 truncate text-[12px] text-[var(--muted-foreground)]">
+              <p className="mt-0.5 break-words text-[12px] text-[var(--muted-foreground)]">
+                {deferredIds.has(topic.next.knowledge_point_id) &&
+                  `${t("Deferred for now")} · `}
                 {needsRouteRepair
                   ? t(
                       "This goal has no outline yet. Open a session and the tutor will design one with you.",
@@ -742,11 +800,13 @@ export default function MasteryTopicPage() {
                   onSelect={setSelectedId}
                   onOverride={handleOverride}
                   onDefer={handleDefer}
+                  onResume={handleResume}
                 />
               ) : board ? (
                 <LearningBoard
                   pathId={pathId}
                   modules={board.modules}
+                  deferredIds={deferredIds}
                   revision={Math.max(topic.path_revision, activity.revision)}
                   zh={zh}
                   onStartTutoring={startBoardTutoring}
@@ -762,6 +822,7 @@ export default function MasteryTopicPage() {
               )}
               </div>
               <ReviewTrail
+                questionReview={<MasteryQuestionReview pathId={pathId} />}
                 key={pathId}
                 reviews={topic.reviews}
                 desiredRetention={
@@ -829,7 +890,7 @@ export default function MasteryTopicPage() {
       {moveOpen && (
         <MoveToFolderDialog
           topic={topic}
-          returnFocusRef={moveTriggerRef}
+          returnFocusRef={moreButtonRef}
           onClose={() => setMoveOpen(false)}
           onMoved={(next) => {
             setTopic(next);
@@ -860,7 +921,7 @@ export default function MasteryTopicPage() {
           confirmLabel={t("Confirm reset")}
           cancelLabel={t("Cancel")}
           busy={mutationBusy}
-          returnFocusRef={confirmTriggerRef}
+          returnFocusRef={moreButtonRef}
           onConfirm={() => void handleReset()}
           onClose={() => setConfirmAction(null)}
         />
@@ -875,7 +936,7 @@ export default function MasteryTopicPage() {
           cancelLabel={t("Cancel")}
           destructive
           busy={mutationBusy}
-          returnFocusRef={confirmTriggerRef}
+          returnFocusRef={moreButtonRef}
           onConfirm={() => void handleDelete()}
           onClose={() => setConfirmAction(null)}
         />

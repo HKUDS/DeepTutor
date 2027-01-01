@@ -6,12 +6,29 @@ import { ArrowLeft, ListTree, Loader2, MessageSquare } from 'lucide-react'
 import { notify } from '@/lib/notifications'
 import { randomUuid } from '@/lib/random-uuid'
 import { learningLibrary } from '@/lib/learning-library'
-import { useCreateRequest, requestedLearningCreation } from '@/components/learning/create-request'
 import { bookRoute } from "@/lib/learning-routes";
 import { useTranslation } from 'react-i18next'
 
 import { BookApiError, bookApi, type BookWsEvent } from '@/lib/book-api'
 import { bookErrorMessage } from '@/lib/book-errors'
+import {
+  dismissBookCreationFailure,
+  showBookForm,
+  shownBookForm,
+  startBookCreation,
+  useBookCreation,
+  useBookScope,
+} from '@/lib/book-creation'
+import {
+  bookDraftScope,
+  clearProposalDraft,
+  clearSubmittedBookDraft,
+  newBookRoute,
+} from '@/lib/book-draft'
+import { fetchAuthStatus } from '@/lib/auth'
+import { BookSocketOutcomeUnknownError } from '@/lib/book-ws-operation'
+import { isPageCovered } from '@/lib/page-cover'
+import { recoveryPrincipal } from '@/lib/recovery-principal'
 import type {
   Block,
   BlockType,
@@ -30,7 +47,7 @@ import { bookEventKind, bookEventPageId, useBookStream } from '@/lib/use-book-st
 
 import BookChatPanel from './components/BookChatPanel'
 import BookStructureEditor from './components/BookStructureEditor'
-import BookCreator from './components/BookCreator'
+import BookCreator, { type BookCreatorProps } from './components/BookCreator'
 import BookHealthBanner from './components/BookHealthBanner'
 import BookLibrary from './components/BookLibrary'
 import BookPausedBanner from './components/BookPausedBanner'
@@ -112,12 +129,16 @@ function BookPageInner() {
   const requestedBookId = routeParams.bookId?.trim() || null
   const requestedPageId = routeParams.pageId?.trim() || null
   // A conversation opened from the sidebar lands on its page with the chat open.
-  const requestedChatId = useSearchParams().get('chat')?.trim() || null
+  const searchParams = useSearchParams()
+  const requestedChatId = searchParams.get('chat')?.trim() || null
+  // The new-book form is a place of its own in the history: one Back returns
+  // to the library, and a reload stays on the form.
+  const newBookRequested = !requestedBookId && searchParams.get('create') === '1'
   const [books, setBooks] = useState<Book[]>([])
   const [canCreateBook, setCanCreateBook] = useState(true)
   const [loadingBooks, setLoadingBooks] = useState(true)
   const [booksError, setBooksError] = useState<string | null>(null)
-  const [view, setView] = useState<View>(requestedBookId ? 'opening' : requestedLearningCreation() ? 'creator' : 'list')
+  const [view, setView] = useState<View>(requestedBookId ? 'opening' : 'list')
 
   const [structureOpen, setStructureOpen] = useState(false)
   const [selectedBookId, setSelectedBookId] = useState<string | null>(null)
@@ -126,10 +147,25 @@ function BookPageInner() {
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null)
 
   // Creator-stage state
-  const [creating, setCreating] = useState(false)
+  const currentScope = useBookScope()
+  const creation = useBookCreation()
+  const creating = creation?.running ?? false
   const [confirmingProposal, setConfirmingProposal] = useState(false)
   const [pendingProposal, setPendingProposal] = useState<BookProposal | null>(null)
   const [pendingBook, setPendingBook] = useState<Book | null>(null)
+  const [confirmFailure, setConfirmFailure] = useState<BookCreatorProps['failure']>(null)
+  const formOpenedHere = useRef(false)
+  // The new-book form is one place however often it is reopened, because its
+  // draft comes back with it. A reopened proposal's form keeps no such draft,
+  // so a request sent from there belongs to this visit alone.
+  const [visitId] = useState(randomUuid)
+  const formOrigin = pendingBook ? `${visitId}:${pendingBook.id}` : null
+  const [formVersion, setFormVersion] = useState(0)
+  const creatorFailure: BookCreatorProps['failure'] =
+    creation && !creation.running && creation.origin === formOrigin
+      ? { step: 'create', error: creation.error }
+      : confirmFailure
+  const [ideationScope, setIdeationScope] = useState<string | null>(null)
 
   // Spine-stage state
   const [confirmingSpine, setConfirmingSpine] = useState(false)
@@ -354,9 +390,10 @@ function BookPageInner() {
     }
   }, [])
 
+  // Also when a proposal request starts or ends, whichever visit sent it.
   useEffect(() => {
     void refreshBooks()
-  }, [refreshBooks])
+  }, [refreshBooks, creating])
 
   // The generation timeline describes one book's run. Clear it when the reader
   // moves to another book, or the previous book's stages stay on screen.
@@ -461,10 +498,22 @@ function BookPageInner() {
     setPendingBook(null)
     setPendingProposal(null)
     setSelectedPageId(null)
-    setView('creator')
+    setConfirmFailure(null)
+    formOpenedHere.current = true
+    // The form needs nothing from the server, so it opens without a round trip;
+    // Next keeps `useSearchParams` and Back in step with the native call.
+    window.history.pushState(null, '', newBookRoute())
   }
 
-  useCreateRequest(handleNewBook)
+  /** Back to the library without leaving a second copy of it in the history. */
+  const closeNewBook = () => {
+    if (formOpenedHere.current) {
+      formOpenedHere.current = false
+      window.history.back()
+    } else {
+      window.history.replaceState(null, '', bookRoute())
+    }
+  }
 
   // Defined after handleSelectBook below.
   const lastDeepLinkedBookId = useRef<string | null>(null)
@@ -632,32 +681,77 @@ function BookPageInner() {
     fallback_language: string
     depth: BookDepth
   }) => {
-    setCreating(true)
+    const scope = bookDraftScope()
+    const request = startBookCreation(scope, formOrigin, () =>
+      bookApi.create(payload, event => {
+        if (bookDraftScope() === scope) handleCreationEvent(event)
+      })
+    )
+    // Sent already, from an earlier visit to the form.
+    if (!request) return
+    setConfirmFailure(null)
+    setIdeationScope(scope)
+    // The account or the workspace may have changed since; the outcome is only
+    // for the ones that asked. A session being re-checked is not a change.
+    const stillTheirs = async () => {
+      if (!recoveryPrincipal()) await fetchAuthStatus()
+      return bookDraftScope() === scope
+    }
     try {
-      const result = await bookApi.create(payload, handleCreationEvent)
-      setPendingBook(result.book)
-      setPendingProposal(result.proposal)
-      setSelectedBookId(result.book.id)
-      router.push(bookRoute(result.book.id))
-      await refreshBooks()
-    } finally {
-      setCreating(false)
+      const result = await request
+      if (scope) clearSubmittedBookDraft(scope, payload.user_intent)
+      if (!(await stillTheirs())) return
+      const form = shownBookForm(formOrigin)
+      form?.reset()
+      if (form && !isPageCovered()) {
+        // The form is done with: Back from the proposal goes to the library.
+        router.replace(bookRoute(result.book.id))
+      } else {
+        // The reader went elsewhere meanwhile; do not pull them away from it.
+        notify(t('Your book proposal is ready. Open it from the Books page.'), {
+          tone: 'success',
+          durationMs: 8000,
+        })
+      }
+    } catch (err) {
+      console.error('Generate proposal failed:', err)
+      if ((await stillTheirs()) && !shownBookForm(formOrigin)) {
+        if (err instanceof BookSocketOutcomeUnknownError) {
+          notify(
+            t('Your book proposal may still be generating. Check the books in this workspace before sending it again.'),
+            { tone: 'info', durationMs: 12000 }
+          )
+        } else {
+          notify(t('Could not generate the proposal'), { tone: 'error', durationMs: 8000 })
+        }
+      }
     }
   }
 
   const handleConfirmProposal = async (edited: BookProposal) => {
     if (!pendingBook || pendingBook.can_edit === false) return
     setConfirmingProposal(true)
+    setConfirmFailure(null)
+    const scope = bookDraftScope()
     try {
       // No per-action event callback: the book now has a stream of its own,
       // and `useBookStream` is already listening. Passing one too would feed
       // the timeline every event twice.
       const result = await bookApi.confirmProposal(pendingBook.id, edited, pendingBook.revision)
+      if (scope) clearProposalDraft(scope, pendingBook.id)
       setPendingBook(result.book)
       setPendingProposal(null)
       await loadBookDetail(result.book.id)
       setView('spine')
       await refreshBooks()
+    } catch (err) {
+      setConfirmFailure({ step: 'confirm', error: err })
+      console.error('Confirm proposal failed:', err)
+      if (err instanceof BookApiError && err.status === 409) {
+        // Retrying with the revision that was just refused cannot succeed.
+        const latest = await bookApi.get(pendingBook.id, { includeBlocks: false }).catch(() => null)
+        if (latest) setPendingBook(latest.book)
+      }
     } finally {
       setConfirmingProposal(false)
     }
@@ -1091,7 +1185,20 @@ function BookPageInner() {
   // A client-side route change may arrive before the next book's detail.
   // Keep the previous reader, sidebar, and activity out of the new URL.
   const displayView = requestedBookId && (selectedBookId !== requestedBookId || detail?.book.id !== requestedBookId)
-    ? 'opening' : view
+    ? 'opening' : requestedBookId ? view
+      : newBookRequested && canCreateBook ? 'creator' : 'list'
+
+  useEffect(() => {
+    if (displayView !== 'creator') return
+    return showBookForm({ origin: formOrigin, reset: () => setFormVersion(v => v + 1) })
+  }, [displayView, formOrigin])
+
+  // A request that got no answer may have become a book since the last look.
+  const mayHaveLanded =
+    displayView === 'list' && creation?.error instanceof BookSocketOutcomeUnknownError
+  useEffect(() => {
+    if (mayHaveLanded) void refreshBooks()
+  }, [mayHaveLanded, refreshBooks])
 
   const openBook = detail?.book || pendingBook || null
   return (
@@ -1113,7 +1220,7 @@ function BookPageInner() {
               className="h-[30px] w-40 animate-pulse rounded-md bg-[var(--muted)]"
             />
           )}
-          <div className="ml-auto flex shrink-0 items-center gap-2 pl-2">
+          <div className="ml-auto flex shrink-0 items-center gap-2 px-3">
             {displayView === 'reader' && (
               <button
                 ref={chaptersButtonRef}
@@ -1130,7 +1237,7 @@ function BookPageInner() {
             )}
             {detail?.spine && canEditBook && (
               <button
-                className="mr-1 text-xs sm:text-sm"
+                className="inline-flex h-7 items-center rounded-md px-2 text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/40 hover:text-[var(--foreground)]"
                 onClick={() => setStructureOpen(true)}
               >
                 {t('Edit book structure')}
@@ -1214,7 +1321,10 @@ function BookPageInner() {
               pages={detail?.pages || []}
               spine={detail?.spine}
               generation={detail?.generation}
-              progress={progress}
+              // Without a book, the timeline is the ideation of whoever sent it.
+              progress={
+                selectedBookId || ideationScope === currentScope ? progress : emptyBookProgress()
+              }
               onOpenPage={detail ? handleSelectPage : undefined}
               onPause={
                 canEditBook && detail?.book.status === 'compiling'
@@ -1250,9 +1360,17 @@ function BookPageInner() {
           {displayView === 'creator' && (
             <div className="h-full overflow-y-auto [scrollbar-gutter:stable]">
               <BookCreator
-                back={<button type="button" onClick={() => void handleSelectBook(null)} className="dt-section-back inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"><ArrowLeft size={14} />{t('All books')}</button>}
+                key={formVersion}
+                // Not `dt-section-back`: the page bar hides those links on the
+                // grounds that it replaces them, but on this form it only says
+                // "Books", which is where the reader already is.
+                back={<button type="button" onClick={requestedBookId ? () => void handleSelectBook(null) : closeNewBook} className="inline-flex min-h-8 items-center gap-1.5 rounded-md text-xs text-muted-foreground hover:text-foreground"><ArrowLeft size={14} />{t('All books')}</button>}
+                onCancel={requestedBookId ? undefined : closeNewBook}
+                onCheckBooks={requestedBookId ? () => void handleSelectBook(null) : closeNewBook}
+                failure={creatorFailure}
                 book={pendingBook}
                 onCreate={handleCreate}
+                onStartOver={() => dismissBookCreationFailure(bookDraftScope())}
                 loading={creating}
                 proposal={pendingProposal}
                 onConfirmProposal={handleConfirmProposal}

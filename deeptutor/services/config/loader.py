@@ -258,6 +258,8 @@ def get_agent_params(module_name: str) -> dict:
 
 
 DEFAULT_CHAT_PARAMS: dict[str, Any] = {
+    # The agent's history/compaction budget is independent of model selection.
+    "context_window": 131_072,
     "temperature": 0.2,
     # Exploring-loop budget: max LLM rounds in one turn's loop (a round
     # without tool calls ends the loop early — the normal exit).
