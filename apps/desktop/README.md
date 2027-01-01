@@ -10,6 +10,13 @@ Settings; no credentials or user data ship with the app. Optional external
 tools (Manim/LaTeX, partner CLIs, remote services) keep their usual
 requirements.
 
+## Claude Code subscription
+
+The desktop runtime includes the Claude Agent Python SDK. To use **Claude
+Code (subscription)**, install the Claude Code CLI on your computer and sign
+in with `claude` followed by `/login`. Restart the app after installing the
+CLI so it can discover it. On Windows, use the native `claude.exe`.
+
 ## Optional Manim renderer
 
 The bundled backend does not include Manim or a TeX distribution. To use Math
