@@ -33,6 +33,31 @@ const restoreFormulas = (value: unknown): unknown => {
   return value
 }
 
+const wordMath = /(?<!\\)\\\(\\relax ((?:\\[^()\n]|[^\\\n])+)\\\)/g
+
+// Keep Markdown code spans and automatic links from crossing Word math.
+function protectWordMath(line: string) {
+  if (!line.includes('\\(\\relax ')) return line
+  const parts = line.split(wordMath)
+  if (parts.length === 1) return line
+  for (let i = 1; i < parts.length; i += 2) {
+    const source = '\\(\\relax ' + parts[i] + '\\)'
+    // Preserve a formula explicitly quoted as inline code.
+    if (/(?<!\\)`$/.test(parts[i - 1]) && parts[i + 1].startsWith('`')) {
+      parts[i - 1] = parts[i - 1].slice(0, -1)
+      parts[i + 1] = parts[i + 1].slice(1)
+      parts[i] = '`' + source + '`'
+    } else {
+      parts[i] = source.replace(/[\\_.]/g, '\\$&')
+    }
+  }
+  return parts
+    .map((part, i) =>
+      i % 2 ? part : part.replace(/\\`|`+[^`]+`+|`/g, span => (span === '`' ? '\\`' : span))
+    )
+    .join('')
+}
+
 /** Keep editor.md math and diagram fences intact while migrating ordinary Markdown. */
 export function parseNoteMarkdown(
   markdown: string,
@@ -96,22 +121,29 @@ export function parseNoteMarkdown(
       index = end
       continue
     }
-    prose.push(line)
+    prose.push(protectWordMath(line))
   }
   flush()
   const splitInlineMath = (items: unknown[]): unknown[] =>
     items.flatMap(raw => {
       const item = raw as { type: string; text?: string; styles?: Record<string, unknown> }
       if (item.type !== 'text' || item.styles?.code || !item.text) return [raw]
+      if (!item.text.includes('$') && !item.text.includes('\\(\\relax ')) return [raw]
       const out: unknown[] = []
-      let cursor = 0
-      for (const match of item.text.matchAll(/(?<![\\$])\$([^$\n]+)\$(?!\$)/g)) {
-        if (match.index! > cursor)
-          out.push({ ...item, text: item.text.slice(cursor, match.index) })
-        out.push({ type: 'inlineMath', props: { formula: match[1] } })
-        cursor = match.index! + match[0].length
+      const parts = item.text.split(wordMath)
+      for (const [index, part] of parts.entries()) {
+        if (index % 2) {
+          out.push({ type: 'inlineMath', props: { formula: part } })
+          continue
+        }
+        let cursor = 0
+        for (const match of part.matchAll(/(?<![\\$])\$([^$\n]+)\$(?!\$)/g)) {
+          if (match.index! > cursor) out.push({ ...item, text: part.slice(cursor, match.index) })
+          out.push({ type: 'inlineMath', props: { formula: match[1] } })
+          cursor = match.index! + match[0].length
+        }
+        if (cursor < part.length) out.push({ ...item, text: part.slice(cursor) })
       }
-      if (cursor < item.text.length) out.push({ ...item, text: item.text.slice(cursor) })
       return out
     })
 
