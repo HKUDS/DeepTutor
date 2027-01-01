@@ -105,6 +105,26 @@ def _read_embedding_checkpoint(storage_dir: Path) -> dict[str, Any] | None:
     return payload
 
 
+def _active_params_fingerprint() -> str | None:
+    from .indexing_params import active_params
+
+    params = active_params()
+    return params.fingerprint() if params is not None else None
+
+
+def _checkpoint_params_match(payload: dict[str, Any]) -> bool:
+    """Refuse to resume a candidate chunked with different indexing params.
+
+    Checkpoints written before per-KB parameters existed carry no fingerprint
+    and keep their historical (resumable) behavior.
+    """
+    stored = payload.get("indexing_params")
+    if stored is None:
+        return True
+    current = _active_params_fingerprint()
+    return current is None or stored == current
+
+
 def _is_unpublished_building_dir(storage_dir: Path) -> bool:
     if storage_dir.name.startswith(".") or not storage_dir.name.startswith("version-"):
         return False
@@ -162,6 +182,8 @@ def resolve_resumable_rebuild_dir(
     expected_signature = signature.hash() if signature is not None else None
     if payload.get("signature") != expected_signature:
         return None
+    if not _checkpoint_params_match(payload):
+        return None
     sources = payload["sources"]
     if set(sources) != set(source_records):
         return None
@@ -209,6 +231,8 @@ def _resume_candidate(
         return None
     payload = _read_embedding_checkpoint(storage_dir)
     if payload is None:
+        return None
+    if not _checkpoint_params_match(payload):
         return None
     if set(payload["sources"]) != set(source_records):
         return None
@@ -327,6 +351,7 @@ def _write_embedding_snapshot(
                 "provider": "llamaindex",
                 "action": "rebuild",
                 "signature": signature.hash() if signature is not None else None,
+                "indexing_params": _active_params_fingerprint(),
                 "sources": {
                     key: {
                         "path": str(record.path),
@@ -731,6 +756,7 @@ def clear_index_cache() -> None:
     """Drop all cached indexes (used by tests and after destructive edits)."""
     with _INDEX_CACHE_LOCK:
         _INDEX_CACHE.clear()
+    retrievers.clear_retriever_cache()
 
 
 def prune_index_cache() -> int:
@@ -764,7 +790,8 @@ def delete_kb_dir(kb_dir: Path) -> bool:
     return False
 
 
-def verify_persisted_index(storage_dir: Path) -> None:
+def verify_persisted_index(storage_dir: Path) -> int | None:
+    """Verify retrieval and return the persisted default vector width if uniform."""
     index = vector_store.load_index(storage_dir)
     _validate_persisted_embeddings(index, storage_dir)
     if not index.docstore.docs:
@@ -785,3 +812,10 @@ def verify_persisted_index(storage_dir: Path) -> None:
         QueryBundle(query_str="", embedding=sample)
     ):
         raise ValueError("Persisted index failed a retrieval probe with a stored vector.")
+
+    default_store = index.vector_store
+    default_vectors = getattr(getattr(default_store, "data", None), "embedding_dict", None)
+    if default_vectors:
+        return vector_store._uniform_dimension(default_vectors.values())
+    client = getattr(default_store, "client", None)
+    return int(client.d) if client is not None and client.ntotal > 0 and client.d > 0 else None

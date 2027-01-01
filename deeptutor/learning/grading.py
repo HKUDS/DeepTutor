@@ -12,6 +12,12 @@ if TYPE_CHECKING:
     from deeptutor.learning.models import ErrorType
 
 
+def _signed_digits(text: str) -> list[str]:
+    # Keep unary signs before numbers (including -.5 and -$10), but skip
+    # hyphens inside identifiers such as COVID-19.
+    return re.findall(r"\d|(?<!\w)-(?=\s*(?:[$€£]\s*)?[.,]?\d)", text.translate(_TEXT_FOLD))
+
+
 def grade_answer(user_answer: str, expected_answer: str, question_type: str = "short") -> bool:
     """Grade user answer against expected answer.
 
@@ -23,8 +29,8 @@ def grade_answer(user_answer: str, expected_answer: str, question_type: str = "s
     Returns:
         True if answer is correct.
     """
-    user = user_answer.strip().lower()
-    expected = expected_answer.strip().lower()
+    user = user_answer.strip()
+    expected = expected_answer.strip()
 
     if not expected:
         return False
@@ -32,30 +38,62 @@ def grade_answer(user_answer: str, expected_answer: str, question_type: str = "s
     if question_type == "choice":
         user_norm = user.replace(" ", "")
         expected_norm = expected.replace(" ", "")
-        return user_norm == expected_norm
+        return user_norm.lower() == expected_norm.lower()
 
     if question_type == "short":
-        if user == expected:
+        if same_answer_text(user, expected):
             return True
         # A numeric key is never fuzzy-matched: "1250.60" is not "1250.50".
         # Without a verdict, ambiguous readings fail closed like every miss.
         if _numeric_parts(expected) is not None:
             return numeric_equivalent(user, expected).correct
-        # A changed digit is never a typo: "1.240,-" is not "1.250,-".
-        if re.sub(r"\D", "", user) != re.sub(r"\D", "", expected):
+        # Compact quantities like 2MHz are outside the number grammar.
+        # A case-only change, even with altered spacing, is not a typo.
+        compact_user, compact_key = "".join(user.split()), "".join(expected.split())
+        if compact_user != compact_key and compact_user.casefold() == compact_key.casefold():
+            return False
+        # A changed digit or minus sign is never a typo, even with complex units.
+        if _signed_digits(user) != _signed_digits(expected):
             return False
         if len(expected) <= 30:
-            return SequenceMatcher(None, user, expected).ratio() >= 0.85
+            return SequenceMatcher(None, user.lower(), expected.lower()).ratio() >= 0.85
         return False
 
     if question_type == "open":
+        if user.casefold() == expected.casefold() and numeric_equivalent(user, expected).correct:
+            return True
         keywords = [k.strip() for k in re.split(r"[,;，；。\n]+", expected) if k.strip()]
         if not keywords:
             return False
-        matched = sum(1 for kw in keywords if kw in user)
+
+        # Inspect the actual matched spelling, even in a longer response.
+        def contains(keyword: str) -> bool:
+            return keyword in user or any(
+                same_answer_text(match[0], keyword)
+                for match in re.finditer(re.escape(keyword), user, re.IGNORECASE)
+            )
+
+        matched = sum(1 for kw in keywords if contains(kw))
         return matched / len(keywords) >= 0.6
 
     return False
+
+
+_PLAIN_WORD = re.compile(r"[A-Za-z][a-z]{3,}")
+
+
+def same_answer_text(user: str, expected: str) -> bool:
+    """Compare stripped answers without assuming symbols are ordinary prose."""
+    if user == expected:
+        return True
+    # Tolerate capitalization of ordinary words (Photosynthesis). Short
+    # tokens, mixed case and formulas require an exact match or review.
+    if user.lower() != expected.lower() or re.search(r"[0-9]", user):
+        return False
+    return all(
+        a == b or (_PLAIN_WORD.fullmatch(a) is not None and _PLAIN_WORD.fullmatch(b) is not None)
+        for a, b in zip(user.split(" "), expected.split(" "), strict=True)
+    )
 
 
 # Numeric answer equivalence. Shared vectors with the web port
@@ -81,6 +119,8 @@ _CURRENCY |= {"gbp": "gbp", "chf": "chf"}
 _FIXED_UNITS = {"tsd", "teur", "mio", "mrd", "bn", "pi", "dozen", "dutzend"}
 _FIXED_UNITS |= {"hundred", "hundert", "thousand", "tausend", "million", "millionen"}
 _FIXED_UNITS |= {"milliarde", "milliarden", "billion", "billionen"}
+# Only known words may lose their case. Symbol prefixes are significant.
+_UNIT_WORDS = _FIXED_UNITS | {"unit", "units", "stk", "stück"}
 # A part outcome that matches only once the key is rounded to the answer's
 # coarser precision: never a final verdict in either direction.
 _ROUNDED = "rounded"
@@ -162,11 +202,11 @@ def _parse_number(text: str) -> _Number | None:
     percent = post.startswith("%") or post.lower().split(" ")[0] in {"prozent", "percent"}
     if percent:
         post = post[1:] if post.startswith("%") else post.partition(" ")[2]
-    words = post.lower().replace("€", " € ").split()
+    words = post.replace("€", " € ").split()
     currency = re.search(r"[€$£]|eur|usd|gbp|chf", match["pre"], re.IGNORECASE)
-    currencies = {_CURRENCY[w] for w in words if w in _CURRENCY}
+    currencies = {_CURRENCY[w.lower()] for w in words if w.lower() in _CURRENCY}
     currencies |= {_CURRENCY[currency[0].lower()]} if currency else set()
-    units = [w for w in words if w not in _CURRENCY]
+    units = [w for w in words if w.lower() not in _CURRENCY]
     if len(currencies) > 1 or len(units) > 1 or not all(_is_unit(w) for w in units):
         return None  # prose such as "5 or six", or symbols such as "3²"
     try:
@@ -187,32 +227,42 @@ def _parse_number(text: str) -> _Number | None:
     scale = Fraction(1, 100) if percent else 1
     readings = {k: (sign * v * scale, d) for k, (v, d) in readings.items()}
     unit = "".join(units).rstrip(".")  # "Mio." is "Mio"
+    if unit.lower() in _UNIT_WORDS:
+        unit = unit.lower()
     return _Number(readings, implied, percent, "".join(currencies), unit, text.strip())
 
 
-def _numeric_parts(text: str) -> list[tuple[str | None, _Number]] | None:
-    """Split an answer into numeric parts, or None if any part is not numeric."""
-    parts: list[tuple[str | None, _Number]] = []
+def _numeric_parts(text: str) -> list[tuple[str | None, str | None, _Number]] | None:
+    """Split an answer into ``(label, kind, number)`` parts, or None if not numeric.
+
+    ``kind`` is ``"item"`` for ordinal part markers (``a)``, ``(1)``),
+    ``"name"`` for variable assignments (``x=``, ``Goodwill:``), or ``None``.
+    """
+    parts: list[tuple[str | None, str | None, _Number]] = []
     for chunk in re.split(r"[;\n]+", str(text or "")):
         labels = list(_LABEL.finditer(chunk))
         if labels and chunk[: labels[0].start()].strip():
             return None
-        bodies = (
-            [(None, chunk)]
+        bodies: list[tuple[str | None, str | None, str]] = (
+            [(None, None, chunk)]
             if not labels
             else [
-                ((m["item"] or m["name"]).lower(), chunk[m.end() : n.start() if n else None])
+                (
+                    (m["item"] or m["name"]).lower(),
+                    "item" if m["item"] else "name",
+                    chunk[m.end() : n.start() if n else None],
+                )
                 for m, n in zip(labels, [*labels[1:], None])
             ]
         )
-        for label, body in bodies:
+        for label, kind, body in bodies:
             body = body.strip().rstrip(",").strip()
             if not body and label is None:
                 continue
             number = _parse_number(body)
             if number is None:
                 return None
-            parts.append((label, number))
+            parts.append((label, kind, number))
     return parts or None
 
 
@@ -336,7 +386,9 @@ def numeric_equivalent(user_answer: str, expected_answer: str) -> NumericResult:
     - One trailing unit word may be dropped if the other side has none, except
       single letters, magnitude words (``Mio.``, ``TEUR``) or next to a currency.
     - Multi-part answers (``a) 12; b) 3,5``, ``x=3, y=4``) compare by label or
-      position and are correct only if every part is.
+      position and are correct only if every part is. Partially labelled
+      answers do not fall back to positional matching; ordinal part markers
+      (``a)``) remain positional against named variable keys (``b=3; a=4``).
 
     ``ambiguous`` is set when some other reading would match: a separator, a
     rounding the key cannot settle (``3,48`` for ``3,4833``, ``416,67`` for
@@ -349,14 +401,21 @@ def numeric_equivalent(user_answer: str, expected_answer: str) -> NumericResult:
         return NumericResult(False, False)
     if len(keys) != len(given):
         return NumericResult(True, False)
-    key_labels, given_labels = [k for k, _ in keys], [g for g, _ in given]
-    labelled = None not in key_labels + given_labels and len(set(key_labels)) == len(keys)
-    if labelled and set(key_labels) != set(given_labels):
+    key_labels = [label for label, _, _ in keys]
+    key_kinds = {kind for _, kind, _ in keys if kind is not None}
+    # Part markers ("a) 3; 4") order a prompt's sub-questions rather than
+    # naming variables, so they stay positional against named keys ("b=3; a=4").
+    given_labels = [
+        None if kind == "item" and key_kinds == {"name"} else label for label, kind, _ in given
+    ]
+    unique_key_labels = None not in key_labels and len(set(key_labels)) == len(keys)
+    labelled = unique_key_labels and any(label is not None for label in given_labels)
+    if labelled and (None in given_labels or set(key_labels) != set(given_labels)):
         return NumericResult(False, False)
-    by_label = dict(given)
+    by_label = dict(zip(given_labels, (number for _, _, number in given)))
     pairs = [
-        (label or given[i][0], by_label[label] if labelled else given[i][1], key)
-        for i, (label, key) in enumerate(keys)
+        (label or given_labels[i], by_label[label] if labelled else given[i][2], key)
+        for i, (label, _, key) in enumerate(keys)
     ]
     decisive, options = _conventions([g for _, g, _ in pairs], [k for _, _, k in pairs])
     outcomes = []
@@ -386,4 +445,11 @@ def classify_error(user_answer: str) -> ErrorType:
     return ErrorType.METACOGNITIVE if not user_answer.strip() else ErrorType.APPLICATION_ERROR
 
 
-__all__ = ["NumericPart", "NumericResult", "classify_error", "grade_answer", "numeric_equivalent"]
+__all__ = [
+    "NumericPart",
+    "NumericResult",
+    "classify_error",
+    "grade_answer",
+    "numeric_equivalent",
+    "same_answer_text",
+]

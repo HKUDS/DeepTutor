@@ -13,9 +13,9 @@ from llama_index.core import Settings
 from llama_index.core.base.embeddings.base import BaseEmbedding
 from llama_index.core.bridge.pydantic import PrivateAttr
 
-from deeptutor.services.config.provider_runtime import EMBEDDING_PROVIDERS
 from deeptutor.services.embedding import EmbeddingConfig, get_embedding_client, get_embedding_config
 from deeptutor.services.embedding.config import scoped_embedding_config
+from deeptutor.services.embedding.limits import request_limits
 from deeptutor.services.embedding.validation import validate_embedding_batch
 
 from .config import chunk_geometry
@@ -48,7 +48,22 @@ def _config_fingerprint(config: EmbeddingConfig) -> tuple[Any, ...]:
         getattr(config, "effective_url", None) or getattr(config, "base_url", None),
         getattr(config, "api_version", None),
         getattr(config, "send_dimensions", None),
+        # The outer flush size is derived from this; a changed value must
+        # rebuild the adapter or the old request size sticks until restart.
+        getattr(config, "batch_size", None),
     )
+
+
+def _provider_batch_size(config: Any) -> int:
+    """Items per embedding request: configured size clamped to the model's cap."""
+    provider_limit = request_limits(
+        getattr(config, "binding", None), getattr(config, "model", None)
+    ).items
+    try:
+        configured = int(getattr(config, "batch_size", 10))
+    except (TypeError, ValueError):
+        configured = 10
+    return max(1, min(configured, provider_limit))
 
 
 class CustomEmbedding(BaseEmbedding):
@@ -64,14 +79,20 @@ class CustomEmbedding(BaseEmbedding):
     def __init__(self, **kwargs):
         progress_cb = kwargs.pop("progress_callback", None)
         embedding_config = kwargs.pop("embedding_config", None)
-        super().__init__(**kwargs)
-        self._logger = logging.getLogger(__name__)
-        self._progress_callback = progress_cb
         client = (
             get_embedding_client(embedding_config)
             if embedding_config is not None
             else get_embedding_client()
         )
+        # LlamaIndex flushes its own batches at `embed_batch_size` (default 10)
+        # before calling back into `_get_text_embeddings`, so a configured
+        # `batch_size` above 10 never reached the provider. Align the outer
+        # flush with the provider-clamped request size; an explicit caller
+        # value still wins.
+        kwargs.setdefault("embed_batch_size", _provider_batch_size(getattr(client, "config", None)))
+        super().__init__(**kwargs)
+        self._logger = logging.getLogger(__name__)
+        self._progress_callback = progress_cb
         self._bind_client(client)
 
     def _bind_client(self, client: Any) -> None:
@@ -104,10 +125,7 @@ class CustomEmbedding(BaseEmbedding):
         if callback is None or not nodes:
             return super().__call__(nodes, **kwargs)
         config = getattr(self._client, "config", None)
-        binding = getattr(config, "binding", "")
-        provider = EMBEDDING_PROVIDERS.get(binding)
-        provider_limit = provider.max_batch_items if provider else 256
-        batch_size = max(1, min(getattr(config, "batch_size", 10), provider_limit))
+        batch_size = _provider_batch_size(config)
         outer_size = self.embed_batch_size
         total_batches = sum(
             (min(outer_size, len(nodes) - start) + batch_size - 1) // batch_size
@@ -233,9 +251,13 @@ def configure_llamaindex_settings(logger=None) -> CustomEmbedding | None:
         Settings.chunk_overlap = chunk_overlap
 
     if logger is not None:
+        from .indexing_params import active_params
+
+        scoped_params = active_params()
+        logged_chunk_size = scoped_params.chunk_size if scoped_params is not None else chunk_size
         message = (
             f"LlamaIndex configured: embedding={embedding_cfg.model} "
-            f"({embedding_cfg.dim}D, {embedding_cfg.binding}), chunk_size={chunk_size}"
+            f"({embedding_cfg.dim}D, {embedding_cfg.binding}), chunk_size={logged_chunk_size}"
         )
         if configured:
             logger.info(message)

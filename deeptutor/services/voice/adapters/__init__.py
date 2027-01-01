@@ -12,6 +12,7 @@ from deeptutor.services.voice.adapters.dashscope import (
     DashScopeSTTAdapter,
     DashScopeTTSAdapter,
 )
+from deeptutor.services.voice.adapters.deepseek import DeepSeekTTSAdapter
 from deeptutor.services.voice.adapters.edge import EdgeTTSAdapter
 from deeptutor.services.voice.adapters.gemini import GeminiTTSAdapter
 from deeptutor.services.voice.adapters.mimo import MiMoTTSAdapter
@@ -22,6 +23,7 @@ from deeptutor.services.voice.adapters.openai_compat import (
     OpenAICompatTTSAdapter,
     OpenRouterTTSAdapter,
 )
+from deeptutor.services.voice.adapters.openai_realtime import OpenAITTSAdapter
 from deeptutor.services.voice.adapters.volcengine import VolcengineSTTAdapter, VolcengineTTSAdapter
 from deeptutor.services.voice.adapters.xai import XaiSTTAdapter, XaiTTSAdapter
 from deeptutor.services.voice.base import BaseSTTAdapter, BaseTTSAdapter, VoiceProviderError
@@ -30,6 +32,7 @@ TTS_ADAPTERS: dict[str, BaseTTSAdapter] = {
     "mimo_tts": MiMoTTSAdapter(),
     "minimax": MiniMaxTTSAdapter(),
     "volcengine": VolcengineTTSAdapter(),
+    "openai_tts": OpenAITTSAdapter(),
     "openai_compat": OpenAICompatTTSAdapter(),
     "openrouter_tts": OpenRouterTTSAdapter(),
     "dashscope": DashScopeTTSAdapter(),
@@ -37,6 +40,7 @@ TTS_ADAPTERS: dict[str, BaseTTSAdapter] = {
     "edge": EdgeTTSAdapter(),
     "mistral_tts": MistralTTSAdapter(),
     "xai_tts": XaiTTSAdapter(),
+    "deepseek_tts": DeepSeekTTSAdapter(),
 }
 
 STT_ADAPTERS: dict[str, BaseSTTAdapter] = {
@@ -69,4 +73,5 @@ __all__ = [
     "get_stt_adapter",
     "DashScopeSTTAdapter",
     "DashScopeTTSAdapter",
+    "DeepSeekTTSAdapter",
 ]

@@ -27,6 +27,23 @@
       "sha256": "98993b111d1cb75edd0b1ce3a1e8bd3f85dcf5548072ffb959ac97ffe69ade59",
       "source": "@lobehub/icons-static-svg 1.95.1 (MIT)"
     },
+    "deeptutor.png": {
+      "url": "https://deeptutor.studio/",
+      "sha256": "829f2a100963899732031b1193efa9770f3475031454c97286591c5bf54e2043",
+      "source": "Official DeepTutor mark, resized from public/brand/color-logo.png"
+    },
+    "modelflare.svg": {
+      "url": "https://modelflare.dev/favicon.svg",
+      "sha256": "f8a6c2486cb1fa49c21d9e74346325d0944898e248d2a8cc1c92c22620edfc2e",
+      "source": "Official website asset",
+      "note": "Background-blur wrappers removed; brand artwork unchanged."
+    },
+    "modelgo.svg": {
+      "url": "https://modelgo.ai/",
+      "sha256": "fa3debe106d589ff24d6da9f8b86e0a9fc4e5edea1ef927bd358538e9ba5466d",
+      "source": "Official ModelGo partner artwork bundled in assets/figs/partners/modelgo.svg",
+      "note": "Icon-only crop; brand artwork unchanged."
+    },
     "novita-official.svg": {
       "url": "https://novita.ai/logo/logo_small.svg",
       "sha256": "21f50cd74ca927d57102f255f234791d8f8008837362a9b32c5f32688f01df06",
@@ -103,6 +120,11 @@
       "sha256": "656d46b8e33103edfc859afc19ca6dbed78683eb506e5714a00eaa4a3a251f65",
       "source": "Official website asset"
     },
+    "fluence.svg": {
+      "url": "https://inference.fluence.cloud/icon.svg",
+      "sha256": "a5038098d14a9dbe1b8738703ed06fd4641418ab4872ebb0c101cf1aa3672a1d",
+      "source": "Official website asset"
+    },
     "runcrate.png": {
       "url": "https://www.runcrate.ai/apple-touch-icon.png",
       "sha256": "a5ab289455324590b5e0cb2836e92f7b16fee59ee0d4fe417cbbabdeb534d7fb",
@@ -117,6 +139,11 @@
       "url": "https://cloudgpu.app/apple-icon.png?c033c6c14af57cef",
       "sha256": "8051137fee486b2a36a7f6744cf86fb48ac17520d5ee8dd712c659feb8adb912",
       "source": "Official website asset"
+    },
+    "sidehop.svg": {
+      "url": "https://sidehop.com/",
+      "sha256": "546ef19ea140a5e04bb8c6b3ebc195863b93683793d979598f75d6165c7b23ea",
+      "source": "Official Sidehop brand kit mark (metadata stripped)"
     },
     "standardcompute.svg": {
       "url": "https://standardcompute.com/logo.svg",

@@ -31,6 +31,7 @@ PINNED_SOURCES = {
     "book",
     "partner_chat",
     "import",
+    "manual",
 }
 
 

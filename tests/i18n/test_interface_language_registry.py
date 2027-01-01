@@ -34,6 +34,14 @@ def _web_interface_languages() -> list[str]:
 WEB_LANGUAGES = _web_interface_languages()
 
 
+def test_backend_ui_domain_matches_shipped_interface_choices() -> None:
+    assert (
+        set(get_args(UiLanguage))
+        == set(WEB_LANGUAGES)
+        == {code for code, _label, _description in _LANGUAGE_CHOICES}
+    )
+
+
 @pytest.mark.parametrize("code", WEB_LANGUAGES)
 def test_web_interface_language_is_a_backend_ui_language(code: str) -> None:
     assert code in get_args(UiLanguage)

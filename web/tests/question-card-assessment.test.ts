@@ -21,9 +21,10 @@ test("question cards distinguish partial and ungraded results", () => {
   for (const is_correct of [true, false]) {
     assert.equal(questionResultBadge({ result: "partial", is_correct }).label, "Partially Correct");
     assert.equal(questionResultBadge({ result: "ungraded", is_correct }).label, "Not Graded");
+    assert.equal(questionResultBadge({ result: "voided", is_correct }).label, "Not Graded");
   }
   assert.match(card, /questionResultBadge\(entry\)/);
-  assert.match(card, /isUserAnswer && result === "incorrect"/);
+  assert.match(card, /isUserAnswer && !isCorrectAnswer && result === "incorrect"/);
   assert.match(card, /result === "incorrect"\s*\? "wrong"/);
   assert.match(card, /ASSESSMENT_TYPE_LABELS/);
   assert.match(card, /Focus Check/);
@@ -37,7 +38,8 @@ test("question cards distinguish partial and ungraded results", () => {
 });
 
 test("choice cards mark the pick and reference from letter or option text", () => {
-  assert.match(card, /optionIsAnswer/);
+  assert.match(card, /questionBankAnswerKeys\(entry\.correct_answer,/);
+  assert.match(card, /questionBankAnswerKeys\(\s*entry\.user_answer,/);
   assert.match(card, /from "@\/lib\/question-bank-answers"/);
   assert.match(card, /t\("Your pick"\)/);
   assert.doesNotMatch(

@@ -15,6 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 SOURCE_SCHEMA_VERSION = 1
 CATALOG_FILENAME = "source_pages.json"
+# Path.glob and rglob only gained case_sensitive=False in Python 3.12.
+PDF_GLOB = "*.[pP][dD][fF]"
 # MinerU content_list mixes body text with page chrome. These are the layout
 # helpers already dropped before LightRAG indexing and exercise lookup.
 # Margin notes (aside_text) and page footnotes stay, because they carry text.
@@ -23,6 +25,10 @@ _PAGE_FURNITURE_TYPES = frozenset({"header", "footer", "page_header", "page_foot
 
 class SourcePageError(ValueError):
     """A safe, user-facing source resolution failure."""
+
+
+class LegacyPageCacheMiss(SourcePageError):
+    """The current selection has no prepared legacy sidecar."""
 
 
 class SourceRef(BaseModel):
@@ -132,7 +138,10 @@ def _list_item_pieces(value: Any) -> list[str]:
 def _block_text(block: dict[str, Any]) -> str:
     """Readable text of one content_list block, including list entries."""
     pieces = [str(block.get(k) or "") for k in ("text", "content", "table_body")]
-    for name in ("image_caption", "table_caption", "table_footnote"):
+    fields = ["image_caption", "table_caption", "table_footnote"]
+    if str(block.get("code_body") or "").strip():
+        fields.extend(("code_caption", "code_body", "code_footnote"))
+    for name in fields:
         value = block.get(name) or []
         if isinstance(value, list):
             pieces.extend(str(v) for v in value)
@@ -277,7 +286,7 @@ def legacy_page_index(
 
     raw = (kb_dir / "raw").resolve()
     candidates = (
-        sorted(raw.rglob("*.pdf")) if document_keys is None else [raw / k for k in document_keys]
+        sorted(raw.rglob(PDF_GLOB)) if document_keys is None else [raw / k for k in document_keys]
     )
     paths = [p for p in candidates if p.suffix.lower() == ".pdf" and p.is_file()]
     if not paths:
@@ -304,7 +313,7 @@ def legacy_page_index(
     if (target / CATALOG_FILENAME).is_file() and (target / "docstore.json").is_file():
         return target
     if not build:
-        raise SourcePageError("The original-page lookup needs preparation. Retry the lesson.")
+        raise LegacyPageCacheMiss("The original-page lookup needs preparation. Retry the lesson.")
     from llama_index.core.storage.docstore import SimpleDocumentStore
 
     from deeptutor.services.rag.pipelines.llamaindex.ingestion import build_sentence_splitter

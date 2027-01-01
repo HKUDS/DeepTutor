@@ -490,6 +490,16 @@ it("renders html in a sandboxed iframe and opens it in a new tab", () => {
   const iframe = screen.getByTitle("HTML visualization");
   expect(iframe).toBeInTheDocument();
   expect(iframe.getAttribute("srcdoc")).toContain("<p>hello figure</p>");
+  const widget = new DOMParser().parseFromString(iframe.getAttribute("srcdoc")!, "text/html");
+  // The same document is used in a blob: tab, where root-relative links cannot resolve.
+  const assetUrls = Array.from(widget.querySelectorAll("script[src], link[href]"), (tag) =>
+    tag.getAttribute("src") ?? tag.getAttribute("href"),
+  );
+  expect(assetUrls).toEqual([
+    `${window.location.origin}/katex/katex.min.css`,
+    `${window.location.origin}/katex/katex.min.js`,
+    `${window.location.origin}/katex/contrib/auto-render.min.js`,
+  ]);
   expect(
     screen.queryByRole("button", { name: "Fullscreen" }),
   ).not.toBeInTheDocument();

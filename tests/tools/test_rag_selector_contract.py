@@ -196,6 +196,60 @@ async def test_source_only_text_query_runs_document_scoped_text_search(kb, rag_c
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["notes.md", "chapter/notes.md"])
+async def test_scoped_text_accepts_verified_absolute_source(kb, rag_calls, monkeypatch, key):
+    source = kb / "raw" / key
+    source.parent.mkdir(exist_ok=True)
+    source.write_text("Check the pump seal.", encoding="utf-8")
+
+    async def search(**kwargs):
+        rag_calls["rag_search"].append(kwargs)
+        return {"answer": "scoped answer", "sources": [{"source": str(source)}]}
+
+    monkeypatch.setattr("deeptutor.tools.rag_tool.rag_search", search)
+    result = await RAGTool().execute(query="pump seal", kb_name=kb.name, source_path=key)
+
+    assert result.success
+    assert result.content == "scoped answer"
+    assert result.metadata["source_scope"] == key
+    assert [call["document_keys"] for call in rag_calls["rag_search"]] == [[key]]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("location", "document_key"),
+    [
+        ("other/raw/notes.md", None),
+        ("kb/raw/chapter/notes.md", None),
+        ("kb/raw/Notes.md", None),
+        ("other/raw/notes.md", "notes.md"),
+        ("kb/raw/notes.md", "other.md"),
+        ("kb/raw/notes.md", ""),
+    ],
+)
+async def test_scoped_text_withholds_mismatched_absolute_source(
+    kb, rag_calls, monkeypatch, location, document_key
+):
+    (kb / "raw" / "notes.md").write_text("Check the pump seal.", encoding="utf-8")
+    row = {"file_name": "notes.md", "source": str(kb.parent / location)}
+    if document_key is not None:
+        row["document_key"] = document_key
+
+    async def search(**kwargs):
+        rag_calls["rag_search"].append(kwargs)
+        return {"answer": "wrong answer", "sources": [row]}
+
+    monkeypatch.setattr("deeptutor.tools.rag_tool.rag_search", search)
+    result = await RAGTool().execute(query="pump seal", kb_name=kb.name, source_path="notes.md")
+
+    assert not result.success
+    assert result.metadata["error_type"] == "source_scope_unsupported"
+    assert result.sources == []
+    assert "wrong answer" not in result.content
+    assert len(rag_calls["rag_search"]) == 1
+
+
+@pytest.mark.asyncio
 async def test_scoped_text_search_withholds_foreign_sources(kb, rag_calls, monkeypatch):
     (kb / "raw" / "notes.txt").write_text("Keep this source private.", encoding="utf-8")
 

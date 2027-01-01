@@ -223,6 +223,8 @@ def test_storage_delete_removes_credentials_and_handles_missing(tmp_path) -> Non
 
 @pytest.mark.asyncio
 async def test_web_auth_service_device_flow_lifecycle(tmp_path, monkeypatch) -> None:
+    import asyncio
+
     from deeptutor.services.github_copilot_storage import GitHubCopilotStorage
 
     store = GitHubCopilotStorage(tmp_path)
@@ -233,7 +235,14 @@ async def test_web_auth_service_device_flow_lifecycle(tmp_path, monkeypatch) -> 
     _Client.calls = []
     _Client.poll_count = 0
     monkeypatch.setattr(auth.httpx, "AsyncClient", _Client)
-    monkeypatch.setattr(auth.asyncio, "sleep", lambda _seconds: _immediate())
+    # Keep background polling paused until idempotency checks finish so a slow
+    # storage thread cannot let the task complete before the second start_login.
+    allow_poll = asyncio.Event()
+
+    async def _gated_sleep(_seconds: float) -> None:
+        await allow_poll.wait()
+
+    monkeypatch.setattr(auth.asyncio, "sleep", _gated_sleep)
 
     initial = await service.status()
     assert initial["connection"] == "disconnected"
@@ -256,6 +265,7 @@ async def test_web_auth_service_device_flow_lifecycle(tmp_path, monkeypatch) -> 
 
     # Wait for background polling task to finish.
     assert service._active_task is not None
+    allow_poll.set()
     await service._active_task
 
     done = await service.status()
@@ -403,10 +413,15 @@ def test_sequential_event_loops_never_leave_orphaned_waiting_state(tmp_path, mon
         started = await service.start_login()
         assert started["operation_state"] == "waiting"
 
-    asyncio.run(start_in_loop_one())
+    # GraphRAG's nest_asyncio2 patch can make asyncio.run reuse an open loop.
+    # Own the loop explicitly so leaving this block cancels the polling task.
+    with asyncio.Runner() as runner:
+        first_loop = runner.get_loop()
+        runner.run(start_in_loop_one())
+    assert first_loop.is_closed()
 
-    # Loop 1 is now closed; loop 2 must detect the orphaned task and never return waiting.
-    status_in_loop_two = asyncio.run(service.status())
+    with asyncio.Runner() as runner:
+        status_in_loop_two = runner.run(service.status())
     assert status_in_loop_two["operation_state"] != "waiting"
     assert status_in_loop_two["connection"] == "error"
 

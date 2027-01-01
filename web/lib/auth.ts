@@ -1,4 +1,4 @@
-import { invalidateClientCache } from "./client-cache";
+import { clearClientCache } from "./client-cache";
 import { resetChatWorkspacesCache } from "./chat-workspaces-cache";
 import { browserStorage } from "@/shared/storage";
 import { apiFetch, apiUrl, setRuntimeAuthEnabled } from "@/lib/api";
@@ -44,18 +44,25 @@ let authStatusRequest: Promise<AuthStatus | null> | null = null;
 let cachedAuthStatus: { value: AuthStatus | null; expiresAt: number } | null =
   null;
 
+/** The profile changed, but the principal and workspace caches are still valid. */
+export function notifyAvatarChange(): void {
+  cachedAuthStatus = null;
+  window.dispatchEvent(new Event("deeptutor:avatar-changed"));
+}
+
 export function invalidateAuthStatusCache(): void {
-  // Workspace names are account-scoped. A login, logout or cross-tab auth
-  // boundary must not let the next mount paint the previous account's rows.
+  // Workspace names, sessions and provider lists are account-scoped. A login,
+  // logout or cross-tab auth boundary must not let the next mount paint the
+  // previous account's rows.
   resetChatWorkspacesCache();
-  invalidateClientCache("navigation:");
+  clearClientCache();
   authGeneration += 1;
   authStatusRequest = null;
   cachedAuthStatus = null;
   updateRecoveryPrincipal(null);
 }
 
-function broadcastAuthBoundary(): void {
+export function broadcastAuthBoundary(): void {
   // Notify other tabs to re-check the server, never convey/trust a principal
   // through shared browser storage. No private recovery records are deleted.
   if (typeof window === "undefined") return;
@@ -203,7 +210,9 @@ export async function register(
  */
 export async function checkIsFirstUser(): Promise<boolean> {
   try {
-    const res = await apiFetch(apiUrl("/api/auth/is_first_user"));
+    const res = await apiFetch(apiUrl("/api/auth/is_first_user"), {
+      skipAuthRedirect: true,
+    });
     if (!res.ok) return false;
     const data = await res.json();
     return Boolean(data.is_first_user);

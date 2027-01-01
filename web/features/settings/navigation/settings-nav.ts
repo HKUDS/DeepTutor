@@ -12,9 +12,7 @@ import {
   FolderOpen,
   Image as ImageIcon,
   Info,
-  KeyRound,
   Library,
-  ListChecks,
   MessagesSquare,
   Mic,
   Network,
@@ -27,6 +25,7 @@ import {
   ChartNoAxesCombined,
   UserRound,
   Wrench,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 
@@ -117,6 +116,22 @@ export function visibleSettingsChildren(
 
 const MODEL_CHILDREN: SettingsLeaf[] = [
   {
+    key: "quick-setup",
+    href: "/settings/quick-setup",
+    label: "Quick setup",
+    blurb: "Pick a provider, paste your API key, and start chatting in seconds.",
+    icon: Zap,
+    tile: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  },
+  {
+    key: "model-config",
+    href: "/settings/model-config",
+    label: "settings.modelConfig.title",
+    blurb: "settings.modelConfig.hint",
+    icon: SlidersHorizontal,
+    tile: "bg-lime-500/10 text-lime-600 dark:text-lime-400",
+  },
+  {
     // "Voice" is already a catalog key used by voice-selection UI
     // (音色 = timbre/voice id), so the settings nav row carries its own key.
     key: "voice",
@@ -135,29 +150,13 @@ const MODEL_CHILDREN: SettingsLeaf[] = [
     tile: "bg-violet-500/10 text-violet-600",
   },
   {
-    key: "connections",
-    href: "/settings#connections",
-    label: "Providers",
-    blurb: "Manage provider names, addresses, credentials, and connectivity.",
-    icon: KeyRound,
-    tile: "bg-sky-500/10 text-sky-600 dark:text-sky-400",
-  },
-  {
     key: "llm",
     href: "/settings#llm",
     label: "Language models",
-    blurb: "Model names, context windows, capabilities, and connection tests.",
+    blurb: "settings.globalContext.models",
     icon: Brain,
     tile: "bg-violet-500/10 text-violet-600 dark:text-violet-400",
     service: "llm",
-  },
-  {
-    key: "task-models",
-    href: "/settings#task-models",
-    label: "Task models",
-    blurb: "The model behind the calls DeepTutor makes on its own.",
-    icon: ListChecks,
-    tile: "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400",
   },
   {
     key: "embedding",
@@ -232,14 +231,6 @@ const CHAT_CHILDREN: SettingsLeaf[] = [
     blurb: "Built-in tools the chat agent can invoke.",
     icon: Wrench,
     tile: "bg-orange-500/10 text-orange-600 dark:text-orange-400",
-  },
-  {
-    key: "capabilities",
-    href: "/settings#capabilities",
-    label: "Capabilities",
-    blurb: "Per-capability LLM parameters and runtime knobs.",
-    icon: SlidersHorizontal,
-    tile: "bg-lime-500/10 text-lime-600 dark:text-lime-400",
   },
   {
     key: "starters",
@@ -468,6 +459,10 @@ export const SETTINGS_ALIASES: Record<string, string> = {
   videogen: "multimodal",
   overview: "general",
   models: "llm",
+  // Providers are connected and edited in quick setup.
+  connections: "quick-setup",
+  "task-models": "model-config",
+  capabilities: "model-config",
   chat: "starters",
   agents: "agent-claude-code",
   "document-parsing": "knowledge",
@@ -509,8 +504,8 @@ const STORAGE_PATHS: Record<string, string> = {
   workspace: "data/user/.runtime/workspaces.sqlite3",
   voice: "data/user/settings/model_catalog.json",
   multimodal: "data/user/settings/model_catalog.json",
-  connections: "data/user/settings/model_catalog.json",
-  "task-models": "data/user/settings/model_catalog.json",
+  "quick-setup": "data/user/settings/model_catalog.json",
+  "model-config": "data/user/settings/model_catalog.json · system.json · agents.yaml · main.yaml",
   knowledge: "data/user/settings/document_parsing.json",
   "video-learning": "data/user/settings/video_learning.json",
   starters: "data/user/settings/interface.json",
@@ -524,7 +519,6 @@ const STORAGE_PATHS: Record<string, string> = {
   videogen: "data/user/settings/model_catalog.json",
   tools: "data/user/settings/interface.json",
   attachments: "data/user/settings/system.json",
-  capabilities: "data/user/settings/main.yaml · agents.yaml",
   "agent-claude-code": "data/user/settings/subagent.json",
   "agent-codex": "data/user/settings/subagent.json",
   "agent-grok": "data/user/settings/subagent.json",

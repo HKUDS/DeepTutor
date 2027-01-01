@@ -19,7 +19,12 @@ from typing import Any
 from deeptutor.services.config.model_catalog import ModelCatalogService
 from deeptutor.services.config.provider_links import resolve_profile_provider
 from deeptutor.services.model_selection import list_llm_options
-from deeptutor.services.model_selection.llm import declared_reasoning_levels
+from deeptutor.services.model_selection.llm import (
+    chat_request_limits,
+    declared_reasoning_levels,
+    saved_window_fields,
+    window_option,
+)
 
 from .context import get_current_user
 from .grants import load_grant
@@ -111,6 +116,7 @@ def redacted_model_access(user_id: str | None = None) -> dict[str, list[dict[str
                 "provider": effective.get("binding") or "",
                 "profile_name": effective.get("name") or profile_id,
                 "reasoning_effort": (model or {}).get("reasoning_effort"),
+                **saved_window_fields(model or {}),
                 **{
                     f"declared_{key}": value
                     for key, value in ((model or {}).get("capabilities") or {}).items()
@@ -142,14 +148,26 @@ def allowed_llm_options() -> dict[str, Any]:
     user = get_current_user()
     if user.is_admin:
         return list_llm_options(admin_catalog())
+    from deeptutor.services.llm.reasoning_params import resolve_reasoning_control
+
     catalog = admin_catalog()
     llm_service = catalog.get("services", {}).get("llm", {})
     active_profile_id = str(llm_service.get("active_profile_id") or "")
     active_model_id = str(llm_service.get("active_model_id") or "")
     options = []
+    global_window, output_target = chat_request_limits()
     for item in redacted_model_access(user.id).get("llm", []):
         if not item.get("available"):
             continue
+        provider = item.get("provider") or ""
+        model_name = item.get("model") or ""
+        reasoning_effort = item.get("reasoning_effort")
+        levels = item.get("supported_reasoning_efforts")
+        supported_levels = (
+            [str(level).strip().lower() for level in levels if str(level).strip()]
+            if isinstance(levels, list)
+            else None
+        )
         option = {
             "profile_id": item.get("profile_id"),
             "model_id": item.get("model_id"),
@@ -157,20 +175,29 @@ def allowed_llm_options() -> dict[str, Any]:
             or item.get("name")
             or item.get("profile_id")
             or "LLM",
-            "model_name": item.get("name") or item.get("model") or item.get("model_id"),
-            "label": item.get("name") or item.get("model") or item.get("model_id"),
-            "model": item.get("model") or "",
-            "provider": item.get("provider") or "",
+            "model_name": item.get("name") or model_name or item.get("model_id"),
+            "label": item.get("name") or model_name or item.get("model_id"),
+            "model": model_name,
+            "provider": provider,
+            **window_option(item, output_target, global_window),
             **{key: item[key] for key in ("declared_reasoning", "declared_vision") if key in item},
+            "reasoning_control": resolve_reasoning_control(
+                provider,
+                model_name,
+                supported_reasoning_efforts=supported_levels,
+                declared_reasoning=item.get("declared_reasoning"),
+                configured_effort=reasoning_effort,
+            ),
             "source": item.get("source") or "admin",
             "is_active_default": (
                 item.get("profile_id") == active_profile_id
                 and item.get("model_id") == active_model_id
             ),
         }
-        if effort := item.get("reasoning_effort"):
-            option["reasoning_effort"] = effort
-        levels = item.get("supported_reasoning_efforts")
+        # Omit rather than emit null when unset (#3053, #2845):
+        # the admin serializer does the same and null crashed the composer.
+        if reasoning_effort:
+            option["reasoning_effort"] = reasoning_effort
         if isinstance(levels, list):
             option["supported_reasoning_efforts"] = levels
         options.append(option)

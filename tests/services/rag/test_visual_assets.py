@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import re
+import subprocess
+import sys
+import threading
 from types import SimpleNamespace
 import zipfile
 
@@ -51,6 +55,283 @@ def _fixture(tmp_path: Path, *, suffix: str = ".pdf", engine: str = "mineru"):
         engine=engine,
     )
     return kb_dir, source, image, parsed
+
+
+@pytest.mark.parametrize("action", ["move", "delete"])
+@pytest.mark.parametrize("prune_missing", [False, True])
+def test_publication_cannot_lose_concurrent_source_mutation(
+    tmp_path, monkeypatch, action, prune_missing
+):
+    from dataclasses import replace
+
+    from deeptutor.knowledge.add_documents import remove_raw_document
+
+    kb_dir, source, _image, parsed = _fixture(tmp_path)
+    original = collect_visual_assets(parsed, source, kb_dir)
+    VisualAssetStore(kb_dir).publish(original)
+    other = source.with_name("other.pdf")
+    other.write_bytes(b"another source")
+    incoming = collect_visual_assets(replace(parsed, source_hash="other"), other, kb_dir)
+    publisher = VisualAssetStore(kb_dir)
+    started = threading.Event()
+    release = threading.Event()
+    mutation_started = threading.Event()
+    read_manifest = publisher._read_manifest
+
+    def paused_read():
+        prior = read_manifest()
+        started.set()
+        assert release.wait(5)
+        return prior
+
+    monkeypatch.setattr(publisher, "_read_manifest", paused_read)
+
+    def mutate():
+        mutation_started.set()
+        if action == "delete":
+            remove_raw_document(kb_dir, source)
+        else:
+            store = VisualAssetStore(kb_dir)
+            with store.transaction():
+                source.rename(source.with_name("moved.pdf"))
+                store.move_source("lesson.pdf", "moved.pdf")
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        publication = executor.submit(publisher.publish, incoming, prune_missing=prune_missing)
+        try:
+            assert started.wait(5)
+            mutation = executor.submit(mutate)
+            assert mutation_started.wait(5)
+            with pytest.raises(TimeoutError):
+                mutation.result(timeout=0.1)
+            # Ownership includes raw-file relocation, so pruning cannot mistake
+            # a source being moved for a deleted document.
+            assert source.exists()
+        finally:
+            release.set()
+        publication.result(timeout=5)
+        mutation.result(timeout=5)
+    records = VisualAssetStore(kb_dir).records()
+    assert records[incoming[0].record["asset_id"]]["source_path"] == "other.pdf"
+    asset_id = original[0].record["asset_id"]
+    if action == "move":
+        assert records[asset_id]["source_path"] == "moved.pdf"
+    else:
+        assert asset_id not in records
+        assert not (publisher.root / f"{asset_id}.png").exists()
+
+
+def test_visual_manifest_lock_excludes_another_process(tmp_path):
+    kb_dir, source, _image, parsed = _fixture(tmp_path)
+    store = VisualAssetStore(kb_dir)
+    candidates = collect_visual_assets(parsed, source, kb_dir)
+    store.publish(candidates)
+    script = (
+        "import sys; from pathlib import Path; "
+        "from deeptutor.services.rag.visual_assets import VisualAssetStore; "
+        "print('waiting', flush=True); "
+        "VisualAssetStore(Path(sys.argv[1])).move_source('lesson.pdf', 'moved.pdf')"
+    )
+    child = None
+    try:
+        with store.transaction():
+            child = subprocess.Popen(
+                [sys.executable, "-c", script, str(kb_dir)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            assert child.stdout.readline().strip() == "waiting"
+            with pytest.raises(subprocess.TimeoutExpired):
+                child.wait(timeout=0.1)
+            # Nested mutation through the same store must remain reentrant.
+            store.publish(candidates)
+        _stdout, stderr = child.communicate(timeout=10)
+        assert child.returncode == 0, stderr
+        assert store.records()[candidates[0].record["asset_id"]]["source_path"] == "moved.pdf"
+    finally:
+        if child is not None and child.poll() is None:
+            child.kill()
+            child.communicate()
+
+
+def test_transaction_is_reentrant_across_instances_for_same_kb(tmp_path):
+    kb_dir, _source, _image, _parsed = _fixture(tmp_path)
+    script = (
+        "import sys\nfrom pathlib import Path\n"
+        "from deeptutor.services.rag.visual_assets import VisualAssetStore\n"
+        "kb=Path(sys.argv[1])\n"
+        "with VisualAssetStore(kb).transaction():\n"
+        "    with VisualAssetStore(kb / '.').transaction(): pass\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(kb_dir)], capture_output=True, text=True, timeout=5
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_read_holds_manifest_and_pixels_until_replacement_finishes(tmp_path, monkeypatch):
+    import deeptutor.services.rag.visual_assets as module
+
+    kb_dir, source, image, parsed = _fixture(tmp_path)
+    candidates = collect_visual_assets(parsed, source, kb_dir)
+    store = VisualAssetStore(kb_dir)
+    store.publish(candidates)
+    target = store.root / f"{candidates[0].record['asset_id']}.png"
+    started = threading.Event()
+    release = threading.Event()
+    read_bytes = module._image_bytes
+
+    def pause_pixels(path):
+        if path == target:
+            started.set()
+            assert release.wait(5)
+        return read_bytes(path)
+
+    monkeypatch.setattr(module, "_image_bytes", pause_pixels)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        reader = executor.submit(VisualAssetStore(kb_dir).read, candidates[0].record["asset_id"])
+        try:
+            assert started.wait(3)
+            writer = executor.submit(VisualAssetStore(kb_dir).publish, [], replace=True)
+            with pytest.raises(TimeoutError):
+                writer.result(timeout=0.1)
+        finally:
+            release.set()
+        assert reader.result(timeout=3)[1] == image.read_bytes()
+        writer.result(timeout=3)
+    assert not target.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lookup", ["http", "exact"])
+async def test_visual_lookup_waits_for_move_and_reads_current_source(tmp_path, monkeypatch, lookup):
+    import importlib
+
+    import deeptutor.services.config as config
+
+    monkeypatch.setattr(config, "load_config_with_main", lambda *_args: {})
+    knowledge = importlib.import_module("deeptutor.api.routers.knowledge")
+    kb_dir, source, image, parsed = _fixture(tmp_path)
+    candidates = collect_visual_assets(parsed, source, kb_dir)
+    VisualAssetStore(kb_dir).publish(candidates)
+    monkeypatch.setattr(knowledge, "_resolve_kb_raw_dir", lambda _name: kb_dir / "raw")
+    moved = asyncio.Event()
+    release = threading.Event()
+    loop = asyncio.get_running_loop()
+
+    def move():
+        with VisualAssetStore(kb_dir).transaction():
+            source.rename(source.with_name("moved.pdf"))
+            loop.call_soon_threadsafe(moved.set)
+            assert release.wait(5)
+            VisualAssetStore(kb_dir).move_source("lesson.pdf", "moved.pdf")
+
+    moving = asyncio.create_task(asyncio.to_thread(move))
+    reading = None
+    try:
+        await asyncio.wait_for(moved.wait(), 3)
+        if lookup == "http":
+            reading = asyncio.create_task(
+                knowledge.serve_kb_visual_asset("kb", candidates[0].record["asset_id"])
+            )
+        else:
+            from deeptutor.services.rag.source_visuals import retrieve_visual
+
+            reading = asyncio.create_task(
+                asyncio.to_thread(
+                    retrieve_visual, kb_dir, "kb", asset_id=candidates[0].record["asset_id"]
+                )
+            )
+        await asyncio.sleep(0.02)
+        assert not reading.done()
+    finally:
+        release.set()
+        await moving
+    response = await asyncio.wait_for(reading, 3)
+    if lookup == "http":
+        assert response.status_code == 200
+        assert response.body == image.read_bytes()
+    else:
+        assert not response.error
+        assert response.images[0][0]["source_path"] == "moved.pdf"
+        assert response.images[0][1] == image.read_bytes()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scoped", [False, True])
+async def test_semantic_visual_lock_wait_keeps_event_loop_responsive(tmp_path, monkeypatch, scoped):
+    from deeptutor.multi_user import knowledge_access
+    from deeptutor.tools import rag_tool
+    from deeptutor.tools.builtin import RAGTool
+
+    kb_dir, source, image, parsed = _fixture(tmp_path)
+    candidates = collect_visual_assets(parsed, source, kb_dir)
+    VisualAssetStore(kb_dir).publish(candidates)
+    monkeypatch.setattr(
+        knowledge_access,
+        "resolve_for_rag",
+        lambda _name: SimpleNamespace(name="kb", base_dir=tmp_path),
+    )
+
+    async def search(**_kwargs):
+        return {
+            "answer": "Figure found",
+            "sources": [
+                {"source": "lesson.pdf", "visual_asset_id": candidates[0].record["asset_id"]}
+            ],
+        }
+
+    monkeypatch.setattr(rag_tool, "rag_search", search)
+    loop = asyncio.get_running_loop()
+    locked, attempted, heartbeat = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    release = threading.Event()
+    # Observe acquisition rather than read(): hydration now locks before read.
+    from contextlib import contextmanager
+
+    transaction = VisualAssetStore.transaction
+
+    @contextmanager
+    def observed_transaction(store, **kwargs):
+        if threading.current_thread() is not threading.main_thread():
+            loop.call_soon_threadsafe(attempted.set)
+        with transaction(store, **kwargs):
+            yield
+
+    def writer():
+        with transaction(VisualAssetStore(kb_dir)):
+            loop.call_soon_threadsafe(locked.set)
+            release.wait(3)
+
+    writing = asyncio.create_task(asyncio.to_thread(writer))
+    reading = None
+    try:
+        await asyncio.wait_for(locked.wait(), 2)
+        monkeypatch.setattr(VisualAssetStore, "transaction", observed_transaction)
+        started = loop.time()
+        reading = asyncio.create_task(
+            RAGTool().execute(
+                query="learning curve",
+                kb_name="kb",
+                _vision_supported=True,
+                **({"source_path": "lesson.pdf"} if scoped else {}),
+            )
+        )
+        loop.call_later(0.02, heartbeat.set)
+        await asyncio.wait_for(attempted.wait(), 1)
+        await asyncio.wait_for(heartbeat.wait(), 1)
+        assert loop.time() - started < 1
+        assert not reading.done()
+    finally:
+        release.set()
+        await writing
+        if reading is not None:
+            result = await asyncio.wait_for(reading, 3)
+    assert result.success
+    assert (
+        base64.b64decode(result.model_message["content"][1]["image_url"]["url"].split(",", 1)[1])
+        == image.read_bytes()
+    )
 
 
 def test_source_visual_matching_resolves_paths_linearly(
@@ -912,3 +1193,23 @@ def test_visual_images_are_bounded_across_tool_rounds(monkeypatch):
     assert images == ["data:image/png;base64,10", "data:image/png;base64,11"]
     assert guard_estimates[2] >= 2 * IMAGE_TOKEN_GUARD_RESERVE
     assert "base64" not in str(result.messages)
+
+
+def test_managed_markdown_keeps_only_local_valid_images(tmp_path):
+    from PIL import Image
+
+    from deeptutor.services.rag.visual_assets import collect_markdown_visuals
+
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    image = raw / "my image.png"
+    Image.new("RGB", (4, 4)).save(image)
+    source = raw / "guide.md"
+    text = '![Diagram](<my image.png> "a title") ![outside](../other.png) ![](https://example.org/a.png) ![](missing.png)'
+    source.write_text(text)
+    Image.new("RGB", (4, 4)).save(tmp_path / "other.png")
+    candidates = collect_markdown_visuals(text, source, tmp_path)
+    assert [v.path for v in candidates] == [image]
+    assert candidates[0].record["caption"] == "Diagram"
+    assert candidates[0].record["source_path"] == "guide.md"
+    assert candidates[0].record["source_hash"]

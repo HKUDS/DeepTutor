@@ -7,6 +7,12 @@ import { ReadingWorkspacePage } from '@/components/reading/workspace/ReadingWork
 
 const LEARNING_KEY = 'reading-learning'
 
+function readingRoot(): HTMLElement {
+  const root = document.querySelector<HTMLElement>('[data-reading-workspace]')
+  expect(root).not.toBeNull()
+  return root as HTMLElement
+}
+
 vi.mock('next/navigation', () => ({
   useParams: () => ({ workspaceId: 'reading-1' }),
   usePathname: () => '/reading/reading-1',
@@ -138,7 +144,7 @@ describe('reading fullscreen learning', () => {
     document.body.appendChild(shell)
     render(<ReadingWorkspacePage />, { container: content })
 
-    const root = screen.getByRole('main')
+    const root = readingRoot()
     expect(root).toHaveAttribute('data-reading-workspace')
     expect(root).not.toHaveAttribute('data-learning')
     // The outline starts closed; learning mode opens it and hands it back.
@@ -166,11 +172,11 @@ describe('reading fullscreen learning', () => {
     render(<ReadingWorkspacePage />)
     await user.click(screen.getByRole('button', { name: 'Fullscreen learning' }))
     await user.keyboard('{Escape}')
-    expect(screen.getByRole('main')).toHaveAttribute('data-learning', 'true')
+    expect(readingRoot()).toHaveAttribute('data-learning', 'true')
 
     dialog.remove()
     await user.keyboard('{Escape}')
-    expect(screen.getByRole('main')).not.toHaveAttribute('data-learning')
+    expect(readingRoot()).not.toHaveAttribute('data-learning')
   })
 
   it('expands and collapses contents while learning mode is active', async () => {
@@ -208,12 +214,12 @@ describe('reading fullscreen learning', () => {
       })
     )
     render(<ReadingWorkspacePage />)
-    await waitFor(() => expect(screen.getByRole('main')).toHaveAttribute('data-learning', 'true'))
+    await waitFor(() => expect(readingRoot()).toHaveAttribute('data-learning', 'true'))
     expect(screen.getByTestId('reading-navigator')).toHaveAttribute('data-open', 'true')
     expect(screen.queryByTestId('reading-companion')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Exit learning mode' }))
-    expect(screen.getByRole('main')).not.toHaveAttribute('data-learning')
+    expect(readingRoot()).not.toHaveAttribute('data-learning')
     expect(screen.getByTestId('reading-companion')).toBeInTheDocument()
     expect(sessionStorage.getItem(LEARNING_KEY)).toBeNull()
   })
