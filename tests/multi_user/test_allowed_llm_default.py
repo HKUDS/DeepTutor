@@ -4,8 +4,11 @@ An account is often granted a model that is not the deployment's active model.
 The option list used to leave every entry unflagged in that case, so the chat
 composer fell back to "Select model" while the turn path already pinned the
 first granted model — the user had to pick a model the server had chosen
-anyway (#2438).
+anyway (#2438). Conversely, when the account *does* hold the active model, the
+turn path must pin that active default instead of the first granted model.
 """
+
+from types import SimpleNamespace
 
 import pytest
 
@@ -259,3 +262,78 @@ def test_granted_model_with_enabled_override_stays_accessible_on_disabled_profil
             )
     finally:
         reset_current_user(token)
+
+
+def _resolve_turn(tmp_path, monkeypatch, catalog, grant, raw=None):
+    from deeptutor.services import config as config_module
+    from deeptutor.services.session.turns import request_preparer
+
+    monkeypatch.setattr(model_access, "admin_catalog", lambda: catalog)
+    monkeypatch.setattr(model_access, "load_grant", grant)
+    monkeypatch.setattr(
+        config_module,
+        "get_model_catalog_service",
+        lambda: SimpleNamespace(load=lambda: catalog),
+    )
+    token = set_current_user(make_user(tmp_path))
+    try:
+        return request_preparer.resolve_turn_model_selection(raw)
+    finally:
+        reset_current_user(token)
+
+
+def test_turn_default_pins_the_picker_active_model(tmp_path, monkeypatch):
+    """A granted active model wins on the turn path too, not just in the picker."""
+    catalog = _catalog(
+        active=(SHARED_PROFILE, "m-second"),
+        profiles=[_profile(SHARED_PROFILE, ["m-first", "m-second"])],
+    )
+    grant = _grant((SHARED_PROFILE, ["m-first", "m-second"]))
+
+    allowed = _run(tmp_path, monkeypatch, catalog, grant)
+    turn_selection = _resolve_turn(tmp_path, monkeypatch, catalog, grant, None)
+
+    assert allowed["active"] == {"profile_id": SHARED_PROFILE, "model_id": "m-second"}
+    assert turn_selection == allowed["active"]
+    # An explicit selection still wins over the account default.
+    assert _resolve_turn(
+        tmp_path,
+        monkeypatch,
+        catalog,
+        grant,
+        {"profile_id": SHARED_PROFILE, "model_id": "m-first"},
+    ) == {"profile_id": SHARED_PROFILE, "model_id": "m-first"}
+
+
+def test_turn_default_falls_back_to_first_granted_without_active(tmp_path, monkeypatch):
+    """When the active model is not granted, both paths fall back to the first option."""
+    catalog = _catalog(
+        active=(SHARED_PROFILE, "m-other"),
+        profiles=[_profile(SHARED_PROFILE, ["m-other"]), _profile(LOCAL_PROFILE, ["m-one"])],
+    )
+    grant = _grant((LOCAL_PROFILE, ["m-one"]))
+
+    allowed = _run(tmp_path, monkeypatch, catalog, grant)
+    assert (
+        _resolve_turn(tmp_path, monkeypatch, catalog, grant, None)
+        == allowed["active"]
+        == {
+            "profile_id": LOCAL_PROFILE,
+            "model_id": "m-one",
+        }
+    )
+
+
+def test_turn_default_raises_no_llm_access_without_usable_models(tmp_path, monkeypatch):
+    """An empty picker default never turns into a silent global-client fall-through."""
+    from deeptutor.services.session.protocol import NoLlmAccess
+
+    catalog = _catalog(
+        active=(SHARED_PROFILE, "m-other"),
+        profiles=[_profile(SHARED_PROFILE, ["m-other"]), _profile(LOCAL_PROFILE, ["m-gone"])],
+    )
+    grant = _grant((LOCAL_PROFILE, ["m-missing"]))
+
+    assert _run(tmp_path, monkeypatch, catalog, grant)["active"] is None
+    with pytest.raises(NoLlmAccess):
+        _resolve_turn(tmp_path, monkeypatch, catalog, grant, None)

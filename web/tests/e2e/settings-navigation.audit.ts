@@ -462,7 +462,14 @@ test("diagnostics target the provider being edited without changing the active c
   await expect
     .poll(() => diagnosticCatalog?.services.llm.active_profile_id)
     .toBe("other");
-  expect(diagnosticCatalog.services.llm.active_model_id).toBe("other-model");
+  const diagnostic = diagnosticCatalog.services.llm;
+  expect(diagnostic.profiles).toHaveLength(1);
+  expect(diagnostic.profiles[0]).toMatchObject({
+    id: "other",
+    read_only: true,
+    models: [{ id: diagnostic.active_model_id, model: "other-model" }],
+  });
+  expect(diagnostic.active_model_id).not.toBe("other-model");
   expect(state.catalog()).toEqual(state.original);
   await expect(
     page.getByRole("button", { name: "Apply changes", exact: true }),
