@@ -427,6 +427,53 @@ async def test_reconnect_after_done_keeps_the_live_post_turn_title(tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("evict", [False, True])
+async def test_owner_release_after_live_snapshot_does_not_drop_title(tmp_path, monkeypatch, evict):
+    store = SQLiteSessionStore(tmp_path / "turns.db")
+    coordinator = MemoryCoordinator()
+    service, _ = _service(store, coordinator, "subscriber")
+    session = await store.ensure_session(None)
+    lease = await coordinator.acquire_turn("title-tail-race", session["id"], "owner")
+    assert lease is not None
+    await store.begin_turn(
+        session["id"],
+        turn_id=lease.turn_id,
+        owner_id=lease.owner_id,
+        fencing_token=lease.fencing_token,
+    )
+    await store.transition_turn(
+        lease.turn_id, "completed", expected_status="running", fencing_token=lease.fencing_token
+    )
+    done = await coordinator.publish_event(
+        lease.turn_id, {"type": "done", "metadata": {"status": "completed"}}
+    )
+    read_events = coordinator.read_events
+    released = False
+
+    async def finish_after_snapshot(turn_id, after_seq=0):
+        nonlocal released
+        snapshot = await read_events(turn_id, after_seq)
+        if not released:
+            released = True
+            title = await coordinator.publish_event(
+                turn_id, {"type": "session_meta", "metadata": {"title": "Cell membrane"}}
+            )
+            await store.append_events(turn_id, [done, title], fencing_token=lease.fencing_token)
+            assert await coordinator.release_turn(lease)
+            if evict:
+                await coordinator.acknowledge_expired_turn(turn_id)
+        return snapshot
+
+    monkeypatch.setattr(coordinator, "read_events", finish_after_snapshot)
+    events = [event async for event in service.subscribe_turn(lease.turn_id)]
+    assert [(event["seq"], event["type"]) for event in events] == [
+        (1, "done"),
+        (2, "session_meta"),
+    ]
+    assert events[-1]["metadata"]["title"] == "Cell membrane"
+
+
+@pytest.mark.asyncio
 async def test_replacement_endpoint_workflow_starts_once_and_branches_admitted_user(
     submission_service,
 ):
