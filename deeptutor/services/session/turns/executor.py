@@ -727,15 +727,15 @@ class TurnExecutor:
                         start_background_child_turn,
                     )
 
-                    parent = await self.store.get_session(session_id)
-                    if parent is None:
+                    parent_session = await self.store.get_session(session_id)
+                    if parent_session is None:
                         raise RuntimeError("Conversation not found in this workspace.")
                     snapshot = confirmation.get("chat_snapshot") or {}
                     target_capability = str(route.get("suggested_capability") or "deep_research")
                     try:
                         launch = await start_background_child_turn(
                             self,
-                            parent=parent,
+                            parent=parent_session,
                             capability=target_capability,
                             payload=payload,
                         )

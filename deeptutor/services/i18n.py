@@ -725,6 +725,40 @@ _MESSAGES: dict[str, dict[str, str]] = {
         ),
         "sandbox.disabled_for_account": "La ejecución de código está desactivada para tu cuenta.",
         "sandbox.no_backend": "no hay ningún entorno aislado disponible",
+        "background.limit_reached": (
+            "Esta conversación ya tiene {limit} tareas en segundo plano en ejecución."
+        ),
+        "background.limit_continue": (
+            "Esta conversación ya tiene {limit} tareas en segundo plano en ejecución. "
+            "Se continuará en esta conversación."
+        ),
+        "background.moved": (
+            "Movido a segundo plano. Puedes seguir chateando mientras esta tarea se ejecuta."
+        ),
+        "background.confirm_needed": (
+            "Investigación profunda requiere confirmación antes de comenzar."
+        ),
+        "background.only_modes": (
+            "La ejecución en segundo plano solo está disponible para Investigación, Visualizar, "
+            "Cuestionario, Lección en video, Animador matemático y Resumen en audio."
+        ),
+        "background.nested_forbidden": (
+            "Una conversación en segundo plano no puede iniciar otra tarea en segundo plano."
+        ),
+        "background.already_running": "Esta tarea en segundo plano ya está en ejecución.",
+        "background.not_found": "No se encontró la tarea en segundo plano",
+        "background.title": "Tarea en segundo plano de {name}",
+        "background.status.completed": "{name} completado",
+        "background.status.cancelled": "{name} cancelado",
+        "background.status.failed": "{name} falló",
+        "capability.deep_research": "Investigación",
+        "capability.visualize": "Visualizar",
+        "capability.deep_question": "Cuestionario",
+        "capability.deep_solve": "Resolver",
+        "capability.ask_questions": "Hacer preguntas",
+        "capability.video_lesson": "Lección en video",
+        "capability.math_animator": "Animador matemático",
+        "capability.audio_overview": "Resumen en audio",
     },
 }
 
