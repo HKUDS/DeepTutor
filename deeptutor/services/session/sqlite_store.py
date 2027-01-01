@@ -390,6 +390,24 @@ class QuestionBankQuery:
         )
 
 
+def _casefold_match_start(content: object, query: object) -> int:
+    """Return the 1-based position in ``content`` of the first casefolded match, or 0.
+
+    The position counts characters of the original text, so SUBSTR can use it.
+    """
+    if not isinstance(content, str) or not isinstance(query, str):
+        return 0
+    folded_start = content.casefold().find(query.casefold())
+    if folded_start < 0:
+        return 0
+    folded_length = 0
+    for index, char in enumerate(content):
+        folded_length += len(char.casefold())
+        if folded_length > folded_start:
+            return index + 1
+    return 0
+
+
 class SQLiteSessionStore:
     """Persist unified chat sessions and messages in a SQLite database."""
 
@@ -3794,21 +3812,32 @@ class SQLiteSessionStore:
         normalized = normalize_search_query(query)
         if not normalized:
             return {"sessions": [], "total": 0}
-
+        # ASCII queries can also match non-ASCII text (STRASSE and Straße).
+        # Use one folding rule for both sides, and map excerpt positions
+        # back to the original text before applying SUBSTR.
         match_condition = r"""
             s.id NOT LIKE 'imported\_%' ESCAPE '\'
             AND s.deleted_at IS NULL
             AND (
-                INSTR(LOWER(COALESCE(s.title, '')), LOWER(?)) > 0
+                INSTR(unicode_casefold(COALESCE(s.title, '')), unicode_casefold(?)) > 0
                 OR EXISTS (
                     SELECT 1 FROM messages candidate
                     WHERE candidate.session_id = s.id
                       AND candidate.role IN ('user', 'assistant')
-                      AND INSTR(LOWER(COALESCE(candidate.content, '')), LOWER(?)) > 0
+                      AND INSTR(unicode_casefold(COALESCE(candidate.content, '')), unicode_casefold(?)) > 0
                 )
             )
         """
         with self._connect() as conn:
+            conn.create_function(
+                "unicode_casefold",
+                1,
+                lambda value: value.casefold() if isinstance(value, str) else value,
+                deterministic=True,
+            )
+            conn.create_function(
+                "unicode_casefold_instr", 2, _casefold_match_start, deterministic=True
+            )
             total = int(
                 conn.execute(
                     f"SELECT COUNT(*) FROM sessions s WHERE {match_condition}",  # nosec B608
@@ -3828,19 +3857,19 @@ class SQLiteSessionStore:
                     SELECT m.session_id, m.id, m.role, m.created_at,
                            SUBSTR(
                                m.content,
-                               MAX(1, INSTR(LOWER(m.content), LOWER(?)) - 160),
+                               MAX(1, unicode_casefold_instr(m.content, ?) - 160),
                                520
                            ) AS content
                     FROM messages m
                     JOIN matched_sessions s ON s.id = m.session_id
                     WHERE m.role IN ('user', 'assistant')
-                      AND INSTR(LOWER(COALESCE(m.content, '')), LOWER(?)) > 0
+                      AND INSTR(unicode_casefold(COALESCE(m.content, '')), unicode_casefold(?)) > 0
                       AND m.id = (
                           SELECT newest.id FROM messages newest
                           WHERE newest.session_id = m.session_id
                             AND newest.role IN ('user', 'assistant')
                             AND INSTR(
-                                LOWER(COALESCE(newest.content, '')), LOWER(?)
+                                unicode_casefold(COALESCE(newest.content, '')), unicode_casefold(?)
                             ) > 0
                           ORDER BY newest.created_at DESC, newest.id DESC
                           LIMIT 1
@@ -4493,7 +4522,7 @@ class SQLiteSessionStore:
             ).fetchone()
             if existing is not None:
                 original = _json_loads(str(existing["assessment_json"]), {})
-                identity_fields = (
+                identity_fields: tuple[str, ...] = (
                     "origin_type",
                     "origin_ref",
                     "turn_id",
