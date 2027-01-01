@@ -149,6 +149,107 @@ test("reconnect resumes from the persisted cursor through a different worker", (
   assert.equal(sockets[1].sent[0].seq, 8);
 });
 
+test("a burst of resume probes keeps one pending cursor per turn", () => {
+  const { client, scheduler, sockets } = harness();
+  client.setResumeCursor("turn-1", 5);
+  client.connect();
+  sockets[0].open();
+  sockets[0].sent.length = 0;
+
+  // The idle watchdog can probe repeatedly while a turn stays silent. Only
+  // the newest cursor still matters once the socket reconnects.
+  for (let seq = 6; seq <= 55; seq += 1) {
+    client.send({
+      type: "resume_from",
+      turn_id: "turn-1",
+      seq,
+      protocol_version: "2.0",
+    } as never);
+  }
+  assert.equal(
+    sockets[0].sent.filter((item) => item.type === "resume_from").length,
+    50,
+  );
+
+  sockets[0].close();
+  scheduler.runNext();
+  sockets[1].open();
+  const resumes = sockets[1].sent.filter(
+    (item) => item.type === "resume_from",
+  );
+  // One automatic resume for the live cursor, one coalesced probe, not 50.
+  assert.equal(resumes.length, 2);
+  assert.equal(resumes.at(-1)?.seq, 55);
+});
+
+test("a check_active_turn active_turn_info response reaches onEvent", () => {
+  const { client, events, sockets } = harness();
+  client.connect();
+  sockets[0].open();
+
+  sockets[0].message({
+    type: "active_turn_info",
+    turn_id: "turn-1",
+    status: "running",
+    owner_id: "owner-1",
+    protocol_version: "2.0",
+  });
+
+  assert.deepEqual(
+    events.at(-1),
+    {
+      type: "active_turn_info",
+      turn_id: "turn-1",
+      status: "running",
+      owner_id: "owner-1",
+      protocol_version: "2.0",
+    },
+  );
+  client.stop();
+});
+
+test("an active_turn_info response with a turn id dispatches a waiting Stop", async () => {
+  const { client, events, sockets } = harness();
+  client.connect();
+  sockets[0].open();
+  client.send({
+    type: "start_turn",
+    content: "first",
+    protocol_version: "2.0",
+  } as never);
+  // Stop clicked before the turn id is known: held until the envelope arrives.
+  const stopping = client.cancelCurrentTurn();
+  assert.equal(
+    sockets[0].sent.some((item) => item.type === "cancel_turn"),
+    false,
+  );
+
+  sockets[0].message({
+    type: "active_turn_info",
+    turn_id: "turn-1",
+    status: "running",
+    owner_id: "owner-1",
+    protocol_version: "2.0",
+  });
+  const cancel = sockets[0].sent.find((item) => item.type === "cancel_turn");
+  assert.ok(cancel, "active_turn_info should dispatch the waiting Stop");
+  assert.equal(cancel.turn_id, "turn-1");
+  assert.equal(events.some((event) => event.type === "active_turn_info"), true);
+
+  sockets[0].message({
+    type: "command_ack",
+    protocol_version: "2.0",
+    command_id: cancel.command_id,
+    command_type: "cancel_turn",
+    turn_id: "turn-1",
+    accepted: true,
+    error_code: "",
+    message: "",
+  });
+  assert.equal(await stopping, true);
+  client.stop();
+});
+
 test("duplicates are dropped and bounded out-of-order events are restored", () => {
   const { client, events, scheduler, sockets } = harness();
   client.connect();

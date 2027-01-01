@@ -14,6 +14,7 @@ from deeptutor.services.session.artifact_attachments import (
     artifact_attachments,
     fill_preview_text,
 )
+from deeptutor.services.session.message_branches import choose_branch
 from deeptutor.services.session.model_history import SOURCE_MESSAGE_METADATA_KEY
 from deeptutor.services.session.provider_response_state import (
     normalize_provider_response_state,
@@ -155,6 +156,7 @@ class TurnExecutor:
             *,
             failure_code: str = "",
             retryable: bool = False,
+            branch_choices: dict[str, int | str] | None = None,
         ) -> bool: ...
 
         async def _maybe_generate_session_title(
@@ -1462,12 +1464,20 @@ class TurnExecutor:
             # synchronously flushed, so a reconnect can never observe a
             # terminal row with a missing durable event prefix.
             await self._flush_buffered_events(execution)
+            selections = (
+                choose_branch(await self.store.get_messages(session_id), accepted_user_message_id)
+                if turn_status == "completed"
+                and payload.get("select_branch_on_success")
+                and accepted_user_message_id is not None
+                else None
+            )
             transitioned = await self._transition_execution(
                 execution,
                 turn_status,
                 turn_error,
                 failure_code=failure_code,
                 retryable=retryable,
+                branch_choices=selections,
             )
             if not transitioned:
                 execution.lease_lost = True

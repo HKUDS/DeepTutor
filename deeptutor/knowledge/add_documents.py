@@ -13,6 +13,7 @@ import json
 import logging
 from pathlib import Path
 import shutil
+import stat
 import sys
 from typing import TYPE_CHECKING, Any, List, Optional
 
@@ -107,7 +108,35 @@ def _edit_metadata(kb_dir: Path):
     return edit_metadata(kb_dir, lock=metadata_update, write=atomic_write_json)
 
 
-def _raw_hash_key(file_path: Path, raw_dir: Path) -> str:
+def _file_identity(file_path: Path) -> tuple[int, int, int, int, int]:
+    """Snapshot a regular file's OS identity for pre/post-lock verification."""
+    st = file_path.stat()
+    if not stat.S_ISREG(st.st_mode):
+        raise OSError(f"Not a regular file: {file_path}")
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
+def _snapshot_file_identities(
+    file_paths: list[Path],
+) -> dict[Path, tuple[int, int, int, int, int] | None]:
+    """Capture regular-file identities before provider indexing starts."""
+    identities: dict[Path, tuple[int, int, int, int, int] | None] = {}
+    for path in file_paths:
+        if path in identities:
+            continue
+        try:
+            identities[path] = _file_identity(path)
+        except OSError:
+            identities[path] = None
+    return identities
+
+
+def _raw_hash_key(
+    file_path: Path,
+    raw_dir: Path,
+    *,
+    resolved_raw_dir: Path | None = None,
+) -> str:
     """Stable ``file_hashes`` key for a staged file.
 
     The key is the POSIX path relative to ``raw/`` (so folder uploads keep
@@ -116,7 +145,8 @@ def _raw_hash_key(file_path: Path, raw_dir: Path) -> str:
     removed file's hash record would leak and silently skip a later re-add.
     """
     try:
-        return file_path.resolve().relative_to(raw_dir.resolve()).as_posix()
+        base = resolved_raw_dir if resolved_raw_dir is not None else raw_dir.resolve()
+        return file_path.resolve().relative_to(base).as_posix()
     except ValueError:
         return file_path.name
 
@@ -583,8 +613,13 @@ class DocumentAdder:
     ) -> List[Path]:
         logger.info(f"Validating documents for '{self.kb_name}'...")
 
-        ingested_hashes = self.get_ingested_hashes()
+        known_hashes = (
+            {digest for digest in self.get_ingested_hashes().values() if isinstance(digest, str)}
+            if not allow_duplicates
+            else set()
+        )
         files_to_process: list[Path] = []
+        resolved_raw_dir = self.raw_dir.resolve()
         resolved_source_root = Path(source_root).resolve() if source_root else None
         # Folder-preserving destinations can put one basename in two folders;
         # engines keyed by basename need each name to stay unique in the KB.
@@ -599,7 +634,7 @@ class DocumentAdder:
                 continue
 
             current_hash = self._get_file_hash(source_path)
-            if current_hash in ingested_hashes.values() and not allow_duplicates:
+            if current_hash in known_hashes and not allow_duplicates:
                 logger.info(f"Skipped (content already indexed): {source_path.name}")
                 continue
 
@@ -608,7 +643,7 @@ class DocumentAdder:
             # Files already saved under raw/ (e.g. by the upload route, possibly
             # inside a folder) are indexed in place — never flattened to the
             # basename — so the uploaded folder structure is preserved verbatim.
-            if resolved_source.is_relative_to(self.raw_dir.resolve()):
+            if resolved_source.is_relative_to(resolved_raw_dir):
                 files_to_process.append(source_path)
                 continue
 
@@ -693,6 +728,7 @@ class DocumentAdder:
                 current=0,
                 total=total_files,
             )
+        pre_index_identities = await asyncio.to_thread(_snapshot_file_identities, new_files)
         try:
             success = await rag_service.add_documents(
                 self.kb_name,
@@ -725,21 +761,18 @@ class DocumentAdder:
         # Pipelines that do not report per-file receipts still indexed the
         # batch. A receipt that omits a file means that file was skipped.
         processed = list(new_files) if not callback_fired else confirmed
+        processed_set = set(processed)
         failures = [
             DocumentIndexFailure(path, "Provider skipped this file.")
             for path in new_files
-            if path not in processed
+            if path not in processed_set
         ]
-        recorded: list[Path] = []
-        for path in processed:
-            try:
-                await asyncio.to_thread(self._record_successful_hash, path)
-            except Exception as exc:
-                logger.exception("Failed %s: %s", path.name, exc)
-                failures.append(DocumentIndexFailure(path, str(exc)))
-                continue
-            recorded.append(path)
-            logger.info("Processed: %s", path.name)
+        recorded, record_failures = await asyncio.to_thread(
+            self._record_successful_hashes,
+            processed,
+            expected_identities=pre_index_identities,
+        )
+        failures.extend(record_failures)
         if self.progress_tracker is not None:
             from deeptutor.knowledge.progress_tracker import ProgressStage
 
@@ -855,6 +888,7 @@ class DocumentAdder:
             )
 
         service = RAGService(kb_base_dir=str(self.base_dir), provider=LIGHTRAG_PROVIDER)
+        pre_index_identities = await asyncio.to_thread(_snapshot_file_identities, files)
         try:
             success = await service.add_documents(
                 self.kb_name,
@@ -869,19 +903,114 @@ class DocumentAdder:
             failures = []
         except LightRagBatchError as exc:
             processed = [path for path in files if path.name in exc.outcome.processed]
+            processed_set = set(processed)
             failures = [
-                DocumentIndexFailure(path, str(exc)) for path in files if path not in processed
+                DocumentIndexFailure(path, str(exc)) for path in files if path not in processed_set
             ]
         except Exception as exc:
             return DocumentIndexResult([], [DocumentIndexFailure(path, str(exc)) for path in files])
-        for path in processed:
-            try:
-                await asyncio.to_thread(self._record_successful_hash, path)
-            except Exception:
-                logger.warning(
-                    "Indexed document hash could not be recorded: %s", path.name, exc_info=True
-                )
+        await asyncio.to_thread(
+            self._record_successful_hashes,
+            processed,
+            warn_only=True,
+            expected_identities=pre_index_identities,
+        )
         return DocumentIndexResult(processed, failures)
+
+    def _record_successful_hashes(
+        self,
+        file_paths: list[Path],
+        *,
+        warn_only: bool = False,
+        expected_identities: dict[Path, tuple[int, int, int, int, int] | None] | None = None,
+    ) -> tuple[list[Path], list[DocumentIndexFailure]]:
+        """Persist file hashes for a published batch in one metadata transaction."""
+        if not file_paths:
+            return [], []
+
+        resolved_raw_dir = self.raw_dir.resolve()
+        prepared: list[tuple[int, Path, str, str, tuple[int, int, int, int, int]]] = []
+        indexed_failures: dict[int, DocumentIndexFailure] = {}
+
+        for idx, path in enumerate(file_paths):
+            try:
+                pre_stat = _file_identity(path)
+                if expected_identities is not None:
+                    expected_stat = expected_identities.get(path)
+                    if expected_stat is None or pre_stat != expected_stat:
+                        raise OSError(f"File changed before hash could be recorded: {path.name}")
+                file_hash = self._get_file_hash(path)
+                hash_key = _raw_hash_key(path, self.raw_dir, resolved_raw_dir=resolved_raw_dir)
+            except Exception as exc:
+                if warn_only:
+                    logger.warning(
+                        "Indexed document hash could not be recorded: %s",
+                        path.name,
+                        exc_info=True,
+                    )
+                else:
+                    logger.exception("Failed %s: %s", path.name, exc)
+                    indexed_failures[idx] = DocumentIndexFailure(path, str(exc))
+                continue
+            prepared.append((idx, path, hash_key, file_hash, pre_stat))
+
+        if not prepared:
+            return [], [indexed_failures[i] for i in sorted(indexed_failures)]
+
+        verified: list[tuple[int, Path, str, str]] = []
+        try:
+            with raw_staging_lock(self.raw_dir):
+                for idx, path, hash_key, file_hash, pre_stat in prepared:
+                    try:
+                        if _file_identity(path) != pre_stat:
+                            raise OSError(
+                                f"File changed before hash could be recorded: {path.name}"
+                            )
+                    except Exception as exc:
+                        if warn_only:
+                            logger.warning(
+                                "Indexed document hash could not be recorded: %s",
+                                path.name,
+                                exc_info=True,
+                            )
+                        else:
+                            logger.exception("Failed %s: %s", path.name, exc)
+                            indexed_failures[idx] = DocumentIndexFailure(path, str(exc))
+                        continue
+                    verified.append((idx, path, hash_key, file_hash))
+
+                if verified:
+                    with _edit_metadata(self.kb_dir) as (metadata, save):
+                        file_hashes = metadata.setdefault("file_hashes", {})
+                        for _, _, hash_key, file_hash in verified:
+                            file_hashes[hash_key] = file_hash
+                        save()
+        except Exception as exc:
+            uncommitted = (
+                verified if verified else [(idx, path, hk, fh) for idx, path, hk, fh, _ in prepared]
+            )
+            if warn_only:
+                logger.warning(
+                    "Indexed document hashes could not be recorded for %d file(s)",
+                    len(uncommitted),
+                    exc_info=True,
+                )
+                return [], []
+            logger.exception(
+                "Failed to record metadata hashes for %d file(s): %s",
+                len(uncommitted),
+                exc,
+            )
+            for idx, path, _, _ in uncommitted:
+                indexed_failures.setdefault(idx, DocumentIndexFailure(path, str(exc)))
+            return [], [indexed_failures[i] for i in sorted(indexed_failures)]
+
+        recorded: list[Path] = []
+        for _, path, _, _ in verified:
+            recorded.append(path)
+            if not warn_only:
+                logger.info("Processed: %s", path.name)
+        return recorded, [indexed_failures[i] for i in sorted(indexed_failures)]
 
     def _record_successful_hash(self, file_path: Path) -> None:
         file_hash = self._get_file_hash(file_path)
