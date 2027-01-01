@@ -249,7 +249,6 @@ export interface ObjectiveAttempt {
   question_id: string;
   prompt: string;
   answer: string;
-  result?: "correct" | "partial" | "incorrect";
   is_correct: boolean;
   error_type: string;
   at: number;
