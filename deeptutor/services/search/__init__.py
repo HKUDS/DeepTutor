@@ -122,9 +122,22 @@ def _run_provider(
     provider_kwargs: dict[str, Any],
 ) -> tuple[WebSearchResponse, bool]:
     """Run one query, also reporting whether the provider answered it itself."""
+    from deeptutor.services.llm.service_usage import ServiceMeasurement
+
     search_provider = get_provider(provider_name, **provider_kwargs)
     _logger.info(f"[{search_provider.name}] Searching: {query[:50]}...")
-    response = search_provider.search(query, **provider_kwargs)
+    meter = ServiceMeasurement(
+        "web_search",
+        provider=search_provider.name,
+        spec=search_provider_spec(provider_name),
+        base_url=provider_kwargs.get("base_url") or "",
+    )
+    try:
+        response = search_provider.search(query, **provider_kwargs)
+    except BaseException:
+        meter.finish(status="failed")
+        raise
+    meter.finish(model=response.model)
     # A provider that can write answers does not always write one.
     response.answer = (response.answer or "").strip()
     supports_answer = search_provider.supports_answer and bool(response.answer)

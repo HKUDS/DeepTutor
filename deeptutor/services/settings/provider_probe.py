@@ -71,7 +71,16 @@ def test_search_access(
     kwargs = {"api_key": api_key or "", "base_url": base_url, "max_results": max_results}
     if proxy:
         kwargs["proxy"] = proxy
-    response = get_provider(binding, **kwargs).search(query, **kwargs)
+    # The connection test is a real search, so it is counted like any other.
+    from deeptutor.services.llm.service_usage import ServiceMeasurement
+
+    meter = ServiceMeasurement("web_search", provider=binding, spec=spec, base_url=base_url)
+    try:
+        response = get_provider(binding, **kwargs).search(query, **kwargs)
+    except BaseException:
+        meter.finish(status="failed")
+        raise
+    meter.finish(model=response.model)
     if require_results and not (response.answer or response.search_results):
         raise ValueError("Search provider returned no answer or results.")
     return response

@@ -2992,7 +2992,14 @@ async def get_usage_statistics(
                     records.extend(await get_session_store().usage_records(start, end))
             except WorkspaceError:
                 continue
-    from deeptutor.services.llm.usage_ledger import combined_usage_records
+    from deeptutor.services.llm.usage_ledger import (
+        combined_usage_records,
+        service_usage_records,
+    )
 
     combined = await asyncio.to_thread(combined_usage_records, records, start, end)
-    return await asyncio.to_thread(aggregate_usage, combined, year=year, timezone=timezone)
+    # The other paid calls live in the account's own ledger, outside any conversation.
+    services = await asyncio.to_thread(service_usage_records, start, end)
+    return await asyncio.to_thread(
+        aggregate_usage, combined, year=year, timezone=timezone, services=services
+    )

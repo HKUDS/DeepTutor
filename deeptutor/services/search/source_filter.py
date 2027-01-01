@@ -245,6 +245,23 @@ def _moderation_rejections(
 
 
 def _request_openai_moderation(texts: list[str], *, api_key: str) -> list[bool]:
+    """Flagged decisions from OpenAI, with the request counted in the usage ledger.
+
+    The request names no model: OpenAI routes it to its current moderation model.
+    """
+    from deeptutor.services.llm.service_usage import ITEMS, ServiceMeasurement
+
+    meter = ServiceMeasurement("moderation", provider="openai", billing="api")
+    try:
+        decisions = _post_moderation(texts, api_key=api_key)
+    except BaseException:
+        meter.finish(status="failed")
+        raise
+    meter.finish(units={ITEMS: len(texts)})
+    return decisions
+
+
+def _post_moderation(texts: list[str], *, api_key: str) -> list[bool]:
     body = json.dumps({"input": texts}).encode("utf-8")
     request = urllib.request.Request(
         _MODERATION_URL,

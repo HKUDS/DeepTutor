@@ -10,12 +10,15 @@ forward render status to the caller (e.g. the chat stream).
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from deeptutor.services.generation_http import GenerationProviderError
 from deeptutor.services.videogen.adapters import get_videogen_adapter
 from deeptutor.services.videogen.base import ProgressFn
 from deeptutor.services.videogen.config import VideogenConfig
+
+if TYPE_CHECKING:
+    from deeptutor.services.llm.service_usage import ServiceMeasurement
 
 
 async def generate_video(
@@ -33,6 +36,7 @@ async def generate_video(
     ``resolution`` override the catalog defaults for this call.
     """
     from deeptutor.services.config.provider_runtime import resolve_videogen_runtime_config
+    from deeptutor.services.llm.service_usage import VIDEOS
 
     prompt = (prompt or "").strip()
     if not prompt:
@@ -45,7 +49,14 @@ async def generate_video(
     if resolution:
         config.resolution = resolution
     adapter = get_videogen_adapter(config.adapter)
-    return await adapter.generate(prompt, config, progress=progress)
+    meter = _video_meter(config)
+    try:
+        video = await adapter.generate(prompt, config, progress=progress)
+    except BaseException:
+        meter.finish(status="failed")
+        raise
+    meter.finish(units={VIDEOS: 1})
+    return video
 
 
 async def probe_video(prompt: str, *, catalog: dict[str, Any] | None = None) -> str:
@@ -59,7 +70,28 @@ async def probe_video(prompt: str, *, catalog: dict[str, Any] | None = None) -> 
     prompt = (prompt or "").strip() or "A short test clip."
     config = resolve_videogen_runtime_config(catalog=catalog)
     adapter = get_videogen_adapter(config.adapter)
-    return await adapter.probe(prompt, config)
+    meter = _video_meter(config)
+    try:
+        answer = await adapter.probe(prompt, config)
+    except BaseException:
+        meter.finish(status="failed")
+        raise
+    meter.finish()
+    return answer
+
+
+def _video_meter(config: VideogenConfig) -> ServiceMeasurement:
+    """Start counting one video request in the account's usage ledger."""
+    from deeptutor.services.config.provider_runtime import VIDEOGEN_PROVIDERS
+    from deeptutor.services.llm.service_usage import ServiceMeasurement
+
+    return ServiceMeasurement(
+        "videogen",
+        provider=config.provider_name,
+        model=config.model,
+        spec=VIDEOGEN_PROVIDERS.get(config.provider_name),
+        base_url=config.base_url,
+    )
 
 
 __all__ = ["GenerationProviderError", "VideogenConfig", "generate_video", "probe_video"]

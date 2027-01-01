@@ -45,6 +45,15 @@ WEKNORA_PROVIDER = "weknora"
 KIWIX_PROVIDER = "kiwix"
 MCP_PROVIDER = "mcp"
 
+# Providers whose retrieval is a request to a knowledge-base service that
+# DeepTutor only talks to, so no local work stands in for what it costs. Each
+# query to one of them is counted as a hosted knowledge-base call in the usage
+# ledger; the local pipelines are covered by the model and embedding calls they
+# make themselves.
+HOSTED_RETRIEVAL_PROVIDERS = frozenset(
+    {LIGHTRAG_SERVER_PROVIDER, IMA_PROVIDER, WEKNORA_PROVIDER, KIWIX_PROVIDER}
+)
+
 # Providers the factory can instantiate. Unknown / legacy strings fall back to
 # the default with a re-index hint upstream.
 KNOWN_PROVIDERS = frozenset(
@@ -366,6 +375,7 @@ __all__ = [
     "IMA_PROVIDER",
     "WEKNORA_PROVIDER",
     "MCP_PROVIDER",
+    "HOSTED_RETRIEVAL_PROVIDERS",
     "KNOWN_PROVIDERS",
     "get_pipeline",
     "has_ready_provider_index",

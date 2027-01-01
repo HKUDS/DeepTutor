@@ -8,7 +8,7 @@ Settings catalog UI.
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import Any
 
 from deeptutor.services.voice.adapters import get_stt_adapter, get_tts_adapter
@@ -16,6 +16,7 @@ from deeptutor.services.voice.base import (
     BaseTTSAdapter,
     TranscriptCue,
     VoiceProviderError,
+    speech_meter,
     strip_markdown_for_speech,
 )
 from deeptutor.services.voice.config import STTConfig, TTSConfig
@@ -152,7 +153,11 @@ async def transcribe_audio(
     if language:
         config.language = language
     adapter = get_stt_adapter(config.adapter)
-    return await adapter.transcribe(audio, config, filename=filename, content_type=content_type)
+    return await _counted_transcription(
+        config,
+        audio,
+        lambda: adapter.transcribe(audio, config, filename=filename, content_type=content_type),
+    )
 
 
 async def transcribe_audio_cues(
@@ -174,9 +179,29 @@ async def transcribe_audio_cues(
     if language:
         config.language = language
     adapter = get_stt_adapter(config.adapter)
-    return await adapter.transcribe_cues(
-        audio, config, filename=filename, content_type=content_type
+    return await _counted_transcription(
+        config,
+        audio,
+        lambda: adapter.transcribe_cues(
+            audio, config, filename=filename, content_type=content_type
+        ),
     )
+
+
+async def _counted_transcription(
+    config: STTConfig, audio: bytes, request: Callable[[], Awaitable[Any]]
+) -> Any:
+    """Run one speech-to-text request and count it in the account's usage ledger."""
+    from deeptutor.services.llm.service_usage import BYTES
+
+    meter = speech_meter("stt", config)
+    try:
+        result = await request()
+    except BaseException:
+        meter.finish(status="failed")
+        raise
+    meter.finish(units={BYTES: len(audio)})
+    return result
 
 
 __all__ = [

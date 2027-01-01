@@ -8,6 +8,7 @@ from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 import logging
 import re
+from typing import TYPE_CHECKING
 
 import httpx
 
@@ -18,6 +19,9 @@ from deeptutor.services.voice.config import (
     TTSConfig,
 )
 from deeptutor.services.voice.speech_text import verbalize_latex_for_speech
+
+if TYPE_CHECKING:
+    from deeptutor.services.llm.service_usage import ServiceMeasurement
 
 logger = logging.getLogger(__name__)
 
@@ -76,21 +80,49 @@ class BaseTTSAdapter(ABC):
         """
 
 
+def speech_meter(service: str, config: TTSConfig | STTConfig) -> ServiceMeasurement:
+    """Start counting one speech request in the account's usage ledger."""
+    from deeptutor.services.config.provider_runtime import STT_PROVIDERS, TTS_PROVIDERS
+    from deeptutor.services.llm.service_usage import ServiceMeasurement
+
+    table = STT_PROVIDERS if service == "stt" else TTS_PROVIDERS
+    return ServiceMeasurement(
+        service,
+        provider=config.provider_name,
+        model=config.model,
+        spec=table.get(config.provider_name),
+        base_url=config.base_url,
+    )
+
+
 async def synthesize_with_timeout(
     adapter: BaseTTSAdapter, text: str, config: TTSConfig
 ) -> tuple[bytes, str]:
-    """One deadline covers synthesis, streams and audio downloads in every entry point."""
+    """One deadline covers synthesis, streams and audio downloads in every entry point.
+
+    Each request is counted in the account's usage ledger, however it ends.
+    """
+    from deeptutor.services.llm.service_usage import CHARACTERS
+
+    meter = speech_meter("tts", config)
     try:
         async with asyncio.timeout(config.request_timeout):
-            return await adapter.synthesize(text, config)
+            audio = await adapter.synthesize(text, config)
     except (TimeoutError, httpx.TimeoutException) as exc:
+        meter.finish(status="failed")
         raise VoiceProviderTimeout() from exc
     except VoiceProviderError as exc:
+        meter.finish(status="failed")
         # Existing adapters wrap transport errors. Preserve a timeout's identity
         # so the API can explain how to change the limit without echoing upstream data.
         if isinstance(exc.__cause__, (TimeoutError, httpx.TimeoutException)):
             raise VoiceProviderTimeout() from exc
         raise
+    except BaseException:
+        meter.finish(status="failed")
+        raise
+    meter.finish(units={CHARACTERS: len(text)})
+    return audio
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,6 +307,7 @@ __all__ = [
     "BaseTTSAdapter",
     "BaseSTTAdapter",
     "build_auth_headers",
+    "speech_meter",
     "join_audio_path",
     "normalize_stt_content_type",
     "strip_markdown_for_speech",

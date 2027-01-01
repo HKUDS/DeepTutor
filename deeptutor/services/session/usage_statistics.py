@@ -32,6 +32,25 @@ class ModelUsage(UsageTotals):
     model: str = ""
 
 
+class ServiceUsage(BaseModel):
+    """Calls paid for without being model calls, per service and provider.
+
+    ``units`` adds up what each kind of call used: tokens and items for
+    embeddings, characters for speech, images, videos. ``billing`` is how the
+    provider is paid for: ``api`` (an API key), ``subscription``, ``local`` or
+    ``free``.
+    """
+
+    service: str
+    provider: str = ""
+    model: str = ""
+    billing: str = ""
+    calls: int = 0
+    failed_calls: int = 0
+    duration_seconds: float = 0
+    units: dict[str, float] = {}
+
+
 class DailyUsage(BaseModel):
     date: str
     total_tokens: int = 0
@@ -51,6 +70,10 @@ class UsageStatistics(BaseModel):
     turns: int
     tracked_turns: int
     updated_at: float
+    # Calls that are not model calls, and the kinds the adapters count, so the
+    # page can say what it does and does not measure.
+    services: list[ServiceUsage] = []
+    measured_services: list[str] = []
 
 
 def summaries_from_events(
@@ -157,7 +180,44 @@ def _call_summary(call: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def aggregate_usage(records: list[dict[str, Any]], *, year: int, timezone: str) -> UsageStatistics:
+def aggregate_service_usage(records: list[dict[str, Any]]) -> list[ServiceUsage]:
+    """Total the non-model calls, grouped by service, provider, model and billing."""
+    groups: dict[tuple[str, str, str, str], ServiceUsage] = {}
+    for record in records:
+        key: tuple[str, str, str, str] = (
+            str(record.get("service") or ""),
+            str(record.get("provider") or ""),
+            str(record.get("model") or ""),
+            str(record.get("billing") or ""),
+        )
+        group = groups.get(key)
+        if group is None:
+            service, provider, model, billing = key
+            group = groups[key] = ServiceUsage(
+                service=service, provider=provider, model=model, billing=billing
+            )
+        group.calls += 1
+        if record.get("status") != "completed":
+            group.failed_calls += 1
+        group.duration_seconds += _number(record.get("duration_seconds"))
+        for unit, count in (record.get("units") or {}).items():
+            group.units[unit] = group.units.get(unit, 0) + _number(count)
+    # Busiest first, then by service, provider and model.
+    return sorted(
+        groups.values(),
+        key=lambda group: (-group.calls, group.service, group.provider, group.model),
+    )
+
+
+def aggregate_usage(
+    records: list[dict[str, Any]],
+    *,
+    year: int,
+    timezone: str,
+    services: list[dict[str, Any]] | None = None,
+) -> UsageStatistics:
+    from deeptutor.services.llm.service_usage import SERVICES
+
     zone = ZoneInfo(timezone)
     start = datetime(year, 1, 1, tzinfo=zone)
     end = datetime(year + 1, 1, 1, tzinfo=zone)
@@ -235,4 +295,6 @@ def aggregate_usage(records: list[dict[str, Any]], *, year: int, timezone: str) 
         turns=len(activities),
         tracked_turns=len(tracked_activities),
         updated_at=datetime.now().timestamp(),
+        services=aggregate_service_usage(services or []),
+        measured_services=list(SERVICES),
     )
