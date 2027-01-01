@@ -7,7 +7,7 @@ import csv
 from functools import partial
 import io
 import time
-from typing import Literal
+from typing import Annotated, Literal
 import zipfile
 
 from defusedxml.ElementTree import ParseError
@@ -17,7 +17,9 @@ from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 from starlette.background import BackgroundTask
 
 from deeptutor.core.assessment import AssessmentSource
+from deeptutor.services.practice import duplicates
 from deeptutor.services.practice.answers import check_answer
+from deeptutor.services.practice.bank_answers import check_bank_answer
 from deeptutor.services.practice.exporting import EXPORT_TYPES, ExportFormat, export_questions
 from deeptutor.services.practice.importing import MAX_BYTES, MAX_CELL, preview
 from deeptutor.services.practice.scheduler import Rating, day_bounds
@@ -28,6 +30,32 @@ from deeptutor.services.session.sqlite_store import QuestionBankQuery
 from .question_notebook import NotebookEntryItem, ScoreTrend
 
 router = APIRouter()
+
+
+class DuplicateScope(BaseModel, extra="forbid"):
+    category_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
+    uncategorized: bool = False
+    mistakes_only: bool = False
+    bookmarked: bool | None = None
+    is_correct: bool | None = None
+    source: AssessmentSource | Literal[""] = ""
+    material_id: str = Field(default="", max_length=500)
+    resolved: bool | None = None
+    score_trend: ScoreTrend | Literal[""] = ""
+    search: str = Field(default="", max_length=200)
+
+
+class ArchiveDuplicates(BaseModel):
+    scope: DuplicateScope
+    token: str = Field(pattern=r"^[0-9a-f]{64}$")
+    entry_ids: set[Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]] = Field(
+        min_length=1, max_length=500
+    )
+
+
+class RestoreDuplicate(BaseModel):
+    entry_id: int = Field(strict=True, gt=0, le=2**63 - 1)
+    duplicate_archived_at: float = Field(gt=0, allow_inf_nan=False)
 
 
 class PracticeSummary(BaseModel):
@@ -138,6 +166,49 @@ async def _entry(entry_id: int) -> dict:
     return entry
 
 
+@router.post("/duplicates/preview")
+async def preview_duplicates(scope: DuplicateScope):
+    store = PracticeStore(get_sqlite_session_store().db_path)
+    return await asyncio.to_thread(
+        duplicates.preview, store, QuestionBankQuery(**scope.model_dump())
+    )
+
+
+@router.post("/duplicates/archive")
+async def archive_duplicates(payload: ArchiveDuplicates):
+    store = PracticeStore(get_sqlite_session_store().db_path)
+    try:
+        await asyncio.to_thread(
+            duplicates.archive,
+            store,
+            QuestionBankQuery(**payload.scope.model_dump()),
+            payload.token,
+            payload.entry_ids,
+        )
+    except ReviewConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"archived": len(payload.entry_ids)}
+
+
+@router.get("/duplicates/archived")
+async def archived_duplicates():
+    return await asyncio.to_thread(
+        duplicates.archived, PracticeStore(get_sqlite_session_store().db_path)
+    )
+
+
+@router.post("/duplicates/restore")
+async def restore_duplicate(payload: RestoreDuplicate):
+    store = PracticeStore(get_sqlite_session_store().db_path)
+    try:
+        await asyncio.to_thread(
+            duplicates.restore, store, payload.entry_id, payload.duplicate_archived_at
+        )
+    except ReviewConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"restored": payload.entry_id}
+
+
 @router.get("/summary", response_model=PracticeSummary)
 async def summary(timezone: str = "UTC"):
     store = get_sqlite_session_store()
@@ -152,11 +223,14 @@ async def queue(
     timezone: str = "UTC",
     category_id: int | None = None,
     limit: int = Query(default=20, ge=1, le=100),
+    mastery_path_id: str | None = Query(default=None, min_length=1),
 ):
     store = get_sqlite_session_store()
     practice = PracticeStore(store.db_path)
     try:
-        ids = await asyncio.to_thread(practice.queue, timezone, category_id, limit)
+        ids = await asyncio.to_thread(
+            practice.queue, timezone, category_id, limit, mastery_path_id=mastery_path_id
+        )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     from deeptutor.services.workspace.context import current_workspace_id
@@ -220,13 +294,14 @@ async def practice_question(entry_id: int):
 
 
 @router.post("/questions/{entry_id}/check")
-async def check(entry_id: int, payload: AnswerRequest):
+async def check(entry_id: int, payload: AnswerRequest, question_bank: bool = False):
     entry = await _entry(entry_id)
-    return {"correct": check_answer(entry, payload.answer)}
+    grade = check_bank_answer if question_bank else check_answer
+    return {"correct": grade(entry, payload.answer)}
 
 
 @router.post("/questions/{entry_id}/review")
-async def review(entry_id: int, payload: ReviewRequest):
+async def review(entry_id: int, payload: ReviewRequest, question_bank: bool = False):
     try:
         return await asyncio.to_thread(
             PracticeStore(get_sqlite_session_store().db_path).review,
@@ -236,6 +311,7 @@ async def review(entry_id: int, payload: ReviewRequest):
             payload.rating,
             payload.answer,
             self_report=payload.self_report,
+            question_bank=question_bank,
         )
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc

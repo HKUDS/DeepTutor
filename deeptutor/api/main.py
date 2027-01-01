@@ -374,6 +374,19 @@ async def _close_runtime_clients():
     except Exception as e:
         logger.warning(f"Failed to close agentic LLM client pool: {e}")
 
+    # The Codex provider shares one HTTP client per event loop between the
+    # pools above and providers built for a single request, which nobody
+    # closes. Retire what is left so those sockets are released as well.
+    try:
+        from deeptutor.services.llm.provider_core.openai_codex_provider import (
+            close_codex_transports,
+        )
+
+        await close_codex_transports()
+        logger.info("Codex HTTP clients closed")
+    except Exception as e:
+        logger.warning(f"Failed to close Codex HTTP clients: {e}")
+
 
 from deeptutor.services.workspace.activity import WorkspaceActivityMiddleware
 

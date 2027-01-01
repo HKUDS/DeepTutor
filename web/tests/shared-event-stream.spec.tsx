@@ -288,3 +288,22 @@ it('falls back to one stream per visible tab without Web Locks', async () => {
   setHidden(true)
   expect(open()).toHaveLength(0)
 })
+
+it('keeps polling after a hidden tab is shown again without EventSource', async () => {
+  vi.stubGlobal('EventSource', undefined)
+  const tab = await openTab()
+  await advance(3_000)
+  setHidden(true)
+  await settle()
+  boardReads = []
+  await advance(60_000)
+  expect(boardReads).toEqual([])
+  setHidden(false)
+  await settle()
+  // The refresh on return is one read; only a running poll picks up a later change.
+  boardRevision = 9
+  boardReads = []
+  await advance(9_000)
+  expect(boardReads).toEqual(['a', 'a', 'a'])
+  expect(tab.card()).toBe('a r9')
+})
