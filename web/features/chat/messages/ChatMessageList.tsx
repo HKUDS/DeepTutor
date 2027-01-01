@@ -47,6 +47,7 @@ import type { SelectedHistorySession } from "@/components/chat/HistorySessionPic
 import type { SelectedQuestionEntry } from "@/components/chat/QuestionBankPicker";
 import { ActivityFold, FoldCaret } from "@/components/activity";
 import { LearningText } from "@/components/common/LearningText";
+import MarkdownRenderer from "@/components/common/MarkdownRenderer";
 import AssistantResponse from "@/components/common/AssistantResponse";
 import {
   InlineFileCardProvider,
@@ -1508,6 +1509,7 @@ export const UserMessage = memo(function UserMessage({
   const renderMath = useUserMessageMath();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(msg.content);
+  const isSolveMessage = (msg.requestSnapshot?.capability ?? msg.capability) === "deep_solve";
   const [discarding, setDiscarding] = useState(false);
   const [discardFailed, setDiscardFailed] = useState(false);
   const [submittingEdit, setSubmittingEdit] = useState(false);
@@ -1833,8 +1835,19 @@ export const UserMessage = memo(function UserMessage({
                 ))}
               </div>
             ) : null}
-            <div dir="auto" className={renderMath ? undefined : "whitespace-pre-wrap"}>
-              {renderMath ? (
+            <div dir="auto" className={renderMath || isSolveMessage ? undefined : "whitespace-pre-wrap"}>
+              {/* Paragraphs keep soft line breaks. The renderer also emits a newline after each hard break. */}
+              {isSolveMessage ? (
+                <MarkdownRenderer
+                  content={msg.content}
+                  learningTextSize={14}
+                  variant="compact"
+                  className="[overflow-wrap:anywhere] [&_p]:whitespace-pre-line [&_p_br]:hidden [&>p]:my-1 [&>p:first-child]:mt-0 [&>p:last-child]:mb-0"
+                  allowHtml={false}
+                  enableCode={false}
+                  enableMermaid={false}
+                />
+              ) : renderMath ? (
                 <UserMathBoundary
                   fallback={<LearningText size={14}>{msg.content}</LearningText>}
                 >
