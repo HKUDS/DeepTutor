@@ -142,6 +142,7 @@ Docker 或生产部署要持久化整个 `data/partners/`。丢失 channel state
 | **Allow From** | 一行一个值。测试可填 `*` 表示开放；正式用换成 `ou_...` open id（发一条消息后从 partner 日志里抄）。空列表会拒绝所有人。 |
 | **React Emoji** | 机器人收到消息后立刻回应的表情，相当于"已读"确认。默认 `THUMBSUP`；常用的还有 `OK`、`EYES`、`DONE`、`OnIt`、`HEART`。 |
 | **Group Policy** | `mention`（默认）：群里只有被 @ 才回答。`open`：群里每条消息都回答。私聊永远会回复。 |
+| **Group Image Messages** | 默认关闭。`mention` 模式下也回答纯图片群消息——拍下来的题目没法 @ 机器人。其他未 @ 的群消息仍忽略。 |
 | **Reply In Thread** | 默认开启。群回复留在触发消息的话题里。单聊始终是普通回复。 |
 | **Thinking Notice** | 默认开启。模型思考时发一条短暂提示，回答开始后删掉。 |
 | **Stream Print Frequency Ms** | CardKit 打字机间隔，单位毫秒。默认 `30`。`0` 使用平台默认值。 |
@@ -296,6 +297,8 @@ Docker 或生产部署要持久化整个 `data/partners/`。丢失 channel state
 | **Group Policy** | 多人房间的策略：`open`（默认）回复所有消息，`mention` 只在 bot 被 @ 时回复，`allowlist` 只回复下面列出的房间。1:1 直聊总是会回复。 |
 | **Group Allow From** | 房间 id（`!abc123:matrix.org`），一行一个。只在 `allowlist` 策略下生效。 |
 | **Allow Room Mentions** | 在 `mention` 策略下，`@room` 群发提醒算不算提及 bot。默认关闭。 |
+| **Auto Thread Rooms** | 房间 id，一行一个；填 `*` 表示所有多人房间。在这些房间里 @ bot 会新开一个消息列（thread），并使用独立的对话。留空（默认）则整个房间共用一个对话。详见[让每个话题使用独立的消息列](/docs/channels/international/matrix/)。 |
+| **Auto Thread Prefix** | 可选的文字前缀，如 `!tutor`。在上述房间里，以它开头的消息等同于 @ bot；Partner 读到的内容不含该前缀。 |
 <a id="mattermost"></a>
 
 ### Mattermost
@@ -309,7 +312,7 @@ Docker 或生产部署要持久化整个 `data/partners/`。丢失 channel state
 | **Bot Token** | **Integrations -> Bot Accounts** 里 bot 账号的 access token。按密钥存储，保存后会打码显示。 |
 | **Allow From** | 一行一个值。开放测试 bot 可填 `*`，正式用填 Mattermost user id。空列表拒绝所有人。 |
 | **Group Policy** | `mention`（默认）：频道里只有被 @ 时才答。`open`：已加入的频道里每条消息都答。私聊永远会回复。 |
-| **Reply In Thread** | 开（默认）：bot 在以触发 post 为根的线程里回复。线程后续消息仍会先经过 **Group Policy**；默认 `mention` 策略下，每条后续消息都要 @ bot。关：回复直接发到频道。 |
+| **Reply In Thread** | 开（默认）：bot 在以触发 post 为根的线程里回复。线程后续消息仍会先经过 **Group Policy**；默认 `mention` 策略下，每条后续消息都要 @ bot。关：回复直接发到频道；在已有线程里提问时，仍在该线程里回复。 |
 | **Verify Ssl** | 开（默认）。仅当自托管服务器用的是自签名证书或内部 CA 签发的证书时才关掉。 |
 <a id="msteams"></a>
 
@@ -349,7 +352,7 @@ Docker 或生产部署要持久化整个 `data/partners/`。丢失 channel state
 | **Bot Token** | **OAuth & Permissions** 里的 `xoxb-…` token。按密钥存储，保存后会打码显示。 |
 | **App Token** | **Socket Mode** 里的 `xapp-…` App-Level Token（需要 `connections:write`）。同样是密钥。别和 Bot Token 填反了。 |
 | **User Token Read Only** | 保持默认（开）。 |
-| **Reply In Thread** | 开（默认）：bot 在触发消息下面的线程里回答。线程内的后续消息仍会先经过 **Group Policy**；默认 `mention` 策略下，每条后续消息都要 @ bot。关：回复直接发进频道。 |
+| **Reply In Thread** | 开（默认）：bot 在触发消息下面的线程里回答。线程内的后续消息仍会先经过 **Group Policy**；默认 `mention` 策略下，每条后续消息都要 @ bot。关：回复直接发进频道；在已有线程里提问时，仍在该线程里回复。 |
 | **React Emoji** | bot 加在你消息上、表示"收到"的 emoji 名（不带冒号）。默认 `eyes`。 |
 | **Allow From** | 一行一个值。开放测试 bot 可填 `*`，正式用填 Slack 用户 id（`U…`）。空列表拒绝所有人。 |
 | **Group Policy** | `mention`（默认）：频道里只回答 @ 提及。`open`：所在频道每条消息都答。`allowlist`：只响应 **Group Allow From** 里列出的频道。 |

@@ -89,6 +89,18 @@ The provider rejected your API key. Common gotchas:
 
 Re-run `deeptutor init` to re-enter the key, or edit `data/user/settings/model_catalog.json` directly.
 
+### Every provider disappeared after editing `model_catalog.json`
+
+The file is no longer valid JSON, usually because of a missing or extra comma. DeepTutor leaves it exactly as you wrote it and runs without providers in the meantime. Until you fix it, **Apply changes** and **Save draft** are refused on every Settings page, and `deeptutor init` stops with the same message.
+
+Run `deeptutor doctor` to see where the error is:
+
+```text
+Ignoring unreadable model_catalog settings document …/model_catalog.json (JSONDecodeError: Expecting property name enclosed in double quotes: line 13 column 35 (char 309)); …
+```
+
+Correct that line, or move the file away to start with an empty configuration. Then reload the Settings page before you save anything there: a page that was open still holds the empty configuration.
+
 ### Model list won't load during setup
 
 DeepTutor pings the provider's model-list endpoint to populate the model dropdown. If your network blocks it, the backend logs "Failed to fetch models from …" and the wizard shows a warning — it's **non-fatal**. The wizard falls back to a hardcoded list of common models and continues.
@@ -331,10 +343,25 @@ curl -X POST http://localhost:8001/api/memory/runs/start \
 
 `write_memory` accepts preference text from 1 to 240 characters. There is no `unsafe_text` result or content-safety filter; shorten text that exceeds the limit.
 
+## Send feedback from the app
+
+Open the account menu → **Send feedback**, or **Settings → About → Send feedback**. Choose what it is about, describe it, and check the text. DeepTutor files it as a categorized issue in [HKUDS/DeepTutor](https://github.com/HKUDS/DeepTutor/issues) under your own GitHub name.
+
+- **The issue is public.** You see the exact text before it is sent. DeepTutor adds its version, the installation type, the operating system, the Python version, the page you were on and the interface language. It does not add chats, files or keys, and it removes text that looks like an API key.
+- **Connect GitHub once.** You can do this while sending feedback or under account menu → **My profile**. Enter the code DeepTutor shows on GitHub and approve DeepTutor. The approval covers issues in the DeepTutor repository only.
+- **Only enter the code from your own DeepTutor window.** If someone sends you a code and asks you to enter it on GitHub, do not do it. Whoever started that request would be able to act on DeepTutor issues in your name.
+- **The connection stays in this installation.** It is stored under `data/system/user-secrets/`, separately for each account, and survives restarts and upgrades as long as you keep the `data` directory. DeepTutor connects to GitHub directly; the connection is not sent to the DeepTutor team.
+- **Disconnect** in the form or in your profile deletes the stored connection. To withdraw the approval as well, remove DeepTutor under [GitHub → Settings → Applications](https://github.com/settings/apps/authorizations).
+- **Without a connection**, or where connecting is not available, the same text opens as a filled-in form on GitHub, and you submit it there.
+
+Screenshots cannot be sent from the app. Add them on the issue page afterwards. Supervised learner accounts cannot send feedback from the app; the same entry opens GitHub instead.
+
+If you run a fork with its own GitHub App, set `DEEPTUTOR_FEEDBACK_GITHUB_CLIENT_ID` to that app's client ID. The app needs **Issues: read and write** and **Device Flow** enabled.
+
 ## Still stuck?
 
 - Ask on [Discord](https://discord.gg/eRsjPgMU4t)
-- File a bug at [github.com/HKUDS/DeepTutor/issues](https://github.com/HKUDS/DeepTutor/issues)
+- [Send feedback from the app](#send-feedback-from-the-app), or file a bug at [github.com/HKUDS/DeepTutor/issues](https://github.com/HKUDS/DeepTutor/issues)
 - Long-form question? Open a [Discussion](https://github.com/HKUDS/DeepTutor/discussions)
 
 When asking for help, include:

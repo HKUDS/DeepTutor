@@ -284,9 +284,8 @@ class TexChunker:
             return previous_chunk
 
         overlap_token_ids = tokens[-overlap_tokens:]
-        overlap_text = self.encoder.decode(overlap_token_ids)
-
-        return overlap_text
+        # The suffix can begin inside a UTF-8 character split across tokens.
+        return self.encoder.decode(overlap_token_ids, errors="ignore")
 
 
 # ========== Usage Example ==========

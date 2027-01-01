@@ -25,9 +25,12 @@ import {
 import {
   createMasteryTopic,
   type CreateTopicInput,
+  type MasteryFolder,
   type MasteryTopic,
   type TopicSourceInput,
 } from "@/lib/learning-api";
+
+import { UNCATEGORIZED_FOLDER } from "@/lib/mastery-folders";
 
 import { GoalStep, SourcesStep } from "./TopicWizardSteps";
 
@@ -49,6 +52,8 @@ export function CreateTopicWizard({
   onClose,
   onCreated,
   returnFocusRef,
+  folders = [],
+  initialFolderId = UNCATEGORIZED_FOLDER,
 }: {
   onClose: () => void;
   onCreated: (
@@ -56,8 +61,17 @@ export function CreateTopicWizard({
     selection: LLMSelection | null,
   ) => void;
   returnFocusRef: RefObject<HTMLElement | null>;
+  /** Folders the new path can be filed in; none means no choice is offered. */
+  folders?: MasteryFolder[];
+  /** The folder the learner started from, preselected; "" is Uncategorized. */
+  initialFolderId?: string;
 }) {
   const { t } = useTranslation();
+  const [folderId, setFolderId] = useState(() =>
+    folders.some((folder) => folder.folder_id === initialFolderId)
+      ? initialFolderId
+      : UNCATEGORIZED_FOLDER,
+  );
   const sourceTr = useMemo(() => catalogTranslate(t, false), [t]);
   const [step, setStep] = useState(1);
   const [goal, setGoal] = useState("");
@@ -108,6 +122,7 @@ export function CreateTopicWizard({
         sources,
         // No outline yet: the first session designs it with the tutor.
         modules: [],
+        folder_id: folderId,
       };
       onCreated(await createMasteryTopic(payload), llm);
     } catch (reason) {
@@ -204,6 +219,23 @@ export function CreateTopicWizard({
               onEmoji={setEmoji}
             />
           )}
+          {step === 1 && folders.length > 0 && (
+            <label className="mt-5 flex flex-col gap-1.5 text-xs font-medium text-[var(--muted-foreground)]">
+              {t("Folder")}
+              <select
+                value={folderId}
+                onChange={(event) => setFolderId(event.target.value)}
+                className="h-9 w-full max-w-xs rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 text-[13px] font-normal text-[var(--foreground)] outline-none focus:border-[var(--ring)]"
+              >
+                <option value={UNCATEGORIZED_FOLDER}>{t("Uncategorized")}</option>
+                {folders.map((folder) => (
+                  <option key={folder.folder_id} value={folder.folder_id}>
+                    {folder.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {step === 2 && (
             <SourcesStep
               library={library}
@@ -237,21 +269,23 @@ export function CreateTopicWizard({
         </div>
 
         <footer className="flex items-center justify-between border-t border-[var(--border)] px-5 py-4 sm:px-7">
-          <button
-            type="button"
-            onClick={() => setStep(1)}
-            disabled={step === 1 || busy}
-            className="inline-flex h-10 items-center gap-2 rounded-xl px-3 text-sm text-[var(--muted-foreground)] hover:bg-[var(--accent)] disabled:invisible"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            {t("Back")}
-          </button>
+          {step === 2 && (
+            <button
+              type="button"
+              onClick={() => setStep(1)}
+              disabled={busy}
+              className="inline-flex h-10 items-center gap-2 rounded-xl px-3 text-sm text-[var(--muted-foreground)] hover:bg-[var(--accent)]"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              {t("Back")}
+            </button>
+          )}
           {step === 1 ? (
             <button
               type="button"
               onClick={() => setStep(2)}
               disabled={!goal.trim()}
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] disabled:cursor-not-allowed disabled:opacity-40"
+              className="ml-auto inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] disabled:cursor-not-allowed disabled:opacity-40"
             >
               {t("Choose sources")}
               <ArrowRight className="h-4 w-4" />
@@ -261,7 +295,7 @@ export function CreateTopicWizard({
               type="button"
               onClick={() => void create()}
               disabled={busy}
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] disabled:opacity-50"
+              className="ml-auto inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] disabled:opacity-50"
             >
               {busy ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

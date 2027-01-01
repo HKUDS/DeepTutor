@@ -253,8 +253,46 @@ async def test_native_cancel_and_worker_loss_never_replay(native):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("message_id", [7, "pb0007", "000007", None])
+async def test_native_history_preserves_summary_boundary_id(native, monkeypatch, message_id):
+    from deeptutor.services.llm.config import LLMConfig
+    from deeptutor.services.session.context_builder import ContextBuilder
+    import deeptutor.services.session.native_history as bridge
+
+    monkeypatch.setenv("DEEPTUTOR_CHAT_ENGINE", "typescript-native")
+    monkeypatch.setattr("deeptutor.runtime.ts_engine.config.compatibility_reason", lambda _: "")
+    monkeypatch.setattr(bridge, "get_engine_client", lambda: native.client)
+    rows = [
+        {"id": message_id, "role": "assistant", "content": "Earlier answer " * 1000},
+        {"id": "latest", "role": "user", "content": "Next question"},
+    ]
+    store = SimpleNamespace(
+        get_session=AsyncMock(return_value={}),
+        get_messages_for_context=AsyncMock(return_value=rows),
+        update_summary=AsyncMock(),
+    )
+    result = await ContextBuilder(store).build(
+        session_id="fixture",
+        llm_config=LLMConfig(
+            binding="openai",
+            model="fixture",
+            api_key="fixture",
+            base_url=native.endpoint.removesuffix("/chat/completions"),
+            context_window=4096,
+        ),
+    )
+    assert result.conversation_summary == "Native fixture answer"
+    if message_id is None:
+        store.update_summary.assert_not_awaited()
+    else:
+        store.update_summary.assert_awaited_once_with(
+            "fixture", result.conversation_summary, message_id
+        )
+
+
+@pytest.mark.asyncio
 async def test_native_history_uses_selected_branch_and_advances_summary_only_for_summarized_rows(
-    native, monkeypatch
+    native, monkeypatch, standard_provider_environment
 ):
     from deeptutor.services.llm.config import LLMConfig
     from deeptutor.services.session import context_builder as module
@@ -301,12 +339,9 @@ async def test_native_history_uses_selected_branch_and_advances_summary_only_for
     assert any("branch-specific-11" in str(m["content"]) for m in result.model_history)
 
 
-def test_unsupported_providers_are_routed_before_native_effects(monkeypatch):
-    from dataclasses import replace
-
-    from deeptutor.runtime.ts_engine.config import compatibility_reason
-    from deeptutor.services.llm.config import LLMConfig
-
+@pytest.fixture
+def standard_provider_environment(monkeypatch):
+    """Keep host proxy and TLS settings from selecting the Python compatibility path."""
     for name in (
         "HTTP_PROXY",
         "HTTPS_PROXY",
@@ -321,6 +356,15 @@ def test_unsupported_providers_are_routed_before_native_effects(monkeypatch):
     monkeypatch.setattr(
         "deeptutor.services.config.load_system_settings", lambda: {"disable_ssl_verify": False}
     )
+
+
+def test_unsupported_providers_are_routed_before_native_effects(
+    monkeypatch, standard_provider_environment
+):
+    from dataclasses import replace
+
+    from deeptutor.runtime.ts_engine.config import compatibility_reason
+    from deeptutor.services.llm.config import LLMConfig
 
     config = LLMConfig(
         binding="openai", model="gpt-4o-mini", api_key="fixture", base_url="http://fixture/v1"

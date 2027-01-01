@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import ModelSelector, {
   flyoutViewportLeft,
+  menuVerticalFit,
   menuViewportOffset,
 } from "@/components/chat/home/ModelSelector";
 import type { LLMOption } from "@/lib/llm-options";
@@ -48,6 +49,15 @@ it("keeps a right-aligned menu inside the viewport", () => {
   expect(menuViewportOffset(1000, 1024)).toBe(0);
   // Even a viewport narrower than the panel gets symmetric margins.
   expect(menuViewportOffset(150, 300)).toBeGreaterThan(0);
+});
+
+it("never makes the menu taller than the visible part of the page", () => {
+  const page = { top: 54, bottom: 900 };
+  expect(menuVerticalFit({ top: 600, bottom: 632 }, page, "top")).toEqual({ side: "top", maxHeight: 280 });
+  // The header cuts the page at 54px: only 232px are left above the trigger.
+  expect(menuVerticalFit({ top: 300, bottom: 332 }, page, "top")).toEqual({ side: "top", maxHeight: 232 });
+  // Too cramped above, so it opens below.
+  expect(menuVerticalFit({ top: 120, bottom: 152 }, page, "top")).toEqual({ side: "bottom", maxHeight: 280 });
 });
 
 it("keeps the reasoning flyout inside the viewport when neither side fits", () => {

@@ -12,7 +12,10 @@ from deeptutor.services.llm.provider_core.openai_compat_provider import (
     OpenAICompatProvider,
     _SemanticProgress,
 )
-from deeptutor.services.llm.provider_core.openai_responses import consume_sdk_stream
+from deeptutor.services.llm.provider_core.openai_responses import (
+    consume_sdk_stream,
+    parse_response_output,
+)
 from deeptutor.services.llm.request_compat import is_transient_transport_error
 
 
@@ -348,3 +351,198 @@ async def test_partial_delta_recovery_still_pauses_when_retrieved_arguments_dive
                 retrieve=AsyncMock(return_value=diverged),
             )
         )
+
+
+async def disconnected_stream(events):
+    for event in events:
+        yield NS(**event)
+    raise ConnectionResetError("connection reset by peer")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("already_seen", [False, True])
+async def test_recovered_stream_preserves_missing_and_seen_citations(already_seen):
+    ann_a = {
+        "type": "url_citation",
+        "url": "https://source.test/a",
+        "title": "Source A",
+        "start_index": 0,
+        "end_index": 5,
+    }
+    ann_b = {
+        "type": "url_citation",
+        "url": "https://source.test/b",
+        "title": "Source B",
+        "start_index": 6,
+        "end_index": 11,
+    }
+    recovered_data = {
+        "id": "resp_known",
+        "status": "completed",
+        "output": [
+            {
+                "id": "msg_1",
+                "type": "message",
+                "content": [
+                    {
+                        "type": "output_text",
+                        "text": "Hello world",
+                        "annotations": [ann_a, ann_b],
+                    }
+                ],
+            }
+        ],
+        "usage": {"input_tokens": 10, "output_tokens": 5},
+    }
+    events = initial() + [
+        dict(type="response.output_text.delta", sequence_number=1, delta="Hello ")
+    ]
+    if already_seen:
+        events.append(
+            dict(
+                type="response.output_text.annotation.added",
+                sequence_number=2,
+                annotation=ann_a,
+            )
+        )
+    provider = OpenAICompatProvider(
+        api_key="synthetic",
+        api_base="https://api.openai.com/v1",
+        wire_api="responses",
+        default_model="test",
+    )
+    original = provider._client
+    create = AsyncMock(return_value=disconnected_stream(events))
+    retrieve = AsyncMock(return_value=recovered_data)
+    provider._client = NS(
+        base_url="https://api.openai.com/v1",
+        api_key="synthetic",
+        responses=NS(create=create, retrieve=retrieve),
+    )
+    expected = [
+        {"url": "https://source.test/a", "title": "Source A"},
+        {"url": "https://source.test/b", "title": "Source B"},
+    ]
+    try:
+        response = await provider.chat_stream_with_retry(
+            messages=[{"role": "user", "content": "test"}],
+            store=True,
+        )
+        assert response.content == "Hello world"
+        assert create.await_count == retrieve.await_count == 1
+        assert response.provider_specific_fields.get("citations") == expected
+        assert (
+            response.provider_specific_fields["citations"]
+            == parse_response_output(recovered_data).provider_specific_fields["citations"]
+        )
+    finally:
+        await original.close()
+
+
+@pytest.mark.asyncio
+async def test_recovery_callback_deduplicates_already_seen_and_repeated_citations():
+    ann_a = {"type": "url_citation", "url": "https://source.test/a", "title": "Source A"}
+    ann_b = {"type": "url_citation", "url": "https://source.test/b", "title": "Source B"}
+    recovered_data = {
+        "id": "resp_known",
+        "status": "completed",
+        "output": [
+            {
+                "id": "msg_1",
+                "type": "message",
+                "content": [
+                    {
+                        "type": "output_text",
+                        "text": "Hello world",
+                        "annotations": [ann_a, ann_b, ann_b],
+                    }
+                ],
+            }
+        ],
+        "usage": {"input_tokens": 10, "output_tokens": 5},
+    }
+    events = initial() + [
+        dict(
+            type="response.output_text.annotation.added",
+            sequence_number=1,
+            annotation=ann_a,
+        )
+    ]
+    provider_events: list[tuple[str, dict]] = []
+    await consume_sdk_stream(
+        recovery.guarded_responses(
+            disconnected_stream(events),
+            progress=_SemanticProgress(),
+            retrieve=AsyncMock(return_value=recovered_data),
+        ),
+        on_provider_event=lambda kind, payload: provider_events.append((kind, payload)),
+    )
+    citations = [payload for kind, payload in provider_events if kind == "citation"]
+    assert citations == [
+        {"url": "https://source.test/a", "title": "Source A"},
+        {"url": "https://source.test/b", "title": "Source B"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_recovered_stream_preserves_web_search_result_citations():
+    ann_a = {"type": "url_citation", "url": "https://source.test/a", "title": "Source A"}
+    ann_b = {"type": "url_citation", "url": "https://source.test/b", "title": "Source B"}
+    recovered_data = {
+        "id": "resp_known",
+        "status": "completed",
+        "output": [
+            {
+                "id": "ws_1",
+                "type": "web_search_call",
+                "status": "completed",
+                "results": [{"annotations": [ann_b]}],
+            },
+            {
+                "id": "msg_1",
+                "type": "message",
+                "content": [
+                    {
+                        "type": "output_text",
+                        "text": "Hello world",
+                        "annotations": [ann_a],
+                    }
+                ],
+            },
+        ],
+        "usage": {"input_tokens": 10, "output_tokens": 5},
+    }
+    events = initial() + [
+        dict(
+            type="response.output_text.annotation.added",
+            sequence_number=1,
+            annotation=ann_a,
+        )
+    ]
+    provider = OpenAICompatProvider(
+        api_key="synthetic",
+        api_base="https://api.openai.com/v1",
+        wire_api="responses",
+        default_model="test",
+    )
+    original = provider._client
+    create = AsyncMock(return_value=disconnected_stream(events))
+    retrieve = AsyncMock(return_value=recovered_data)
+    provider._client = NS(
+        base_url="https://api.openai.com/v1",
+        api_key="synthetic",
+        responses=NS(create=create, retrieve=retrieve),
+    )
+    try:
+        response = await provider.chat_stream_with_retry(
+            messages=[{"role": "user", "content": "test"}],
+            store=True,
+        )
+        assert response.content == "Hello world"
+        assert create.await_count == retrieve.await_count == 1
+        assert response.provider_specific_fields.get("citations") == [
+            {"url": "https://source.test/a", "title": "Source A"},
+            {"url": "https://source.test/b", "title": "Source B"},
+        ]
+    finally:
+        await original.close()
