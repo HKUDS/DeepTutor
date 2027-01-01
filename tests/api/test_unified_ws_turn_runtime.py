@@ -192,14 +192,28 @@ async def test_turn_runtime_replays_events_and_materializes_messages(
         "deeptutor.services.session.context_builder.ContextBuilder", FakeContextBuilder
     )
     monkeypatch.setattr("deeptutor.runtime.orchestrator.ChatOrchestrator", FakeOrchestrator)
-    monkeypatch.setattr(
-        "deeptutor.book.context.build_book_context",
-        lambda *_args, **_kwargs: SimpleNamespace(
-            text="## Page: Signal Basics\nA selected page.",
-            references=[{"book_id": "book-1", "page_ids": ["page-1"]}],
-            warnings=[],
-        ),
+    from deeptutor.book.models import Block, BlockStatus, BlockType, Book, Page
+    from deeptutor.book.storage import BookStorage
+    from deeptutor.services.path_service import PathService
+
+    books = BookStorage(path_service=PathService(workspace_root=tmp_path / "books"))
+    books.save_book(Book(id="book-1", title="Signals"))
+    content = "A selected page.\n\n---\n\nAfter the rule."
+    books.save_page(
+        Page(
+            id="page-1",
+            book_id="book-1",
+            title="Signal Basics",
+            blocks=[
+                Block(type=BlockType.TEXT, status=BlockStatus.READY, payload={"body": content})
+            ],
+        )
     )
+    monkeypatch.setattr("deeptutor.book.context.get_book_storage", lambda: books)
+    references = [
+        {"book_id": "missing", "page_ids": ["old"]},
+        {"book_id": "book-1", "page_ids": ["page-1"]},
+    ]
     monkeypatch.setattr(
         "deeptutor.services.memory.get_memory_store",
         lambda: SimpleNamespace(
@@ -229,7 +243,7 @@ async def test_turn_runtime_replays_events_and_materializes_messages(
             "language": "en",
             "persona": "socratic",
             "memory_references": ["summary"],
-            "book_references": [{"book_id": "book-1", "page_ids": ["page-1"]}],
+            "book_references": references,
             "mastery_path_id": "path-1",
             "mastery_answer": {"question_id": "question-1", "text": "B"},
             "config": {},
@@ -268,9 +282,7 @@ async def test_turn_runtime_replays_events_and_materializes_messages(
     assert user_row["metadata"]["turn_id"] == turn["id"]
     assert detail["messages"][0]["metadata"]["request_snapshot"]["persona"] == "socratic"
     assert detail["messages"][0]["metadata"]["request_snapshot"]["memoryReferences"] == ["summary"]
-    assert detail["messages"][0]["metadata"]["request_snapshot"]["bookReferences"] == [
-        {"book_id": "book-1", "page_ids": ["page-1"]}
-    ]
+    assert detail["messages"][0]["metadata"]["request_snapshot"]["bookReferences"] == references
     assert detail["messages"][0]["metadata"]["request_snapshot"]["masteryPathId"] == "path-1"
     assert detail["messages"][0]["metadata"]["request_snapshot"]["masteryAnswer"] == {
         "question_id": "question-1",
@@ -290,16 +302,15 @@ async def test_turn_runtime_replays_events_and_materializes_messages(
     assert "Conversation task" in manifest
     assert board.read().session_links[0].task_ids == [linked.id]
     assert "[Attached Sources]" in manifest
-    # Book source id is now per-book (``bk-{book_id}``) so multi-book
-    # sessions can read_source each independently. The mocked book has id
-    # "book-1".
+    # A missing selection must not take another book's text, and a Markdown
+    # rule inside the page must not split it into two sources.
     assert "bk-book-1" in manifest
+    assert "bk-missing" not in manifest
     source_index = (captured.get("metadata") or {}).get("source_index") or {}
-    assert "bk-book-1" in source_index
-    assert "A selected page." in source_index["bk-book-1"]
-    assert captured["metadata"] and captured["metadata"]["book_references"] == [
-        {"book_id": "book-1", "page_ids": ["page-1"]}
-    ]
+    assert "bk-missing" not in source_index
+    assert content in source_index["bk-book-1"]
+    assert captured["metadata"] and captured["metadata"]["book_references"] == references
+    assert captured["metadata"]["book_context_warnings"] == ["book_not_found:missing"]
     assert captured["metadata"]["mastery_path_id"] == "path-1"
     assert detail["messages"][1]["content"] == "Hello Frank"
     assert detail["preferences"] == {
@@ -1502,7 +1513,7 @@ async def test_prior_image_attachments_are_reattached_on_the_next_turn(
     monkeypatch.setattr("deeptutor.runtime.orchestrator.ChatOrchestrator", FakeOrchestrator)
     monkeypatch.setattr(
         "deeptutor.book.context.build_book_context",
-        lambda *_args, **_kwargs: SimpleNamespace(text="", references=[], warnings=[]),
+        lambda *_args, **_kwargs: SimpleNamespace(text="", references=[], warnings=[], sections={}),
     )
     monkeypatch.setattr(
         "deeptutor.services.memory.get_memory_store",
@@ -1612,7 +1623,7 @@ async def test_reattaching_the_same_image_does_not_duplicate_it(
     monkeypatch.setattr("deeptutor.runtime.orchestrator.ChatOrchestrator", FakeOrchestrator)
     monkeypatch.setattr(
         "deeptutor.book.context.build_book_context",
-        lambda *_args, **_kwargs: SimpleNamespace(text="", references=[], warnings=[]),
+        lambda *_args, **_kwargs: SimpleNamespace(text="", references=[], warnings=[], sections={}),
     )
     monkeypatch.setattr(
         "deeptutor.services.memory.get_memory_store",
