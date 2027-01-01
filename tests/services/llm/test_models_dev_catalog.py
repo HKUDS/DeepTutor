@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -30,7 +31,10 @@ from deeptutor.services.llm.models_dev_catalog import (
 
 
 @pytest.fixture(autouse=True)
-def _restore_catalog_state():
+def _restore_catalog_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(
+        "deeptutor.services.llm.models_dev_catalog.get_shared_cache_root", lambda: tmp_path
+    )
     reset_models_dev_catalog()
     yield
     reset_models_dev_catalog()
@@ -363,3 +367,26 @@ async def test_online_refresh_is_shared_across_workers_via_cache(
     assert status["source"] == "remote"
     assert status["model_count"] == 1
     assert known_context_window("gpt-9-omni", binding="openai") == 2_000_000
+
+
+def test_warm_worker_observes_refresh_and_recovers_from_broken_cache() -> None:
+    from deeptutor.services.llm import models_dev_catalog as catalog
+
+    assert get_models_dev_catalog_status()["source"] == "bundled"
+    snapshot = distill_models_dev_payload(
+        {
+            "demo": {
+                "id": "demo",
+                "name": "Demo",
+                "models": {
+                    "demo-only": {"id": "demo-only", "name": "Demo", "limit": {"context": 98304}}
+                },
+            }
+        },
+        snapshot_date="2026-12-01",
+    )
+    catalog._write_cached_snapshot(snapshot)
+    assert lookup_catalog_context_window("demo-only") == 98304
+    catalog.refreshed_catalog_cache_path().write_text("{", encoding="utf-8")
+    assert get_models_dev_catalog_status()["source"] == "bundled"
+    assert lookup_catalog_context_window("demo-only") is None

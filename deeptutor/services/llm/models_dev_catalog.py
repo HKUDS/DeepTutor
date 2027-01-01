@@ -16,7 +16,6 @@ import gzip
 import json
 import logging
 import math
-import os
 from pathlib import Path
 import re
 import threading
@@ -26,7 +25,9 @@ import weakref
 
 import httpx
 
+from deeptutor.services.file_io import atomic_write_json
 from deeptutor.services.llm.openai_http_client import disable_ssl_verify_enabled
+from deeptutor.services.path_service import get_shared_cache_root
 
 logger = logging.getLogger(__name__)
 
@@ -291,6 +292,7 @@ _refresh_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Loc
     weakref.WeakKeyDictionary()
 )
 _active_index: _CatalogIndex | None = None
+_cache_version: tuple[int, int, int] | None = None
 _last_refresh_error: str | None = None
 
 
@@ -535,9 +537,15 @@ def _build_index(
 
 def refreshed_catalog_cache_path() -> Path:
     """Shared on-disk cache for an online refresh, so every worker sees it."""
-    from deeptutor.runtime.home import get_runtime_data_root
+    return get_shared_cache_root() / "models_dev_catalog.json"
 
-    return get_runtime_data_root() / "cache" / "models_dev_catalog.json.gz"
+
+def _snapshot_version() -> tuple[int, int, int] | None:
+    try:
+        stat = refreshed_catalog_cache_path().stat()
+    except OSError:
+        return None
+    return stat.st_ino, stat.st_mtime_ns, stat.st_size
 
 
 def _load_cached_index() -> _CatalogIndex | None:
@@ -545,7 +553,7 @@ def _load_cached_index() -> _CatalogIndex | None:
     try:
         if not path.is_file():
             return None
-        payload = json.loads(gzip.decompress(path.read_bytes()).decode("utf-8"))
+        payload = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(payload, Mapping):
             return None
         fetched_at = payload.get("fetched_at")
@@ -559,13 +567,10 @@ def _load_cached_index() -> _CatalogIndex | None:
         return None
 
 
-def _write_cached_snapshot(snapshot: Mapping[str, Any]) -> None:
+def _write_cached_snapshot(snapshot: dict[str, Any]) -> None:
     path = refreshed_catalog_cache_path()
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-        tmp.write_bytes(encode_snapshot_gzip(snapshot))
-        os.replace(tmp, path)
+        atomic_write_json(path, snapshot)
     except OSError:
         logger.warning(
             "Could not persist refreshed models.dev catalog cache at %s", path, exc_info=True
@@ -593,10 +598,13 @@ def _load_bundled_index() -> _CatalogIndex:
 
 
 def _get_index() -> _CatalogIndex:
-    global _active_index
+    global _active_index, _cache_version
     with _catalog_lock:
-        if _active_index is None:
+        # Detect atomic replacements made by another, already running API worker.
+        version = _snapshot_version()
+        if _active_index is None or version != _cache_version:
             _active_index = _load_cached_index() or _load_bundled_index()
+            _cache_version = version
         return _active_index
 
 
@@ -610,9 +618,10 @@ def _clear_cached_index() -> None:
 
 def reset_models_dev_catalog() -> None:
     """Reset catalog state back to the bundled snapshot, dropping any refresh cache."""
-    global _active_index, _last_refresh_error
+    global _active_index, _cache_version, _last_refresh_error
     with _catalog_lock:
         _active_index = None
+        _cache_version = None
         _last_refresh_error = None
         _clear_cached_index()
 
@@ -639,7 +648,7 @@ async def refresh_models_dev_catalog(
     timeout: float = 20.0,
 ) -> dict[str, Any]:
     """Fetch the latest models.dev JSON online and atomically swap the in-memory index."""
-    global _active_index, _last_refresh_error
+    global _active_index, _cache_version, _last_refresh_error
     async with _get_refresh_async_lock():
         try:
             async with httpx.AsyncClient(
@@ -680,9 +689,10 @@ async def refresh_models_dev_catalog(
                 _last_refresh_error = msg
             raise ModelsDevRefreshError(msg) from exc
 
-        _write_cached_snapshot(snapshot)
+        await asyncio.to_thread(_write_cached_snapshot, snapshot)
         with _catalog_lock:
             _active_index = new_index
+            _cache_version = _snapshot_version()
             _last_refresh_error = None
         return get_models_dev_catalog_status()
 
