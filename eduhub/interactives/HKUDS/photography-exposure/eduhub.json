@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Photography exposure triangle lab",
+  "name_zh": "摄影曝光三角实验室",
+  "summary": "Balance aperture, shutter speed, and ISO in a live camera viewfinder to observe background bokeh, motion blur, film grain, and EV metering.",
+  "summary_zh": "在实时相机取景器中调节光圈、快门速度与 ISO，直观体验背景虚化焦外、运动拖影、噪点颗粒与曝光值平衡。",
+  "category": "arts-design",
+  "tags": ["photography", "exposure", "aperture", "shutter", "iso", "摄影", "曝光三角", "光圈快门"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

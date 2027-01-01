@@ -884,18 +884,21 @@
   @apply list-none ml-0 pl-0;
 }
 
-/* Keep wide display equations scrollable inside the message column. A
+/* Keep wide display equations scrollable inside the message column and
+   ask_user cards, whose inline Markdown has no .md-renderer wrapper. A
    full-width minimum preserves KaTeX's centering for equations that fit.
    The vertical padding reserves room for tall fractions that the scroll
    container would otherwise clip, while the reduced margins keep the gap to
    the surrounding text unchanged. */
-.md-renderer .katex-display {
+.md-renderer .katex-display,
+.dt-ask-user-card .katex-display {
   overflow-x: auto;
   overscroll-behavior-x: contain;
   padding-block: 0.5em;
   margin-block: 0.5em;
 }
-.md-renderer .katex-display > .katex {
+.md-renderer .katex-display > .katex,
+.dt-ask-user-card .katex-display > .katex {
   inline-size: max-content;
   min-inline-size: 100%;
 }
@@ -1730,6 +1733,11 @@ a[href^="#dt-locator-"]:hover {
     background: var(--dt-desktop-shell-bg);
   }
 
+  /* Over a live page the settings shell is a scrim, not the window itself. */
+  html[data-desktop-frame="windows"] [data-page-covered] ~ [data-settings-shell] {
+    background: var(--overlay);
+  }
+
   html[data-desktop-frame="windows"] [data-desktop-sidebar],
   html[data-desktop-frame="windows"] [data-desktop-sidebar] > *,
   html[data-desktop-frame="windows"] [data-desktop-sidebar] aside {
@@ -1744,4 +1752,323 @@ a[href^="#dt-locator-"]:hover {
     border-left: 1px solid var(--dt-desktop-card-border);
     box-shadow: var(--dt-desktop-card-shadow);
   }
+}
+
+/* ─── One-year anniversary backdrop on the empty chat home ───
+   One set of pieces, four effects: Snow drops paper confetti, Light lifts
+   warm motes, Dark sheds gold foil, Glass floats soft lights. */
+:root {
+  --dt-anniversary-a: var(--primary);
+  --dt-anniversary-b: #d9a13a;
+  --dt-anniversary-c: #f0a58c;
+  --dt-anniversary-d: #8fb6f2;
+  --dt-anniversary-e: #b9c2d4;
+  --dt-anniversary-glow-opacity: 0.12;
+  --dt-anniversary-far-opacity: 0.34;
+  --dt-anniversary-near-opacity: 0.8;
+  --dt-anniversary-pace: 1;
+}
+
+/* The backdrop spans the whole chat column, behind everything in it. */
+.chat-preview-shell:has(.dt-anniversary-backdrop) {
+  position: relative;
+  isolation: isolate;
+}
+
+.dt-anniversary-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 1;
+  transition: opacity 240ms ease;
+}
+
+.dt-anniversary-tagline {
+  opacity: 1;
+  transition: opacity 240ms ease;
+}
+
+.dt-anniversary-exiting {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dt-anniversary-mask {
+  position: absolute;
+  inset: 0;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 42%, transparent 88%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 42%, transparent 88%);
+}
+
+.dt-anniversary-glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(28px);
+  opacity: var(--dt-anniversary-glow-opacity);
+  will-change: transform;
+}
+
+.dt-anniversary-glow-brand {
+  left: 12%;
+  top: 4%;
+  width: 46%;
+  height: 340px;
+  background: radial-gradient(closest-side, var(--dt-anniversary-a) 0%, transparent 100%);
+  animation: dt-anniversary-drift 18s ease-in-out infinite;
+}
+
+.dt-anniversary-glow-gold {
+  left: 44%;
+  top: 10%;
+  width: 42%;
+  height: 300px;
+  background: radial-gradient(closest-side, var(--dt-anniversary-b) 0%, transparent 100%);
+  animation: dt-anniversary-drift 24s ease-in-out infinite reverse;
+}
+
+.dt-anniversary-confetti {
+  position: absolute;
+  inset: 0;
+}
+
+.dt-anniversary-piece-drop {
+  position: absolute;
+  top: 0;
+  animation: dt-anniversary-drop calc(var(--dt-a-drop) * var(--dt-anniversary-pace)) linear
+    var(--dt-a-delay) infinite;
+  will-change: transform;
+}
+
+.dt-anniversary-piece-sway {
+  display: block;
+  animation: dt-anniversary-sway var(--dt-a-sway) ease-in-out var(--dt-a-delay) infinite;
+  will-change: transform;
+}
+
+.dt-anniversary-piece-body {
+  display: block;
+  width: var(--dt-a-w);
+  height: var(--dt-a-h);
+  border-radius: 1.5px;
+  animation: dt-anniversary-flip var(--dt-a-flip) linear var(--dt-a-flip-delay) infinite;
+  will-change: transform;
+}
+
+.dt-anniversary-shape-dot {
+  border-radius: 50%;
+}
+
+.dt-anniversary-piece-far {
+  --dt-a-o: var(--dt-anniversary-far-opacity);
+  opacity: var(--dt-a-o);
+  filter: blur(1.2px);
+}
+
+.dt-anniversary-piece-near {
+  --dt-a-o: var(--dt-anniversary-near-opacity);
+  opacity: var(--dt-a-o);
+}
+
+.dt-anniversary-tone-brand { background: var(--dt-anniversary-a); }
+.dt-anniversary-tone-gold { background: var(--dt-anniversary-b); }
+.dt-anniversary-tone-peach { background: var(--dt-anniversary-c); }
+.dt-anniversary-tone-cream { background: var(--dt-anniversary-d); }
+.dt-anniversary-tone-stone { background: var(--dt-anniversary-e); }
+
+/* Light (cream): warm motes rise and glimmer instead of falling. */
+:root:not(.dark):not(.theme-snow) {
+  --dt-anniversary-b: #c98a1e;
+  --dt-anniversary-c: #d98a5c;
+  --dt-anniversary-d: #e0b060;
+  --dt-anniversary-e: #c98a1e;
+  --dt-anniversary-glow-opacity: 0.2;
+  --dt-anniversary-far-opacity: 0.3;
+  --dt-anniversary-near-opacity: 0.6;
+  --dt-anniversary-pace: 1.5;
+}
+:root:not(.dark):not(.theme-snow) .dt-anniversary-piece-drop { animation-direction: reverse; }
+:root:not(.dark):not(.theme-snow) .dt-anniversary-piece-body {
+  width: calc(var(--dt-a-w) + 1px);
+  height: calc(var(--dt-a-w) + 1px);
+  border-radius: 50%;
+  animation: dt-anniversary-twinkle var(--dt-a-flip) ease-in-out var(--dt-a-flip-delay) infinite;
+}
+
+/* Dark: slow gold foil that catches the light as it turns. */
+.dark:not(.theme-glass) {
+  --dt-anniversary-a: #e0b060;
+  --dt-anniversary-b: #c9952e;
+  --dt-anniversary-c: #f0d28a;
+  --dt-anniversary-d: #b9831f;
+  --dt-anniversary-e: #e8c777;
+  --dt-anniversary-glow-opacity: 0.1;
+  --dt-anniversary-far-opacity: 0.3;
+  --dt-anniversary-near-opacity: 0.85;
+  --dt-anniversary-pace: 1.7;
+}
+.dark:not(.theme-glass) .dt-anniversary-piece-body {
+  width: calc(var(--dt-a-w) + 1px);
+  height: calc(var(--dt-a-w) + 2px);
+  border-radius: 40% 60% 50% 30%;
+  animation:
+    dt-anniversary-flip var(--dt-a-flip) linear var(--dt-a-flip-delay) infinite,
+    dt-anniversary-twinkle calc(var(--dt-a-sway) * 0.6) ease-in-out var(--dt-a-flip-delay) infinite;
+}
+
+/* Glass: large soft lights drift upward, with a few bright sparks between. */
+.theme-glass {
+  --dt-anniversary-a: #a855f7;
+  --dt-anniversary-b: #f0a6d8;
+  --dt-anniversary-c: #7c9cff;
+  --dt-anniversary-d: #d8b4fe;
+  --dt-anniversary-e: #ffffff;
+  --dt-anniversary-glow-opacity: 0.16;
+  --dt-anniversary-far-opacity: 0.2;
+  --dt-anniversary-near-opacity: 0.75;
+  --dt-anniversary-pace: 2.6;
+}
+.theme-glass .dt-anniversary-piece-drop { animation-direction: reverse; }
+.theme-glass .dt-anniversary-piece-body {
+  border-radius: 50%;
+  animation: dt-anniversary-twinkle var(--dt-a-flip) ease-in-out var(--dt-a-flip-delay) infinite;
+}
+.theme-glass .dt-anniversary-piece-far {
+  width: calc(var(--dt-a-h) * 7);
+  height: calc(var(--dt-a-h) * 7);
+  filter: blur(7px);
+  animation: none;
+}
+.theme-glass .dt-anniversary-piece-near {
+  width: 3px;
+  height: 3px;
+  box-shadow: 0 0 6px 1px currentColor;
+  color: var(--dt-anniversary-d);
+}
+
+/* The line under the greeting, in the open-source site's hand: a small
+   wash-and-ink sketch, a written face, and a pen stroke under the words. */
+.dt-anniversary-note {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 8px;
+  --dt-anniversary-ink: #dba12c;
+  --dt-anniversary-wash: #ffda54;
+  --dt-anniversary-pen: #edc345;
+}
+
+.dark .dt-anniversary-note {
+  --dt-anniversary-ink: #e8c777;
+  --dt-anniversary-wash: #c9952e;
+  --dt-anniversary-pen: #d9a13a;
+}
+
+.theme-glass .dt-anniversary-note {
+  --dt-anniversary-ink: #d8b4fe;
+  --dt-anniversary-wash: #a855f7;
+  --dt-anniversary-pen: #c084fc;
+}
+
+.dt-anniversary-sketch {
+  width: 30px;
+  height: 32px;
+  flex: none;
+  margin-top: -6px;
+  transform-origin: 50% 90%;
+  animation: dt-anniversary-wobble 5s ease-in-out infinite;
+}
+
+.dt-anniversary-sketch-wash { fill: var(--dt-anniversary-wash); opacity: 0.42; }
+.dt-anniversary-sketch-ink { stroke: var(--dt-anniversary-ink); }
+.dt-anniversary-sketch-flame { stroke: #e8825a; fill: #f6b26b; fill-opacity: 0.5; }
+.dt-anniversary-sketch-soft { stroke: var(--muted-foreground); opacity: 0.75; }
+
+.dt-anniversary-text {
+  position: relative;
+  padding-bottom: 7px;
+  color: var(--foreground);
+  font-family: var(--font-fraunces), "Kaiti SC", "STKaiti", "KaiTi", "Klee One", "Nanum Myeongjo",
+    var(--font-serif), serif;
+  font-size: 18px;
+  font-style: italic;
+  font-weight: 450;
+  letter-spacing: 0.03em;
+  line-height: 1.35;
+}
+
+/* CJK has no true italic; a written face stays upright. */
+.dt-anniversary-text:lang(zh),
+.dt-anniversary-text:lang(ja),
+.dt-anniversary-text:lang(ko) {
+  font-style: normal;
+  letter-spacing: 0.08em;
+}
+
+.dt-anniversary-text::after {
+  content: "";
+  position: absolute;
+  left: -3px;
+  right: -3px;
+  bottom: 0;
+  height: 8px;
+  background: var(--dt-anniversary-pen);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 10' preserveAspectRatio='none' fill='none' stroke='%23000' stroke-linecap='round'%3E%3Cpath stroke-width='3' d='M3 6 Q65 1 144 4 T297 4'/%3E%3Cpath stroke-width='1.6' opacity='.7' d='M68 8 Q116 5 205 7'/%3E%3C/svg%3E")
+    center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 10' preserveAspectRatio='none' fill='none' stroke='%23000' stroke-linecap='round'%3E%3Cpath stroke-width='3' d='M3 6 Q65 1 144 4 T297 4'/%3E%3Cpath stroke-width='1.6' opacity='.7' d='M68 8 Q116 5 205 7'/%3E%3C/svg%3E")
+    center / 100% 100% no-repeat;
+}
+
+@keyframes dt-anniversary-wobble {
+  0%, 100% { transform: rotate(-3deg); }
+  50% { transform: rotate(4deg); }
+}
+
+/* The Studio invitation keeps its colour: menu icons are otherwise dimmed. */
+.dt-menu-item > svg.dt-studio-sketch { opacity: 1; margin: 0 -2px; }
+
+.dt-menu-footer:has(.dt-menu-banner) { gap: 8px; }
+
+/* The edition mark at the foot of the workspace menu. */
+.dt-menu-banner {
+  display: block;
+  width: 118px;
+  height: auto;
+  flex: none;
+  margin: 0 8px 0 2px;
+}
+.dt-menu-banner-dark { display: none; filter: invert(1); opacity: 0.9; }
+.dark .dt-menu-banner-light { display: none; }
+.dark .dt-menu-banner-dark { display: block; }
+
+@keyframes dt-anniversary-drift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(46px, -28px, 0) scale(1.1); }
+}
+
+@keyframes dt-anniversary-drop {
+  0% { transform: translate3d(0, -36px, 0); }
+  100% { transform: translate3d(0, 92vh, 0); }
+}
+
+@keyframes dt-anniversary-sway {
+  0%, 100% { transform: translate3d(-16px, 0, 0); }
+  50% { transform: translate3d(16px, 0, 0); }
+}
+
+@keyframes dt-anniversary-flip {
+  0% { transform: rotate3d(1, 0.5, 0.2, 0deg); }
+  100% { transform: rotate3d(1, 0.5, 0.2, 360deg); }
+}
+
+@keyframes dt-anniversary-twinkle {
+  0%, 100% { opacity: calc(var(--dt-a-o) * 0.3); }
+  50% { opacity: var(--dt-a-o); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dt-anniversary-confetti { display: none; }
+  .dt-anniversary-glow { animation: none; }
+  .dt-anniversary-sketch { animation: none; }
 }
