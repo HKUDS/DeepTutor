@@ -1012,6 +1012,10 @@
   "Adjust repair timeout": "수정 제한 시간 조정",
   "Copy failed": "복사 실패",
   "Animation code repair failed.": "애니메이션 코드 수정에 실패했습니다.",
+  "Inherit from provider ({{format}})": "공급자에서 상속 ({{format}})",
+  "Effective protocol: {{format}}, set on this profile.": "적용 프로토콜: {{format}}, 이 프로필에서 설정됨.",
+  "Effective protocol: {{format}}, inherited from the provider.": "적용 프로토콜: {{format}}, 공급자에서 상속됨.",
+  "Applies to all {{count}} models in this profile.": "이 프로필의 모든 {{count}}개 모델에 적용됩니다.",
   "collectionReview.all": "모든 주제",
   "collectionReview.completed": "주제 {{completed}}/{{total}}개 완료",
   "collectionReview.mastered": "지식 항목 {{mastered}}/{{total}}개 습득",
@@ -1456,6 +1460,8 @@
   "{{folders}} folder · {{items}} items": "{{folders}}개 폴더 · {{items}}개 항목",
   "{{folders}} folders · {{items}} item": "{{folders}}개 폴더 · {{items}}개 항목",
   "{{folders}} folders · {{items}} items": "{{folders}}개 폴더 · {{items}}개 항목",
+  "Explanation still open": "설명이 아직 필요함",
+  "Current objective: {{pct}}% of the {{target}}% needed": "현재 목표: {{pct}}% (필요 {{target}}%)",
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor 1주년입니다. 함께 배워 주셔서 감사합니다.",
   "Hide the anniversary effect": "기념 효과 숨기기"
 }
