@@ -789,6 +789,14 @@ def test_llm_provider_choices_include_modelgo() -> None:
     assert llm["modelgo"]["base_urls"]["anthropic"] == "https://api.modelgo.ai"
 
 
+def test_llm_provider_choices_include_modelflare() -> None:
+    llm = {item["value"]: item for item in settings_router._provider_choices()["llm"]}
+
+    assert llm["modelflare"]["label"] == "Modelflare"
+    assert llm["modelflare"]["base_url"] == "https://modelflare.dev/v1"
+    assert llm["modelflare"]["base_urls"]["anthropic"] == "https://modelflare.dev"
+
+
 def test_llm_provider_choices_include_unifically() -> None:
     llm = {item["value"]: item for item in settings_router._provider_choices()["llm"]}
 

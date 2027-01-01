@@ -46,6 +46,18 @@ def test_missing_success_falls_back_to_the_error_marker() -> None:
     assert [q["question_id"] for q in got] == ["1", "3"]
 
 
+def test_unresolved_validation_issues_are_not_extracted() -> None:
+    """``issues`` surviving repair means still invalid — not gradable."""
+    summary = {
+        "results": [
+            {"qa_pair": _qa("1"), "metadata": {}},
+            {"qa_pair": _qa("2"), "metadata": {"issues": ["duplicate_json_keys"]}},
+        ]
+    }
+    got = QuizGenerator._extract_questions(summary)
+    assert [q["question_id"] for q in got] == ["1"]
+
+
 def test_malformed_entries_are_skipped_not_crashed() -> None:
     summary = {"results": ["nonsense", None, 42, {"qa_pair": "not a dict"}]}
     assert QuizGenerator._extract_questions(summary) == []
