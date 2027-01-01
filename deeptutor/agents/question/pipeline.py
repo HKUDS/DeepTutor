@@ -1616,8 +1616,15 @@ class QuestionPipeline:
         elif qtype == QuestionType.FILL_IN_BLANK.value:
             if isinstance(options, dict) and options:
                 issues.append("fill_in_blank_must_not_have_options")
-            if question and _FILL_IN_BLANK_TOKEN not in question:
-                issues.append("fill_in_blank_question_must_contain_blank_token")
+            if question:
+                blank_count = question.count(_FILL_IN_BLANK_TOKEN)
+                if not blank_count:
+                    issues.append("fill_in_blank_question_must_contain_blank_token")
+                elif blank_count > 1:
+                    # The generator prompt asks for exactly one blank and a
+                    # single canonical answer, so a multi-blank question can
+                    # never line up with the answer key.
+                    issues.append("fill_in_blank_question_must_contain_single_blank")
         else:
             if isinstance(options, dict) and options:
                 issues.append("non_choice_must_not_have_options")

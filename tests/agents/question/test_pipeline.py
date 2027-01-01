@@ -490,6 +490,47 @@ def test_collect_issues_missing_fields() -> None:
     assert {"missing_question", "missing_correct_answer", "missing_explanation"} <= set(issues)
 
 
+def _fill_in_blank_template() -> QuizTemplate:
+    return QuizTemplate(
+        question_id="q_1", topic="t", question_type="fill_in_blank", difficulty="medium"
+    )
+
+
+def test_collect_issues_fill_in_blank_single_blank_passes() -> None:
+    payload = {
+        "question": "2 + 3 = ____",
+        "correct_answer": "5",
+        "explanation": "2 + 3 = 5.",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_fill_in_blank_template(), payload)
+    assert QuestionPipeline._collect_quiz_issues(_fill_in_blank_template(), normalized) == []
+
+
+def test_collect_issues_fill_in_blank_multiple_blanks_flagged() -> None:
+    """One answer key can never match several blanks, so the payload is
+    reported for repair instead of passing as valid (#4167)."""
+    payload = {
+        "question": "2 + 3 = ____ and 2 * 3 = ____",
+        "correct_answer": "5",
+        "explanation": "2 + 3 = 5 and 2 * 3 = 6.",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_fill_in_blank_template(), payload)
+    issues = QuestionPipeline._collect_quiz_issues(_fill_in_blank_template(), normalized)
+    assert "fill_in_blank_question_must_contain_single_blank" in issues
+
+
+def test_collect_issues_fill_in_blank_missing_blank_token_unchanged() -> None:
+    payload = {
+        "question": "2 + 3 = ?",
+        "correct_answer": "5",
+        "explanation": "2 + 3 = 5.",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_fill_in_blank_template(), payload)
+    issues = QuestionPipeline._collect_quiz_issues(_fill_in_blank_template(), normalized)
+    assert "fill_in_blank_question_must_contain_blank_token" in issues
+    assert "fill_in_blank_question_must_contain_single_blank" not in issues
+
+
 # ---------------------------------------------------------------------------
 # _emit_quiz_question — structured event shape
 # ---------------------------------------------------------------------------
