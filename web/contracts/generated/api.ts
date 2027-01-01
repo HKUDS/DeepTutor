@@ -17247,10 +17247,9 @@ export interface components {
       readonly model_download_source: "huggingface" | "modelscope";
       /**
        * Model Version
-       * @default pipeline
-       * @enum {string}
+       * @default
        */
-      readonly model_version: "pipeline" | "vlm";
+      readonly model_version: string;
     };
     /** ModelCapabilitiesQuery */
     readonly ModelCapabilitiesQuery: {

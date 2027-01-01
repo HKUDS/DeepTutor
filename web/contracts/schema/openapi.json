@@ -9288,11 +9288,7 @@
             "type": "string"
           },
           "model_version": {
-            "default": "pipeline",
-            "enum": [
-              "pipeline",
-              "vlm"
-            ],
+            "default": "",
             "title": "Model Version",
             "type": "string"
           }
