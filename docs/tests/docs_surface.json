@@ -535,6 +535,7 @@
     "/api/reading/materials",
     "/api/reading/materials/{material_id}",
     "/api/reading/materials/{material_id}/annotations",
+    "/api/reading/materials/{material_id}/annotations/pdf-highlights",
     "/api/reading/materials/{material_id}/annotations/{annotation_id}",
     "/api/reading/materials/{material_id}/assets/{asset_name}",
     "/api/reading/materials/{material_id}/bookmarks",

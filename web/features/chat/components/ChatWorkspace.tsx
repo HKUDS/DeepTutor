@@ -4,6 +4,7 @@ import "@/app/fonts/noto-serif-sc/noto-serif-sc.css";
 import { isPageCovered } from "@/lib/page-cover";
 import { buildVisiblePath, type MessageId, tipMessageId } from "@/lib/message-branches";
 import { isPersistedMessageId } from "@/lib/optimistic-id";
+import { consumePracticeSolve, PRACTICE_SOLVE_PARAM } from "@/lib/practice-solve-handoff";
 import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-delivery";
 
 import { useChatPartnerChoice } from "@/features/chat/controllers/useChatPartnerChoice";
@@ -711,6 +712,7 @@ export default function ChatWorkspace() {
   const spaceMenuRef = useRef<HTMLDivElement>(null);
   const spaceBtnRef = useRef<HTMLButtonElement>(null);
   const initialLoadRef = useRef(false);
+  const initialDraftKeyRef = useRef<string | null>(null);
   // Session-loading overlay: shown while navigating from chat-history →
   // session detail. Holds an AbortController so the user can cancel. A
   // session URL starts in this state so the first client paint is the session
@@ -1653,7 +1655,7 @@ export default function ChatWorkspace() {
     if (sessionIdParam) {
       startSessionLoad(sessionIdParam);
     } else {
-      newSession({ workspaceId: requestedWorkspaceId });
+      initialDraftKeyRef.current = newSession({ workspaceId: requestedWorkspaceId });
     }
     return () => {
       initialLoadRef.current = false;
@@ -1668,7 +1670,7 @@ export default function ChatWorkspace() {
     if (prevWorkspaceParam.current === requestedWorkspaceId) return;
     prevWorkspaceParam.current = requestedWorkspaceId;
     if (!sessionIdParam && state.workspaceId !== requestedWorkspaceId) {
-      newSession({ workspaceId: requestedWorkspaceId });
+      initialDraftKeyRef.current = newSession({ workspaceId: requestedWorkspaceId });
     }
   }, [requestedWorkspaceId, sessionIdParam, newSession, state.workspaceId]);
 
@@ -1757,6 +1759,61 @@ export default function ChatWorkspace() {
   }, [knowledgeBases, knowledgeBasesLoaded, knowledgeBasesWorkspace, requestedWorkspaceId,
     sessionIdParam, state.sessionId, state.sessionKey, state.workspaceId,
     state.knowledgeBasesInitialized, initializeKBs]);
+
+  useEffect(() => {
+    if (
+      sessionIdParam ||
+      state.sessionId ||
+      !initialDraftKeyRef.current ||
+      state.sessionKey !== initialDraftKeyRef.current ||
+      state.workspaceId !== requestedWorkspaceId ||
+      state.messages.length > 0 ||
+      state.isStreaming ||
+      (!state.knowledgeBasesInitialized && !knowledgeBasesFailed) ||
+      isCapabilityCatalogLoading
+    ) return;
+
+    const handoffId = new URLSearchParams(window.location.search).get(PRACTICE_SOLVE_PARAM);
+    if (!handoffId) return;
+
+    const solveAvailable = !capabilityCatalogError &&
+      capabilities.some((capability) => capability.value === "deep_solve");
+    if ((!solveAvailable || knowledgeBasesFailed) && !prefillInputRef.current) return;
+
+    const prompt = consumePracticeSolve(handoffId, requestedWorkspaceId);
+    if (!prompt) return;
+
+    if (solveAvailable) setCapability("deep_solve");
+    if (!solveAvailable || knowledgeBasesFailed) {
+      handlePrefillComposer(prompt);
+      notify(t(solveAvailable
+        ? "guidedLearning.loadKbFailed"
+        : "Solve mode is unavailable. Your question is in the chat draft."
+      ), { tone: "error" });
+      return;
+    }
+
+    shouldAutoScrollRef.current = true;
+    void sendMessage(prompt, undefined, undefined, undefined, undefined, { capability: "deep_solve" });
+  }, [
+    capabilities,
+    capabilityCatalogError,
+    handlePrefillComposer,
+    isCapabilityCatalogLoading,
+    knowledgeBasesFailed,
+    requestedWorkspaceId,
+    sendMessage,
+    sessionIdParam,
+    setCapability,
+    shouldAutoScrollRef,
+    state.isStreaming,
+    state.knowledgeBasesInitialized,
+    state.messages.length,
+    state.sessionId,
+    state.sessionKey,
+    state.workspaceId,
+    t,
+  ]);
 
   // A physical KB delete does not cascade into persisted session preferences.
   // Reconcile only after a successful fetch: an empty result then means every

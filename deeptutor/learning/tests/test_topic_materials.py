@@ -365,7 +365,7 @@ def test_budget_never_goes_negative_after_oversized_material(
 ) -> None:
     from deeptutor.learning import topic_materials as tm
 
-    monkeypatch.setattr(tm, "MAX_TOTAL_CHARS", 10)
+    monkeypatch.setattr(tm.limits.topic_materials, "max_total_chars", 10)
     seen_budgets: list[int] = []
 
     def _fake_load(source_id: str, label: str, budget: int) -> tm.TopicMaterial:
@@ -380,3 +380,30 @@ def test_budget_never_goes_negative_after_oversized_material(
         ]
     )
     assert seen_budgets == [10, 0]
+
+
+def test_book_cap_does_not_consume_other_books_budget(two_chapter_book, monkeypatch):
+    from deeptutor.config.settings import limits
+
+    monkeypatch.setattr(limits.topic_materials, "max_book_chars", 5)
+    material = build_topic_materials(
+        [_source(TopicSourceKind.BOOK, key, key) for key in ("bk_1", "bk_2")]
+    )
+    assert [bool(row.full_text) for row in material.materials] == [True, False, True, False]
+
+
+@pytest.mark.asyncio
+async def test_book_inputs_honor_source_limits(two_chapter_book, monkeypatch):
+    from deeptutor.book.inputs import build_book_inputs
+    from deeptutor.config.settings import limits
+
+    monkeypatch.setattr(limits.book_inputs, "max_source_refs", 1)
+    monkeypatch.setattr(limits.book_inputs, "max_source_chars", 9)
+    book, _ = await build_book_inputs(
+        user_intent="test",
+        source_refs=[
+            _source(TopicSourceKind.BOOK, "bk_1", "Agentic RAG").model_dump(),
+            {"kind": "invalid"},
+        ],
+    )
+    assert len(book.source_context) == 9

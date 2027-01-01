@@ -2,8 +2,10 @@
 
 import Markdown from '@/components/common/MarkdownRenderer'
 import { practiceMarkdown } from '@/lib/practice-content'
+import { PRACTICE_SOLVE_PARAM, stagePracticeSolve } from '@/lib/practice-solve-handoff'
 import { questionBankAnswerKeys } from '@/lib/question-bank-answers'
 import { randomUuid } from '@/lib/random-uuid'
+import { activeWorkspaceId, scopedUrl } from '@/lib/workspace-scope'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowLeft, CheckCircle2, Loader2 } from 'lucide-react'
@@ -149,6 +151,7 @@ function PracticeTurn({
   const [correct, setCorrect] = useState<boolean | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [solveError, setSolveError] = useState(false)
   const [conflict, setConflict] = useState(false)
   const [reload, setReload] = useState(0)
   const bankScope: [questionBank?: true] = questionBank ? [true] : []
@@ -223,6 +226,7 @@ function PracticeTurn({
     setRevealed(false)
     setCorrect(null)
     setError('')
+    setSolveError(false)
     setConflict(false)
     submission.current = null
     setReload(value => value + 1)
@@ -233,6 +237,25 @@ function PracticeTurn({
     entry?.question_type === 'multiple_select' ||
     (questionBank && !!entry && questionBankAnswerKeys(entry.correct_answer, entry.options, 'infer').length > 1)
   const choices = Object.entries(entry?.options || {})
+  function solveWithAi() {
+    if (!entry) return
+    const stem = practiceMarkdown(entry.question)
+    // QTI imports can include a formatted copy of the options in the stem.
+    const choiceText = (line: string) =>
+      line.replace(/\*\*([^*\n]+)\*\*|__([^_\n]+)__/g, '$1$2').replace(/[ \t]+/g, ' ').trim()
+    const stemLines = new Set(stem.split('\n').map(choiceText))
+    const missingChoices = choices
+      .map(([key, text]) => `${key}. ${practiceMarkdown(text)}`)
+      .filter(choice => !stemLines.has(choiceText(choice)))
+    const prompt = [stem, missingChoices.join('\n')].filter(Boolean).join('\n\n')
+    const chatWorkspaceId = activeWorkspaceId()
+    const launchId = stagePracticeSolve({ prompt, workspaceId: chatWorkspaceId })
+    setSolveError(!launchId)
+    if (!launchId) return
+    const query = new URLSearchParams({ [PRACTICE_SOLVE_PARAM]: launchId })
+    const chatUrl = scopedUrl(`/chat?${query}`, chatWorkspaceId)
+    window.open(chatUrl, '_blank', 'noopener,noreferrer')
+  }
   return (
     <div className="rounded-2xl border border-border bg-card p-5 sm:p-8">
       {error && (
@@ -258,7 +281,19 @@ function PracticeTurn({
                 {tag.name}
               </span>
             ))}
+            <button
+              type="button"
+              onClick={solveWithAi}
+              className="ml-auto text-sm font-medium text-primary underline-offset-4 hover:underline"
+            >
+              {t('Solve with AI')}
+            </button>
           </div>
+          {solveError && (
+            <p role="alert" className="mb-3 text-sm text-destructive">
+              {t('Could not open AI chat. Please try again.')}
+            </p>
+          )}
           <div className="text-base leading-relaxed">
             <Markdown
               learningTextSize={16}
