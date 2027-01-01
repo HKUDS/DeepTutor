@@ -223,6 +223,34 @@ async def test_an_idle_scope_is_dropped_when_another_arrives(
 
 
 @pytest.mark.asyncio
+async def test_eviction_skips_a_scope_refreshed_while_waiting_for_its_lock(
+    manager: MCPConnectionManager,
+) -> None:
+    from deeptutor.services.mcp import manager as manager_module
+
+    _write_user_servers("u_ada", one="https://one.example/mcp")
+    _write_user_servers("u_bob", two="https://two.example/mcp")
+    await manager.ensure_scope("u_ada")
+    await manager.ensure_scope("u_bob")
+    manager._scope_used["u_ada"] -= manager_module._SCOPE_IDLE_TTL_S + 1
+
+    try:
+        async with asyncio.TaskGroup() as tasks:
+            # Ada's turn queues first. Bob still sees the old idle timestamp
+            # when he selects Ada for eviction behind that turn.
+            async with manager._lock_for("u_ada"):
+                refresh = tasks.create_task(manager.ensure_scope("u_ada"))
+                eviction = tasks.create_task(manager.ensure_scope("u_bob"))
+                await asyncio.sleep(0)
+                assert not eviction.done()
+
+        (tool,) = refresh.result()
+        assert (await tool.execute()).content == "u_ada/one/ping"
+    finally:
+        await manager.shutdown()
+
+
+@pytest.mark.asyncio
 async def test_eviction_preserves_the_lock_for_queued_reloads(
     manager: MCPConnectionManager, monkeypatch: pytest.MonkeyPatch
 ) -> None:

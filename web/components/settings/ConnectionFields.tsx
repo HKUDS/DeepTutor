@@ -12,10 +12,20 @@ import { GitHubCopilotAuthCard } from './GitHubCopilotAuthCard'
 import { RegistryField } from './RegistryControls'
 import { inputClass, selectClass, stringifyExtraHeaders, subPanelClass } from './shared'
 
-const MODELGO_API_KEY_URL =
-  'https://modelgo.ai/?utm_source=deeptutor&utm_medium=sponsorship&utm_content=app&campaign_id=deeptutor&ad_group_id=app01'
-const MODELGO_DOCS_URL =
-  'https://modelgo.ai/docs/quickstart/quickstart/?utm_source=deeptutor&utm_medium=sponsorship&utm_content=app&campaign_id=deeptutor&ad_group_id=app02'
+const SPONSOR_LINKS: Readonly<Record<string, { site: string; keyUrl: string; docsUrl: string }>> = {
+  modelgo: {
+    site: 'ModelGo website',
+    keyUrl:
+      'https://modelgo.ai/?utm_source=deeptutor&utm_medium=sponsorship&utm_content=app&campaign_id=deeptutor&ad_group_id=app01',
+    docsUrl:
+      'https://modelgo.ai/docs/quickstart/quickstart/?utm_source=deeptutor&utm_medium=sponsorship&utm_content=app&campaign_id=deeptutor&ad_group_id=app02',
+  },
+  modelflare: {
+    site: 'Modelflare website',
+    keyUrl: 'https://modelflare.dev/sign-up?utm_source=github&utm_campaign=deeptutor',
+    docsUrl: 'https://docs.modelflare.dev/quickstart/?utm_source=github&utm_campaign=deeptutor',
+  },
+}
 const PROTOCOLS = {
   auto: 'Auto',
   openai_chat: 'OpenAI Chat Completions',
@@ -134,8 +144,9 @@ export function ConnectionFields({
   const usesDefaultUrl = !value.base_url || value.base_url === fallbackUrl || Boolean(region)
   const keys = Array.isArray(value.api_key) ? (value.api_key as string[]) : null
   const hasKey = keys ? keys.some(Boolean) : Boolean(value.api_key)
+  const sponsor = Object.hasOwn(SPONSOR_LINKS, provider) ? SPONSOR_LINKS[provider] : undefined
   const keyUrl =
-    !hasKey && usesDefaultUrl && provider !== 'modelgo'
+    !hasKey && usesDefaultUrl && !sponsor
       ? (region?.keyUrl ?? keyPageUrl(provider))
       : undefined
   const custom = provider.startsWith('custom')
@@ -226,16 +237,16 @@ export function ConnectionFields({
                   onChange={api_key => onChange({ api_key })}
                 />
               )}
-              {provider === 'modelgo' && (
+              {sponsor && (
                 <p className={hintClass}>
                   {t('Get an API key:')}{' '}
                   <a
-                    href={MODELGO_API_KEY_URL}
+                    href={sponsor.keyUrl}
                     target="_blank"
                     rel="noreferrer"
                     className="text-[var(--primary)] underline underline-offset-4"
                   >
-                    {t('ModelGo website')}
+                    {t(sponsor.site)}
                   </a>
                 </p>
               )}
@@ -256,11 +267,11 @@ export function ConnectionFields({
                 onChange={base_url => onChange({ base_url })}
                 placeholder={fallbackUrl || 'https://api.example.com/v1'}
               />
-              {provider === 'modelgo' && (
+              {sponsor && (
                 <p className={hintClass}>
                   {t('Get the provider URL:')}{' '}
                   <a
-                    href={MODELGO_DOCS_URL}
+                    href={sponsor.docsUrl}
                     target="_blank"
                     rel="noreferrer"
                     className="text-[var(--primary)] underline underline-offset-4"

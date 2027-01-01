@@ -113,6 +113,40 @@ def test_following_split_preserves_remaining_count(store):
     assert len({x.series_id for x in rows}) == 2
 
 
+def test_following_edits_reach_overrides_without_replacing_their_own_cards(store):
+    event = create(store, rrule="FREQ=WEEKLY;COUNT=4")
+    keys = [row.occurrence for row in occurrences(store)]
+    store.link_task(event.id, keys[1], "own", "ws")
+    patch(store, event, "this", keys[3], location="Library")
+    selected = occurrences(store)[1]
+    store.update(
+        selected.event_id,
+        EventPatchRequest(
+            scope="following",
+            occurrence=selected.occurrence,
+            changes=EventPatch(title="Lab", task_id="series", task_workspace_id="ws"),
+        ),
+    )
+    rows = occurrences(CalendarStore(store.path))
+    assert [(row.title, row.task_id, row.location) for row in rows] == [
+        ("Study", None, ""),
+        ("Lab", "own", ""),
+        ("Lab", "series", ""),
+        ("Lab", "series", "Library"),
+    ]
+    assert [row.occurrence for row in rows] == keys
+
+
+def test_following_edit_keeps_the_date_of_a_later_override(store):
+    event = create(store, rrule="FREQ=WEEKLY;COUNT=3")
+    _, second, last = occurrences(store)
+    patch(store, event, "this", last.occurrence, location="Library")
+    patch(store, event, "following", second.occurrence, title="Lab", end="2026-03-29T09:00:00Z")
+    _, edited, kept = occurrences(store)
+    assert edited.end == "2026-03-29T09:00:00Z"
+    assert (kept.title, kept.start, kept.end) == ("Lab", last.start, last.end)
+
+
 def test_all_edit_uses_occurrence_wall_delta_across_dst(store):
     event = create(store, rrule="FREQ=WEEKLY;COUNT=3;BYDAY=SU")
     patch(

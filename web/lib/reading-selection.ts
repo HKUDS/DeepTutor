@@ -10,7 +10,7 @@
  *
  * * **Line merging.** A selection spanning a wrapped phrase yields one client
  *   rect per line, plus slivers where the range clips a character box. Slivers
- *   render as visual noise, so rects are merged per text line and the
+ *   render as visual noise, so nearby rects on each line are merged and the
  *   degenerate ones dropped.
  * * **Clamping.** A drag that leaves the page produces rects outside the box.
  *   They are clipped rather than discarded, so the highlight still covers the
@@ -39,7 +39,7 @@ function clamp01(value: number): number {
 }
 
 /**
- * Group rects into text lines by vertical overlap, then union each group.
+ * Group rects into text lines by vertical overlap, then merge nearby runs.
  *
  * Overlap rather than equal tops: sub/superscripts and mixed font sizes on one
  * line have different tops but clearly belong together.
@@ -65,12 +65,26 @@ export function mergeRectsByLine(rects: Box[]): Box[] {
     else lines.push([rect]);
   }
 
-  return lines.map((line) => {
-    const left = Math.min(...line.map((r) => r.left));
-    const top = Math.min(...line.map((r) => r.top));
-    const right = Math.max(...line.map((r) => r.left + r.width));
-    const bottom = Math.max(...line.map((r) => r.top + r.height));
-    return { left, top, width: right - left, height: bottom - top };
+  return lines.flatMap((line) => {
+    const runs: Box[] = [];
+    for (const rect of line.sort((a, b) => a.left - b.left)) {
+      const run = runs[runs.length - 1];
+      // A word space can join a run; a column gutter must not. Measuring
+      // the gap in text heights keeps the decision independent of PDF zoom.
+      if (
+        !run ||
+        rect.left - (run.left + run.width) > Math.min(run.height, rect.height)
+      ) {
+        const { left, top, width, height } = rect;
+        runs.push({ left, top, width, height });
+        continue;
+      }
+      const bottom = Math.max(run.top + run.height, rect.top + rect.height);
+      run.top = Math.min(run.top, rect.top);
+      run.height = bottom - run.top;
+      run.width = Math.max(run.width, rect.left + rect.width - run.left);
+    }
+    return runs;
   });
 }
 
