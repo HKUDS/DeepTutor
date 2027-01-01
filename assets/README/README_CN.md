@@ -66,6 +66,18 @@
     </td>
     <td valign="middle">ModelGo 是一个 AI API 平台，提供对 Claude、GPT、Gemini 和 DeepSeek 等主流模型的统一访问（v4.1 Flash 享 6 折优惠）。<a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">立即注册</a>，充值最高可获 $25 赠金。</td>
   </tr>
+  <tr>
+    <td width="240" align="center" valign="middle">
+      <a href="https://modelflare.dev/sign-up?utm_source=github&amp;utm_campaign=deeptutor">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/modelflare-dark.svg">
+          <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/modelflare.svg">
+          <img src="../../assets/figs/partners/modelflare.svg" alt="Modelflare" height="38">
+        </picture>
+      </a>
+    </td>
+    <td valign="middle">Modelflare 提供 200+ 低价文本、图片、视频模型，GPT 缓存命中率保障高至 85%，24 小时无理由退款。<a href="https://modelflare.dev/sign-up?utm_source=github&amp;utm_campaign=deeptutor">立即注册</a>即送 $0.25，单笔充值 $20 享 GPT 0.015 倍、$50 享 Claude 0.1 倍特惠。</td>
+  </tr>
 </table>
 
 #### 合作伙伴

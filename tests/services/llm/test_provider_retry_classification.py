@@ -33,6 +33,8 @@ class _FailingProvider(LLMProvider):
         "invalid API key (request id: abc429def)",
         "invalid model (request id: 1502)",
         "invalid parameter (request id: trace503end)",
+        "HTTP 404: model not found (request id: trace-529)",
+        "HTTP 501: not implemented",
         "invalid request (request id: 1504)",
         "HTTP 400: invalid request (request id: req-500-abcd)",
         "HTTP 401: invalid API key (request id: req-503-abcd)",
@@ -66,6 +68,10 @@ async def test_missing_optional_sdk_is_not_retried() -> None:
         'Error: {"code":502,"message":"upstream failure"}',
         "HTTP 503: unavailable",
         "504 Gateway Timeout",
+        "HTTP 520: unknown upstream response",
+        "Error code: 522 - origin unreachable",
+        "HTTP 524: upstream did not respond",
+        "HTTP 529: overloaded",
         "request timed out",
         "connection reset by peer",
         "stream stalled",
@@ -89,6 +95,8 @@ async def test_transient_errors_still_retry(error: str | Exception) -> None:
     [
         (400, "HTTP 503: temporary gateway error (request id: req-503-abcd)", 1),
         (503, "HTTP 400: invalid request", 2),
+        (529, "HTTP 400: invalid request", 2),
+        (400, "HTTP 529: overloaded", 1),
     ],
 )
 async def test_structured_status_overrides_message_status(

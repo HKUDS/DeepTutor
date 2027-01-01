@@ -3688,6 +3688,7 @@ class LearningService:
         kp_id,
         *,
         learner_answer,
+        tutor_prompt="",
         config=None,
         prerequisite_binding: tuple[str, str, str] | None = None,
         **kwargs,
@@ -3702,6 +3703,7 @@ class LearningService:
             validate_qualitative_evidence,
         )
         from deeptutor.learning.policy import find_knowledge_point
+        from deeptutor.learning.prerequisite_check import lesson_objective_id
 
         answer = str(learner_answer or "").strip()
         if not answer or len(answer) > 10000:
@@ -3763,6 +3765,18 @@ class LearningService:
                 ),
             )
             pending, pending_binding = pending_context
+        task_context = {}
+        mode = kwargs.get("mastery_mode", "")
+        if (
+            tutor_prompt
+            and session_id
+            and turn_id
+            and not pending
+            and progress.pending_question is None
+            and lesson_objective_id(progress, mode() if callable(mode) else mode, session_id)
+            == kp_id
+        ):
+            task_context["tutor_prompt"] = tutor_prompt
         turns = [answer]
         if pending and len(pending) + len(answer) + 2 <= 10000:
             turns = [*pending_turns, answer]
@@ -3838,6 +3852,7 @@ class LearningService:
                         "question_id": kp_id,
                         "assessment_type": "qualitative",
                         "prompt": "Explain this objective in your own words: " + kp.name,
+                        **task_context,
                         "expected_answer": expected
                         + " Require only what this objective itself states.",
                         "out_of_scope": out_of_scope,

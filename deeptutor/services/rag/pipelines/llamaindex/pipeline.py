@@ -562,12 +562,15 @@ class LlamaIndexPipeline:
         for i, node in enumerate(nodes):
             context_parts.append(node.node.text)
             meta = node.node.metadata or {}
+            page = meta.get("page_label")
+            if page is None or (isinstance(page, str) and not page.strip()):
+                page = meta.get("page", "")
             sources.append(
                 {
                     "title": meta.get("file_name", meta.get("title", f"Document {i + 1}")),
                     "content": node.node.text[:200],
                     "source": meta.get("file_path", meta.get("file_name", "")),
-                    "page": meta.get("page_label") or meta.get("page", ""),
+                    "page": page,
                     "chunk_id": node.node.node_id or str(i),
                     "score": round(node.score, 4) if node.score is not None else "",
                     **(

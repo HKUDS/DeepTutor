@@ -19,6 +19,13 @@ _STANDARD_RATIOS_ONLY = re.compile(r"gemini-2\.5-|gemini-3-pro-image")
 _TIERS = ("1K", "2K", "4K")
 
 
+def gemini_shape(model: str, size: str) -> tuple[str, str]:
+    """The aspect ratio and tier *model* takes for a configured size, empty when unset."""
+    shape = parse_shape(size)
+    ratios = _RATIOS if _STANDARD_RATIOS_ONLY.search(model) else _WIDE_RATIOS
+    return shape.nearest_ratio(ratios), "" if _ONE_SIZE.search(model) else shape.tier_of(_TIERS)
+
+
 class GeminiImagegenAdapter(JsonImagegenAdapter):
     def url(self, config: ImagegenConfig) -> str:
         return gemini_url(config.base_url, "interactions")
@@ -27,13 +34,12 @@ class GeminiImagegenAdapter(JsonImagegenAdapter):
         return {**GEMINI_HEADERS, **super().headers(config)}
 
     def payload(self, prompt: str, config: ImagegenConfig, n: int) -> dict[str, Any]:
-        shape = parse_shape(config.size)
         model = config.model.removeprefix("models/")
+        ratio, tier = gemini_shape(model, config.size)
         wanted = {"type": "image"}
-        ratios = _RATIOS if _STANDARD_RATIOS_ONLY.search(model) else _WIDE_RATIOS
-        if ratio := shape.nearest_ratio(ratios):
+        if ratio:
             wanted["aspect_ratio"] = ratio
-        if not _ONE_SIZE.search(model) and (tier := shape.tier_of(_TIERS)):
+        if tier:
             wanted["image_size"] = tier
         return {
             "model": model,
@@ -45,4 +51,4 @@ class GeminiImagegenAdapter(JsonImagegenAdapter):
         return gemini_media(body, "image")
 
 
-__all__ = ["GeminiImagegenAdapter"]
+__all__ = ["GeminiImagegenAdapter", "gemini_shape"]
