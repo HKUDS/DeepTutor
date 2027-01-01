@@ -1727,6 +1727,7 @@
   "True": "Верно",
   "False": "Неверно",
   "AI Judge": "ИИ-оценка",
+  "Review your answer and retry, or use AI Judge.": "Проверьте ответ и попробуйте снова или воспользуйтесь функцией «ИИ-оценка».",
   "AI Judgment": "Оценка ИИ",
   "No answer recorded.": "Ответ не записан.",
   "Ask anything about this question, your answer, or the AI judgment.": "Спросите что угодно об этом вопросе, своём ответе или оценке ИИ.",

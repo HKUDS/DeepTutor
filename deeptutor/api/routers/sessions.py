@@ -1268,7 +1268,10 @@ async def record_quiz_results(session_id: str, payload: QuizResultsRequest):
     try:
         notebook_count = await store.upsert_notebook_entries(
             session_id,
-            [{**item.model_dump(), "turn_id": payload.turn_id} for item in payload.answers],
+            [
+                {**item.model_dump(), "turn_id": payload.turn_id, "_quiz_summary": True}
+                for item in payload.answers
+            ],
         )
     except Exception:
         logger.warning(
