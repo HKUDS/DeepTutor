@@ -7499,5 +7499,7 @@
   "Explanation still open": "Объяснение ещё не дано",
   "Current objective: {{pct}}% of the {{target}}% needed": "Текущая цель: {{pct}}% из необходимых {{target}}%",
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor исполнился год. Спасибо, что учитесь с нами.",
-  "Hide the anniversary effect": "Скрыть эффект годовщины"
+  "Hide the anniversary effect": "Скрыть эффект годовщины",
+  "Review due questions from this path": "Повторить вопросы этого пути, для которых пришло время",
+  "Could not load practice questions.": "Не удалось загрузить тренировочные вопросы."
 }

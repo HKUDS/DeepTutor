@@ -1473,5 +1473,7 @@
   "Explanation still open": "설명이 아직 필요함",
   "Current objective: {{pct}}% of the {{target}}% needed": "현재 목표: {{pct}}% (필요 {{target}}%)",
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor 1주년입니다. 함께 배워 주셔서 감사합니다.",
-  "Hide the anniversary effect": "기념 효과 숨기기"
+  "Hide the anniversary effect": "기념 효과 숨기기",
+  "Review due questions from this path": "이 경로에서 복습할 문제 풀기",
+  "Could not load practice questions.": "연습 문제를 불러올 수 없습니다."
 }

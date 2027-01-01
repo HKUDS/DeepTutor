@@ -7463,5 +7463,7 @@
   "Explanation still open": "Explanation still open",
   "Current objective: {{pct}}% of the {{target}}% needed": "Current objective: {{pct}}% of the {{target}}% needed",
   "One year of DeepTutor. Thank you for learning with us.": "One year of DeepTutor. Thank you for learning with us.",
-  "Hide the anniversary effect": "Hide the anniversary effect"
+  "Hide the anniversary effect": "Hide the anniversary effect",
+  "Review due questions from this path": "Review due questions from this path",
+  "Could not load practice questions.": "Could not load practice questions."
 }

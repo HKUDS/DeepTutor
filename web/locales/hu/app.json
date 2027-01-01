@@ -7463,5 +7463,7 @@
   "Explanation still open": "A magyarázat még hiányzik",
   "Current objective: {{pct}}% of the {{target}}% needed": "Jelenlegi cél: {{pct}}% a szükséges {{target}}%-ból",
   "One year of DeepTutor. Thank you for learning with us.": "Egyéves a DeepTutor. Köszönjük, hogy velünk tanul.",
-  "Hide the anniversary effect": "Évfordulós effekt elrejtése"
+  "Hide the anniversary effect": "Évfordulós effekt elrejtése",
+  "Review due questions from this path": "Az útvonal esedékes kérdéseinek átismétlése",
+  "Could not load practice questions.": "Nem sikerült betölteni a gyakorlókérdéseket."
 }

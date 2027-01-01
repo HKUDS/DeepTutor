@@ -7481,5 +7481,7 @@
   "Explanation still open": "Explicação ainda pendente",
   "Current objective: {{pct}}% of the {{target}}% needed": "Objetivo atual: {{pct}}% dos {{target}}% necessários",
   "One year of DeepTutor. Thank you for learning with us.": "Um ano de DeepTutor. Obrigado por aprender conosco.",
-  "Hide the anniversary effect": "Ocultar o efeito de aniversário"
+  "Hide the anniversary effect": "Ocultar o efeito de aniversário",
+  "Review due questions from this path": "Revisar questões pendentes deste percurso",
+  "Could not load practice questions.": "Não foi possível carregar as questões de prática."
 }

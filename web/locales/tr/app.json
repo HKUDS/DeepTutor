@@ -7463,5 +7463,7 @@
   "Explanation still open": "Açıklama bekleniyor",
   "Current objective: {{pct}}% of the {{target}}% needed": "Geçerli hedef: %{{pct}} (gereken %{{target}})",
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor bir yaşında. Bizimle öğrendiğiniz için teşekkürler.",
-  "Hide the anniversary effect": "Yıl dönümü efektini gizle"
+  "Hide the anniversary effect": "Yıl dönümü efektini gizle",
+  "Review due questions from this path": "Bu yolda tekrar zamanı gelen soruları çöz",
+  "Could not load practice questions.": "Alıştırma soruları yüklenemedi."
 }

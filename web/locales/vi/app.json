@@ -7463,5 +7463,7 @@
   "Explanation still open": "Chưa giải thích",
   "Current objective: {{pct}}% of the {{target}}% needed": "Mục tiêu hiện tại: {{pct}}% trên {{target}}% cần đạt",
   "One year of DeepTutor. Thank you for learning with us.": "Một năm cùng DeepTutor. Cảm ơn bạn đã đồng hành học tập cùng chúng tôi.",
-  "Hide the anniversary effect": "Ẩn hiệu ứng kỷ niệm"
+  "Hide the anniversary effect": "Ẩn hiệu ứng kỷ niệm",
+  "Review due questions from this path": "Ôn các câu hỏi đến hạn trong lộ trình này",
+  "Could not load practice questions.": "Không thể tải câu hỏi luyện tập."
 }
