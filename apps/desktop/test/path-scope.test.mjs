@@ -57,6 +57,10 @@ test('only a file in the named physical workspace can be opened', async t => {
   assert.equal(await localOriginal(privateFile, home, route), '');
   assert.equal(await localOriginal(privateFile, home, '/files/outputs/a'), '');
   assert.equal(await localOriginal(sample, home, '/files/outputs/a'), sample);
+  const alias = path.join(base, 'home-alias');
+  await symlink(home, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const aliasedFile = path.join(alias, path.relative(home, sample));
+  assert.equal(await localOriginal(aliasedFile, alias, '/files/outputs/a'), sample);
   await symlink(settings, path.join(custom, 'redirect'), process.platform === 'win32' ? 'junction' : 'dir');
   assert.equal(await localOriginal(path.join(custom, 'redirect', 'model_catalog.json'), home, route), '');
 });

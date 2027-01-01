@@ -48,7 +48,9 @@ export async function localOriginal(candidate, runtimeHome, pathname) {
     const id = /^\/files\/workspace-items\/(ws_[a-f0-9]{32})\//.exec(pathname)?.[1];
     const registered = id && await registeredRoot(user, id);
     const root = registered || workspace;
-    if (!path.isAbsolute(root) || !withinWorkspace(candidate, root)) return '';
+    // Compare physical paths on both sides. Windows may abbreviate TEMP
+    // with an 8.3 alias while realpath expands the same directory.
+    if (!path.isAbsolute(root)) return '';
     const physical = await realpath(root);
     // The application keeps settings, history and private state next to
     // its content. A link must not turn them into documents.
