@@ -192,6 +192,7 @@ const doc: NotePage = {
   icon: '',
   cover: '',
   pinned: false,
+  archived: false,
 }
 const file = new File(['Body'], 'Lecture.md')
 

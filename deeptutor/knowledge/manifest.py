@@ -498,7 +498,8 @@ def _human_size(size: int) -> str:
     value = float(size)
     for unit in ("KB", "MB", "GB"):
         value /= 1024
-        if value < 1024:
+        # Compare the rounded value, so 1048575 bytes reads 1.0 MB, not 1024.0 KB.
+        if round(value, 1) < 1024:
             return f"{value:.1f} {unit}"
     return f"{value:.1f} TB"
 

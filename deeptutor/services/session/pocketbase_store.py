@@ -395,28 +395,40 @@ class PocketBaseSessionStore:
         }
 
     @_captured_store_context
-    async def update_session_title(self, session_id: str, title: str) -> bool:
+    async def update_session_title(
+        self, session_id: str, title: str, *, only_default: bool = False
+    ) -> bool:
         sid = _validate_id(session_id, "session_id")
         uid = _current_user_id()
 
         def _update():
-            record = _find_session_record(_pb(), sid, uid)
-            if record is None:
-                return False
-            _pb().collection("sessions").update(
-                record.id,
-                {
-                    "title": (title.strip() or "New conversation")[:100],
-                    "session_updated_at": time.time(),
-                },
-            )
-            return True
+            with self._prefs_lock(sid, uid):
+                record = _find_session_record(_pb(), sid, uid)
+                if record is None:
+                    return False
+                if only_default and (
+                    _to_float(getattr(record, "deleted_at", None))
+                    or str(getattr(record, "title", "") or "").strip()
+                    not in ("", "New conversation")
+                ):
+                    return False
+                _pb().collection("sessions").update(
+                    record.id,
+                    {
+                        "title": (title.strip() or "New conversation")[:100],
+                        "session_updated_at": time.time(),
+                    },
+                )
+                return True
 
         try:
             return await asyncio.to_thread(_update)
         except Exception as exc:
             logger.warning(f"update_session_title failed: {exc}")
             return False
+
+    async def update_default_session_title(self, session_id: str, title: str) -> bool:
+        return await self.update_session_title(session_id, title, only_default=True)
 
     @_captured_store_context
     async def import_legacy_session(
