@@ -3623,10 +3623,18 @@ async def connect_ima_route(payload: ConnectImaRequest):
 
 def _resource_knowledge_bases() -> list[KnowledgeBaseInfo]:
     result = []
+    defaults: dict[Path, str] = {}
     for access in list_visible_kb_access():
         try:
             resource = resolve_kb(access["id"])
-            info = manager_for_resource(resource).get_info(resource.name, refresh_config=False)
+            manager = manager_for_resource(resource)
+            if manager.base_dir not in defaults:
+                # Use the full catalog even for a filtered view. None would trigger
+                # another lookup in get_info, and an empty name cannot be a KB.
+                defaults[manager.base_dir] = manager.get_default() or ""
+            info = manager.get_info(
+                resource.name, refresh_config=False, default_name=defaults[manager.base_dir]
+            )
             result.append(
                 KnowledgeBaseInfo(
                     **{
