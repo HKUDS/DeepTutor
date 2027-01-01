@@ -37,7 +37,7 @@
       "sha256": "2a8af42596b98dbfcca6a8d2005ca1f36948c7b86520b317d401d81aaf5de64f"
     },
     "feedback.py": {
-      "sha256": "8b8c903fe1ad210cd693e84b93de5b1e11ab7a8b274c4b62a7b70245106e6f89"
+      "sha256": "cfaaefb0c6a96595e26bccdfb4f051b23e394275c25d7e94167ac9a8b50304c6"
     },
     "file_library.py": {
       "sha256": "1ece5197bd4d4cb35aaab2a2491c568196313745f499f9a79810a6b9d10a2779"
@@ -118,7 +118,7 @@
       "sha256": "c85f55459ab84f734e1824b3d49380765f58d9e48d1afa7a61f14accf636bae9"
     },
     "skills.py": {
-      "sha256": "7d96b570abc027d26567fc7a2af0b38fb99676e2e5045913b7cde1ee980f0f90"
+      "sha256": "e77c9a0b48f83db2f0003ca45b4651ddb5a4a24f70f5d7aadefa828ea99559eb"
     },
     "space_cli_apps.py": {
       "sha256": "7cb7125b80e23cf3a88a447746ba62db6d1389ea5e3270dedf5667fee99228f4"
@@ -5271,6 +5271,30 @@
       {
         "path": "/install",
         "name": "install_skill",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{name}/share",
+        "name": "review_skill_share",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{name}/share/suggest",
+        "name": "suggest_skill_card",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{name}/share",
+        "name": "share_skill_to_eduhub",
         "kind": "http",
         "methods": [
           "POST"
