@@ -197,8 +197,10 @@ class SQLiteCronRepository:
 
     def list_payloads(self) -> list[dict[str, Any]]:
         with self._connect() as connection:
+            # ON CONFLICT DO UPDATE keeps the original rowid, so editing
+            # a job does not move it behind others with the same deadline.
             rows = connection.execute(
-                "SELECT payload FROM cron_jobs ORDER BY COALESCE(next_run_at_ms, 0), id"
+                "SELECT payload FROM cron_jobs ORDER BY COALESCE(next_run_at_ms, 0), rowid"
             ).fetchall()
         return [json.loads(str(row[0])) for row in rows]
 

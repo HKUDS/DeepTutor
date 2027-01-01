@@ -1,0 +1,167 @@
+{
+  "contractVersion": "1.1.0",
+  "publicRepo": "HKUDS/DeepTutor",
+  "siteRepo": "DeepTutor-HKU/opensource-site",
+  "defaultLocale": "en",
+  "locales": {
+    "en": {
+      "dir": "en",
+      "urlPrefix": "",
+      "label": "English"
+    },
+    "zh-cn": {
+      "dir": "zh-cn",
+      "urlPrefix": "/zh-cn",
+      "label": "简体中文"
+    },
+    "zh-tw": {
+      "dir": "zh-tw",
+      "urlPrefix": "/zh-tw",
+      "label": "繁體中文"
+    },
+    "ja": {
+      "dir": "ja",
+      "urlPrefix": "/ja",
+      "label": "日本語"
+    },
+    "es": {
+      "dir": "es",
+      "urlPrefix": "/es",
+      "label": "Español"
+    },
+    "fr": {
+      "dir": "fr",
+      "urlPrefix": "/fr",
+      "label": "Français"
+    },
+    "ar": {
+      "dir": "ar",
+      "urlPrefix": "/ar",
+      "label": "العربية"
+    },
+    "ru": {
+      "dir": "ru",
+      "urlPrefix": "/ru",
+      "label": "Русский"
+    },
+    "hi": {
+      "dir": "hi",
+      "urlPrefix": "/hi",
+      "label": "हिन्दी"
+    },
+    "pt": {
+      "dir": "pt",
+      "urlPrefix": "/pt",
+      "label": "Português"
+    },
+    "th": {
+      "dir": "th",
+      "urlPrefix": "/th",
+      "label": "ไทย"
+    },
+    "pl": {
+      "dir": "pl",
+      "urlPrefix": "/pl",
+      "label": "Polski"
+    }
+  },
+  "paths": {
+    "pagesRoot": "docs/pages",
+    "mediaRoot": "docs/media",
+    "dataRoot": "docs/data",
+    "eduhubRoot": "eduhub",
+    "frontmatterSchema": "docs/contract/frontmatter.schema.json"
+  },
+  "areas": {
+    "docs": {
+      "urlBase": "/docs",
+      "requireQuadrant": true
+    },
+    "manual": {
+      "urlBase": "/manual",
+      "requireQuadrant": true,
+      "audiencesFile": "docs/data/manual-audiences.json"
+    }
+  },
+  "privateRoutes": [
+    "/",
+    "/zh-cn/",
+    "/docs/",
+    "/zh-cn/docs/",
+    "/manual/",
+    "/zh-cn/manual/",
+    "/eduhub/",
+    "/zh-cn/eduhub/",
+    "/contribute/",
+    "/zh-cn/contribute/"
+  ],
+  "media": {
+    "publicMount": "/",
+    "allowedSubdirs": [
+      "screenshots",
+      "gifs",
+      "provider-icons",
+      "channel-icons"
+    ],
+    "allowedExtensions": [
+      ".png",
+      ".jpg",
+      ".jpeg",
+      ".webp",
+      ".gif",
+      ".svg"
+    ],
+    "allowedMetadataFiles": [
+      "screenshots/dev/README.md",
+      "screenshots/dev/manifest.json"
+    ],
+    "maxFileBytes": 10485760
+  },
+  "security": {
+    "allowedPageExtensions": [
+      ".md"
+    ],
+    "forbiddenExtensions": [
+      ".mdx",
+      ".astro",
+      ".js",
+      ".mjs",
+      ".cjs",
+      ".ts",
+      ".mts",
+      ".cts",
+      ".jsx",
+      ".tsx",
+      ".html",
+      ".htm",
+      ".css"
+    ],
+    "allowedHtmlTags": [
+      "a",
+      "aside",
+      "br",
+      "details",
+      "img",
+      "kbd",
+      "p",
+      "sub",
+      "summary",
+      "sup",
+      "video"
+    ],
+    "forbiddenHtmlTags": [
+      "script",
+      "iframe",
+      "style",
+      "object",
+      "embed",
+      "form",
+      "input",
+      "textarea",
+      "button",
+      "link",
+      "meta",
+      "base"
+    ]
+  }
+}

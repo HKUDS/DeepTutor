@@ -41,7 +41,7 @@ type ListProps = Parameters<typeof ChatMessageList>[0]
 
 function renderList(
   props: Partial<
-    Pick<ListProps, 'selectedBranches' | 'onSwitchBranch' | 'onEditMessage'>
+    Pick<ListProps, 'messages' | 'selectedBranches' | 'onSwitchBranch' | 'onEditMessage'>
   > = {},
 ) {
   const onSwitchBranch = props.onSwitchBranch ?? vi.fn()
@@ -61,7 +61,38 @@ function renderList(
   return { view, onSwitchBranch }
 }
 
+describe('research message links', () => {
+  it('maps a confirmed research follow-up to the actual merged assistant row', () => {
+    const { view } = renderList({
+      messages: [
+        { id: 1, role: 'user', content: 'Research', parentMessageId: null },
+        { id: 2, role: 'assistant', content: 'Outline', capability: 'deep_research', parentMessageId: 1,
+          events: [{ type: 'result', stage: 'decomposing', source: 'research', content: '', timestamp: 1, metadata: { outline_preview: true } }] },
+        { id: 'report-opaque', role: 'assistant', content: 'Final report', capability: 'deep_research', parentMessageId: 2,
+          events: [{ type: 'result', stage: 'reporting', source: 'research', content: 'Final report', timestamp: 2, metadata: {} }] },
+      ],
+    })
+    const row = view.container.querySelector('[data-chat-message-id="2"]')
+    expect(row).not.toBeNull()
+    expect(row).toHaveAttribute('data-chat-merged-message-id', 'report-opaque')
+    expect(view.container.querySelector('[data-chat-message-id="report-opaque"]')).toBeNull()
+  })
+})
+
 describe('branch navigator discoverability (#1410)', () => {
+  it('submits an edit with the original PocketBase record id', async () => {
+    const user = userEvent.setup()
+    const onEditMessage = vi.fn()
+    renderList({
+      messages: [{ id: 'pb_user', role: 'user', content: 'Question', parentMessageId: null }],
+      onEditMessage,
+    })
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    await user.type(screen.getByRole('textbox'), ' edited')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    expect(onEditMessage).toHaveBeenCalledWith('pb_user', 'Question edited')
+  })
+
   it('keeps the navigator on the Copy/Edit row, outside their hover reveal', () => {
     renderList()
 

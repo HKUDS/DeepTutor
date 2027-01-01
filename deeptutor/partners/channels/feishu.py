@@ -12,7 +12,7 @@ import os
 import re
 import shlex
 import threading
-from threading import Lock
+from threading import Lock, local
 import time
 from typing import Any, Literal
 import uuid
@@ -31,6 +31,20 @@ from deeptutor.partners.config.schema import DeliveryOverrides, StreamingSupport
 from deeptutor.partners.helpers import split_markdown_table_row
 
 FEISHU_AVAILABLE = importlib.util.find_spec("lark_oapi") is not None
+
+_lark_worker_loop = local()
+_lark_loop_install_lock = Lock()
+
+
+class _LarkWorkerLoop:
+    """Route the SDK's module-level loop to the current Feishu listener."""
+
+    def __init__(self, fallback: asyncio.AbstractEventLoop) -> None:
+        self._fallback = fallback
+
+    def __getattr__(self, name: str) -> Any:
+        loop = getattr(_lark_worker_loop, "loop", self._fallback)
+        return getattr(loop, name)
 
 
 def _card_aware_ws_client(base_client: type[Any], ws_module: Any) -> type[Any]:
@@ -325,6 +339,18 @@ class FeishuConfig(DeliveryOverrides, StreamingSupport):
     react_emoji: str = "THUMBSUP"
     group_policy: Literal["open", "mention"] = "mention"
 
+    # A pure image message cannot @mention the bot, so in "mention" mode
+    # it is dropped before content parsing. Channels whose group exists
+    # for photographed homework (#1244) can opt in to treating
+    # image-only group messages as addressed to the bot. Off by default:
+    # every other unmentioned group message stays ignored either way.
+    group_image_messages: bool = Field(
+        default=False,
+        description=(
+            "In mention mode, also accept image-only group messages (they cannot @mention the bot)."
+        ),
+    )
+
     # Group chats keep the bot's answer (and its narration/progress) threaded
     # under the triggering message so one chatty turn does not flood the main
     # timeline. A p2p chat has no such problem — there a thread is just a panel
@@ -569,21 +595,16 @@ class FeishuChannel(BaseChannel):
             **ws_kwargs,
         )
 
-        # Start WebSocket client in a separate thread with reconnect loop.
-        # A dedicated event loop is created for this thread so that lark_oapi's
-        # module-level `loop = asyncio.get_event_loop()` picks up an idle loop
-        # instead of the already-running main asyncio loop, which would cause
-        # "This event loop is already running" errors.
+        # lark-oapi reads its module-level loop in start() and in its receive
+        # tasks. Replacing it with a raw loop makes concurrent channels race.
         def run_ws():
-            import time
-
-            import lark_oapi.ws.client as _lark_ws_client
-
             ws_loop = asyncio.new_event_loop()
             asyncio.set_event_loop(ws_loop)
             self._ws_loop = ws_loop
-            # Patch the module-level loop used by lark's ws Client.start()
-            _lark_ws_client.loop = ws_loop
+            with _lark_loop_install_lock:
+                if not isinstance(ws_module.loop, _LarkWorkerLoop):
+                    ws_module.loop = _LarkWorkerLoop(ws_module.loop)
+            _lark_worker_loop.loop = ws_loop
             ws_client = self._ws_client
             try:
                 while self._running:
@@ -609,6 +630,7 @@ class FeishuChannel(BaseChannel):
                 except Exception as e:  # noqa: BLE001 - teardown is best effort
                     logger.debug("Error shutting down Feishu WebSocket: {}", e)
                 self._ws_loop = None
+                del _lark_worker_loop.loop
                 ws_loop.close()
 
         self._ws_thread = threading.Thread(target=run_ws, daemon=True)
@@ -696,10 +718,20 @@ class FeishuChannel(BaseChannel):
         return False
 
     def _is_group_message_for_bot(self, message: Any) -> bool:
-        """Allow group messages when policy is open or bot is @mentioned."""
+        """Allow group messages when policy is open or bot is @mentioned.
+
+        With ``group_image_messages`` opted in, image-only messages also
+        count as addressed to the bot: they carry no text, so there is
+        nothing to @mention with (#1244).
+        """
         if self.config.group_policy == "open":
             return True
-        return self._is_bot_mentioned(message)
+        if self._is_bot_mentioned(message):
+            return True
+        return bool(
+            getattr(self.config, "group_image_messages", False)
+            and getattr(message, "message_type", None) == "image"
+        )
 
     def _add_reaction_sync(self, message_id: str, emoji_type: str) -> str | None:
         """Sync helper for adding reaction (runs in thread pool)."""

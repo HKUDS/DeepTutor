@@ -122,7 +122,7 @@ CREATE TABLE IF NOT EXISTS settings (
     quiet_start TEXT NOT NULL DEFAULT '23:00',
     quiet_end TEXT NOT NULL DEFAULT '08:00',
     timezone TEXT NOT NULL DEFAULT '',
-    history_search INTEGER NOT NULL DEFAULT 1,
+    history_search INTEGER NOT NULL DEFAULT 0,
     updated_at_ms INTEGER NOT NULL
 );
 """
@@ -199,7 +199,7 @@ class CompanionStore:
                 r["name"] == "history_search" for r in conn.execute("PRAGMA table_info(settings)")
             ):
                 conn.execute(
-                    "ALTER TABLE settings ADD COLUMN history_search INTEGER NOT NULL DEFAULT 1"
+                    "ALTER TABLE settings ADD COLUMN history_search INTEGER NOT NULL DEFAULT 0"
                 )
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(events)")}
             for name, definition in _EVENT_COLUMNS.items():

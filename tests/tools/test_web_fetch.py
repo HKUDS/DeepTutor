@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from pathlib import Path
 import re
 import socket
+import time
 
 import pytest
 
@@ -240,6 +242,47 @@ async def test_fetch_rejects_private_host() -> None:
     assert "private" in outcome.error.lower() or "loopback" in outcome.error.lower()
 
 
+@pytest.mark.asyncio
+async def test_default_validator_does_not_block_the_event_loop(monkeypatch) -> None:
+    """A resolver that hangs must not freeze every other task.
+
+    The default SSRF gate runs ``socket.getaddrinfo``; inline on the loop, a
+    slow or dead resolver stalls the whole process for as long as the lookup
+    takes. A counter that keeps ticking while the gate is blocked proves the
+    lookup was handed to a worker thread.
+    """
+    import asyncio
+
+    from deeptutor.tools import web_fetch
+
+    def _hanging_resolver(host: str) -> bool:  # noqa: ARG001 - mirrors the real gate
+        time.sleep(0.2)
+        return True
+
+    monkeypatch.setattr(web_fetch, "_is_disallowed_host", _hanging_resolver)
+
+    ticks = 0
+
+    async def _tick() -> None:
+        nonlocal ticks
+        while True:
+            ticks += 1
+            await asyncio.sleep(0.005)
+
+    ticker = asyncio.create_task(_tick())
+    try:
+        outcome = await fetch_url_as_markdown("https://example.com/p")
+    finally:
+        ticker.cancel()
+        with suppress(asyncio.CancelledError):
+            await ticker
+
+    assert outcome.ok is False
+    assert "private" in outcome.error.lower() or "loopback" in outcome.error.lower()
+    # Inline, the loop is frozen for the whole 200 ms and this stays at ~1.
+    assert ticks > 5
+
+
 # Bypass DNS in every stubbed-network test — the validator is treated as
 # trusted here because ``client_factory`` already pins the response.
 _ALLOW_ALL = lambda host: False  # noqa: E731 — single-use stub
@@ -310,6 +353,41 @@ async def test_default_fetch_revalidates_redirect_before_connecting(monkeypatch)
     assert outcome.ok is False
     assert "Redirect to private/loopback host blocked" in outcome.error
     assert len(client.requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("content_type", "text"),
+    [
+        ("text/plain; charset=utf-8", "def f(xs):\n    for x in xs:\n        print(x)\n"),
+        ("text/plain", "#include <vector>\n\nstd::vector<int> f() {\n\treturn {1};\n}\n"),
+        ("text/yaml", "services:\n  web:\n    image: a\n"),
+        ("application/json", '{\n  "html": "<b>x</b>"\n}\n'),
+    ],
+    ids=["python", "c++", "yaml", "json"],
+)
+@pytest.mark.asyncio
+async def test_fetch_returns_plain_text_unchanged(content_type: str, text: str) -> None:
+    outcome = await fetch_url_as_markdown(
+        "https://example.com/file",
+        client_factory=_factory_returning(
+            _StubResponse(body=text.encode(), headers={"content-type": content_type})
+        ),
+        host_validator=_ALLOW_ALL,
+    )
+    assert outcome.ok is True
+    assert outcome.markdown == text.rstrip("\n")
+
+
+@pytest.mark.parametrize("content_type", ["", "application/xhtml+xml", "TEXT/HTML"])
+@pytest.mark.asyncio
+async def test_fetch_still_extracts_markup(content_type: str) -> None:
+    outcome = await fetch_url_as_markdown(
+        "https://example.com/p",
+        client_factory=_factory_returning(_StubResponse(headers={"content-type": content_type})),
+        host_validator=_ALLOW_ALL,
+    )
+    assert outcome.title == "T"
+    assert "<p>" not in outcome.markdown
 
 
 @pytest.mark.asyncio

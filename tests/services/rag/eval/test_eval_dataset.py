@@ -37,6 +37,18 @@ def test_load_jsonl_assigns_default_ids_in_file_order(tmp_path: Path) -> None:
     ]
 
 
+@pytest.mark.parametrize("suffix", [".jsonl", ".ndjson"])
+def test_jsonl_keeps_unicode_separators_inside_passages(tmp_path: Path, suffix: str) -> None:
+    path = tmp_path / f"set{suffix}"
+    passage = "First line\u2028second line\u2029new paragraph\u0085last line."
+    rows = [{"query": "q1", "gold": passage}, {"query": "q2", "gold": "next"}]
+    path.write_bytes(b"\r\n".join(json.dumps(row, ensure_ascii=False).encode() for row in rows))
+
+    dataset = load_dataset(path)
+
+    assert [case.gold for case in dataset.cases] == [[passage], ["next"]]
+
+
 def test_explicit_id_and_notes_survive_a_round_trip(tmp_path: Path) -> None:
     path = _write_jsonl(
         tmp_path / "set.jsonl",

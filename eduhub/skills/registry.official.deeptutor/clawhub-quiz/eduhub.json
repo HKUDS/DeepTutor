@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "Quiz",
+  "summary": "Design engaging quizzes with effective questions, scoring logic, and results that drive learning or conversions.",
+  "category": "educators",
+  "tags": [
+    "quiz",
+    "assessment",
+    "question-design",
+    "scoring",
+    "learning"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1785383386830,
+  "updated_at": 1785383386830,
+  "stats": {
+    "downloads": 206,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-quiz",
+    "version": "1.0.0",
+    "sha256": "91d4d4a70967d33cfae70bcbb8407aac687c7a1deb33ae5947d5879f2e811386",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

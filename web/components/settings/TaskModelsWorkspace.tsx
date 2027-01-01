@@ -1,32 +1,24 @@
 "use client";
 
-import Link from "next/link";
 import { stageRegistryAction, type RegistryEdit } from "@/lib/provider-registry";
 import { useTranslation } from "react-i18next";
 import { useSettings } from "@/features/settings/store/SettingsStore";
-import { flattenModels, modelProvider } from "@/lib/provider-registry";
-import { SettingRow, SettingSection, selectClass } from "./shared";
+import { flattenModels } from "@/lib/provider-registry";
+import { DefaultModelRow, modelRowLabel } from "./DefaultModelRow";
+import { FoldedSection, SettingGroup, SettingRow, SettingSection, selectClass } from "./shared";
 
 /**
- * The background task model, and the tasks that run on it.
+ * The model behind each kind of work: chat, the calls DeepTutor makes on its
+ * own, and every other service.
  *
- * DeepTutor makes a dozen small calls nobody asked for — a conversation title,
- * the starter chips, a composer hint, a vocabulary lookup. They used to share a
- * single selector tucked under the language model list, which said nothing about
- * *what* it governed: the page named one model and left the reader to guess
- * which of the product's behaviours changed when they moved it. So the tasks are
- * listed here by name, each able to name its own model, with one global choice
- * above them for the (common) case where they should all agree.
+ * DeepTutor makes a dozen small calls nobody asked for: a conversation title,
+ * the starter chips, a composer hint, a vocabulary lookup. One choice covers
+ * them all; the fold below it lists them by name, so each can have its own.
  *
  * A task with no choice of its own follows the global one. That is the absence
- * of a row in `services.task.overrides`, not a fourth mode — see the backend's
- * `TaskKind` module — so the list below has exactly one default and no way for
- * two records of it to drift apart.
- *
- * Every select applies immediately rather than staging a draft. A model pointer
- * is one field with no partial state to review, and applying means the control
- * can only ever show what is actually running: a rejected save leaves the
- * catalog untouched, so the select snaps back on its own.
+ * of a row in `services.task.overrides`, not a fourth mode (see the backend's
+ * `TaskKind` module), so the list has exactly one default and no way for two
+ * records of it to drift apart.
  */
 
 /** Follow the global task model — sent as a mode, stored as no override at all. */
@@ -90,6 +82,8 @@ const GROUP_TEXT: Record<string, string> = {
   reading: "Immersive reading",
 };
 
+const OTHER_SERVICES = ["embedding", "search", "tts", "stt", "imagegen", "videogen"] as const;
+
 type TaskChoice = NonNullable<RegistryEdit["task"]>;
 
 /**
@@ -126,10 +120,6 @@ export function TaskModelsWorkspace() {
   const { draft: catalog, taskKinds, catalogEditable, mutateCatalog, applying } =
     useSettings();
 
-  const stageRegistry = async (edit: RegistryEdit) => {
-    mutateCatalog((next) => stageRegistryAction(next, edit));
-    return true;
-  };
   if (!catalogEditable)
     return (
       <p className="text-sm text-[var(--muted-foreground)]">
@@ -169,43 +159,87 @@ export function TaskModelsWorkspace() {
   const save = (value: string, taskKind?: string) => {
     const choice = choiceFor(value);
     if (!choice) return;
-    void stageRegistry({
-      kind: "task_choice",
-      task: taskKind ? { ...choice, task_kind: taskKind } : choice,
-    });
+    mutateCatalog((next) =>
+      stageRegistryAction(next, {
+        kind: "task_choice",
+        task: taskKind ? { ...choice, task_kind: taskKind } : choice,
+      }),
+    );
   };
+
+  const modelLabel = (row: (typeof rows)[number]) => modelRowLabel(catalog, row, t);
+  // A choice whose model is no longer in the catalog runs on the chat model (see
+  // the backend's `task_service_configured`). Only its internal ids are stored,
+  // so the removed model cannot be named. A model that still exists but is not
+  // listed, such as one with a blank ID, is not covered: what it runs on is not
+  // known here.
+  const stored = new Set(
+    (["llm", "task"] as const).flatMap((service) =>
+      catalog.services[service].profiles.flatMap((profile) =>
+        profile.models.map((model) => `${service}:${profile.id}:${model.id}`),
+      ),
+    ),
+  );
+  const removed = (value: string) =>
+    value !== GLOBAL && value !== INHERIT && !stored.has(value);
+  // What "follow the global task model" means right now. An inheriting global
+  // choice stops at the chat model rather than naming one: a title runs on its
+  // own conversation's model, which this page cannot know.
+  const globalRow = rows.find((row) => row.key === globalValue);
+  const globalText =
+    globalValue === INHERIT || removed(globalValue)
+      ? t("Follow the chat model")
+      : globalRow
+        ? modelLabel(globalRow)
+        : t("Selected model is unavailable — choose another");
+
+  /** The line under a select: what the task runs on when the select cannot say. */
+  const runsOn = (id: string, text: string) => (
+    <p
+      id={id}
+      className="mt-1.5 break-words px-1 text-[12px] leading-relaxed text-[var(--muted-foreground)] sm:max-w-[16rem]"
+    >
+      {text}
+    </p>
+  );
 
   /**
    * One model select. `leading` is the option that heads the list — the global
-   * choice offers the chat model, a task offers the global model — and doubles
-   * as where an unresolvable pointer parks.
+   * choice offers the chat model, a task offers the global model. A pointer to
+   * a model that is gone stays selected as unavailable: a task holding one runs
+   * on the chat model, so showing it as following the global one would be wrong.
    */
   const modelSelect = (
     label: string,
     value: string,
     leading: { value: string; label: string },
     onPick: (value: string) => void,
+    describedBy?: string,
   ) => {
     const known = value === leading.value || rows.some((r) => r.key === value);
     return (
       <select
         aria-label={label}
+        aria-describedby={describedBy}
         className={`${selectClass} min-w-[16rem] max-w-full py-1.5 text-[13px]`}
         disabled={applying}
-        value={known ? value : leading.value}
+        value={value}
         onChange={(event) => onPick(event.target.value)}
       >
         <option value={leading.value}>{leading.label}</option>
-        {!known && (
-          <option value={value} disabled>
-            {t("Selected model is unavailable — choose another")}
-          </option>
-        )}
+        {!known &&
+          (value === INHERIT ? (
+            // A task can be stored as following the chat model even though this
+            // list does not offer it. That is a valid choice, not a lost model.
+            <option value={value}>{t("Follow the chat model")}</option>
+          ) : (
+            <option value={value} disabled>
+              {t("Selected model is unavailable — choose another")}
+            </option>
+          ))}
         {rows.map((row) => (
           <option key={row.key} value={row.key}>
-            {row.model!.name || row.model!.model} ·{" "}
-            {modelProvider(catalog, row.service, row.profile, row.model)?.name ||
-              t("Provider unavailable")}
+            {modelLabel(row)}
           </option>
         ))}
       </select>
@@ -221,64 +255,98 @@ export function TaskModelsWorkspace() {
     else groups.push({ group: kind.group, kinds: [kind.id] });
   }
 
+  const pinned = taskKinds.filter((kind) => task.overrides?.[kind.id]).length;
+
   return (
-    <div>
+    <>
       <SettingSection
-        title={t("Global task model")}
-        description={t(
-          "Every call DeepTutor makes on its own runs here unless the task below names its own model.",
-        )}
+        title={t("settings.modelConfig.defaults")}
+        description={t("settings.modelConfig.defaultsHint")}
       >
+        <DefaultModelRow
+          service="llm"
+          title={t("quickSetup.service.llm")}
+          description={t("quickSetup.service.llmHint")}
+        />
         <SettingRow
           title={t("Background task model")}
           description={t(
             "A smaller, cheaper model is usually the right choice: these calls are short, frequent, and never the answer a learner is reading.",
           )}
-          control={modelSelect(
-            t("Background task model"),
-            globalValue,
-            { value: INHERIT, label: t("Follow the chat model") },
-            (value) => save(value),
-          )}
+          control={
+            <>
+              {modelSelect(
+                t("Background task model"),
+                globalValue,
+                { value: INHERIT, label: t("Follow the chat model") },
+                (value) => save(value),
+                removed(globalValue) ? "task-model-runs-on-global" : undefined,
+              )}
+              {removed(globalValue) &&
+                runsOn("task-model-runs-on-global", globalText)}
+            </>
+          }
         />
-        {!rows.length && (
-          <p className="pb-3.5 text-[12px] leading-relaxed text-[var(--muted-foreground)]">
-            {t("No models configured yet.")}{" "}
-            <Link
-              href="/settings/llm"
-              className="underline underline-offset-4 transition-colors hover:text-[var(--foreground)]"
-            >
-              {t("Add a language model")}
-            </Link>
-          </p>
-        )}
+        {OTHER_SERVICES.map((service) => (
+          <DefaultModelRow
+            key={service}
+            service={service}
+            title={t(`quickSetup.service.${service}`)}
+            description={t(`quickSetup.service.${service}Hint`)}
+          />
+        ))}
       </SettingSection>
 
-      {groups.map((entry) => (
-        <SettingSection
-          key={entry.group}
-          title={t(GROUP_TEXT[entry.group] ?? entry.group)}
+      {groups.length > 0 && (
+        <FoldedSection
+          title={t("settings.modelConfig.perTask")}
+          description={
+            pinned
+              ? t("settings.modelConfig.perTaskSet", { count: pinned })
+              : t("settings.modelConfig.perTaskHint")
+          }
         >
-          {entry.kinds.map((kind) => {
-            const text = TASK_TEXT[kind];
-            const label = text ? t(text.label) : kind;
-            return (
-              <SettingRow
-                key={kind}
-                title={label}
-                description={text ? t(text.detail) : undefined}
-                control={modelSelect(
-                  label,
-                  choiceValue(task.overrides?.[kind] ?? null, GLOBAL),
-                  { value: GLOBAL, label: t("Follow the global task model") },
-                  (value) => save(value, kind),
-                )}
-              />
-            );
-          })}
-        </SettingSection>
-      ))}
-    </div>
+          {groups.map((entry) => (
+            <SettingGroup
+              key={entry.group}
+              title={t(GROUP_TEXT[entry.group] ?? entry.group)}
+            >
+              {entry.kinds.map((kind) => {
+                const text = TASK_TEXT[kind];
+                const label = text ? t(text.label) : kind;
+                const value = choiceValue(task.overrides?.[kind] ?? null, GLOBAL);
+                const runsOnText =
+                  value === GLOBAL
+                    ? globalText
+                    : removed(value)
+                      ? t("Follow the chat model")
+                      : undefined;
+                const runsOnId = `task-model-runs-on-${kind}`;
+                return (
+                  <SettingRow
+                    key={kind}
+                    title={label}
+                    description={text ? t(text.detail) : undefined}
+                    control={
+                      <>
+                        {modelSelect(
+                          label,
+                          value,
+                          { value: GLOBAL, label: t("Follow the global task model") },
+                          (next) => save(next, kind),
+                          runsOnText ? runsOnId : undefined,
+                        )}
+                        {runsOnText && runsOn(runsOnId, runsOnText)}
+                      </>
+                    }
+                  />
+                );
+              })}
+            </SettingGroup>
+          ))}
+        </FoldedSection>
+      )}
+    </>
   );
 }
 

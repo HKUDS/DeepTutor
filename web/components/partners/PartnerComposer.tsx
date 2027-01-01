@@ -55,7 +55,7 @@ export const PartnerComposer = memo(function PartnerComposer({
   streaming?: boolean;
   canSteer?: boolean;
   placeholder?: string;
-  /** A rejected cross-browser send restores the cleared text and attachments. */
+  /** A rejected send, or a failed question taken back, returns its text and files. */
   restoreDraft?: {
     id: number;
     content: string;
@@ -73,8 +73,17 @@ export const PartnerComposer = memo(function PartnerComposer({
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
-      setInput(restoreDraft.content);
-      setAttachments(restoreDraft.attachments);
+      // Keep anything typed since: a restored question goes in front of it.
+      const { content, attachments: files } = restoreDraft;
+      setInput((typed) => {
+        if (!typed.trim()) return content;
+        return typed.startsWith(content) ? typed : `${content}\n\n${typed}`;
+      });
+      setAttachments((added) => [
+        ...files,
+        ...added.filter((file) => !files.includes(file)),
+      ]);
+      textareaRef.current?.focus();
     });
     return () => { cancelled = true; };
   }, [restoreDraft]);

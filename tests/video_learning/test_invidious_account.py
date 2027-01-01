@@ -3,8 +3,11 @@ from __future__ import annotations
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 import stat
+from types import SimpleNamespace
+from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi import FastAPI
@@ -83,6 +86,22 @@ def test_authorization_uses_minimal_scopes_and_one_time_state(
 
     monkeypatch.setattr(account, "_request_preferences", preferences)
 
+    # NTFS does not expose POSIX owner bits via stat. Check the requested
+    # permissions on every host, and the resulting mode on POSIX as well.
+    storage_os = SimpleNamespace(**vars(os))
+    storage_os.open = Mock(wraps=os.open)
+    storage_os.chmod = Mock(wraps=os.chmod)
+    monkeypatch.setattr(account_storage, "os", storage_os)
+
+    def assert_private_file(path: Path) -> None:
+        temporary, flags, mode = storage_os.open.call_args.args
+        assert temporary.parent == path.parent
+        assert temporary.name.startswith(f".{path.name}.")
+        assert flags & os.O_EXCL and flags & os.O_CREAT
+        assert mode == 0o600
+        if os.name == "posix":
+            assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
     url = account.begin_invidious_account_authorization(
         owner_id="u_ada", redirect_uri="https://app.example.test/callback"
     )
@@ -93,7 +112,7 @@ def test_authorization_uses_minimal_scopes_and_one_time_state(
     assert query["scopes"] == [",".join(account.ACCOUNT_SCOPES)]
     pending = account_storage.flow_path("u_ada", state)
     assert pending.is_file()
-    assert stat.S_IMODE(pending.stat().st_mode) == 0o600
+    assert_private_file(pending)
 
     status = asyncio.run(
         account.complete_invidious_account_authorization(
@@ -113,9 +132,11 @@ def test_authorization_uses_minimal_scopes_and_one_time_state(
     assert "token" not in status
     assert "test-session" not in status
     assert "v1:test-session" in secret.read_text(encoding="utf-8")
-    assert stat.S_IMODE(secret.stat().st_mode) == 0o600
+    assert_private_file(secret)
     for directory in (secret.parent, secret.parent.parent):
-        assert stat.S_IMODE(directory.stat().st_mode) == 0o700
+        storage_os.chmod.assert_any_call(directory, 0o700)
+        if os.name == "posix":
+            assert stat.S_IMODE(directory.stat().st_mode) == 0o700
 
 
 def test_callback_cannot_be_replayed_or_used_by_another_owner(

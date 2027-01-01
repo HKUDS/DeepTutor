@@ -305,6 +305,30 @@ class TestOrchestratorErrorHandling:
             "partial_response": False,
         }
 
+    @pytest.mark.asyncio
+    async def test_provider_failure_reaches_the_reader_as_one_plain_sentence(self) -> None:
+        from deeptutor.services.llm.exceptions import LLMAPIError
+
+        failure = LLMAPIError("m refused this request.", status_code=400, provider="p (host)")
+        failure.user_message = "m refused this request."
+        failure.provider_failure = {"http_status": 400, "request_id": "req-1"}
+
+        class _RefusedCapability:
+            async def run(self, _context, _bus) -> None:
+                raise failure
+
+        orch = _make_orchestrator({"fail": _RefusedCapability()})
+        events = [
+            event
+            async for event in orch.handle(
+                UnifiedContext(user_message="hi", active_capability="fail")
+            )
+        ]
+
+        error = next(event for event in events if event.type == StreamEventType.ERROR)
+        assert error.content == "m refused this request."
+        assert error.metadata["provider_failure"] == {"http_status": 400, "request_id": "req-1"}
+
 
 # ---------------------------------------------------------------------------
 # Cancellation

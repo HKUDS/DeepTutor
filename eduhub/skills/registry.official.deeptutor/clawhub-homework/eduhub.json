@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "Homework",
+  "summary": "Help students with assignments while building real understanding.",
+  "category": "academics",
+  "tags": [
+    "homework",
+    "tutoring",
+    "practice",
+    "academic-integrity",
+    "feedback"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1785383383292,
+  "updated_at": 1785383383292,
+  "stats": {
+    "downloads": 202,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-homework",
+    "version": "1.0.0",
+    "sha256": "b3754931fa946a90a131010e099152c451c58381c5af7c41252e29b8e73e58bd",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

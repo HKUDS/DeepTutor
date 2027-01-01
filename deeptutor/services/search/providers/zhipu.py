@@ -20,7 +20,7 @@ from typing import Any
 
 import requests
 
-from ..base import BaseSearchProvider
+from ..base import BaseSearchProvider, SearchProviderError, clamp, rows_of
 from ..types import Citation, SearchResult, WebSearchResponse
 from . import register_provider
 
@@ -31,6 +31,13 @@ DEFAULT_SEARCH_ENGINE = "search_std"
 _RECENCY = ("noLimit", "oneDay", "oneWeek", "oneMonth", "oneYear")
 # The API rejects longer queries outright rather than truncating them.
 _QUERY_LIMIT = 70
+
+
+def _requested_count(engine: str, count: int) -> int | None:
+    """The ``count`` to send: Sogou only takes whole tens, Quark takes none."""
+    if engine == "search_pro_quark":
+        return None
+    return -(-count // 10) * 10 if engine == "search_pro_sogou" else count
 
 
 @register_provider("zhipu")
@@ -101,17 +108,19 @@ class ZhipuProvider(BaseSearchProvider):
             raise ValueError(
                 f"Zhipu search_recency_filter must be one of {list(_RECENCY)}, got {search_recency_filter!r}."
             )
+        count = clamp(max_results, 50)
         endpoint = str(kwargs.get("base_url") or self.BASE_URL)
         payload: dict[str, Any] = {
             "search_query": query[:_QUERY_LIMIT],
             "search_engine": engine,
             "search_intent": False,
-            "count": max(1, min(int(max_results), 50)),
             "search_recency_filter": search_recency_filter,
             "content_size": content_size,
         }
+        if (requested := _requested_count(engine, count)) is not None:
+            payload["count"] = requested
         domain_filter = kwargs.get("search_domain_filter")
-        if domain_filter:
+        if domain_filter and engine != "search_pro_quark":
             payload["search_domain_filter"] = domain_filter
 
         headers = {
@@ -122,11 +131,10 @@ class ZhipuProvider(BaseSearchProvider):
         if self.proxy:
             request_kwargs["proxies"] = {"http": self.proxy, "https": self.proxy}
         resp = requests.post(endpoint, timeout=timeout, **request_kwargs)
-        if resp.status_code != 200:
-            raise Exception(f"Zhipu API error: {resp.status_code} - {resp.text}")
-
-        data = resp.json()
-        rows = data.get("search_result") or []
+        data = self._read(resp)
+        if data.get("error"):
+            raise SearchProviderError(f"Zhipu API error: {self._failure(data)}")
+        rows = rows_of(data.get("search_result"))[:count]
 
         citations: list[Citation] = []
         search_results: list[SearchResult] = []
@@ -170,5 +178,8 @@ class ZhipuProvider(BaseSearchProvider):
             model=engine,
             citations=citations,
             search_results=search_results,
-            metadata={"finish_reason": "stop", "request_id": data.get("request_id", "")},
+            metadata={
+                "finish_reason": "stop",
+                "request_id": data.get("request_id") or data.get("id", ""),
+            },
         )
