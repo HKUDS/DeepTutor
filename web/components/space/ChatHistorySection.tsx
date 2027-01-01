@@ -28,6 +28,7 @@ import {
 } from "@/lib/reading-workspace-api";
 import { collectArchivedConversations } from "@/lib/session-archive";
 import { notifySessionsChanged } from "@/lib/session-events";
+import { notifySessionEvicted } from "@/lib/session-eviction";
 import {
   deleteSession,
   listAllSessions,
@@ -204,6 +205,7 @@ export default function ChatHistorySection({
           filteredSessions.find((item) => item.session_id === sessionId),
         ),
       );
+      notifySessionEvicted(sessionId);
       if (activeSessionId === sessionId) setActiveSessionId(null);
       setSessions((prev) =>
         prev.filter((session) => session.session_id !== sessionId),
@@ -252,13 +254,19 @@ export default function ChatHistorySection({
 
   const handleOrganize = useCallback(
     async (sessionId: string, patch: SessionOrganizationPatch) => {
-      await updateSessionOrganization(
+      const source = filteredSessions.find((item) => item.session_id === sessionId);
+      const sourceWorkspaceId = sessionWorkspaceId(source);
+      const updated = await updateSessionOrganization(
         sessionId,
         patch,
-        sessionWorkspaceId(
-          filteredSessions.find((item) => item.session_id === sessionId),
-        ),
+        sourceWorkspaceId,
       );
+      if (
+        "workspace_id" in patch &&
+        (updated?.preferences?.workspace_id ?? patch.workspace_id ?? "") !== sourceWorkspaceId
+      ) {
+        notifySessionEvicted(sessionId);
+      }
       await reload(true);
       // Archiving or restoring here changes what the sidebar beside this page
       // is allowed to show, and that list was fetched when the shell mounted.

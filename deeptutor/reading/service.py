@@ -14,11 +14,12 @@ of rules rather than a regex per call site.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from html import unescape
 import re
 from typing import Sequence
 
 from deeptutor.reading.models import MaterialManifest, OutlineEntry, ReadingError
-from deeptutor.reading.search import SearchResult, locate_quote, search_units
+from deeptutor.reading.search import SearchResult, locate_quote, normalise, search_units
 from deeptutor.reading.store import MAX_READ_CHARS, ReadingStore
 
 # How many locators one read may request. Guards the context budget before any
@@ -159,18 +160,37 @@ def verify_quote(store: ReadingStore, material_id: str, locator: int, quote: str
     otherwise yank the user's viewport to an arbitrary page. When the quote
     turns out to live elsewhere, the real locator is reported so the caller can
     correct the jump instead of cancelling it.
+
+    The selection reaches the model HTML-escaped, so it may quote ``P(B)&gt;0``
+    for a page that says ``P(B)>0``. The decoded spelling is tried after the
+    quote as written, under the same check, and ``QuoteCheck.quote`` carries
+    whichever one the document contains.
     """
     manifest = store.manifest(material_id)
     text = (quote or "").strip()
     if not text:
         return QuoteCheck(verified=False, locator=locator, quote="")
+    spellings = [text]
+    decoded = unescape(text).strip()
+    # Bare punctuation normalises to nothing, which would match any page.
+    if decoded != text and normalise(decoded):
+        spellings.append(decoded)
     if 1 <= locator <= manifest.unit_count:
-        if locate_quote(store.unit_text(material_id, locator), text) >= 0:
-            return QuoteCheck(verified=True, locator=locator, quote=text, found_locator=locator)
-    found = search_units(store.iter_units(material_id), text, limit=1)
-    if found.hits and found.mode in ("exact", "normalised"):
-        hit = found.hits[0]
-        return QuoteCheck(verified=True, locator=locator, quote=text, found_locator=hit.locator)
+        unit_text = store.unit_text(material_id, locator)
+        for spelling in spellings:
+            if locate_quote(unit_text, spelling) >= 0:
+                return QuoteCheck(
+                    verified=True, locator=locator, quote=spelling, found_locator=locator
+                )
+    for spelling in spellings:
+        found = search_units(store.iter_units(material_id), spelling, limit=1)
+        if found.hits and found.mode in ("exact", "normalised"):
+            return QuoteCheck(
+                verified=True,
+                locator=locator,
+                quote=spelling,
+                found_locator=found.hits[0].locator,
+            )
     return QuoteCheck(verified=False, locator=locator, quote=text)
 
 

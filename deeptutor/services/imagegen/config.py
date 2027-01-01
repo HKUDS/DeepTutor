@@ -35,12 +35,13 @@ class ImagegenConfig:
     quality: str = ""  # e.g. "standard" | "hd"
     style: str = ""  # e.g. "natural" | "vivid"
     response_format: str = ""  # "" | "url" | "b64_json"
-    # Image generation is slow; allow generous wall-clock per request.
-    # Configurable per model via the catalog's ``request_timeout`` field
-    # (see resolve_imagegen_runtime_config); this is the unset default.
+    # Image generation is slow. ``imagegen_timeout_seconds`` in the system
+    # settings bounds one image, whether the provider answers the request itself
+    # or has to be polled; the catalog's ``request_timeout`` can still narrow a
+    # single request for one model (see resolve_imagegen_runtime_config).
     request_timeout: int = DEFAULT_IMAGEGEN_REQUEST_TIMEOUT
     poll_interval: float = 2.0
-    poll_timeout: int = 300
+    poll_timeout: int = DEFAULT_IMAGEGEN_REQUEST_TIMEOUT
 
 
 __all__ = ["ImagegenConfig"]

@@ -6,8 +6,7 @@ import type {
   ToolSchema,
 } from "../native/types.js";
 
-const SNIPPED =
-  "[Earlier tool result omitted from this request to fit the context window; call the tool again if needed.]";
+import { fitRequest } from "./request-budget.js";
 export function estimateText(text: string): number {
   // Explicitly approximate: avoid loading a large tokenizer into either runtime.
   // Provider-reported usage remains the authoritative billing count.
@@ -40,11 +39,15 @@ const estimate = estimateValue;
 // replayed "tools" list goes away because native schemas replace it, not
 // because there are no tools.
 const RETRACTION_TEXT = new Map<string, string>([
-  ["tools", "Tools are now provided as native function schemas; this list no longer applies."],
+  [
+    "tools",
+    "Tools are now provided as native function schemas; this list no longer applies.",
+  ],
 ]);
 export function retractedSnapshot(name: string): string {
   const text =
-    RETRACTION_TEXT.get(name) ?? "This section is now empty; earlier values no longer apply.";
+    RETRACTION_TEXT.get(name) ??
+    "This section is now empty; earlier values no longer apply.";
   return `[Runtime context: ${name}]\n${text}`;
 }
 
@@ -56,7 +59,15 @@ export class Conversation {
   private transient: { after: number; messages: Message[] }[] = [];
   private projectionBoundary: number;
   private exclusions: [number, number][] = [];
+  private calibration: JsonRecord | undefined;
+  private windowLimit = 0;
   constructor(readonly seed: ContextSeed) {
+    if (seed.calibration?.counter === "character_estimate") {
+      this.calibrate(
+        Number(seed.calibration.estimated),
+        Number(seed.calibration.observed),
+      );
+    }
     this.messages = [{ role: "system", content: seed.system }, ...seed.history];
     this.turnStart = this.messages.length;
     const prior = new Map<string, unknown>();
@@ -140,8 +151,48 @@ export class Conversation {
     this.projectionBoundary = this.messages.length;
   }
 
-  project(tools: ToolSchema[]): { messages: Message[]; snipped: boolean } {
-    const seenImages = new Set<string>();
+  private factor = 1;
+  private calibrate(estimated: number, observed: number) {
+    if (
+      Number.isSafeInteger(estimated) &&
+      estimated >= 256 &&
+      Number.isSafeInteger(observed) &&
+      observed > 0
+    ) {
+      this.calibration = { counter: "character_estimate", estimated, observed };
+      this.factor = Math.max(1, Math.min(2, observed / estimated));
+    }
+  }
+  tightenWindow(): boolean {
+    if (this.windowLimit) return false;
+    this.windowLimit = Math.max(
+      1,
+      Math.min(
+        Math.floor(this.seed.contextWindow * 0.8),
+        Number(this.lastBudget.input_tokens) +
+          Number(this.lastBudget.reserved_output_tokens),
+      ),
+    );
+    return true;
+  }
+  observe(usage: JsonRecord): void {
+    const observed = Number(usage.prompt_tokens ?? usage.input_tokens);
+    const estimated = Number(this.lastBudget.used_tokens);
+    if (!Number.isSafeInteger(observed) || observed <= 0 || usage.estimated)
+      return;
+    this.calibrate(estimated, observed);
+    this.lastBudget.input_tokens = observed;
+    this.lastBudget.calibrated = true;
+    this.lastBudget.available_tokens = Math.max(
+      0,
+      Number(this.lastBudget.window) -
+        observed -
+        Number(this.lastBudget.reserved_output_tokens) -
+        Number(this.lastBudget.safety_margin_tokens),
+    );
+  }
+
+  project(tools: ToolSchema[]) {
     const working: Message[] = [];
     for (const [index, message] of this.messages.entries()) {
       if (this.exclusions.some(([start, end]) => index >= start && index < end))
@@ -163,62 +214,59 @@ export class Conversation {
       )
         m.reasoning_content = state.reasoning_content;
       delete m._provider_response_state;
-      if (Array.isArray(m.content))
-        m.content = m.content.map((raw: JsonRecord) => {
-          if (raw.type !== "image_url") return raw;
+      return m;
+    });
+    const projectImages = (indices: number[]) => {
+      const seenImages = new Set<string>();
+      for (const i of indices) {
+        const raw = working[i]!;
+        if (raw.role !== "user" || !Array.isArray(raw.content)) continue;
+        messages[i]!.content = raw.content.map((block: JsonRecord) => {
+          if (block.type !== "image_url") return block;
           const url = String(
-            (raw.image_url as JsonRecord | undefined)?.url ?? "",
+            (block.image_url as JsonRecord | undefined)?.url ?? "",
           );
-          if (!url) return raw;
-          if (seenImages.has(url))
+          if (!url.startsWith("data:image/")) return block;
+          const key = JSON.stringify(block);
+          if (seenImages.has(key))
             return {
               type: "text",
               text: "[Image already supplied earlier in this conversation.]",
             };
-          seenImages.add(url);
-          return raw;
+          seenImages.add(key);
+          return block;
         });
-      return m;
-    });
+      }
+    };
+    projectImages(messages.map((_, i) => i));
     const toolTokens = estimate(tools);
-    const limit = Math.max(
-      1,
-      Math.floor(this.seed.contextWindow * 0.9) -
-        this.seed.outputTokens -
-        toolTokens,
+    const seed = this.windowLimit
+      ? {
+          ...this.seed,
+          contextWindow: this.windowLimit,
+          windowSource: "default",
+        }
+      : this.seed;
+    const fit = fitRequest(
+      seed,
+      working,
+      messages,
+      toolTokens,
+      estimate,
+      this.factor,
+      projectImages,
     );
-    let total = estimate(messages),
-      snipped = false;
-    for (const message of messages) {
-      if (total <= limit) break;
-      if (message.role !== "tool" || message.content === SNIPPED) continue;
-      const old = estimate(message);
-      message.content = SNIPPED;
-      total += estimate(message) - old;
-      snipped = true;
-    }
-    // Remove only complete older user turns; never orphan a tool result or
-    // remove this turn's request, snapshots, or assistant/tool exchange.
-    let remainingHistory = this.turnStart - 1;
-    while (total > limit && remainingHistory > 0) {
-      let end = 2;
-      while (end <= remainingHistory && messages[end]?.role !== "user") end++;
-      const removed = messages.splice(1, Math.min(end - 1, remainingHistory));
-      total -= estimate(removed);
-      remainingHistory -= removed.length;
-      snipped = true;
-    }
-    if (total > limit)
-      throw new Error(
-        "Current turn exceeds the configured context window; shorten input or increase the context limit",
-      );
-    const systemTokens = estimate(messages.filter((m) => m.role === "system"));
+    const total = fit.total - toolTokens;
+    const systemTokens = estimate(
+      fit.messages.filter((m) => m.role === "system"),
+    );
     this.lastTools = tools;
     this.lastBudget = {
-      window: this.seed.contextWindow,
-      window_estimated: true,
+      window: seed.contextWindow,
+      ...fit.budget,
+      window_estimated: !seed.windowSource || seed.windowSource === "default",
       used_tokens: total + toolTokens,
-      free_tokens: Math.max(0, this.seed.contextWindow - total - toolTokens),
+      free_tokens: Math.max(0, seed.contextWindow - total - toolTokens),
       model: this.seed.model,
       counter: "character_estimate",
       deferred_tool_count: 0,
@@ -228,7 +276,11 @@ export class Conversation {
         { key: "tool_schemas", tokens: toolTokens },
       ],
     };
-    return { messages, snipped };
+    return {
+      messages: fit.messages,
+      snipped: fit.snipped,
+      outputTokens: fit.outputTokens,
+    };
   }
   budget(): JsonRecord {
     return this.lastBudget;
@@ -258,6 +310,7 @@ export class Conversation {
       system: this.seed.system,
       tools: this.lastTools,
       route: this.seed.route,
+      ...(this.calibration && { context_calibration: this.calibration }),
     };
   }
 }

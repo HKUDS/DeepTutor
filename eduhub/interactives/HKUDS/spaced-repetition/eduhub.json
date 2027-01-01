@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Spaced repetition & forgetting curve",
+  "name_zh": "遗忘曲线与间隔重复",
+  "summary": "Place active-recall reviews on a 30-day timeline and compare spaced repetition against cramming.",
+  "summary_zh": "在 30 天时间轴上摆放复习节点，直观对比间隔重复与考前突击的记忆保持率。",
+  "category": "other",
+  "tags": ["memory", "study", "spaced-repetition", "learning", "记忆", "间隔重复", "学习法"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

@@ -96,6 +96,15 @@ export function AddMaterialsDialog({
   const [maxBytes, setMaxBytes] = useState<number | null>(null);
   const browserDialog = useRef<HTMLDialogElement>(null);
   const browseButton = useRef<HTMLButtonElement>(null);
+  // Cancelling unmounts the dialog but cannot recall a request already sent.
+  // Whatever would follow that request checks this first.
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
+  }, []);
   const headingId = useId();
   const dialogRef = useModalDialog(onClose, working);
 
@@ -190,6 +199,7 @@ export function AddMaterialsDialog({
                 workspace_title:
                   mode === "create" && title.trim() ? title.trim() : label,
               });
+        if (closed.current && mode === "create") return;
         const workspace = imported.workspace;
         onDone({ workspace });
       } catch (caught) {
@@ -334,6 +344,7 @@ export function AddMaterialsDialog({
           const uploaded = await uploadMaterial(item.file, {
             reuse: item.decision === "reuse",
           });
+          if (closed.current) return;
           materialIds.push(uploaded.material_id);
         }
       }
@@ -349,6 +360,7 @@ export function AddMaterialsDialog({
           });
           workspace = imported.workspace;
           for (const materialId of materialIds) {
+            if (closed.current) return;
             workspace = await addReadingWorkspaceMaterial(
               workspace.workspace_id,
               materialId,
@@ -369,6 +381,7 @@ export function AddMaterialsDialog({
           workspace = imported.workspace;
         }
         for (const materialId of materialIds) {
+          if (closed.current) break;
           workspace = await addReadingWorkspaceMaterial(
             workspaceId,
             materialId,
@@ -384,6 +397,9 @@ export function AddMaterialsDialog({
         });
       }
 
+      // A late "create" would navigate away from wherever the reader went
+      // next; the other flows only refresh the list behind the dialog.
+      if (closed.current && mode === "create") return;
       onDone({ workspace });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : t("Import failed."));
