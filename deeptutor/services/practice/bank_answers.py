@@ -24,10 +24,10 @@ def _fold(value: str) -> str:
 
 def multi_select_labels(value: str, labels: dict[str, str]) -> set[str]:
     """Resolve a complete sequence against unambiguous labels."""
-    parts = re.split(r"[,;，；\s]+", _fold(value))
+    parts = re.split(r"[,;，、；\s]+", _fold(value))
     if len(parts) == 1:
         parts = list(parts[0])
-    if 1 < len(parts) <= len(labels) and all(part in labels for part in parts):
+    if 1 < len(parts) == len(set(parts)) <= len(labels) and all(part in labels for part in parts):
         return {labels[part] for part in parts}
     return set()
 

@@ -186,10 +186,10 @@ def test_question_bank_editor_saves_a_legacy_prefixed_reference(bank):
 @pytest.mark.parametrize(
     ("reference", "pick", "bank_correct", "practice_correct"),
     [
-        ("C", "B", False, True),
+        ("C", "B", False, False),
         ("C", "C", True, True),
-        ("O", "C", True, False),
-        ("C. O", "C", True, False),
+        ("O", "C", True, True),
+        ("C. O", "C", True, True),
     ],
 )
 def test_question_bank_check_and_saved_review_share_scoped_choice_grading(
