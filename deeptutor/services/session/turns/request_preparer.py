@@ -1381,6 +1381,8 @@ class TurnRequestPreparer:
 
         if replay_snapshot:
             payload["preserve_session_preferences"] = True
+            if snapshot.get("selectBranchOnSuccess") is True:
+                payload["select_branch_on_success"] = True
             # The ordinary Regenerate path intentionally uses current session
             # preferences for many fields. Resend instead repeats the failed
             # message's saved request. Keys absent from an older snapshot keep
