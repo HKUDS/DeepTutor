@@ -1,6 +1,6 @@
 'use client'
 
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ImageIcon, SmilePlus } from 'lucide-react'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
@@ -37,14 +37,20 @@ function Picker({
   trigger,
 }: {
   open: boolean
+  /** Must keep its identity between renders. */
   setOpen: (open: boolean) => void
   className?: string
   children: React.ReactNode
   trigger: React.ReactNode
 }) {
-  const root = useMenuPopover<HTMLDivElement>(open, value =>
-    setOpen(typeof value === 'function' ? value(open) : value)
+  // The popover focuses its first item whenever this callback changes, so a new
+  // one per render would pull focus out of the emoji field at every keystroke.
+  const change = useCallback(
+    (value: React.SetStateAction<boolean>) =>
+      setOpen(typeof value === 'function' ? value(open) : value),
+    [open, setOpen]
   )
+  const root = useMenuPopover<HTMLDivElement>(open, change)
   return (
     <div ref={root} className={`relative ${className ?? ''}`}>
       {trigger}
@@ -69,16 +75,31 @@ export default function NotePageHead({
   const [coverOpen, setCoverOpen] = useState(false)
   const [customIcon, setCustomIcon] = useState('')
   const title = useRef<HTMLTextAreaElement>(null)
-  useLayoutEffect(() => {
+  const fitTitle = useCallback(() => {
     const el = title.current
     if (!el) return
     el.style.height = '0px'
     el.style.height = `${el.scrollHeight}px`
-  }, [page.title])
-  const openIcons = (open: boolean) => {
+  }, [])
+  useLayoutEffect(fitTitle, [fitTitle, page.title])
+  // A narrower column (a panel, the page tree, the window) wraps the title
+  // onto more lines without its text changing; the hidden overflow cut them.
+  useEffect(() => {
+    const el = title.current
+    if (!el) return
+    let width = el.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return
+      width = el.clientWidth
+      fitTitle()
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [fitTitle])
+  const openIcons = useCallback((open: boolean) => {
     setIconOpen(open)
     if (!open) setCustomIcon('')
-  }
+  }, [])
   const pickIcon = (icon: string) => {
     openIcons(false)
     onMetadata({ icon })

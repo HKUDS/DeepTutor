@@ -494,6 +494,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
                 "query",
                 "kb_name",
                 "event_sink",
+                "_attached_kb_names",
                 "_vision_supported",
                 "presentation",
                 "_mastery_source_context",
@@ -1055,15 +1056,21 @@ class ZoteroSearchToolWrapper(_PromptHintsMixin, BaseTool):
         )
 
     async def execute(self, **kwargs: Any) -> ToolResult:
+        from deeptutor.services.config.runtime_settings import (
+            load_zotero_settings,
+            may_use_saved_zotero_credentials,
+        )
         from deeptutor.tools.zotero_search import ZoteroSearchClient, ZoteroSearchError
 
+        saved = load_zotero_settings() if may_use_saved_zotero_credentials() else {}
         query = str(kwargs.get("query") or "").strip()
-        user_id = str(kwargs.get("user_id") or "").strip()
+        user_id = str(kwargs.get("user_id") or saved.get("user_id") or "").strip()
+        api_key = str(kwargs.get("api_key") or saved.get("api_key") or "").strip()
         if not query:
             return ToolResult(content="Error: query is required.", success=False)
         if not user_id:
             return ToolResult(
-                content="Error: user_id is required. It is available in Zotero account settings.",
+                content="Error: user_id is required. Configure it in Zotero settings or pass user_id.",
                 success=False,
             )
 
@@ -1071,7 +1078,7 @@ class ZoteroSearchToolWrapper(_PromptHintsMixin, BaseTool):
             items = await ZoteroSearchClient().search(
                 query=query,
                 user_id=user_id,
-                api_key=str(kwargs.get("api_key") or ""),
+                api_key=api_key,
                 max_results=kwargs.get("max_results", 5),
             )
         except ZoteroSearchError as exc:
@@ -2581,6 +2588,9 @@ CONFIGURABLE_BUILTIN_TOOL_NAMES: tuple[str, ...] = (
     "question_bank",
     "web_fetch",
     "github",
+    "eduhub_search",
+    "eduhub_present",
+    "propose_skill_install",
     "exec",
     "load_tools",
     "call_tool",

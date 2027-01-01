@@ -13,44 +13,61 @@ in :class:`AsyncTaskVideogenAdapter`.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import httpx
 
-from deeptutor.services.generation_http import GenerationProviderError, join_api_path
+from deeptutor.services.generation_http import GenerationProviderError, json_object
+from deeptutor.services.generation_shapes import VideoAsk, VideoLimits, read_video_ask
 from deeptutor.services.videogen.adapters.async_task import AsyncTaskVideogenAdapter
 from deeptutor.services.videogen.config import VideogenConfig
+
+_SEEDANCE_2 = VideoLimits(
+    ratios=("16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"),
+    seconds=range(4, 16),
+    auto_length=True,
+)
 
 
 class AtlasCloudVideogenAdapter(AsyncTaskVideogenAdapter):
     """Submit an Atlas Cloud video prediction, poll it, and download the result."""
 
-    @staticmethod
-    def _submit_path() -> str:
+    label = "Atlas Cloud video"
+    limits = {
+        "bytedance/seedance-2.0/text-to-video": _SEEDANCE_2,
+        # The fast model has no native 1080p, only upscaled output.
+        "bytedance/seedance-2.0-fast/text-to-video": replace(
+            _SEEDANCE_2, tiers=("480p", "720p", "720p-SR", "1080p-SR", "1440p-SR")
+        ),
+    }
+
+    def _submit_path(self, config: VideogenConfig) -> str:
         return "model/generateVideo"
 
-    @staticmethod
-    def _status_url(config: VideogenConfig, task_id: str) -> str:
-        return join_api_path(config.base_url, f"model/prediction/{task_id}")
+    def _status_path(self, config: VideogenConfig, task_id: str) -> str:
+        return f"model/prediction/{task_id}"
 
-    @staticmethod
-    def _build_submit_payload(prompt: str, config: VideogenConfig) -> dict[str, Any]:
-        payload: dict[str, Any] = {"model": config.model, "prompt": prompt}
-        if config.duration:
-            try:
-                payload["duration"] = int(config.duration)
-            except ValueError:
-                payload["duration"] = config.duration
-        if config.aspect_ratio:
-            payload["ratio"] = config.aspect_ratio
-        if config.resolution:
-            payload["resolution"] = config.resolution
-        return payload
+    @classmethod
+    def _ask(cls, config: VideogenConfig) -> VideoAsk:
+        # Resolutions such as ``1080p-SR`` name an upscaler: keep them whole.
+        ask = read_video_ask(config.aspect_ratio, config.duration, "")
+        ask = replace(ask, tier=config.resolution.strip())
+        return cls._limits(config).check(ask, config.model)
+
+    @classmethod
+    def _payload(cls, prompt: str, config: VideogenConfig) -> dict[str, Any]:
+        ask = cls._ask(config)
+        fields = {"duration": ask.seconds, "ratio": ask.ratio, "resolution": ask.tier}
+        return {
+            "model": config.model,
+            "prompt": prompt,
+            **{name: value for name, value in fields.items() if value},
+        }
 
     @staticmethod
     def _extract_task_id(resp: httpx.Response) -> str:
-        body = resp.json()
-        data = body.get("data") if isinstance(body, dict) else None
+        data = json_object(resp, "Atlas Cloud video submission").get("data")
         task_id = data.get("id") if isinstance(data, dict) else None
         if not isinstance(task_id, str) or not task_id:
             raise GenerationProviderError("Atlas Cloud video submission returned no prediction id.")
@@ -58,8 +75,7 @@ class AtlasCloudVideogenAdapter(AsyncTaskVideogenAdapter):
 
     @staticmethod
     def _extract_status(resp: httpx.Response) -> tuple[str, str, str]:
-        body = resp.json()
-        data = body.get("data") if isinstance(body, dict) else None
+        data = json_object(resp, "Atlas Cloud video status").get("data")
         if not isinstance(data, dict):
             raise GenerationProviderError("Atlas Cloud video status returned an invalid payload.")
         outputs = data.get("outputs")

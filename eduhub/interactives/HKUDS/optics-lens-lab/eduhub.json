@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Convex lens ray optics lab",
+  "name_zh": "凸透镜成像光路",
+  "summary": "Drag a candle across 2f and f to trace the three principal rays through a convex lens and observe real vs virtual images and magnification.",
+  "summary_zh": "沿主光轴拖动蜡烛跨越 2f 与 f 位置，追踪三条特殊光线，直观观察实像/虚像、倒立/正立与放大率变化。",
+  "category": "stem",
+  "tags": ["physics", "optics", "lens", "rays", "凸透镜", "光路", "光学"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}
