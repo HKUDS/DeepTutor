@@ -923,15 +923,18 @@ async def _ask(
     content = [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}]
     content.extend(images or [])
     try:
-        return await _complete_json(
-            config,
-            messages=[
-                {"role": "system", "content": instruction},
-                {"role": "user", "content": content},
-            ],
-            max_tokens=8192,
-            allow_image_fallback=False,
-        )
+        from deeptutor.services.llm.metrics import mastery_stage
+
+        with mastery_stage("preparation"):
+            return await _complete_json(
+                config,
+                messages=[
+                    {"role": "system", "content": instruction},
+                    {"role": "user", "content": content},
+                ],
+                max_tokens=8192,
+                allow_image_fallback=False,
+            )
     except LessonUnavailable:
         raise
     except Exception as exc:

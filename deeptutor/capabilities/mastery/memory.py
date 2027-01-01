@@ -606,13 +606,16 @@ class MasteryContextBuilder(ContextBuilder):
         # A summary task needs learning evidence, not the full tutor persona,
         # 47 tool schemas, encrypted provider reasoning or current page pixels.
         try:
-            summary, events = await super()._summarize(
-                source_text=material,
-                summary_budget=summary_budget,
-                generation_budget=generation_budget,
-                replay_request=None,
-                **kwargs,
-            )
+            from deeptutor.services.llm.metrics import mastery_stage
+
+            with mastery_stage("summary"):
+                summary, events = await super()._summarize(
+                    source_text=material,
+                    summary_budget=summary_budget,
+                    generation_budget=generation_budget,
+                    replay_request=None,
+                    **kwargs,
+                )
         except MemoryTruncated:
             if truncation_key is not None and first_archive is not None:
                 _record_truncation(truncation_key, first_archive, len(groups))

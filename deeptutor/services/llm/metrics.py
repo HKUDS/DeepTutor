@@ -6,10 +6,12 @@ one collector; different turns/users get different ContextVar bindings.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 import logging
 import time
-from typing import Any
+from typing import Any, Literal
 import uuid
 
 from .usage_estimation import estimate_prompt_tokens
@@ -71,11 +73,28 @@ current_usage: ContextVar[TurnUsage | None] = ContextVar("llm_turn_usage", defau
 measurement_active: ContextVar[bool] = ContextVar("llm_measurement_active", default=False)
 
 
+MasteryStage = Literal["loop", "preparation", "question_check", "grading", "summary"]
+_stage: ContextVar[MasteryStage | None] = ContextVar("mastery_stage", default=None)
+
+
+@contextmanager
+def mastery_stage(stage: MasteryStage) -> Iterator[None]:
+    """Attribute nested model calls without mutating a shared turn collector."""
+    token = _stage.set(stage)
+    try:
+        yield
+    finally:
+        _stage.reset(token)
+
+
 class CallMeasurement:
     def __init__(self, *, model: str = "", provider: str = "", messages: Any = None):
         self.enabled = not measurement_active.get()
         self.collector = current_usage.get() if self.enabled else None
         self.call_id = uuid.uuid4().hex
+        self.stage = _stage.get()
+        if self.stage is None and self.collector and self.collector.source == "mastery_path":
+            self.stage = "loop"
         self.started_at = time.time()
         self.ledger = None
         if self.enabled:
@@ -180,6 +199,12 @@ class CallMeasurement:
                 else None
             ),
         }
+        if self.stage is not None:
+            record["mastery_stage"] = self.stage
+            cached = counts.get("cache_read_input_tokens")
+            record["cache_miss_input_tokens"] = (
+                counts["prompt_tokens"] - cached if cached is not None else None
+            )
         if self.collector is not None:
             self.collector.calls.append(record)
         if self.ledger is not None:
