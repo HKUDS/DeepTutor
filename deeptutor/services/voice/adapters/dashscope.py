@@ -30,6 +30,7 @@ from deeptutor.services.voice.base import (
 )
 from deeptutor.services.voice.config import STTConfig, TTSConfig
 from deeptutor.services.voice.options import is_qwen_audio_tts
+from deeptutor.utils.process import no_window_kwargs
 
 _TTS_PATH = "services/aigc/multimodal-generation/generation"
 _QWEN_AUDIO_TTS_PATH = "services/audio/tts/SpeechSynthesizer"
@@ -385,6 +386,7 @@ class DashScopeSTTAdapter(BaseSTTAdapter):
                     str(target),
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
+                    **no_window_kwargs(),
                 )
             except OSError as exc:
                 raise VoiceProviderError(

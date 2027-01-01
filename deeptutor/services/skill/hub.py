@@ -61,6 +61,7 @@ import httpx
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.subagent.process import resolve_cli_command
 from deeptutor.utils.archive_digest import member_path
+from deeptutor.utils.process import no_window_kwargs
 
 from .service import SkillImportError, SkillInstallResult, SkillService
 
@@ -573,6 +574,7 @@ class CommandProvider:
                 text=True,
                 timeout=_FETCH_CMD_TIMEOUT,
                 check=False,
+                **no_window_kwargs(),
             )
             if completed.returncode != 0:
                 raise HubError(

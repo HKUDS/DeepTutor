@@ -105,6 +105,7 @@ from deeptutor.services.subagent.types import (
     DetectResult,
     SubagentEvent,
 )
+from deeptutor.utils.process import no_window_kwargs
 
 logger = logging.getLogger(__name__)
 
@@ -363,6 +364,7 @@ async def _spawn_host(command: list[str], *, cwd: str | None) -> asyncio.subproc
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
+            **no_window_kwargs(),
         )
     except FileNotFoundError as exc:
         raise AcpHostError(

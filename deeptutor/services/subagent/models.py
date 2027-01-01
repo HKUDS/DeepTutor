@@ -50,6 +50,7 @@ from deeptutor.services.subagent.process import (
     resolve_cli_command,
 )
 from deeptutor.services.subagent.registry import get_backend
+from deeptutor.utils.process import no_window_kwargs
 
 logger = logging.getLogger(__name__)
 
@@ -318,6 +319,7 @@ async def _list_antigravity_models(cli_command: str) -> list[ModelOption]:
         "stdin": asyncio.subprocess.DEVNULL,
         "stdout": asyncio.subprocess.PIPE,
         "stderr": asyncio.subprocess.DEVNULL,
+        **no_window_kwargs(),
     }
     if os.name == "posix":
         spawn_kwargs["start_new_session"] = True
@@ -435,6 +437,7 @@ async def _list_cli_models(cli_command: str, *, refresh: bool = False) -> list[M
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
+            **no_window_kwargs(),
         )
         out, _ = await asyncio.wait_for(process.communicate(), timeout=60.0 if refresh else 20.0)
     except FileNotFoundError:
