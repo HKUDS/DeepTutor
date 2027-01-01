@@ -2348,8 +2348,9 @@ export default function ChatWorkspace() {
       }
       // Clipboard data must be written synchronously. The Markdown loader
       // already has KaTeX available once the transcript displays formulas.
+      const range = selection.getRangeAt(0);
       const math = encodeChatMathSelection(
-        selection.getRangeAt(0),
+        range,
         getMarkdownMathPlugins()?.renderToString,
       );
       if (math) {
@@ -2358,8 +2359,14 @@ export default function ChatWorkspace() {
         event.preventDefault();
         return;
       }
-      const remapped = textFromDomSelection(selection);
-      const raw = normalizeSelectedText(selection.toString());
+      const ancestor = range.commonAncestorContainer;
+      const element = ancestor instanceof Element ? ancestor : ancestor.parentElement;
+      const spansTable = Boolean(element?.closest("table") ||
+        Array.from(element?.querySelectorAll("table") ?? []).some(table => range.intersectsNode(table)));
+      const remapped = textFromDomSelection(selection, spansTable);
+      // Chromium's selection text includes native row and column separators.
+      // Compare with the same text source the KaTeX fallback uses.
+      const raw = normalizeSelectedText(spansTable ? range.toString() : selection.toString(), spansTable);
       if (!remapped || remapped === raw) return;
       event.clipboardData.setData("text/plain", remapped);
       event.preventDefault();
