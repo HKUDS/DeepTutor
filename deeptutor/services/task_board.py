@@ -226,14 +226,16 @@ class TaskBoardStore:
                 return 0
             return row[0] if row else 0
 
-    def create(self, payload: CreateCard, workspace_id: str | None = None) -> TaskBoard:
+    def create(
+        self, payload: CreateCard, workspace_id: str | None = None, *, card_id: str | None = None
+    ) -> TaskBoard:
         now = datetime.now(timezone.utc).isoformat()
         with closing(self._connect()) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
             connection.execute(
                 "INSERT INTO cards (id,title,note,status,archived,created_at,updated_at,workspace_id,due_date) VALUES (?,?,?,'todo',0,?,?,?,?)",
                 (
-                    uuid4().hex,
+                    card_id or uuid4().hex,
                     payload.title,
                     payload.note,
                     now,

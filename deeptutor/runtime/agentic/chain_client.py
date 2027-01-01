@@ -12,7 +12,7 @@ stream is consumed.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any, Iterable, Sequence
+from typing import Any, Iterable, Literal, Sequence
 
 from deeptutor.runtime.agentic.client import (
     LLMClientConfig,
@@ -21,8 +21,7 @@ from deeptutor.runtime.agentic.client import (
 )
 from deeptutor.services.llm import failover
 from deeptutor.services.llm.request_compat import (
-    is_reasoning_effort_tools_incompatible,
-    without_reasoning_effort,
+    apply_reasoning_effort_tools_retry,
 )
 
 #: Request fields the loop derives from the *primary's* binding and model
@@ -53,6 +52,17 @@ def _client_config(candidate: failover.Candidate, *, template: LLMClientConfig) 
     )
 
 
+class _PooledClient:
+    """Resolve on use so building the chain cannot evict its own primary."""
+
+    def __init__(self, config: LLMClientConfig) -> None:
+        self._config = config
+
+    @property
+    def chat(self) -> Any:
+        return build_openai_client(self._config).chat
+
+
 class ChainClient:
     """OpenAI facade that can move to the next healthy candidate on demand."""
 
@@ -64,6 +74,7 @@ class ChainClient:
         owner_id: str,
         template: LLMClientConfig | None = None,
         temperature: float | None = None,
+        starts_on_backup: bool = False,
     ) -> None:
         self._candidates = list(candidates)
         self._clients = list(clients)
@@ -72,13 +83,12 @@ class ChainClient:
         # other config gets the model-scoped request fields rebuilt for it.
         self._template = template
         self._temperature = temperature
-        # Candidates that rejected reasoning effort together with tools. The
-        # rebuild below would otherwise add their configured effort back on
-        # the caller's retry without it.
-        self._omit_reasoning_effort: set[int] = set()
+        # A provider's compatibility mode applies only to that candidate.
+        self._reasoning_retry: dict[int, Literal["omit", "none"]] = {}
         # What the active client was last asked to send, after the rebuild.
         self.last_request_kwargs: dict[str, Any] | None = None
         self._index = 0
+        self._starts_on_backup = starts_on_backup
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 
     @property
@@ -106,20 +116,14 @@ class ChainClient:
         if model:
             kwargs["model"] = model
         kwargs = self._retarget_model_kwargs(kwargs)
-        if self._index > 0 and isinstance(kwargs.get("messages"), list):
+        if (self._index > 0 or self._starts_on_backup) and isinstance(kwargs.get("messages"), list):
             # Another provider's private replay state must not reach this one.
             kwargs["messages"] = failover.drop_foreign_message_state(kwargs["messages"])
+            # Unlike a generic retry, a standby can belong to another company.
+            for row in kwargs["messages"]:
+                row.pop("reasoning_content", None)
         self.last_request_kwargs = kwargs
-        try:
-            response = await self._clients[self._index].chat.completions.create(**kwargs)
-        except Exception as exc:
-            if (
-                kwargs.get("tools")
-                and without_reasoning_effort(kwargs) is not None
-                and is_reasoning_effort_tools_incompatible(exc)
-            ):
-                self._omit_reasoning_effort.add(self._index)
-            raise
+        response = await self._clients[self._index].chat.completions.create(**kwargs)
         # Reaching a provider successfully clears its failure ladder, so the
         # cooldown does not escalate after a recovered blip.
         self.record_success()
@@ -160,8 +164,9 @@ class ChainClient:
             candidate_kwargs.pop("max_tokens", None)
             candidate_kwargs.pop("max_completion_tokens", None)
         retargeted.update(candidate_kwargs)
-        if self._index in self._omit_reasoning_effort:
-            retargeted = without_reasoning_effort(retargeted) or retargeted
+        mode = self._reasoning_retry.get(self._index)
+        if mode is not None and retargeted.get("tools"):
+            retargeted = apply_reasoning_effort_tools_retry(retargeted, mode) or retargeted
         return retargeted
 
     def advance(self) -> failover.Candidate | None:
@@ -191,20 +196,16 @@ class ChainClient:
                     pass
 
 
-def reasoning_effort_retry_kwargs(client: Any, kwargs: dict[str, Any]) -> dict[str, Any] | None:
-    """Request for the retry after an effort-with-tools rejection, or ``None``.
-
-    Whether a retry can help depends on what the active client actually sent.
-    A ``ChainClient`` rebuilds reasoning effort for a backup, so the caller's
-    ``kwargs`` can lack effort that was sent (primary on Auto) or carry the
-    primary's effort instead of the backup's.
-    """
-    sent = getattr(client, "last_request_kwargs", None)
-    if not isinstance(sent, dict):
-        return without_reasoning_effort(kwargs)
-    if without_reasoning_effort(sent) is None:
-        return None
-    return without_reasoning_effort(kwargs) or dict(kwargs)
+def reasoning_effort_retry_kwargs(
+    client: Any, kwargs: dict[str, Any], mode: Literal["omit", "none"]
+) -> dict[str, Any] | None:
+    """Retry only when the outgoing candidate request will actually change."""
+    if isinstance(client, ChainClient) and client.last_request_kwargs is not None:
+        if apply_reasoning_effort_tools_retry(client.last_request_kwargs, mode) is None:
+            return None
+        client._reasoning_retry[client._index] = mode
+        return apply_reasoning_effort_tools_retry(kwargs, mode) or dict(kwargs)
+    return apply_reasoning_effort_tools_retry(kwargs, mode)
 
 
 def build_chain_client(
@@ -235,17 +236,16 @@ def build_chain_client(
         # Everything is cooling down: give the primary one more chance rather
         # than turning the turn into a "no candidate" error.
         return build_openai_client(template)
-    if len(healthy) == 1 and healthy[0].config is template:
-        return build_openai_client(template)
-    # A single usable candidate may well be the backup (primary cooling). The
-    # caller still builds its request for the template's model, so the backup
-    # goes through ChainClient too: it swaps in the backup's own model name and
-    # request parameters instead of asking it for the primary's.
-    clients = [build_openai_client(_client_config(item, template=template)) for item in healthy]
+    starts_on_backup = healthy[0] is not chain[0]
+    if len(healthy) == 1 and not starts_on_backup and healthy[0].config is template:
+        return build_openai_client(_client_config(healthy[0], template=template))
+    # A sole standby still needs its own route, budget and private-state guard.
+    clients = [_PooledClient(_client_config(item, template=template)) for item in healthy]
     return ChainClient(
         healthy,
         clients,
         owner_id=resolved_owner,
+        starts_on_backup=starts_on_backup,
         template=template,
         temperature=temperature,
     )

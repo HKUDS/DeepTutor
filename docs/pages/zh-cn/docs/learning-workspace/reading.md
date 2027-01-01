@@ -10,11 +10,11 @@ quadrant: how-to
 
 ## 在哪里
 
-从左侧栏的**学习 → 沉浸式阅读**进入（或访问 `/learning/reading`）。先展示**合集**资料库；打开合集，当前素材就在阅读助手旁展开。
+从左侧栏的**学习 → 沉浸式阅读**进入（**学习**顶部标签页之一，或访问 `/learning/reading`）。它是统一的阅读与媒体库，集中管理 **PDF、EPUB、网页、视频与音频**（已整合原独立的视频观看入口）；打开任意合集，当前素材就会在阅读助手旁展开。
 
 ![阅读集合](/screenshots/dev/reading.png)
 
-阅读助手是为阅读组装的 Home 聊天界面：它直接复用消息列表、输入框、Activity 抽屉和对话大纲，不再维护独立聊天实现。只有当前素材、选区、关联对话与页面提示留在 Reading。
+阅读助手是为阅读组装的聊天界面：它直接复用消息列表、输入框、Activity 抽屉和对话大纲，不再维护独立聊天实现。只有当前素材、选区、关联对话与页面提示留在 Reading。
 
 用 **New collection** 一次加入一份或多份素材，也可重开已有合集。素材显示为标签页；切换时阅读器与助手的当前来源一起切换，还能留在合集内继续添加。
 
@@ -81,7 +81,7 @@ quadrant: how-to
 
 - **阅读素材不是知识库。** 它不切块、不做向量、不建索引。一份文档也就几百个单元文件，线性扫一遍是毫秒级的——而且每条命中都保留精确的来源 locator，向量库做不到这点。
 - **该用知识库的时候**：你想让一个问题横跨很多文档，或者想让这些材料对书本、学习笔记本和伙伴都保持可用。**该用沉浸式阅读的时候**：你正在读**这一份**文档，并希望当前页、章、幻灯片或小节保持准确——PDF 还会保留真实物理页码。
-- **阅读对话归属于它所在的工作区。** 它们在左侧栏按工作区分组；重新打开时会回到 `/learning/reading/<workspaceId>/sessions/<sessionId>`，让阅读器、当前素材、大纲与引用继续跟着对话，而不是落到 Home 后丢掉这些上下文。
+- **阅读对话归属于它所在的工作区。** 它们会带着阅读图标出现在侧栏**最近对话**中；重新打开时会回到 `/learning/reading/<workspaceId>/sessions/<sessionId>`，让阅读器、当前素材、大纲与引用继续跟着对话，而不是退回到普通聊天界面丢失上下文。
 
 ## CLI
 
@@ -93,7 +93,7 @@ deeptutor run immersive_reading "Summarise the method section"
 
 ## 参见
 
-- [主页](/zh-cn/docs/learning-workspace/chat/)——这个能力所运行的循环
+- [聊天](/zh-cn/docs/learning-workspace/chat/)——这个能力所运行的循环
 - [知识中心](/zh-cn/docs/learning-workspace/knowledge/)——建一整个语料库的索引，而不是读一份文档
 - [资料](/zh-cn/docs/learning-workspace/resources/)——把读到的东西存进笔记本
 - [服务端 API](/zh-cn/docs/developers/reference/http-api/#沉浸式阅读)——`/api/reading` 接口

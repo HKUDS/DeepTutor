@@ -54,7 +54,7 @@ class SyncOwnership:
             handle.close()
             if exc.errno in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
                 raise SyncBusyError(
-                    "A previous web sync or deletion worker still owns this knowledge base. "
+                    "A previous sync or indexing worker still owns this knowledge base. "
                     "Wait for it to finish before retrying."
                 ) from exc
             raise
@@ -66,6 +66,9 @@ class SyncOwnership:
                 handle.close()
 
     async def __aenter__(self):
+        return await self.acquire()
+
+    async def acquire(self):
         try:
             await asyncio.to_thread(self._acquire)
         except BaseException:
@@ -86,7 +89,8 @@ class SyncOwnership:
             self._active = False
             self._release_if_idle()
 
-    async def remove(self, operation, *args):
+    def retain(self):
+        """Keep ownership past close() until the returned function is called once."""
         with self._mutex:
             if not self._active or self._handle is None:
                 raise RuntimeError("Web sync no longer owns this knowledge base")
@@ -96,6 +100,11 @@ class SyncOwnership:
             with self._mutex:
                 self._workers -= 1
                 self._release_if_idle()
+
+        return release
+
+    async def remove(self, operation, *args):
+        release = self.retain()
 
         def work():
             try:
@@ -108,6 +117,7 @@ class SyncOwnership:
         except BaseException:
             release()
             raise
-        # A cancelled caller must not cancel the future or discard late errors.
         worker.add_done_callback(lambda future: None if future.cancelled() else future.exception())
-        return await asyncio.shield(worker)
+        # Wait without propagating cancellation or adding shield's late-error logger.
+        await asyncio.wait({worker})
+        return worker.result()

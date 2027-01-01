@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from types import SimpleNamespace
 from typing import Any
 
@@ -123,6 +124,55 @@ async def test_rate_limited_primary_continues_on_the_declared_backup() -> None:
     assert failover.REGISTRY.is_available("u1", primary) is False
     codes = [getattr(e, "metadata", {}).get("error_code") for e in events]
     assert "provider_failover" in codes
+
+
+async def _answer(client: Any, monkeypatch: pytest.MonkeyPatch, *, retries: int) -> str:
+    from deeptutor.agents.loop import agent_loop
+
+    async def no_wait(_seconds: float) -> None:
+        return None
+
+    limits = {"llm_chat_max_retries": retries}
+    monkeypatch.setattr(agent_loop, "harness_limit", limits.__getitem__)
+    monkeypatch.setattr(agent_loop, "_PROVIDER_RETRY_DELAYS", (0, 0))
+    monkeypatch.setattr(agent_loop, "_RATE_LIMIT_RETRY_DELAYS", (0, 0))
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.registry = _Registry()
+    pipeline._compose_enabled_tools = lambda _context: []  # type: ignore[method-assign]
+    pipeline._build_openai_client = lambda: client  # type: ignore[method-assign]
+    result = await pipeline.run(
+        UnifiedContext(session_id="s1", user_message="hi", enabled_tools=[]), StreamBus()
+    )
+    return str(result)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retries", [0, 2])
+async def test_every_model_of_a_long_chain_gets_its_call(monkeypatch, retries) -> None:
+    """The last switch used to end the turn without calling the model it chose."""
+    candidates = [
+        failover.Candidate(name, f"m-{name}", None)  # type: ignore[arg-type]
+        for name in ("primary", "second", "third", "fourth")
+    ]
+    failing = [_FailingClient(LLMRateLimitError("429")) for _ in range(3)]
+    working = _StreamingClient()
+    client = ChainClient(candidates, [*failing, working], owner_id="u1")
+
+    await _answer(client, monkeypatch, retries=retries)
+
+    assert [item.calls for item in failing] == [1, 1, 1]
+    assert working.calls == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retries", [0, 1, 4])
+async def test_a_single_model_is_retried_as_often_as_the_setting_says(monkeypatch, retries) -> None:
+    client = _FailingClient(ConnectionError("connection reset by peer"))
+
+    with contextlib.suppress(Exception):
+        await _answer(client, monkeypatch, retries=retries)
+
+    assert client.calls == retries + 1
 
 
 def test_chain_starts_from_the_turn_model_not_the_catalog_default(monkeypatch) -> None:
@@ -283,8 +333,9 @@ async def test_cooling_primary_sends_the_next_turn_to_the_backup_model(monkeypat
 
     client = chain_module.build_chain_client(template, owner_id="u1")
 
-    assert [config.model for config in built] == ["gpt-4o-mini"]
+    assert built == []  # Clients are pooled lazily on the first request.
     await client.chat.completions.create(**_primary_request())
+    assert [config.model for config in built] == ["gpt-4o-mini"]
     _assert_backup_request(recorder.requests[-1])
 
 
@@ -409,3 +460,119 @@ async def test_backup_rejecting_effort_with_tools_retries_without_effort(
     assert [tool["function"]["name"] for tool in sent[1]["tools"]] == ["web_search"]
     streamed = "".join(str(getattr(event, "content", "") or "") for event in events)
     assert "Answered by the backup." in streamed
+
+
+@pytest.mark.asyncio
+async def test_only_available_backup_keeps_route_and_strips_foreign_state(monkeypatch):
+    from deeptutor.runtime.agentic import chain_client
+    from deeptutor.runtime.agentic.client import LLMClientConfig
+
+    template = LLMClientConfig(binding="openai", model="primary", api_key="x", base_url="http://a")
+    primary = failover.Candidate("a", "primary", template)
+    backup = failover.Candidate(
+        "b", "standby", SimpleNamespace(model="standby", context_window=8192)
+    )
+    monkeypatch.setattr(
+        failover.REGISTRY, "is_available", lambda owner, candidate: candidate is backup
+    )
+
+    async def create(**kwargs):
+        return kwargs
+
+    monkeypatch.setattr(
+        chain_client,
+        "build_openai_client",
+        lambda config: SimpleNamespace(
+            chat=SimpleNamespace(completions=SimpleNamespace(create=create))
+        ),
+    )
+    client = chain_client.build_chain_client(
+        template, owner_id="test", candidates=[primary, backup]
+    )
+    assert client.current.config.context_window == 8192
+    response = await client.chat.completions.create(
+        model="primary",
+        messages=[
+            {
+                "role": "assistant",
+                "content": "public",
+                "reasoning_content": "private",
+                "_provider_response_state": {"secret": True},
+            }
+        ],
+    )
+    assert response["model"] == "standby"
+    assert response["messages"] == [{"role": "assistant", "content": "public"}]
+
+
+@pytest.mark.asyncio
+async def test_chat_does_not_switch_away_from_a_paused_operation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from deeptutor.services.llm.config import LLMConfig
+    from deeptutor.services.llm.exceptions import LLMOperationPaused
+
+    primary = failover.Candidate(
+        "p0", "m0", LLMConfig(model="m0", api_key="test", provider_name="openai")
+    )
+    backup = failover.Candidate(
+        "p1", "m1", LLMConfig(model="m1", api_key="test", provider_name="openai")
+    )
+    paused = _FailingClient(LLMOperationPaused("pending"))
+    working = _StreamingClient()
+    client = ChainClient([primary, backup], [paused, working], owner_id="u1")
+
+    with pytest.raises(LLMOperationPaused):
+        await _answer(client, monkeypatch, retries=2)
+    assert paused.calls == 1 and working.calls == 0
+    assert failover.REGISTRY.is_available("u1", primary)
+
+
+@pytest.mark.asyncio
+async def test_long_chain_does_not_evict_a_healthy_primary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Building unused backups must not close the primary before its first call."""
+    import asyncio
+
+    from deeptutor.runtime.agentic import client as pool
+    from deeptutor.runtime.agentic.chain_client import build_chain_client
+    from deeptutor.services.llm.config import LLMConfig
+
+    built: list[str] = []
+    closed: set[str] = set()
+
+    def build(config, **_kwargs):
+        model = config.model
+        built.append(model)
+
+        async def create(**kwargs):
+            assert model not in closed
+            return model
+
+        async def close():
+            closed.add(model)
+
+        return SimpleNamespace(
+            chat=SimpleNamespace(completions=SimpleNamespace(create=create)),
+            close=close,
+        )
+
+    monkeypatch.setattr(pool, "_build_openai_client", build)
+    template = pool.LLMClientConfig(binding="openai", model="m0", api_key="k", base_url="http://x")
+    candidates = [
+        failover.Candidate(
+            f"p{i}",
+            f"m{i}",
+            LLMConfig(model=f"m{i}", api_key="test", provider_name="openai"),
+        )
+        for i in range(failover.MAX_CANDIDATES)
+    ]
+    await pool.close_agentic_client_pool()
+    try:
+        chain = build_chain_client(template, candidates=candidates, owner_id="u1")
+        await asyncio.sleep(0)
+        assert await chain.chat.completions.create() == "m0"
+        assert built == ["m0"]
+    finally:
+        await pool.close_agentic_client_pool()

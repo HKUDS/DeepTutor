@@ -157,3 +157,45 @@ def test_build_book_context_reports_missing_refs() -> None:
 
     assert result.text == ""
     assert result.warnings == ["book_not_found:missing"]
+
+
+def test_book_sections_follow_resolved_pages_and_share_the_text_budget(tmp_path) -> None:
+    from deeptutor.book.storage import BookStorage
+    from deeptutor.services.path_service import PathService
+
+    storage = BookStorage(path_service=PathService(workspace_root=tmp_path))
+    for book_id in ("first", "empty", "last"):
+        storage.save_book(Book(id=book_id, title=book_id))
+        if book_id != "empty":
+            storage.save_page(Page(id="p", book_id=book_id, title=book_id * 30))
+    refs = [{"book_id": key, "page_ids": ["p"]} for key in ("first", "empty", "last")]
+
+    full = build_book_context(refs, storage=storage)
+    assert full.references == refs
+    assert full.warnings == ["page_not_found:empty:p"]
+    assert list(full.sections) == ["first", "last"]
+    assert full.sections["last"].startswith("# Book: last")
+    assert "\n\n---\n\n".join(full.sections.values()) == full.text
+
+    clipped = build_book_context(refs, storage=storage, max_chars=100)
+    assert list(clipped.sections) == ["first"]
+    assert clipped.sections["first"] == clipped.text
+    assert clipped.text.endswith("...[truncated]")
+    assert len(clipped.text) <= 100
+
+    limit = len(full.sections["first"]) + 100
+    partial = build_book_context(refs, storage=storage, max_chars=limit)
+    assert partial.sections["first"] == full.sections["first"]
+    assert partial.sections["last"].endswith("...[truncated]")
+    assert "\n\n---\n\n".join(partial.sections.values()) == partial.text
+    assert len(partial.text) <= limit
+
+    # Cutting between sources must not leave a partial Markdown rule.
+    boundary = build_book_context(refs, storage=storage, max_chars=len(full.sections["first"]) + 43)
+    assert list(boundary.sections) == ["first"]
+    assert boundary.text == boundary.sections["first"]
+    assert boundary.text.startswith(full.sections["first"])
+
+    tiny = build_book_context(refs, storage=storage, max_chars=8)
+    assert not tiny.sections
+    assert len(tiny.text) <= 8

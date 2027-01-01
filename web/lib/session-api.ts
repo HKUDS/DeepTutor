@@ -1,11 +1,12 @@
 import type { BranchSelections, MessageId } from "./message-branches";
 import { clearFailedSubmission } from "@/lib/failed-submissions";
+import { clearResearchMarkers } from "@/lib/research-submissions";
 import { scopedUrl } from "@/lib/workspace-scope";
 import { notifySessionsChanged } from "@/lib/session-events";
 import { apiFetch, apiUrl } from "@/lib/api";
 import { invalidateClientCache, withClientCache } from "@/lib/client-cache";
 import type { LLMSelection, StreamEvent } from "@/features/chat/model/protocol";
-import { browserReturnPath, loginHref } from "@/shared/auth/return-url";
+import { browserReturnPath, isAuthPage, loginHref } from "@/shared/auth/return-url";
 
 /** Fail closed when the configured backend cannot fence an uncertain send. */
 export async function supportsSubmissionReplacement(): Promise<boolean> {
@@ -116,6 +117,8 @@ export interface SessionPreferences {
   /** Who the conversation is handed to — `partner:<id>` / `subagent:<name>`;
    *  "" / absent when DeepTutor answers. Rewritten with every turn. */
   answer_by?: string;
+  consult_partner_id?: string;
+  subagent_consult_budget?: number;
   /** What this conversation narrowed its skill / MCP reach to. Absent or empty
    *  means it inherits everything its workspace allows. */
   skills?: string[];
@@ -227,8 +230,12 @@ export interface QuizResultItem {
   result?: "correct" | "incorrect" | "partial" | "ungraded";
 }
 
-async function expectJson<T>(response: Response): Promise<T> {
-  if (response.status === 401 && typeof window !== "undefined") {
+export async function expectJson<T>(response: Response): Promise<T> {
+  if (
+    response.status === 401 &&
+    typeof window !== "undefined" &&
+    !isAuthPage(window.location.pathname)
+  ) {
     window.location.href = loginHref(browserReturnPath(window.location));
     return new Promise(() => {});
   }
@@ -501,6 +508,7 @@ export async function deleteSession(sessionId: string, workspaceId?: string): Pr
   const data = await expectJson<{ deleted: boolean }>(response);
   if (!data.deleted) throw new Error("Session was not deleted");
   clearFailedSubmission(sessionId);
+  clearResearchMarkers(sessionId);
   invalidateClientCache("sessions:");
   notifySessionsChanged();
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { notify } from "@/lib/notifications";
 import {
   addEntryToCategory,
@@ -19,23 +20,16 @@ import {
   type NotebookEntry,
   type QuestionBankStats,
   type QuestionBankMaterial,
-  type AssessmentSource,
-  type ScoreTrend,
 } from "@/lib/notebook-api";
+import {
+  readBankList,
+  writeBankList,
+  type BankScope,
+  type BankSort,
+  type ReviewFilters,
+} from "./bank-list-query";
 
-/**
- * What the learner is currently looking at.
- *
- * A discriminated union rather than two independent pieces of state: a
- * filter and a category are two views of the same axis, and holding them
- * separately makes "wrong answers, but also inside category 3, but also
- * uncategorized" representable when it is not a real thing.
- */
-export type BankScope =
-  | { kind: "all" | "wrong" | "unresolved" | "bookmarked" | "uncategorized" }
-  | { kind: "category"; categoryId: number };
-
-export type BankSort = "recent" | "oldest";
+export type { BankScope, BankSort, ReviewFilters };
 
 /** Entries fetched per page. The bank is a review surface, not a feed. */
 const PAGE_SIZE = 60;
@@ -43,18 +37,11 @@ const SEARCH_DEBOUNCE_MS = 250;
 
 export const DEFAULT_SCOPE: BankScope = { kind: "all" };
 
-export interface ReviewFilters {
-  source: AssessmentSource | "";
-  materialId: string;
-  scoreTrend: ScoreTrend | "";
-}
-
 /** Build the question filter for the selected view. */
-export function buildQuestionBankFilter(
+export function questionBankScope(
   scope: BankScope,
   filters: ReviewFilters,
   search: string,
-  sort: BankSort,
 ) {
   return {
     category_id: scope.kind === "category" ? scope.categoryId : undefined,
@@ -66,6 +53,17 @@ export function buildQuestionBankFilter(
     resolved: scope.kind === "unresolved" ? false : undefined,
     score_trend: filters.scoreTrend || undefined,
     search: search || undefined,
+  };
+}
+
+export function buildQuestionBankFilter(
+  scope: BankScope,
+  filters: ReviewFilters,
+  search: string,
+  sort: BankSort,
+) {
+  return {
+    ...questionBankScope(scope, filters, search),
     sort,
     limit: PAGE_SIZE,
   };
@@ -81,6 +79,8 @@ export interface QuestionBankController {
   reviewFilters: ReviewFilters;
   sort: BankSort;
   searchInput: string;
+  /** This list as query parameters, for links that lead back to it. */
+  listQuery: string;
   loading: boolean;
   /** True while re-fetching an already-rendered list (keeps content visible). */
   refreshing: boolean;
@@ -123,12 +123,6 @@ const EMPTY_STATS: QuestionBankStats = {
   uncategorized: 0,
 };
 
-const EMPTY_FILTERS: ReviewFilters = {
-  source: "",
-  materialId: "",
-  scoreTrend: "",
-};
-
 /**
  * Owns every piece of question-bank state so the views stay presentational.
  *
@@ -138,22 +132,27 @@ const EMPTY_FILTERS: ReviewFilters = {
  *    several counters at once;
  *  - a re-fetch never blanks the list — `refreshing` dims it instead, so
  *    filing a question does not make the page jump.
+ *
+ * What the list shows is mirrored into the address (see ``bank-list-query``),
+ * so it survives a remount, Back, a refresh and a trip through the editor.
  */
 export function useQuestionBank(
   options: { mistakesOnly?: boolean } = {},
 ): QuestionBankController {
   const mistakesOnly = options.mistakesOnly ?? false;
-  const [page, setPage] = useState(0);
+  const address = useSearchParams();
+  const [initial] = useState(() => readBankList(new URLSearchParams(address ?? undefined)));
+  const [page, setPage] = useState(initial.page);
   const [items, setItems] = useState<NotebookEntry[]>([]);
   const [total, setTotal] = useState(0);
   const [categories, setCategories] = useState<NotebookCategory[]>([]);
   const [stats, setStats] = useState<QuestionBankStats>(EMPTY_STATS);
   const [materials, setMaterials] = useState<QuestionBankMaterial[]>([]);
-  const [scope, setScopeState] = useState<BankScope>(DEFAULT_SCOPE);
-  const [reviewFilters, setReviewFiltersState] = useState<ReviewFilters>(EMPTY_FILTERS);
-  const [sort, setSort] = useState<BankSort>("recent");
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
+  const [scope, setScopeState] = useState<BankScope>(initial.scope);
+  const [reviewFilters, setReviewFiltersState] = useState<ReviewFilters>(initial.filters);
+  const [sort, setSort] = useState<BankSort>(initial.sort);
+  const [searchInput, setSearchInput] = useState(initial.search);
+  const [search, setSearch] = useState(initial.search.trim());
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -166,12 +165,49 @@ export function useQuestionBank(
   const requestSeq = useRef(0);
 
   useEffect(() => {
+    // Only a changed search starts over at page one; a restored one must not.
+    if (searchInput.trim() === search) return;
     const timer = setTimeout(() => {
       setSearch(searchInput.trim());
       setPage(0);
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [searchInput]);
+  }, [searchInput, search]);
+
+  const listQuery = useMemo(
+    () =>
+      writeBankList(new URLSearchParams(), {
+        scope,
+        filters: reviewFilters,
+        search,
+        sort,
+        page,
+      }).toString(),
+    [scope, reviewFilters, search, sort, page],
+  );
+  const addressQuery = useRef(listQuery);
+  useEffect(() => {
+    if (addressQuery.current === listQuery) return;
+    addressQuery.current = listQuery;
+    const url = new URL(window.location.href);
+    url.search = writeBankList(url.searchParams, readBankList(new URLSearchParams(listQuery))).toString();
+    window.history.replaceState(null, "", url);
+  }, [listQuery]);
+  // A link or Back can change the address under a mounted list; follow it. The
+  // window is read because `address` may still be catching up with our writes.
+  useEffect(() => {
+    const next = readBankList(new URLSearchParams(window.location.search));
+    const query = writeBankList(new URLSearchParams(), next).toString();
+    if (addressQuery.current === query) return;
+    addressQuery.current = query;
+    setSelectedIds(new Set());
+    setScopeState(next.scope);
+    setReviewFiltersState(next.filters);
+    setSearchInput(next.search);
+    setSearch(next.search.trim());
+    setSort(next.sort);
+    setPage(next.page);
+  }, [address]);
 
   const loadEntries = useCallback(async () => {
     const seq = ++requestSeq.current;
@@ -184,8 +220,10 @@ export function useQuestionBank(
         offset: page * PAGE_SIZE,
       });
       if (seq !== requestSeq.current) return;
-      if (response.items.length === 0 && page > 0 && response.total > 0) {
-        setPage(value => value - 1);
+      if (response.items.length === 0 && page > 0) {
+        // Rows were removed, or the address names a page that never existed.
+        const last = Math.max(0, Math.ceil(response.total / PAGE_SIZE) - 1);
+        setPage(Math.min(last, page - 1));
         return;
       }
       setItems(response.items);
@@ -217,9 +255,27 @@ export function useQuestionBank(
       getQuestionBankStats(),
       listQuestionBankMaterials(),
     ]);
-    if (nextCategories.status === "fulfilled") setCategories(nextCategories.value);
+    // A tag or material the address remembers may be gone by now. Left in
+    // place it would empty the list with nothing on screen to explain why.
+    if (nextCategories.status === "fulfilled") {
+      const known = nextCategories.value;
+      setCategories(known);
+      setScopeState(prev =>
+        prev.kind === "category" && !known.some(item => item.id === prev.categoryId)
+          ? DEFAULT_SCOPE
+          : prev,
+      );
+    }
     if (nextStats.status === "fulfilled") setStats(nextStats.value);
-    if (nextMaterials.status === "fulfilled") setMaterials(nextMaterials.value);
+    if (nextMaterials.status === "fulfilled") {
+      const known = nextMaterials.value;
+      setMaterials(known);
+      setReviewFiltersState(prev =>
+        prev.materialId && !known.some(item => item.material_id === prev.materialId)
+          ? { ...prev, materialId: "" }
+          : prev,
+      );
+    }
   }, []);
 
   useEffect(() => {
@@ -437,8 +493,9 @@ export function useQuestionBank(
       reviewFilters,
       sort,
       searchInput,
+      listQuery,
       loading,
-      refreshing,
+      refreshing: refreshing || searchInput.trim() !== search,
       error,
       pendingIds,
       selectedIds,
@@ -472,6 +529,8 @@ export function useQuestionBank(
       reviewFilters,
       sort,
       searchInput,
+      search,
+      listQuery,
       loading,
       refreshing,
       error,

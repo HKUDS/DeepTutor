@@ -58,7 +58,7 @@ import { useMeasuredHeight } from '@/hooks/useMeasuredHeight'
 import { useResearchOutlineContinuation } from '@/hooks/useResearchOutlineContinuation'
 import { hasPendingAskUser, REPLY_SENT_AS_NEW_MESSAGE } from '@/lib/ask-user-state'
 import { copyText } from '@/lib/clipboard'
-import { listLLMOptions, type LLMOption } from '@/lib/llm-options'
+import { listLLMOptions, sameLLMSelection, type LLMOption } from '@/lib/llm-options'
 import type { LLMSelection } from '@/features/chat/model/protocol'
 import { notify } from '@/lib/notifications'
 import { createNote, noteRequest, saveNote } from '@/lib/notes-api'
@@ -66,7 +66,9 @@ import Tooltip from '@/shared/ui/Tooltip'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
 import { resultLearningBlock } from '../model/results'
 import { LEARNING_KINDS, learningKind } from '../model/learning-kinds'
+import { leftSuggestions, redactCredentials, withReadableErrors } from '../model/reply-failure'
 import { relativeTime, type NoteThreadView } from '../model/threads'
+import { finalAnswer } from './final-answer'
 import type { NoteCompanionProps } from './note-companion-props'
 
 const COMPOSER_FADE = 'linear-gradient(to bottom, #000 calc(100% - 28px), transparent)'
@@ -155,13 +157,13 @@ function BlockIcon({ kind }: { kind: string | null }) {
   return <Icon size={13} strokeWidth={1.8} aria-hidden />
 }
 
-function resultBlock(message: MessageItem) {
+function resultBlock(message: MessageItem, answer: string) {
   const event = [...(message.events || [])].reverse().find(e => e.type === 'result')
   if (!event) return undefined
   const result = (event.metadata || {}) as Record<string, unknown>
   return resultLearningBlock(
     result,
-    String(result.response || event.content || message.content || '')
+    String(result.response || event.content || answer || '')
   )
 }
 
@@ -214,6 +216,7 @@ function ThreadPanel({
   onSend,
   onMake,
   onRegenerate,
+  onResend,
   onSelect,
   onNewHere,
   onJump,
@@ -228,6 +231,8 @@ function ThreadPanel({
     setLLMSelection,
     deleteTurn,
     editMessage,
+    discardFailedSubmission,
+    retryFailedSubmission,
     switchBranch,
     loadMessageTrace,
     releaseMessageTrace,
@@ -237,7 +242,11 @@ function ThreadPanel({
   const [savedPage, setSavedPage] = useState('')
   const [viewerOpen, setViewerOpen] = useState(false)
   const viewerPanelRef = useRef<SessionViewerPanelHandle | null>(null)
-  const messages = useMemo(() => (bound ? state.messages : []), [bound, state.messages])
+  const messages = useMemo(
+    () => (bound ? state.messages.map(message => withReadableErrors(message, t)) : []),
+    [bound, state.messages, t]
+  )
+  const failed = bound && state.lastTurnFailed
   const streaming = bound && state.isStreaming
   const lastMessage = messages[messages.length - 1]
   const awaitingUserReply = hasPendingAskUser(lastMessage?.events)
@@ -247,12 +256,17 @@ function ThreadPanel({
   /* ── What a reply can become ──────────────────────────────────────── */
   const insertHere = useCallback(
     (message: MessageItem) => {
-      const block = resultBlock(message)
+      const answer = finalAnswer(message)
+      const block = resultBlock(message, answer)
+      if (!answer && !block) {
+        notify(t('This reply has no final answer to add.'))
+        return
+      }
       void noteRequest(`/${pageId}/suggestions`, {
         operation: 'insert',
         // After the line this conversation is about; at the end if it is gone.
         block_id: anchorText === null ? '' : thread.blockId,
-        markdown: message.content,
+        markdown: answer,
         blocks: block ? [block] : undefined,
         explanation: t('Dito'),
       })
@@ -260,19 +274,24 @@ function ThreadPanel({
           onSuggestions()
           notify(t('Added below the line for your review'))
         })
-        .catch(e => setError(String(e)))
+        .catch(e => setError(redactCredentials(String(e))))
     },
     [anchorText, onSuggestions, pageId, t, thread.blockId]
   )
   const saveAsSubpage = useCallback(
     async (message: MessageItem) => {
       try {
-        const block = resultBlock(message)
-        const doc = await createNote(t('Research notes'), pageId, message.content)
+        const answer = finalAnswer(message)
+        const block = resultBlock(message, answer)
+        if (!answer && !block) {
+          notify(t('This reply has no final answer to add.'))
+          return
+        }
+        const doc = await createNote(t('Research notes'), pageId, answer)
         if (block) await saveNote(doc.id, { blocks: [block], expected_revision: doc.revision })
         setSavedPage(doc.id)
       } catch (err) {
-        setError(String(err))
+        setError(redactCredentials(String(err)))
       }
     },
     [pageId, t]
@@ -362,9 +381,11 @@ function ThreadPanel({
           <p>
             {streaming
               ? t('Working…')
-              : current
-                ? relativeTime(current.updated_at, state.language || 'en')
-                : t('New conversation')}
+              : failed
+                ? t('This reply did not finish.')
+                : current
+                  ? relativeTime(current.updated_at, state.language || 'en')
+                  : t('New conversation')}
           </p>
         </div>
         <ThreadSwitcher
@@ -418,7 +439,12 @@ function ThreadPanel({
             sessionId={state.sessionId}
             language={state.language}
             onCopyAssistantMessage={content => copyText(content)}
-            onRegenerateMessage={onRegenerate}
+            // Retrying a failed request takes the model selected now.
+            onRegenerateMessage={failed ? onResend : onRegenerate}
+            canResendLastTurn={failed}
+            onResendLastTurn={onResend}
+            onDiscardFailedSubmission={discardFailedSubmission}
+            onRetryFailedSubmission={retryFailedSubmission}
             onDeleteTurn={deleteTurn}
             selectedBranches={state.selectedBranches}
             onEditMessage={editMessage}
@@ -485,6 +511,8 @@ function ThreadPanel({
           disabled={!bound}
           streaming={streaming}
           awaitingUserReply={awaitingUserReply}
+          failed={failed}
+          suggested={failed && leftSuggestions(lastMessage?.events)}
           hasQuote={Boolean(thread.quote)}
           aboutCard={isCard(anchorKind)}
           focus={focusTarget}
@@ -624,6 +652,8 @@ function ThreadComposer({
   disabled,
   streaming,
   awaitingUserReply,
+  failed,
+  suggested,
   hasQuote,
   aboutCard,
   focus,
@@ -641,12 +671,16 @@ function ThreadComposer({
   disabled: boolean
   streaming: boolean
   awaitingUserReply: boolean
+  /** The last request failed: say what a resend would use. */
+  failed: boolean
+  /** The failed attempt had already proposed edits to the page. */
+  suggested: boolean
   hasQuote: boolean
   aboutCard: boolean
   focus: { label: string; kind: string | null } | null
   onAskFocus: (draft: string) => void
   onDismissFocus: () => void
-  prefill: { id: number; text: string } | null
+  prefill: NoteCompanionProps['prefill']
   make: string | null
   /** The make fills the block being regenerated, not a new one below. */
   again: boolean
@@ -682,7 +716,7 @@ function ThreadComposer({
   const [prefilled, setPrefilled] = useState<number | null>(null)
   if (prefill && prefill.id !== prefilled) {
     setPrefilled(prefill.id)
-    setText(prefill.text)
+    if (!prefill.keepDraft || !text.trim()) setText(prefill.text)
   }
   useEffect(() => {
     if (prefill) requestAnimationFrame(() => input.current?.focus())
@@ -701,6 +735,10 @@ function ThreadComposer({
     el.style.height = `${Math.min(el.scrollHeight, 220)}px`
   }, [text])
   const target = make ? learningKind(make) : null
+  const selector = useRef<HTMLDivElement>(null)
+  const nextModel = options.find(option =>
+    sameLLMSelection(option, llmSelection ?? activeDefault)
+  )
   const canSend =
     !disabled && (text.trim().length > 0 || Boolean(make)) && (!streaming || awaitingUserReply)
   const submit = () => {
@@ -710,6 +748,36 @@ function ThreadComposer({
   }
   return (
     <div className="dt-note-composer" data-disabled={disabled || undefined}>
+      {failed && (
+        <div className="dt-note-composer-recovery" role="group" aria-label={t('Resend')}>
+          <p>
+            {suggested && (
+              <>
+                {t('This attempt already left suggestions on the page. Review them before resending.')}{' '}
+              </>
+            )}
+            {nextModel &&
+              t('Resend will use {{model}} from {{provider}}.', {
+                model: nextModel.model || nextModel.model_name,
+                provider: nextModel.provider_label || nextModel.provider || nextModel.profile_name,
+              })}
+          </p>
+          <button
+            type="button"
+            disabled={optionsState !== 'ready' || !options.length}
+            onClick={() => {
+              const trigger = selector.current?.querySelector<HTMLButtonElement>(
+                'button[aria-expanded="false"]'
+              )
+              trigger?.focus()
+              trigger?.click()
+            }}
+          >
+            {t('Change model')}
+          </button>
+          <Link href="/settings/llm">{t('Open settings')}</Link>
+        </div>
+      )}
       {focus && !target && (
         <div className="dt-note-composer-focus">
           <button
@@ -803,18 +871,20 @@ function ThreadComposer({
           )}
         </div>
         <span className="flex-1" />
-        <ModelSelector
-          options={options}
-          activeDefault={activeDefault}
-          value={llmSelection}
-          loading={optionsState === 'loading'}
-          error={optionsState === 'error'}
-          onChange={onLLMSelectionChange}
-          onRefresh={() => {
-            setOptionsState('loading')
-            void fetchOptions()
-          }}
-        />
+        <div ref={selector}>
+          <ModelSelector
+            options={options}
+            activeDefault={activeDefault}
+            value={llmSelection}
+            loading={optionsState === 'loading'}
+            error={optionsState === 'error'}
+            onChange={onLLMSelectionChange}
+            onRefresh={() => {
+              setOptionsState('loading')
+              void fetchOptions()
+            }}
+          />
+        </div>
         {streaming && !awaitingUserReply ? (
           <Tooltip label={t('Stop')}>
             <button

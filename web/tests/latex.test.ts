@@ -8,6 +8,7 @@ import {
   processLatexContent,
   processMarkdownContent,
 } from "../lib/latex";
+import { normalizeMarkdownForDisplay } from "../lib/markdown-display";
 
 // ---------------------------------------------------------------------------
 // hasMarkdownMath — shared Simple/Rich renderer routing
@@ -201,6 +202,26 @@ test("display math: aligned block with the opening fence hugging, closing alone"
   assert.equal(lines[lines.length - 1], "$$");
 });
 
+test("display math: keep closing punctuation beside the equation as text", () => {
+  for (const normalize of [processMarkdownContent, processLatexContent]) {
+    assert.equal(normalize("$$\na + b\n$$。"), "$$\na + b\n\\text{。}\n$$");
+    assert.equal(normalize("$$a +\nb$$,"), "$$\na +\nb\n\\text{,}\n$$");
+  }
+});
+
+test("display math: keep the list indent when splitting fences around an escaped dollar", () => {
+  const input = "- Price\n\n  $$c = 3 +\n  5\\$$$,\n\n  - Details";
+  const expected =
+    "- Price\n\n  $$\n  c = 3 +\n  5\\$\n  \\text{,}\n  $$\n\n  - Details";
+  for (const normalize of [processMarkdownContent, processLatexContent]) {
+    assert.equal(normalize(input), expected);
+  }
+});
+
+test("display math: a later pair of fences cannot close an unfinished display", () => {
+  assert.equal(processMarkdownContent("$$a\nNext $$x$$。"), "\\$\\$a\nNext $x$。");
+});
+
 test("display math: fences already on their own lines are left alone", () => {
   const input = "$$\na = b\nc = d\n$$";
   assert.equal(processMarkdownContent(input).trim(), input);
@@ -214,6 +235,16 @@ test("display math: an unclosed $$ across a blank line cannot swallow the prose"
   const result = processMarkdownContent(input);
   assert.ok(result.includes("\\$\\$x = 1"), result);
   assert.ok(result.includes("price is 5$ tomorrow"), result);
+});
+
+test("a strict inequality inside display math survives the display pipeline", () => {
+  // The rich renderer runs HTML-tag escaping before the math pass, so
+  // `P(t<T\le … T>t)` must not be wrapped in backticks and re-read as a code
+  // span holding a formula.
+  const raw = String.raw`$$h_{x+t}^{(j)}=\lim_{h\to 0}\frac{P(t<T\le t+h,\ J=j\mid T>t)}{h}$$`;
+  const result = processMarkdownContent(normalizeMarkdownForDisplay(raw));
+  assert.ok(result.includes(String.raw`P(t<T\le t+h,\ J=j\mid T>t)`), result);
+  assert.equal(result.match(/\$/g)?.length, 4, result);
 });
 
 // ---------------------------------------------------------------------------
