@@ -42,12 +42,15 @@ const STATUS_ICON: Record<ObjectiveStatus, React.ReactNode> = {
 export function LearningBoard({
   pathId,
   modules,
+  deferredIds,
   revision,
   zh,
   onStartTutoring,
 }: {
   pathId: string;
   modules: BoardModule[];
+  /** From the topic map, so the board, outline and next step always agree. */
+  deferredIds: ReadonlySet<string>;
   revision: number;
   zh: boolean;
   onStartTutoring: (knowledgePointName: string) => void;
@@ -150,6 +153,11 @@ export function LearningBoard({
                           {Math.round(card.mastery_level * 100)}%
                         </span>
                       </div>
+                      {deferredIds.has(card.id) && (
+                        <div className="mt-1.5 text-[11px] text-[var(--muted-foreground)]">
+                          {t("Deferred for now")}
+                        </div>
+                      )}
                       {card.next_review_at && (
                         <div className="mt-1.5 flex items-center gap-1 text-[11px] text-[var(--muted-foreground)]">
                           <BookOpen className="h-3 w-3" />

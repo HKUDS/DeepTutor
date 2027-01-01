@@ -64,18 +64,25 @@ def error_text(exc: Exception) -> str:
 
 
 def is_stream_options_unsupported(exc: Exception) -> bool:
-    """Whether a provider rejected OpenAI's ``stream_options`` parameter."""
+    """Whether a provider rejected OpenAI's ``stream_options`` parameter.
+
+    Generic parameter-error phrases ("unknown parameter", "extra inputs are not
+    permitted") are not enough on their own: a 422 rejecting an image block
+    (``extra_forbidden`` on ``image_url``) would otherwise strip
+    ``stream_options`` and skip the image fallback, failing the turn anyway.
+    """
     text = error_text(exc)
-    return any(
+    if "stream_options" in text or "stream options" in text:
+        return True
+    return "include_usage" in text and any(
         marker in text
         for marker in (
-            "stream_options",
-            "stream options",
-            "unknown parameter",
-            "unrecognized request argument",
-            "unsupported parameter",
-            "extra inputs are not permitted",
-            "unexpected keyword",
+            "unknown",
+            "unrecognized",
+            "unsupported",
+            "unexpected",
+            "extra",
+            "not permitted",
         )
     )
 
@@ -573,8 +580,24 @@ def apply_reasoning_effort_tools_retry(
     return retry
 
 
+_IMAGE_INPUT_REJECT_RE = re.compile(
+    r"(?:images?|vision|multimodal)\b[^\n.]{0,40}"
+    r"(?:not supported|unsupported|not allowed|only supports text|invalid)"
+)
+
+
 def is_image_input_unsupported(exc: Exception) -> bool:
-    """Whether a provider or model rejected multimodal message content."""
+    """Whether a provider or model rejected multimodal message content.
+
+    Only HTTP 400/422 request rejections qualify (when a status code is
+    present): a 503 naming a vision model in its model id or a ``'stop'``
+    parameter type error must not strip the user's images and blind-answer.
+    """
+    status = getattr(exc, "status_code", None)
+    if status is None:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+    if isinstance(status, int) and status not in (400, 422):
+        return False
     text = error_text(exc)
     # GLM's dotted-path validation only indicates unsupported image content
     # when the message content type explicitly permits text and nothing else.
@@ -583,18 +606,22 @@ def is_image_input_unsupported(exc: Exception) -> bool:
         r"[^\n]*取值范围\s*[:：]?\s*\[\s*['\"]text['\"]\s*\]",
         text,
     )
-    return bool(text_only_content) or any(
-        marker in text
-        for marker in (
-            "image",
-            "vision",
-            "multimodal",
-            "image_url",
-            "content type",
-            "must be a string",
-            "expected a string",
-            "expected string",
-            "invalid type for 'messages",
+    return (
+        bool(text_only_content)
+        or bool(_IMAGE_INPUT_REJECT_RE.search(text))
+        or any(
+            marker in text
+            for marker in (
+                "does not support image",
+                "do not support image",
+                "does not support vision",
+                "do not support vision",
+                "image_url",
+                "content must be a string",
+                "content expected a string",
+                "expected a string content",
+                "invalid type for 'messages",
+            )
         )
     )
 

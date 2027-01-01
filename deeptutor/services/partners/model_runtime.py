@@ -28,8 +28,20 @@ def resolve_partner_llm_config(partner_config: Any) -> LLMConfig:
 
     base = resolve_llm_config_for_selection(None)
     legacy_model = str(getattr(partner_config, "model", "") or "").strip()
-    if legacy_model:
-        return base.model_copy(update={"model": legacy_model})
+    if legacy_model and legacy_model != base.model:
+        from deeptutor.services.llm.context_window import resolve_chat_window
+        from deeptutor.services.model_selection.llm import chat_request_limits
+
+        window, source = resolve_chat_window(
+            model=legacy_model, global_window=chat_request_limits()[0]
+        )
+        return base.model_copy(
+            update={
+                "model": legacy_model,
+                "context_window": window,
+                "context_window_source": source,
+            }
+        )
     return base
 
 

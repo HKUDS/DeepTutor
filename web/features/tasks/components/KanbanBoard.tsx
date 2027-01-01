@@ -145,7 +145,7 @@ export default function KanbanBoard() {
             <option value="today">{t('Today')}</option>
             <option value="week">{t('This week')}</option>
           </select>
-          <Link href="/calendar">{t('Open calendar')}</Link>
+          <Link href="/calendar" data-page-extra>{t('Open calendar')}</Link>
         </div>
         <form
           className="mb-6 flex items-center gap-2 rounded-xl border border-border/80 bg-card p-1.5 transition-[border-color,box-shadow] focus-within:border-primary/40 focus-within:ring-[3px] focus-within:ring-primary/5"

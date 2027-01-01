@@ -2,6 +2,21 @@
 
 import { supportsSubmissionReplacement } from "@/lib/session-api";
 
+import {
+  changedResearchMarker,
+  holdOpenResearch,
+  holdResearch,
+  onResearchInquiry,
+  removeResearchMarker,
+  resetResearchHolds,
+} from "@/lib/research-submissions";
+import {
+  createResearchRuns,
+  RESEARCH_CONFIRMATIONS,
+  type ResearchRequest,
+  type ResearchRunsHost,
+  type ResearchStart,
+} from "@/features/chat/controllers/research-runs";
 import { activeWorkspaceId } from "@/lib/workspace-scope";
 import {
   clearFailedSubmission,
@@ -24,6 +39,7 @@ import React, {
   useMemo,
   useReducer,
   useRef,
+  useState,
 } from "react";
 import type { ClientCommand } from "@/contracts/generated/turn-protocol";
 import {
@@ -109,6 +125,7 @@ import {
   type LLMOption,
 } from "@/lib/llm-options";
 import { notify } from "@/lib/notifications";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { forwardReaderAction } from "@/lib/reading-reader-action";
 import {
   normalizeReadingMaterialId,
@@ -137,7 +154,16 @@ import {
 type SessionRuntimeStatus =
   "idle" | "running" | "completed" | "failed" | "cancelled" | "rejected";
 
+const RESEARCH = "deep_research";
+
+interface ResearchPrompt {
+  key: string;
+  request: ResearchRequest;
+  resolve: (confirmed: boolean) => void;
+}
+
 interface OutgoingAttachment {
+  id?: string;
   type: string;
   url?: string;
   base64?: string;
@@ -187,6 +213,13 @@ export interface SendMessageOptions {
    *  engine) without switching the conversation's own mode. Recorded in the
    *  turn's snapshot, so a regenerate runs in it again. */
   capability?: string;
+  /** The saved outline this hidden turn researches. The start is then recorded
+   *  first, sent at most once, and can be looked up after a reload. */
+  researchOutlineId?: MessageId;
+  /** The reader was already asked about earlier research that may still run. */
+  researchConfirmed?: boolean;
+  /** Set by the adapter itself once such a start may be sent. */
+  researchStart?: ResearchStart;
   /** The note page's learning block this turn fills in (note companion). */
   noteGeneration?: { block_id: string; kind?: string } | null;
 }
@@ -222,6 +255,9 @@ export interface QueuedMessage {
   steerable: boolean;
   /** The turn it was offered to; null until offered. */
   offeredTo: string | null;
+  /** Waiting for, or refused, the reader's consent to a new outline. It then
+   *  stays in the queue, for the reader to take back. */
+  held?: boolean;
 }
 
 export interface ChatState {
@@ -291,6 +327,7 @@ export interface ChatState {
   submissionNeedsReview: boolean;
   /** No browser storage accepted even the text. Copy before leaving this tab. */
   submissionNotSaved: boolean;
+  submissionUnconfirmed: boolean;
   /** The server's own rejection text for the flagged submission, when it
    *  provided one (#2637). Falls back to the transport copy in the banner. */
   submissionErrorMessage: string;
@@ -416,6 +453,8 @@ export interface MessageItem {
    *  "unsent" marker; its requestSnapshot drives the retry. */
   failedSubmission?: boolean;
   failedSubmissionNoLlmAccess?: boolean;
+  /** It may have reached the server: say unconfirmed, never "not sent". */
+  failedSubmissionUnconfirmed?: boolean;
   failedSubmissionNeedsReview?: boolean;
   failedSubmissionNotSaved?: boolean;
   failedSubmissionId?: string;
@@ -437,6 +476,8 @@ interface SessionEntry extends Omit<ChatState, "sessionKey"> {
   /** Edit-branching: maps a parent_message_id (stringified, or "null" for
    *  the session root) to the chosen child id at that branch point. */
   selectedBranches: BranchSelections;
+  /** The last start left this tab and its connection dropped unanswered. */
+  startUnconfirmed?: boolean;
   navigationBranches?: { owner: string; selections: BranchSelections };
 }
 
@@ -465,6 +506,8 @@ interface RunnerRecord {
   createdAtSeq: number;
   client: UnifiedTurnClient;
   frameCount: number;
+  /** Stop was pressed and the server has not confirmed it. */
+  stopRequested?: boolean;
   postDone?: boolean;
   replyCommand?: { fingerprint: string; commandId: string };
 }
@@ -527,6 +570,7 @@ type Action =
       requestSnapshot?: MessageRequestSnapshot;
       parentMessageId?: number | string | null;
       failedSubmissionId?: string;
+      failedSubmissionUnconfirmed?: boolean;
     }
   | { type: "SET_SUBMISSION_PERSISTENCE"; key: string; submissionId: string; saved: boolean }
   | { type: "POP_LAST_ASSISTANT"; key: string }
@@ -535,6 +579,7 @@ type Action =
   | { type: "QUEUE_MESSAGE"; key: string; message: QueuedMessage }
   | { type: "OFFER_QUEUED"; key: string; ids: string[]; turnId: string }
   | { type: "DROP_QUEUED"; key: string; ids: string[] }
+  | { type: "HOLD_QUEUED"; key: string; id: string }
   | { type: "STREAM_TOUCH"; key: string }
   | { type: "STREAM_EVENT"; key: string; event: StreamEvent }
   | {
@@ -547,6 +592,9 @@ type Action =
        *  the server never saw the user's message (#1594). */
       submissionFailed?: boolean;
       submissionNoLlmAccess?: boolean;
+      /** True: it was sent and nothing answered. False: the server refused
+       *  it. Omitted: this attempt never left, an earlier one may have. */
+      unconfirmed?: boolean;
     }
   | {
       type: "BIND_SERVER_SESSION";
@@ -646,6 +694,7 @@ function createSessionEntry(
     submissionNoLlmAccess: false,
     submissionNeedsReview: false,
     submissionNotSaved: false,
+    submissionUnconfirmed: false,
     queuedMessages: [],
   };
 }
@@ -700,6 +749,8 @@ function restoredFailedMessage(
     requestSnapshot: snapshot,
     failedSubmission: true,
     failedSubmissionNoLlmAccess: record.noLlmAccess === true,
+    // A record does not say whether its request ever left the old page.
+    failedSubmissionUnconfirmed: record.noLlmAccess !== true,
     failedSubmissionNeedsReview: record.retryRequiresReview,
     failedSubmissionId: record.submissionId,
   };
@@ -1039,6 +1090,9 @@ function reduce(state: ProviderState, action: Action): ProviderState {
                 ...(action.failedSubmissionId
                   ? { failedSubmissionId: action.failedSubmissionId }
                   : {}),
+                ...(action.failedSubmissionUnconfirmed
+                  ? { failedSubmissionUnconfirmed: true }
+                  : {}),
               },
             ],
             selectedBranches: selectChildBranch(
@@ -1167,6 +1221,10 @@ function reduce(state: ProviderState, action: Action): ProviderState {
       return updateSessionQueue(state, action.key, (queue) =>
         queue.filter((queued) => !action.ids.includes(queued.id)),
       );
+    case "HOLD_QUEUED":
+      return updateSessionQueue(state, action.key, (queue) =>
+        queue.map((queued) => (queued.id === action.id ? { ...queued, held: true } : queued)),
+      );
     case "STREAM_START": {
       const session =
         state.sessions[action.key] ?? createSessionEntry(action.key);
@@ -1194,6 +1252,7 @@ function reduce(state: ProviderState, action: Action): ProviderState {
             ...session,
             isStreaming: true,
             status: "running",
+            startUnconfirmed: false,
             // Sequence numbers belong to one turn, not the conversation.
             // Reusing the previous turn's cursor when answering ask_user
             // makes the transport drop the new turn's reply and done frames.
@@ -1340,6 +1399,8 @@ function reduce(state: ProviderState, action: Action): ProviderState {
               ? { failedSubmissionMessage: action.errorMessage }
               : {}),
             failedSubmissionNoLlmAccess: action.submissionNoLlmAccess,
+            failedSubmissionUnconfirmed:
+              action.unconfirmed ?? candidate.failedSubmissionUnconfirmed,
           };
           return {
             ...state,
@@ -1349,6 +1410,7 @@ function reduce(state: ProviderState, action: Action): ProviderState {
                 ...ending,
                 messages,
                 isStreaming: false,
+                startUnconfirmed: action.unconfirmed === true,
                 currentStage: "",
                 status: action.status ?? "failed",
                 activeTurnId: null,
@@ -1383,7 +1445,10 @@ function reduce(state: ProviderState, action: Action): ProviderState {
             stage: "",
             content: action.errorMessage ?? [...events].reverse().find((event) => event.type === "error")?.content ?? "",
             timestamp: Date.now() / 1000,
-            metadata: { turn_terminal: true, status: action.status, retryable: action.status !== "cancelled" },
+            metadata: {
+              turn_terminal: true, status: action.status, retryable: action.status !== "cancelled",
+              ...(action.unconfirmed ? { unconfirmed: true } : {}),
+            },
           }];
         }
         if (repaired === last.content && trace === last.trace && events === last.events) return messages;
@@ -1405,6 +1470,7 @@ function reduce(state: ProviderState, action: Action): ProviderState {
             ...(state.sessions[action.key] ?? createSessionEntry(action.key)),
             messages: settled,
             isStreaming: false,
+            startUnconfirmed: action.unconfirmed === true,
             currentStage: "",
             // What the ended turn never read waits for the next one.
             queuedMessages: (ending?.queuedMessages ?? []).map((queued) =>
@@ -1532,6 +1598,7 @@ function reduce(state: ProviderState, action: Action): ProviderState {
                 ? action.resourceSelection
                 : existing.resourceSelection,
             messages: action.messages,
+            startUnconfirmed: false,
             isStreaming: (action.status || "idle") === "running",
             currentStage: "",
             // Only keep the cursor when the snapshot's server status still
@@ -1811,6 +1878,11 @@ const initialState: ProviderState = {
 // WS disconnect. Keeps the connection alive long enough for post-turn
 // pushes like the LLM-generated ``session_meta`` title update to land.
 const POST_DONE_DISCONNECT_DELAY_MS = 15_000;
+
+// When to ask the server what became of a start whose connection dropped
+// before any answer. The user row is written shortly after admission, so an
+// early miss proves nothing; after the last one the reader decides.
+const UNCONFIRMED_START_CHECK_DELAYS_MS = [1_000, 3_000, 8_000];
 
 /**
  * How long after DONE to refetch the sidebar so a post-turn title shows up.
@@ -2190,6 +2262,13 @@ export function ChatStateAdapterProvider({
   const retryTimersRef = useRef(
     new Map<ReturnType<typeof setTimeout>, { key: string; cancel: () => void }>(),
   );
+  // The start each conversation is waiting for a socket to send. A connection
+  // retry belongs to one start:
+  // after Stop or a newer send, "still streaming" may describe another one.
+  const latestStartRef = useRef(new Map<string, symbol>());
+  // Entries already sent from. A second send that arrives before React commits
+  // the first still sees the same entry, and would submit the draft twice.
+  const submittedEntriesRef = useRef(new WeakSet<SessionEntry>());
   // Tracks in-flight regenerate requests so we can restore the popped
   // assistant message if the server rejects the request (e.g. ``regenerate_busy``
   // or ``nothing_to_regenerate``). Keyed by session entry key.
@@ -2216,6 +2295,45 @@ export function ChatStateAdapterProvider({
       options?: { signal?: AbortSignal; revalidate?: boolean },
     ) => Promise<MessageItem[] | undefined>) | null
   >(null);
+  const recoverUnconfirmedStartRef = useRef<
+    ((key: string, submissionId: string | undefined, stopped: boolean) => Promise<void>) | null
+  >(null);
+  const [researchPrompt, setResearchPrompt] = useState<ResearchPrompt | null>(null);
+  const researchPromptRef = useRef<ResearchPrompt | null>(null);
+  const showResearchPrompt = useCallback((prompt: ResearchPrompt) => {
+    researchPromptRef.current = prompt;
+    setResearchPrompt(prompt);
+  }, []);
+  /** Closing it in any other way than its own button is a no. */
+  const answerResearchPrompt = useCallback((confirmed: boolean) => {
+    const prompt = researchPromptRef.current;
+    researchPromptRef.current = null;
+    setResearchPrompt(null);
+    prompt?.resolve(confirmed);
+  }, []);
+  const dismissResearchPrompt = useCallback(
+    () => answerResearchPrompt(false), [answerResearchPrompt],
+  );
+  useEffect(() => {
+    if (researchPrompt && state.selectedKey !== researchPrompt.key) dismissResearchPrompt();
+  }, [dismissResearchPrompt, researchPrompt, state.selectedKey]);
+  useEffect(() => dismissResearchPrompt, [dismissResearchPrompt]);
+  /** Research starts the server has not finished or refused yet. */
+  const pendingResearchRef = useRef<Map<string, ResearchStart>>(new Map());
+  const sendMessageRef = useRef<ChatContextValue["sendMessage"] | null>(null);
+  const researchRunsRef = useRef<ReturnType<typeof createResearchRuns> | null>(null);
+  const unmountedRef = useRef(false);
+  const postDoneTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const pendingSettlesRef = useRef<Array<{ key: string; ids?: { fence?: string; stop?: string } }>>([]);
+  const [settleTick, setSettleTick] = useState(0);
+  const scheduleSettle = useCallback(
+    (key: string, ids?: { fence?: string; stop?: string }) => {
+      if (unmountedRef.current) return;
+      pendingSettlesRef.current.push({ key, ids });
+      setSettleTick((tick) => tick + 1);
+    },
+    [],
+  );
   const principalRef = useRef(recoveryPrincipal());
   const principalResolvedRef = useRef(principalRef.current !== null);
 
@@ -2239,6 +2357,7 @@ export function ChatStateAdapterProvider({
         postDoneRunnersRef.current.clear();
         retryTimersRef.current.forEach(({ cancel }) => cancel());
         retryTimersRef.current.clear();
+        latestStartRef.current.clear();
         traceRequestsRef.current.forEach((controller) => controller.abort());
         traceRequestsRef.current.clear();
         traceCacheRef.current.clear();
@@ -2246,6 +2365,10 @@ export function ChatStateAdapterProvider({
         pendingRegenerateRef.current.clear();
         pendingResendRef.current.clear();
         resolvingResendRef.current.clear();
+        pendingResearchRef.current.clear();
+        pendingSettlesRef.current = [];
+        dismissResearchPrompt();
+        resetResearchHolds();
         resumedParkedTurnsRef.current.clear();
         stateRef.current = initialState;
         dispatch({ type: "RESET_ACCOUNT" });
@@ -2253,11 +2376,25 @@ export function ChatStateAdapterProvider({
       }
       dispatch({ type: "ENSURE_DRAFT_SESSION", key: `draft_${Date.now()}_${++draftCounterRef.current}`,
         failedRecords: readFailedSubmissions(draftFailedSubmissionKey()) });
+      // Markers are unreadable until the account is known.
+      for (const [key, session] of Object.entries(stateRef.current.sessions)) {
+        if (session.sessionId && holdOpenResearch(session.sessionId)) {
+          scheduleSettle(key);
+        }
+      }
     };
     window.addEventListener(RECOVERY_PRINCIPAL_CHANGED, onPrincipalChanged);
     onPrincipalChanged();
     return () => window.removeEventListener(RECOVERY_PRINCIPAL_CHANGED, onPrincipalChanged);
-  }, []);
+  }, [scheduleSettle]);
+
+  useEffect(() => {
+    if (unmountedRef.current) return;
+    const batch = pendingSettlesRef.current.splice(0);
+    for (const item of batch) {
+      void researchRunsRef.current?.settle(item.key, item.ids);
+    }
+  }, [settleTick]);
 
   useLayoutEffect(() => {
     stateRef.current = state;
@@ -2284,19 +2421,28 @@ export function ChatStateAdapterProvider({
   }, [state.selectedKey]);
 
   useEffect(
-    () => () => {
-      runtimeGeneration.current += 1;
-      runnersRef.current.forEach(({ client }) => client.disconnect());
-      runnersRef.current.clear();
-      postDoneRunnersRef.current.forEach((runner) => {
-        runner.postDone = false;
-        runner.client.disconnect();
-      });
-      postDoneRunnersRef.current.clear();
-      retryTimersRef.current.forEach(({ cancel }) => cancel());
-      retryTimersRef.current.clear();
-      traceRequestsRef.current.forEach((controller) => controller.abort());
-      traceRequestsRef.current.clear();
+    () => {
+      unmountedRef.current = false;
+      const postDoneTimers = postDoneTimersRef.current;
+      return () => {
+        unmountedRef.current = true;
+        runtimeGeneration.current += 1;
+        stateRef.current = initialState;
+        pendingSettlesRef.current = [];
+        runnersRef.current.forEach(({ client }) => client.disconnect());
+        runnersRef.current.clear();
+        postDoneRunnersRef.current.forEach((runner) => {
+          runner.postDone = false;
+          runner.client.disconnect();
+        });
+        postDoneRunnersRef.current.clear();
+        postDoneTimers.forEach((timer) => clearTimeout(timer));
+        postDoneTimers.clear();
+        retryTimersRef.current.forEach(({ cancel }) => cancel());
+        retryTimersRef.current.clear();
+        traceRequestsRef.current.forEach((controller) => controller.abort());
+        traceRequestsRef.current.clear();
+      };
     },
     [],
   );
@@ -2537,6 +2683,15 @@ export function ChatStateAdapterProvider({
           status: (status as SessionRuntimeStatus) || "completed",
           turnId: event.turn_id || null,
         });
+        const research = pendingResearchRef.current.get(effectiveKey);
+        pendingResearchRef.current.delete(effectiveKey);
+        // DONE does not say whether a lost worker really stopped. Where the
+        // server can say so, only its answer by id retires the marker; where
+        // it cannot, only this stream's own completion does.
+        if (research && !research.recoverable && status === "completed") {
+          removeResearchMarker(research.marker);
+        }
+        scheduleSettle(effectiveKey);
         pendingRegenerateRef.current.delete(effectiveKey);
         pendingResendRef.current.delete(effectiveKey);
         // Hold the WS open briefly so post-turn ``session_meta`` events
@@ -2549,17 +2704,22 @@ export function ChatStateAdapterProvider({
           runnersRef.current.delete(effectiveKey);
           origin.postDone = true;
           postDoneRunnersRef.current.add(origin);
-          window.setTimeout(() => {
+          const disconnectTimer = setTimeout(() => {
+            postDoneTimersRef.current.delete(disconnectTimer);
             if (!postDoneRunnersRef.current.delete(origin)) return;
             origin.postDone = false;
             origin.client.disconnect();
           }, POST_DONE_DISCONNECT_DELAY_MS);
+          postDoneTimersRef.current.add(disconnectTimer);
         }
         // Pick up a title written after this point — see
         // POST_DONE_TITLE_REFRESH_MS.
-        window.setTimeout(() => {
+        const refreshTimer = setTimeout(() => {
+          postDoneTimersRef.current.delete(refreshTimer);
+          if (unmountedRef.current) return;
           dispatch({ type: "BUMP_SIDEBAR_REFRESH" });
         }, POST_DONE_TITLE_REFRESH_MS);
+        postDoneTimersRef.current.add(refreshTimer);
         // Reconcile optimistic client-side message ids with the
         // server's real ids after the turn finishes. Without this the
         // Edit button (which needs a real id to attach the new branch
@@ -2660,6 +2820,12 @@ export function ChatStateAdapterProvider({
         // row was persisted either; transcript reconciliation uses the
         // client_submission_id stored on that row.
         pendingSubmissionIdsRef.current.delete(effectiveKey);
+        const research = pendingResearchRef.current.get(effectiveKey);
+        if (submissionRejected) pendingResearchRef.current.delete(effectiveKey);
+        const refusedResearch = submissionRejected ? research?.marker : undefined;
+        // A refusal can follow admission, so it does not prove that nothing
+        // runs. Hold the outline until its id has been fenced.
+        if (refusedResearch) holdOpenResearch(refusedResearch.sessionId);
         const status = String(
           (event.metadata as { status?: string } | undefined)?.status ||
             "failed",
@@ -2670,6 +2836,7 @@ export function ChatStateAdapterProvider({
           status: status as SessionRuntimeStatus,
           turnId: event.turn_id || null,
           submissionFailed: submissionRejected,
+          unconfirmed: false,
           // The server's rejection text belongs on the flagged row (#2637),
           // not only in a 10-second toast.
           errorMessage: submissionRejected ? event.content : undefined,
@@ -2685,9 +2852,14 @@ export function ChatStateAdapterProvider({
           runnersRef.current.delete(effectiveKey);
           origin.client.disconnect();
         }
+        if (refusedResearch) {
+          scheduleSettle(effectiveKey, {
+            fence: refusedResearch.submissionId,
+          });
+        }
       }
     },
-    [makeDraftKey, moveRunner],
+    [makeDraftKey, moveRunner, scheduleSettle],
   );
 
   const ensureRunner = useCallback(
@@ -2737,26 +2909,40 @@ export function ChatStateAdapterProvider({
                 notify(i18n.t("Reconnecting…"), { tone: "info" });
                 return;
               }
+              // Still waiting for a socket: nothing was sent, and the
+              // connection retry decides when to give up on it.
+              if (latestStartRef.current.has(record.key)) return;
+              // Sent, and dropped before any answer. That is not a failure:
+              // the turn may be running. Look it up, but never start it again.
+              const submission = pendingSubmissionIdsRef.current.get(record.key);
+              pendingSubmissionIdsRef.current.delete(record.key);
+              const message = i18n.t(
+                "The connection dropped before the server confirmed this request. It may still be running.",
+              );
               dispatch({
                 type: "STREAM_END",
                 key: record.key,
                 status: "failed",
-                errorMessage: i18n.t("Connection lost while generating. Please retry your message."),
+                errorMessage: message,
+                submissionFailed: Boolean(submission),
+                unconfirmed: true,
               });
-              // Surface the disconnect to the user. The WS client already
-              // logs to console — we add a toast so non-debugging users
-              // don't see streaming silently flatline.
-              notify(
-                i18n.t(
-                  "Connection lost while generating. Please retry your message.",
-                ),
-                {
-                  tone: "error",
-                  durationMs: 6000,
-                },
+              notify(message, { tone: "info", durationMs: 6000 });
+              const research = pendingResearchRef.current.get(record.key);
+              pendingResearchRef.current.delete(record.key);
+              if (research) {
+                const { sessionId, submissionId } = research.marker;
+                holdOpenResearch(sessionId);
+                scheduleSettle(record.key,
+                  record.stopRequested ? { stop: submissionId } : {});
+                return;
+              }
+              void recoverUnconfirmedStartRef.current?.(
+                record.key, submission?.submissionId, record.stopRequested === true,
               );
             }
           },
+          { abandonUnconfirmedStarts: true },
         ),
       };
       runnersRef.current.set(key, record);
@@ -2767,17 +2953,28 @@ export function ChatStateAdapterProvider({
       record.client.connect();
       return record;
     },
-    [handleRunnerEvent],
+    [handleRunnerEvent, scheduleSettle],
   );
 
   const sendThroughRunner = useCallback(
     function dispatchToRunner(
       key: string,
       msg: ChatMessage | ClientCommand,
-      options: { awaitAck?: boolean; attempt?: number } = {},
+      options: {
+        awaitAck?: boolean; attempt?: number; start?: symbol;
+        /** Asked once more when connecting delayed the send. */
+        stillWanted?: () => Promise<boolean>;
+      } = {},
     ): Promise<boolean> {
       const attempt = options.attempt ?? 0;
-      if (attempt > 0 && !stateRef.current.sessions[key]?.isStreaming) {
+      if (attempt === 0 && !options.awaitAck && msg.type !== "user_input") {
+        options = { ...options, start: Symbol(msg.type) };
+        latestStartRef.current.set(key, options.start!);
+      }
+      if (attempt > 0 && (
+        !stateRef.current.sessions[key]?.isStreaming ||
+        (options.start && latestStartRef.current.get(key) !== options.start)
+      )) {
         return Promise.resolve(false);
       }
       const runner = ensureRunner(key);
@@ -2789,6 +2986,7 @@ export function ChatStateAdapterProvider({
       if (!runner.client.connected) {
         if (attempt >= SUBMIT_CONNECT_RETRY_LIMIT) {
           console.error("WebSocket failed to connect after retries");
+          if (options.start) latestStartRef.current.delete(key);
           dispatch({
             type: "STREAM_END",
             key,
@@ -2840,6 +3038,19 @@ export function ChatStateAdapterProvider({
           });
         });
       }
+      if (attempt > 0 && options.stillWanted) {
+        const { stillWanted, ...rest } = options;
+        return stillWanted().then((wanted) => {
+          // Stop or a newer send may have come first; `rest` checks that.
+          if (wanted) return dispatchToRunner(key, msg, rest);
+          if (options.start && latestStartRef.current.get(key) === options.start) {
+            latestStartRef.current.delete(key);
+            dispatch({ type: "STREAM_END", key, status: "cancelled" });
+          }
+          return false;
+        });
+      }
+      if (options.start) latestStartRef.current.delete(key);
       runner.client.send(msg);
       return Promise.resolve(true);
     },
@@ -2971,6 +3182,7 @@ export function ChatStateAdapterProvider({
       sessionId: string,
       options?: { signal?: AbortSignal; revalidate?: boolean; reconcileFrom?: SessionEntry },
     ) => {
+      if (unmountedRef.current) return;
       const generation = runtimeGeneration.current;
       const reconcileFrom = options?.reconcileFrom;
       const runner = reconcileFrom ? runnersRef.current.get(sessionId) : undefined;
@@ -2978,6 +3190,7 @@ export function ChatStateAdapterProvider({
       const epoch = sessionEpochsRef.current.get(sessionId);
       const session = await getSession(sessionId, options?.signal);
       if (
+        unmountedRef.current ||
         options?.signal?.aborted ||
         generation !== runtimeGeneration.current ||
         epoch !== sessionEpochsRef.current.get(sessionId)
@@ -3111,6 +3324,9 @@ export function ChatStateAdapterProvider({
           restoredStatus = "failed";
         }
       }
+      // Before the outline is drawn: a start this browser sent and never saw
+      // answered must not be offered again while the server is asked about it.
+      const researchOpen = holdOpenResearch(key);
       dispatch({
         type: options?.revalidate ? "REVALIDATE_SESSION" : "LOAD_SESSION",
         reconcileFrom,
@@ -3215,9 +3431,10 @@ export function ChatStateAdapterProvider({
           });
         }
       }
+      if (researchOpen) scheduleSettle(key);
       return messages;
     },
-    [ensureRunner, hydrateMessages],
+    [ensureRunner, hydrateMessages, scheduleSettle],
   );
 
   useLayoutEffect(() => {
@@ -3277,7 +3494,7 @@ export function ChatStateAdapterProvider({
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Idle recovery: if a streaming session receives no events for the
-  // configured window (default 180s, set in Settings > Network), re-subscribe
+  // configured window (default 180s, set in Settings > Model configuration), re-subscribe
   // from the last sequence. A quiet stream is not terminal: long research
   // calls can emit nothing for minutes, while a dropped browser connection
   // leaves the backend turn alive with replayable events.
@@ -3349,6 +3566,7 @@ export function ChatStateAdapterProvider({
     ) => {
       const generation = runtimeGeneration.current;
       const msgAttachments = attachments?.map((a) => ({
+        ...(a.id ? { id: a.id } : {}),
         type: a.type,
         filename: a.filename,
         base64: a.base64,
@@ -3362,16 +3580,37 @@ export function ChatStateAdapterProvider({
         key = makeDraftKey();
         dispatch({ type: "NEW_SESSION", key });
       }
+      if (options?.researchOutlineId !== undefined && !options.researchStart) {
+        const targetKey = key;
+        return await researchRunsRef.current?.start(
+          targetKey, options.researchOutlineId, (researchStart) => sendMessageRef.current!(
+            content, attachments, config, notebookReferences, historyReferences,
+            { ...options, targetKey, researchStart },
+            questionNotebookReferences, persona, memoryReferences,
+          ),
+        ) ?? false;
+      }
       const keyEpoch = sessionEpochsRef.current.get(key);
       const startEvictionSeq = evictionSeqRef.current;
       const session = currentState.sessions[key] ?? createSessionEntry(key);
       const replaySnapshot = options?.requestSnapshotOverride;
+      if (!replaySnapshot && submittedEntriesRef.current.has(session)) return false;
       const exactReplay = Boolean(replaySnapshot);
       const effectiveCapability =
         exactReplay ? (replaySnapshot?.capability ?? null) :
         replaySnapshot?.capability ??
         options?.capability ??
         session.activeCapability;
+      if (effectiveCapability === RESEARCH && options?.researchOutlineId === undefined &&
+        !options?.researchConfirmed && researchRunsRef.current?.involved(key)) {
+        if (!await researchRunsRef.current.allowOutline(key) ||
+          generation !== runtimeGeneration.current) return false;
+        return await sendMessageRef.current!(
+          content, attachments, config, notebookReferences, historyReferences,
+          { ...options, targetKey: key, researchConfirmed: true },
+          questionNotebookReferences, persona, memoryReferences,
+        );
+      }
       const capabilityOnce = replaySnapshot
         ? replaySnapshot.capabilityOnce === true
         : Boolean(options?.capability);
@@ -3429,6 +3668,7 @@ export function ChatStateAdapterProvider({
         replaySnapshot?.readingReferences ?? options?.readingReferences;
       const effectiveAttachments =
         replaySnapshot?.attachments?.map((a) => ({
+          ...(a.id ? { id: a.id } : {}),
           type: a.type,
           filename: a.filename,
           base64: a.base64,
@@ -3603,6 +3843,7 @@ export function ChatStateAdapterProvider({
         !options?.masteryAnswer &&
         !options?.masterySkip &&
         (content.trim() !== "" || Boolean(effectiveAttachments?.length));
+      const research = options?.researchStart;
       const submissionId = options?.retrySubmissionId ??
         (trackNewSubmission ? randomUuid() : undefined);
       const persistSubmission = Boolean(submissionId) &&
@@ -3626,6 +3867,8 @@ export function ChatStateAdapterProvider({
           requestSnapshot,
           parentMessageId: localParentId,
           failedSubmissionId: submissionId,
+          failedSubmissionUnconfirmed: session.messages.some((message) =>
+            message.failedSubmissionId === submissionId && message.failedSubmissionUnconfirmed),
         });
         }
         dispatch({
@@ -3668,7 +3911,10 @@ export function ChatStateAdapterProvider({
       }
       let command = buildStartTurnInput({
         content,
-        clientSubmissionId: submissionId,
+        clientSubmissionId: submissionId ??
+          (research?.recoverable ? research.marker.submissionId : undefined),
+        researchOutlineMessageId: research?.outlineMessageId,
+        researchRestartOf: research?.restartOf,
         tools: effectiveTools,
         capability: effectiveCapability,
         workspaceMode: effectiveWorkspaceMode ?? "",
@@ -3771,6 +4017,11 @@ export function ChatStateAdapterProvider({
         } as typeof command;
       }
       requestSnapshot.submissionRequest = { ...command };
+      const newSubmission = trackNewSubmission && !replaySnapshot;
+      if (newSubmission) submittedEntriesRef.current.add(session);
+      // A send with its own row ends any stopped Resend, whose late result
+      // would otherwise put the old reply over this one's.
+      if (options?.displayUserMessage !== false) pendingResendRef.current.delete(key);
       if (!replacesSubmissionId) showSubmission();
       // Persist before attempting the socket, including a first turn that
       // has no server session yet. Replays reuse their original identity.
@@ -3832,7 +4083,25 @@ export function ChatStateAdapterProvider({
           return false;
         }
       }
-      return sendThroughRunner(key, command);
+      if (research) pendingResearchRef.current.set(key, research);
+      else pendingResearchRef.current.delete(key);
+      const delivered = sendThroughRunner(key, command,
+        research ? { stillWanted: research.stillNew } : {});
+      if (research) {
+        const sent = await delivered;
+        if (!sent && pendingResearchRef.current.get(key) === research) {
+          pendingResearchRef.current.delete(key);
+        }
+        return sent;
+      }
+      // Shown and stored in full, the transcript row is the copy to recover
+      // from. The composer must not hold a second one while the socket opens:
+      // sent again, it would be another question. Anything less than a full
+      // record keeps the composer waiting for the real outcome.
+      if (newSubmission && !runnersRef.current.get(key)?.client.connected &&
+        readFailedSubmissions(submissionStorageKey).some((record) =>
+        record.submissionId === submissionId && !record.retryRequiresReview)) return true;
+      return delivered;
     },
     [makeDraftKey, sendThroughRunner, ensureRunner],
   );
@@ -3851,6 +4120,7 @@ export function ChatStateAdapterProvider({
     const runner = runnersRef.current.get(key);
     if (runner) {
       notify(i18n.t("Cancelling…"), { tone: "info" });
+      runner.stopRequested = true;
       try {
         if (!await runner.client.cancelCurrentTurn()) {
           notify(i18n.t("Couldn't reach the server. Please check your connection and retry."), { tone: "error" });
@@ -3860,6 +4130,8 @@ export function ChatStateAdapterProvider({
       } catch {
         notify(i18n.t("Couldn't reach the server. Please check your connection and retry."), { tone: "error" });
         return;
+      } finally {
+        runner.stopRequested = false;
       }
       runner.client.disconnect();
       runnersRef.current.delete(runner.key);
@@ -3875,13 +4147,128 @@ export function ChatStateAdapterProvider({
       // until a server transcript or DONE proves acceptance.
       const pendingSubmission = pendingSubmissionIdsRef.current.get(stoppedKey);
       if (pendingSubmission) pendingSubmissionIdsRef.current.delete(stoppedKey);
+      latestStartRef.current.delete(stoppedKey);
       dispatch({
         type: "STREAM_END", key: stoppedKey,
         status: pendingSubmission && !turnId ? "failed" : "cancelled",
         submissionFailed: Boolean(pendingSubmission && !turnId),
       });
     }
-  }, []);
+    const research = pendingResearchRef.current.get(stoppedKey);
+    if (research) {
+      // This tab stopped listening, so only the id can say how it ended.
+      pendingResearchRef.current.delete(stoppedKey);
+      holdOpenResearch(research.marker.sessionId);
+      scheduleSettle(stoppedKey, {
+        stop: research.marker.submissionId,
+      });
+    }
+  }, [scheduleSettle]);
+
+  // Only reads, apart from finishing a Stop the reader already asked for.
+  const recoverUnconfirmedStart = useCallback(async (
+    key: string, submissionId: string | undefined, stopped: boolean,
+  ) => {
+    const generation = runtimeGeneration.current;
+    const ended = () => {
+      const session = stateRef.current.sessions[key];
+      return generation !== runtimeGeneration.current ||
+        !session?.sessionId || session.isStreaming || !session.startUnconfirmed;
+    };
+    for (const delay of UNCONFIRMED_START_CHECK_DELAYS_MS) {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      if (ended()) return;
+      const local = stateRef.current.sessions[key];
+      try {
+        const remote = await getSession(local.sessionId!);
+        if (ended() || stateRef.current.sessions[key].messages !== local.messages) return;
+        const turn = remote.active_turns?.[0];
+        const known = new Set(local.messages.map((message) => String(message.id)));
+        // Absent from the transcript is not refused: its row may be pending.
+        const found = submissionId
+          ? serverContainsFailedSubmission(remote.messages ?? [], { submissionId })
+          : Boolean(turn) || (remote.messages ?? []).some((message) => !known.has(String(message.id)));
+        if (!found) continue;
+        await loadSessionRef.current?.(local.sessionId!, { revalidate: true });
+        const turnId = turn?.turn_id || turn?.id;
+        // Another tab may have asked something since; that turn is not ours.
+        const asked = [...(remote.messages ?? [])].reverse().find((message) => message.role === "user");
+        const ours = asked && (submissionId
+          ? serverContainsFailedSubmission([asked], { submissionId })
+          : known.has(String(asked.id)));
+        if (stopped && turnId && ours && generation === runtimeGeneration.current) {
+          // Stop could not name the turn before; now it can.
+          ensureRunner(key, false).client.setResumeState(turnId, 0);
+          await cancelTurn(local.sessionId!);
+        }
+        return;
+      } catch {
+        // Unanswered is still unknown.
+      }
+    }
+  }, [cancelTurn, ensureRunner]);
+
+  useLayoutEffect(() => {
+    recoverUnconfirmedStartRef.current = recoverUnconfirmedStart;
+  }, [recoverUnconfirmedStart]);
+
+  useLayoutEffect(() => {
+    sendMessageRef.current = sendMessage;
+  }, [sendMessage]);
+
+  const researchHost = useMemo<ResearchRunsHost>(() => {
+    const show = (sessionId: string) =>
+      loadSessionRef.current?.(sessionId, { revalidate: true }) ?? Promise.resolve(undefined);
+    return {
+      session: (key) => (unmountedRef.current ? undefined : stateRef.current.sessions[key]),
+      look: async (sessionId) => {
+        const remote = await getSession(sessionId);
+        return {
+          rows: hydrateMessages(remote.messages ?? []),
+          busy: Boolean(remote.active_turns?.length) || remote.status === "running",
+        };
+      },
+      show,
+      stop: async (key, turnId) => {
+        ensureRunner(key, false).client.setResumeState(turnId, 0);
+        await cancelTurn(stateRef.current.sessions[key]?.sessionId ?? undefined);
+      },
+      notify: (notice, tone) => notify(i18n.t(notice), { tone, durationMs: 10_000 }),
+      confirm: (key, request) => new Promise((resolve) => {
+        // One question at a time, and only in the conversation on screen.
+        if (researchPromptRef.current || stateRef.current.selectedKey !== key) {
+          resolve(false);
+          return;
+        }
+        showResearchPrompt({ key, request, resolve });
+      }),
+    };
+  }, [cancelTurn, ensureRunner, hydrateMessages, showResearchPrompt]);
+
+  useEffect(() => onResearchInquiry((inquiry, sessionId, outlineId) =>
+    stateRef.current.sessions[sessionId]
+      ? researchRunsRef.current?.inquire(inquiry, sessionId, outlineId)
+      : undefined), []);
+
+  useLayoutEffect(() => {
+    researchRunsRef.current = createResearchRuns(researchHost);
+  }, [researchHost]);
+
+  useEffect(() => {
+    // Another tab started this research, or learned what became of it.
+    const onStorage = (event: StorageEvent) => {
+      const marker = changedResearchMarker(event);
+      const key = marker?.sessionId;
+      if (!key || !stateRef.current.sessions[key]) return;
+      if (holdOpenResearch(key)) scheduleSettle(key);
+      else void loadSessionRef.current?.(key, { revalidate: true }).then((rows) => {
+        // The other tab learned the outcome. Unlock only once it is on screen.
+        if (rows && !holdOpenResearch(key)) holdResearch(key, marker.outlineId, "failed");
+      }).catch(() => undefined);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [scheduleSettle]);
 
   const cancelStreamingTurn = useCallback(() => {
     void cancelTurn();
@@ -3942,7 +4329,12 @@ export function ChatStateAdapterProvider({
     [ensureRunner, sendThroughRunner],
   );
 
-  const regenerateLastMessage = useCallback((replaySnapshot = false, confirmedUser?: MessageItem) => {
+  const regenerateRef = useRef<
+    ((replaySnapshot?: boolean, confirmedUser?: MessageItem, researchConfirmed?: boolean) => void) | null
+  >(null);
+  const regenerateLastMessage = useCallback((
+    replaySnapshot = false, confirmedUser?: MessageItem, researchConfirmed = false,
+  ) => {
     const currentState = stateRef.current;
     const key = currentState.selectedKey;
     if (!key) return;
@@ -3962,6 +4354,19 @@ export function ChatStateAdapterProvider({
       .reverse()
       .find((m) => m.role === "user");
     if (!lastUser) return;
+    // The server falls back to the conversation's mode for a row without one.
+    const capability = lastUser.requestSnapshot?.capability ?? lastUser.capability ??
+      session.activeCapability;
+    if (capability === RESEARCH && !researchConfirmed && researchRunsRef.current?.involved(key)) {
+      const generation = runtimeGeneration.current;
+      void researchRunsRef.current.allowOutline(key).then((allowed) => {
+        if (allowed && generation === runtimeGeneration.current &&
+          stateRef.current.selectedKey === key) {
+          regenerateRef.current?.(replaySnapshot, confirmedUser, true);
+        }
+      });
+      return;
+    }
     // Snapshot the trailing assistant (if any) so we can put it back when the
     // server rejects the request. We intentionally keep events/attachments so
     // the restored bubble round-trips identically.
@@ -3996,6 +4401,10 @@ export function ChatStateAdapterProvider({
     });
   }, [sendThroughRunner]);
 
+  useLayoutEffect(() => {
+    regenerateRef.current = regenerateLastMessage;
+  }, [regenerateLastMessage]);
+
   const resendLastMessage = useCallback(async () => {
     const currentState = stateRef.current;
     const key = currentState.selectedKey;
@@ -4018,6 +4427,14 @@ export function ChatStateAdapterProvider({
     };
     const lastUser = visibleLastUser(session);
     if (!lastUser?.requestSnapshot) return;
+    // Asked before anything is taken off the screen: a refusal changes nothing.
+    if ((lastUser.requestSnapshot.capability ?? lastUser.capability ??
+      session.activeCapability) === RESEARCH && researchRunsRef.current?.involved(key)) {
+      const generation = runtimeGeneration.current;
+      if (!await researchRunsRef.current.allowOutline(key) ||
+        generation !== runtimeGeneration.current ||
+        stateRef.current.selectedKey !== key) return;
+    }
     // Retry the failed tail as a new turn, keeping the existing optimistic
     // user row visible. An unconfirmed submission is replayed with its own
     // parameters: the server may already hold that submission id, and a
@@ -4039,9 +4456,9 @@ export function ChatStateAdapterProvider({
       if (!liveLastUser?.requestSnapshot || liveLastUser.id !== lastUser.id) return;
       const lastMessage =
         liveSession.messages[liveSession.messages.length - 1];
-      if (lastMessage?.role === "assistant") {
-        pendingResendRef.current.set(key, { ...lastMessage });
-      }
+      const stash = lastMessage?.role === "assistant" ? { ...lastMessage } : undefined;
+      if (stash) pendingResendRef.current.set(key, stash);
+      else pendingResendRef.current.delete(key);
       // Remove the trailing failed assistant bubble so the new turn's
       // STREAM_START placeholder replaces it rather than stacking below.
       dispatch({ type: "POP_LAST_ASSISTANT", key });
@@ -4054,6 +4471,7 @@ export function ChatStateAdapterProvider({
         undefined,
         {
           displayUserMessage: false,
+          researchConfirmed: true,
           requestSnapshotOverride: snapshot,
           retrySubmissionId: liveLastUser.failedSubmissionId,
           parentMessageId:
@@ -4063,8 +4481,7 @@ export function ChatStateAdapterProvider({
               : liveLastUser.parentMessageId,
         },
       ).then((sent) => {
-        if (sent) return;
-        const stash = pendingResendRef.current.get(key);
+        if (sent || pendingResendRef.current.get(key) !== stash) return;
         pendingResendRef.current.delete(key);
         // A submission failure settles the tail itself (pops the
         // placeholder, flags the user row) — restoring the stash then
@@ -4123,7 +4540,7 @@ export function ChatStateAdapterProvider({
       // Replay has verified the persisted user row. Install the assistant
       // placeholder first so RECONCILE_TURN remaps that pair, not the last
       // completed turn. Both actions run before the next React render.
-      regenerateLastMessage(true, liveLastUser);
+      regenerateLastMessage(true, liveLastUser, true);
       dispatch({
         type: "RECONCILE_TURN",
         key,
@@ -4137,7 +4554,7 @@ export function ChatStateAdapterProvider({
       return;
     }
     if (decision.kind === "regenerate") {
-      regenerateLastMessage(true);
+      regenerateLastMessage(true, undefined, true);
       return;
     }
     // The first attempt failed before the user row reached storage.
@@ -4199,6 +4616,11 @@ export function ChatStateAdapterProvider({
       submissionNotSaved: (() => {
         const tail = current.messages[current.messages.length - 1];
         return tail?.role === "user" && tail.failedSubmissionNotSaved === true;
+      })(),
+      submissionUnconfirmed: (() => {
+        const tail = current.messages[current.messages.length - 1];
+        return tail?.role === "user" && tail.failedSubmission === true &&
+          tail.failedSubmissionUnconfirmed === true;
       })(),
       submissionErrorMessage: (() => {
         const tail = current.messages[current.messages.length - 1];
@@ -4426,6 +4848,9 @@ export function ChatStateAdapterProvider({
       const local = session.messages.find((message) => message.id === messageId && message.role === "user");
       if (local?.failedSubmission && local.failedSubmissionId && local.requestSnapshot && !local.failedSubmissionNeedsReview) {
         if (typeof messageId !== "number" || messageId >= 0) return false;
+        // Resolving an earlier edit below already sends a request.
+        if (local.requestSnapshot.capability === RESEARCH &&
+          !await researchRunsRef.current?.allowOutline(key)) return false;
         if (!(await supportsSubmissionReplacement()) || !canSubmitEdit()) return false;
         const rootId = local.requestSnapshot.replacementRootSubmissionId ?? local.failedSubmissionId;
         const pending = readFailedSubmissions(session.sessionId ?? draftFailedSubmissionKey()).find((record) => {
@@ -4451,6 +4876,7 @@ export function ChatStateAdapterProvider({
         }
         return sendMessage(trimmed, undefined, undefined, undefined, undefined, {
           targetKey: key,
+          researchConfirmed: true,
           requestSnapshotOverride: snapshot,
           retrySubmissionId: sameEdit ? pending.submissionId : undefined,
           replacesSubmissionId: sameEdit ? (pending.requestSnapshot as MessageRequestSnapshot).replacesSubmissionId : pending?.submissionId ?? local.failedSubmissionId,
@@ -4533,11 +4959,17 @@ export function ChatStateAdapterProvider({
         parentMessageId: isPersistedMessageId(message.parentMessageId) ? message.parentMessageId : null,
       });
     }
+    // Asked while the row is still there to keep.
+    if (message.requestSnapshot.capability === RESEARCH && (
+      !await researchRunsRef.current?.allowOutline(key) ||
+      stateRef.current.selectedKey !== key || stateRef.current.sessions[key]?.isStreaming !== false
+    )) return false;
     // Move this exact local row to the active tail while retaining its causal
     // ID; retrying an older draft must never resend the newest row instead.
     dispatch({ type: "DISCARD_FAILED_SUBMISSION", key, messageId, submissionId: message.failedSubmissionId });
     return sendMessage(message.content, undefined, undefined, undefined, undefined, {
       targetKey: key,
+      researchConfirmed: true,
       requestSnapshotOverride: message.requestSnapshot, retrySubmissionId: message.failedSubmissionId,
       parentMessageId: isPersistedMessageId(message.parentMessageId) ? message.parentMessageId : null,
     });
@@ -4616,6 +5048,9 @@ export function ChatStateAdapterProvider({
         return empty();
       }
       const effectiveId = target.id;
+      if (researchRunsRef.current?.involved(key) &&
+        (!await researchRunsRef.current.keepRecord(key) ||
+          generation !== runtimeGeneration.current)) return empty();
       try {
         const result = await deleteMessage(session.sessionId, effectiveId);
         if (generation !== runtimeGeneration.current) return empty();
@@ -4716,8 +5151,27 @@ export function ChatStateAdapterProvider({
       selectedSession.isStreaming ||
       selectedSession.status === "running" ||
       // A send the server never received is retried by hand, not queued past.
-      derivedState.submissionFailed
+      derivedState.submissionFailed ||
+      // Nor past one that may still be running.
+      selectedSession.startUnconfirmed
     ) {
+      return;
+    }
+    if (next.held) return;
+    const [content, attachments, config, notebooks, history, options, ...rest] = next.send;
+    const capability = options?.requestSnapshotOverride?.capability ?? options?.capability ??
+      selectedSession.activeCapability;
+    if (capability === RESEARCH && researchRunsRef.current?.involved(key)) {
+      const generation = runtimeGeneration.current;
+      dispatch({ type: "HOLD_QUEUED", key, id: next.id });
+      void researchRunsRef.current.allowOutline(key).then((allowed) => {
+        const live = stateRef.current.sessions[key];
+        if (!allowed || generation !== runtimeGeneration.current || live?.isStreaming !== false ||
+          !live.queuedMessages?.some((queued) => queued.id === next.id)) return;
+        dispatch({ type: "DROP_QUEUED", key, ids: [next.id] });
+        void sendMessage(content, attachments, config, notebooks, history,
+          { ...options, targetKey: key, researchConfirmed: true }, ...rest);
+      });
       return;
     }
     dispatch({ type: "DROP_QUEUED", key, ids: [next.id] });
@@ -4815,7 +5269,24 @@ export function ChatStateAdapterProvider({
     ],
   );
 
-  return <ChatCtx.Provider value={value}>{children}</ChatCtx.Provider>;
+  const question = researchPrompt && RESEARCH_CONFIRMATIONS[researchPrompt.request];
+  return (
+    <ChatCtx.Provider value={value}>
+      {children}
+      {question ? (
+        <ConfirmDialog
+          open
+          title={i18n.t(question.title)}
+          confirmLabel={i18n.t(question.confirm)}
+          tone="danger"
+          onConfirm={() => answerResearchPrompt(true)}
+          onCancel={dismissResearchPrompt}
+        >
+          {i18n.t(question.body)}
+        </ConfirmDialog>
+      ) : null}
+    </ChatCtx.Provider>
+  );
 }
 
 /** Transitional state adapter for surfaces that have not moved to store selectors yet. */

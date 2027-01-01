@@ -60,7 +60,7 @@ def _client(paths: list[str], downloads: list[str]) -> GitHubClient:
     "paths, error_fragment",
     [
         (["other/guide.md"], "No files matched"),
-        (["docs/logo.png", "docs/guide.rst", "other/guide.md"], "2 file(s) matched"),
+        (["docs/logo.png", "docs/archive.bin", "other/guide.md"], "2 file(s) matched"),
     ],
 )
 async def test_first_sync_without_supported_files_records_actionable_error(
@@ -77,7 +77,7 @@ async def test_first_sync_without_supported_files_records_actionable_error(
     assert result.ok is False
     assert error_fragment in result.error
     assert "path" in result.error and "glob" in result.error
-    assert ".md" in result.error and ".markdown" in result.error
+    assert "*.md" in result.error and "*" in result.error
     saved = manager.get_github_sources("kb")[0]
     assert saved["last_sync_status"] == "error"
     assert saved["last_sync_error"] == result.error

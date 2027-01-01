@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Macro AD-AS & interest rates",
+  "name_zh": "宏观经济、通胀与利率",
+  "summary": "Adjust central bank interest rates, fiscal spending, and supply shocks to see AD/SRAS shift around LRAS with output gap, inflation, and unemployment.",
+  "summary_zh": "调节央行利率、财政支出与供给冲击，动态观察总需求与总供给曲线平移及产出缺口、通胀和失业率变化。",
+  "category": "humanities-social",
+  "tags": ["macroeconomics", "inflation", "interest-rate", "ad-as", "宏观经济学", "通货膨胀", "货币政策", "财政政策"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}
