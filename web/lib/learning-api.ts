@@ -284,10 +284,6 @@ export interface LearningEvidence {
   response_time: number | null;
   session_id: string;
   turn_id: string;
-  feedback?: string;
-  reference_answer?: string;
-  missing?: string;
-  learner_answer?: string;
   visual_context?: { task?: string; sources?: { image_url: string; url: string; source_path: string }[]; hints_used?: number };
 }
 
