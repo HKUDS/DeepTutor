@@ -52,7 +52,10 @@ import {
   type ProviderCatalogOption,
 } from "@/lib/provider-catalog";
 import type { ProviderProbeInput } from "@/lib/provider-probe";
-import { runProviderConnectionTest } from "@/lib/provider-connection-test";
+import {
+  buildDiagnosticLlmCatalog,
+  runProviderConnectionTest,
+} from "@/lib/provider-connection-test";
 import {
   modelProviderRef,
   providerAdapter,
@@ -167,6 +170,23 @@ type DraftModelItem = {
   capabilities: ModelCapabilities;
   preserved?: Partial<CatalogModel>;
 };
+
+type DefaultModelSelection = {
+  catalogId: string;
+  profileId?: string;
+};
+
+function matchesDefaultSelection(
+  item: Pick<DraftModelItem, "catalogId" | "profileId">,
+  selection: DefaultModelSelection | null,
+): boolean {
+  if (!selection) return false;
+  if (item.catalogId !== selection.catalogId) return false;
+  if (selection.profileId && item.profileId) {
+    return item.profileId === selection.profileId;
+  }
+  return true;
+}
 
 /** Keep key pools as arrays; String(array) would turn ["***","***"] into "***,***". */
 function preservedApiKey(value: unknown): string {
@@ -420,19 +440,30 @@ function ProviderSetupModalInner({
   );
 
   const currentActiveLlm = catalog.services.llm;
-  const initialDefaultWireId = useMemo(() => {
+  const initialDefaultSelection = useMemo<DefaultModelSelection | null>(() => {
     if (source) {
       const activeMatch = existingLlmRows.find(
         (row) =>
           row.profile.id === currentActiveLlm.active_profile_id &&
           row.model?.id === currentActiveLlm.active_model_id,
       );
-      return activeMatch?.model?.model ?? null;
+      if (activeMatch?.model) {
+        return {
+          catalogId: activeMatch.model.id,
+          profileId: activeMatch.profile.id,
+        };
+      }
     }
     return null;
-  }, [currentActiveLlm.active_model_id, currentActiveLlm.active_profile_id, existingLlmRows, source]);
+  }, [
+    currentActiveLlm.active_model_id,
+    currentActiveLlm.active_profile_id,
+    existingLlmRows,
+    source,
+  ]);
 
-  const [defaultWireId, setDefaultWireId] = useState<string | null>(initialDefaultWireId);
+  const [defaultSelection, setDefaultSelection] =
+    useState<DefaultModelSelection | null>(initialDefaultSelection);
   const [discovery, setDiscovery] = useState<Discovery | null>(
     source?.source.discovery ?? null,
   );
@@ -443,6 +474,7 @@ function ProviderSetupModalInner({
   const [testingConn, setTestingConn] = useState(false);
   const [connTestFeedback, setConnTestFeedback] = useState<{
     ok: boolean;
+    inconclusive?: boolean;
     text: string;
     detail?: string;
   } | null>(null);
@@ -450,14 +482,16 @@ function ProviderSetupModalInner({
   const [chosenQuery, setChosenQuery] = useState("");
   const [customModelInput, setCustomModelInput] = useState("");
   const [customModelError, setCustomModelError] = useState("");
-  const [expandedWireId, setExpandedWireId] = useState<string | null>(() => {
+  const [expandedCatalogId, setExpandedCatalogId] = useState<string | null>(() => {
     if (initialFocusModelId) {
       const match = existingLlmRows.find((r) => r.model?.id === initialFocusModelId);
-      return match?.model?.model ?? null;
+      return match?.model?.id ?? null;
     }
-    return existingLlmRows.length === 1 ? existingLlmRows[0].model?.model ?? null : null;
+    return existingLlmRows.length === 1 ? existingLlmRows[0].model?.id ?? null : null;
   });
-  const [customWindowByWire, setCustomWindowByWire] = useState<Record<string, boolean>>({});
+  const [customWindowByModel, setCustomWindowByModel] = useState<
+    Record<string, boolean>
+  >({});
 
   const [capDefaults, setCapDefaults] = useState<Record<string, CapabilityDefaults>>({});
   const { pending: probing, probe, cancel: cancelProbe } = useProviderProbe();
@@ -519,9 +553,10 @@ function ProviderSetupModalInner({
     const suggested = suggestedModels("llm", nextOption.value, llmOpt);
     if (suggested.length > 0 && !editing) {
       const firstId = suggested[0];
+      const firstCatalogId = `llm-model-${randomUuid()}`;
       setSelectedModels([
         {
-          catalogId: `llm-model-${randomUuid()}`,
+          catalogId: firstCatalogId,
           wireId: firstId,
           displayName: "",
           contextWindow: "",
@@ -529,10 +564,14 @@ function ProviderSetupModalInner({
           capabilities: {},
         },
       ]);
-      setDefaultWireId(!currentActiveLlm.active_profile_id ? firstId : null);
+      setDefaultSelection(
+        !currentActiveLlm.active_profile_id
+          ? { catalogId: firstCatalogId }
+          : null,
+      );
     } else if (!editing) {
       setSelectedModels([]);
-      setDefaultWireId(null);
+      setDefaultSelection(null);
     }
   };
 
@@ -601,9 +640,10 @@ function ProviderSetupModalInner({
         const best =
           choices.find((row) => row.recommended && !row.unsorted) ?? choices[0];
         if (best) {
+          const bestCatalogId = `llm-model-${randomUuid()}`;
           setSelectedModels([
             {
-              catalogId: `llm-model-${randomUuid()}`,
+              catalogId: bestCatalogId,
               wireId: best.id,
               displayName: "",
               contextWindow: "",
@@ -611,7 +651,9 @@ function ProviderSetupModalInner({
               capabilities: {},
             },
           ]);
-          if (!currentActiveLlm.active_profile_id) setDefaultWireId(best.id);
+          if (!currentActiveLlm.active_profile_id) {
+            setDefaultSelection({ catalogId: bestCatalogId });
+          }
         }
       }
     },
@@ -795,52 +837,96 @@ function ProviderSetupModalInner({
     );
   }, [chosenQuery, selectedModels]);
 
+  const removeChosenModel = (catalogId: string) => {
+    const remaining = selectedModels.filter((m) => m.catalogId !== catalogId);
+    setSelectedModels(remaining);
+    if (
+      defaultSelection &&
+      !remaining.some((m) => matchesDefaultSelection(m, defaultSelection))
+    ) {
+      setDefaultSelection(
+        remaining[0]
+          ? {
+              catalogId: remaining[0].catalogId,
+              profileId: remaining[0].profileId,
+            }
+          : null,
+      );
+    }
+    if (expandedCatalogId === catalogId) setExpandedCatalogId(null);
+  };
+
   const toggleAvailableRow = (row: { id: string; contextWindow?: number }) => {
     const lower = row.id.toLowerCase();
     const exists = selectedModels.some((m) => m.wireId.toLowerCase() === lower);
     if (exists) {
-      setSelectedModels((prev) => prev.filter((m) => m.wireId.toLowerCase() !== lower));
-      if (defaultWireId?.toLowerCase() === lower) {
-        const remaining = selectedModels.filter((m) => m.wireId.toLowerCase() !== lower);
-        setDefaultWireId(remaining[0]?.wireId ?? null);
+      const remaining = selectedModels.filter(
+        (m) => m.wireId.toLowerCase() !== lower,
+      );
+      setSelectedModels(remaining);
+      if (
+        defaultSelection &&
+        !remaining.some((m) => matchesDefaultSelection(m, defaultSelection))
+      ) {
+        setDefaultSelection(
+          remaining[0]
+            ? {
+                catalogId: remaining[0].catalogId,
+                profileId: remaining[0].profileId,
+              }
+            : null,
+        );
       }
-      if (expandedWireId?.toLowerCase() === lower) setExpandedWireId(null);
+      if (
+        expandedCatalogId &&
+        !remaining.some((m) => m.catalogId === expandedCatalogId)
+      ) {
+        setExpandedCatalogId(null);
+      }
     } else {
-      const existingRow = existingLlmRows.find(
+      const matchingExisting = existingLlmRows.filter(
         (r) => r.model?.model.toLowerCase() === lower,
       );
-      const existingSaved = existingRow?.model;
-      const isManualSaved =
-        Boolean(existingSaved?.context_window) &&
-        (!existingSaved?.context_window_source ||
-          existingSaved?.context_window_source === "manual");
-      const nextItem: DraftModelItem = existingSaved
-        ? {
-            catalogId: existingSaved.id,
-            profileId: existingRow?.profile.id,
-            wireId: existingSaved.model,
-            displayName:
-              existingSaved.name && existingSaved.name !== existingSaved.model
-                ? existingSaved.name
-                : "",
-            contextWindow: isManualSaved
-              ? String(existingSaved.context_window)
-              : "",
-            reasoningEffort: existingSaved.reasoning_effort ?? "",
-            capabilities: { ...(existingSaved.capabilities ?? {}) },
-            preserved: existingSaved,
-          }
-        : {
-            catalogId: `llm-model-${randomUuid()}`,
-            wireId: row.id,
-            displayName: "",
-            contextWindow: "",
-            reasoningEffort: "",
-            capabilities: {},
-          };
-      setSelectedModels((prev) => [...prev, nextItem]);
-      if (!defaultWireId && !currentActiveLlm.active_profile_id) {
-        setDefaultWireId(nextItem.wireId);
+      const additions: DraftModelItem[] =
+        matchingExisting.length > 0
+          ? matchingExisting.map((existingRow) => {
+              const existingSaved = existingRow.model!;
+              const isManualSaved =
+                Boolean(existingSaved.context_window) &&
+                (!existingSaved.context_window_source ||
+                  existingSaved.context_window_source === "manual");
+              return {
+                catalogId: existingSaved.id,
+                profileId: existingRow.profile.id,
+                wireId: existingSaved.model,
+                displayName:
+                  existingSaved.name && existingSaved.name !== existingSaved.model
+                    ? existingSaved.name
+                    : "",
+                contextWindow: isManualSaved
+                  ? String(existingSaved.context_window)
+                  : "",
+                reasoningEffort: existingSaved.reasoning_effort ?? "",
+                capabilities: { ...(existingSaved.capabilities ?? {}) },
+                preserved: existingSaved,
+              };
+            })
+          : [
+              {
+                catalogId: `llm-model-${randomUuid()}`,
+                wireId: row.id,
+                displayName: "",
+                contextWindow: "",
+                reasoningEffort: "",
+                capabilities: {},
+              },
+            ];
+      setSelectedModels((prev) => [...prev, ...additions]);
+      if (!defaultSelection && !currentActiveLlm.active_profile_id && additions[0]) {
+        setDefaultSelection({
+          catalogId: additions[0].catalogId,
+          profileId: additions[0].profileId,
+        });
       }
     }
   };
@@ -852,8 +938,15 @@ function ProviderSetupModalInner({
     if (!checked) {
       setSelectedModels((prev) => {
         const next = prev.filter((m) => !visibleLowers.has(m.wireId.toLowerCase()));
-        if (defaultWireId && !next.some((m) => m.wireId.toLowerCase() === defaultWireId.toLowerCase())) {
-          setDefaultWireId(next[0]?.wireId ?? null);
+        if (
+          defaultSelection &&
+          !next.some((m) => matchesDefaultSelection(m, defaultSelection))
+        ) {
+          setDefaultSelection(
+            next[0]
+              ? { catalogId: next[0].catalogId, profileId: next[0].profileId }
+              : null,
+          );
         }
         return next;
       });
@@ -864,30 +957,32 @@ function ProviderSetupModalInner({
       const additions: DraftModelItem[] = [];
       for (const row of filteredAvailableRows) {
         if (currentSet.has(row.id.toLowerCase())) continue;
-        const existingRow = existingLlmRows.find(
+        const matchingExisting = existingLlmRows.filter(
           (r) => r.model?.model.toLowerCase() === row.id.toLowerCase(),
         );
-        const existingSaved = existingRow?.model;
-        if (existingSaved) {
-          const isManualSaved =
-            Boolean(existingSaved.context_window) &&
-            (!existingSaved.context_window_source ||
-              existingSaved.context_window_source === "manual");
-          additions.push({
-            catalogId: existingSaved.id,
-            profileId: existingRow?.profile.id,
-            wireId: existingSaved.model,
-            displayName:
-              existingSaved.name && existingSaved.name !== existingSaved.model
-                ? existingSaved.name
+        if (matchingExisting.length > 0) {
+          for (const existingRow of matchingExisting) {
+            const existingSaved = existingRow.model!;
+            const isManualSaved =
+              Boolean(existingSaved.context_window) &&
+              (!existingSaved.context_window_source ||
+                existingSaved.context_window_source === "manual");
+            additions.push({
+              catalogId: existingSaved.id,
+              profileId: existingRow.profile.id,
+              wireId: existingSaved.model,
+              displayName:
+                existingSaved.name && existingSaved.name !== existingSaved.model
+                  ? existingSaved.name
+                  : "",
+              contextWindow: isManualSaved
+                ? String(existingSaved.context_window)
                 : "",
-            contextWindow: isManualSaved
-              ? String(existingSaved.context_window)
-              : "",
-            reasoningEffort: existingSaved.reasoning_effort ?? "",
-            capabilities: { ...(existingSaved.capabilities ?? {}) },
-            preserved: existingSaved,
-          });
+              reasoningEffort: existingSaved.reasoning_effort ?? "",
+              capabilities: { ...(existingSaved.capabilities ?? {}) },
+              preserved: existingSaved,
+            });
+          }
           continue;
         }
         additions.push({
@@ -913,8 +1008,9 @@ function ProviderSetupModalInner({
       setCustomModelError(t("modelHub.modelAlreadySelected"));
       return;
     }
+    const nextCatalogId = `llm-model-${randomUuid()}`;
     const nextItem: DraftModelItem = {
-      catalogId: `llm-model-${randomUuid()}`,
+      catalogId: nextCatalogId,
       wireId: trimmed,
       displayName: "",
       contextWindow: "",
@@ -922,22 +1018,22 @@ function ProviderSetupModalInner({
       capabilities: {},
     };
     setSelectedModels((prev) => [...prev, nextItem]);
-    setExpandedWireId(trimmed);
+    setExpandedCatalogId(nextCatalogId);
     setCustomModelInput("");
     setCustomModelError("");
     setChosenQuery("");
-    if (!defaultWireId && !currentActiveLlm.active_profile_id) {
-      setDefaultWireId(trimmed);
+    if (!defaultSelection && !currentActiveLlm.active_profile_id) {
+      setDefaultSelection({ catalogId: nextCatalogId });
     }
   };
 
   const updateChosenModel = (
-    wireId: string,
+    catalogId: string,
     patch: Partial<Omit<DraftModelItem, "wireId" | "catalogId">>,
   ) => {
     setSelectedModels((prev) =>
       prev.map((item) =>
-        item.wireId === wireId ? { ...item, ...patch } : item,
+        item.catalogId === catalogId ? { ...item, ...patch } : item,
       ),
     );
   };
@@ -954,23 +1050,16 @@ function ProviderSetupModalInner({
     setConnTestFeedback(null);
     try {
       const targetModel =
-        (defaultWireId
-          ? selectedModels.find(
-              (m) => m.wireId.toLowerCase() === defaultWireId.toLowerCase(),
+        (defaultSelection
+          ? selectedModels.find((m) =>
+              matchesDefaultSelection(m, defaultSelection),
             )
           : undefined) ?? selectedModels[0];
 
       let diagnosticCatalog = null;
       let testedModelName: string | undefined;
       if (targetModel) {
-        diagnosticCatalog = structuredClone(catalog);
         const fields = connectionFields(vendorOption, values);
-        const diagProfileId =
-          source?.ref.service === "llm" && source.ref.profile_id
-            ? source.ref.profile_id
-            : `__diag_profile_${randomUuid()}`;
-        const diagModelId = targetModel.catalogId || `__diag_model_${randomUuid()}`;
-
         let extraHeadersObj: Record<string, string> | undefined;
         if (typeof values.extra_headers === "string" && values.extra_headers.trim()) {
           try {
@@ -982,58 +1071,28 @@ function ProviderSetupModalInner({
           extraHeadersObj = values.extra_headers;
         }
 
-        const existingProf = diagnosticCatalog.services.llm.profiles.find(
-          (p) => p.id === diagProfileId,
-        );
-        const profilePatch = {
-          id: diagProfileId,
-          name: String(fields.name || vendorOption.label),
-          binding: vendorOption.value,
-          api_key: preservedApiKey(fields.api_key),
-          base_url: String(
-            fields.base_url || defaultBaseUrl(vendorOption, values.api_format),
-          ),
-          api_version: values.api_version || "",
-          api_format: values.api_format || "auto",
-          ...(extraHeadersObj ? { extra_headers: extraHeadersObj } : {}),
-          ...(source?.ref.connection_id
-            ? { connection_id: source.ref.connection_id }
-            : {}),
-          models: [
-            {
-              id: diagModelId,
-              name: targetModel.displayName.trim() || targetModel.wireId,
-              model: targetModel.wireId,
-              reasoning_effort: targetModel.reasoningEffort,
-              capabilities: { ...targetModel.capabilities },
-            },
-          ],
-        };
-
-        if (existingProf) {
-          Object.assign(existingProf, profilePatch);
-        } else {
-          diagnosticCatalog.services.llm.profiles.push(profilePatch);
-        }
-        // When editing a connection-backed provider with masked key "***", keep
-        // connection entry updated so restore_catalog_secrets + resolve_connections
-        // restores the real stored secret when untouched or uses a newly typed key.
-        if (source?.ref.connection_id && diagnosticCatalog.connections) {
-          const conn = diagnosticCatalog.connections.find(
-            (c) => c.id === source.ref.connection_id,
-          );
-          if (conn) {
-            Object.assign(conn, {
-              api_key: preservedApiKey(fields.api_key),
-              base_url: String(fields.base_url || ""),
-              api_version: values.api_version || "",
-              api_format: values.api_format || "auto",
-              ...(extraHeadersObj ? { extra_headers: extraHeadersObj } : {}),
-            });
-          }
-        }
-        diagnosticCatalog.services.llm.active_profile_id = diagProfileId;
-        diagnosticCatalog.services.llm.active_model_id = diagModelId;
+        diagnosticCatalog = buildDiagnosticLlmCatalog({
+          catalog,
+          source,
+          model: {
+            wireId: targetModel.wireId,
+            displayName: targetModel.displayName,
+            reasoningEffort: targetModel.reasoningEffort,
+            capabilities: targetModel.capabilities,
+          },
+          overrides: {
+            name: String(fields.name || vendorOption.label),
+            binding: vendorOption.value,
+            api_key: fields.api_key,
+            raw_base_url: String(fields.base_url || ""),
+            effective_base_url: String(
+              fields.base_url || defaultBaseUrl(vendorOption, values.api_format),
+            ),
+            api_version: values.api_version || "",
+            api_format: values.api_format || "auto",
+            ...(extraHeadersObj ? { extra_headers: extraHeadersObj } : {}),
+          },
+        });
         testedModelName = targetModel.wireId;
       }
 
@@ -1061,10 +1120,13 @@ function ProviderSetupModalInner({
             }
           : {
               ok: false,
+              inconclusive: outcome.status === "unavailable",
               text:
                 outcome.status === "auth_error"
                   ? t("modelHub.probeAuthFailed")
-                  : t("modelHub.testFailed"),
+                  : outcome.status === "unavailable"
+                    ? t("modelHub.probeFailedManualHint")
+                    : t("modelHub.testFailed"),
               detail: outcome.error,
             },
       );
@@ -1198,36 +1260,42 @@ function ProviderSetupModalInner({
           };
         });
 
+        const chosenDefaultIndex = defaultSelection
+          ? selectedModels.findIndex((item) =>
+              matchesDefaultSelection(item, defaultSelection),
+            )
+          : -1;
+        const chosenDefaultItem =
+          chosenDefaultIndex >= 0 ? selectedModels[chosenDefaultIndex] : undefined;
         const chosenDefaultModel =
-          defaultWireId !== null
-            ? catalogModels.find(
-                (m) => m.model.toLowerCase() === defaultWireId.toLowerCase(),
-              )
-            : undefined;
+          chosenDefaultIndex >= 0 ? catalogModels[chosenDefaultIndex] : undefined;
+        const chosenDefaultProfileId = chosenDefaultItem
+          ? (chosenDefaultItem.profileId ?? profileId)
+          : undefined;
 
-        const targetProfileByModelId = new Map<string, string>();
         const modelsByProfile = new Map<string, CatalogModel[]>();
         selectedModels.forEach((item, index) => {
           const model = catalogModels[index];
           const targetProfileId = item.profileId ?? profileId;
-          targetProfileByModelId.set(model.id, targetProfileId);
           const group = modelsByProfile.get(targetProfileId) ?? [];
           group.push(model);
           modelsByProfile.set(targetProfileId, group);
         });
-        const chosenDefaultProfileId = chosenDefaultModel
-          ? targetProfileByModelId.get(chosenDefaultModel.id)
-          : undefined;
 
         for (const [targetProfileId, models] of modelsByProfile) {
+          const isDefaultProfile =
+            Boolean(chosenDefaultModel) &&
+            targetProfileId === chosenDefaultProfileId;
           const okModels = await saveRegistry({
             kind: "model",
             service: "llm",
             profile_id: targetProfileId,
             models,
-            default_id: models.some((m) => m.id === chosenDefaultModel?.id)
-              ? chosenDefaultModel?.id
-              : undefined,
+            default_id:
+              isDefaultProfile &&
+              models.some((m) => m.id === chosenDefaultModel?.id)
+                ? chosenDefaultModel?.id
+                : undefined,
           });
           if (!okModels) return;
         }
@@ -1835,7 +1903,9 @@ function ProviderSetupModalInner({
                     className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] ${
                       connTestFeedback.ok
                         ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-                        : "bg-red-500/10 text-red-600 dark:text-red-400"
+                        : connTestFeedback.inconclusive
+                          ? "bg-amber-500/[0.08] text-amber-800 dark:text-amber-300"
+                          : "bg-red-500/10 text-red-600 dark:text-red-400"
                     }`}
                   >
                     {connTestFeedback.ok ? (
@@ -1910,15 +1980,13 @@ function ProviderSetupModalInner({
 
                   {/* Tabular Model List */}
                   <div className="h-[340px] overflow-y-auto px-1.5 py-1">
-                    {discovery &&
-                      discovery.status !== "connected" &&
-                      discovery.status !== "unavailable" && (
-                        <div className="mx-1.5 my-1 rounded-lg bg-amber-500/[0.08] px-2.5 py-1.5 text-[11.5px] text-amber-800 dark:text-amber-300">
-                          {discovery.status === "auth_error"
-                            ? t("modelHub.probeAuthFailed")
-                            : t("modelHub.probeFailedManualHint")}
-                        </div>
-                      )}
+                    {discovery && discovery.status !== "connected" && (
+                      <div className="mx-1.5 my-1 rounded-lg bg-amber-500/[0.08] px-2.5 py-1.5 text-[11.5px] text-amber-800 dark:text-amber-300">
+                        {discovery.status === "auth_error"
+                          ? t("modelHub.probeAuthFailed")
+                          : t("modelHub.probeFailedManualHint")}
+                      </div>
+                    )}
                     {filteredAvailableRows.length === 0 ? (
                       <div className="flex h-full flex-col items-center justify-center px-4 text-center text-[12px] text-[var(--muted-foreground)]">
                         {probing
@@ -2016,9 +2084,11 @@ function ProviderSetupModalInner({
                     ) : (
                       <ul className="divide-y divide-[color-mix(in_srgb,var(--border)_28%,transparent)]">
                         {filteredChosenModels.map((item) => {
-                          const isDefault =
-                            defaultWireId?.toLowerCase() === item.wireId.toLowerCase();
-                          const isExpanded = expandedWireId === item.wireId;
+                          const isDefault = matchesDefaultSelection(
+                            item,
+                            defaultSelection,
+                          );
+                          const isExpanded = expandedCatalogId === item.catalogId;
                           const lowerWire = item.wireId.trim().toLowerCase();
                           const cacheKey = `${vendorOption.value}:${lowerWire}`;
                           const autoCaps = capDefaults[cacheKey];
@@ -2057,7 +2127,7 @@ function ProviderSetupModalInner({
                                 : undefined))
                             : undefined;
                           const isCustomWindowMode =
-                            Boolean(customWindowByWire[lowerWire]) ||
+                            Boolean(customWindowByModel[item.catalogId]) ||
                             (Boolean(manualWindowStr) && !matchedPresetOption);
                           const windowSelectValue = isCustomWindowMode
                             ? "custom"
@@ -2066,13 +2136,18 @@ function ProviderSetupModalInner({
                               : readOutOptionId;
 
                           return (
-                            <li key={item.wireId} className="py-2 first:pt-1">
+                            <li
+                              key={`${item.profileId ?? "new"}:${item.catalogId}`}
+                              className="py-2 first:pt-1"
+                            >
                               {/* Row Head — clean inline typography, no outer box border */}
                               <div className="flex items-center gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    setExpandedWireId(isExpanded ? null : item.wireId)
+                                    setExpandedCatalogId(
+                                      isExpanded ? null : item.catalogId,
+                                    )
                                   }
                                   className="min-w-0 flex-1 truncate text-left font-mono text-[12.5px] font-medium text-[var(--foreground)] outline-none hover:opacity-80"
                                 >
@@ -2089,7 +2164,14 @@ function ProviderSetupModalInner({
                                   type="button"
                                   disabled={busy}
                                   onClick={() =>
-                                    setDefaultWireId(isDefault ? null : item.wireId)
+                                    setDefaultSelection(
+                                      isDefault
+                                        ? null
+                                        : {
+                                            catalogId: item.catalogId,
+                                            profileId: item.profileId,
+                                          },
+                                    )
                                   }
                                   aria-pressed={isDefault}
                                   className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] transition-colors ${
@@ -2105,7 +2187,9 @@ function ProviderSetupModalInner({
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    setExpandedWireId(isExpanded ? null : item.wireId)
+                                    setExpandedCatalogId(
+                                      isExpanded ? null : item.catalogId,
+                                    )
                                   }
                                   aria-expanded={isExpanded}
                                   className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] transition-colors ${
@@ -2121,9 +2205,7 @@ function ProviderSetupModalInner({
                                   type="button"
                                   disabled={busy}
                                   aria-label={t("Remove model")}
-                                  onClick={() =>
-                                    toggleAvailableRow({ id: item.wireId })
-                                  }
+                                  onClick={() => removeChosenModel(item.catalogId)}
                                   className="rounded p-1 text-[var(--muted-foreground)] transition-colors hover:bg-red-500/10 hover:text-red-500"
                                 >
                                   <X size={13} strokeWidth={1.5} />
@@ -2144,7 +2226,7 @@ function ProviderSetupModalInner({
                                         value={item.displayName}
                                         placeholder={item.wireId}
                                         onChange={(e) =>
-                                          updateChosenModel(item.wireId, {
+                                          updateChosenModel(item.catalogId, {
                                             displayName: e.target.value,
                                           })
                                         }
@@ -2161,11 +2243,11 @@ function ProviderSetupModalInner({
                                             type="button"
                                             disabled={busy}
                                             onClick={() => {
-                                              setCustomWindowByWire((prev) => ({
+                                              setCustomWindowByModel((prev) => ({
                                                 ...prev,
-                                                [lowerWire]: false,
+                                                [item.catalogId]: false,
                                               }));
-                                              updateChosenModel(item.wireId, {
+                                              updateChosenModel(item.catalogId, {
                                                 contextWindow: "",
                                               });
                                             }}
@@ -2185,17 +2267,17 @@ function ProviderSetupModalInner({
                                         triggerClassName="!h-8 !bg-[color-mix(in_srgb,var(--foreground)_5%,var(--background))] !px-2.5 !text-[12px]"
                                         onChange={(nextId) => {
                                           if (nextId === "custom") {
-                                            setCustomWindowByWire((prev) => ({
+                                            setCustomWindowByModel((prev) => ({
                                               ...prev,
-                                              [lowerWire]: true,
+                                              [item.catalogId]: true,
                                             }));
                                             return;
                                           }
-                                          setCustomWindowByWire((prev) => ({
+                                          setCustomWindowByModel((prev) => ({
                                             ...prev,
-                                            [lowerWire]: false,
+                                            [item.catalogId]: false,
                                           }));
-                                          updateChosenModel(item.wireId, {
+                                          updateChosenModel(item.catalogId, {
                                             contextWindow:
                                               readOutOptionId && nextId === readOutOptionId
                                                 ? ""
@@ -2209,14 +2291,16 @@ function ProviderSetupModalInner({
                                             type="number"
                                             min={1024}
                                             step={1024}
-                                            autoFocus={Boolean(customWindowByWire[lowerWire])}
+                                            autoFocus={Boolean(
+                                              customWindowByModel[item.catalogId],
+                                            )}
                                             disabled={busy}
                                             aria-label={`${t("Context window")} (${t("Custom")})`}
                                             value={effectiveWindowStr}
                                             placeholder={t("modelHub.contextWindowUnknownPlaceholder")}
                                             onChange={(e) => {
                                               const nextVal = e.target.value;
-                                              updateChosenModel(item.wireId, {
+                                              updateChosenModel(item.catalogId, {
                                                 contextWindow:
                                                   readOutWindow &&
                                                   nextVal === String(readOutWindow)
@@ -2252,7 +2336,7 @@ function ProviderSetupModalInner({
                                             disabled={busy}
                                             aria-pressed={active}
                                             onClick={() =>
-                                              updateChosenModel(item.wireId, {
+                                              updateChosenModel(item.catalogId, {
                                                 reasoningEffort: level.id,
                                               })
                                             }
@@ -2280,7 +2364,7 @@ function ProviderSetupModalInner({
                                           type="button"
                                           disabled={busy}
                                           onClick={() =>
-                                            updateChosenModel(item.wireId, {
+                                            updateChosenModel(item.catalogId, {
                                               capabilities: {},
                                             })
                                           }
@@ -2308,7 +2392,7 @@ function ProviderSetupModalInner({
                                               checked={checked}
                                               disabled={busy}
                                               onChange={(e) =>
-                                                updateChosenModel(item.wireId, {
+                                                updateChosenModel(item.catalogId, {
                                                   capabilities: {
                                                     ...item.capabilities,
                                                     [key]: e.target.checked,

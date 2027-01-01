@@ -327,12 +327,21 @@ def merge_registry_edit(current, edit, *, stored_draft=None):
             elif existing is None:
                 raise ValueError("The selected model no longer exists.")
         chosen_id = edit.get("model_id") or model.get("id")
+        target_model = None if service == "search" else existing
+        if kind == "default" and not is_profile_provider_enabled(result, profile, target_model):
+            raise ValueError("The selected provider is disabled.")
         # `default_id` names the one of several new entries to switch to.
         chosen = kind == "default" or (
             not deleting
             and edit.get("default_id") == (profile_id if service == "search" else chosen_id)
+            and is_profile_provider_enabled(result, profile, target_model)
         )
-        if chosen or (not deleting and not bucket.get("active_profile_id")):
+        auto_promote = (
+            not deleting
+            and not bucket.get("active_profile_id")
+            and is_profile_provider_enabled(result, profile, target_model)
+        )
+        if chosen or auto_promote:
             bucket["active_profile_id"] = profile_id
             if service != "search":
                 bucket["active_model_id"] = chosen_id

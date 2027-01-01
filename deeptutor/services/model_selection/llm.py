@@ -261,6 +261,8 @@ def apply_llm_selection_to_catalog(
     for profile in service.get("profiles", []) or []:
         if not isinstance(profile, dict) or profile.get("id") != resolved.profile_id:
             continue
+        if profile.get("provider_only"):
+            break
         for model in profile.get("models", []) or []:
             if isinstance(model, dict) and model.get("id") == resolved.model_id:
                 if not is_profile_provider_enabled(selected, profile, model):

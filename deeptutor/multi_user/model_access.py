@@ -93,9 +93,6 @@ def redacted_model_access(user_id: str | None = None) -> dict[str, list[dict[str
             # the one place every caller resolves grants through, so the option
             # list, the capability gate, and selection validation all agree.
             continue
-        if profile is not None and not is_profile_provider_enabled(catalog, profile):
-            # Keep the grant on disk so re-enabling the provider restores access.
-            continue
         if not profile:
             result["llm"].append(
                 {
@@ -108,7 +105,8 @@ def redacted_model_access(user_id: str | None = None) -> dict[str, list[dict[str
             continue
         for model_id in item.get("model_ids") or []:
             model = _model_by_id(profile, str(model_id))
-            if model is not None and not is_profile_provider_enabled(catalog, profile, model):
+            if not is_profile_provider_enabled(catalog, profile, model):
+                # Keep the grant on disk so re-enabling the provider restores access.
                 continue
             try:
                 effective = resolve_profile_provider(catalog, "llm", profile, model)

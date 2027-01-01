@@ -216,3 +216,46 @@ def test_disabled_provider_hides_granted_model_without_removing_the_grant(tmp_pa
         assert grant()["models"]["llm"] == [{"profile_id": SHARED_PROFILE, "model_ids": ["m-one"]}]
     finally:
         reset_current_user(token)
+
+
+def test_granted_model_with_enabled_override_stays_accessible_on_disabled_profile(
+    tmp_path, monkeypatch
+):
+    profile = _profile(SHARED_PROFILE, ["m-disabled", "m-enabled"])
+    profile["provider_ref"] = {"connection_id": "acct-disabled"}
+    profile["models"][1]["provider_ref"] = {"connection_id": "acct-enabled", "binding": "openai"}
+    catalog = _catalog(active=(SHARED_PROFILE, "m-enabled"), profiles=[profile])
+    catalog["connections"] = [
+        {
+            "id": "acct-disabled",
+            "name": "Disabled Account",
+            "provider": "openai",
+            "api_key": "secret-a",
+            "base_url": "",
+            "enabled": False,
+        },
+        {
+            "id": "acct-enabled",
+            "name": "Enabled Account",
+            "provider": "openai",
+            "api_key": "secret-b",
+            "base_url": "",
+            "enabled": True,
+        },
+    ]
+    grant = _grant((SHARED_PROFILE, ["m-disabled", "m-enabled"]))
+    monkeypatch.setattr(model_access, "admin_catalog", lambda: catalog)
+    monkeypatch.setattr(model_access, "load_grant", grant)
+    token = set_current_user(make_user(tmp_path))
+    try:
+        allowed = model_access.allowed_llm_options()
+        assert [opt["model_id"] for opt in allowed["options"]] == ["m-enabled"]
+        assert model_access.apply_allowed_llm_selection(
+            {"profile_id": SHARED_PROFILE, "model_id": "m-enabled"}
+        ) == {"profile_id": SHARED_PROFILE, "model_id": "m-enabled"}
+        with pytest.raises(PermissionError):
+            model_access.apply_allowed_llm_selection(
+                {"profile_id": SHARED_PROFILE, "model_id": "m-disabled"}
+            )
+    finally:
+        reset_current_user(token)

@@ -780,11 +780,19 @@ def _collect_provider_pool(catalog: dict[str, Any]) -> dict[str, NormalizedProvi
     providers: dict[str, NormalizedProviderConfig] = {}
     llm_profiles = catalog.get("services", {}).get("llm", {}).get("profiles", [])
     for raw in llm_profiles:
-        if not is_profile_provider_enabled(catalog, raw):
-            continue
-        profile = resolve_profile_provider(
-            catalog, "llm", raw, next(iter(raw.get("models", [])), None)
-        )
+        models = [m for m in raw.get("models", []) if isinstance(m, dict)]
+        if models:
+            sample_model = next(
+                (m for m in models if is_profile_provider_enabled(catalog, raw, m)),
+                None,
+            )
+            if sample_model is None:
+                continue
+        else:
+            sample_model = None
+            if not is_profile_provider_enabled(catalog, raw):
+                continue
+        profile = resolve_profile_provider(catalog, "llm", raw, sample_model)
         name = canonical_provider_name(_as_str(profile.get("binding")))
         if not name:
             continue
@@ -882,6 +890,11 @@ def resolve_llm_runtime_config(
     loaded = apply_llm_selection_to_catalog(loaded, selection)
 
     profile, model = _active_profile_and_model(loaded, catalog_service, service_name)
+    if selection is not None and (
+        (profile or {}).get("id") != selection.profile_id
+        or (model or {}).get("id") != selection.model_id
+    ):
+        raise ValueError("Invalid LLM selection: selected profile/model is not available.")
     resolved_model = _as_str((model or {}).get("model"))
 
     binding_hint_raw = _as_str((profile or {}).get("binding"))
@@ -976,11 +989,19 @@ def _collect_embedding_provider_pool(
     providers: dict[str, NormalizedProviderConfig] = {}
     embedding_profiles = catalog.get("services", {}).get("embedding", {}).get("profiles", [])
     for raw in embedding_profiles:
-        if not is_profile_provider_enabled(catalog, raw):
-            continue
-        profile = resolve_profile_provider(
-            catalog, "embedding", raw, next(iter(raw.get("models", [])), None)
-        )
+        models = [m for m in raw.get("models", []) if isinstance(m, dict)]
+        if models:
+            sample_model = next(
+                (m for m in models if is_profile_provider_enabled(catalog, raw, m)),
+                None,
+            )
+            if sample_model is None:
+                continue
+        else:
+            sample_model = None
+            if not is_profile_provider_enabled(catalog, raw):
+                continue
+        profile = resolve_profile_provider(catalog, "embedding", raw, sample_model)
         name = _canonical_embedding_provider_name(_as_str(profile.get("binding")))
         if not name:
             continue

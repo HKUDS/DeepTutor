@@ -278,3 +278,98 @@ it("preserves an API key pool when testing a selected model", async () => {
   expect(diagnosticProfile?.api_key).toEqual(["***", "***"]);
   expect(body.catalog.connections?.[0].api_key).toEqual(["***", "***"]);
 });
+
+it("preserves the active profile and model default when duplicate remote model names exist", async () => {
+  const catalog = sharedProviderCatalog();
+  catalog.services.llm.profiles[0].models[0].model = "gpt-4o";
+  catalog.services.llm.profiles[1].models[0].model = "gpt-4o";
+  catalog.services.llm.active_profile_id = "p2";
+  catalog.services.llm.active_model_id = "m2";
+
+  renderModal(catalog);
+  fireEvent.click(screen.getByText("modelHub.saveService"));
+
+  await waitFor(() => {
+    expect(mocks.saves.some((edit) => edit.kind === "default")).toBe(true);
+  });
+
+  const modelSaves = mocks.saves.filter((edit) => edit.kind === "model");
+  expect(modelSaves).toEqual([
+    expect.objectContaining({ profile_id: "p1", default_id: undefined }),
+    expect.objectContaining({ profile_id: "p2", default_id: "m2" }),
+  ]);
+  expect(mocks.saves).toContainEqual({
+    kind: "default",
+    service: "llm",
+    profile_id: "p2",
+    model_id: "m2",
+  });
+});
+
+it("shows manual-entry guidance instead of Connected · 0 models when listing is unavailable", async () => {
+  mocks.fetch.mockImplementation(async (url: string) => {
+    if (url === "/api/settings/test-provider") {
+      return jsonResponse({
+        status: "unavailable",
+        http_status: 404,
+        models: [],
+      });
+    }
+    if (url === "/api/settings/model-capabilities") {
+      return jsonResponse({
+        defaults: {
+          tools: true,
+          vision: false,
+          json_output: true,
+          context_window: null,
+        },
+      });
+    }
+    return jsonResponse({});
+  });
+
+  const catalog = sharedProviderCatalog();
+  mocks.settings = {
+    catalog,
+    draft: catalog,
+    providers: PROVIDERS,
+    connectionTargets: TARGETS,
+    catalogEditable: true,
+    settingsLoading: false,
+    applying: false,
+    saveRegistry: async (edit: RegistryEdit) => {
+      mocks.saves.push(edit);
+      return true;
+    },
+  } as unknown as SettingsContextValue;
+
+  render(
+    <ProviderSetupModal
+      isOpen
+      source={null}
+      initialVendor="custom"
+      onClose={vi.fn()}
+    />,
+  );
+
+  fireEvent.change(screen.getByPlaceholderText("Custom"), {
+    target: { value: "My Custom Endpoint" },
+  });
+  fireEvent.change(
+    screen.getByPlaceholderText("modelHub.urlPlaceholder"),
+    { target: { value: "https://no-models-endpoint.test/v1" } },
+  );
+  fireEvent.click(screen.getByText("modelHub.testConnectionBtn"));
+
+  const statusBanner = await screen.findByRole("status");
+  expect(statusBanner.textContent).toContain("modelHub.probeFailedManualHint");
+  expect(statusBanner.textContent).not.toContain("modelHub.testConnectedCount");
+
+  // Manual model entry remains available after an inconclusive listing probe.
+  fireEvent.change(
+    screen.getByLabelText("modelHub.customModelPlaceholder"),
+    { target: { value: "manual-model-1" } },
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  expect(screen.getAllByText("manual-model-1").length).toBeGreaterThan(0);
+});

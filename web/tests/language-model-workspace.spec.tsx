@@ -363,3 +363,85 @@ it("runs a real LLM connection test and toggles provider enabled state", async (
   expect(screen.getByText("modelHub.disabledBadge")).toBeVisible();
 });
 
+it("tests a disabled provider in isolation without targeting another enabled provider", async () => {
+  const start = initialCatalog();
+  start.connections = [
+    {
+      id: "conn-a",
+      name: "Disabled A",
+      provider: "custom",
+      api_key: "***",
+      base_url: "https://a.example.test/v1",
+      api_version: "",
+      enabled: false,
+    },
+    {
+      id: "conn-b",
+      name: "Enabled B",
+      provider: "deepseek",
+      api_key: "***",
+      base_url: "https://api.deepseek.com/v1",
+      api_version: "",
+      enabled: true,
+    },
+  ];
+  start.services.llm = {
+    active_profile_id: "p-b",
+    active_model_id: "m-b",
+    profiles: [
+      {
+        id: "p-a",
+        name: "Disabled A",
+        binding: "custom",
+        provider_ref: { connection_id: "conn-a", binding: "custom" },
+        api_key: "***",
+        base_url: "https://a.example.test/v1",
+        api_version: "",
+        models: [
+          {
+            id: "m-a",
+            name: "model-a",
+            model: "model-a",
+            context_window: "64000",
+            context_window_source: "manual",
+          },
+        ],
+      },
+      {
+        id: "p-b",
+        name: "Enabled B",
+        binding: "deepseek",
+        provider_ref: { connection_id: "conn-b", binding: "deepseek" },
+        api_key: "***",
+        base_url: "https://api.deepseek.com/v1",
+        api_version: "",
+        models: [{ id: "m-b", name: "deepseek-chat", model: "deepseek-chat" }],
+      },
+    ],
+  };
+
+  render(<Harness startCatalog={start} />);
+
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: /Test provider connection · Disabled A/,
+    }),
+  );
+
+  expect(await screen.findByText(/modelHub\.testModelOk/)).toBeVisible();
+  const startCall = mocks.fetch.mock.calls.find(
+    ([url]) => url === "/api/settings/tests/llm/start",
+  )!;
+  const payload = JSON.parse(String(startCall[1].body)) as { catalog: Catalog };
+  expect(payload.catalog.connections).toHaveLength(1);
+  expect(payload.catalog.connections?.[0].id).toBe("conn-a");
+  expect(payload.catalog.services.llm.profiles).toHaveLength(1);
+  expect(payload.catalog.services.llm.profiles[0]).toMatchObject({
+    read_only: true,
+    connection_id: "conn-a",
+  });
+  expect(payload.catalog.services.llm.profiles[0].models).toEqual([
+    expect.objectContaining({ model: "model-a" }),
+  ]);
+});
+

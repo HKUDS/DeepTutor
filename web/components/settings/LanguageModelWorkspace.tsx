@@ -17,7 +17,10 @@ import ProviderIcon from "@/components/common/ProviderIcon";
 import { useSettings } from "@/features/settings/store/SettingsStore";
 import { formatConfiguredProviderName } from "@/lib/provider-branding";
 import { sourceBaseUrl } from "@/lib/provider-catalog";
-import { runProviderConnectionTest } from "@/lib/provider-connection-test";
+import {
+  buildDiagnosticLlmCatalog,
+  runProviderConnectionTest,
+} from "@/lib/provider-connection-test";
 import {
   flattenModels,
   isProviderSourceEnabled,
@@ -267,9 +270,16 @@ export function LanguageModelWorkspace() {
       let diagnosticCatalog = null;
       let testedModelName: string | undefined;
       if (preferredRow?.model) {
-        diagnosticCatalog = structuredClone(catalog);
-        diagnosticCatalog.services.llm.active_profile_id = preferredRow.profile.id;
-        diagnosticCatalog.services.llm.active_model_id = preferredRow.model.id;
+        diagnosticCatalog = buildDiagnosticLlmCatalog({
+          catalog,
+          source,
+          model: {
+            wireId: preferredRow.model.model,
+            displayName: preferredRow.model.name,
+            reasoningEffort: preferredRow.model.reasoning_effort,
+            capabilities: preferredRow.model.capabilities,
+          },
+        });
         testedModelName = preferredRow.model.name || preferredRow.model.model;
       }
 
@@ -298,7 +308,9 @@ export function LanguageModelWorkspace() {
               text:
                 outcome.status === "auth_error"
                   ? t("modelHub.probeAuthFailed")
-                  : t("modelHub.testFailed"),
+                  : outcome.status === "unavailable"
+                    ? t("modelHub.probeFailedManualHint")
+                    : t("modelHub.testFailed"),
               detail: outcome.error,
             },
       }));
