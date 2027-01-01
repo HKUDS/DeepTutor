@@ -254,3 +254,22 @@ class TestManifestReport:
         manifest = build_manifest(name="Course", kb_dir=kb_dir, entry=_READY)
 
         assert "no documents" in render_manifest_report(manifest, language="en")
+
+
+@pytest.mark.parametrize(
+    ("size", "label"),
+    [
+        (512, "512 B"),
+        (1536, "1.5 KB"),
+        (1024 * 1024 - 52, "1023.9 KB"),
+        # 1048575 / 1024 = 1023.999, which would print as 1024.0 KB
+        (1024 * 1024 - 1, "1.0 MB"),
+        (1024**3 - 1, "1.0 GB"),
+    ],
+)
+def test_human_size_moves_to_the_next_unit_when_rounding_reaches_1024(
+    size: int, label: str
+) -> None:
+    from deeptutor.knowledge.manifest import _human_size
+
+    assert _human_size(size) == label

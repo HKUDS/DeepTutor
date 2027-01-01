@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  ATTACHMENT_ACCEPT,
+  CHAT_ATTACHMENT_ACCEPT,
   classifyFile,
   docIconFor,
   formatBytes,
@@ -69,6 +71,11 @@ test("docIconFor: SVG gets its own label", () => {
   assert.ok(docIconFor("logo.svg").tint.includes("teal"));
 });
 
+test("only the chat composer offers ZIP archives", () => {
+  assert.ok(CHAT_ATTACHMENT_ACCEPT.split(",").includes(".zip"));
+  assert.ok(!ATTACHMENT_ACCEPT.split(",").includes(".zip"));
+});
+
 test("classifyFile: rejects unsupported", () => {
   assert.equal(classifyFile(makeFile("a.zip", "application/zip")), null);
   assert.equal(
@@ -122,6 +129,15 @@ test("docIconFor: json/config/data/markup categories", () => {
 test("docIconFor: fallback for unknown extension", () => {
   assert.equal(docIconFor("mystery.bin").label, "BIN");
   assert.equal(docIconFor("noext").label, "FILE");
+});
+
+test("classifyFile: EPUB is accepted by MIME and extension", () => {
+  assert.equal(
+    classifyFile(makeFile("book.epub", "application/epub+zip")),
+    "doc",
+  );
+  assert.equal(classifyFile(makeFile("book.epub")), "doc");
+  assert.equal(docIconFor("book.epub").label, "EPUB");
 });
 
 // Limits sanity check -------------------------------------------------------

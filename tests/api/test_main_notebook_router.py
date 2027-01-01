@@ -181,6 +181,50 @@ def test_stream_add_record_with_summary_strips_thinking_tags(
     assert detail["records"][0]["summary"] == "Final reusable summary."
 
 
+@pytest.mark.parametrize("fails_while", ["summarizing", "writing"])
+def test_stream_error_rules_out_a_write_only_before_writing_starts(
+    manager: NotebookManager, monkeypatch, fails_while: str
+) -> None:
+    module = importlib.import_module("deeptutor.api.routers.notebook")
+
+    class FakeSummarizeAgent:
+        def __init__(self, language: str = "en") -> None:
+            self.language = language
+
+        async def stream_summary(self, **_kwargs):
+            if fails_while == "summarizing":
+                raise RuntimeError("HTTP 400 synthetic")
+            yield "Summary."
+
+    def failing_index_update(*_args, **_kwargs):
+        raise OSError("synthetic disk error")
+
+    notebook_id = manager.create_notebook(name="My Notes")["id"]
+    monkeypatch.setattr(module, "NotebookSummarizeAgent", FakeSummarizeAgent)
+    # The notebook file is written before its index entry.
+    monkeypatch.setattr(manager, "_touch_index_entry", failing_index_update)
+
+    async def last_event() -> dict:
+        request = module.AddRecordRequest(
+            notebook_ids=[notebook_id],
+            record_type="chat",
+            title="Streaming save",
+            user_query="q",
+            output="o",
+        )
+        raw = [chunk async for chunk in module._stream_add_record_with_summary(request)]
+        return json.loads(raw[-1].removeprefix("data: ").strip())
+
+    event = asyncio.run(last_event())
+    assert event["type"] == "error"
+    if fails_while == "summarizing":
+        assert event["saved"] is False
+        assert manager.get_records(notebook_id) == []
+    else:
+        assert "saved" not in event
+        assert len(manager.get_records(notebook_id)) == 1
+
+
 def test_health_is_not_shadowed_by_the_notebook_id_route(manager: NotebookManager) -> None:
     """`/health` is a literal path and must win over `/{notebook_id}`.
 

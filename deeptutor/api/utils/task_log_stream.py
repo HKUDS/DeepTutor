@@ -214,14 +214,12 @@ class KnowledgeTaskStreamManager:
 
         overflow = len(self._buffers) - self._MAX_RETAINED_TASKS
         if overflow > 0:
+            # Stable sort preserves completion order within a single clock tick.
             candidates = sorted(
-                (
-                    (terminal_at, task_id)
-                    for task_id, terminal_at in self._terminal_at.items()
-                    if not self._subscribers.get(task_id)
-                )
+                (task_id for task_id in self._terminal_at if not self._subscribers.get(task_id)),
+                key=self._terminal_at.__getitem__,
             )
-            for _, task_id in candidates[:overflow]:
+            for task_id in candidates[:overflow]:
                 self._drop_task_locked(task_id)
 
         expired_tombstones = [

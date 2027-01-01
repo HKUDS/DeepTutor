@@ -269,7 +269,29 @@ export function ReadingWorkspacePage() {
     [exitFocus, setPreferredCompanionOpen],
   );
 
-  const [documentJump, setDocumentJump] = useState<JumpRequest | null>(null);
+  const readerSessionId = sessionIdParam ?? state.sessionId ?? null;
+  const readerMaterialId = material?.material_id;
+  const activeDocumentId = activeTab?.material.material_id;
+  const documentJumpNonce = useRef(0);
+  const [documentJump, setDocumentJump] = useState<(JumpRequest & {
+    materialId: string;
+    activeDocumentId: string | undefined;
+    sessionId: string | null;
+  }) | null>(null);
+  const jumpToDocument = useCallback((locator: number, quote?: string) => {
+    if (!readerMaterialId) return;
+    setDocumentJump({
+      locator, quote, nonce: ++documentJumpNonce.current,
+      materialId: readerMaterialId, activeDocumentId, sessionId: readerSessionId,
+    });
+  }, [readerMaterialId, activeDocumentId, readerSessionId]);
+  if (documentJump && (
+    documentJump.materialId !== readerMaterialId ||
+    documentJump.activeDocumentId !== activeDocumentId ||
+    documentJump.sessionId !== readerSessionId
+  )) {
+    setDocumentJump(null);
+  }
   const [pageHeadings, setPageHeadings] = useState<ReaderHeading[]>([]);
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
   const [headingJump, setHeadingJump] = useState<{
@@ -398,7 +420,9 @@ export function ReadingWorkspacePage() {
     return (
       <div className="flex h-full flex-col items-center justify-center bg-[var(--background)] px-6 text-center dark:bg-[var(--background)]">
         <CircleAlert size={25} className="text-[var(--primary)]" />
-        <p className="mt-3 text-[13px] font-medium">{error}</p>
+        <p className="mt-3 text-[13px] font-medium">
+          {t("This collection could not be opened.")}
+        </p>
         <Link
           href={scopedUrl(READING_HOME)}
           className="mt-5 rounded-xl bg-[var(--primary)] px-4 py-2 text-[11px] font-semibold text-[var(--primary-foreground)]"
@@ -530,13 +554,7 @@ export function ReadingWorkspacePage() {
           activeLocator={activeLocator}
           bookmarks={bookmarks}
           onRemoveBookmark={(bookmarkId) => void removeBookmark(bookmarkId)}
-          onOpenAnnotation={(locator, quote) =>
-            setDocumentJump((current) => ({
-              locator,
-              quote,
-              nonce: (current?.nonce ?? 0) + 1,
-            }))
-          }
+          onOpenAnnotation={jumpToDocument}
           annotationCount={annotations.length}
           unitCount={material?.unit_count ?? 0}
           open={navigatorOpen}
@@ -544,11 +562,7 @@ export function ReadingWorkspacePage() {
           onNavigate={(locator, quote) => {
             setActiveLocator(locator);
             reportViewport({ locator });
-            setDocumentJump((current) => ({
-              locator,
-              quote,
-              nonce: (current?.nonce ?? 0) + 1,
-            }));
+            jumpToDocument(locator, quote);
             if (quote) {
               setSelection({ quote, locator });
               setReadingViewport({ locator, selection: quote });
@@ -599,7 +613,7 @@ export function ReadingWorkspacePage() {
           ) : (
             <div className="h-full [&>div]:border-r-0">
               <ReaderPane
-                sessionId={state.sessionId ?? sessionIdParam}
+                sessionId={readerSessionId}
                 externalJump={documentJump}
                 onHeadingsChange={setPageHeadings}
                 onActiveHeadingChange={setActiveHeadingId}

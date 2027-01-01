@@ -39,18 +39,19 @@
   margin-inline: auto;
 }
 
-/* Use the app sans font (Geist), overriding any font-family on the SVG itself
-   and the serif (Lora) inherited from a surrounding .prose container. */
+/* Use the app sans font (Geist for Latin, the Hangul subset for Korean),
+   overriding any font-family on the SVG itself and the serif (Lora)
+   inherited from a surrounding .prose container. */
 .dt-svg-root,
 .dt-svg-root text {
-  font-family: var(
-    --font-sans,
+  font-family:
+    var(--font-sans),
+    var(--font-hangul),
     ui-sans-serif,
     system-ui,
     -apple-system,
     "Segoe UI",
-    sans-serif
-  );
+    sans-serif;
 }
 
 /* Vertical centering is guaranteed by the host so the model never has to

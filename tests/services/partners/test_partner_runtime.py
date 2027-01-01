@@ -706,6 +706,117 @@ class TestOutboundThreadRouting:
         assert out.metadata["message_id"] == 999
 
     @pytest.mark.asyncio
+    async def test_final_reply_echoes_matrix_thread_ids(self, partners_root, fake_orchestrator):
+        """#3628: Matrix m.thread replies must stay in their thread."""
+        fake_orchestrator.script = finish("reply text")
+        runner = _runner(partners_root)
+        msg = InboundMessage(
+            channel="matrix",
+            sender_id="@alice:example.org",
+            chat_id="!room:example.org",
+            content="hi from a thread",
+            metadata={
+                "thread_root_event_id": "$root",
+                "thread_reply_to_event_id": "$msg",
+            },
+        )
+
+        await runner._handle_inbound(msg)
+        out = await runner.bus.outbound.get()
+        assert out.metadata["thread_root_event_id"] == "$root"
+        assert out.metadata["thread_reply_to_event_id"] == "$msg"
+
+    def test_matrix_thread_meta_builds_thread_relation(self):
+        """Inbound Matrix metadata survives the runtime helper and rebuilds
+        the outbound m.thread relation with the right root/reply IDs."""
+        pytest.importorskip("nio")
+        from deeptutor.partners.channels.matrix import MatrixChannel
+        from deeptutor.services.partners.runtime import _thread_delivery_meta
+
+        msg = InboundMessage(
+            channel="matrix",
+            sender_id="@alice:example.org",
+            chat_id="!room:example.org",
+            content="hi from a thread",
+            metadata={
+                "thread_root_event_id": "$root",
+                "thread_reply_to_event_id": "$msg",
+            },
+        )
+
+        relates_to = MatrixChannel._build_thread_relates_to(_thread_delivery_meta(msg))
+        assert relates_to == {
+            "rel_type": "m.thread",
+            "event_id": "$root",
+            "m.in_reply_to": {"event_id": "$msg"},
+            "is_falling_back": True,
+        }
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("channel", "inbound", "echoed"),
+        [
+            (
+                "slack",
+                {"event": {"ts": "111.333"}, "thread_ts": "111.222", "channel_type": "channel"},
+                {"thread_ts": "111.222", "channel_type": "channel"},
+            ),
+            (
+                "mattermost",
+                {"root_id": "root-7", "channel_type": "O", "post_id": "post-9"},
+                {"root_id": "root-7"},
+            ),
+        ],
+    )
+    async def test_slack_and_mattermost_messages_stay_in_the_thread(
+        self, partners_root, fake_orchestrator, channel, inbound, echoed
+    ):
+        """These adapters nest their thread ids under the channel name."""
+        fake_orchestrator.script = [
+            *narration_round("c1", "exploring…"),
+            event(StreamEventType.TOOL_CALL, content="rag", metadata={"args": {"query": "hello"}}),
+            *finish("done"),
+        ]
+        runner = _runner(partners_root)
+        msg = InboundMessage(
+            channel=channel,
+            sender_id="u1",
+            chat_id="c1",
+            content="hi from a thread",
+            metadata={channel: inbound},
+        )
+
+        await runner._handle_inbound(msg)
+        published = []
+        while not runner.bus.outbound.empty():
+            published.append(await runner.bus.outbound.get())
+
+        assert [out.metadata.get("_tool_hint") for out in published] == [False, True, None]
+        for out in published:
+            assert out.metadata[channel] == echoed
+
+    @pytest.mark.asyncio
+    async def test_mattermost_direct_message_reply_is_not_threaded(
+        self, partners_root, fake_orchestrator
+    ):
+        """The adapter sets a root id for direct messages as well."""
+        fake_orchestrator.script = finish("reply text")
+        runner = _runner(partners_root)
+        msg = InboundMessage(
+            channel="mattermost",
+            sender_id="u1",
+            chat_id="dm-1",
+            content="hi",
+            metadata={
+                "mattermost": {"root_id": "post-9", "channel_type": "D", "post_id": "post-9"}
+            },
+        )
+
+        await runner._handle_inbound(msg)
+        out = await runner.bus.outbound.get()
+        assert "mattermost" not in out.metadata
+
+    @pytest.mark.asyncio
     async def test_progress_hint_echoes_inbound_thread_id(self, partners_root, fake_orchestrator):
         fake_orchestrator.script = narration_round("c1", "exploring…") + finish("done")
         runner = _runner(partners_root)
@@ -1433,6 +1544,71 @@ class TestLiveTurn:
             assert mgr.subscribe_web_turn("ada", "web-x") is None
             # The completed turn persisted to the session store.
             assert mgr.session_store("ada").messages("web-x")[-1]["content"] == "done!"
+        finally:
+            await mgr.stop_partner("ada")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("backup", "success"),
+        [(None, False), ("failed", False), ("recovered", True)],
+        ids=["primary-only", "both-failed", "backup-answered"],
+    )
+    async def test_partner_consult_reports_the_outcome_after_fallback(
+        self, partners_root, fake_orchestrator, monkeypatch, backup, success
+    ):
+        from deeptutor.capabilities.subagent.tools import ConsultSubagentTool
+        from deeptutor.services.partners.manager import PartnerManager
+
+        def failed(reason):
+            return [
+                event(StreamEventType.ERROR, content=reason),
+                event(StreamEventType.RESULT, metadata={"response": ""}),
+                event(StreamEventType.DONE),
+            ]
+
+        primary = {"profile_id": "p1", "model_id": "m1"}
+        secondary = {"profile_id": "p2", "model_id": "m2"}
+        fake_orchestrator.scripts = [failed("primary offline")]
+        # A legitimate answer can quote the human-facing error verbatim.
+        from deeptutor.services.partners.turn_failure import TurnFailure
+
+        answer = TurnFailure("unknown", retryable=True).message()
+        if backup:
+            fake_orchestrator.scripts.append(
+                finish(answer) if success else failed("backup offline")
+            )
+
+        mgr = PartnerManager()
+        monkeypatch.setattr("deeptutor.services.partners.get_partner_manager", lambda: mgr)
+        config = PartnerConfig(
+            name="Ada", llm_selection=primary, backup_llm_selection=secondary if backup else None
+        )
+        mgr.save_config("ada", config, auto_start=False)
+        await mgr.start_partner("ada")
+        state = {}
+        errors = []
+
+        async def sink(_kind, text, metadata):
+            if metadata["subagent_channel"] == "error":
+                errors.append(text)
+
+        try:
+            result = await ConsultSubagentTool().execute(
+                question="hello",
+                event_sink=sink,
+                _subagent={"kind": "partner", "partner_id": "ada", "state": state, "budget": 2},
+            )
+            assert fake_orchestrator.activated_selections == (
+                [primary, secondary] if backup else [primary]
+            )
+            messages = mgr.session_store("ada").messages(state["session_id"])
+            expected = answer if success else messages[-1]["content"]
+            if not success:
+                assert expected and "offline" not in expected
+            assert [msg["content"] for msg in messages] == ["hello", expected]
+            assert result.success is success
+            assert expected in result.content
+            assert all("offline" not in text for text in errors)
         finally:
             await mgr.stop_partner("ada")
 

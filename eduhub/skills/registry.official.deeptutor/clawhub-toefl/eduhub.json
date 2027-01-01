@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "TOEFL",
+  "summary": "Prepare for the TOEFL iBT exam with progress tracking, weak area analysis, score prediction, and university targeting.",
+  "category": "academics",
+  "tags": [
+    "toefl",
+    "english",
+    "exam-prep",
+    "vocabulary",
+    "study-plan"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1785384749842,
+  "updated_at": 1785384749842,
+  "stats": {
+    "downloads": 162,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-toefl",
+    "version": "1.0.0",
+    "sha256": "9d3d79811ec78e5f322289455a61fbba719db85def0d241fc0c2596949358401",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

@@ -21,11 +21,16 @@ from deeptutor.services.llm.provider_core.codebuddy_model_probe import available
 
 async def fetch_codebuddy_models_with_source(
     api_key: str | None = None,
+    *,
+    ask: bool = True,
 ) -> tuple[list[str], str]:
-    """Return ``(models, source)`` where ``source`` is ``"cache"``, ``"cli"``, or ``"fallback"``."""
+    """Return ``(models, source)`` where ``source`` is ``"cache"``, ``"cli"``, or ``"fallback"``.
+
+    ``ask`` allows the availability probe, which sends chat requests.
+    """
     cached = cached_model_catalog()
     if cached:
-        probed = await available_codebuddy_models(api_key, candidates=cached)
+        probed = await available_codebuddy_models(api_key, candidates=cached, ask=ask)
         if probed is not None:
             return probed, "cli"
         return cached, "cache"
