@@ -419,7 +419,9 @@ async def test_busy_chat_reminder_keeps_its_occurrence_and_cadence(monkeypatch, 
         "cron": CronSchedule(kind="cron", expr="* * * * *", tz="UTC"),
     }[kind]
     job = service.add_job(
-        name="Test", message="Fixture only", schedule=schedule,
+        name="Test",
+        message="Fixture only",
+        schedule=schedule,
         owner=CronOwner(kind="chat", session_id="schedule-test"),
     )
     clock[0] = due
@@ -431,7 +433,9 @@ async def test_busy_chat_reminder_keeps_its_occurrence_and_cadence(monkeypatch, 
     await service._tick()
     assert len(attempts) == 1 and notify.await_count == 0
 
-    answer = await store.add_message("schedule-test", "assistant", "Ordinary answer", parent_message_id=root)
+    answer = await store.add_message(
+        "schedule-test", "assistant", "Ordinary answer", parent_message_id=root
+    )
     assert await store.transition_turn(active["id"], "completed")
     # Simulate a late wake, after the next regular occurrence, with a new scheduler.
     clock[0] = due + 95_000

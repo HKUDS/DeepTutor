@@ -182,13 +182,15 @@ async def _run_chat_turn(job: CronJob, prompt: str) -> tuple[str, str | None]:
         return "error", "session no longer exists"
 
     messages = await store.get_messages(job.owner.session_id)
-    metadata = {"cron_job_id": job.id}
+    metadata: dict[str, Any] = {"cron_job_id": job.id}
     occurrence = job.state.pending_occurrence_at_ms or job.state.next_run_at_ms
     if occurrence is not None:
         metadata["cron_due_at_ms"] = occurrence
         if any(
             row["role"] == "assistant"
-            and all((row.get("metadata") or {}).get(key) == value for key, value in metadata.items())
+            and all(
+                (row.get("metadata") or {}).get(key) == value for key, value in metadata.items()
+            )
             for row in messages
         ):
             return "ok", None
@@ -237,8 +239,11 @@ async def _run_chat_turn(job: CronJob, prompt: str) -> tuple[str, str | None]:
 
     try:
         delivery = await store.append_chat_reminder(
-            job.owner.session_id, history[-1]["id"] if history else None,
-            prompt, final_text, metadata,
+            job.owner.session_id,
+            history[-1]["id"] if history else None,
+            prompt,
+            final_text,
+            metadata,
         )
     except Exception as exc:
         logger.exception("Could not save chat reminder %s", job.id)

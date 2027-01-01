@@ -449,12 +449,9 @@ class CronService:
 
         def finish(raw):
             latest = CronJob.from_dict(raw)
-            if (
-                latest.schedule == job.schedule
-                and (
-                    latest.state.next_run_at_ms != job.state.next_run_at_ms
-                    or latest.state.pending_occurrence_at_ms != job.state.pending_occurrence_at_ms
-                )
+            if latest.schedule == job.schedule and (
+                latest.state.next_run_at_ms != job.state.next_run_at_ms
+                or latest.state.pending_occurrence_at_ms != job.state.pending_occurrence_at_ms
             ):
                 return raw
             latest.state.last_run_at_ms = started

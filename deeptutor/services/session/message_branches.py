@@ -9,9 +9,7 @@ def _parent_key(row: dict[str, Any]) -> str:
     return "null" if parent is None else str(parent)
 
 
-def choose_branch(
-    messages: list[dict[str, Any]], target: int | str
-) -> dict[str, int | str]:
+def choose_branch(messages: list[dict[str, Any]], target: int | str) -> dict[str, int | str]:
     """Store only choices at the forks leading to an edited message."""
     rows = {str(row["id"]): row for row in messages if row.get("id") is not None}
     counts = Counter(_parent_key(row) for row in rows.values())
@@ -28,9 +26,7 @@ def choose_branch(
     return selected
 
 
-def merge_branch_choices(
-    current: dict[str, Any], preferences: dict[str, Any]
-) -> dict[str, Any]:
+def merge_branch_choices(current: dict[str, Any], preferences: dict[str, Any]) -> dict[str, Any]:
     previous = current.get("selected_branches")
     choices = previous if isinstance(previous, dict) else {}
     return {
@@ -47,7 +43,9 @@ def _retain_transcript_tree(
     for key, row in rows.items():
         if row.get("role") == "system":
             continue
-        if not (str(row.get("content") or "").strip() or row.get("attachments") or row.get("events")):
+        if not (
+            str(row.get("content") or "").strip() or row.get("attachments") or row.get("events")
+        ):
             continue
         while key not in retained and (ancestor := rows.get(key)) is not None:
             retained.add(key)
@@ -69,9 +67,13 @@ def visible_branch(
     if not isinstance(selection, dict):
         selection = {}
     roots_only = all(row.get("parent_message_id") is None for row in messages)
-    if after is None and roots_only and (
-        any(row.get("role") == "assistant" for row in messages)
-        or not any(str(row.get("id")) == str(selection.get("null", "")) for row in messages)
+    if (
+        after is None
+        and roots_only
+        and (
+            any(row.get("role") == "assistant" for row in messages)
+            or not any(str(row.get("id")) == str(selection.get("null", "")) for row in messages)
+        )
     ):
         return [row for row in messages if row.get("role") != "system"]
 
@@ -88,7 +90,8 @@ def visible_branch(
         if (
             any(row.get("role") == "assistant" for row in prefix)
             or (
-                len(prefix) > 1 and len(prefix) < len(messages)
+                len(prefix) > 1
+                and len(prefix) < len(messages)
                 and messages[len(prefix)].get("role") == "user"
                 and str(messages[len(prefix)].get("parent_message_id")) == str(prefix[-1]["id"])
             )

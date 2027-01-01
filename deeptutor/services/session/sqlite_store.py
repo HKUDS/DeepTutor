@@ -47,12 +47,12 @@ from deeptutor.utils.secret_files import ensure_private_directory, ensure_privat
 
 from .ask_user_trace import select_ask_user_events
 from .event_preview import MAX_TRACE_PREVIEW_EVENTS, compact_trace_preview
+from .message_branches import merge_branch_choices, visible_branch
 from .migration_lock import exclusive_lock
 from .provider_response_state import redact_private_message_metadata
 from .reading_quiz_help import update_help
 from .search import bounded_search_excerpt, normalize_search_query
 from .thread_attribution import BACKFILL_ATTEMPTED_KEY, TUTOR_SOURCE_KEY
-from .message_branches import merge_branch_choices, visible_branch
 from .workspace_preferences import upgrade_workspace_preferences
 
 
@@ -2587,7 +2587,7 @@ class SQLiteSessionStore:
         connection: sqlite3.Connection | None = None,
     ) -> int:
         now = time.time()
-        with (self._connect() if connection is None else nullcontext(connection)) as conn:
+        with self._connect() if connection is None else nullcontext(connection) as conn:
             session = conn.execute(
                 "SELECT id, title FROM sessions WHERE id = ?", (session_id,)
             ).fetchone()
@@ -2675,7 +2675,9 @@ class SQLiteSessionStore:
             messages = self._get_messages_sync(session_id, connection=conn)
             if "cron_due_at_ms" in metadata and any(
                 row["role"] == "assistant"
-                and all((row.get("metadata") or {}).get(key) == value for key, value in metadata.items())
+                and all(
+                    (row.get("metadata") or {}).get(key) == value for key, value in metadata.items()
+                )
                 for row in messages
             ):
                 return "duplicate"
@@ -2693,12 +2695,22 @@ class SQLiteSessionStore:
             descendants = visible_branch(messages, preferences, after=parent)
             tail = descendants[-1]["id"] if descendants else parent
             reminder_id = self._add_message_sync(
-                session_id, "user", prompt, "chat", metadata=metadata,
-                parent_message_id=tail, connection=conn,
+                session_id,
+                "user",
+                prompt,
+                "chat",
+                metadata=metadata,
+                parent_message_id=tail,
+                connection=conn,
             )
             self._add_message_sync(
-                session_id, "assistant", reply, "chat", metadata=metadata,
-                parent_message_id=reminder_id, connection=conn,
+                session_id,
+                "assistant",
+                reply,
+                "chat",
+                metadata=metadata,
+                parent_message_id=reminder_id,
+                connection=conn,
             )
             return "saved"
 
@@ -3398,7 +3410,7 @@ class SQLiteSessionStore:
     def _get_messages_sync(
         self, session_id: str, *, connection: sqlite3.Connection | None = None
     ) -> list[dict[str, Any]]:
-        with (self._connect() if connection is None else nullcontext(connection)) as conn:
+        with self._connect() if connection is None else nullcontext(connection) as conn:
             rows = conn.execute(
                 """
                 SELECT m.id, m.session_id, m.role, m.content, m.capability,

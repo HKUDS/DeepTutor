@@ -38,11 +38,11 @@ from deeptutor.services.workspace.context import current_workspace_id
 
 from .ask_user_trace import filter_ask_user_events
 from .event_preview import MAX_TRACE_PREVIEW_EVENTS, compact_trace_preview
+from .message_branches import merge_branch_choices
 from .provider_response_state import redact_private_message_metadata
 from .recovery_events import worker_loss_events
 from .scope import StoreScope
 from .search import bounded_search_excerpt, normalize_search_query
-from .message_branches import merge_branch_choices
 from .workspace_preferences import upgrade_workspace_preferences
 
 logger = logging.getLogger(__name__)
