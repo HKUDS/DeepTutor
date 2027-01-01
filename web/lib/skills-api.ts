@@ -1,4 +1,4 @@
-import { apiFetch, apiUrl as baseApiUrl } from "@/lib/api";
+import { apiFetch, apiUrl } from "@/lib/api";
 import { invalidateClientCache, withClientCache } from "@/lib/client-cache";
 import { asJsonOrThrow as asJson } from "@/lib/api";
 
@@ -6,8 +6,9 @@ function skillWorkspace(): string {
   return typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("skill_workspace") ?? "";
 }
 
-function apiUrl(path: string): string {
-  const url = baseApiUrl(path);
+/** The address of a skills request, in the library the page is showing. */
+export function skillsApiUrl(path: string): string {
+  const url = apiUrl(path);
   const scope = skillWorkspace();
   return scope ? `${url}${url.includes("?") ? "&" : "?"}skill_workspace=${encodeURIComponent(scope)}` : url;
 }
@@ -68,7 +69,7 @@ export async function listSkills(options?: {
   return withClientCache<SkillInfo[]>(
     `${SKILLS_CACHE_PREFIX}list:${skillWorkspace()}`,
     async () => {
-      const response = await apiFetch(apiUrl("/api/skills/list"), {
+      const response = await apiFetch(skillsApiUrl("/api/skills/list"), {
         cache: "no-store",
       });
       const data = await asJson(response);
@@ -95,7 +96,7 @@ export async function listSkills(options?: {
 
 export async function getSkill(name: string): Promise<SkillDetail> {
   const response = await apiFetch(
-    apiUrl(`/api/skills/${encodeURIComponent(name)}`),
+    skillsApiUrl(`/api/skills/${encodeURIComponent(name)}`),
     {
       cache: "no-store",
     },
@@ -127,7 +128,7 @@ export async function installSkillFromHub(
   ref: string,
   options?: { name?: string; force?: boolean; allowUnverified?: boolean },
 ): Promise<InstalledSkill> {
-  const response = await apiFetch(apiUrl("/api/skills/install"), {
+  const response = await apiFetch(skillsApiUrl("/api/skills/install"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -204,7 +205,7 @@ export async function fetchHubCatalog(options?: {
   if (options?.limit) params.set("limit", String(options.limit));
   const qs = params.toString();
   const response = await apiFetch(
-    apiUrl(`/api/skills/hub/catalog${qs ? `?${qs}` : ""}`),
+    skillsApiUrl(`/api/skills/hub/catalog${qs ? `?${qs}` : ""}`),
     { cache: "no-store" },
   );
   const data = await asJson(response);
@@ -226,7 +227,7 @@ export async function fetchHubSkillDetail(
   const params = new URLSearchParams({ slug });
   if (options?.hub) params.set("hub", options.hub);
   const response = await apiFetch(
-    apiUrl(`/api/skills/hub/detail?${params.toString()}`),
+    skillsApiUrl(`/api/skills/hub/detail?${params.toString()}`),
     { cache: "no-store" },
   );
   const data = await asJson(response);
@@ -241,7 +242,7 @@ export async function fetchHubSkillDetail(
 export async function createSkill(
   payload: CreateSkillPayload,
 ): Promise<SkillInfo> {
-  const response = await apiFetch(apiUrl("/api/skills/create"), {
+  const response = await apiFetch(skillsApiUrl("/api/skills/create"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -265,7 +266,7 @@ export async function updateSkill(
   payload: UpdateSkillPayload,
 ): Promise<SkillInfo> {
   const response = await apiFetch(
-    apiUrl(`/api/skills/${encodeURIComponent(name)}`),
+    skillsApiUrl(`/api/skills/${encodeURIComponent(name)}`),
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -283,7 +284,7 @@ export async function updateSkill(
 
 export async function deleteSkill(name: string): Promise<void> {
   const response = await apiFetch(
-    apiUrl(`/api/skills/${encodeURIComponent(name)}`),
+    skillsApiUrl(`/api/skills/${encodeURIComponent(name)}`),
     {
       method: "DELETE",
     },
@@ -298,7 +299,7 @@ export async function listSkillTags(options?: {
   return withClientCache<string[]>(
     SKILL_TAGS_CACHE_KEY,
     async () => {
-      const response = await apiFetch(apiUrl("/api/skills/tags/list"), {
+      const response = await apiFetch(skillsApiUrl("/api/skills/tags/list"), {
         cache: "no-store",
       });
       const data = await asJson(response);
@@ -309,7 +310,7 @@ export async function listSkillTags(options?: {
 }
 
 export async function createSkillTag(name: string): Promise<string> {
-  const response = await apiFetch(apiUrl("/api/skills/tags/create"), {
+  const response = await apiFetch(skillsApiUrl("/api/skills/tags/create"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name }),
@@ -324,7 +325,7 @@ export async function renameSkillTag(
   newName: string,
 ): Promise<string> {
   const response = await apiFetch(
-    apiUrl(`/api/skills/tags/${encodeURIComponent(oldName)}`),
+    skillsApiUrl(`/api/skills/tags/${encodeURIComponent(oldName)}`),
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -338,7 +339,7 @@ export async function renameSkillTag(
 
 export async function deleteSkillTag(name: string): Promise<void> {
   const response = await apiFetch(
-    apiUrl(`/api/skills/tags/${encodeURIComponent(name)}`),
+    skillsApiUrl(`/api/skills/tags/${encodeURIComponent(name)}`),
     {
       method: "DELETE",
     },

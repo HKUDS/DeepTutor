@@ -130,7 +130,7 @@ _ENDPOINTS = (
 _KIND_FIELDS = (
     ("sub_type",),
     ("task_type",),
-    ("type", "types", "model_type", "domain", "mode", "category", "api", "labels"),
+    ("type", "types", "model_type", "domain", "mode", "category", "api", "labels", "kind"),
 )
 _PUNCTUATION = re.compile(r"[^a-z0-9]")
 
