@@ -37,6 +37,35 @@ def test_html_extractor_resolves_relative_links_and_images() -> None:
     assert "![Diagram](https://docs.example.com/guide/images/diagram.png)" in markdown
 
 
+@pytest.mark.parametrize(
+    "page",
+    [
+        # postgresql.org: the only match is a layout class outside the article.
+        '<div class="row justify-content-center"><a href="/">Home</a></div>'
+        '<div id="docContent"><h1>Joins</h1><p>First part.</p><p>Second part.</p></div>',
+        # git-scm.com: AsciiDoc wraps the inside of every block, not the article.
+        '<div id="main"><h1>Joins</h1><p>First part.</p>'
+        '<div class="listingblock"><div class="content"><pre>git x</pre></div></div>'
+        "<p>Second part.</p></div>",
+    ],
+)
+def test_html_extractor_ignores_small_boxes_with_content_in_their_class(page: str) -> None:
+    _title, markdown = extract_article_markdown(f"<html><body>{page}</body></html>")
+
+    assert "# Joins\n\nFirst part." in markdown
+    assert "Second part." in markdown
+
+
+def test_html_extractor_still_uses_a_content_div_that_holds_the_article() -> None:
+    _title, markdown = extract_article_markdown(
+        '<html><body><div class="sidebar">' + "<p>Link</p>" * 50 + "</div>"
+        '<div class="page-content"><h1>Joins</h1><p>First part.</p></div>'
+        "<div>Report a bug</div></body></html>"
+    )
+
+    assert markdown == "# Joins\n\nFirst part."
+
+
 def test_html_extractor_preserves_text_after_aria_hidden_span() -> None:
     _, markdown = extract_article_markdown(
         '<article><p>The answer is <span aria-hidden="true">★</span>42.</p></article>'

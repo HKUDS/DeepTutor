@@ -16,25 +16,20 @@ def normalize_search_query(value: str) -> str:
 def bounded_search_excerpt(content: str, query: str) -> str:
     """Return a short plain-text window around the first literal match."""
     text = str(content or "").strip()
-    if not text:
-        return ""
+    if len(text) <= MAX_SEARCH_EXCERPT_CHARS:
+        return text
     match = re.search(re.escape(query), text, flags=re.IGNORECASE) if query else None
     if match is None:
         return text[:MAX_SEARCH_EXCERPT_CHARS]
 
     context_before = 96
     start = max(0, match.start() - context_before)
-    end = min(len(text), start + MAX_SEARCH_EXCERPT_CHARS)
-    if end - start < MAX_SEARCH_EXCERPT_CHARS:
-        start = max(0, end - MAX_SEARCH_EXCERPT_CHARS)
-    excerpt = text[start:end]
-    if start:
-        excerpt = f"…{excerpt}"
-    if end < len(text):
-        excerpt = f"{excerpt}…"
-    if len(excerpt) > MAX_SEARCH_EXCERPT_CHARS:
-        excerpt = f"{excerpt[: MAX_SEARCH_EXCERPT_CHARS - 1]}…"
-    return excerpt
+    # Reserve room for ellipses before slicing so a trailing match stays intact.
+    if len(text) - start <= MAX_SEARCH_EXCERPT_CHARS - 1:
+        return "…" + text[-(MAX_SEARCH_EXCERPT_CHARS - 1) :]
+    prefix = "…" if start else ""
+    end = start + MAX_SEARCH_EXCERPT_CHARS - len(prefix) - 1
+    return f"{prefix}{text[start:end]}…"
 
 
 __all__ = [

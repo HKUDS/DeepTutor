@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from enum import Enum
 import json
 from pathlib import Path
 import signal
@@ -22,6 +23,12 @@ from deeptutor.app import DeepTutorApp, TurnRequest
 from ._tool_result import ToolResultBuffer, ToolResultEntry
 
 console = Console()
+
+
+class OutputFormat(str, Enum):
+    rich = "rich"
+    json = "json"
+
 
 # Process-wide buffer that backs the ``/show`` REPL command. The buffer
 # lives at module scope so a single ``deeptutor chat`` session shares one
@@ -140,7 +147,7 @@ async def run_turn_and_render(
 
     if fmt == "json":
         status = await stream_turn_as_json(app=app, turn_id=turn["id"])
-        return session, {**turn, "status": status}
+        return session, {**turn, "status": status or "failed"}
 
     summary, status = await render_turn_stream(app=app, turn_id=turn["id"])
     console.print(
@@ -148,7 +155,7 @@ async def run_turn_and_render(
         f"capability={request.capability}{summary}[/]",
         highlight=False,
     )
-    return session, {**turn, "status": status}
+    return session, {**turn, "status": status or "failed"}
 
 
 async def regenerate_and_render(
@@ -193,7 +200,7 @@ def _final_status(item: dict[str, Any]) -> str | None:
     """How the turn ended, as carried by its ``done`` event."""
     if item.get("type") != "done":
         return None
-    return (item.get("metadata") or {}).get("status")
+    return (item.get("metadata") or {}).get("status") or "completed"
 
 
 async def stream_turn_as_json(*, app: DeepTutorApp, turn_id: str) -> str | None:

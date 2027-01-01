@@ -41,6 +41,20 @@ def check_answer(entry: dict, answer: str) -> bool | None:
         return " ".join(text.strip().upper().split())
 
     def keys(value: str) -> set[str]:
+        if kind in {"multi_choice", "multiple_select"}:
+            # A key list ("A,C" / "C,A" / "CA") is graded as a key set
+            # before any option-text matching, so an option whose text
+            # happens to read "A,C" cannot hijack the expected answer.
+            parts = {
+                part.strip().upper() for part in re.split(r"[,;，、；\s]+", value) if part.strip()
+            }
+            if parts and parts <= options.keys():
+                return parts
+            compact = value.strip().upper()
+            if len(compact) > 1 and set(compact) <= options.keys():
+                return set(compact)
+        if folded(value) in {folded(key) for key in options}:
+            return {key for key in options if folded(key) == folded(value)}
         for key, text in options.items():
             if folded(value) in {
                 folded(key),
