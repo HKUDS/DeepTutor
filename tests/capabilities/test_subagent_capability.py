@@ -740,11 +740,160 @@ async def test_missing_registry_entry_does_not_resume_stale_seed(monkeypatch, tm
     ]
     assert spec["state"]["session_id"] == "sess-old"
 
-    sess.forget_connection("myagent")
+    # Clear the persisted registry entry directly (without disconnecting the
+    # connection) to verify the tool does not resume a stale in-memory seed.
+    (tmp_path / "subagent_sessions.json").write_text("{}", encoding="utf-8")
     assert sess.get_session(skey) is None
 
     await ConsultSubagentTool().execute(question="Q1", _subagent=spec)
     assert backend.calls == [("Q1", None)]
+    assert getattr(sess, "_session_locks", {}) == {}
+
+
+@pytest.mark.asyncio
+async def test_disconnected_connection_blocks_inflight_writeback_and_clears_state(
+    monkeypatch, tmp_path
+) -> None:
+    """Disconnecting while consult_subagent is in flight must skip remember_session
+    and clear state['session_id'] so the deleted mapping is not resurrected."""
+    from deeptutor.services.subagent import sessions as sess
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "subagent_sessions.json")
+    skey = sess.session_key("chat-inflight-disc", "myagent")
+    sess.remember_session(skey, "sess-old", kind="claude_code")
+    _bind(monkeypatch)
+    backend = _ControlledBackend()
+    q1_entered, q1_release = backend.gate("Q1")
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda kind: backend)
+
+    ctx = UnifiedContext(
+        user_message="hi",
+        knowledge_bases=["myagent"],
+        session_id="chat-inflight-disc",
+        runtime=TurnRuntimeContext(subagent_consult_budget=2),
+    )
+    spec = SubagentCapability().augment_kwargs("consult_subagent", {"question": "Q1"}, ctx)[
+        "_subagent"
+    ]
+    t1 = asyncio.create_task(ConsultSubagentTool().execute(question="Q1", _subagent=spec))
+    await asyncio.wait_for(q1_entered.wait(), timeout=2.0)
+
+    sess.forget_connection("myagent")
+    assert sess.get_session(skey) is None
+
+    q1_release.set()
+    res = await asyncio.wait_for(t1, timeout=2.0)
+    assert res.success is True
+    assert sess.get_session(skey) is None
+    assert spec["state"]["session_id"] is None
+    assert getattr(sess, "_session_locks", {}) == {}
+
+    # A second round in the same turn (using cached binding) must refuse to run.
+    spec2 = SubagentCapability().augment_kwargs("consult_subagent", {"question": "Q2"}, ctx)[
+        "_subagent"
+    ]
+    res2 = await ConsultSubagentTool().execute(question="Q2", _subagent=spec2)
+    assert res2.success is False
+    assert "disconnected" in res2.content.lower()
+    assert backend.calls == [("Q1", "sess-old")]
+    assert sess.get_session(skey) is None
+
+
+@pytest.mark.asyncio
+async def test_disconnected_connection_rejects_queued_stream_gap_and_qualified_ref(
+    monkeypatch, tmp_path
+) -> None:
+    """Queued waiters, disconnect during question streaming, and qualified KB refs
+    with nonzero generations all follow the canonical connection lifecycle."""
+    from deeptutor.services.subagent import sessions as sess
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "subagent_sessions.json")
+    # Advance generation before binding a qualified ref ('admin:kb:myagent' -> 'myagent').
+    sess.forget_connection("myagent")
+    monkeypatch.setattr(
+        "deeptutor.multi_user.knowledge_access.resolve_kb_metadata",
+        lambda ref: (
+            {
+                "name": "myagent",
+                "type": "subagent",
+                "agent_kind": "claude_code",
+                "cwd": "",
+                "connection_id": "conn-q",
+            }
+            if ref == "admin:kb:myagent"
+            else None
+        ),
+    )
+    backend = _ControlledBackend()
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda kind: backend)
+
+    ctx = UnifiedContext(
+        user_message="hi",
+        knowledge_bases=["admin:kb:myagent"],
+        session_id="chat-qual",
+        runtime=TurnRuntimeContext(subagent_consult_budget=2),
+    )
+    spec = SubagentCapability().augment_kwargs("consult_subagent", {"question": "Q1"}, ctx)[
+        "_subagent"
+    ]
+    # Valid consult with nonzero generation succeeds.
+    res_ok = await ConsultSubagentTool().execute(question="Q1", _subagent=spec)
+    assert res_ok.success is True
+    assert backend.calls == [("Q1", None)]
+
+    # Disconnect during await _stream("question", ...) must abort before backend.consult.
+    async def disconnecting_sink(_kind, _text, metadata):
+        if metadata.get("subagent_channel") == "question":
+            sess.forget_connection("myagent")
+
+    res_gap = await ConsultSubagentTool().execute(
+        question="Q2", _subagent=spec, event_sink=disconnecting_sink
+    )
+    assert res_gap.success is False
+    assert "disconnected" in res_gap.content.lower()
+    assert backend.calls == [("Q1", None)]
+    assert spec["state"]["session_id"] is None
+    assert sess.get_session(sess.session_key("chat-qual", "myagent")) is None
+    assert getattr(sess, "_session_locks", {}) == {}
+
+
+@pytest.mark.asyncio
+async def test_sessionless_disconnect_clears_state_on_error_and_cancel(
+    monkeypatch, tmp_path
+) -> None:
+    """In sessionless turns, disconnect during a failing or cancelled consult
+    still clears stale state['session_id']."""
+    from deeptutor.services.subagent import sessions as sess
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "subagent_sessions.json")
+    backend = _ControlledBackend(fail_on={"Q-err"})
+    err_entered, err_release = backend.gate("Q-err")
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda kind: backend)
+
+    state = {"count": 0, "session_id": "sess-prior", "name": "myagent"}
+    spec = _spec(state, budget=3)
+    t_err = asyncio.create_task(ConsultSubagentTool().execute(question="Q-err", _subagent=spec))
+    await asyncio.wait_for(err_entered.wait(), timeout=2.0)
+    sess.forget_connection("myagent")
+    err_release.set()
+    res = await asyncio.wait_for(t_err, timeout=2.0)
+    assert res.success is False
+    assert state["session_id"] is None
+    assert getattr(sess, "_session_locks", {}) == {}
+
+    # Independent cancellation path: disconnect + task.cancel() also clears state.
+    cancel_entered, _cancel_release = backend.gate("Q-cancel")
+    state_cancel = {"count": 0, "session_id": "sess-prior-cancel", "name": "myagent"}
+    spec_cancel = _spec(state_cancel, budget=3)
+    t_cancel = asyncio.create_task(
+        ConsultSubagentTool().execute(question="Q-cancel", _subagent=spec_cancel)
+    )
+    await asyncio.wait_for(cancel_entered.wait(), timeout=2.0)
+    sess.forget_connection("myagent")
+    t_cancel.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await t_cancel
+    assert state_cancel["session_id"] is None
     assert getattr(sess, "_session_locks", {}) == {}
 
 

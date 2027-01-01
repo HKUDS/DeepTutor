@@ -49,7 +49,7 @@
       "sha256": "0b391d5fe945b6404f43c00f136314bd9c3473bc349dbe385e023ff0155cd034"
     },
     "knowledge.py": {
-      "sha256": "dcff57b0782550583547c6dbf12b5575346c5dd9abea67ace014d344b0fb3d1a"
+      "sha256": "7803abf2a221acd74fdbcef647c3ced39c770f3e75e9f451875a5a1e5f64ae57"
     },
     "learning_journal.py": {
       "sha256": "a0f128465812e7e16852757167f8e804fa8c782bd0b5618d0dd91c027bea165f"
@@ -127,7 +127,7 @@
       "sha256": "967203b9021057aff7b2502684ff8a4c035d92446aafd439f6af547f1a9ae420"
     },
     "subagents.py": {
-      "sha256": "741163ce017d9df5d9283174fd55cab8c23bbbbb3ef188e7d480940ca243f30c"
+      "sha256": "7857f5c8a6fd8282dd4a76ee367be96cf7cc4056439f950ee15dca6d651c95c2"
     },
     "system.py": {
       "sha256": "69ec6ad577bb4fea44bbf186489c388c157aa2aa5e028fefed65c9ca052b135c"

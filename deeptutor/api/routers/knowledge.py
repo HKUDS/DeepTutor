@@ -4349,9 +4349,28 @@ def _delete_kb_file_locked(kb_dir: Path, filename: str, provider: str, kb_name: 
 
 def _delete_kb(kb_name: str) -> dict[str, str]:
     """Delete ``kb_name``, whichever route addressed it."""
+    from deeptutor.knowledge.kb_types import SUBAGENT_KB_TYPE
+
     try:
         manager, resolved_name, _ = _writable_kb(kb_name)
-        success = manager.delete_knowledge_base(resolved_name, confirm=True)
+        meta = manager.get_metadata(resolved_name) if hasattr(manager, "get_metadata") else None
+        if isinstance(meta, dict) and meta.get("type") == SUBAGENT_KB_TYPE:
+            success = manager.delete_knowledge_base(
+                resolved_name,
+                confirm=True,
+                expected_type=SUBAGENT_KB_TYPE,
+                expected_connection_id=meta.get("connection_id"),
+            )
+        elif isinstance(meta, dict):
+            # Bind to the observed type (None for ordinary or missing config entries)
+            # so a same-name replacement subagent cannot be deleted unconditionally.
+            success = manager.delete_knowledge_base(
+                resolved_name,
+                confirm=True,
+                expected_type=meta.get("type"),
+            )
+        else:
+            success = manager.delete_knowledge_base(resolved_name, confirm=True)
     except (HTTPException, AccessError):
         # Re-raised before the catch-all below, which used to turn a 404 from
         # ``_writable_kb`` into a 500 whose detail read "404: ... not found".
