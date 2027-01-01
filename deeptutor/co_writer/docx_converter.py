@@ -266,11 +266,14 @@ def _block_to_markdown(
 
 
 def _paragraph_to_markdown(paragraph: Any, numbering: dict[tuple[str, str], str]) -> str:
-    if not (paragraph.text or "").strip():
-        return ""
+    body = _inline_content_to_markdown(paragraph)
+    if not body.strip():
+        raw = (paragraph.text or "").strip()
+        if not raw:
+            return ""
+        body = _escape_md(raw)
     style_name = _style_name(paragraph)
     lower = style_name.lower()
-    body = _inline_content_to_markdown(paragraph) or _escape_md(paragraph.text.strip())
     heading_level = _HEADING_STYLES.get(lower)
     if heading_level:
         return f"{'#' * heading_level} {body}"
@@ -336,9 +339,44 @@ def _numbering_ref(paragraph: Any) -> tuple[str | None, str | None]:
         return None, None
 
 
+def _render_omml_element(element: Any) -> str:
+    from deeptutor.utils.document_images import _render_omml
+
+    return _render_omml(element).strip()
+
+
+def _omml_tags() -> tuple[str, str]:
+    from deeptutor.utils.document_images import MATH_NS
+
+    return (f"{{{MATH_NS}}}oMath", f"{{{MATH_NS}}}oMathPara")
+
+
 def _inline_content_to_markdown(paragraph: Any) -> str:
-    """Render runs *and* hyperlinks; ``paragraph.runs`` omits linked runs."""
+    """Render runs, hyperlinks, and native Office Math (OMML) in document order."""
     parts: list[str] = []
+    p_element = getattr(paragraph, "_p", None)
+    if p_element is not None:
+        docx = _docx_module()
+        qn = docx.oxml.ns.qn
+        w_r = qn("w:r")
+        w_hyperlink = qn("w:hyperlink")
+        omml_tags = _omml_tags()
+        for child in p_element.iterchildren():
+            if child.tag == w_r:
+                parts.append(_run_to_markdown(docx.text.run.Run(child, paragraph)))
+            elif child.tag == w_hyperlink:
+                link = docx.text.hyperlink.Hyperlink(child, paragraph)
+                text = _runs_to_markdown(getattr(link, "runs", [])) or _escape_md(link.text or "")
+                if not text:
+                    continue
+                address = (getattr(link, "address", "") or "").strip()
+                parts.append(f"[{text}]({address})" if address else text)
+            elif child.tag in omml_tags:
+                rendered = _render_omml_element(child)
+                if rendered:
+                    parts.append(rendered)
+        return "".join(parts)
+
     try:
         items = list(paragraph.iter_inner_content())
     except Exception:
@@ -423,8 +461,25 @@ def _table_to_markdown(table: Any, table_ordinal: int | None = None) -> str:
     return "\n".join(lines)
 
 
+def _cell_raw_text(cell: Any) -> str:
+    tc = getattr(cell, "_tc", None)
+    if tc is not None:
+        from deeptutor.utils.document_images import MATH_NS, render_docx_text
+
+        has_omml = any(
+            child.tag in (f"{{{MATH_NS}}}oMath", f"{{{MATH_NS}}}oMathPara")
+            for child in tc.iter()
+        )
+        if has_omml:
+            paragraphs = getattr(cell, "paragraphs", None)
+            if paragraphs:
+                return "\n".join(render_docx_text(p._p) for p in paragraphs)
+            return render_docx_text(tc)
+    return cell.text or ""
+
+
 def _cell_text(cell: Any) -> str:
-    text = " ".join(part.strip() for part in (cell.text or "").splitlines() if part.strip())
+    text = " ".join(part.strip() for part in _cell_raw_text(cell).splitlines() if part.strip())
 
     # Before a pipe, n literal backslashes need 2n + 1 backslashes even
     # inside math, otherwise the table parser sees a column separator.
@@ -764,7 +819,7 @@ def _add_hyperlink(paragraph: Any, text: str, url: str) -> None:
         run = docx.oxml.OxmlElement("w:r")
         r_pr = docx.oxml.OxmlElement("w:rPr")
         style = docx.oxml.OxmlElement("w:rStyle")
-        style.set(qn("w:val"), "Hyperlink")
+        style.set(qn("r:val"), "Hyperlink")
         r_pr.append(style)
         run.append(r_pr)
         node = docx.oxml.OxmlElement("w:t")
