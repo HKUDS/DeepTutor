@@ -135,6 +135,7 @@ import {
 import {
   decideIdleTurnRecovery,
   loadedActiveTurnId,
+  remoteHasLiveTurn,
   resolveLoadedRunStatus,
 } from "@/lib/chat-idle-recovery";
 import i18n from "i18next";
@@ -2292,7 +2293,7 @@ export function ChatStateAdapterProvider({
   const loadSessionRef = useRef<
     ((
       sessionId: string,
-      options?: { signal?: AbortSignal; revalidate?: boolean },
+      options?: { signal?: AbortSignal; revalidate?: boolean; reconcileFrom?: SessionEntry },
     ) => Promise<MessageItem[] | undefined>) | null
   >(null);
   const recoverUnconfirmedStartRef = useRef<
@@ -3440,6 +3441,52 @@ export function ChatStateAdapterProvider({
   useLayoutEffect(() => {
     loadSessionRef.current = loadSession;
   }, [loadSession]);
+
+  // A backend restart can leave an in-memory session marked running after its
+  // turn is gone. That stale status keeps a sidebar live mark animating and
+  // offers Stop for a turn the server no longer has. When the tab becomes
+  // visible or focused, ask the server; only when it owns no live or parked
+  // turn do we revalidate from the persisted transcript.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let disposed = false;
+    const checking = new Set<string>();
+    const reconcileRunningSessions = async () => {
+      if (document.visibilityState === "hidden") return;
+      for (const [key, session] of Object.entries(stateRef.current.sessions)) {
+        if (disposed) return;
+        if (!session.sessionId || key.startsWith("draft_")) continue;
+        if (!session.isStreaming && session.status !== "running") continue;
+        if (checking.has(key)) continue;
+        checking.add(key);
+        try {
+          const remote = await getSession(session.sessionId);
+          if (disposed) return;
+          const latest = stateRef.current.sessions[key];
+          if (!latest || latest !== session) continue;
+          if (remoteHasLiveTurn(remote)) continue;
+          await loadSessionRef.current?.(session.sessionId, {
+            revalidate: true,
+            reconcileFrom: session,
+          });
+        } catch {
+          // Offline or transient failure: leave the local session for the next check.
+        } finally {
+          checking.delete(key);
+        }
+      }
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void reconcileRunningSessions();
+    };
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      disposed = true;
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;

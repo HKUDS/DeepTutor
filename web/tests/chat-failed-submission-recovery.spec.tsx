@@ -462,6 +462,51 @@ describe("idle turn reconciliation", () => {
     expect(getSession).not.toHaveBeenCalled();
   });
 
+  it("clears a stale running session after the tab regains focus", async () => {
+    await startWithoutTurnId();
+    const submitted = fixture.sent.find((message) => message.type === "start_turn");
+    const snapshot = completedServerSession();
+    fixture.session = {
+      ...snapshot,
+      status: "completed",
+      active_turns: [],
+      messages: [
+        {
+          ...snapshot.messages[0],
+          content: "Hello offline",
+          metadata: { client_submission_id: submitted?.client_submission_id },
+        },
+        { ...snapshot.messages[1], content: "Persisted reply" },
+      ],
+    };
+    expect(screen.getByTestId("streaming")).toHaveTextContent("true");
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId("streaming")).toHaveTextContent("false");
+    expect(readMessages().at(-1)?.content).toBe("Persisted reply");
+  });
+
+  it("keeps a live server turn running when the tab regains focus", async () => {
+    await startWithoutTurnId();
+    fixture.session = {
+      ...completedServerSession(),
+      status: "running",
+      active_turns: [{ turn_id: "server-live", status: "running" }],
+    };
+    const calls = vi.mocked(getSession).mock.calls.length;
+    expect(screen.getByTestId("streaming")).toHaveTextContent("true");
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(vi.mocked(getSession).mock.calls.length).toBe(calls + 1);
+    expect(screen.getByTestId("streaming")).toHaveTextContent("true");
+  });
+
   it("keeps the turn running on a failed fetch and retries after the idle window", async () => {
     await startWithoutTurnId();
     const error = new Error("Session temporarily unavailable");
