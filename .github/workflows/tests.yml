@@ -17,6 +17,9 @@ on:
       - "requirements/**"
       - "requirements.txt"
       - "pyproject.toml"
+      - "**/*.py"
+      - "**/*.pyi"
+      - ".pre-commit-config.yaml"
       - "web/**"
       - "packages/chat-engine/**"
       - "apps/desktop/**"
@@ -34,6 +37,9 @@ on:
       - "requirements/**"
       - "requirements.txt"
       - "pyproject.toml"
+      - "**/*.py"
+      - "**/*.pyi"
+      - ".pre-commit-config.yaml"
       - "web/**"
       - "packages/chat-engine/**"
       - "apps/desktop/**"
@@ -55,6 +61,7 @@ jobs:
     outputs:
       python: ${{ github.event_name != 'pull_request' || steps.filter.outputs.python == 'true' }}
       lint: ${{ github.event_name != 'pull_request' || steps.filter.outputs.python == 'true' || steps.filter.outputs.scripts == 'true' }}
+      mypy: ${{ github.event_name != 'pull_request' || steps.filter.outputs.mypy == 'true' }}
       cross_platform_import: ${{ github.event_name != 'pull_request' || steps.filter.outputs.cross_platform_import == 'true' }}
       web: ${{ github.event_name != 'pull_request' || steps.filter.outputs.web == 'true' }}
       desktop: ${{ github.event_name != 'pull_request' || steps.filter.outputs.desktop == 'true' }}
@@ -86,6 +93,12 @@ jobs:
               - '.github/workflows/tests.yml'
             scripts:
               - 'scripts/**'
+              - '.github/workflows/tests.yml'
+            mypy:
+              - '**/*.py'
+              - '**/*.pyi'
+              - 'pyproject.toml'
+              - '.pre-commit-config.yaml'
               - '.github/workflows/tests.yml'
             cross_platform_import:
               - 'pyproject.toml'
@@ -230,6 +243,24 @@ jobs:
         run: |
           pytest -q --timeout=60 tests/runtime/test_native_engine.py \
             tests/api/test_router_loader.py
+
+  mypy:
+    name: Python type check (mypy)
+    needs: changes
+    if: needs.changes.outputs.mypy == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.11"
+      - run: python -m pip install pre-commit==4.7.0
+      - run: pre-commit run mypy --all-files
 
   lint:
     name: Lint and Format
@@ -711,7 +742,7 @@ jobs:
     name: Test Summary
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [changes, desktop, chat-engine, lint, web-tests, multi-worker-web, import-check, python-tests, video-lesson-sandbox]
+    needs: [changes, desktop, chat-engine, lint, mypy, web-tests, multi-worker-web, import-check, python-tests, video-lesson-sandbox]
     if: always()
 
     steps:
@@ -725,6 +756,7 @@ jobs:
           echo "| TypeScript chat engine | ${{ needs.chat-engine.result == 'success' && '✅ Passed' || needs.chat-engine.result == 'skipped' && '⏭️ Skipped (no chat-engine changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Video lesson isolation | ${{ needs.video-lesson-sandbox.result == 'success' && '✅ Passed' || needs.video-lesson-sandbox.result == 'skipped' && '⏭️ Skipped (no video/sandbox changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Lint and format | ${{ needs.lint.result == 'success' && '✅ Passed' || needs.lint.result == 'skipped' && '⏭️ Skipped (no Python/scripts changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Python type check | ${{ needs.mypy.result == 'success' && '✅ Passed' || needs.mypy.result == 'skipped' && '⏭️ Skipped' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Web node tests | ${{ needs.web-tests.result == 'success' && '✅ Passed' || needs.web-tests.result == 'skipped' && '⏭️ Skipped (no web changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Four-worker browser acceptance | ${{ needs.multi-worker-web.result == 'success' && '✅ Passed' || needs.multi-worker-web.result == 'skipped' && '⏭️ Fixture not configured' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Cross-platform import check (3.14 on macOS/Windows) | ${{ needs.import-check.result == 'success' && '✅ Passed' || needs.import-check.result == 'skipped' && '⏭️ Skipped (no cross-platform changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
@@ -737,6 +769,7 @@ jobs:
           (needs.desktop.result != 'success' && needs.desktop.result != 'skipped') ||
           (needs.chat-engine.result != 'success' && needs.chat-engine.result != 'skipped') ||
           (needs.lint.result != 'success' && needs.lint.result != 'skipped') ||
+          (needs.mypy.result != 'success' && needs.mypy.result != 'skipped') ||
           (needs.web-tests.result != 'success' && needs.web-tests.result != 'skipped') ||
           (needs.multi-worker-web.result != 'success' && needs.multi-worker-web.result != 'skipped') ||
           (needs.import-check.result != 'success' && needs.import-check.result != 'skipped') ||

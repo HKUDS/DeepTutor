@@ -354,6 +354,36 @@ class TestExactVerdictNumeric:
 
         return exact_verdict(self._question(expected, **kwargs), answer)
 
+    @pytest.mark.parametrize(
+        ("answer", "expected"),
+        [
+            ("5 mW", "5 MW"),
+            ("2 MHz", "2 mHz"),
+            ("2mHz", "2MHz"),
+            ("2 mHz", "2MHz"),
+            ("5 MW", "5mW"),
+            ("CO", "Co"),
+            ("Co", "CO"),
+            ("The answer is Co", "CO"),
+            ("The solution is 5 MW", "5 mW"),
+        ],
+    )
+    def test_case_change_in_symbols_cannot_grant_credit(self, answer, expected):
+        assert self._verdict(answer, expected) is None
+        assert self._verdict(answer, expected, question_type="open") is None
+        assert grade_answer(answer, expected, "short") is False
+        assert grade_answer(answer, expected, "open") is False
+
+    def test_explicit_alternatives_and_ordinary_capitalization(self):
+        assert self._verdict("Co", "CO", accepted=["Co"]).result == "correct"
+        assert self._verdict("CO", "CO").result == "correct"
+        assert self._verdict("5.0 MW", "5 MW").result == "correct"
+        assert self._verdict("Photosynthesis", "photosynthesis").result == "correct"
+        assert grade_answer("Photosynthesis", "photosynthesis", "short") is True
+        assert grade_answer("Speed of light", "speed of light", "short") is True
+        assert grade_answer("The symbol is CO", "CO", "open") is True
+        assert grade_answer("5 EUR", "5 eur", "short") is True
+
     def test_numeric_match_is_correct_without_llm(self):
         assert self._verdict("1234,57 €", "1.234,57").result == "correct"
         assert self._verdict("0.125", "x", accepted=["1/8"]).result == "correct"
@@ -417,3 +447,11 @@ class TestExactVerdictNumeric:
         assert self._verdict("a) 1.000; b) 260", "a) 1.000; b) 250") is None
         assert self._verdict("1250", "Goodwill = 1.250; NCI = 300") is None
         assert self._verdict("a) 1.000; b) 250", "a) 1.000; b) 250").result == "correct"
+
+    def test_partial_named_assignment_reaches_the_llm(self):
+        assert self._verdict("y=3; 4", "x=3; y=4") is None
+        assert self._verdict("a=3; 4", "b=3; a=4") is None
+        assert self._verdict("a) 3; 4", "b=3; a=4").result == "correct"
+        assert self._verdict("3; 4", "x=3; y=4").result == "correct"
+        assert self._verdict("y=4; x=3", "x=3; y=4").result == "correct"
+        assert grade_answer("y=3; 4", "x=3; y=4", "short") is False

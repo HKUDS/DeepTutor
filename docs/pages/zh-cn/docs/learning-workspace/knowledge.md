@@ -71,6 +71,8 @@ MarginNote 显示 **Devices** 与 **Settings**，由 add-on 推送数据。Kiwix
 | **PyMuPDF4LLM** | 轻量、无下载、无需 CUDA。转换 PDF、电子书、XPS、图片、文本与 Markdown，并可抽取图片。`pip install deeptutor[parse-pymupdf4llm]`。 |
 | **LiteParse** | 轻量结构化解析，无需下载本地模型。`pip install deeptutor[parse-liteparse]`。 |
 
+远程模式下，Docling 客户端通过 `POST /v1/convert/file` 提交文件，通过 `GET /health` 和 `GET /version` 检查服务。客户端为转换请求设置了 300 秒超时。可使用 Docling Serve 或提供这三个接口的兼容服务。
+
 同样的操作在 CLI 里。见[命令参考](/zh-cn/docs/developers/reference/cli/)。
 
 ## 提示

@@ -299,6 +299,7 @@ class MasteryLoopCapability:
 
                 updated["_assessment_tutor_prompt"] = tutor_prompt
                 updated["_language"] = context.language
+                updated["_assessment_turn_id"] = context.metadata.get("mastery_answer_turn_id")
                 updated["_assessment_outcome"] = assessment_outcome
                 updated["_claim_assessment_preparation"] = claim_preparation
                 updated["_assessment_refusal"] = assessment_refusal
