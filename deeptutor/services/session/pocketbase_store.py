@@ -38,6 +38,7 @@ from deeptutor.services.workspace.context import current_workspace_id
 
 from .ask_user_trace import filter_ask_user_events
 from .event_preview import MAX_TRACE_PREVIEW_EVENTS, compact_trace_preview
+from .message_branches import merge_branch_choices
 from .provider_response_state import redact_private_message_metadata
 from .recovery_events import worker_loss_events
 from .scope import StoreScope
@@ -923,7 +924,12 @@ class PocketBaseSessionStore:
 
     @_captured_store_context
     async def update_session_preferences(
-        self, session_id: str, preferences: dict[str, Any], *, touch: bool = True
+        self,
+        session_id: str,
+        preferences: dict[str, Any],
+        *,
+        touch: bool = True,
+        merge_selected_branches: bool = False,
     ) -> bool:
         sid = _validate_id(session_id, "session_id")
         uid = _current_user_id()
@@ -933,7 +939,13 @@ class PocketBaseSessionStore:
             # The lock spans the read and the write, and lives in this worker
             # thread, so it serializes callers from different event loops too.
             with lock:
-                return self._merge_session_preferences_sync(sid, preferences, uid=uid, touch=touch)
+                return self._merge_session_preferences_sync(
+                    sid,
+                    preferences,
+                    uid=uid,
+                    touch=touch,
+                    merge_selected_branches=merge_selected_branches,
+                )
 
         try:
             return await asyncio.to_thread(_write)
@@ -949,6 +961,7 @@ class PocketBaseSessionStore:
         uid: str,
         touch: bool,
         unset: Sequence[str] = (),
+        merge_selected_branches: bool = False,
     ) -> bool:
         record = _find_session_record(_pb(), sid, uid, recycled=False)
         if record is None:
@@ -958,6 +971,8 @@ class PocketBaseSessionStore:
             current = {}
         if any(current.get(key) for key in unset):
             return False
+        if merge_selected_branches:
+            preferences = merge_branch_choices(current, preferences)
         merged = upgrade_workspace_preferences({**current, **(preferences or {})})
         if _SUMMARY_CURSOR_PREFERENCE_KEY in current:
             merged[_SUMMARY_CURSOR_PREFERENCE_KEY] = current[_SUMMARY_CURSOR_PREFERENCE_KEY]
@@ -1998,10 +2013,12 @@ class PocketBaseSessionStore:
         error: str = "",
         failure_code: str = "",
         retryable: bool = False,
+        branch_choices: dict[str, int | str] | None = None,
     ) -> bool:
         if status not in ALL_TURN_STATUSES:
             raise ValueError(f"Unsupported turn status: {status}")
-        if await self.get_turn(turn_id) is None:
+        turn = await self.get_turn(turn_id)
+        if turn is None:
             return False
         tid = _validate_id(turn_id, "turn_id")
         now = time.time()
@@ -2022,6 +2039,17 @@ class PocketBaseSessionStore:
                 return False
             if current_status in TERMINAL_TURN_STATUSES and current_status != status:
                 return False
+            if branch_choices:
+                sid, uid = turn["session_id"], _current_user_id()
+                with self._prefs_lock(sid, uid):
+                    if not self._merge_session_preferences_sync(
+                        sid,
+                        {"selected_branches": branch_choices},
+                        uid=uid,
+                        touch=False,
+                        merge_selected_branches=True,
+                    ):
+                        raise RuntimeError("Could not save edited branch")
             _pb().collection("turns").update(
                 record.id,
                 {
@@ -2039,7 +2067,7 @@ class PocketBaseSessionStore:
         try:
             updated = await asyncio.to_thread(_update)
         except Exception as exc:
-            if status == "failed" and failure_code == "worker_lost":
+            if branch_choices or (status == "failed" and failure_code == "worker_lost"):
                 raise
             logger.warning(f"update_turn_status failed: {exc}")
             return False

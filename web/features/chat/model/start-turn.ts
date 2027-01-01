@@ -57,6 +57,7 @@ export interface StartTurnInput {
   timedMediaId?: string | null;
   timedMediaViewport?: TimedMediaViewport | null;
   parentMessageId?: ParentMessageId;
+  selectBranchOnSuccess?: boolean;
   persistUserMessage?: boolean;
   /** Saved outline message a confirmed research run executes. Send it only when
    *  the store reports `research_outline_guard`; others refuse the request. */
