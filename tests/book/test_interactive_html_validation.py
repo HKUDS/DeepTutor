@@ -201,3 +201,13 @@ async def test_a_malformed_page_is_not_retried(monkeypatch: pytest.MonkeyPatch) 
     assert "unpaired <script>" in result.error
     assert "Max tokens" not in result.error
     assert _efforts(pipeline) == [None]
+
+
+@pytest.mark.asyncio
+async def test_submit_only_quiz_is_not_persisted_as_ready(monkeypatch: pytest.MonkeyPatch) -> None:
+    html = _HTML.replace("<body>", '<body><form onsubmit="grade()"><button>Check</button></form>')
+    result = await _generate(html, monkeypatch)
+    assert result.status == BlockStatus.ERROR
+    assert result.payload == {}
+    assert 'type="button"' in result.error
+    assert result.metadata["failure"]["retryable"] is True

@@ -10,6 +10,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Braces,
+  FileArchive,
   FileCode2,
   FileImage,
   FileJson,
@@ -217,6 +218,18 @@ export const ATTACHMENT_ACCEPT = [
   ...Array.from(SUPPORTED_DOC_MIMES),
 ].join(",");
 
+/**
+ * The chat composer also takes ZIPs: the backend describes what one holds
+ * (`deeptutor/utils/archive_digest.py`), which is how a skill package reaches
+ * the assistant. Other upload surfaces have no use for archives, so this stays
+ * out of `classifyFile`.
+ */
+export const CHAT_ATTACHMENT_ACCEPT = `${ATTACHMENT_ACCEPT},.zip`;
+
+export function isZipFilename(filename: string): boolean {
+  return extOf(filename) === ".zip";
+}
+
 export type FileKind = "image" | "doc";
 
 export function extOf(filename: string): string {
@@ -256,8 +269,11 @@ export function isSvgFilename(filename: string): boolean {
 export function formatBytes(n: number): string {
   if (!Number.isFinite(n) || n < 0) return "";
   if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  // Compare the rounded value, so 1048575 bytes reads 1.0 MB, not 1024.0 KB.
+  if (Number((n / 1024).toFixed(1)) < 1024) return `${(n / 1024).toFixed(1)} KB`;
+  const mb = (n / 1024 ** 2).toFixed(1);
+  if (Number(mb) < 1024) return `${mb} MB`;
+  return `${(n / 1024 ** 3).toFixed(1)} GB`;
 }
 
 export interface DocIconSpec {
@@ -401,6 +417,8 @@ export function docIconFor(filename: string): DocIconSpec {
       return { Icon: FileText, tint: "text-amber-600/80", label: "EPUB" };
     case ".svg":
       return { Icon: FileImage, tint: "text-teal-500/80", label: "SVG" };
+    case ".zip":
+      return { Icon: FileArchive, tint: "text-amber-600/80", label: "ZIP" };
   }
   const label = ext ? ext.slice(1).toUpperCase() : "FILE";
   if (CODE_EXTS.has(ext)) {

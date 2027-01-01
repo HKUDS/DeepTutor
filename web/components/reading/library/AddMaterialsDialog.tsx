@@ -13,6 +13,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -21,6 +22,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useModalDialog } from "@/hooks/useModalDialog";
 import { WatchingBrowser } from "@/components/watching/WatchingBrowser";
 import { getSupportedFormats, uploadMaterial } from "@/lib/reading-api";
 import {
@@ -94,6 +96,17 @@ export function AddMaterialsDialog({
   const [maxBytes, setMaxBytes] = useState<number | null>(null);
   const browserDialog = useRef<HTMLDialogElement>(null);
   const browseButton = useRef<HTMLButtonElement>(null);
+  // Cancelling unmounts the dialog but cannot recall a request already sent.
+  // Whatever would follow that request checks this first.
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
+  }, []);
+  const headingId = useId();
+  const dialogRef = useModalDialog(onClose, working);
 
   useEffect(() => {
     let alive = true;
@@ -186,6 +199,7 @@ export function AddMaterialsDialog({
                 workspace_title:
                   mode === "create" && title.trim() ? title.trim() : label,
               });
+        if (closed.current && mode === "create") return;
         const workspace = imported.workspace;
         onDone({ workspace });
       } catch (caught) {
@@ -330,6 +344,7 @@ export function AddMaterialsDialog({
           const uploaded = await uploadMaterial(item.file, {
             reuse: item.decision === "reuse",
           });
+          if (closed.current) return;
           materialIds.push(uploaded.material_id);
         }
       }
@@ -345,6 +360,7 @@ export function AddMaterialsDialog({
           });
           workspace = imported.workspace;
           for (const materialId of materialIds) {
+            if (closed.current) return;
             workspace = await addReadingWorkspaceMaterial(
               workspace.workspace_id,
               materialId,
@@ -365,6 +381,7 @@ export function AddMaterialsDialog({
           workspace = imported.workspace;
         }
         for (const materialId of materialIds) {
+          if (closed.current) break;
           workspace = await addReadingWorkspaceMaterial(
             workspaceId,
             materialId,
@@ -380,6 +397,9 @@ export function AddMaterialsDialog({
         });
       }
 
+      // A late "create" would navigate away from wherever the reader went
+      // next; the other flows only refresh the list behind the dialog.
+      if (closed.current && mode === "create") return;
       onDone({ workspace });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : t("Import failed."));
@@ -390,10 +410,17 @@ export function AddMaterialsDialog({
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[var(--overlay)] p-4">
-      <div className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-lg dark:bg-[var(--popover)]">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={headingId}
+        tabIndex={-1}
+        className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-lg outline-none dark:bg-[var(--popover)]"
+      >
         <div className="flex items-start justify-between border-b border-[var(--border)] px-5 py-4">
           <div>
-            <h2 className="font-serif text-[18px] font-semibold">{heading}</h2>
+            <h2 id={headingId} className="font-serif text-[18px] font-semibold">{heading}</h2>
             <p className="mt-1 text-[11px] text-[var(--muted-foreground)]">
               {mode === "create"
                 ? t(
@@ -410,9 +437,9 @@ export function AddMaterialsDialog({
             type="button"
             onClick={onClose}
             aria-label={t("Close")}
-            className="flex size-7 items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
+            className="flex size-9 shrink-0 items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
           >
-            <X size={14} />
+            <X size={15} />
           </button>
         </div>
 

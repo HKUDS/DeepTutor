@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   ChevronDown,
   Plus,
@@ -11,26 +11,65 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { OutlineItem } from "@/lib/research-types";
+import { MAX_CONFIRMED_SUBTOPICS, type OutlineItem } from "@/lib/research-types";
 
-type OutlineStatus = "editing" | "researching" | "done" | "failed";
+/** ``unconfirmed``: nobody can say yet whether the server began this start.
+ *  ``unended``: the server did begin it, then lost track of it.
+ *  Either may be running and billed, so neither is a failure and nothing in
+ *  this editor unlocks them: only a status that settles the run does. */
+export type OutlineStatus =
+  | "editing"
+  | "researching"
+  | "unconfirmed"
+  | "unended"
+  | "done"
+  | "failed";
 
 interface ResearchOutlineEditorProps {
   outline: OutlineItem[];
   topic: string;
   onConfirm: (outline: OutlineItem[]) => void;
   status?: OutlineStatus;
+  /** Asks the server again about a run in doubt. Read only. */
+  onRecheck?: () => void | Promise<void>;
+  /** Has the server void an ``unconfirmed`` start that it has not begun.
+   *  Given only when the server can. Never starts or stops research. */
+  onWithdraw?: () => void | Promise<void>;
 }
+
+const DOUBT_BUTTON =
+  "rounded-md border border-[var(--border)] px-2 py-1 font-medium transition-colors hover:bg-[var(--muted)] aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 export default function ResearchOutlineEditor({
   outline: initialOutline,
   topic,
   onConfirm,
   status: externalStatus,
+  onRecheck,
+  onWithdraw,
 }: ResearchOutlineEditorProps) {
   const { t } = useTranslation();
+  const limitId = useId();
+  const doubtId = useId();
   const [items, setItems] = useState<OutlineItem[]>(initialOutline);
   const [localConfirmed, setLocalConfirmed] = useState(false);
+  const [sentItems, setSentItems] = useState<OutlineItem[] | null>(null);
+  // A start in doubt stays so until the server settles it. ``editing`` settles
+  // nothing: it only means no reply is known, which is also what a reload
+  // shows too early. ``unended`` is stronger, and does not fall back.
+  const [doubt, setDoubt] = useState<"unconfirmed" | "unended" | null>(null);
+  const [seenStatus, setSeenStatus] = useState<OutlineStatus>();
+  if (externalStatus !== seenStatus) {
+    setSeenStatus(externalStatus);
+    if (externalStatus === "unended") setDoubt("unended");
+    else if (externalStatus === "unconfirmed")
+      setDoubt((current) => (current === "unended" ? current : "unconfirmed"));
+    else if (externalStatus && externalStatus !== "editing") setDoubt(null);
+  }
+  const unended = doubt === "unended" || externalStatus === "unended";
+  const unconfirmed =
+    !unended && (doubt === "unconfirmed" || externalStatus === "unconfirmed");
+  const inDoubt = unended || unconfirmed;
   // Auto-collapse once the research is underway / done, but let the user
   // re-expand by clicking the summary header. While editing, stays open.
   // ``userToggled`` latches on the first user click so subsequent
@@ -39,10 +78,11 @@ export default function ResearchOutlineEditor({
   const [userToggled, setUserToggled] = useState(false);
 
   const locked =
-    externalStatus !== "failed" &&
-    (externalStatus === "researching" ||
-      externalStatus === "done" ||
-      localConfirmed);
+    inDoubt ||
+    (externalStatus !== "failed" &&
+      (externalStatus === "researching" ||
+        externalStatus === "done" ||
+        localConfirmed));
 
   const displayCollapsed = locked && (userToggled ? collapsed : true);
 
@@ -68,21 +108,63 @@ export default function ResearchOutlineEditor({
   }, []);
 
   const addItem = useCallback(() => {
-    setItems((prev) => [...prev, { title: "", overview: "" }]);
+    setItems((prev) =>
+      prev.length >= MAX_CONFIRMED_SUBTOPICS
+        ? prev
+        : [...prev, { title: "", overview: "" }],
+    );
   }, []);
+
+  const [asking, setAsking] = useState<"recheck" | "withdraw" | null>(null);
+  const [askFailed, setAskFailed] = useState(false);
 
   const handleConfirm = useCallback(() => {
     const valid = items.filter((item) => item.title.trim());
-    if (valid.length === 0) return;
+    if (valid.length === 0 || valid.length > MAX_CONFIRMED_SUBTOPICS) return;
     setLocalConfirmed(true);
+    setSentItems(valid);
+    setDoubt(null);
+    setAskFailed(false);
     onConfirm(valid);
   }, [items, onConfirm]);
 
+  const cardRef = useRef<HTMLDivElement>(null);
+  const askedRef = useRef(false);
+  // An answer alone unlocks nothing; the status it leads to may.
+  const ask = async (question: "recheck" | "withdraw") => {
+    const send = question === "recheck" ? onRecheck : onWithdraw;
+    if (!send || asking) return;
+    askedRef.current = true;
+    setAsking(question);
+    setAskFailed(false);
+    try {
+      await send();
+    } catch {
+      setAskFailed(true);
+    } finally {
+      setAsking(null);
+    }
+  };
+  // The button that was pressed is gone once the run is settled.
+  useEffect(() => {
+    if (inDoubt || !askedRef.current) return;
+    askedRef.current = false;
+    if (document.activeElement === document.body) cardRef.current?.focus();
+  }, [inDoubt]);
+  const canWithdraw = unconfirmed && Boolean(onWithdraw);
+
+  // Once confirmed here, show what was sent rather than the first proposal.
   const validItems = locked
-    ? initialOutline.filter((i) => i.title.trim())
+    ? (sentItems ?? initialOutline).filter((i) => i.title.trim())
     : items;
+  // Rows without a title are not sent.
+  const planned = items.filter((i) => i.title.trim()).length;
+  const extra = planned - MAX_CONFIRMED_SUBTOPICS;
+  const full = items.length >= MAX_CONFIRMED_SUBTOPICS;
 
   const statusLabel = (() => {
+    if (unended) return t("End not confirmed");
+    if (unconfirmed) return t("Not confirmed");
     if (externalStatus === "done") return t("Research Complete");
     if (externalStatus === "failed")
       return t("Research failed. You can retry.");
@@ -92,7 +174,7 @@ export default function ResearchOutlineEditor({
   })();
 
   const StatusIcon =
-    externalStatus === "failed"
+    inDoubt || externalStatus === "failed"
       ? AlertCircle
       : externalStatus === "done"
         ? CheckCircle2
@@ -101,7 +183,11 @@ export default function ResearchOutlineEditor({
   const headerClickable = locked;
 
   return (
-    <div className="my-2 rounded-lg border border-[var(--border)]/30 bg-[var(--background)] shadow-sm">
+    <div
+      ref={cardRef}
+      tabIndex={-1}
+      className="my-2 rounded-lg border border-[var(--border)]/30 bg-[var(--background)] shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+    >
       <button
         type="button"
         disabled={!headerClickable}
@@ -136,8 +222,9 @@ export default function ResearchOutlineEditor({
               <StatusIcon
                 size={12}
                 className={
-                  externalStatus === "researching" ||
-                  (!externalStatus && localConfirmed)
+                  !inDoubt &&
+                  (externalStatus === "researching" ||
+                    (!externalStatus && localConfirmed))
                     ? "animate-spin"
                     : ""
                 }
@@ -154,6 +241,64 @@ export default function ResearchOutlineEditor({
           </p>
         )}
       </button>
+      {inDoubt && (
+        <div className="space-y-1.5 px-4 py-2 text-[11px] leading-4 text-[var(--foreground)]">
+          <div id={doubtId} className="space-y-1.5">
+            <p role="status">
+              {unended
+                ? t(
+                    "The server lost track of this research. It may still be running and being billed, so it cannot be started again. Check again later.",
+                  )
+                : t(
+                    "It is not known whether this research has started. It may still be running and being billed, so this outline stays locked.",
+                  )}
+            </p>
+            {canWithdraw && (
+              <p>
+                {t(
+                  "Withdrawing keeps research that has not started from starting, and then unlocks the outline. It does not stop research that has already started.",
+                )}
+              </p>
+            )}
+          </div>
+          {askFailed && (
+            <p role="alert" className="text-[var(--destructive)]">
+              {t(
+                "Couldn't reach the server. Please check your connection and retry.",
+              )}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {onRecheck && (
+              <button
+                type="button"
+                onClick={() => void ask("recheck")}
+                // Not ``disabled``: the pressed button must keep focus.
+                aria-disabled={asking !== null || undefined}
+                aria-describedby={doubtId}
+                className={DOUBT_BUTTON}
+              >
+                {t(asking === "recheck" ? "Checking…" : "Check again")}
+              </button>
+            )}
+            {canWithdraw && (
+              <button
+                type="button"
+                onClick={() => void ask("withdraw")}
+                aria-disabled={asking !== null || undefined}
+                aria-describedby={doubtId}
+                className={DOUBT_BUTTON}
+              >
+                {t(
+                  asking === "withdraw"
+                    ? "Checking…"
+                    : "Withdraw if not started",
+                )}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       {!displayCollapsed && (
         <>
           <div className="space-y-0 divide-y divide-[var(--border)]/15">
@@ -207,7 +352,10 @@ export default function ResearchOutlineEditor({
                   <button
                     type="button"
                     onClick={() => removeItem(index)}
-                    className="mt-0.5 shrink-0 rounded p-0.5 text-[var(--muted-foreground)]/20 opacity-0 transition-all hover:bg-red-500/10 hover:text-red-500/60 group-hover:opacity-100"
+                    aria-label={t("Remove {{name}}", {
+                      name: item.title.trim() || String(index + 1),
+                    })}
+                    className="mt-0.5 shrink-0 rounded p-0.5 text-[var(--muted-foreground)] opacity-0 transition-all hover:bg-red-500/10 hover:text-[var(--destructive)] focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--ring)] group-hover:opacity-100"
                   >
                     <Trash2 size={12} />
                   </button>
@@ -217,11 +365,50 @@ export default function ResearchOutlineEditor({
           </div>
 
           {!locked && (
-            <div className="flex items-center justify-between border-t border-[var(--border)]/20 px-4 py-2">
+            <div className="space-y-0.5 border-t border-[var(--border)]/20 px-4 pt-2 text-[11px] leading-4 text-[var(--muted-foreground)]">
+              <p
+                role="status"
+                className="font-medium tabular-nums text-[var(--foreground)]"
+              >
+                {t("Sub-topics to research: {{planned}} (limit {{limit}})", {
+                  planned,
+                  limit: MAX_CONFIRMED_SUBTOPICS,
+                })}
+              </p>
+              <p>
+                {t(
+                  "Each extra sub-topic makes more model and tool calls, which can cost more. Research may also add sub-topics if it finds new leads, up to {{limit}} in total.",
+                  { limit: MAX_CONFIRMED_SUBTOPICS },
+                )}
+              </p>
+              {extra > 0 ? (
+                <p
+                  id={limitId}
+                  role="alert"
+                  className="text-[var(--destructive)]"
+                >
+                  {t(
+                    "One run can research at most {{limit}} sub-topics. Remove {{extra}} to start.",
+                    { limit: MAX_CONFIRMED_SUBTOPICS, extra },
+                  )}
+                </p>
+              ) : full ? (
+                <p id={limitId}>
+                  {t("Sub-topic limit reached. Remove one to add another.")}
+                </p>
+              ) : null}
+            </div>
+          )}
+
+          {!locked && (
+            <div className="flex items-center justify-between px-4 py-2">
               <button
                 type="button"
                 onClick={addItem}
-                className="flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-[var(--muted-foreground)]/50 transition-colors hover:bg-[var(--muted-foreground)]/5 hover:text-[var(--muted-foreground)]/70"
+                // Not ``disabled``: adding the last row must not drop focus.
+                aria-disabled={full || undefined}
+                aria-describedby={full ? limitId : undefined}
+                className="flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted-foreground)]/5 hover:text-[var(--foreground)] aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 <Plus size={12} />
                 {t("Add sub-topic")}
@@ -229,7 +416,8 @@ export default function ResearchOutlineEditor({
               <button
                 type="button"
                 onClick={handleConfirm}
-                disabled={items.every((i) => !i.title.trim())}
+                disabled={planned === 0 || extra > 0}
+                aria-describedby={extra > 0 ? limitId : undefined}
                 className="flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3 py-1.5 text-[11px] font-medium text-[var(--primary-foreground)] transition-all hover:opacity-90 disabled:opacity-40"
               >
                 <Play size={11} />

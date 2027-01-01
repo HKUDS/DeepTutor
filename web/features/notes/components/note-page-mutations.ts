@@ -8,7 +8,7 @@ import { noteDraftKey, prepareNoteDestination, restoreNoteDraft, type NoteTreeVi
 
 type Target = NotePage | NoteSummary
 
-export type PageAction = { open: string } | { create: string | null } | { remove: Target } | { pin: NoteSummary }
+export type PageAction = { open: string } | { create: string | null } | { remove: Target } | { pin: NoteSummary } | { archive: Target }
 
 async function loadExistingPage(id: string, owner: string | null) {
   const [doc, { default: Editor }] = await Promise.all([getNote(id), import('./NoteEditor')])
@@ -45,6 +45,38 @@ export async function applyPageAction(action: PageAction, {
     }
     notifyCoWriterChanged()
     return false
+  }
+  if ('archive' in action) {
+    const target = action.archive.id === current.id ? current : action.archive
+    const updated = await saveNote(target.id, {
+      archived: !target.archived,
+      expected_revision: target.revision,
+    })
+    notifyCoWriterChanged()
+    if (!active()) return false
+    // Archiving the open page (or an ancestor of it) folds it out of the
+    // tree, so land on the nearest page that stays visible, like delete.
+    const byId = new Map(pages.map(page => [page.id, page]))
+    let foldsCurrent = updated.archived && target.id === current.id
+    for (let cursor = current.parent_id; cursor && !foldsCurrent; ) {
+      if (cursor === target.id) foldsCurrent = updated.archived
+      cursor = byId.get(cursor)?.parent_id ?? null
+    }
+    if (!foldsCurrent) {
+      if (target.id === current.id) updateChild(updated, false)
+      await refreshPages()
+      return false
+    }
+    if (onPageRemoved) {
+      onPageRemoved(target.id)
+      return false
+    }
+    destination = await loadDestination(target, pages, treeOpen, workspace, owner)
+    if (!active()) return false
+    prepareNoteDestination({ ...destination, treeView })
+    const url = scopedUrl(destination.doc ? `/co-writer/${destination.doc.id}` : '/co-writer', workspace)
+    router.replace(url, { scroll: false })
+    return true
   }
   if ('open' in action) {
     destination = { ...await loadExistingPage(action.open, owner), pages, treeOpen, workspace }

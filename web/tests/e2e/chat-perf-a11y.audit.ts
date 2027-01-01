@@ -109,6 +109,12 @@ async function mockApi(page: Page, options: MockOptions = {}) {
         catalog: { version: 1, connections: [], services: {} },
       })
     if (path === '/api/settings/llm-options') return json({ options: [], active: null })
+    if (path === '/api/settings/chat-consult') {
+      return json({
+        settings: { knowledge_bases: [], consult_partner_id: null, subagent_consult_budget: null },
+        agents: {}, partners: {}, bounds: [1, 12], system_budget: 5,
+      })
+    }
     if (path === '/api/settings/workspace/resources')
       return json({ skills: [], mcp: [], knowledge_bases: [] })
     if (path === '/api/settings/workspace/registrations') return json({ workspaces: [] })
