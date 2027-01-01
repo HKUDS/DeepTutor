@@ -499,7 +499,7 @@ def get_capability(
 
 # Broad vendor catch-all prefixes in MODEL_OVERRIDES that supply fail-closed
 # fallbacks for unknown models, consulted after exact models.dev metadata.
-_GENERIC_VENDOR_OVERRIDE_PREFIXES: frozenset[str] = frozenset({"deepseek", "qwen"})
+_GENERIC_VENDOR_OVERRIDE_PREFIXES: frozenset[str] = frozenset({"deepseek", "qwen", "gemma"})
 
 # Local, custom, or synthetic bindings where user-supplied model names can alias
 # arbitrary deployments; only explicit overrides apply there.

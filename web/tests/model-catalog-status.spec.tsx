@@ -11,6 +11,12 @@ let mockHasUnsavedChanges = false;
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, params?: Record<string, unknown>) => {
+      if (key === "settings.modelCatalog.bundledSource") {
+        return `Bundled snapshot (${String(params?.date ?? "")})`;
+      }
+      if (key === "settings.modelCatalog.remoteSource") {
+        return `Synced online (${String(params?.date ?? "")})`;
+      }
       if (!params) return key;
       return Object.entries(params).reduce(
         (acc, [k, v]) => acc.replace(`{{${k}}}`, String(v)),
@@ -79,7 +85,7 @@ describe("ModelCatalogStatusBar", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("model-catalog-status-bar").textContent).toContain(
-        "bundledSource",
+        "Bundled snapshot (2026-12-31)",
       );
     });
 
@@ -91,7 +97,7 @@ describe("ModelCatalogStatusBar", () => {
         { method: "POST" },
       );
       expect(screen.getByTestId("model-catalog-status-bar").textContent).toContain(
-        "remoteSource",
+        "Synced online (2026-12-31)",
       );
       expect(screen.getByTestId("model-catalog-status-bar").textContent).toContain(
         "settings.modelCatalog.refreshed",
@@ -123,7 +129,7 @@ describe("ModelCatalogStatusBar", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("model-catalog-status-bar").textContent).toContain(
-        "bundledSource",
+        "Bundled snapshot (2026-12-31)",
       );
     });
 
@@ -135,6 +141,29 @@ describe("ModelCatalogStatusBar", () => {
       );
     });
     expect(reloadSettingsMock).not.toHaveBeenCalled();
+  });
+
+  it("omits empty parentheses when snapshot_date is blank", async () => {
+    apiFetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        source: "bundled",
+        url: "https://models.dev/api.json",
+        snapshot_date: "",
+        fetched_at: null,
+        provider_count: 0,
+        model_count: 0,
+        last_error: null,
+      }),
+    });
+
+    render(<ModelCatalogStatusBar />);
+
+    await waitFor(() => {
+      const text = screen.getByTestId("model-catalog-status-bar").textContent ?? "";
+      expect(text).toContain("Bundled snapshot");
+      expect(text).not.toContain("()");
+    });
   });
 
   it("renders nothing when catalog is read-only for non-admin users", () => {

@@ -88,7 +88,7 @@ export function ModelCatalogStatusBar() {
   const formattedModels = status
     ? status.model_count.toLocaleString(locale)
     : "0";
-  const sourceText = status
+  const rawSourceText = status
     ? status.source === "remote"
       ? t("settings.modelCatalog.remoteSource", {
           date: status.snapshot_date || "",
@@ -97,6 +97,10 @@ export function ModelCatalogStatusBar() {
           date: status.snapshot_date || "",
         })
     : null;
+  const sourceText =
+    rawSourceText && !status?.snapshot_date
+      ? rawSourceText.replace(/\s*[（(]\s*[)）]/g, "").trim()
+      : rawSourceText;
 
   return (
     <section

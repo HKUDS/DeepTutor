@@ -8,6 +8,7 @@ without mutating packaged files on disk.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -19,8 +20,11 @@ import re
 import threading
 from typing import Any, Literal
 from urllib.parse import urlsplit
+import weakref
 
 import httpx
+
+from deeptutor.services.llm.openai_http_client import disable_ssl_verify_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -122,6 +126,7 @@ GATEWAY_BINDINGS: frozenset[str] = frozenset(
         "siliconflow",
         "aihubmix",
         "modelgo",
+        "modelflare",
         "novita",
         "atlascloud",
         "unifically",
@@ -209,6 +214,7 @@ _SPECIALIZED_VARIANT_RE = re.compile(
 _BINDING_NATIVE_TOKENS: dict[str, tuple[str, ...]] = {
     "openai": ("openai", "gpt", "o1", "o3", "o4"),
     "openai_codex": ("openai", "gpt"),
+    "azure_openai": ("openai", "gpt", "o1", "o3", "o4"),
     "anthropic": ("anthropic", "claude"),
     "claude": ("anthropic", "claude"),
     "claude_code": ("anthropic", "claude"),
@@ -279,8 +285,21 @@ class _CatalogIndex:
 
 
 _catalog_lock = threading.RLock()
+_refresh_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
+    weakref.WeakKeyDictionary()
+)
 _active_index: _CatalogIndex | None = None
 _last_refresh_error: str | None = None
+
+
+def _get_refresh_async_lock() -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    with _catalog_lock:
+        lock = _refresh_locks.get(loop)
+        if lock is None:
+            lock = asyncio.Lock()
+            _refresh_locks[loop] = lock
+        return lock
 
 
 def distill_models_dev_payload(
@@ -560,50 +579,52 @@ async def refresh_models_dev_catalog(
 ) -> dict[str, Any]:
     """Fetch the latest models.dev JSON online and atomically swap the in-memory index."""
     global _active_index, _last_refresh_error
-    try:
-        async with httpx.AsyncClient(
-            timeout=timeout,
-            follow_redirects=True,
-            headers={"User-Agent": "DeepTutor-ModelCatalog/1.0"},
-        ) as client:
-            response = await client.get(url)
-            response.raise_for_status()
-            raw_data = response.json()
-        fetched_now = datetime.now(timezone.utc)
-        snapshot = distill_models_dev_payload(
-            raw_data,
-            snapshot_date=fetched_now.strftime("%Y-%m-%d"),
-        )
-        new_index = _build_index(
-            snapshot,
-            source="remote",
-            fetched_at=fetched_now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        )
-    except httpx.TimeoutException as exc:
-        msg = "Timed out while fetching models.dev catalog."
-        with _catalog_lock:
-            _last_refresh_error = msg
-        raise ModelsDevRefreshError(msg) from exc
-    except httpx.HTTPStatusError as exc:
-        msg = f"models.dev returned HTTP {exc.response.status_code}."
-        with _catalog_lock:
-            _last_refresh_error = msg
-        raise ModelsDevRefreshError(msg) from exc
-    except httpx.HTTPError as exc:
-        msg = "Could not connect to models.dev."
-        with _catalog_lock:
-            _last_refresh_error = msg
-        raise ModelsDevRefreshError(msg) from exc
-    except (ValueError, TypeError) as exc:
-        msg = f"Invalid models.dev catalog payload: {exc}"
-        with _catalog_lock:
-            _last_refresh_error = msg
-        raise ModelsDevRefreshError(msg) from exc
+    async with _get_refresh_async_lock():
+        try:
+            async with httpx.AsyncClient(
+                timeout=timeout,
+                follow_redirects=True,
+                verify=not disable_ssl_verify_enabled(),
+                headers={"User-Agent": "DeepTutor-ModelCatalog/1.0"},
+            ) as client:
+                response = await client.get(url)
+                response.raise_for_status()
+                raw_data = response.json()
+            fetched_now = datetime.now(timezone.utc)
+            snapshot = distill_models_dev_payload(
+                raw_data,
+                snapshot_date=fetched_now.strftime("%Y-%m-%d"),
+            )
+            new_index = _build_index(
+                snapshot,
+                source="remote",
+                fetched_at=fetched_now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            )
+        except httpx.TimeoutException as exc:
+            msg = "Timed out while fetching models.dev catalog."
+            with _catalog_lock:
+                _last_refresh_error = msg
+            raise ModelsDevRefreshError(msg) from exc
+        except httpx.HTTPStatusError as exc:
+            msg = f"models.dev returned HTTP {exc.response.status_code}."
+            with _catalog_lock:
+                _last_refresh_error = msg
+            raise ModelsDevRefreshError(msg) from exc
+        except httpx.HTTPError as exc:
+            msg = "Could not connect to models.dev."
+            with _catalog_lock:
+                _last_refresh_error = msg
+            raise ModelsDevRefreshError(msg) from exc
+        except (ValueError, TypeError) as exc:
+            msg = f"Invalid models.dev catalog payload: {exc}"
+            with _catalog_lock:
+                _last_refresh_error = msg
+            raise ModelsDevRefreshError(msg) from exc
 
-    with _catalog_lock:
-        _active_index = new_index
-        _last_refresh_error = None
-    return get_models_dev_catalog_status()
+        with _catalog_lock:
+            _active_index = new_index
+            _last_refresh_error = None
+        return get_models_dev_catalog_status()
 
 
 def _normalize_model_id(model_id: str) -> str:
@@ -735,6 +756,9 @@ def lookup_catalog_context_window(
 
     cleaned = _normalize_model_id(model_id or "")
     if not cleaned:
+        return None
+    binding_lower = (binding or "").strip().lower().replace("-", "_")
+    if binding_lower and binding_lower not in GATEWAY_BINDINGS:
         return None
     index = _get_index()
     if not index.providers:
@@ -875,6 +899,13 @@ def _rank_candidates(
     seen_families: set[str] = set()
     seen_vendors: set[str] = set()
 
+    binding_lower = (binding or "").strip().lower().replace("-", "_")
+    is_multi_vendor_gateway = (
+        not binding_lower
+        or binding_lower in GATEWAY_BINDINGS
+        or binding_lower not in _BINDING_NATIVE_TOKENS
+    )
+
     native_pool = [item for item in scored if _is_native_to_binding(item[1], item[2], binding)]
     fallback_pool = [
         item for item in scored if not _is_native_to_binding(item[1], item[2], binding)
@@ -884,25 +915,26 @@ def _rank_candidates(
         if not pool or len(selected) >= limit:
             continue
 
-        # Pass 1a (multi-vendor gateways): pick at most one flagship per distinct vendor
-        # first so aggregators surface diverse top ecosystems (e.g. DeepSeek + GLM + Qwen).
-        if has_namespaced:
+        # Pass 1a (multi-vendor gateways only): pick at most one flagship per distinct
+        # vendor first so aggregators surface diverse top ecosystems (e.g. DeepSeek + GLM + Qwen).
+        if has_namespaced and is_multi_vendor_gateway:
             for _, model_id, rec in pool:
                 if len(selected) >= limit:
                     break
+                if _SPECIALIZED_VARIANT_RE.search(model_id):
+                    continue
                 vendor = _vendor_group(model_id, rec)
+                if not vendor or vendor in seen_vendors:
+                    continue
                 family = _family_dedupe_key(model_id, rec)
                 stem = _canonical_stem(model_id, rec)
-                if vendor and vendor in seen_vendors:
-                    continue
                 if family in seen_families or stem in seen_stems:
                     continue
                 selected.append(model_id)
                 seen_ids.add(model_id)
                 seen_stems.add(stem)
                 seen_families.add(family)
-                if vendor:
-                    seen_vendors.add(vendor)
+                seen_vendors.add(vendor)
 
         # Pass 1b: fill up to `limit` across distinct model families.
         for _, model_id, rec in pool:
