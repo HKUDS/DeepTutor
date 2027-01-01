@@ -424,9 +424,13 @@ class ModelCatalogService:
     def require_readable(self) -> None:
         """Refuse to continue when a write would replace an unreadable catalog."""
         with self._interprocess_lock():
-            _, problem = self._read_existing_catalog()
+            self._read_for_update()
+
+    def _read_for_update(self) -> dict[str, Any]:
+        """Read the previous catalog once while the caller holds the write lock."""
+        previous, problem = self._read_existing_catalog()
         if not problem:
-            return
+            return previous
         # The reason and the full path go to the log only. Accounts that are not
         # administrators can reach the detail through their own Codex catalog.
         logger.warning(
@@ -448,10 +452,10 @@ class ModelCatalogService:
         from .catalog_windows import reconcile_catalog_windows
 
         with self._interprocess_lock():
-            self.require_readable()
+            previous = self._read_for_update()
             normalized = deepcopy(catalog)
             self._normalize(normalized)
-            reconcile_catalog_windows(self._read_existing_catalog(), normalized)
+            reconcile_catalog_windows(previous, normalized)
             self.path.parent.mkdir(parents=True, exist_ok=True)
             fd, temp_name = tempfile.mkstemp(
                 prefix=f".{self.path.name}.",
