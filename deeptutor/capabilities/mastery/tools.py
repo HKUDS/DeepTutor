@@ -2788,7 +2788,7 @@ class MasteryAssessTool(BaseTool):
             "mastered": mastered,
             "mastery": round(display_mastery(progress, kp), 3),
             "next": next_step,
-            "instruction": _assess_next_move(mastered, next_step),
+            "instruction": _assess_next_move(mastered, next_step, passed=passed),
         }
         if not passed and receipt.get("missing"):
             # Follow-ups that circle around the gap earn "correct!" in chat and
@@ -2806,13 +2806,23 @@ class MasteryAssessTool(BaseTool):
         return _json_result(payload, meta_key="mastery_assess")
 
 
-def _assess_next_move(mastered: bool, next_step: dict) -> str:
+def _assess_next_move(mastered: bool, next_step: dict, *, passed: bool = True) -> str:
     """What to do after a final qualitative verdict.
 
     ``mastery_grade`` already says this for cards. Without it, a passing
     explanation tends to end the turn on an announcement of the next topic,
     which leaves the learner nothing to answer.
     """
+    if not passed and mastered:
+        # #4211: a failed re-assessment keeps the gate cleared — by earlier
+        # evidence or a learner override — so never credit this attempt with
+        # the pass.
+        return (
+            "This attempt did not pass. The objective was already marked as "
+            "mastered, so its gate stays cleared: explain what was wrong or "
+            "missing in this attempt (for a partial result, name the missing "
+            "part) and do not claim this attempt cleared the gate."
+        )
     if not mastered:
         return (
             "The gate is not cleared. Explain the gap this explanation left "
