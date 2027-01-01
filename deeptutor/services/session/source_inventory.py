@@ -639,6 +639,25 @@ async def _collect_from_user_message(
 # ----- Lineage walker (branch-safe, store-protocol-compatible) ------------
 
 
+async def _load_source_rows(store: SessionStoreProtocol, session_id: str) -> list[dict[str, Any]]:
+    load = getattr(store, "get_messages_for_sources", None)
+    if not callable(load):
+        load = store.get_messages
+    return await load(session_id)
+
+
+async def records_parents(store: SessionStoreProtocol, session_id: str) -> bool:
+    """Whether a missing parent means "first message" in this session.
+
+    Older PocketBase sessions recorded no parents at all. Everywhere else an
+    answer points at its question.
+    """
+    rows = await _load_source_rows(store, session_id)
+    return all(
+        row.get("parent_message_id") is not None for row in rows if row.get("role") == "assistant"
+    )
+
+
 async def load_source_user_messages(
     store: SessionStoreProtocol,
     session_id: str,
@@ -650,10 +669,7 @@ async def load_source_user_messages(
     supply ordinary message rows. Keep all roles while following parent links,
     including PocketBase's opaque string IDs.
     """
-    load = getattr(store, "get_messages_for_sources", None)
-    if not callable(load):
-        load = store.get_messages
-    all_msgs = await load(session_id)
+    all_msgs = await _load_source_rows(store, session_id)
     if leaf_message_id is None:
         return [msg for msg in all_msgs if msg.get("role") == "user"]
     by_id: dict[str, dict[str, Any]] = {}

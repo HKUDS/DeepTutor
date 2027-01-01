@@ -25,9 +25,12 @@ to :mod:`deeptutor.runtime.agentic` and the shared tool-composition policy.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
+import inspect
 import json
 import logging
 from pathlib import Path
@@ -79,9 +82,15 @@ from deeptutor.runtime.registry.tool_registry import get_tool_registry
 from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.services.config import parse_language
 from deeptutor.services.config.loader import get_capability_params
-from deeptutor.services.llm import get_llm_config, prepare_multimodal_messages
+from deeptutor.services.llm import (
+    LLMProviderTransportError,
+    get_llm_config,
+    prepare_multimodal_messages,
+)
 from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT, retry_effort_for
 from deeptutor.services.llm.request_compat import is_stream_options_unsupported
+from deeptutor.services.llm.stream_timeout import get_stream_idle_timeout_seconds
+from deeptutor.services.llm.usage_frame import token_counts
 from deeptutor.services.prompt import get_prompt_manager
 from deeptutor.services.prompt.language import append_language_directive
 from deeptutor.services.sandbox import exec_capability_available
@@ -158,9 +167,60 @@ FINALIZATION_REPAIR_ATTEMPTS = 2
 # see the distilled version. Cost: one extra main-model LLM call per
 # summarized tool result.
 TOOL_SUMMARIZER_TEMPERATURE = 0.2
+# Cost-control / prompt-size cap for raw tool outputs sent to the summarizer
+# (aligned with ``NOTE_RAW_INPUT_TRUNCATE_CHARS = 8000`` in research/pipeline.py;
+# a character heuristic rather than a tokenizer-exact context guarantee).
+TOOL_SUMMARIZER_MAX_INPUT_CHARS = 8_000
+_TOOL_SUMMARIZER_TRUNCATION_MARKER = "\n\n[... truncated ...]\n\n"
+# Mirrors ``labeled_step._USAGE_TRAILER_GRACE_TIMEOUT_S`` and
+# ``response_recovery.CLOSE_TIMEOUT_S`` without coupling to internal modules.
+_USAGE_TRAILER_GRACE_TIMEOUT_S = 1.0
+_STREAM_CLOSE_TIMEOUT_S = 2.0
 _NON_SUMMARIZABLE_TOOL_STATUSES: frozenset[str] = frozenset(
     {"error", "duplicate", "skipped", "empty_content", "ambiguous"}
 )
+
+
+def _truncate_summarizer_input(text: str, max_chars: int) -> tuple[str, int, str]:
+    """Bound raw tool output fed to the summarizer while keeping head and tail.
+
+    Returns ``(bounded_text, omitted_chars, omitted_region)`` where
+    ``len(bounded_text) <= max_chars`` whenever ``max_chars > 0`` and
+    ``omitted_region`` is ``""``, ``"middle"``, or ``"trailing"``.
+    """
+    if max_chars <= 0 or len(text) <= max_chars:
+        return text, 0, ""
+    available = max_chars - len(_TOOL_SUMMARIZER_TRUNCATION_MARKER)
+    if available <= 1:
+        return text[:max_chars], len(text) - max_chars, "trailing"
+    head_len = (available + 1) // 2
+    tail_len = available - head_len
+    bounded = f"{text[:head_len]}{_TOOL_SUMMARIZER_TRUNCATION_MARKER}{text[-tail_len:]}"
+    return bounded, len(text) - head_len - tail_len, "middle"
+
+
+async def _close_stream_handle(handle: Any) -> None:
+    """Best-effort, cooperative close for SDK streams, wrappers, and async generators.
+
+    Uses capability-based lookup (``close`` then ``aclose``) inside
+    ``suppress(Exception)`` so proxy lookup failures cannot mask a primary
+    exception. ``_STREAM_CLOSE_TIMEOUT_S`` is a cooperative per-handle bound:
+    synchronous ``close()`` runs inline and uncooperative awaitables that
+    ignore cancellation cannot be forcibly terminated without detached tasks.
+    External ``CancelledError`` propagates.
+    """
+    if handle is None:
+        return
+    with suppress(Exception):
+        close = getattr(handle, "close", None)
+        if not callable(close):
+            close = getattr(handle, "aclose", None)
+        if not callable(close):
+            return
+        result = close()
+        if inspect.isawaitable(result):
+            async with asyncio.timeout(_STREAM_CLOSE_TIMEOUT_S):
+                await result
 
 
 class QuestionType(StrEnum):
@@ -1213,10 +1273,12 @@ class QuestionPipeline:
         client: Any,
     ) -> str | None:
         """Run one main-model LLM call that compresses ``tool_result`` into a
-        lossless summary. The summary is streamed live to the trace panel
-        under a "Reflecting..." sub-trace node and returned to the caller,
-        which then substitutes it for the raw result in the loop's message
-        buffer.
+        concise summary (bounding oversized inputs at
+        ``TOOL_SUMMARIZER_MAX_INPUT_CHARS`` and appending a disclosure note
+        when truncation occurs). The summary is streamed live to the trace
+        panel under a "Reflecting..." sub-trace node and returned to the
+        caller, which then substitutes it for the raw result in the loop's
+        message buffer.
 
         Returns ``None`` on failure / empty input so the caller can keep the
         raw result instead.
@@ -1225,9 +1287,13 @@ class QuestionPipeline:
         if not text:
             return None
 
+        bounded_text, omitted_chars, omitted_region = _truncate_summarizer_input(
+            text, TOOL_SUMMARIZER_MAX_INPUT_CHARS
+        )
+
         system_prompt = self._t("tool_summarizer.system")
         system_prompt = append_language_directive(system_prompt, self.language)
-        user_prompt = self._t("tool_summarizer.user_template", tool_result=text)
+        user_prompt = self._t("tool_summarizer.user_template", tool_result=bounded_text)
         messages = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
@@ -1256,72 +1322,132 @@ class QuestionPipeline:
             ),
         )
 
-        # ``build_completion_kwargs`` returns generation/provider kwargs;
-        # ``model``/``messages``/``stream`` must be added explicitly
-        # (mirrors how ``run_labeled_step`` composes its create call).
-        kwargs: dict[str, Any] = {
-            "model": self.model,
-            "messages": messages,
-            "stream": True,
-            **build_completion_kwargs(
-                temperature=TOOL_SUMMARIZER_TEMPERATURE,
-                model=self.model,
-                max_tokens=self.tool_summarizer_max_tokens,
-                binding=self.binding,
-                reasoning_effort=self.reasoning_effort,
-            ),
-        }
-        kwargs["stream_options"] = {"include_usage": True}
-
         chunks: list[str] = []
-        # Keep the latest usage frame only — some providers emit usage on
+        # Keep the latest valid usage frame only — some providers emit usage on
         # multiple stream chunks; recording each one would N× inflate calls.
         usage_seen = None
         try:
+            # ``build_completion_kwargs`` returns generation/provider kwargs;
+            # ``model``/``messages``/``stream`` must be added explicitly
+            # (mirrors how ``run_labeled_step`` composes its create call).
+            # Keep construction inside the protected block so config failures
+            # still close the opened "running" reflection card cleanly.
+            kwargs: dict[str, Any] = {
+                "model": self.model,
+                "messages": messages,
+                "stream": True,
+                **build_completion_kwargs(
+                    temperature=TOOL_SUMMARIZER_TEMPERATURE,
+                    model=self.model,
+                    max_tokens=self.tool_summarizer_max_tokens,
+                    binding=self.binding,
+                    reasoning_effort=self.reasoning_effort,
+                ),
+            }
+            kwargs["stream_options"] = {"include_usage": True}
+
+            async def _create_response_stream() -> Any:
+                try:
+                    return await client.chat.completions.create(**kwargs)
+                except Exception as create_exc:
+                    if not is_stream_options_unsupported(create_exc):
+                        raise
+                    # Provider rejected ``stream_options``; retry once without it
+                    # (same fallback as ``agent_loop`` / ``labeled_step``).
+                    retry_kwargs = dict(kwargs)
+                    retry_kwargs.pop("stream_options", None)
+                    return await client.chat.completions.create(**retry_kwargs)
+
+            idle_timeout_s = get_stream_idle_timeout_seconds()
+            response_stream: Any = None
+            stream_iter: Any = None
+            finish_reason_seen: str | None = None
+            terminal_usage_seen = False
+            usage_trailer_deadline: float | None = None
+            loop = asyncio.get_running_loop()
             try:
-                response_stream = await client.chat.completions.create(**kwargs)
-            except Exception as create_exc:
-                if not is_stream_options_unsupported(create_exc):
-                    raise
-                # Provider rejected ``stream_options``; retry once without it
-                # (same fallback as ``agent_loop`` / ``labeled_step``).
-                kwargs.pop("stream_options", None)
-                response_stream = await client.chat.completions.create(**kwargs)
-            async for chunk in response_stream:
-                usage_frame = getattr(chunk, "usage", None)
-                if usage_frame is not None:
-                    usage_seen = usage_frame
-                if not getattr(chunk, "choices", None):
-                    continue
-                delta = chunk.choices[0].delta
-                if delta is None:
-                    continue
-                text_chunk = getattr(delta, "content", None) or ""
-                if not text_chunk:
-                    continue
-                chunks.append(text_chunk)
-                await stream.thinking(
-                    text_chunk,
-                    source=SOURCE,
-                    stage=STAGE_EXPLORING,
-                    metadata=merge_trace_metadata(meta, {"trace_kind": "llm_chunk"}),
-                )
-            # Zero-char defaults: the summarizer has no estimate fallback.
-            # per-stage usage attribution
-            record_streamed_usage(
-                self.usage,
-                usage_seen,
-                agent_name="tool_summarizer",
-                stage=f"tool:{tool_name}",
-            )
+                try:
+                    async with asyncio.timeout(idle_timeout_s):
+                        response_stream = await _create_response_stream()
+                except TimeoutError:
+                    raise LLMProviderTransportError(
+                        "The model provider connection timed out."
+                    ) from None
+
+                stream_iter = response_stream.__aiter__()
+                while True:
+                    timeout: float = idle_timeout_s
+                    if finish_reason_seen is not None:
+                        if self.usage is None or terminal_usage_seen:
+                            break
+                        if usage_trailer_deadline is None:
+                            usage_trailer_deadline = loop.time() + _USAGE_TRAILER_GRACE_TIMEOUT_S
+                        remaining = usage_trailer_deadline - loop.time()
+                        if remaining <= 0:
+                            break
+                        timeout = remaining
+
+                    try:
+                        async with asyncio.timeout(timeout):
+                            chunk = await stream_iter.__anext__()
+                    except StopAsyncIteration:
+                        break
+                    except TimeoutError:
+                        if finish_reason_seen is not None:
+                            break
+                        raise LLMProviderTransportError(
+                            "The model provider stream timed out."
+                        ) from None
+
+                    already_terminal = finish_reason_seen is not None
+                    choices = getattr(chunk, "choices", None) or []
+                    choice = choices[0] if choices else None
+                    normalized_reason = (
+                        str(getattr(choice, "finish_reason", None) or "").strip().lower()
+                        if choice is not None
+                        else ""
+                    )
+                    if normalized_reason == "error":
+                        raise LLMProviderTransportError("The model provider returned an error.")
+                    if normalized_reason and not already_terminal:
+                        finish_reason_seen = normalized_reason
+
+                    usage_frame = getattr(chunk, "usage", None)
+                    if usage_frame is not None and token_counts(usage_frame):
+                        usage_seen = usage_frame
+                        if finish_reason_seen is not None:
+                            terminal_usage_seen = True
+
+                    if already_terminal or choice is None:
+                        continue
+                    delta = getattr(choice, "delta", None)
+                    if delta is None:
+                        continue
+                    text_chunk = getattr(delta, "content", None) or ""
+                    if not text_chunk:
+                        continue
+                    chunks.append(text_chunk)
+                    await stream.thinking(
+                        text_chunk,
+                        source=SOURCE,
+                        stage=STAGE_EXPLORING,
+                        metadata=merge_trace_metadata(meta, {"trace_kind": "llm_chunk"}),
+                    )
+            finally:
+                try:
+                    await _close_stream_handle(response_stream)
+                finally:
+                    if stream_iter is not None and stream_iter is not response_stream:
+                        await _close_stream_handle(stream_iter)
         except Exception as exc:
-            logger.warning("Tool summarizer failed for %s: %s", tool_name, exc)
+            error_text = str(exc).strip() or type(exc).__name__
+            logger.warning("Tool summarizer failed for %s: %s", tool_name, error_text)
             await stream.progress(
                 self._t(
                     "notices.tool_summarizer_failed",
-                    error=str(exc),
+                    error=error_text,
                     default=(
-                        f"Tool summarizer could not produce a summary ({exc}); "
+                        f"Tool summarizer could not produce a summary ({error_text}); "
                         "passing raw tool result forward."
                     ),
                 ),
@@ -1332,18 +1458,32 @@ class QuestionPipeline:
                 ),
             )
             return None
-        finally:
-            await stream.progress(
-                "",
-                source=SOURCE,
-                stage=STAGE_EXPLORING,
-                metadata=merge_trace_metadata(
-                    meta, {"trace_kind": "call_status", "call_state": "complete"}
-                ),
-            )
+
+        # Zero-char defaults: the summarizer has no estimate fallback.
+        record_streamed_usage(
+            self.usage, usage_seen, agent_name="tool_summarizer", stage=f"tool:{tool_name}"
+        )
+        await stream.progress(
+            "",
+            source=SOURCE,
+            stage=STAGE_EXPLORING,
+            metadata=merge_trace_metadata(
+                meta, {"trace_kind": "call_status", "call_state": "complete"}
+            ),
+        )
 
         summary = "".join(chunks).strip()
-        return summary or None
+        if not summary:
+            return None
+        if omitted_chars > 0:
+            retained_chars = len(text) - omitted_chars
+            summary = (
+                f"{summary}\n\n"
+                f"[Note: raw tool output was truncated to {retained_chars} of "
+                f"{len(text)} original characters before summarization; {omitted_chars} "
+                f"{omitted_region} characters were omitted.]"
+            )
+        return summary
 
     # ------------------------------------------------------------------
     # Exploration trace serialization (Phase 1 → Phase 2/3 hand-off)
