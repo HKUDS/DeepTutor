@@ -120,6 +120,7 @@ beforeEach(() => {
     id: 11,
     bookmarked: false,
     user_answer_images: [],
+    quiz_attempt_id: "b20021d5-fc23-4013-9a80-6dc8fde7ad82",
   });
   mocks.listCategories.mockResolvedValue([]);
   mocks.addEntryToCategory.mockResolvedValue(undefined);
@@ -490,6 +491,7 @@ describe("QuizViewer smoke", () => {
 
     await waitFor(() => {
       expect(mocks.updateNotebookEntry).toHaveBeenCalledWith(11, {
+        quiz_attempt_id: "b20021d5-fc23-4013-9a80-6dc8fde7ad82",
         ai_judgment: "Well reasoned.",
         ai_verdict: verdict,
         is_correct: true,
@@ -534,6 +536,7 @@ describe("QuizViewer smoke", () => {
     });
     await waitFor(() => {
       expect(mocks.updateNotebookEntry).toHaveBeenLastCalledWith(11, {
+        quiz_attempt_id: "b20021d5-fc23-4013-9a80-6dc8fde7ad82",
         ai_judgment: "Right.",
         ai_verdict: judged,
         is_correct: true,
@@ -557,6 +560,7 @@ describe("QuizViewer smoke", () => {
     });
     await waitFor(() => {
       expect(mocks.updateNotebookEntry).toHaveBeenLastCalledWith(11, {
+        quiz_attempt_id: "b20021d5-fc23-4013-9a80-6dc8fde7ad82",
         ai_judgment: "Hard to tell.",
         ai_verdict: unsure,
       });
@@ -614,6 +618,7 @@ describe("QuizViewer smoke", () => {
       });
       await waitFor(() => {
         expect(mocks.updateNotebookEntry).toHaveBeenCalledWith(11, {
+          quiz_attempt_id: "b20021d5-fc23-4013-9a80-6dc8fde7ad82",
           ai_judgment: "Right.",
           ai_verdict: verdict,
           is_correct: false,
@@ -641,6 +646,7 @@ describe("QuizViewer smoke", () => {
         mocks.judgeHandlers!.onDone("Right.");
       });
       await waitFor(() => expect(mocks.updateNotebookEntry).toHaveBeenCalledWith(11, {
+        quiz_attempt_id: "b20021d5-fc23-4013-9a80-6dc8fde7ad82",
         ai_judgment: "Right.", ai_verdict: verdict, is_correct: true, result: "correct",
       }));
     },
@@ -664,6 +670,7 @@ describe("QuizViewer smoke", () => {
     const verdict = { result: "correct" as const, is_correct: true, final: true, confidence: 0.9, steps: [] };
     act(() => { mocks.judgeHandlers!.onVerdict!(verdict); mocks.judgeHandlers!.onDone("Right."); });
     await waitFor(() => expect(mocks.updateNotebookEntry).toHaveBeenCalledWith(11, {
+      quiz_attempt_id: "b20021d5-fc23-4013-9a80-6dc8fde7ad82",
       ai_judgment: "Right.", ai_verdict: verdict, is_correct: false, result: "incorrect",
     }));
   });
@@ -810,10 +817,11 @@ describe("QuizViewer smoke", () => {
     expect(screen.getByText("Check the label on 3.")).toBeInTheDocument();
     expect(screen.queryByText("Not Graded")).toBeNull();
     expect(screen.queryByText("Review your answer and retry, or use AI Judge.")).toBeNull();
-    expect(mocks.updateNotebookEntry).toHaveBeenCalledWith(11, {
+    await waitFor(() => expect(mocks.updateNotebookEntry).toHaveBeenCalledWith(11, {
+      quiz_attempt_id: "b20021d5-fc23-4013-9a80-6dc8fde7ad82",
       ai_judgment: "Check the label on 3.",
       ai_verdict: expect.objectContaining({ final: false, reason: "missing_verdict" }),
-    });
+    }));
   });
 
   it("uses the judge verdict for the unresolved choice chip and follow-up", async () => {
@@ -869,6 +877,7 @@ describe("QuizViewer smoke", () => {
     // Exact matching cannot read the key, so it must not overrule the judge.
     await waitFor(() => {
       expect(mocks.updateNotebookEntry).toHaveBeenCalledWith(11, {
+        quiz_attempt_id: "b20021d5-fc23-4013-9a80-6dc8fde7ad82",
         ai_judgment: "Right.",
         ai_verdict: verdict,
         is_correct: true,

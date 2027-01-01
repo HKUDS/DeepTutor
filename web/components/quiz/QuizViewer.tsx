@@ -116,6 +116,8 @@ type AnswerState = {
   submitted: boolean;
   images: AnswerImage[];
   restoredVerdict?: QuizVerdict | null;
+  quizAttemptId?: string;
+  submissionId?: string;
 };
 
 const EMPTY_ANSWER: AnswerState = {
@@ -301,10 +303,10 @@ export default function QuizViewer({
   const lastReportedSignatureRef = useRef("");
 
   const [entryIds, setEntryIds] = useState<Record<string, number>>({});
-  const entryIdsRef = useRef(entryIds);
-  useEffect(() => {
-    entryIdsRef.current = entryIds;
-  }, [entryIds]);
+  const pendingSubmissions = useRef(new Map<
+    string,
+    { id: string; saved: Promise<{ entryId: number; attemptId: string } | undefined> }
+  >());
   const [bookmarked, setBookmarked] = useState<Record<string, boolean>>({});
   // Captured from the notebook entry on lookup so QuizFollowupTabBody
   // can hydrate prior chat history when the follow-up tab opens.
@@ -394,6 +396,7 @@ export default function QuizViewer({
               typed: entry.user_answer || "",
               images: persistedImages,
               restoredVerdict: storedVerdict,
+              quizAttemptId: entry.quiz_attempt_id ?? undefined,
               submitted: true,
             };
             setAnswers((prev) => {
@@ -614,6 +617,7 @@ export default function QuizViewer({
           difficulty: question.difficulty ?? "",
           user_answer: getUserAnswer(question, answer),
           user_answer_images: imagePayload,
+          start_quiz_attempt: true,
           ...getAssessment(question, answer, null),
         });
         setEntryIds((prev) => ({ ...prev, [key]: entry.id }));
@@ -626,7 +630,7 @@ export default function QuizViewer({
         if (persisted.length > 0) {
           setAnswers((prev) => {
             const current = prev[questionIndex];
-            if (!current) return prev;
+            if (!current || current.submissionId !== answer.submissionId) return prev;
             const byId = new Map(persisted.map((image) => [image.id, image]));
             const nextImages = current.images.map((image) => {
               const match = byId.get(image.id);
@@ -644,6 +648,9 @@ export default function QuizViewer({
             };
           });
         }
+        if (entry.quiz_attempt_id) {
+          return { entryId: entry.id, attemptId: entry.quiz_attempt_id };
+        }
       } catch {
         /* best-effort */
       }
@@ -653,15 +660,24 @@ export default function QuizViewer({
 
   const handleSubmit = () => {
     if (ans.submitted || !q) return;
-    const newAnswer = { ...(answers[idx] ?? EMPTY_ANSWER), submitted: true };
-    updateAnswer({ submitted: true });
-    void upsertSingleQuestion(q, newAnswer, idx);
+    const key = getQuestionKey(q, idx);
+    const id = randomUuid();
+    const newAnswer = { ...ans, submitted: true, submissionId: id };
+    updateAnswer(newAnswer);
+    // Keep explicit submissions in order even when an earlier image upload
+    // is still pending. A judge captures this particular save, not the latest ID.
+    const previous = pendingSubmissions.current.get(key)?.saved ?? Promise.resolve();
+    const saved = previous.then(() => upsertSingleQuestion(q, newAnswer, idx));
+    pendingSubmissions.current.set(key, { id, saved });
   };
 
   const handleReset = () => {
     // Reset typed/selected state but keep an attached image so the learner
     // doesn't have to re-upload it when retrying.
-    updateAnswer({ selected: null, typed: "", submitted: false, restoredVerdict: null });
+    updateAnswer({
+      selected: null, typed: "", submitted: false, restoredVerdict: null,
+      quizAttemptId: undefined, submissionId: undefined,
+    });
     setJudgments((prev) => {
       const next = { ...prev };
       delete next[idx];
@@ -742,6 +758,11 @@ export default function QuizViewer({
     const answer = answers[idx] ?? EMPTY_ANSWER;
     const userAnswer = getUserAnswer(q, answer);
     if (!userAnswer && answer.images.length === 0) return;
+    const key = getQuestionKey(q, idx);
+    const submission = pendingSubmissions.current.get(key);
+    const entry = answer.submissionId
+      ? (submission?.id === answer.submissionId ? submission.saved : Promise.resolve(undefined))
+      : Promise.resolve({ entryId: entryIds[key], attemptId: answer.quizAttemptId });
 
     // Cancel any in-flight judge for this question before starting a new run.
     const existing = judgeHandlesRef.current.get(idx);
@@ -811,11 +832,7 @@ export default function QuizViewer({
           // Persist the AI judgment text on the notebook entry so it
           // survives a page refresh. Best-effort — a failed write just
           // means the next reload won't have the judgment cached.
-          // Read the id now: the submit upsert may have landed after the
-          // learner clicked the judge button.
-          const key = q ? getQuestionKey(q, idx) : "";
-          const eId = key ? entryIdsRef.current[key] : undefined;
-          if (eId && (finalText.trim().length > 0 || verdict)) {
+          if (finalText.trim().length > 0 || verdict) {
             const assessment = q ? getAssessment(q, answer, verdict) : null;
             // Preserve completed prose from a text-only judge response without
             // treating it as a grade or confusing it with legacy orphaned text.
@@ -827,21 +844,21 @@ export default function QuizViewer({
                   }
                 : null
             );
-            void updateNotebookEntry(eId, {
-              ai_judgment: finalText,
-              // A final verdict sends an explicit result so a re-judge
-              // replaces the previous one; the server derives ``resolved``
-              // from it. An unsure verdict is no grade: it keeps the stored
-              // one instead of turning a judged-correct answer into a mistake.
-              ...(storedVerdict ? { ai_verdict: storedVerdict } : {}),
-              ...(verdict?.final && assessment
-                ? {
-                    is_correct: assessment.is_correct,
-                    result:
-                      assessment.result ??
-                      (assessment.is_correct ? "correct" : "incorrect"),
-                  }
-                : {}),
+            void entry.then((target) => {
+              if (target?.entryId === undefined) return;
+              return updateNotebookEntry(target.entryId, {
+                ...(target.attemptId ? { quiz_attempt_id: target.attemptId } : {}),
+                ai_judgment: finalText,
+                ...(storedVerdict ? { ai_verdict: storedVerdict } : {}),
+                ...(verdict?.final && assessment
+                  ? {
+                      is_correct: assessment.is_correct,
+                      result:
+                        assessment.result ??
+                        (assessment.is_correct ? "correct" : "incorrect"),
+                    }
+                  : {}),
+              });
             }).catch(() => {});
           }
         },
@@ -858,7 +875,7 @@ export default function QuizViewer({
       },
     );
     judgeHandlesRef.current.set(idx, handle);
-  }, [answers, idx, language, q]);
+  }, [answers, entryIds, idx, language, q]);
 
   const handleStopAiJudge = useCallback(() => {
     judgeHandlesRef.current.get(idx)?.cancel();

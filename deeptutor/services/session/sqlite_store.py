@@ -711,6 +711,10 @@ class SQLiteSessionStore:
             # After the origin rebuild, which copies a fixed column list.
             self._migrate_notebook_entries_add_ai_verdict(conn)
             if not any(
+                row[1] == "quiz_attempt_id" for row in conn.execute("PRAGMA table_info(notebook_entries)")
+            ):
+                conn.execute("ALTER TABLE notebook_entries ADD COLUMN quiz_attempt_id TEXT")
+            if not any(
                 row[1] == "duplicate_archived_at"
                 for row in conn.execute("PRAGMA table_info(notebook_entries)")
             ):
@@ -4147,20 +4151,36 @@ class SQLiteSessionStore:
             user_answer = item.get("user_answer") or ""
             existing = conn.execute(
                 """
-                SELECT is_correct, result, user_answer, ai_verdict_json FROM notebook_entries
+                SELECT is_correct, result, user_answer, ai_verdict_json, quiz_attempt_id
+                FROM notebook_entries
                 WHERE origin_type = ? AND origin_ref = ?
                   AND turn_id = ? AND question_id = ?
                 """,
                 (origin_type, origin_ref, turn_id, question_id),
             ).fetchone()
+            previous_attempt = existing["quiz_attempt_id"] if existing is not None else None
+            new_attempt = item.get("quiz_attempt_id")
+            if new_attempt is not None:
+                new_attempt = str(new_attempt)
+            # A summary is a transcript snapshot. Managed answers have
+            # already been saved by the explicit submission, and a delayed
+            # summary must not reapply an older answer or its provisional grade.
+            if previous_attempt is not None and item.get("_quiz_summary"):
+                continue
             # Judgment text and verdict belong to one submission. Only a
             # final verdict can override a later summary's provisional grade.
             keep_judgment = (
                 images_json is None
+                and new_attempt is None
                 and not (source == "mastery_path" and item.get("result") == "voided")
                 and existing is not None
                 and existing["user_answer"] == user_answer
             )
+            attempt_id = new_attempt or previous_attempt
+            if previous_attempt is not None and not keep_judgment and new_attempt is None:
+                # An older explicit writer can replace the answer, but cannot
+                # leave the previous judge's token valid.
+                attempt_id = str(uuid.uuid4())
             if keep_judgment:
                 verdict = _json_loads(existing["ai_verdict_json"], None)
                 if isinstance(verdict, dict) and verdict.get("final") is True:
@@ -4198,8 +4218,8 @@ class SQLiteSessionStore:
                     assessment_type, result, mastery_path_id, knowledge_point_id,
                     attempt_count, hints_used, confidence, response_time, quality,
                     is_correct, resolved, bookmarked, followup_session_id,
-                    created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?)
+                    created_at, updated_at, quiz_attempt_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?)
                 ON CONFLICT(origin_type, origin_ref, turn_id, question_id) DO UPDATE SET
                     session_id = excluded.session_id,
                     question = excluded.question,
@@ -4209,6 +4229,7 @@ class SQLiteSessionStore:
                     explanation = excluded.explanation,
                     difficulty = excluded.difficulty,
                     user_answer = excluded.user_answer,
+                    quiz_attempt_id = excluded.quiz_attempt_id,
                     user_answer_images_json = CASE
                         WHEN ? THEN notebook_entries.user_answer_images_json
                         ELSE excluded.user_answer_images_json
@@ -4270,6 +4291,7 @@ class SQLiteSessionStore:
                     resolved_on_insert,
                     now,
                     now,
+                    attempt_id,
                     images_json is None,
                     keep_judgment,
                     keep_judgment,
@@ -4284,6 +4306,7 @@ class SQLiteSessionStore:
         items: list[dict[str, Any]],
     ) -> int:
         with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             return self._upsert_notebook_entries_in_conn(conn, session_id, items)
 
     async def upsert_notebook_entries(
@@ -4924,6 +4947,7 @@ class SQLiteSessionStore:
             "followup_session_id": row["followup_session_id"] or "",
             "ai_judgment": (row["ai_judgment"] or "") if "ai_judgment" in keys else "",
             "ai_verdict": verdict if isinstance(verdict, dict) else None,
+            "quiz_attempt_id": row["quiz_attempt_id"] if "quiz_attempt_id" in keys else None,
             "created_at": float(row["created_at"]),
             "updated_at": float(row["updated_at"]),
         }
@@ -5441,6 +5465,8 @@ class SQLiteSessionStore:
             "resolved",
         }
         fields = {k: v for k, v in updates.items() if k in allowed}
+        grade_write = bool(fields.keys() & {"ai_judgment", "ai_verdict", "is_correct", "result"})
+        attempt_id = updates.get("quiz_attempt_id")
         verdict = fields.get("ai_verdict")
         feedback_only = (
             fields.keys() <= {"ai_judgment", "ai_verdict"}
@@ -5481,9 +5507,15 @@ class SQLiteSessionStore:
             values += [fields["result"], fields["is_correct"]]
         set_clause = ", ".join(clauses)
         values.append(entry_id)
+        where = "id = ? AND duplicate_archived_at IS NULL"
+        if grade_write or attempt_id is not None:
+            where += " AND quiz_attempt_id IS ?"
+            values.append(str(attempt_id) if attempt_id is not None else None)
+        if "user_answer" in fields:
+            where += " AND quiz_attempt_id IS NULL"
         with self._connect() as conn:
             cur = conn.execute(
-                f"UPDATE notebook_entries SET {set_clause} WHERE id = ? AND duplicate_archived_at IS NULL",  # nosec B608
+                f"UPDATE notebook_entries SET {set_clause} WHERE {where}",  # nosec B608
                 tuple(values),
             )
             conn.commit()
