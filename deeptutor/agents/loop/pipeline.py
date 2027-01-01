@@ -89,12 +89,17 @@ from deeptutor.runtime.registry.deferred_tools import DeferredToolLoader, proxy_
 from deeptutor.runtime.registry.tool_registry import get_tool_registry
 from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.services.config import get_chat_params
+from deeptutor.services.config.loader import (
+    MIN_CHAT_RESPONSE_TOKENS,
+    resolve_chat_response_max_tokens,
+)
 from deeptutor.services.llm import (
     get_llm_config,
     get_token_limit_kwargs,  # noqa: F401  (re-exported for tests)
     prepare_multimodal_messages,
     supports_tools,  # noqa: F401  (re-exported for tests)
 )
+from deeptutor.services.llm.capabilities import catalog_capability_override
 from deeptutor.services.prompt import get_prompt_manager, normalize_language
 from deeptutor.services.prompt.lookup import prompt_text as _prompt_text
 from deeptutor.tools.builtin import PARTNER_BUILTIN_TOOL_NAMES
@@ -340,9 +345,7 @@ class AgenticLoopPipeline:
         self._exploring_max_tokens = _read_int(
             chat_cfg.get("exploring"), key="max_tokens", default=1600
         )
-        self._respond_max_tokens = _read_int(
-            chat_cfg.get("responding"), key="max_tokens", default=8000
-        )
+        self._respond_max_tokens = resolve_chat_response_max_tokens(chat_cfg.get("responding"))
         # Per-capability overrides (e.g. deep solve forwards its own round
         # budget / temperature / answer-token cap, read from the solve
         # settings). Chat itself passes none and keeps the chat_cfg values.
@@ -351,7 +354,7 @@ class AgenticLoopPipeline:
         if temperature is not None:
             self._chat_temperature = float(temperature)
         if max_tokens is not None:
-            self._respond_max_tokens = max(256, int(max_tokens))
+            self._respond_max_tokens = max(MIN_CHAT_RESPONSE_TOKENS, int(max_tokens))
 
         from .reasoning_recovery import ReasoningBudgetRecovery
 
@@ -445,7 +448,7 @@ class AgenticLoopPipeline:
 
     @property
     def respond_max_tokens(self) -> int:
-        return max(256, self._respond_max_tokens)
+        return self._respond_max_tokens
 
     @property
     def loop_max_tokens(self) -> int:
@@ -479,7 +482,7 @@ class AgenticLoopPipeline:
         await self._prepare_kb_manifests(context)
         self._exec_enabled = await self._exec_allowed(context)
         enabled_tools = self._compose_enabled_tools(context)
-        use_native_tools = bool(enabled_tools) and self._can_use_native_tool_calling()
+        use_native_tools = self._use_native_tools(context, enabled_tools)
         tool_schemas = self._turn_tool_schemas(enabled_tools, context) if use_native_tools else None
 
         if (
@@ -563,9 +566,7 @@ class AgenticLoopPipeline:
         # the prompt actually sent.
         # Native schemas already describe every mounted tool; a text manifest
         # on top would only repeat them (and re-append on each tool change).
-        native = (
-            include_tool_manifest and bool(enabled_tools) and self._can_use_native_tool_calling()
-        )
+        native = include_tool_manifest and self._use_native_tools(context, enabled_tools)
         self._prompt_assembler.native_tool_schemas = native
         runtime_blocks = self._capability_runtime_blocks(context)
         if native and self._tool_schemas_rejected_last_turn(context):
@@ -1102,6 +1103,9 @@ class AgenticLoopPipeline:
             and not self._exclusive_capability_active(context)
         )
 
+        from deeptutor.multi_user.learning_access import current_learning_policy
+        from deeptutor.services.skill.attachment import may_hold_skill
+
         def has_book_authoring():
             from deeptutor.modules.catalog import module_enabled
 
@@ -1135,6 +1139,14 @@ class AgenticLoopPipeline:
                 # Keep it off the answer surface even when sources are present.
                 has_sources=False,
                 has_book_authoring=has_book_authoring(),
+                # A partner keeps its own skills, chosen in its settings, and a
+                # learning account cannot manage skills at all.
+                has_skill_attachment=not is_partner
+                and (
+                    "propose_skill_install" in sticky
+                    or any(may_hold_skill(item.filename) for item in context.attachments)
+                )
+                and current_learning_policy() is None,
                 # ``read_memory`` (80 tokens) is mounted whenever memory is
                 # on, even before there is anything to read: an empty read is a
                 # valid answer, and gating it on content meant the first
@@ -1975,6 +1987,8 @@ class AgenticLoopPipeline:
                 "_source_session_id": context.session_id,
                 "_source_turn_id": str(context.metadata.get("turn_id", "")),
             }
+        if tool_name == "propose_skill_install":
+            return {**args, "_session_id": context.session_id}
         runtime_workspace = context.runtime.workspace
         if runtime_workspace is not None:
             task_dir = None
@@ -2139,6 +2153,12 @@ class AgenticLoopPipeline:
     ) -> str:
         # Only traditional RAG KBs are pre-seeded. PageIndex and capability-owned
         # KBs are read with their tools inside the reasoning loop.
+        # A partner inherits every KB visible to its workspace rather than a
+        # per-turn selection, so the first three alphabetical KBs are not the
+        # sender's choice. Leave rag mounted and let the model retrieve only
+        # the subject it needs with a focused query.
+        if self._is_partner_turn(context):
+            return ""
         kbs = self._coexisting_rag_kbs(context)
         query = (context.user_message or "").strip()
         if not kbs or not query:
@@ -2431,6 +2451,31 @@ class AgenticLoopPipeline:
     def _can_use_native_tool_calling(self) -> bool:
         return can_use_native_tool_calling(binding=self.binding, model=self.model)
 
+    def _use_native_tools(self, context: UnifiedContext, enabled_tools: list[str]) -> bool:
+        """Whether this turn sends native ``tools[]`` schemas.
+
+        Local OpenAI-compatible servers (vLLM, Ollama, …) are opted out of
+        native tool calling because support depends on the loaded model, so
+        an ordinary chat turn falls back to prose there. An *exclusive*
+        capability turn is different: its owned tools are the whole surface
+        (e.g. ``consult_subagent`` for a selected subagent KB), so opting out
+        silently makes the capability uncallable — the model can only emit
+        the call as text and the turn ends (issue #3888). Attempt native
+        schemas for those turns instead; a server that really cannot take
+        them rejects the request and the loop's existing schema-rejection
+        fallback retries with the text manifest / DSML parsing. A user who
+        explicitly declared ``supports_tools=False`` for the model still
+        wins outright.
+        """
+        if not enabled_tools:
+            return False
+        if self._can_use_native_tool_calling():
+            return True
+        if not self._exclusive_capability_active(context):
+            return False
+        declared = catalog_capability_override(self.binding, self.model, "supports_tools")
+        return declared is not False
+
     # ---- small helpers ---------------------------------------------------
 
     @staticmethod
@@ -2535,6 +2580,10 @@ class AgenticLoopPipeline:
                     "must be one of these names."
                 )
             )
+        if rag_note and self._is_partner_turn(context):
+            guidance = str(self._prompts.get("partner_rag_guidance") or "").strip()
+            if guidance:
+                rag_note += " " + guidance
         return rag_note + self._kb_manifest_system_note() + self._pageindex_system_note()
 
     async def _prepare_kb_manifests(self, context: UnifiedContext) -> None:

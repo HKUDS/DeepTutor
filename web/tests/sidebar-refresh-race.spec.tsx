@@ -4,7 +4,12 @@ import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   listAllSessions: vi.fn(),
   token: { value: 0 },
-  shellProps: [] as Array<{ sessions?: Array<{ title: string }>; loadingSessions?: boolean }>,
+  sessionStatuses: {} as Record<string, unknown>,
+  shellProps: [] as Array<{
+    sessions?: Array<{ title: string; status?: string }>;
+    loadingSessions?: boolean;
+    liveSessionIds?: ReadonlySet<string>;
+  }>,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -59,7 +64,7 @@ vi.mock("@/features/chat/ChatStateAdapter", () => ({
     configureSession: () => {},
     cancelStreamingTurn: () => {},
     selectedSessionId: null,
-    sessionStatuses: {},
+    sessionStatuses: mocks.sessionStatuses,
     sidebarRefreshToken: mocks.token.value,
   }),
 }));
@@ -69,7 +74,11 @@ vi.mock("@/components/auth/AdminLink", () => ({ AdminLink: () => null }));
 vi.mock("@/components/auth/ProfileLink", () => ({ ProfileLink: () => null }));
 
 vi.mock("@/features/ui-layout/slots", () => ({
-  LayoutSidebarShell: (props: { sessions?: Array<{ title: string }>; loadingSessions?: boolean }) => {
+  LayoutSidebarShell: (props: {
+    sessions?: Array<{ title: string; status?: string }>;
+    loadingSessions?: boolean;
+    liveSessionIds?: ReadonlySet<string>;
+  }) => {
     mocks.shellProps.push(props);
     return null;
   },
@@ -99,6 +108,7 @@ beforeEach(() => {
   mocks.listAllSessions.mockReset();
   mocks.shellProps.length = 0;
   mocks.token.value = 0;
+  mocks.sessionStatuses = {};
 });
 
 it("a stale full-list response cannot overwrite the newer one", async () => {
@@ -128,4 +138,20 @@ it("a stale full-list response cannot overwrite the newer one", async () => {
     first.resolve([row("stale list")]);
   });
   expect(mocks.shellProps.at(-1)?.sessions?.[0]?.title).toBe("newer list");
+});
+
+it("does not treat a stale runtime running status as live after the server completed it", async () => {
+  mocks.sessionStatuses = {
+    s1: { sessionId: "s1", status: "running", activeTurnId: "turn-old", updatedAt: 1 },
+  };
+  mocks.listAllSessions.mockResolvedValue([row("finished")]);
+
+  render(<WorkspaceSidebar />);
+  await waitFor(() => expect(mocks.listAllSessions).toHaveBeenCalled());
+  await waitFor(() => expect(mocks.shellProps.length).toBeGreaterThan(0));
+  await waitFor(() => {
+    const last = mocks.shellProps.at(-1)!;
+    expect(last.sessions?.[0]?.status).toBe("completed");
+    expect([...(last.liveSessionIds ?? [])]).toEqual([]);
+  });
 });

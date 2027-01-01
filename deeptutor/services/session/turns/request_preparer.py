@@ -159,9 +159,9 @@ def resolve_turn_model_selection(raw_llm_selection: Any) -> dict[str, str] | Non
     except ValueError as exc:
         raise RuntimeError(str(exc)) from exc
     from deeptutor.multi_user.model_access import (
+        allowed_llm_options,
         apply_allowed_llm_selection,
         has_capability_access,
-        redacted_model_access,
     )
 
     if llm_selection:
@@ -183,17 +183,14 @@ def resolve_turn_model_selection(raw_llm_selection: Any) -> dict[str, str] | Non
             # instead of a silent fall-through to the global client.
             if not has_capability_access("llm"):
                 raise NoLlmAccess()
-            # Pin the first granted-and-available model as the selection.
-            assigned_llms = [
-                item
-                for item in redacted_model_access(current_user.id).get("llm", [])
-                if item.get("available")
-            ]
-            if not assigned_llms:
+            # Pin the same default the model picker shows, so a granted
+            # active model is used even when it is not the first grant.
+            active_default = allowed_llm_options().get("active")
+            if not active_default:
                 raise NoLlmAccess()
             llm_selection = {
-                "profile_id": assigned_llms[0].get("profile_id"),
-                "model_id": assigned_llms[0].get("model_id"),
+                "profile_id": active_default.get("profile_id"),
+                "model_id": active_default.get("model_id"),
             }
     if llm_selection:
         from deeptutor.multi_user.personal_models import merge_personal_llm_profiles

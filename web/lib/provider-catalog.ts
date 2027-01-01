@@ -43,7 +43,7 @@ export type ProviderCatalogOption = ProviderOption & {
 export const serviceKind = (service: ServiceName): ServiceName =>
   service === 'task' ? 'llm' : service
 
-const PARTNER_ORDER = ['deeptutor', 'modelgo', 'siliconflow']
+const PARTNER_ORDER = ['deeptutor', 'modelgo', 'modelflare', 'siliconflow']
 
 /**
  * The vendors to offer, from the same tables the runtime resolves against.
@@ -245,7 +245,9 @@ export function suggestedModels(
 ): string[] {
   const known =
     serviceKind(service) === 'llm'
-      ? (findQuickPreset(provider)?.recommendedModels ?? [])
+      ? option?.recommended_models?.length
+        ? option.recommended_models
+        : (findQuickPreset(provider)?.recommendedModels ?? [])
       : (option?.models ?? [])
   return [...new Set([...known, option?.default_model ?? ''].filter(Boolean))]
 }
@@ -283,13 +285,25 @@ export function modelChoices(
     ),
   ]
   const complete = matched.length > 0 || (kind === 'llm' && listed.length > 0)
-  const recommended: string[] = []
   const pool = [...matched, ...unsorted]
-  for (const name of suggested) {
-    const exact = pool.find(id => id.toLowerCase() === name.toLowerCase())
-    // Dated and namespaced releases of the same model carry its name.
-    const match = exact ?? pool.find(id => id.toLowerCase().includes(name.toLowerCase()))
-    if (match ? !recommended.includes(match) : !complete) recommended.push(match ?? name)
+  const liveRecommended =
+    kind === 'llm' && discovery?.status === 'connected' && discovery.recommended_models?.length
+      ? [
+          ...new Set(
+            discovery.recommended_models
+              .map(id => id.trim())
+              .filter(id => Boolean(id) && pool.includes(id))
+          ),
+        ]
+      : []
+  const recommended: string[] = [...liveRecommended]
+  if (recommended.length === 0) {
+    for (const name of suggested) {
+      const exact = pool.find(id => id.toLowerCase() === name.toLowerCase())
+      // Dated and namespaced releases of the same model carry its name.
+      const match = exact ?? pool.find(id => id.toLowerCase().includes(name.toLowerCase()))
+      if (match ? !recommended.includes(match) : !complete) recommended.push(match ?? name)
+    }
   }
   const row = (id: string, isUnsorted: boolean): ModelChoiceRow => ({
     id,

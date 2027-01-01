@@ -388,6 +388,49 @@ async def test_openrouter_requests_all_output_types_and_marks_guessed_names(monk
 
 
 @pytest.mark.asyncio
+async def test_custom_gateway_routing_groups_are_classified_from_chat_metadata(monkeypatch):
+    install(
+        monkeypatch,
+        Response(
+            payload={
+                "object": "list",
+                "data": [
+                    {
+                        "id": "group/deepseek",
+                        "object": "model",
+                        "type": "model",
+                        "tool_call": True,
+                        "modalities": {"input": ["text", "image"], "output": ["text"]},
+                        "supported_parameters": ["tools", "tool_choice", "reasoning"],
+                    },
+                    {
+                        "id": "auto/ultimate",
+                        "object": "model",
+                        "type": "model",
+                        "tool_call": True,
+                        "supported_parameters": ["tools", "tool_choice"],
+                    },
+                    {
+                        "id": "group/embed-helper",
+                        "type": "model",
+                        "tool_call": True,
+                        "modalities": {"output": ["text"]},
+                    },
+                ],
+            }
+        ),
+    )
+    result = await provider_probe.probe_provider("custom", "http://127.0.0.1:3425/v1", None)
+    assert result["status"] == "connected"
+    assert result["models"] == [
+        {"id": "group/deepseek", "services": ["llm"]},
+        {"id": "auto/ultimate", "services": ["llm"]},
+        {"id": "group/embed-helper", "services": ["llm"]},
+    ]
+    assert result["capabilities"] == [{"category": "llm", "evidence": "metadata"}]
+
+
+@pytest.mark.asyncio
 async def test_aliyun_catalog_paginates_on_configured_region_with_explicit_types(monkeypatch):
     session = install(monkeypatch, None)
     pages = [
@@ -615,6 +658,12 @@ def services(result):
             "https://api.modelgo.ai/v1/models",
         ),
         (
+            "modelflare",
+            "https://modelflare.dev",
+            "anthropic",
+            "https://modelflare.dev/v1/models",
+        ),
+        (
             "novita",
             "https://api.novita.ai/openai",
             "auto",
@@ -639,7 +688,9 @@ async def test_models_are_listed_where_the_vendor_documents_them(
     assert [request[0] for request in session.requests] == [url]
     if binding == "novita":
         assert session.requests[0][1]["headers"]["Content-Type"] == "application/json"
-    if binding == "modelgo":
+    if binding == "modelflare":
+        assert session.requests[0][1]["params"] == {"scope": "authorized"}
+    if binding in {"modelgo", "modelflare"}:
         assert session.requests[0][1]["headers"]["Authorization"] == "Bearer key"
 
 
@@ -759,6 +810,24 @@ async def test_siliconflow_kinds_come_from_its_filtered_lists(monkeypatch):
         "tenant-c": [],
         "tenant-d": None,
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "base,other_host",
+    [
+        ("https://api.siliconflow.cn/v1", "api.siliconflow.com"),
+        ("https://api.siliconflow.com/v1", "api.siliconflow.cn"),
+    ],
+)
+async def test_siliconflow_401_never_retries_the_other_region(monkeypatch, base, other_host):
+    """The .cn and .com platforms hold separate keys; a rejection stays put."""
+    session = install(monkeypatch, Response(401, {"error": "invalid key"}))
+    result = await provider_probe.probe_provider("siliconflow", base, "key")
+    assert result == {"status": "auth_error", "models": [], "http_status": 401}
+    assert session.requests
+    assert all(url.startswith(base + "/") for url, _ in session.requests)
+    assert all(other_host not in url for url, _ in session.requests)
 
 
 @pytest.mark.asyncio

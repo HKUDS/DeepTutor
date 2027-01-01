@@ -23,7 +23,9 @@ def independent_attempts_by_objective(progress: LearningProgress) -> dict[str, l
                 not attempt.voided
                 and attempt.independent
                 and not attempt.assistance_used
-                and not attempt.completes_question_id
+                # Legacy records can default to independent even for a correct
+                # completion. Failed and partial completions remain evidence.
+                and not (attempt.completes_question_id and attempt_result(attempt) == "correct")
                 and not attempt.visual_context.get("hints_used")
                 and (point_id, attempt.question_id) not in hinted
             )

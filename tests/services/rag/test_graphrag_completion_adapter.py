@@ -250,6 +250,7 @@ def test_official_anthropic_endpoint_keeps_native_structured_output(
     )
 
     assert len(calls) == 1
+    assert calls[0]["api_base"] == "https://api.anthropic.com"
     assert calls[0]["response_format"] is CommunityReportResponse
     assert "json schema" not in str(calls[0]["messages"]).lower()
     assert isinstance(response.formatted_response, CommunityReportResponse)

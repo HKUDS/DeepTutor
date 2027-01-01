@@ -1182,6 +1182,73 @@ async def delete_turn_by_message(session_id: str, message_id: str):
     return result
 
 
+class InstallAttachedSkillRequest(BaseModel):
+    """One card shown by ``propose_skill_install``, confirmed by the user."""
+
+    folder: str = Field(default="", max_length=1024)
+    rename_to: str = Field(default="", max_length=64)
+    fallback_description: str = Field(default="", max_length=1024)
+    replace: bool = False
+
+
+class InstalledAttachedSkill(BaseModel):
+    name: str
+    description: str
+    skipped: list[str]
+    #: The workspace only offered chosen skills, so this one was added to them.
+    added_to_workspace: bool
+
+
+@router.post(
+    "/{session_id}/attachments/{attachment_id}/skill", response_model=InstalledAttachedSkill
+)
+async def install_skill_from_attachment(
+    session_id: str, attachment_id: str, payload: InstallAttachedSkillRequest
+) -> InstalledAttachedSkill:
+    """Install a skill the user attached to this conversation into their library.
+
+    The bytes come from the stored attachment, never from the request, and an
+    existing skill of the same name is only replaced when ``replace`` is set.
+    """
+    from deeptutor.multi_user.learning_access import current_learning_policy
+    from deeptutor.services.skill import get_skill_service
+    from deeptutor.services.skill.attachment import install_attached_skill
+    from deeptutor.services.skill.service import (
+        InvalidSkillNameError,
+        InvalidTagError,
+        SkillExistsError,
+        SkillImportError,
+    )
+    from deeptutor.services.workspace.resources import allow_skill_here
+
+    # A learning account reaches this router for chat, but not ``/api/skills``.
+    if current_learning_policy() is not None:
+        raise HTTPException(status_code=403, detail="This account cannot install skills.")
+    if await get_session_store().get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    try:
+        result = await asyncio.to_thread(
+            install_attached_skill,
+            get_skill_service(),
+            session_id,
+            attachment_id,
+            folder=payload.folder,
+            name=payload.rename_to or None,
+            description=payload.fallback_description or None,
+            replace=payload.replace,
+        )
+    except SkillExistsError as exc:
+        raise HTTPException(status_code=409, detail=f"Skill already exists: {exc}") from exc
+    except (SkillImportError, InvalidSkillNameError, InvalidTagError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return InstalledAttachedSkill(
+        name=result.info.name,
+        description=result.info.description,
+        skipped=[path for path, _reason in result.skipped],
+        added_to_workspace=await asyncio.to_thread(allow_skill_here, result.info.name),
+    )
+
+
 @router.post("/{session_id}/quiz-results")
 async def record_quiz_results(session_id: str, payload: QuizResultsRequest):
     if not payload.answers:
