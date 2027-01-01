@@ -115,7 +115,7 @@
       "sha256": "79572f2e1092989c8d3be55bf1b825ba6ca20ff220688f48681439d5226c25b2"
     },
     "settings.py": {
-      "sha256": "ef27f31146df8197b4f35332560c5950df781976eef5d5409923da9fd7bde76a"
+      "sha256": "dd0b7856c0db66e72f90297c9f0a26457f456e434b279f0285761ccaa770ea50"
     },
     "skills.py": {
       "sha256": "e77c9a0b48f83db2f0003ca45b4651ddb5a4a24f70f5d7aadefa828ea99559eb"
@@ -4609,6 +4609,14 @@
       {
         "path": "/voice-math-speak",
         "name": "update_voice_math_speak",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/default-persona",
+        "name": "update_default_persona",
         "kind": "http",
         "methods": [
           "PUT"
