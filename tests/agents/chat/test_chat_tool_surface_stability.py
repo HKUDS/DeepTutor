@@ -28,7 +28,7 @@ import pytest
 
 from deeptutor.agents.chat.agentic_pipeline import AgenticChatPipeline
 from deeptutor.capabilities.setup import SETUP_TOOL_NAMES
-from deeptutor.core.context import TurnRuntimeContext, UnifiedContext
+from deeptutor.core.context import Attachment, TurnRuntimeContext, UnifiedContext
 from deeptutor.core.tool_protocol import BaseTool, ToolDefinition, ToolResult
 from deeptutor.tools.research_tools import SCIENTIFIC_TOOL_NAMES
 
@@ -156,6 +156,34 @@ async def test_one_conversation_keeps_tools_and_system_stable(
     after = await chat.turn("谢谢，再举个例子")
     assert after["tools"] == data["tools"]
     assert after["system"] == first["system"]
+
+
+@pytest.mark.asyncio
+async def test_skill_install_mounts_with_an_attached_package_and_then_stays(
+    _isolated_runtime: dict[str, bool],
+) -> None:
+    conversation = _Conversation()
+    plain = await conversation.turn("你好")
+    assert "propose_skill_install" not in plain["names"]
+
+    attached = await conversation.turn(
+        "装上这个", attachments=[Attachment(type="file", filename="my-skill.zip", id="a1")]
+    )
+    assert "propose_skill_install" in attached["names"]
+
+    later = await conversation.turn("换个名字再装")
+    assert later["tools"] == attached["tools"]
+
+
+@pytest.mark.asyncio
+async def test_a_learning_account_is_not_offered_skill_installs(
+    _isolated_runtime: dict[str, bool], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("deeptutor.multi_user.learning_access.current_learning_policy", lambda: {})
+    turn = await _Conversation().turn(
+        "装上这个", attachments=[Attachment(type="file", filename="my-skill.zip", id="a1")]
+    )
+    assert "propose_skill_install" not in turn["names"]
 
 
 @pytest.mark.asyncio
