@@ -738,6 +738,84 @@ describe("QuizViewer smoke", () => {
     expect(mocks.startQuizJudge).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [null, "ungraded", "ungraded", ""],
+    [false, "incorrect", "ungraded", "Previous judge feedback."],
+    [true, "incorrect", "incorrect", "Previous judge feedback."],
+  ] as const)(
+    "restores reviewed answers with verdict final=%s without adopting unbound prose",
+    async (final, storedResult, expectedResult, expectedProse) => {
+      const user = userEvent.setup();
+      mocks.lookupNotebookEntry.mockResolvedValue({
+        id: 11,
+        bookmarked: false,
+        user_answer: "x=3; 4",
+        result: storedResult,
+        ai_judgment: "Previous judge feedback.",
+        ai_verdict: final === null ? null : {
+          final, result: final ? "incorrect" : "ungraded", is_correct: false,
+        },
+      });
+      renderViewer([{
+        ...shortAnswerQuestion, question_type: "fill_in_blank", correct_answer: "x=3; y=4",
+      }], { sessionId: "session-1", turnId: "turn-1" });
+      await waitFor(() => expect(mocks.recordQuizResults).toHaveBeenCalledWith(
+        "session-1",
+        [expect.objectContaining({ is_correct: false, result: expectedResult })],
+        "turn-1",
+      ));
+      await user.click(screen.getByRole("button", { name: "Follow-up" }));
+      expect(mocks.openFollowupTab).toHaveBeenLastCalledWith(expect.objectContaining({
+        isCorrect: final ? false : null,
+        aiJudgment: expectedProse,
+      }));
+      await user.click(screen.getByRole("button", { name: "Retry" }));
+      await user.type(screen.getByPlaceholderText("Type your answer..."), "y=3; 4");
+      await user.click(screen.getByRole("button", { name: "Check Answer" }));
+      await user.click(screen.getByRole("button", { name: "Follow-up" }));
+      expect(mocks.openFollowupTab).toHaveBeenLastCalledWith(expect.objectContaining({
+        isCorrect: null, aiJudgment: "",
+      }));
+    },
+  );
+
+  it("restores ordinary text and an image without showing the binding hint", async () => {
+    mocks.lookupNotebookEntry.mockResolvedValue({
+      id: 11, bookmarked: false, user_answer: "Berlin",
+      user_answer_images: [{ id: "img", filename: "work.jpg", url: "/work.jpg" }],
+      ai_judgment: "Legacy image feedback.",
+    });
+    renderViewer([{
+      ...shortAnswerQuestion, question_type: "fill_in_blank", correct_answer: "Paris",
+    }], { sessionId: "session-1", turnId: "turn-1" });
+    expect(await screen.findByText("Legacy image feedback.")).toBeInTheDocument();
+    expect(screen.queryByText("Review your answer and retry, or use AI Judge.")).toBeNull();
+    expect(screen.queryByText("Incorrect")).toBeNull();
+    expect(mocks.startQuizJudge).not.toHaveBeenCalled();
+  });
+
+  it("replaces the initial binding hint after a text-only manual judgment", async () => {
+    const user = userEvent.setup();
+    renderViewer([{
+      ...shortAnswerQuestion, question_type: "fill_in_blank", correct_answer: "x=3; y=4",
+    }], { sessionId: "session-1", turnId: "turn-1" });
+    await user.type(screen.getByPlaceholderText("Type your answer..."), "y=3; 4");
+    await user.click(screen.getByRole("button", { name: "Check Answer" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Not Graded");
+    await user.click(screen.getByRole("button", { name: "AI Judge" }));
+    act(() => mocks.judgeHandlers!.onError("Connection error."));
+    expect(screen.getByText("Connection error.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Re-judge" }));
+    act(() => mocks.judgeHandlers!.onDone("Check the label on 3."));
+    expect(screen.getByText("Check the label on 3.")).toBeInTheDocument();
+    expect(screen.queryByText("Not Graded")).toBeNull();
+    expect(screen.queryByText("Review your answer and retry, or use AI Judge.")).toBeNull();
+    expect(mocks.updateNotebookEntry).toHaveBeenCalledWith(11, {
+      ai_judgment: "Check the label on 3.",
+      ai_verdict: expect.objectContaining({ final: false, reason: "missing_verdict" }),
+    });
+  });
+
   it("uses the judge verdict for the unresolved choice chip and follow-up", async () => {
     const user = userEvent.setup();
     renderViewer([{ ...choiceQuestion, correct_answer: "Capital of France" }, conceptQuestion]);

@@ -4153,19 +4153,19 @@ class SQLiteSessionStore:
                 """,
                 (origin_type, origin_ref, turn_id, question_id),
             ).fetchone()
-            # A verdict judges one answer: a fresh submission (which carries
-            # its image list) or changed text drops it. While it stands, its
-            # grade does too — a late ``/quiz-results`` post with the
-            # provisional exact-match grade must not re-grade the answer.
-            keep_verdict = (
+            # Judgment text and verdict belong to one submission. Only a
+            # final verdict can override a later summary's provisional grade.
+            keep_judgment = (
                 images_json is None
                 and not (source == "mastery_path" and item.get("result") == "voided")
                 and existing is not None
                 and existing["user_answer"] == user_answer
             )
-            if keep_verdict and existing["ai_verdict_json"]:
-                is_correct = int(existing["is_correct"])
-                item = {**item, "result": existing["result"]}
+            if keep_judgment:
+                verdict = _json_loads(existing["ai_verdict_json"], None)
+                if isinstance(verdict, dict) and verdict.get("final") is True:
+                    is_correct = int(existing["is_correct"])
+                    item = {**item, "result": existing["result"]}
             previous = bool(existing["is_correct"]) if existing is not None else None
             if previous is None or previous == bool(is_correct):
                 score_trend = "new" if previous is None else "unchanged"
@@ -4212,6 +4212,9 @@ class SQLiteSessionStore:
                     user_answer_images_json = CASE
                         WHEN ? THEN notebook_entries.user_answer_images_json
                         ELSE excluded.user_answer_images_json
+                    END,
+                    ai_judgment = CASE
+                        WHEN ? THEN notebook_entries.ai_judgment ELSE ''
                     END,
                     ai_verdict_json = CASE
                         WHEN ? THEN notebook_entries.ai_verdict_json ELSE ''
@@ -4268,7 +4271,8 @@ class SQLiteSessionStore:
                     now,
                     now,
                     images_json is None,
-                    keep_verdict,
+                    keep_judgment,
+                    keep_judgment,
                 ),
             )
             upserted += 1

@@ -115,6 +115,7 @@ type AnswerState = {
   typed: string;
   submitted: boolean;
   images: AnswerImage[];
+  restoredVerdict?: QuizVerdict | null;
 };
 
 const EMPTY_ANSWER: AnswerState = {
@@ -296,6 +297,7 @@ export default function QuizViewer({
   const followupThreads = useAllFollowupThreads();
   const [idx, setIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<number, AnswerState>>({});
+  const editedAnswersRef = useRef(new Set<number>());
   const lastReportedSignatureRef = useRef("");
 
   const [entryIds, setEntryIds] = useState<Record<string, number>>({});
@@ -343,11 +345,13 @@ export default function QuizViewer({
   );
 
   const updateAnswer = useCallback(
-    (patch: Partial<AnswerState>) =>
+    (patch: Partial<AnswerState>) => {
+      editedAnswersRef.current.add(idx);
       setAnswers((prev) => ({
         ...prev,
         [idx]: { ...(prev[idx] ?? EMPTY_ANSWER), ...patch },
-      })),
+      }));
+    },
     [idx],
   );
 
@@ -380,53 +384,53 @@ export default function QuizViewer({
               previewUrl: null,
             }),
           );
-          if (
-            questionIndex !== undefined &&
-            (entry.user_answer || persistedImages.length > 0)
-          ) {
+          const storedVerdict = parseQuizVerdict(entry.ai_verdict);
+          if (questionIndex !== undefined &&
+              !editedAnswersRef.current.has(questionIndex) &&
+              (entry.user_answer || persistedImages.length > 0)) {
+            const restoredAnswer: AnswerState = {
+              ...EMPTY_ANSWER,
+              selected: entry.user_answer || null,
+              typed: entry.user_answer || "",
+              images: persistedImages,
+              restoredVerdict: storedVerdict,
+              submitted: true,
+            };
             setAnswers((prev) => {
               if (prev[questionIndex]?.submitted) return prev;
-              return {
-                ...prev,
-                [questionIndex]: {
-                  ...EMPTY_ANSWER,
-                  selected: entry.user_answer || null,
-                  typed: entry.user_answer || "",
-                  images: persistedImages,
-                  submitted: true,
-                },
-              };
+              return { ...prev, [questionIndex]: restoredAnswer };
             });
-          }
-          // Rehydrate the AI judgment so the learner can keep reading
-          // it across page refreshes. We only overwrite when local state
-          // is still empty so an in-flight judge run isn't clobbered.
-          const storedVerdict = parseQuizVerdict(entry.ai_verdict);
-          if (
-            questionIndex !== undefined &&
-            ((entry.ai_judgment && entry.ai_judgment.length > 0) ||
-              storedVerdict)
-          ) {
-            setJudgments((prev) => {
-              const current = prev[questionIndex];
-              if (current?.text || current?.isStreaming) return prev;
-              return {
-                ...prev,
-                [questionIndex]: {
-                  text: entry.ai_judgment ?? "",
-                  isStreaming: false,
-                  error: null,
-                  verdict: storedVerdict,
-                },
-              };
-            });
+            // Older upserts could clear the verdict but retain another
+            // attempt's prose. It cannot be attributed on a neutral binding.
+            const question = questions[questionIndex];
+            const legacyUnbound =
+              !storedVerdict &&
+              entry.result === "ungraded" &&
+              question &&
+              isFillInBlankQuizQuestion(question.question_type) &&
+              matchAnswer(question, restoredAnswer) === null;
+            if (!legacyUnbound && (entry.ai_judgment || storedVerdict)) {
+              setJudgments((prev) => {
+                const current = prev[questionIndex];
+                if (current?.text || current?.isStreaming) return prev;
+                return {
+                  ...prev,
+                  [questionIndex]: {
+                    text: entry.ai_judgment ?? "",
+                    isStreaming: false,
+                    error: null,
+                    verdict: storedVerdict,
+                  },
+                };
+              });
+            }
           }
         }
       } catch {
         /* entry may not exist yet */
       }
     },
-    [turnId],
+    [questions, turnId],
   );
 
   useEffect(() => {
@@ -510,6 +514,7 @@ export default function QuizViewer({
   const canAttachImage = isFillBlank || !isGradable;
   const currentUserAnswer = q ? getUserAnswer(q, ans) : "";
   const canShowCorrectness = isGradable && currentUserAnswer.length > 0;
+  const currentJudgment = judgments[idx];
 
   const isCorrect = useMemo(() => {
     // An image-only fill-in-the-blank answer needs the multimodal AI judge;
@@ -524,7 +529,8 @@ export default function QuizViewer({
     ? getAssessment(q, ans, judgments[idx]?.verdict).result
     : undefined;
 
-  // Reported once per set of answers, with the submit-time grade: each post
+  // Reported once per set of answers, using the submit-time grade or restored
+  // verdict: each post
   // adds a ``[Quiz Performance]`` chat message, so a verdict that arrives
   // later is stored through the entry PATCH only (the server keeps it).
   const submittedResults = useMemo(
@@ -542,7 +548,7 @@ export default function QuizViewer({
             correct_answer: question.correct_answer,
             explanation: question.explanation ?? "",
             difficulty: question.difficulty ?? "",
-            ...getAssessment(question, answer, null),
+            ...getAssessment(question, answer, answer.restoredVerdict),
           },
         ];
       }),
@@ -655,7 +661,7 @@ export default function QuizViewer({
   const handleReset = () => {
     // Reset typed/selected state but keep an attached image so the learner
     // doesn't have to re-upload it when retrying.
-    updateAnswer({ selected: null, typed: "", submitted: false });
+    updateAnswer({ selected: null, typed: "", submitted: false, restoredVerdict: null });
     setJudgments((prev) => {
       const next = { ...prev };
       delete next[idx];
@@ -811,13 +817,23 @@ export default function QuizViewer({
           const eId = key ? entryIdsRef.current[key] : undefined;
           if (eId && (finalText.trim().length > 0 || verdict)) {
             const assessment = q ? getAssessment(q, answer, verdict) : null;
+            // Preserve completed prose from a text-only judge response without
+            // treating it as a grade or confusing it with legacy orphaned text.
+            const storedVerdict: QuizVerdict | null = verdict ?? (
+              q && isFillInBlankQuizQuestion(q.question_type) && matchAnswer(q, answer) === null
+                ? {
+                    result: "ungraded", is_correct: null, final: false,
+                    confidence: 0, steps: [], reason: "missing_verdict",
+                  }
+                : null
+            );
             void updateNotebookEntry(eId, {
               ai_judgment: finalText,
               // A final verdict sends an explicit result so a re-judge
               // replaces the previous one; the server derives ``resolved``
               // from it. An unsure verdict is no grade: it keeps the stored
               // one instead of turning a judged-correct answer into a mistake.
-              ...(verdict ? { ai_verdict: verdict } : {}),
+              ...(storedVerdict ? { ai_verdict: storedVerdict } : {}),
               ...(verdict?.final && assessment
                 ? {
                     is_correct: assessment.is_correct,
@@ -1376,9 +1392,12 @@ export default function QuizViewer({
 
         {ans.submitted &&
           isFillBlank &&
-          canShowCorrectness &&
           judgedResult === "ungraded" &&
-          !judgments[idx]?.verdict?.final && (
+          !currentJudgment?.isStreaming &&
+          !currentJudgment?.text &&
+          !currentJudgment?.error &&
+          !currentJudgment?.verdict &&
+          matchAnswer(q, ans) === null && (
             <div role="status" className="mt-3 rounded-lg bg-[var(--muted)] px-3 py-2 text-[12px]">
               <p className="font-semibold">{t("Not Graded")}</p>
               <p className="text-[var(--muted-foreground)]">

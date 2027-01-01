@@ -627,3 +627,70 @@ def test_quiz_results_keep_a_judged_result(store: SQLiteSessionStore) -> None:
     assert by_id["q2"]["result"] == "partial"
     # Ungraded is not wrong; partial still counts as needing work.
     assert asyncio.run(store.question_bank_stats())["wrong"] == 1
+
+
+def test_quiz_summary_and_retry_keep_judgment_on_its_own_submission(
+    store: SQLiteSessionStore,
+) -> None:
+    session = asyncio.run(store.create_session())
+    sid = session["id"]
+    answer = {
+        **_quiz_answers()[0],
+        "question_type": "fill_in_blank",
+        "options": {},
+        "correct_answer": "x=3; y=4",
+        "user_answer": "y=3; 4",
+        "is_correct": False,
+        "result": "incorrect",
+    }
+    turn_id = "quiz-attempt"
+
+    def stored():
+        row = asyncio.run(store.find_notebook_entry(sid, answer["question_id"], turn_id))
+        assert row is not None
+        return row
+
+    with TestClient(_build_app(store)) as client:
+        def summarize(result):
+            response = client.post(
+                f"/api/sessions/{sid}/quiz-results",
+                json={"turn_id": turn_id, "answers": [{**answer, "result": result}]},
+            )
+            assert response.status_code == 200
+            return response.json()["content"]
+
+        summarize("incorrect")
+        entry_id = stored()["id"]
+        unsure = {"final": False, "result": "ungraded"}
+        asyncio.run(store.update_notebook_entry(
+            entry_id, {"ai_judgment": "Cannot determine the binding.", "ai_verdict": unsure}
+        ))
+        assert "(Not graded)" in summarize("ungraded")
+        entry = stored()
+        assert entry["result"] == "ungraded"
+        assert entry["ai_judgment"] == "Cannot determine the binding."
+        assert entry["ai_verdict"] == unsure
+
+        final = {"final": True, "result": "incorrect"}
+        asyncio.run(store.update_notebook_entry(
+            entry_id, {
+                "ai_judgment": "The previous answer is incorrect.",
+                "ai_verdict": final,
+                "result": "incorrect",
+                "is_correct": False,
+            }
+        ))
+        summarize("ungraded")
+        assert stored()["result"] == "incorrect"
+        assert stored()["ai_verdict"] == final
+
+        asyncio.run(store.upsert_notebook_entries(sid, [{
+            **answer, "turn_id": turn_id, "user_answer": "x=3; 4",
+            "user_answer_images": [], "result": "ungraded",
+        }]))
+        reloaded = stored()
+        assert reloaded["id"] == entry_id
+        assert reloaded["user_answer"] == "x=3; 4"
+        assert reloaded["result"] == "ungraded"
+        assert not reloaded["ai_judgment"]
+        assert reloaded["ai_verdict"] is None
