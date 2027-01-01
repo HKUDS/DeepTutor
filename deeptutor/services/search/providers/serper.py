@@ -10,24 +10,18 @@ Features:
 - Knowledge graph extraction
 - People Also Ask extraction
 - Related searches
-- Very cheap: $1/1000 queries at scale
 """
 
 from datetime import datetime
-import json
 from typing import Any
 
 import requests
 
-from ..base import BaseSearchProvider
+from ..base import BaseSearchProvider, clamp, rows_of, text
 from ..types import Citation, SearchResult, WebSearchResponse
 from . import register_provider
 
-
-class SerperAPIError(Exception):
-    """Serper API error"""
-
-    pass
+_MODES = ("search", "scholar")
 
 
 @register_provider("serper")
@@ -56,7 +50,7 @@ class SerperProvider(BaseSearchProvider):
         Args:
             query: Search query.
             mode: Search mode - "search" or "scholar".
-            num: Number of results (default 10, max 100).
+            num: Number of results (default 10).
             max_results: Result cap from the resolved search config; when set it
                 wins over ``num``, which is Serper's own name for the same knob.
             gl: Country code (default "us").
@@ -69,8 +63,9 @@ class SerperProvider(BaseSearchProvider):
         Returns:
             WebSearchResponse: Standardized search response.
         """
-        if max_results is not None:
-            num = max(1, int(max_results))
+        if mode not in _MODES:
+            raise ValueError(f"Serper mode must be one of {list(_MODES)}, got {mode!r}.")
+        num = clamp(num if max_results is None else max_results, 100)
         self.logger.debug(f"Calling Serper API mode={mode}, num={num}")
         headers = {
             "X-API-KEY": self.api_key,
@@ -92,18 +87,7 @@ class SerperProvider(BaseSearchProvider):
             request_kwargs["proxies"] = {"http": self.proxy, "https": self.proxy}
         response = requests.post(url, timeout=timeout, **request_kwargs)
 
-        if response.status_code != 200:
-            try:
-                error_data = response.json()
-            except (json.JSONDecodeError, ValueError):
-                error_data = {"message": response.text}
-            self.logger.error(f"Serper API error: {response.status_code} - {error_data}")
-            raise SerperAPIError(
-                f"Serper API error: {response.status_code} - "
-                f"{error_data.get('message', response.text)}"
-            )
-
-        data = response.json()
+        data = self._read(response)
         self.logger.debug(f"Serper returned {len(data.get('organic', []))} results")
 
         # Extract search results
@@ -111,14 +95,12 @@ class SerperProvider(BaseSearchProvider):
         search_results: list[SearchResult] = []
 
         # Both search and scholar return results in "organic" key
-        results_key = "organic"
-
-        for i, result in enumerate(data.get(results_key, []), 1):
+        for i, result in enumerate(rows_of(data.get("organic"))[:num], 1):
             # Handle different result formats
-            title = result.get("title", "")
-            url_val = result.get("link", result.get("url", ""))
-            snippet = result.get("snippet", result.get("description", ""))
-            date = result.get("date", "")
+            title = text(result.get("title"))
+            url_val = text(result.get("link") or result.get("url"))
+            snippet = text(result.get("snippet") or result.get("description"))
+            date = text(result.get("date"))
 
             # Extract sitelinks if available
             sitelinks = []
@@ -127,7 +109,7 @@ class SerperProvider(BaseSearchProvider):
                     sitelinks.append({"title": sl.get("title", ""), "link": sl.get("link", "")})
 
             # Build attributes dict with scholar-specific fields
-            attributes: dict[str, Any] = result.get("attributes", {})
+            attributes: dict[str, Any] = dict(result.get("attributes") or {})
 
             # Scholar mode: extract publication info, citations, PDF URL, year
             if mode == "scholar":
@@ -152,7 +134,7 @@ class SerperProvider(BaseSearchProvider):
                 url=url_val,
                 snippet=snippet,
                 date=date,
-                source=result.get("source", ""),
+                source=text(result.get("source")),
                 sitelinks=sitelinks,
                 attributes=attributes,
             )
@@ -166,7 +148,7 @@ class SerperProvider(BaseSearchProvider):
                     title=title,
                     snippet=snippet,
                     date=date,
-                    source=result.get("source", ""),
+                    source=text(result.get("source")),
                 )
             )
 
@@ -197,10 +179,10 @@ class SerperProvider(BaseSearchProvider):
         answer = ""
         if data.get("answerBox"):
             ab = data["answerBox"]
-            answer = ab.get("answer", ab.get("snippet", ""))
+            answer = text(ab.get("answer") or ab.get("snippet"))
         elif data.get("knowledgeGraph"):
             kg = data["knowledgeGraph"]
-            answer = kg.get("description", "")
+            answer = text(kg.get("description"))
 
         return WebSearchResponse(
             query=query,

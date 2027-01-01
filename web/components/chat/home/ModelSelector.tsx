@@ -47,6 +47,49 @@ export function menuViewportOffset(
   return Math.round(clampedLeft - rightAlignedLeft);
 }
 
+const MENU_MAX_HEIGHT = 280;
+const MENU_MIN_HEIGHT = 120;
+const MENU_GAP = 6;
+
+/**
+ * Which side the menu opens on and how tall it may be, so it never runs past
+ * `bounds` (the part of the page that is actually visible). It keeps the side
+ * it was asked for unless that side is cramped and the other has more room.
+ */
+export function menuVerticalFit(
+  trigger: { top: number; bottom: number },
+  bounds: { top: number; bottom: number },
+  preferred: "top" | "bottom",
+): { side: "top" | "bottom"; maxHeight: number } {
+  const room = {
+    top: trigger.top - bounds.top - MENU_GAP - MENU_VIEWPORT_MARGIN,
+    bottom: bounds.bottom - trigger.bottom - MENU_GAP - MENU_VIEWPORT_MARGIN,
+  };
+  const other = preferred === "top" ? "bottom" : "top";
+  const side =
+    room[preferred] < MENU_MIN_HEIGHT && room[other] > room[preferred]
+      ? other
+      : preferred;
+  return {
+    side,
+    maxHeight: Math.round(Math.max(0, Math.min(MENU_MAX_HEIGHT, room[side]))),
+  };
+}
+
+/** The viewport, less what scrolling or clipping ancestors cut off. */
+function visibleBounds(element: HTMLElement): { top: number; bottom: number } {
+  let top = 0;
+  let bottom = window.innerHeight;
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    if (node === document.body) break;
+    if (getComputedStyle(node).overflowY === "visible") continue;
+    const rect = node.getBoundingClientRect();
+    top = Math.max(top, rect.top);
+    bottom = Math.min(bottom, rect.bottom);
+  }
+  return { top, bottom };
+}
+
 /**
  * Left edge (viewport coordinates) for the reasoning flyout attached to the
  * model menu. Prefer its right side, fall back to the left, and clamp into the
@@ -70,13 +113,6 @@ export function flyoutViewportLeft(
   const leftSide = menuLeft - gap - flyoutWidth;
   if (leftSide >= margin) return Math.round(leftSide);
   return Math.round(Math.min(Math.max(rightSide, margin), maxLeft));
-}
-
-function formatContextWindow(value?: number) {
-  if (!value) return "";
-  if (value >= 1_000_000) return `${Math.round(value / 1_000_000)}M ctx`;
-  if (value >= 1_000) return `${Math.round(value / 1_000)}k ctx`;
-  return `${value} ctx`;
 }
 
 function providerLabel(option: LLMOption) {
@@ -274,7 +310,6 @@ function ModelOptionRow({
   // Official model ID as the primary label (what gets sent to the API),
   // per design. The user-given nickname and profile live in the tooltip.
   const modelLabel = option.model || option.model_name;
-  const contextWindow = formatContextWindow(option.context_window);
   // Long model ids ("google/gemini-3-flash-preview") get ellipsized by the
   // inline layout; hovering the row reveals the full id as an overlay. The
   // scrollWidth check at mouseenter time keeps the overlay away from rows
@@ -327,11 +362,6 @@ function ModelOptionRow({
       <span className="min-w-0 flex-1 truncate text-[11px] text-[var(--muted-foreground)]">
         {providerLabel(option)}
       </span>
-      {contextWindow ? (
-        <span className="shrink-0 text-[11px] text-[var(--muted-foreground)]">
-          {contextWindow}
-        </span>
-      ) : null}
       {selected && (
         <Check
           size={14}
@@ -401,6 +431,7 @@ export default function ModelSelector({
   const rootRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [menuOffset, setMenuOffset] = useState(0);
+  const [menuFit, setMenuFit] = useState({ side: placement, maxHeight: MENU_MAX_HEIGHT });
   const closeFlyoutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [hoveredFlyout, setHoveredFlyout] = useState<{
     key: string;
@@ -457,13 +488,13 @@ export default function ModelSelector({
   const syncMenuOffset = useCallback(() => {
     const root = rootRef.current;
     if (!root) return;
-    setMenuOffset(
-      menuViewportOffset(root.getBoundingClientRect().right, window.innerWidth),
-    );
+    const rect = root.getBoundingClientRect();
+    setMenuOffset(menuViewportOffset(rect.right, window.innerWidth));
+    setMenuFit(menuVerticalFit(rect, visibleBounds(root), placement));
     // A nested flyout's left edge was computed for the previous viewport.
     // Close it on resize; the next hover recomputes it instead of clipping.
     setHoveredFlyout(null);
-  }, []);
+  }, [placement]);
 
   const openMenu = useCallback(() => {
     syncMenuOffset();
@@ -552,7 +583,7 @@ export default function ModelSelector({
           selectedOption?.model_name ||
           t("Select model");
   const menuPlacementClass =
-    placement === "bottom" ? "top-full mt-1.5" : "bottom-full mb-1.5";
+    menuFit.side === "bottom" ? "top-full mt-1.5" : "bottom-full mb-1.5";
 
   return (
     <div ref={rootRef} className="relative">
@@ -560,6 +591,7 @@ export default function ModelSelector({
       <Tooltip label={canRefresh ? t("Refresh models") : label} suppressed={open} side="top">
         <button
           type="button"
+          data-model-selector
           disabled={disabled}
           onClick={() => {
             if (open) closeMenu();
@@ -609,14 +641,14 @@ export default function ModelSelector({
           style={menuOffset ? { transform: `translateX(${menuOffset}px)` } : undefined}
           className={`absolute right-0 z-50 ${menuPlacementClass} w-[min(280px,calc(100vw-32px))] rounded-xl border border-[var(--border)] bg-[var(--popover)] shadow-lg backdrop-blur-md`}
         >
-          <div className="overflow-hidden rounded-xl">
+          <div className="flex flex-col overflow-hidden rounded-xl" style={{ maxHeight: menuFit.maxHeight }}>
             {helperText ? (
-              <div className="border-b border-[var(--border)]/50 px-3 py-1.5 text-[11px] text-[var(--muted-foreground)]">
+              <div className="shrink-0 border-b border-[var(--border)]/50 px-3 py-1.5 text-[11px] text-[var(--muted-foreground)]">
                 {helperText}
               </div>
             ) : null}
             <div
-              className="max-h-[280px] overflow-y-auto py-1"
+              className="min-h-0 overflow-y-auto overscroll-contain py-1"
               onScroll={() => setHoveredFlyout(null)}
             >
               {allowSystemDefault && (

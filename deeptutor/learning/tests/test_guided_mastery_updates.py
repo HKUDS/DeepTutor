@@ -60,6 +60,15 @@ def test_compute_mastery_empty_is_zero():
     assert compute_mastery([]) == 0.0
 
 
+def test_compute_mastery_treats_nan_as_zero():
+    """Python's min(1.0, nan) evaluates to 1.0, so NaN must not grant credit."""
+    assert compute_mastery([float("nan")]) == 0.0
+    assert compute_mastery([float("nan")] * 3) == 0.0
+    assert compute_mastery([True, float("nan"), True]) == compute_mastery([True, False, True])
+    assert compute_mastery([float("-inf")]) == 0.0
+    assert compute_mastery([float("inf")] * 3) == pytest.approx(1.0)
+
+
 def test_compute_mastery_partial_correctness_scales():
     """More correct answers within the recency window yield a higher score
     (below the cap, where attempt count no longer clamps the result)."""

@@ -20,7 +20,7 @@ vi.mock('@/features/chat', () => ({ ChatRuntimeProvider: PassThrough }))
 vi.mock('@/context/ReadingContext', () => ({ ReadingProvider: PassThrough }))
 vi.mock('@/components/access/CapabilityGate', () => ({ default: PassThrough }))
 vi.mock('@/components/sidebar/WorkspaceSidebar', () => ({ default: () => null }))
-vi.mock('@/features/ui-layout/slots', () => ({ LayoutPageBar: () => null }))
+vi.mock('@/features/ui-layout/slots', () => ({ LayoutPageBar: () => null, LayoutTabBar: () => null }))
 vi.mock('@/components/layout/AppShell', () => ({
   default: () => {
     throw pending

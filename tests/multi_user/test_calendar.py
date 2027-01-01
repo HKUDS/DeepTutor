@@ -194,6 +194,43 @@ def test_forecast_and_footprints_do_not_leak_between_workspaces(client, as_user)
     assert other["reviews"] == other["footprints"] == []
 
 
+def test_layer_day_does_not_round_a_midnight_boundary_forward(client, as_user):
+    import sqlite3
+
+    from deeptutor.services.session import get_sqlite_session_store
+    from deeptutor.services.workspace.context import workspace_context
+
+    # 2026-12-31 23:59:59.9999995 in Asia/Shanghai: fromtimestamp() rounds
+    # this float to 2027-01-01T00:00:00+08:00, while the instant is still 2026.
+    stamp = 1798732799.9999995
+    with as_user("alice"):
+        workspace = get_content_workspace_service().create_workspace("Learning")["workspace_id"]
+        with workspace_context(workspace):
+            store = get_sqlite_session_store()
+            with sqlite3.connect(store.db_path) as db:
+                db.execute(
+                    "INSERT INTO notebook_entries(origin_ref,question_id,question,created_at,updated_at,is_correct) VALUES('import','q','Question',?,?,1)",
+                    (stamp - 86400, stamp - 86400),
+                )
+                entry_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
+                db.execute(
+                    "INSERT INTO practice_review_events(request_id,entry_id,rating,answer,reviewed_at,outcome_json) VALUES(?,?,?,?,?,?)",
+                    ("req-midnight", entry_id, "good", "answer", stamp, "{}"),
+                )
+    data = client.get(
+        "/api/calendar/layers",
+        headers=h(),
+        params={
+            "start": "2026-12-31T00:00:00+08:00",
+            "end": "2027-01-01T00:00:00+08:00",
+            "tz": "Asia/Shanghai",
+            "dt_workspace": workspace,
+        },
+    ).json()
+    assert [row["date"] for row in data["footprints"]] == ["2026-12-31"]
+    assert data["footprints"][0]["practice_reviews"] == 1
+
+
 def test_automation_projection_and_cancellation_enforce_owner_and_workspace(
     client, as_user, monkeypatch
 ):

@@ -114,3 +114,18 @@ def test_sensenova_and_agnes_known_windows(model: str, expected: int) -> None:
 def test_un_annotated_sensenova_and_agnes_keep_a_large_window(model: str) -> None:
     assert looks_like_large_context_model(model) is True
     assert resolve_effective_context_window(model=model) == LARGE_CONTEXT_MODEL_DEFAULT
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        ("ernie-5.1", 128_000),
+        ("doubao-seed-2-0-mini-260428", 256_000),
+        ("Qwen/Qwen3.5-9B", 262_144),
+        ("glm-5.4", 1_000_000),
+        ("claude-sonnet-5-6", 1_000_000),
+        ("openai/gpt-6.3-astra", 1_050_000),
+    ],
+)
+def test_recommended_models_have_a_known_window(model: str, expected: int) -> None:
+    assert known_context_window(model) == expected

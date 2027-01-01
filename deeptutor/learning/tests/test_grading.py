@@ -79,8 +79,26 @@ class TestShortGrading:
         # The parser rejects these keys, but a digit change is never a typo.
         assert grade_answer(user, expected, "short") is False
 
+    @pytest.mark.parametrize(
+        ("user", "expected"),
+        [
+            ("-9.81 m/s²", "9.81 m/s²"),
+            ("12.5 °C", "−12.5 °C"),
+            ("speed 10 m/s", "speed - 10 m/s"),
+            ("-.5 m/s²", ".5 m/s²"),
+            ("-$100/hour", "$100/hour"),
+        ],
+    )
+    def test_fuzzy_match_rejects_a_changed_sign(self, user, expected):
+        assert grade_answer(user, expected, "short") is False
+
+    def test_fuzzy_match_tolerates_hyphens_in_identifiers(self):
+        assert grade_answer("COVID 19", "COVID-19", "short") is True
+        assert grade_answer("vitamin B12", "vitamin B-12", "short") is True
+
     def test_fuzzy_match_still_tolerates_typos_around_the_same_digits(self):
         assert grade_answer("ifrs 10 consolidaton", "IFRS 10 consolidation", "short") is True
+        assert grade_answer("-9.81 m/s²", "−9.81 m/s²", "short") is True
         assert grade_answer("1.250,--", "1.250,-", "short") is True
 
     def test_short_long_expected_no_fuzzy(self):
@@ -399,3 +417,11 @@ class TestExactVerdictNumeric:
         assert self._verdict("a) 1.000; b) 260", "a) 1.000; b) 250") is None
         assert self._verdict("1250", "Goodwill = 1.250; NCI = 300") is None
         assert self._verdict("a) 1.000; b) 250", "a) 1.000; b) 250").result == "correct"
+
+    def test_partial_named_assignment_reaches_the_llm(self):
+        assert self._verdict("y=3; 4", "x=3; y=4") is None
+        assert self._verdict("a=3; 4", "b=3; a=4") is None
+        assert self._verdict("a) 3; 4", "b=3; a=4").result == "correct"
+        assert self._verdict("3; 4", "x=3; y=4").result == "correct"
+        assert self._verdict("y=4; x=3", "x=3; y=4").result == "correct"
+        assert grade_answer("y=3; 4", "x=3; y=4", "short") is False

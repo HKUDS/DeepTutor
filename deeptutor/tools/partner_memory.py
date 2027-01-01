@@ -261,19 +261,18 @@ class PartnerSearchTool(BaseTool):
             limit = 30
         limit = max(1, min(limit, 100))
 
-        partner_id = _resolve_partner_id()
-        if partner_id is None:
-            return ToolResult(
-                content="Error: partner_search is only available inside a partner.",
-                success=False,
-            )
-
         turn = get_partner_turn_context()
-        store = (
-            turn.store
-            if turn is not None and turn.partner_id == partner_id
-            else PartnerSessionStore(get_partner_sessions_dir(partner_id))
-        )
+        if turn is not None:
+            # A bound workspace runs as its owner, but the turn still owns the caller's history.
+            store = turn.store
+        else:
+            partner_id = _resolve_partner_id()
+            if partner_id is None:
+                return ToolResult(
+                    content="Error: partner_search is only available inside a partner.",
+                    success=False,
+                )
+            store = PartnerSessionStore(get_partner_sessions_dir(partner_id))
         needle = query.lower()
         # (timestamp, formatted_line) — collected across all sessions, then
         # sorted most-recent-first and truncated to ``limit``.

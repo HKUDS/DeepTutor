@@ -21,6 +21,8 @@ from .storage import BookStorage, get_book_storage
 DEFAULT_MAX_CONTEXT_CHARS = 32_000
 DEFAULT_MAX_PAGE_CHARS = 12_000
 DEFAULT_MAX_BLOCK_CHARS = 4_000
+_TRUNCATION_RESERVE = 40
+_TRUNCATION_MARKER = "\n...[truncated]"
 
 _THINK_RE = re.compile(r"<think\b[^>]*>.*?</think>", re.IGNORECASE | re.DOTALL)
 
@@ -98,7 +100,7 @@ def build_book_context(
 
     store = storage or get_book_storage()
     warnings: list[str] = []
-    sections: list[str] = []
+    sections: dict[str, str] = {}
 
     for ref in refs:
         book = store.load_book(ref.book_id)
@@ -126,11 +128,37 @@ def build_book_context(
                 page_sections.append(page_text)
 
         if page_sections:
-            sections.append(_serialize_book_header(book) + "\n\n" + "\n\n".join(page_sections))
+            sections[ref.book_id] = _clean(
+                _serialize_book_header(book) + "\n\n" + "\n\n".join(page_sections)
+            )
 
-    text = _clip("\n\n---\n\n".join(sections), max_chars)
-    references = [ref.model_dump() for ref in refs]
-    return BookContextResult(text=text, references=references, warnings=warnings)
+    # Keep the association made during loading. Missing selections have no
+    # section, and the separator can also occur in the page's own Markdown.
+    separator = "\n\n---\n\n"
+    text = separator.join(sections.values())
+    if 0 < max_chars < len(text):
+        # Apply the same cut as _clip, without counting a partial separator
+        # as part of either book or exposing text beyond the combined limit.
+        remaining = max_chars - _TRUNCATION_RESERVE
+        visible: dict[str, str] = {}
+        for book_id, section in sections.items():
+            if remaining <= 0:
+                break
+            visible[book_id] = section[:remaining].rstrip()
+            remaining -= len(section) + len(separator)
+        sections = visible
+        if sections:
+            sections[next(reversed(sections))] += _TRUNCATION_MARKER
+            text = separator.join(sections.values())
+        else:
+            text = _TRUNCATION_MARKER[:max_chars]
+
+    return BookContextResult(
+        text=text,
+        references=[ref.model_dump() for ref in refs],
+        warnings=warnings,
+        sections=sections,
+    )
 
 
 def _serialize_book_header(book: Book) -> str:
@@ -414,8 +442,8 @@ def _clip(text: str, limit: int) -> str:
     text = _clean(text)
     if limit <= 0 or len(text) <= limit:
         return text
-    head = max(0, limit - 40)
-    return text[:head].rstrip() + "\n...[truncated]"
+    head = max(0, limit - _TRUNCATION_RESERVE)
+    return text[:head].rstrip() + _TRUNCATION_MARKER
 
 
 __all__ = [
