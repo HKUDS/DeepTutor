@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -15,6 +17,7 @@ import numpy as np
 import pytest
 
 from deeptutor.api.routers import knowledge as knowledge_router
+from deeptutor.knowledge.indexing_run import IndexingBusyError, IndexingRun
 from deeptutor.knowledge.manager import KnowledgeBaseManager
 from deeptutor.services.rag.index_versioning import (
     EmbeddingSignature,
@@ -851,7 +854,8 @@ async def test_remove_document_preserves_source_indexing_params_across_delete_th
     assert not (legacy_v2 / PARAMS_FILENAME).exists()
 
 
-def test_upload_and_delete_share_ownership_through_index_publication(monkeypatch, tmp_path):
+@pytest.mark.parametrize("stage", ["load", "insert"])
+def test_upload_and_delete_share_ownership_through_index_publication(monkeypatch, tmp_path, stage):
     app, kb_dir = _seed_api_kb(
         monkeypatch,
         tmp_path,
@@ -872,17 +876,35 @@ def test_upload_and_delete_share_ownership_through_index_publication(monkeypatch
             f"deeptutor.services.rag.pipelines.llamaindex.{module}.current_embedding",
             _DeterministicEmbed,
         )
-    original = storage_module.insert_documents
     conflicts = []
     url = "/api/knowledge-bases/kb/files/drop.md"
 
-    def delete_during_insert(*args, **kwargs):
-        # The upload worker has chosen its source version but has not published yet.
+    def try_delete():
         with TestClient(app) as other:
             conflicts.append(other.delete(url).status_code)
-        return original(*args, **kwargs)
 
-    monkeypatch.setattr(storage_module, "insert_documents", delete_during_insert)
+    if stage == "load":
+        from deeptutor.services.rag.pipelines.llamaindex.document_loader import (
+            LlamaIndexDocumentLoader,
+        )
+
+        load = LlamaIndexDocumentLoader.load
+
+        async def delete_during_load(self, *args, **kwargs):
+            # The source is pinned, but insert_documents has not taken its worker guard yet.
+            try_delete()
+            return await load(self, *args, **kwargs)
+
+        monkeypatch.setattr(LlamaIndexDocumentLoader, "load", delete_during_load)
+    else:
+        insert = storage_module.insert_documents
+
+        def delete_during_insert(*args, **kwargs):
+            try_delete()
+            return insert(*args, **kwargs)
+
+        monkeypatch.setattr(storage_module, "insert_documents", delete_during_insert)
+
     with TestClient(app) as client:
         response = client.post(
             "/api/knowledge-bases/kb/upload",
@@ -910,3 +932,70 @@ def test_upload_and_delete_share_ownership_through_index_publication(monkeypatch
             "deleted postulate" not in hit.node.get_content()
             for hit in retriever.retrieve("beta deleted postulate")
         )
+
+
+def test_delete_and_indexing_run_exclude_each_other_through_publication(monkeypatch, tmp_path):
+    app, kb_dir = _seed_api_kb(
+        monkeypatch,
+        tmp_path,
+        {"drop.md": ("drop", "beta deleted"), "keep.md": ("keep", "alpha kept")},
+    )
+    url = "/api/knowledge-bases/kb/files/drop.md"
+    with TestClient(app) as client:
+        # CLI uploads use IndexingRun without the HTTP worker lease.
+        with IndexingRun(kb_dir, [], action="upload", provider="llamaindex") as run:
+            assert client.delete(url).status_code == 409
+            assert (kb_dir / "raw/drop.md").is_file()
+            assert not (kb_dir / "version-2").exists()
+            run.finish("completed", version="version-1")
+
+        journal = kb_dir / ".indexing-run.json"
+        previous = journal.read_bytes()
+        publish = LlamaIndexPipeline._publish_pruned_version
+
+        def check_publication(*args, **kwargs):
+            with pytest.raises(IndexingBusyError), IndexingRun(kb_dir, [], action="upload"):
+                pytest.fail("upload started while the deletion was publishing")
+            return publish(*args, **kwargs)
+
+        monkeypatch.setattr(LlamaIndexPipeline, "_publish_pruned_version", check_publication)
+        response = client.delete(url)
+        assert response.status_code == 200 and not response.json()["was_indexed"]
+        assert not (kb_dir / "raw/drop.md").exists()
+        assert journal.read_bytes() == previous
+        with IndexingRun(kb_dir, [], action="upload") as retry:
+            retry.finish("completed", version="version-2")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permits literal backslashes in filenames")
+@pytest.mark.parametrize("case", ["nested", "literal", "absolute-lookalike"])
+def test_delete_preserves_distinct_posix_paths(monkeypatch, tmp_path, case):
+    if case == "absolute-lookalike":
+        root = (tmp_path / "kbs/kb/raw").resolve()
+        drop, keep = (root / "a.md").as_posix().lstrip("/"), "a.md"
+    else:
+        drop, keep = "a/b.md", r"a\b.md"
+        if case == "literal":
+            drop, keep = keep, drop
+    app, kb_dir = _seed_api_kb(
+        monkeypatch, tmp_path, {drop: ("drop", "beta deleted"), keep: ("keep", "alpha kept")}
+    )
+    pages = [{"document_key": key, "page_index": 0} for key in (drop, keep)]
+    (kb_dir / "version-1/source_pages.json").write_text(json.dumps({"pages": pages}))
+    with TestClient(app) as client:
+        result = client.delete(f"/api/knowledge-bases/kb/files/{quote(drop)}")
+    assert result.status_code == 200 and not result.json()["was_indexed"]
+    assert (kb_dir / "raw" / keep).is_file()
+    assert not (kb_dir / "raw" / drop).exists()
+    assert set(json.loads((kb_dir / "metadata.json").read_text())["file_hashes"]) == {keep}
+    storage_module.clear_index_cache()
+    active = resolve_storage_dir_for_read(kb_dir, _SIG)
+    assert active is not None
+    index = vector_store.load_index(active, embed_model=_DeterministicEmbed())
+    assert set(index.docstore.docs) == {"keep"}
+    assert index.vector_store.client.ntotal == 1
+    assert json.loads((active / "source_pages.json").read_text())["pages"] == [pages[1]]
+    if retrievers.bm25_available():
+        assert retrievers.has_complete_bm25_sidecar(index, active)
+        bm25 = retrievers.build_bm25_retriever(index, active, top_k=1)
+        assert {row["node_id"] for row in bm25.corpus} == {"keep"}

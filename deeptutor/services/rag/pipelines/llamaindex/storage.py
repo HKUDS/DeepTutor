@@ -798,25 +798,26 @@ def delete_kb_dir(kb_dir: Path) -> bool:
     return False
 
 
+def _prune_key(value: str, raw_resolved: Path) -> str:
+    """Return the native raw-relative path without folding distinct POSIX names."""
+    if not value:
+        return ""
+    path = Path(value)
+    if path.is_absolute():
+        try:
+            path = path.relative_to(raw_resolved)
+        except ValueError:
+            return ""
+    if path.anchor or ".." in path.parts or not path.parts:
+        return ""
+    return path.as_posix()
+
+
 def _document_matcher(
     file_name: str, raw_resolved: Path, ref_doc_info_map: dict[str, Any]
 ) -> tuple[str, Callable[[Any, str | None], bool]]:
-    """Build an exact document matcher backed by ``retrievers._scope_matcher``."""
-    from types import SimpleNamespace
-
-    raw_input = str(file_name or "")
-    candidate = Path(raw_input)
-    if candidate.is_absolute():
-        try:
-            target_rel = retrievers._scope_key(
-                candidate.resolve().relative_to(raw_resolved).as_posix()
-            )
-        except (OSError, ValueError):
-            target_rel = retrievers._scope_key(raw_input)
-    else:
-        target_rel = retrievers._scope_key(raw_input)
-
-    in_scope = retrievers._scope_matcher((target_rel,), raw_resolved)
+    """Match a single file exactly. Retrieval's scope aliases are unsafe for deletion."""
+    target_rel = _prune_key(file_name, raw_resolved)
 
     def matches(node: Any, ref_doc_id: str | None) -> bool:
         meta = node.metadata if isinstance(getattr(node, "metadata", None), dict) else {}
@@ -825,8 +826,9 @@ def _document_matcher(
             ref_info.metadata if isinstance(getattr(ref_info, "metadata", None), dict) else {}
         )
         effective = {**ref_meta, **meta}
-        if effective.get("document_key") or effective.get("file_path"):
-            return bool(in_scope(SimpleNamespace(metadata=effective)))
+        key = effective.get("document_key") or effective.get("file_path")
+        if key:
+            return isinstance(key, str) and _prune_key(key, raw_resolved) == target_rel
         return "/" not in target_rel and str(effective.get("file_name") or "") == target_rel
 
     return target_rel, matches
@@ -873,7 +875,7 @@ def _copy_pruned_source_pages(existing_storage: Path, candidate_dir: Path, targe
         if not (
             isinstance(page, dict)
             and isinstance(page.get("document_key"), str)
-            and retrievers._scope_key(page["document_key"]) == target_rel
+            and page["document_key"] == target_rel
         )
     ]
     if surviving:

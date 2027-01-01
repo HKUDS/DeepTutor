@@ -4364,6 +4364,7 @@ def _delete_kb_file_locked(
 ):
     from contextlib import ExitStack
 
+    from deeptutor.knowledge.indexing_run import IndexingBusyError, indexing_lease
     from deeptutor.services.rag.pipelines.lightrag.indexing_policy import IndexingPolicyError
     from deeptutor.services.rag.pipelines.lightrag.write_lock import write_ownership
     from deeptutor.services.rag.pipelines.llamaindex.pipeline import IndexingStallError
@@ -4372,6 +4373,10 @@ def _delete_kb_file_locked(
         with ExitStack() as stack:
             if provider == DEFAULT_PROVIDER:
                 stack.enter_context(write_ownership(kb_dir))
+                # CLI uploads take this lease before selecting the index to append to.
+                if not kb_dir.is_dir():
+                    raise HTTPException(status_code=404, detail="File not found")
+                stack.enter_context(indexing_lease(kb_dir))
             stack.enter_context(_kb_upload_lock(kb_dir / "raw"))
             target = _resolve_raw_file_or_404(kb_dir / "raw", filename, exact=True)
             staged_prune = None
@@ -4422,7 +4427,7 @@ def _delete_kb_file_locked(
             finally:
                 if staged_prune is not None:
                     staged_prune.abort()
-    except (IndexingPolicyError, IndexingStallError) as exc:
+    except (IndexingBusyError, IndexingPolicyError, IndexingStallError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
