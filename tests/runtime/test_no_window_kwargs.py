@@ -61,3 +61,24 @@ async def test_windows_sandbox_exec_hides_the_powershell_console(
     kwargs = captured["kwargs"]
     assert isinstance(kwargs, dict)
     assert kwargs["creationflags"] == CREATE_NO_WINDOW
+
+
+def test_standalone_runner_needs_only_the_standard_library(tmp_path) -> None:
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    runner = Path(__file__).resolve().parents[2] / "deeptutor/services/sandbox/runner/server.py"
+    subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-S",
+            "-c",
+            "import runpy, sys; runpy.run_path(sys.argv[1])",
+            str(runner),
+        ],
+        cwd=tmp_path,
+        check=True,
+        timeout=10,
+    )

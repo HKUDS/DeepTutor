@@ -217,7 +217,12 @@ async def message_connection(name: str, payload: SubagentMessageRequest):
         raise HTTPException(status_code=404, detail=f"No connected subagent named {name!r}.")
 
     from deeptutor.services.subagent import get_backend
-    from deeptutor.services.subagent.sessions import get_session, remember_session, session_key
+    from deeptutor.services.subagent.sessions import (
+        get_session,
+        remember_session,
+        session_key,
+        session_lock,
+    )
 
     kind = str(meta.get("agent_kind") or "")
     cwd = str(meta.get("cwd") or "")
@@ -228,7 +233,6 @@ async def message_connection(name: str, payload: SubagentMessageRequest):
 
     config = load_subagent_settings().backend(kind)
     skey = session_key(payload.chat_session_id, name) if payload.chat_session_id else ""
-    resume_id = get_session(skey) if skey else None
 
     async def event_stream():
         queue: asyncio.Queue = asyncio.Queue()
@@ -238,23 +242,27 @@ async def message_connection(name: str, payload: SubagentMessageRequest):
 
         async def run() -> None:
             try:
-                res = await backend.consult(
-                    message,
-                    on_event=on_event,
-                    cwd=cwd or None,
-                    session_id=resume_id,
-                    config=config,
-                    partner_id=partner_id or None,
-                )
+                async with session_lock(skey):
+                    resume_id = get_session(skey) if skey else None
+                    res = await backend.consult(
+                        message,
+                        on_event=on_event,
+                        cwd=cwd or None,
+                        session_id=resume_id,
+                        config=config,
+                        partner_id=partner_id or None,
+                    )
+                    if skey and res.session_id:
+                        remember_session(skey, res.session_id, kind=kind, cwd=cwd)
                 await queue.put(("done", res))
             except Exception as exc:  # pragma: no cover - defensive
                 logger.warning("subagent message failed: %s", exc, exc_info=True)
                 await queue.put(("fail", str(exc)))
 
         task = asyncio.create_task(run())
-        # The user's own message heads the exchange.
-        yield _ndjson({"channel": "user_question", "text": message})
         try:
+            # The user's own message heads the exchange.
+            yield _ndjson({"channel": "user_question", "text": message})
             while True:
                 kind_, item = await queue.get()
                 if kind_ == "event":
@@ -265,8 +273,6 @@ async def message_connection(name: str, payload: SubagentMessageRequest):
                         line["merge_id"] = f"side:{merge_id}"
                     yield _ndjson(line)
                 elif kind_ == "done":
-                    if skey and item.session_id:
-                        remember_session(skey, item.session_id, kind=kind, cwd=cwd)
                     yield _ndjson(
                         {"done": True, "success": item.success, "session_id": item.session_id or ""}
                     )

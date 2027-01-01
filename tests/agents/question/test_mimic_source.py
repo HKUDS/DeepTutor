@@ -2,12 +2,53 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import AsyncMock
 
+import pytest
+
+from deeptutor.agents.question.capability import DeepQuestionCapability
 from deeptutor.agents.question.mimic_source import (
     _coerce_difficulty,
     _coerce_question_type,
     _parse_sync,
 )
+from deeptutor.core.context import Attachment, UnifiedContext, WorkspaceRuntimeContext
+from deeptutor.runtime.stream_bus import StreamBus
+from deeptutor.services.llm.config import LLMConfig
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["Solve x + 1 = 2", "  ", ""])
+async def test_text_only_mimic_requires_extracted_document_content(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    def config():
+        return LLMConfig(model="fixture", api_key="fixture")
+
+    run = AsyncMock()
+    monkeypatch.setattr("deeptutor.services.llm.config.get_llm_config", config)
+    monkeypatch.setattr("deeptutor.agents.question.pipeline.get_llm_config", config)
+    monkeypatch.setattr("deeptutor.agents.question.pipeline.QuestionPipeline.run", run)
+    monkeypatch.setattr("deeptutor.services.config.load_config_with_main", lambda _: {})
+    context = UnifiedContext(
+        user_message=f"[Attached Documents]\n[File: exam.txt]\n{text}\n[User Question]\nMore",
+        config_overrides={"mode": "mimic", "max_questions": 2},
+        attachments=[
+            Attachment(type="quote", extracted_text="a quoted passage"),
+            Attachment(type="file", filename="exam.txt", extracted_text=text),
+        ],
+    )
+    context.runtime.workspace = WorkspaceRuntimeContext(output_dir=str(tmp_path))
+    request = DeepQuestionCapability().run(context, StreamBus())
+    if not text.strip():
+        with pytest.raises(ValueError, match="document"):
+            await request
+        run.assert_not_awaited()
+        return
+    await request
+    run.assert_awaited_once()
+    assert text in run.await_args.kwargs["user_message"]
+    assert run.await_args.kwargs["num_questions"] == 2
 
 
 def test_coerce_question_type_maps_to_canonical_taxonomy() -> None:

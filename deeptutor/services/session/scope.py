@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 from pathlib import Path
 from typing import Any
 
@@ -56,4 +57,15 @@ def store_scope(store: Any) -> StoreScope:
     )
 
 
-__all__ = ["StoreScope", "current_owner_id", "pocketbase_scope", "store_scope"]
+def coordination_scope(store: Any) -> str:
+    """Use the same account/workspace namespace for turns and compaction."""
+    return hashlib.sha256(store_scope(store).cache_key.encode("utf-8")).hexdigest()[:16]
+
+
+__all__ = [
+    "StoreScope",
+    "current_owner_id",
+    "pocketbase_scope",
+    "store_scope",
+    "coordination_scope",
+]

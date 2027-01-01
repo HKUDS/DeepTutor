@@ -66,6 +66,20 @@ def _item(title: str = "Attention Is All You Need") -> dict[str, Any]:
 
 
 @pytest.mark.asyncio
+async def test_zotero_year_uses_parsed_date_and_falls_back_to_raw_date() -> None:
+    dated = _item()
+    dated["data"]["date"] = "June 12, 2017"
+    dated["meta"] = {"parsedDate": "2017-06-12"}
+    forthcoming = _item()
+    forthcoming["data"]["date"] = "forthcoming"
+    client = FakeClient(FakeResponse([dated, forthcoming]))
+
+    items = await ZoteroSearchClient(lambda: client).search(query="attention", user_id="12345")
+
+    assert [item["year"] for item in items] == ["2017", "forthcoming"]
+
+
+@pytest.mark.asyncio
 async def test_zotero_client_requests_public_user_library() -> None:
     client = FakeClient(FakeResponse([_item()]))
 
@@ -193,3 +207,47 @@ def test_zotero_prompt_hints_are_bilingual(language: str) -> None:
     assert "Zotero" in hints.short_description
     assert hints.guideline
     assert hints.input_format
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("role", "sent"), [("user", {"api_key": ""}), ("admin", {"api_key": "admin-key"})]
+)
+async def test_only_administrators_search_with_the_saved_key(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, role: str, sent: dict[str, str]
+) -> None:
+    from deeptutor.multi_user.context import reset_current_user, set_current_user
+    from deeptutor.multi_user.models import CurrentUser, UserScope
+
+    monkeypatch.setattr(
+        "deeptutor.services.config.runtime_settings.load_zotero_settings",
+        lambda: {"user_id": "999", "api_key": "admin-key"},
+    )
+    calls: list[dict[str, Any]] = []
+
+    class RecordingClient:
+        async def search(self, **kwargs: Any) -> list[dict[str, Any]]:
+            calls.append(kwargs)
+            return []
+
+    monkeypatch.setattr(zotero_module, "ZoteroSearchClient", RecordingClient)
+    token = set_current_user(
+        CurrentUser(
+            id="u-1",
+            username="alice",
+            role=role,
+            scope=UserScope(kind=role, user_id="u-1", root=tmp_path),
+        )
+    )
+    try:
+        await ZoteroSearchToolWrapper().execute(query="reference", user_id="123")
+        without_id = await ZoteroSearchToolWrapper().execute(query="reference")
+    finally:
+        reset_current_user(token)
+
+    assert calls[0]["api_key"] == sent["api_key"]
+    if role == "admin":
+        assert calls[1]["user_id"] == "999"
+    else:
+        assert len(calls) == 1
+        assert without_id.success is False

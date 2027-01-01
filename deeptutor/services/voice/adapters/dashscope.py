@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
+import re
 import tempfile
 from typing import Any
 from urllib.parse import urlsplit
@@ -65,6 +66,24 @@ def _dashscope_error(data: dict[str, Any], action: str) -> None:
         )
 
 
+def _region(host: str) -> str | None:
+    """The Bailian region an official *host* serves, or ``None`` for a gateway."""
+    if match := re.fullmatch(r"[^.]+\.([a-z0-9-]+)\.maas\.aliyuncs\.com", host):
+        return match.group(1)
+    return {
+        "dashscope.aliyuncs.com": "cn-beijing",
+        "dashscope-intl.aliyuncs.com": "ap-southeast-1",
+        "dashscope-us.aliyuncs.com": "us-east-1",
+    }.get(host)
+
+
+def _serves_qwen_audio(region: str, model: str) -> bool:
+    """Whether *region* has *model*: Germany only offers the latest Flash."""
+    if region == "eu-central-1":
+        return model.startswith("qwen-audio-3.1-tts-flash")
+    return region in {"cn-beijing", "ap-southeast-1"}
+
+
 def _tts_url(config: TTSConfig) -> str:
     """Select the model's native route while preserving explicit endpoints."""
     parsed = urlsplit(config.base_url.strip())
@@ -75,21 +94,12 @@ def _tts_url(config: TTSConfig) -> str:
             "Realtime speech models are not supported here. Select a non-realtime TTS model."
         )
     native_audio = is_qwen_audio_tts(config.model)
-    host = parsed.hostname.lower()
-    official_host = host in {
-        "dashscope.aliyuncs.com",
-        "dashscope-intl.aliyuncs.com",
-        "dashscope-us.aliyuncs.com",
-    } or host.endswith(".maas.aliyuncs.com")
-    if native_audio and (
-        host in {"dashscope-intl.aliyuncs.com", "dashscope-us.aliyuncs.com"}
-        or (
-            host.endswith(".maas.aliyuncs.com")
-            and not host.endswith(".cn-beijing.maas.aliyuncs.com")
-        )
-    ):
+    region = _region(parsed.hostname.lower())
+    official_host = region is not None
+    if native_audio and region and not _serves_qwen_audio(region, config.model):
         raise ValueError(
-            "Qwen-Audio TTS is available only in Beijing. Use a Beijing API key and provider URL."
+            "This Qwen-Audio TTS model is not available in the region of the provider URL. "
+            "Use an API key and provider URL from Beijing or Singapore."
         )
     # Shared chat connections may carry DashScope's OpenAI-compatible base.
     # Translate only official hosts; gateway overrides retain their own paths.
@@ -109,10 +119,9 @@ def _tts_url(config: TTSConfig) -> str:
 def _tts_input(text: str, config: TTSConfig) -> dict[str, Any]:
     native_audio = is_qwen_audio_tts(config.model)
     inputs: dict[str, Any] = {"text": text}
-    if config.voice:
-        inputs["voice"] = config.voice
-    elif native_audio:
-        raise ValueError("Enter a voice ID supported by the selected Qwen-Audio TTS model.")
+    if not config.voice:
+        raise ValueError("Enter a voice ID supported by the selected Qwen speech model.")
+    inputs["voice"] = config.voice
     if config.language:
         if native_audio:
             language = {"Chinese": "zh", "English": "en", "Auto": ""}.get(
@@ -394,6 +403,17 @@ class DashScopeSTTAdapter(BaseSTTAdapter):
         started = await websocket.receive()
         self._require_started(started, task_id)
 
+        # Results arrive while the recording is still being sent. Reading them
+        # only afterwards would stall a long one once the buffers are full.
+        sender = asyncio.create_task(self._send_audio(websocket, audio, task_id))
+        try:
+            transcript = await self._read_transcript(websocket, task_id)
+            await sender
+        finally:
+            sender.cancel()
+        return transcript
+
+    async def _send_audio(self, websocket: Any, audio: bytes, task_id: str) -> None:
         for offset in range(0, len(audio), 12800):
             await websocket.send_bytes(audio[offset : offset + 12800])
         await websocket.send_str(
@@ -409,7 +429,9 @@ class DashScopeSTTAdapter(BaseSTTAdapter):
             )
         )
 
+    async def _read_transcript(self, websocket: Any, task_id: str) -> str:
         texts: list[str] = []
+        draft = ""
         while True:
             message = await websocket.receive()
             message_type = getattr(message, "type", None)
@@ -421,27 +443,35 @@ class DashScopeSTTAdapter(BaseSTTAdapter):
             if not isinstance(data, dict):
                 raise VoiceProviderError("DashScope STT returned a malformed websocket event.")
             header = data.get("header") or {}
+            if header.get("task_id") not in (None, task_id):
+                continue
             event = header.get("event")
             if event == "result-generated":
-                texts.extend(self._sentence_texts((data.get("payload") or {}).get("output")))
+                # A sentence is sent again and again while it is being worked out.
+                output = (data.get("payload") or {}).get("output")
+                final = self._sentence_texts(output)
+                texts.extend(final)
+                draft = "".join(self._sentence_texts(output, final=False)) or (
+                    "" if final else draft
+                )
             elif event == "task-failed":
                 code = header.get("error_code") or "unknown"
                 detail = header.get("error_message") or "no detail provided"
                 raise VoiceProviderError(f"DashScope STT failed ({code}): {detail}")
             elif event == "task-finished":
-                texts.extend(self._sentence_texts((data.get("payload") or {}).get("output")))
                 break
-        return "".join(texts).strip()
+        return "".join([*texts, draft]).strip()
 
     @staticmethod
-    def _sentence_texts(output: Any) -> list[str]:
+    def _sentence_texts(output: Any, *, final: bool = True) -> list[str]:
+        """The finished sentences in one result, or the ones still changing."""
         if isinstance(output, dict):
             sentence = output.get("sentence")
             values = sentence if isinstance(sentence, list) else [sentence]
             return [
                 text
                 for item in values
-                if isinstance(item, dict)
+                if isinstance(item, dict) and (item.get("sentence_end") is not False) is final
                 for text in [item.get("text")]
                 if isinstance(text, str)
             ]

@@ -149,7 +149,8 @@ def test_models_endpoint_probe_honors_disable_ssl_verify(monkeypatch) -> None:
         async def __aexit__(self, *_args):
             return None
 
-        def get(self, url, headers):
+        def get(self, url, headers, *, params=None, allow_redirects):
+            assert allow_redirects is False
             captured["url"] = url
             captured["headers"] = headers
             return FakeResponse()
@@ -162,10 +163,21 @@ def test_models_endpoint_probe_honors_disable_ssl_verify(monkeypatch) -> None:
     monkeypatch.setattr(detection_module.aiohttp, "TCPConnector", fake_connector)
     monkeypatch.setattr(detection_module.aiohttp, "ClientSession", FakeSession)
 
-    result = asyncio.run(detection_module._detect_from_models_endpoint(_config()))
+    result = asyncio.run(
+        detection_module._detect_from_models_endpoint(
+            _config(
+                provider_name="custom",
+                binding="custom",
+                api_format="anthropic",
+                extra_headers={"X-Team": "test"},
+            )
+        )
+    )
 
     assert result == 123456
     assert captured["url"] == "https://api.example.com/v1/models"
+    assert captured["headers"]["x-api-key"] == "sk-test"
+    assert captured["headers"]["X-Team"] == "test"
     assert captured["connector_kwargs"] == {"ssl": False}
     assert isinstance(captured["session_kwargs"]["connector"], FakeConnector)
 
@@ -214,6 +226,9 @@ def test_model_aliases_do_not_confuse_quantizations_or_providers():
     }
     assert extract(payload, "b/model") == 131072
     assert extract(payload, "model") is None
+    assert extract({"data": [{"id": "a/model", "context_length": 8000}]}, "b/model") is None
+    assert extract({"data": [{"id": "a/model", "context_length": 8000}]}, "model") == 8000
+    assert extract({"data": [{"id": "a", "name": "b", "context_length": 8000}]}, "b") is None
     assert extract({"data": [{"id": "other:Q4", "context_length": 8000}]}, "target:Q4") is None
 
 

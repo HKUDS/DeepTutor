@@ -57,6 +57,28 @@ def test_weekly_wall_time_survives_dst_and_reload(store):
     ]
 
 
+def test_edit_first_wall_time_after_dst_gap(store):
+    event = create(
+        store,
+        start="2026-03-22T02:00:00Z",  # 03:00 in Berlin
+        end="2026-03-22T03:00:00Z",
+        rrule="FREQ=WEEKLY;COUNT=3",
+    )
+    key = occurrences(store)[1].occurrence
+    assert key == "2026-03-29T01:00:00Z"  # The clock jumps from 01:59:59 to 03:00.
+    patch(store, event, "this", key, title="Exam")
+    assert [row.title for row in occurrences(store)] == ["Study", "Exam", "Study"]
+
+
+def test_delete_only_the_selected_second_of_a_series(store):
+    event = create(store, end="2026-03-22T08:00:01Z", rrule="FREQ=DAILY;BYSECOND=0,1,2;COUNT=3")
+    store.delete(event.id, "this", "2026-03-22T08:00:01Z")
+    assert [row.start for row in occurrences(store)] == [
+        "2026-03-22T08:00:00Z",
+        "2026-03-22T08:00:02Z",
+    ]
+
+
 def test_all_day_exclusive_range_and_local_zone(store):
     create(store, all_day=True, start="2026-03-22", end="2026-03-24")
     assert (
@@ -89,6 +111,40 @@ def test_following_split_preserves_remaining_count(store):
     rows = occurrences(store)
     assert [x.title for x in rows] == ["Study", "New study", "New study", "New study"]
     assert len({x.series_id for x in rows}) == 2
+
+
+def test_following_edits_reach_overrides_without_replacing_their_own_cards(store):
+    event = create(store, rrule="FREQ=WEEKLY;COUNT=4")
+    keys = [row.occurrence for row in occurrences(store)]
+    store.link_task(event.id, keys[1], "own", "ws")
+    patch(store, event, "this", keys[3], location="Library")
+    selected = occurrences(store)[1]
+    store.update(
+        selected.event_id,
+        EventPatchRequest(
+            scope="following",
+            occurrence=selected.occurrence,
+            changes=EventPatch(title="Lab", task_id="series", task_workspace_id="ws"),
+        ),
+    )
+    rows = occurrences(CalendarStore(store.path))
+    assert [(row.title, row.task_id, row.location) for row in rows] == [
+        ("Study", None, ""),
+        ("Lab", "own", ""),
+        ("Lab", "series", ""),
+        ("Lab", "series", "Library"),
+    ]
+    assert [row.occurrence for row in rows] == keys
+
+
+def test_following_edit_keeps_the_date_of_a_later_override(store):
+    event = create(store, rrule="FREQ=WEEKLY;COUNT=3")
+    _, second, last = occurrences(store)
+    patch(store, event, "this", last.occurrence, location="Library")
+    patch(store, event, "following", second.occurrence, title="Lab", end="2026-03-29T09:00:00Z")
+    _, edited, kept = occurrences(store)
+    assert edited.end == "2026-03-29T09:00:00Z"
+    assert (kept.title, kept.start, kept.end) == ("Lab", last.start, last.end)
 
 
 def test_all_edit_uses_occurrence_wall_delta_across_dst(store):
@@ -160,6 +216,10 @@ def test_multiple_calendars_and_default_guard(store):
         "FREQ=DAILY;INTERVAL=-1",
         "FREQ=DAILY;COUNT=0",
         "FREQ=DAILY;COUNT=2;UNTIL=20261231",
+        # Superscript digits pass str.isdigit() but int() rejects them;
+        # they must be a validation error, not a crash (#3777 follow-up).
+        "FREQ=DAILY;INTERVAL=²",
+        "FREQ=DAILY;COUNT=²",
     ],
 )
 def test_invalid_repeat_rejected_before_expansion(store, rule):
