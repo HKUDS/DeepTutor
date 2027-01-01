@@ -13,7 +13,7 @@
       "sha256": "ccf9d4db44b19a2899e38bf6452f47fc115910c75053c167c3db36ef767ae29e"
     },
     "auth.py": {
-      "sha256": "3186ef85bbaaa0c029cc6ce89a9a967774ec503a350b25290a99ddec6d993a94"
+      "sha256": "26e056545c9a0a210e1ccc9c45d4e87dd73f3c4748037e2407001c3ca4d7be4a"
     },
     "book.py": {
       "sha256": "c36b9f352f37a23c4d6f04c8381479ac98e18eca87cd9f4a3d9e7f9b030019ea"
@@ -143,6 +143,9 @@
     },
     "video_learning.py": {
       "sha256": "17b788db06433c9cc9c92efd3ba0e48114c9d0e32c97952ce09dc78ecfaf180e"
+    },
+    "video_lessons.py": {
+      "sha256": "f8b5e80d58f7784f8248607e07736e083d36e25840fc82b96932dd36c369dfe3"
     },
     "visualizers.py": {
       "sha256": "42c7c27d0ae707d23827ac4c11bc93d2545036917656cc121730e49f190ce3b0"
@@ -6092,6 +6095,24 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.video_lessons:router": [
+      {
+        "path": "/{lesson_id}/narration",
+        "name": "get_narration",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{lesson_id}/narration",
+        "name": "record_narration",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       }
     ],
