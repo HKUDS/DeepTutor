@@ -13,7 +13,7 @@ import re
 import unicodedata
 
 from deeptutor.core.assessment import Verdict
-from deeptutor.learning.grading import numeric_equivalent
+from deeptutor.learning.grading import numeric_equivalent, same_answer_text
 
 # Only strip known table layout tags. A generic <...> pattern also consumes
 # mathematical inequalities, and Markdown characters may be math operators.
@@ -124,9 +124,11 @@ def exact_verdict(question, answer):
             )
         return Verdict(result="ungraded", confidence=0, feedback="Choose one unambiguous option.")
     keys = [question.expected_answer, *question.accepted_answers]
-    normalized = answer.strip().casefold()
+    normalized = answer.strip()
     numeric = [numeric_equivalent(answer, key) for key in keys]
-    if normalized in {v.strip().casefold() for v in keys} or any(n.correct for n in numeric):
+    if any(same_answer_text(normalized, v.strip()) for v in keys) or any(
+        n.correct for n in numeric
+    ):
         return Verdict(
             result="correct",
             confidence=1,
