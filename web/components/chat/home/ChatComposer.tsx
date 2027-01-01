@@ -1824,7 +1824,28 @@ export default memo(function ChatComposer({
                           type="button"
                           disabled={bgDisabled}
                           aria-label={t("Run in background")}
-                          onClick={() => onRunInBackground(draftTextRef.current)}
+                          onClick={() => {
+                            const text = draftTextRef.current;
+                            if (!text.trim()) return;
+                            onRunInBackground(text);
+                            if (draftPersistence && restoredDraftRef.current && !restoreFailedRef.current) {
+                              const location = draftLocationRef.current ?? currentWorkspaceDraftLocation();
+                              void enqueueDraftWrite(() => saveWorkspaceDraft(
+                                { text: "", attachments: [] },
+                                location.workspaceId,
+                                location.pathname,
+                              )).catch(() => {});
+                            }
+                            setHasContent(false);
+                            suppressDraftSaveRef.current = true;
+                            inputHandleRef.current?.clear();
+                            draftTextRef.current = "";
+                            queueMicrotask(() => {
+                              suppressDraftSaveRef.current = false;
+                            });
+                            cancelDraftSave();
+                            focusTextarea();
+                          }}
                           className="inline-flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent disabled:hover:text-[var(--muted-foreground)]"
                         >
                           <Sparkles size={14} strokeWidth={1.8} />

@@ -958,3 +958,51 @@ async def test_confirm_on_non_background_mode_omits_background_choice(
     assert confirmation.get("capability") == "deep_solve"
     assert confirmation.get("choices") == ["foreground", "chat"]
     await runtime.cancel_turn(turn["id"])
+
+
+@pytest.mark.asyncio
+async def test_parked_confirm_persists_user_message_and_title_before_resume(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from deeptutor.runtime.capability_routing import mode_preferences
+
+    monkeypatch.setattr(
+        mode_preferences,
+        "load_runtime_mode_preferences",
+        lambda: {"deep_research": {"enabled": True, "require_confirm": True}},
+    )
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "parked-persist.db"))
+    prompt = "Write a deep research report on quantum computing"
+    session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": prompt,
+            "session_id": None,
+            "capability": "chat",
+            "auto_route": True,
+            "tools": [],
+            "knowledge_bases": [],
+            "attachments": [],
+            "language": "en",
+            "config": {},
+        }
+    )
+    parked = None
+    for _ in range(50):
+        events = await runtime.store.get_turn_events(turn["id"], after_seq=0)
+        parked = next((e for e in events if e["type"] == "wait_for_input"), None)
+        if parked is not None:
+            break
+        await asyncio.sleep(0.02)
+    assert parked is not None
+
+    messages_while_parked = await runtime.store.get_messages(session["id"])
+    user_rows = [m for m in messages_while_parked if m.get("role") == "user"]
+    assert len(user_rows) == 1
+    assert user_rows[0]["content"] == prompt
+
+    reloaded_session = await runtime.store.get_session(session["id"])
+    assert reloaded_session is not None
+    assert str(reloaded_session.get("title") or "").strip() == prompt
+
+    await runtime.cancel_turn(turn["id"])

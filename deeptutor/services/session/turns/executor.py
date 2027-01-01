@@ -610,11 +610,55 @@ class TurnExecutor:
                 for r in attachment_records
             ]
 
+            new_user_message_id: int | str | None = None
             route = payload.get("capability_route")
             if isinstance(route, dict) and route.get("outcome") == "confirm":
                 from deeptutor.services.session.background_tasks import (
                     BACKGROUND_CAPABILITIES,
                 )
+
+                if persist_user_message:
+                    parent_kwargs: dict[str, Any] = (
+                        {"parent_message_id": branch_parent_id}
+                        if branch_parent_explicit or branch_parent_id is not None
+                        else {}
+                    )
+                    new_user_message_id = await self.store.add_message(
+                        session_id=session_id,
+                        role="user",
+                        content=raw_user_content,
+                        capability=capability_name,
+                        attachments=persisted_attachment_records,
+                        metadata={
+                            "turn_id": turn_id,
+                            "capability_route": dict(route),
+                        },
+                        **parent_kwargs,
+                    )
+                    fallback_title = " ".join(raw_user_content.split())[:60]
+                    if fallback_title:
+                        session_row = await self.store.get_session(session_id)
+                        existing_title = str((session_row or {}).get("title") or "").strip()
+                        if existing_title.lower() in {
+                            "",
+                            "new chat",
+                            "new conversation",
+                            "untitled",
+                            "untitled session",
+                            "新对话",
+                        }:
+                            with contextlib.suppress(Exception):
+                                if await self.store.update_session_title(
+                                    session_id, fallback_title
+                                ):
+                                    await self._publish_live_event(
+                                        execution,
+                                        StreamEvent(
+                                            type=StreamEventType.SESSION_META,
+                                            source="capability_routing",
+                                            metadata={"title": fallback_title},
+                                        ),
+                                    )
 
                 confirm_target = str(route.get("suggested_capability") or "deep_research")
                 confirm_choices = (
@@ -756,6 +800,87 @@ class TurnExecutor:
                 execution.payload = payload
                 request_config = dict(payload.get("config", {}) or {})
 
+            launch_fast = payload.get("background_launch")
+            if isinstance(launch_fast, dict) and launch_fast.get("session_id"):
+                if persist_user_message and new_user_message_id is None:
+                    parent_kwargs: dict[str, Any] = (
+                        {"parent_message_id": branch_parent_id}
+                        if branch_parent_explicit or branch_parent_id is not None
+                        else {}
+                    )
+                    new_user_message_id = await self.store.add_message(
+                        session_id=session_id,
+                        role="user",
+                        content=raw_user_content,
+                        capability=capability_name,
+                        attachments=persisted_attachment_records,
+                        metadata={
+                            "turn_id": turn_id,
+                            "background_task": dict(launch_fast),
+                        },
+                        **parent_kwargs,
+                    )
+                from deeptutor.services.i18n import t
+
+                moved = t(
+                    "background.moved",
+                    "Moved to background. You can keep chatting while this task runs.",
+                    language=str(payload.get("language") or "en"),
+                )
+                content_ev = StreamEvent(
+                    type=StreamEventType.CONTENT,
+                    source="background_task",
+                    content=moved,
+                    metadata={"background_task": dict(launch_fast)},
+                )
+                published_content = await self._publish_live_event(execution, content_ev)
+                assistant_events.append(published_content)
+                parent_link: dict[str, Any] = {}
+                if new_user_message_id is not None:
+                    parent_link["parent_message_id"] = new_user_message_id
+                elif branch_parent_id is not None:
+                    parent_link["parent_message_id"] = branch_parent_id
+                assistant_message_id = await self.store.add_message(
+                    session_id=session_id,
+                    role="assistant",
+                    content=moved,
+                    capability=capability_name,
+                    events=assistant_events,
+                    metadata={"background_task": dict(launch_fast)},
+                    **parent_link,
+                )
+                await self.store.link_turn_message(turn_id, assistant_message_id)
+                done_meta: dict[str, Any] = {
+                    "status": "completed",
+                    "background_task": dict(launch_fast),
+                }
+                if new_user_message_id is not None:
+                    done_meta["user_message_id"] = new_user_message_id
+                if assistant_message_id is not None:
+                    done_meta["assistant_message_id"] = assistant_message_id
+                if isinstance(payload.get("capability_route"), dict):
+                    done_meta["capability_route"] = dict(payload["capability_route"])
+                await self._flush_buffered_events(execution)
+                transitioned = await self._transition_execution(
+                    execution,
+                    "completed",
+                    None,
+                )
+                if not transitioned:
+                    execution.lease_lost = True
+                    raise asyncio.CancelledError
+                await self._publish_live_event(
+                    execution,
+                    StreamEvent(
+                        type=StreamEventType.DONE,
+                        source="background_task",
+                        metadata=done_meta,
+                    ),
+                )
+                stream_done_sent = True
+                await self._flush_buffered_events(execution)
+                return
+
             effective_route = payload.get("capability_route")
             if (
                 isinstance(effective_route, dict)
@@ -789,6 +914,12 @@ class TurnExecutor:
                     == str(payload.get("regenerated_from_message_id"))
                 ):
                     prior_user_messages.pop()
+                if new_user_message_id is not None and prior_user_messages:
+                    prior_user_messages = [
+                        item
+                        for item in prior_user_messages
+                        if str(item.get("id")) != str(new_user_message_id)
+                    ]
 
             # Images attached in earlier turns of this conversation stay
             # readable (#1438): re-attach them (URL-only; the multimodal layer
@@ -881,7 +1012,9 @@ class TurnExecutor:
                     on_event=_emit_context_event,
                     leaf_message_id=branch_parent_id,
                     current_message_id=(
-                        payload.get("regenerated_from_message_id") if is_regenerate else None
+                        payload.get("regenerated_from_message_id")
+                        if is_regenerate
+                        else new_user_message_id
                     ),
                     **(
                         {"request_guard": True}
@@ -1218,8 +1351,7 @@ class TurnExecutor:
             # SQLite returns integer rowids; PocketBase returns its string
             # record ids. Both are opaque to this layer — they only flow into
             # ``parent_message_id`` chaining and the DONE reconcile metadata.
-            new_user_message_id: int | str | None = None
-            if persist_user_message:
+            if persist_user_message and new_user_message_id is None:
                 # Match the exact branch that supplied the history. This also
                 # preserves the link on stores without SQLite's auto-append.
                 parent_kwargs: dict[str, Any] = (

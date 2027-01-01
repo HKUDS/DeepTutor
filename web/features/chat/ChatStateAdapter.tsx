@@ -604,6 +604,7 @@ type Action =
   | { type: "POP_LAST_ASSISTANT"; key: string }
   | { type: "RESTORE_ASSISTANT"; key: string; message: MessageItem }
   | { type: "STREAM_START"; key: string; startedAt: number; capability?: string | null; parentMessageId?: MessageId | null }
+  | { type: "RESUME_PARKED_TURN"; key: string }
   | { type: "QUEUE_MESSAGE"; key: string; message: QueuedMessage }
   | { type: "OFFER_QUEUED"; key: string; ids: string[]; turnId: string }
   | { type: "DROP_QUEUED"; key: string; ids: string[] }
@@ -1322,6 +1323,23 @@ function reduce(state: ProviderState, action: Action): ProviderState {
         },
       };
     }
+    case "RESUME_PARKED_TURN": {
+      const session = state.sessions[action.key];
+      if (!session || session.isStreaming) return state;
+      return {
+        ...state,
+        sessions: {
+          ...state.sessions,
+          [action.key]: {
+            ...session,
+            isStreaming: true,
+            status: "running",
+            submissionBaseStatus: "running",
+            updatedAt: Date.now(),
+          },
+        },
+      };
+    }
     case "STREAM_TOUCH": {
       const session = state.sessions[action.key];
       if (!session) return state;
@@ -1388,12 +1406,25 @@ function reduce(state: ProviderState, action: Action): ProviderState {
         capability,
         ...(capabilityRoute ? { capabilityRoute } : {}),
       };
+      const resumedFromParked =
+        !session.isStreaming &&
+        Boolean(session.activeTurnId) &&
+        action.event.type !== "wait_for_input" &&
+        action.event.type !== "done" &&
+        (!action.event.turn_id || action.event.turn_id === session.activeTurnId);
       return {
         ...state,
         sessions: {
           ...state.sessions,
           [action.key]: {
             ...session,
+            ...(resumedFromParked
+              ? {
+                  isStreaming: true,
+                  status: "running" as const,
+                  submissionBaseStatus: "running" as const,
+                }
+              : {}),
             messages: msgs,
             queuedMessages: read.length
               ? (session.queuedMessages ?? []).filter((queued) => !read.includes(queued.id))
@@ -2357,6 +2388,7 @@ export function ChatStateAdapterProvider({
   // stream (no assistant row is persisted until the turn settles), so opening
   // the conversation must replay that stream or the card is unreachable.
   const resumedParkedTurnsRef = useRef<Set<string>>(new Set());
+  const backgroundTurnIdsBySessionRef = useRef<Map<string, Set<string>>>(new Map());
   const traceCacheRef = useRef<TraceCache>(new TraceCache());
   const traceRequestsRef = useRef<Map<string, AbortController>>(new Map());
   // Forward-declared so ``handleRunnerEvent`` (created above
@@ -2661,9 +2693,11 @@ export function ChatStateAdapterProvider({
         }
         if (event.type === "done" || event.type === "error") {
           if (sessionId) {
+            backgroundTurnIdsBySessionRef.current.get(sessionId)?.delete(childTurnId);
             loadSessionRef.current?.(sessionId, { revalidate: true }).catch(() => {
               /* non-fatal — local state remains usable */
             });
+            refreshBackgroundTasks(sessionId);
           }
         }
         return;
@@ -2886,8 +2920,18 @@ export function ChatStateAdapterProvider({
         const parentSessionId = stateRef.current.sessions[effectiveKey]?.sessionId;
         if (childTurnId) {
           const runner = ensureRunner(effectiveKey, false);
-          runner.backgroundTurnIds = runner.backgroundTurnIds ?? new Set();
-          runner.backgroundTurnIds.add(childTurnId);
+          if (parentSessionId) {
+            let activeIds = backgroundTurnIdsBySessionRef.current.get(parentSessionId);
+            if (!activeIds) {
+              activeIds = new Set();
+              backgroundTurnIdsBySessionRef.current.set(parentSessionId, activeIds);
+            }
+            activeIds.add(childTurnId);
+            runner.backgroundTurnIds = activeIds;
+          } else {
+            runner.backgroundTurnIds = runner.backgroundTurnIds ?? new Set();
+            runner.backgroundTurnIds.add(childTurnId);
+          }
           runner.client.send({
             type: "subscribe_turn",
             turn_id: childTurnId,
@@ -4119,7 +4163,7 @@ export function ChatStateAdapterProvider({
         }
         dispatch({
           type: "STREAM_START", key, startedAt: Date.now() / 1000,
-          capability: effectiveCapability,
+          capability: options?.backgroundTask ? "chat" : effectiveCapability,
           ...(session.navigationBranches && options?.displayUserMessage === false && options?.persistUserMessage === false
             ? { parentMessageId: localParentId }
             : {}),
@@ -4575,7 +4619,11 @@ export function ChatStateAdapterProvider({
         : newCommandId();
       runner.replyCommand = { fingerprint, commandId };
       message.command_id = commandId;
-      return sendThroughRunner(key, message, { awaitAck: true });
+      const sent = await sendThroughRunner(key, message, { awaitAck: true });
+      if (sent && !stateRef.current.sessions[key]?.isStreaming) {
+        dispatch({ type: "RESUME_PARKED_TURN", key });
+      }
+      return sent;
     },
     [ensureRunner, sendThroughRunner],
   );

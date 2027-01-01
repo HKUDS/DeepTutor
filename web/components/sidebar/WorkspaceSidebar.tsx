@@ -84,6 +84,10 @@ export default function WorkspaceSidebar() {
   const [sessionsFailed, setSessionsFailed] = useState(false);
   const hasLoadedSessionsRef = useRef(false);
   const refreshRequestRef = useRef(0);
+  const selectedSessionIdRef = useRef(selectedSessionId);
+  useEffect(() => {
+    selectedSessionIdRef.current = selectedSessionId;
+  }, [selectedSessionId]);
 
   const refreshSessions = useCallback(async () => {
     const request = ++refreshRequestRef.current;

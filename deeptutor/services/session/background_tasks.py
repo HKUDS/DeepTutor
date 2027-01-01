@@ -22,7 +22,7 @@ _ZH_DIGIT_MAP = {
     "十": 10,
 }
 _QUIZ_COUNT_PATTERNS = (
-    re.compile(r"\b(\d{1,2})\s*(?:-\s*)?(?:quiz\s+)?questions?\b", re.IGNORECASE),
+    re.compile(r"\b(\d{1,2})\s*(?:-\s*)?(?:quiz\s+)?(?:questions?|preguntas?)\b", re.IGNORECASE),
     re.compile(r"(\d{1,2})\s*(?:道|题|題|問|问|문제)"),
     re.compile(r"([一二两兩三四五六七八九十])\s*(?:道|题|題|問|问)"),
 )

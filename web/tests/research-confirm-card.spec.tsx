@@ -6,6 +6,7 @@ import ResearchConfirmCard, {
   readResearchConfirmation,
 } from "@/components/chat/home/ResearchConfirmCard";
 import { ChatMessageList } from "@/features/chat/messages";
+import { pendingAskUserKeyInMessages } from "@/lib/ask-user-state";
 import type { ParallelTaskOverview } from "@/lib/session-api";
 
 initI18n("en");
@@ -210,5 +211,63 @@ describe("research confirmation card", () => {
         "Choose whether to run it in this conversation or stay in Chat.",
       ),
     ).toBeVisible();
+  });
+
+  it("includes research_confirmation in pendingAskUserKeyInMessages fingerprints", () => {
+    const k1 = pendingAskUserKeyInMessages(
+      [
+        {
+          events: [
+            {
+              type: "wait_for_input",
+              source: "capability_routing",
+              stage: "responding",
+              content: "",
+              session_id: "s1",
+              turn_id: "turn-a",
+              seq: 1,
+              timestamp: 0,
+              metadata: {
+                research_confirmation: {
+                  turn_id: "turn-a",
+                  status: "waiting_input",
+                  choices: ["background", "foreground", "chat"],
+                },
+              },
+            },
+          ],
+        },
+      ],
+      "turn-a",
+    );
+    const k2 = pendingAskUserKeyInMessages(
+      [
+        {
+          events: [
+            {
+              type: "wait_for_input",
+              source: "capability_routing",
+              stage: "responding",
+              content: "",
+              session_id: "s1",
+              turn_id: "turn-b",
+              seq: 1,
+              timestamp: 0,
+              metadata: {
+                research_confirmation: {
+                  turn_id: "turn-b",
+                  status: "waiting_input",
+                  choices: ["background", "foreground", "chat"],
+                },
+              },
+            },
+          ],
+        },
+      ],
+      "turn-b",
+    );
+    expect(k1).toContain("confirm:turn-a");
+    expect(k2).toContain("confirm:turn-b");
+    expect(k1).not.toBe(k2);
   });
 });

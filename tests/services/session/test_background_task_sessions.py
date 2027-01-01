@@ -735,3 +735,9 @@ async def test_concurrent_background_launches_respect_limit_and_retry_refreshes_
     ) or []
     assert any("new parent context turn" in str(item.get("content") or "") for item in recent)
     captured["hold"].set()
+
+
+def test_extract_requested_question_count_supports_spanish() -> None:
+    from deeptutor.services.session.background_tasks import extract_requested_question_count
+
+    assert extract_requested_question_count("Genera 3 preguntas sobre fotosíntesis") == 3

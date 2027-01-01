@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from deeptutor.runtime.capability_routing.config_loader import (
     get_routing_configuration,
     load_routing_configuration,
@@ -136,3 +138,38 @@ def test_missing_damaged_or_unrecognized_config_falls_back(tmp_path: Path) -> No
     assert decision.capability == "chat"
     assert decision.auto_routed is False
     reset_routing_configuration()
+
+
+@pytest.mark.parametrize(
+    ("prompt", "language", "expected_cap", "expected_outcome"),
+    [
+        ("请深度研究量子计算发展现状并生成报告", "zh", "deep_research", "confirm"),
+        ("一步步详细求解 x^2 - 5x + 6 = 0", "zh", "deep_solve", "route"),
+        ("Generate a 5-question quiz on HTTP caching", "en", "deep_question", "route"),
+        ("Draw a flowchart of OAuth2 authorization", "en", "visualize", "route"),
+        ("不要出题，只用两句话解释什么是二分查找", "zh", "chat", "abstain"),
+        ("What is deep research?", "en", "chat", "abstain"),
+    ],
+)
+def test_v4_rule_coverage_and_negation_guards(
+    prompt: str, language: str, expected_cap: str, expected_outcome: str
+) -> None:
+    router = CapabilityRouter()
+    signals = collect_routing_signals(
+        {
+            "content": prompt,
+            "capability": "chat",
+            "auto_route": True,
+            "language": language,
+        },
+        global_auto_route=True,
+        interactive=True,
+        entry_kind="web",
+        semantic_enabled=False,
+    )
+    decision = router.decide(signals)
+    assert decision.outcome == expected_outcome
+    if expected_outcome == "confirm":
+        assert decision.suggested_capability == expected_cap
+    else:
+        assert decision.capability == expected_cap

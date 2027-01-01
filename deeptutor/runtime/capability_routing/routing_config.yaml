@@ -69,7 +69,7 @@ rules:
   - id: quiz.generate_set.en
     capability: deep_question
     language: en
-    regex: '\b(?:generate|create|make|write|give me|produce)\b[^.!?\n]{0,80}\bquiz questions?\b|\bquiz me\b[^.!?\n]{0,60}\b(?:questions?|\d+)\b'
+    regex: '\b(?:generate|create|make|write|give me|produce)\b[^.!?\n]{0,80}\b(?:quiz questions?|\d+\s*-\s*question\s+quiz|quiz\s+on\b)|\bquiz me\b[^.!?\n]{0,60}\b(?:questions?|\d+)\b'
     exclude_patterns: ['what is a quiz']
     reason: The user explicitly asked to generate a quiz question set.
     risk: medium
@@ -120,7 +120,7 @@ rules:
   - id: solve.complete_steps.zh
     capability: deep_solve
     language: zh
-    regex: '(?:完整解题步骤|按步骤求解|给出完整解题|分步求解|完整的解题步骤|帮我解题|给我解题|解题并|详细解答|分步解答|一步步(?:解|求解|解答|算|推导)|完整解答|帮我解这道题|求解过程)'
+    regex: '(?:完整解题步骤|按步骤求解|给出完整解题|分步求解|完整的解题步骤|帮我解题|给我解题|解题并|详细解答|分步解答|一步步(?:详细|完整|逐步)?(?:解|求解|解答|算|推导)|完整解答|帮我解这道题|求解过程)'
     exclude_patterns: ['这是什么意思', '帮我看看这题']
     reason: The user explicitly asked for a complete step-by-step solution.
     risk: medium
@@ -157,7 +157,7 @@ rules:
   - id: visualize.draw_or_animate.en
     capability: visualize
     language: en
-    regex: '\b(?:draw|sketch)\b[^.!?\n]{0,40}\b(?:diagram|figure|graph|chart|animation)\b|\b(?:animate|visuali[sz]e)\b|\b(?:make|create|build|generate)\b[^.!?\n]{0,40}(?<!math )(?<!mathematical )\b(?:animation|interactive page)\b'
+    regex: '\b(?:draw|sketch)\b[^.!?\n]{0,40}\b(?:diagram|figure|graph|chart|flowchart|mind\s*map|animation)\b|\b(?:animate|visuali[sz]e)\b|\b(?:make|create|build|generate)\b[^.!?\n]{0,40}(?<!math )(?<!mathematical )\b(?:animation|interactive page)\b'
     exclude_patterns: ['explain this process', 'describe the image', 'describe this image']
     reason: The user explicitly asked to draw, animate, or produce a visualization.
     risk: medium
@@ -208,7 +208,7 @@ rules:
   - id: research.report.zh
     capability: deep_research
     language: zh
-    regex: '(?:写一份|撰写|做一份|生成一份).{0,16}(?:深度调研报告|调研报告|深度研究报告|研究报告)|深度调研报告|深度研究报告|做(?:一份|个)深度研究|深入研究.{0,24}(?:报告|主题)'
+    regex: '(?:写一份|撰写|做一份|生成一份).{0,16}(?:深度调研报告|调研报告|深度研究报告|研究报告)|深度调研报告|深度研究报告|做(?:一份|个)深度研究|(?:深度|深入)研究.{0,24}(?:报告|主题|现状|发展)'
     exclude_patterns: ['查一篇论文', '搜索论文', '查一下论文', '查一下']
     reason: The user explicitly asked for a deep research report.
     risk: high

@@ -10,6 +10,10 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+vi.mock("@/hooks/useAuthStatus", () => ({
+  useAuthStatus: () => ({ learningPolicy: null }),
+}));
+
 vi.mock("@/lib/workspace-drafts", () => ({
   currentWorkspaceDraftLocation: () => ({ workspaceId: "", pathname: "/chat" }),
   readWorkspaceDraft: vi.fn().mockResolvedValue(null),
@@ -92,7 +96,6 @@ function Harness({
       onSelectAgentsPicker={() => {}}
       onSelectQuestionBankPicker={() => {}}
       onSelectPersonaPicker={() => {}}
-      onSelectMemoryPicker={() => {}}
       onClearPersona={() => {}}
       onToggleMemoryFile={() => {}}
       onSend={() => {}}
@@ -130,12 +133,14 @@ describe("explicit background launch", () => {
     );
     const btn = screen.getByRole("button", { name: "Run in background" });
     expect(btn).toBeDisabled();
-    fireEvent.change(screen.getByRole("textbox"), {
+    const input = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.change(input, {
       target: { value: `Run ${value} in background` },
     });
     expect(btn).toBeEnabled();
     fireEvent.click(btn);
     expect(onRunInBackground).toHaveBeenCalledWith(`Run ${value} in background`);
+    expect(input.value).toBe("");
   });
 
   it("hides Run in background for ordinary Chat", () => {

@@ -170,9 +170,17 @@ export function pendingAskUserKeyInMessages(
   messages: MessageWithEvents[],
   turnId?: string | null,
 ): string {
-  return JSON.stringify(messages
-    .map((message) => [...pendingCards(message.events, turnId, false)])
-    .filter((keys) => keys.length > 0));
+  return JSON.stringify(
+    messages
+      .map((message) => {
+        const keys = [...pendingCards(message.events, turnId, false)];
+        if (hasPendingResearchConfirm(message.events)) {
+          keys.push(`confirm:${turnId ?? "active"}`);
+        }
+        return keys;
+      })
+      .filter((keys) => keys.length > 0),
+  );
 }
 
 /**
