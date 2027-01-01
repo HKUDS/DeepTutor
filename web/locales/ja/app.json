@@ -4366,6 +4366,7 @@
   "references": "参照",
   "That question is no longer waiting for an answer, so this was sent as a new message.": "その質問はすでに回答待ちではないため、新しいメッセージとして送信しました。",
   "A knowledge base name cannot contain {{chars}} — these separate paths and URLs.": "ナレッジベース名に {{chars}} は使用できません。これらはパスや URL の区切りとして使われます。",
+  "Select text on one PDF page for this action.": "この操作では、PDF の1ページ内のテキストを選択してください。",
   "Select text in the document first.": "先にドキュメント内のテキストを選択してください。",
   "Watch videos with a grounded AI companion.": "根拠に基づく AI と一緒に動画を視聴します。",
   "Conversation": "会話",

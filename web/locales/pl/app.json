@@ -4380,6 +4380,7 @@
   "references": "odniesienia",
   "That question is no longer waiting for an answer, so this was sent as a new message.": "To pytanie już nie czeka na odpowiedź, więc zostało wysłane jako nowa wiadomość.",
   "A knowledge base name cannot contain {{chars}} — these separate paths and URLs.": "Nazwa bazy wiedzy nie może zawierać {{chars}} — te symbole oddzielają ścieżki i adresy URL.",
+  "Select text on one PDF page for this action.": "Aby wykonać tę czynność, zaznacz tekst na jednej stronie pliku PDF.",
   "Select text in the document first.": "Najpierw zaznacz tekst w dokumencie.",
   "Watch videos with a grounded AI companion.": "Oglądaj filmy z asystentem AI opierającym odpowiedzi na materiale źródłowym.",
   "Conversation": "Rozmowa",

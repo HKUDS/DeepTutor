@@ -1,5 +1,5 @@
 {
-  "fingerprint": "7bf76cc780169ff315061748cdd239be1e4af23c87ddc2f34ffff6f3c481aae2",
+  "fingerprint": "3abf42da31864065f969a2689201b9e231c361b3dcce606befe702d5012d6c6c",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3088,6 +3088,14 @@
       {
         "path": "/materials/{material_id}/annotations",
         "name": "save_annotation",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/materials/{material_id}/annotations/pdf-highlights",
+        "name": "save_pdf_highlights",
         "kind": "http",
         "methods": [
           "PUT"

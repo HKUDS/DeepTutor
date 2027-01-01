@@ -4486,6 +4486,7 @@
   "references": "引用",
   "That question is no longer waiting for an answer, so this was sent as a new message.": "這道題已經不再等待作答，所以這條內容作為新訊息傳送了。",
   "A knowledge base name cannot contain {{chars}} — these separate paths and URLs.": "知識庫名稱不能包含 {{chars}} —— 這些字元會切斷路徑和 URL。",
+  "Select text on one PDF page for this action.": "此操作請在單一 PDF 頁面內選取文字。",
   "Select text in the document first.": "請先在文件中選取文字。",
   "Watch videos with a grounded AI companion.": "與有出處依據的 AI 夥伴一起觀看影片。",
   "Conversation": "對話",
