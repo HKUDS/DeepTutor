@@ -1136,7 +1136,9 @@
           "format": {
             "enum": [
               "csv",
+              "xlsx",
               "json",
+              "md",
               "anki"
             ],
             "title": "Format",
