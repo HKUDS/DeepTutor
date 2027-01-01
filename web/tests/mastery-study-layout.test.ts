@@ -14,8 +14,8 @@ function source(file: string): string {
  * render, before the bare `/sessions` route can initialise its new session.
  */
 test("the mastery study route provides every shared chat viewer context", () => {
-  const layout = source("app/(workspace)/layout.tsx");
-  const sessionLayout = source("app/(workspace)/learning/mastery/[pathId]/sessions/layout.tsx");
+  const layout = source("app/(shell)/layout.tsx");
+  const sessionLayout = source("app/(shell)/(workspace)/learning/mastery/[pathId]/sessions/layout.tsx");
   assert.doesNotMatch(sessionLayout, /ChatRuntimeProvider|ReadingProvider|WatchingProvider/);
   assert.match(sessionLayout, /<QuizFollowupProvider>/);
   assert.match(sessionLayout, /<GeogebraTabProvider>/);
@@ -35,4 +35,10 @@ test("mastery study exposes the shared transcript navigation and save actions", 
   assert.match(study, /<SaveToNotebookModal/);
   assert.match(study, /aria-label=\{t\("Save to Notebook"\)\}/);
   assert.match(study, /source: "mastery_path"/);
+});
+
+test("mastery study defers the prerequisite panel until it is needed", () => {
+  const study = source("components/space/learning/MasteryStudy.tsx");
+  assert.match(study, /import\(["']\.\/PrerequisiteCheckPanel["']\)/);
+  assert.doesNotMatch(study, /from\s+["']\.\/PrerequisiteCheckPanel["']/);
 });

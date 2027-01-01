@@ -9,15 +9,22 @@ from __future__ import annotations
 import asyncio
 import base64
 from collections.abc import Awaitable, Callable
+from contextlib import AsyncExitStack
 import re
 import secrets
 import string
 from typing import Any
 
-from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse, ToolCallRequest
+from deeptutor.services.llm.provider_core.base import (
+    LLMProvider,
+    LLMResponse,
+    ToolCallRequest,
+    last_cache_breakpoint,
+)
 from deeptutor.services.llm.provider_core.tool_arguments import load_tool_arguments
 from deeptutor.services.llm.reasoning_params import minimax_reasoning_kwargs
 from deeptutor.services.llm.stream_timeout import get_stream_idle_timeout_seconds
+from deeptutor.services.llm.thinking_levels import nearest_level, vendor_levels
 from deeptutor.services.llm.types import CONTEXT_LENGTH_EXCEEDED_FINISH
 from deeptutor.services.provider_registry import ANTHROPIC_EFFORT_BASED_FAMILIES
 from deeptutor.services.session.provider_response_state import (
@@ -26,10 +33,7 @@ from deeptutor.services.session.provider_response_state import (
 
 _ALNUM = string.ascii_letters + string.digits
 
-# reasoning_effort values that mean "thinking off" (see services/config
-# reasoning_params). On effort-based families the correct off/default
-# expression is omitting the `thinking` param entirely — explicit
-# `{type: "disabled"}` is itself rejected on Fable 5.
+# reasoning_effort values that mean "thinking off" (see reasoning_params).
 _THINKING_OFF_EFFORTS: frozenset[str] = frozenset({"none", "minimal", "minimum"})
 
 
@@ -43,6 +47,11 @@ DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5"
 # Anthropic has a single top-level system prompt, so such a message is sent in
 # place as user text under this label.
 SYSTEM_NOTE_LABEL = "[System note]"
+
+
+# The API's refusal of a replayed thinking block, and the message it names.
+_REJECTED_THINKING_MARKER = "Invalid `signature` in `thinking` block"
+_REJECTED_THINKING_INDEX = re.compile(r"messages\.(\d+)\.content\.\d+")
 
 
 class AnthropicProvider(LLMProvider):
@@ -84,20 +93,65 @@ class AnthropicProvider(LLMProvider):
             client_kw["default_headers"] = extra_headers
         self._client = AsyncAnthropic(**client_kw)
 
-    @classmethod
-    def _handle_error(cls, e: Exception) -> LLMResponse:
+    @staticmethod
+    def _error_text(e: Exception) -> str:
         payload = (
             getattr(e, "body", None)
             or getattr(e, "doc", None)
             or getattr(getattr(e, "response", None), "text", None)
         )
-        payload_text = (
-            payload if isinstance(payload, str) else str(payload) if payload is not None else ""
-        )
+        return payload if isinstance(payload, str) else str(payload) if payload is not None else ""
+
+    @classmethod
+    def _without_rejected_thinking(
+        cls, kwargs: dict[str, Any], e: Exception
+    ) -> dict[str, Any] | None:
+        """The same request without the thinking blocks the API just refused.
+
+        A signed thinking block is bound to everything sent before it. A turn
+        that rewrites an earlier message after the block was made (a replaced
+        lesson packet, a folded context checkpoint, a compacted history) sends
+        a block whose signature no longer matches, and the API answers 400
+        naming the first one. Every later block was signed over the same
+        rewritten content, so those go too; earlier ones still verify and
+        stay. Returns ``None`` when the error is something else.
+        """
+        text = cls._error_text(e) or str(e)
+        if _REJECTED_THINKING_MARKER not in text:
+            return None
+        named = _REJECTED_THINKING_INDEX.search(text)
+        first = int(named.group(1)) if named else 0
+        messages: list[dict[str, Any]] = []
+        dropped = False
+        for index, msg in enumerate(kwargs.get("messages") or []):
+            content = msg.get("content")
+            if index >= first and msg.get("role") == "assistant" and isinstance(content, list):
+                kept = [
+                    block
+                    for block in content
+                    if not (
+                        isinstance(block, dict)
+                        and block.get("type") in {"thinking", "redacted_thinking"}
+                    )
+                ]
+                if len(kept) != len(content):
+                    dropped = True
+                    msg = {**msg, "content": kept or [{"type": "text", "text": "(empty)"}]}
+            messages.append(msg)
+        return {**kwargs, "messages": messages} if dropped else None
+
+    @classmethod
+    def _handle_error(cls, e: Exception) -> LLMResponse:
+        from anthropic import APIStatusError
+
+        status_code = cls._status_code_from_exception(e) if isinstance(e, APIStatusError) else None
+        # An error event inside an open stream carries the stream's own 200.
+        status = f"HTTP {status_code}: " if status_code is not None and status_code >= 400 else ""
+        payload_text = cls._error_text(e)
         msg = (
-            f"Error: {payload_text.strip()[:500]}"
+            f"Error: {status}{payload_text.strip()[:500]}"
             if payload_text.strip()
-            else f"Error calling LLM: {e}"
+            else f"Error calling LLM: {status}{e}"
         )
         return LLMResponse(content=msg, finish_reason="error")
 
@@ -127,8 +181,9 @@ class AnthropicProvider(LLMProvider):
         """
         leading: list[Any] = []
         raw: list[dict[str, Any]] = []
+        breakpoint_at = last_cache_breakpoint(messages)
 
-        for msg in messages:
+        for index, msg in enumerate(messages):
             role = msg.get("role", "")
             content = msg.get("content")
 
@@ -153,12 +208,14 @@ class AnthropicProvider(LLMProvider):
                 continue
 
             if role == "user":
-                raw.append(
-                    {
-                        "role": "user",
-                        "content": self._convert_user_content(content),
-                    }
-                )
+                blocks = self._convert_user_content(content)
+                # Mark it here: merging adjacent user messages below would
+                # otherwise lose where the reusable part of the request ends.
+                if index == breakpoint_at and self._supports_prompt_caching:
+                    if isinstance(blocks, str):
+                        blocks = [{"type": "text", "text": blocks}]
+                    blocks[-1] = {**blocks[-1], "cache_control": {"type": "ephemeral"}}
+                raw.append({"role": "user", "content": blocks})
                 continue
 
         system: str | list[dict[str, Any]] = ""
@@ -411,7 +468,13 @@ class AnthropicProvider(LLMProvider):
         # Budget them across system + message + tools instead of marking each
         # section independently, which could reach 5+ once enough tools are
         # registered (system + message + 3 tool markers at 11-15 tools).
-        budget = 4
+        # A caller's own breakpoint is already on its block by this point.
+        budget = 4 - sum(
+            "cache_control" in block
+            for message in messages
+            if isinstance(message.get("content"), list)
+            for block in message["content"]
+        )
 
         if isinstance(system, str) and system:
             system = [{"type": "text", "text": system, "cache_control": marker}]
@@ -462,6 +525,8 @@ class AnthropicProvider(LLMProvider):
         temperature: float,
         reasoning_effort: str | None,
         tool_choice: str | dict[str, Any] | None,
+        *,
+        respect_output_ceiling: bool = False,
     ) -> dict[str, Any]:
         model_name = self._strip_prefix(model or self.default_model)
         system, anthropic_msgs = self._convert_messages(self._sanitize_empty_content(messages))
@@ -502,22 +567,39 @@ class AnthropicProvider(LLMProvider):
         if minimax is not None:
             kwargs.update(minimax)
             thinking_enabled = minimax["thinking"]["type"] != "disabled"
-        elif thinking_enabled and effort_based:
-            # These families reject enabled+budget_tokens with a 400 —
-            # adaptive is their only on-mode, so any real effort level maps
-            # to adaptive (no budget headroom needed). Off-sentinels omit
-            # the param entirely.
-            kwargs["thinking"] = {"type": "adaptive"}
+        elif effort_based:
+            # These families reject enabled+budget_tokens with a 400. Adaptive is
+            # their only on-mode and the level goes beside it; the ones that
+            # always think get their lowest level when asked to stop.
+            levels = vendor_levels("anthropic", model_name)
+            level = nearest_level(levels, effort)
+            if level == "none":
+                kwargs["thinking"] = {"type": "disabled"}
+            elif effort:
+                kwargs["thinking"] = {"type": "adaptive"}
+                if level:
+                    kwargs["output_config"] = {"effort": level}
+            # Here it only decides forced tools, which the always-thinking ones refuse.
+            thinking_enabled = levels[0] != "none"
         elif thinking_enabled:
             # The older families are the mirror image: they take
             # enabled+budget_tokens and reject `adaptive`, so a stored
             # `adaptive` lands on the default budget rather than a 400.
             budget_map = {"low": 1024, "medium": 4096, "high": max(8192, max_tokens)}
             budget = budget_map.get(effort, 4096)
-            kwargs["thinking"] = {"type": "enabled", "budget_tokens": budget}
-            kwargs["max_tokens"] = max(max_tokens, budget + 4096)
-            kwargs.setdefault("extra_body", {})["temperature"] = 1.0
-        elif not effort_based:
+            if respect_output_ceiling:
+                # The loop reserved a combined reasoning + answer allowance.
+                # Legacy thinking requires at least 1024 tokens below max_tokens.
+                budget = min(budget, max_tokens - min(4096, max(256, max_tokens // 4)))
+            else:
+                kwargs["max_tokens"] = max(max_tokens, budget + 4096)
+            thinking_enabled = budget >= 1024
+            if thinking_enabled:
+                kwargs["thinking"] = {"type": "enabled", "budget_tokens": budget}
+                kwargs.setdefault("extra_body", {})["temperature"] = 1.0
+            else:
+                kwargs.setdefault("extra_body", {})["temperature"] = temperature
+        else:
             kwargs.setdefault("extra_body", {})["temperature"] = temperature
 
         if anthropic_tools:
@@ -631,6 +713,7 @@ class AnthropicProvider(LLMProvider):
             temperature,
             reasoning_effort,
             tool_choice,
+            respect_output_ceiling=extra_kwargs.pop("respect_output_ceiling", False),
         )
         for key in (
             "deeptutor_session_id",
@@ -643,10 +726,56 @@ class AnthropicProvider(LLMProvider):
             extra_kwargs.pop(key, None)
         kwargs.update({k: v for k, v in extra_kwargs.items() if v is not None})
         try:
-            response = await self._client.messages.create(**kwargs)
+            try:
+                response = await self._client.messages.create(**kwargs)
+            except Exception as e:
+                retry = self._without_rejected_thinking(kwargs, e)
+                if retry is None:
+                    raise
+                response = await self._client.messages.create(**retry)
             return self._parse_response(response)
         except Exception as e:
             return self._handle_error(e)
+
+    async def _stream_once(
+        self,
+        kwargs: dict[str, Any],
+        idle_timeout_s: float,
+        on_content_delta: Callable[[str], Awaitable[None]] | None,
+        on_reasoning_delta: Callable[[str], Awaitable[None]] | None,
+    ) -> LLMResponse:
+        async with AsyncExitStack() as stack:
+            # Only a refusal while opening the request is safe to replay.
+            try:
+                stream = await stack.enter_async_context(self._client.messages.stream(**kwargs))
+            except Exception as exc:
+                retry = self._without_rejected_thinking(kwargs, exc)
+                if retry is None:
+                    raise
+                stream = await stack.enter_async_context(self._client.messages.stream(**retry))
+            # The SDK's accumulated message can be returned after EOF
+            # even if the server never finished sending it.
+            stream_iter = stream.__aiter__()
+            while True:
+                try:
+                    event = await asyncio.wait_for(
+                        stream_iter.__anext__(),
+                        timeout=idle_timeout_s,
+                    )
+                except StopAsyncIteration:
+                    return LLMResponse(
+                        content="Error calling LLM: Anthropic stream ended before message_stop",
+                        finish_reason="error",
+                    )
+                if event.type == "message_stop":
+                    return self._parse_response(event.message)
+                if event.type != "content_block_delta":
+                    continue
+                delta = event.delta
+                if delta.type == "text_delta" and on_content_delta and delta.text:
+                    await on_content_delta(delta.text)
+                elif delta.type == "thinking_delta" and on_reasoning_delta and delta.thinking:
+                    await on_reasoning_delta(delta.thinking)
 
     async def chat_stream(
         self,
@@ -669,6 +798,7 @@ class AnthropicProvider(LLMProvider):
             temperature,
             reasoning_effort,
             tool_choice,
+            respect_output_ceiling=extra_kwargs.pop("respect_output_ceiling", False),
         )
         for key in (
             "deeptutor_session_id",
@@ -682,30 +812,9 @@ class AnthropicProvider(LLMProvider):
         kwargs.update({k: v for k, v in extra_kwargs.items() if v is not None})
         idle_timeout_s = get_stream_idle_timeout_seconds()
         try:
-            async with self._client.messages.stream(**kwargs) as stream:
-                # The SDK's accumulated message can be returned after EOF
-                # even if the server never finished sending it.
-                stream_iter = stream.__aiter__()
-                while True:
-                    try:
-                        event = await asyncio.wait_for(
-                            stream_iter.__anext__(),
-                            timeout=idle_timeout_s,
-                        )
-                    except StopAsyncIteration:
-                        return LLMResponse(
-                            content="Error calling LLM: Anthropic stream ended before message_stop",
-                            finish_reason="error",
-                        )
-                    if event.type == "message_stop":
-                        return self._parse_response(event.message)
-                    if event.type != "content_block_delta":
-                        continue
-                    delta = event.delta
-                    if delta.type == "text_delta" and on_content_delta and delta.text:
-                        await on_content_delta(delta.text)
-                    elif delta.type == "thinking_delta" and on_reasoning_delta and delta.thinking:
-                        await on_reasoning_delta(delta.thinking)
+            return await self._stream_once(
+                kwargs, idle_timeout_s, on_content_delta, on_reasoning_delta
+            )
         except asyncio.TimeoutError:
             return LLMResponse(
                 content=f"Error calling LLM: stream stalled for more than {idle_timeout_s} seconds",

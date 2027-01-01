@@ -4,10 +4,11 @@ import dynamic from 'next/dynamic'
 
 import { useCallback, useMemo, useState, type MouseEvent } from 'react'
 import Link from 'next/link'
-import { ChevronRight, FileText, MoreHorizontal, Pin, Plus } from 'lucide-react'
+import { ArchiveRestore, ChevronRight, FileText, MoreHorizontal, Pin, Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import Tooltip from '@/shared/ui/Tooltip'
 import type { NoteTreeView } from './useNoteNavigation'
+import { archivedRoots, visiblePages } from '../model/page-tree'
 import type { NoteSummary } from '@/lib/notes-api'
 
 const TreeMenu = dynamic(() => import('./NotePageActions').then(module => module.TreeMenu), {
@@ -23,6 +24,7 @@ export default function NotePageTree({
   embedded = false,
   onNavigate,
   onCreate,
+  onArchive,
   onDelete,
   onPin,
 }: {
@@ -35,6 +37,7 @@ export default function NotePageTree({
   onNavigate: (event: MouseEvent<HTMLAnchorElement>, id: string) => void
   onClose?: () => void
   onCreate: (parentId: string | null) => void
+  onArchive?: (page: NoteSummary) => void
   onDelete?: (page: NoteSummary) => void
   onPin?: (page: NoteSummary) => void
 }) {
@@ -49,9 +52,11 @@ export default function NotePageTree({
     trigger: HTMLButtonElement
   } | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
+  const [archivedOpen, setArchivedOpen] = useState(false)
+  const archived = useMemo(() => archivedRoots(pages), [pages])
   const childrenByParent = useMemo(() => {
     const groups = new Map<string | null, NoteSummary[]>()
-    for (const page of pages) {
+    for (const page of visiblePages(pages)) {
       const siblings = groups.get(page.parent_id)
       if (siblings) siblings.push(page)
       else groups.set(page.parent_id, [page])
@@ -76,7 +81,7 @@ export default function NotePageTree({
                 className={`dt-note-tree-row ${page.pinned ? 'is-pinned' : ''} ${page.id === currentId ? 'is-current' : ''}`}
                 style={{ paddingLeft: depth * 14 }}
                 onContextMenu={event => {
-                  if (!onDelete && !onPin) return
+                  if (!onDelete && !onPin && !onArchive) return
                   event.preventDefault()
                   if (busy) return
                   const trigger =
@@ -137,7 +142,7 @@ export default function NotePageTree({
                     <Plus size={14} />
                   </button>
                 </Tooltip>
-                {(onDelete || onPin) && (
+                {(onDelete || onPin || onArchive) && (
                   <button
                     className="dt-note-tree-add"
                     aria-label={t('Page actions for {{page}}', { page: title })}
@@ -163,6 +168,11 @@ export default function NotePageTree({
                   onPin={onPin && (() => {
                     closeMenu()
                     onPin(page)
+                  })}
+                  archived={page.archived}
+                  onArchive={onArchive && (() => {
+                    closeMenu()
+                    onArchive(page)
                   })}
                   onDelete={onDelete && (() => {
                     closeMenu()
@@ -206,6 +216,52 @@ export default function NotePageTree({
       >
         {rows(null, 0)}
       </div>
+      {!!archived.length && (
+        <div className="dt-note-tree-archived">
+          <button
+            className="dt-note-tree-archived-toggle"
+            aria-expanded={archivedOpen}
+            onClick={() => setArchivedOpen(!archivedOpen)}
+          >
+            <ChevronRight size={13} className={archivedOpen ? 'rotate-90' : ''} />
+            {t('Archived pages')}
+            <span>{archived.length}</span>
+          </button>
+          {archivedOpen && (
+            <ul className="dt-note-tree-roots">
+              {archived.map(page => (
+                <li key={page.id}>
+                  <div className={`dt-note-tree-row ${page.id === currentId ? 'is-current' : ''}`}>
+                    <span className="dt-note-tree-toggle" />
+                    <Link
+                      href={`/co-writer/${page.id}`}
+                      onClick={event => onNavigate(event, page.id)}
+                      aria-current={page.id === currentId ? 'page' : undefined}
+                    >
+                      <span className="dt-note-tree-icon" aria-hidden>
+                        {page.icon || <FileText size={15} strokeWidth={1.6} />}
+                      </span>
+                      <span className="truncate">{page.title || t('Untitled')}</span>
+                    </Link>
+                    {onArchive && (
+                      <Tooltip label={t('Restore')}>
+                        <button
+                          className="dt-note-tree-add"
+                          aria-label={`${t('Restore')}: ${page.title || t('Untitled')}`}
+                          disabled={busy}
+                          onClick={() => onArchive(page)}
+                        >
+                          <ArchiveRestore size={14} />
+                        </button>
+                      </Tooltip>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </nav>
   )
 }

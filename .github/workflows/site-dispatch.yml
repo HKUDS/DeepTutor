@@ -14,7 +14,10 @@ on:
     paths:
       - "docs/**"
       - "eduhub/**"
+      - "projects/**"
+      - "scripts/validate_projects.py"
       - "scripts/validate_eduhub.py"
+      - "scripts/catalog_summaries.py"
       - "deeptutor/services/skill/spec.py"
   release:
     types: [published]

@@ -25,14 +25,14 @@ import { useAuthStatus } from '@/hooks/useAuthStatus'
 import { researchOutline } from '../model/research'
 import type { NoteAsk, NoteEditorHandle } from './NoteEditor'
 import './note-workspace.css'
-import NoteTopBar, { type NoteSaveStatus } from './NoteTopBar'
+import NoteTopBar, { type NoteSaveStatus, type NoteStatus } from './NoteTopBar'
 import { useNoteThreads } from './useNoteThreads'
 import { pageDescendants } from '../model/page-tree'
 import { noteDocumentTypes, useNoteImport } from './useNoteImport'
 import { noteDraftKey, restoreNoteDraft, useNoteDestination, type NoteTreeView } from './useNoteNavigation'
 import type { PageAction } from './note-page-mutations'
 import { activeWorkspaceId } from '@/lib/workspace-scope'
-import { inlineText } from '../model/threads'
+import { inlineText, tableText } from '../model/threads'
 import { learningKind } from '../model/learning-kinds'
 const LazyEditor = dynamic(() => import('./NoteEditor'), {
   ssr: false,
@@ -75,6 +75,8 @@ export default function NoteWorkspace({
   const [error, setError] = useState('')
   const [reviewErrors, setReviewErrors] = useState<Record<string, string>>({})
   const [status, setStatus] = useState<NoteSaveStatus>('Saved')
+  const [editorReady, setEditorReady] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [tree, setTreeOpen] = useState(initial?.treeOpen ?? false)
   const treeView = useRef<NoteTreeView>(initial?.treeView ?? { collapsed: new Set<string>(), scrollTop: 0 })
   const latest = useRef<NotePage | null>(initial?.doc ?? null)
@@ -88,6 +90,7 @@ export default function NoteWorkspace({
             title: current.title,
             revision: current.revision,
             pinned: current.pinned,
+            archived: current.archived,
             parent_id: current.parent_id,
             updated_at: current.updated_at,
           }
@@ -244,7 +247,10 @@ export default function NoteWorkspace({
       .catch(err => {
         if (cancelled) return
         if (err.status === 404 && onPageRemoved) onPageRemoved(docId)
-        else setError(String(err))
+        else {
+          setLoadFailed(true)
+          setError(String(err))
+        }
       })
     return () => {
       cancelled = true
@@ -314,6 +320,9 @@ export default function NoteWorkspace({
         const prompt = String(block.props.prompt || '').trim()
         return `${t(learningKind(kind).label)}${prompt ? ` · ${prompt}` : ''}`
       }
+      // A conversation is about the whole table, whichever cell was clicked.
+      if (block.type === 'table')
+        return [t('Table'), tableText(block.content)].filter(Boolean).join(' · ')
       return inlineText(block.content).trim()
     },
     [findBlock, t]
@@ -547,12 +556,21 @@ export default function NoteWorkspace({
     }
   }
   const invalidParents = pageDescendants(pages, docId)
+  // The body arrives after the bar (the page, then the editor's own chunk).
+  const shownStatus: NoteStatus = !page
+    ? loadFailed
+      ? 'Load failed'
+      : 'Loading…'
+    : !editorReady && status === 'Saved'
+      ? 'Loading…'
+      : status
   const pendingAction = useRef<PageAction | null>(null)
   const changePage = async (action: PageAction) => {
     if (pendingAction.current && !('open' in pendingAction.current)) return
     pendingAction.current = action
     const workspace = activeWorkspaceId()
     const hold = 'pin' in action ? action.pin.id === docId :
+      'archive' in action ? action.archive.id === docId || action.archive.id === latest.current?.parent_id :
       !('remove' in action) || action.remove.id === docId || action.remove.id === latest.current?.parent_id
     setHoldDocument(hold)
     let navigating = false
@@ -582,6 +600,7 @@ export default function NoteWorkspace({
     }
   }
   const deletePage = (remove: NotePage | NoteSummary) => changePage({ remove })
+  const archivePage = (archive: NotePage | NoteSummary) => changePage({ archive })
   const createPage = (create: string | null = null) => changePage({ create })
   const openPage = (id: string) => {
     if (id !== docId) return changePage({ open: id })
@@ -640,9 +659,10 @@ export default function NoteWorkspace({
         page={page}
         pages={pages}
         onDelete={deletePage}
+        onArchive={archivePage}
         onImport={() => importInput.current?.click()}
         invalidParents={invalidParents}
-        status={status}
+        status={shownStatus}
         busy={mutating || pageActionBusy || noteImport.importing}
         embedded={embedded}
         treeOpen={tree}
@@ -659,9 +679,11 @@ export default function NoteWorkspace({
       {error && (
         <div role="alert" className="dt-note-banner is-error">
           <span className="flex-1">{error}</span>
-          <button className="dt-note-button" onClick={() => void flush().catch(() => {})}>
-            {t('Retry')}
-          </button>
+          {page && (
+            <button className="dt-note-button" onClick={() => void flush().catch(() => {})}>
+              {t('Retry')}
+            </button>
+          )}
           <button
             className="dt-note-button"
             onClick={() => {
@@ -705,6 +727,7 @@ export default function NoteWorkspace({
             getView={() => treeView.current}
             onViewChange={patch => { treeView.current = { ...treeView.current, ...patch } }}
             onPin={pin => void changePage({ pin })}
+            onArchive={archivePage}
             onDelete={deletePage}
             currentId={docId}
             busy={mutating || pageActionBusy || noteImport.importing}
@@ -713,7 +736,7 @@ export default function NoteWorkspace({
             onCreate={createPage}
           />
         )}
-        <main className="dt-note-main" ref={setMainEl} inert={!!holdDocument || noteImport.importing}>
+        <main className="dt-note-main" ref={setMainEl} aria-busy={shownStatus === 'Loading…' || undefined} inert={!!holdDocument || noteImport.importing}>
           {page && margin !== 'none' && (
             <NoteOutline
               blocks={page.blocks}
@@ -754,6 +777,7 @@ export default function NoteWorkspace({
                 onChange={blocks => changed({ blocks })}
                 onReady={handle => {
                   editor.current = handle
+                  setEditorReady(true)
                   if (version.current !== savedVersion.current) void flush().catch(() => {})
                 }}
                 onAI={ask}
@@ -828,6 +852,7 @@ export default function NoteWorkspace({
                 )
               }}
               onRegenerate={threads.regenerate}
+              onResend={() => void threads.resend()}
               onSelect={openThread}
               onNewHere={() =>
                 threads.open && ask({ blockId: threads.open.blockId, quote: threads.open.quote })
