@@ -4545,6 +4545,7 @@
   "Select an embedding model": "Sélectionner un modèle d'embedding",
   "Select an indexing model": "Sélectionner un modèle d'indexation",
   "Select skills": "Sélectionner des skills",
+  "Select text on one PDF page for this action.": "Sélectionnez du texte sur une seule page du PDF pour cette action.",
   "Select text in the document first.": "Sélectionnez d'abord du texte dans le document.",
   "Select text in the document to save a citation.": "Sélectionnez du texte dans le document pour enregistrer une citation.",
   "Select the Prism theme used for highlighted code blocks.": "Sélectionnez le thème Prism utilisé pour la coloration des blocs de code.",

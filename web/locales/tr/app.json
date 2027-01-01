@@ -4394,6 +4394,7 @@
   "references": "referans",
   "That question is no longer waiting for an answer, so this was sent as a new message.": "Bu soru artık cevap beklemediği için cevabınız yeni bir mesaj olarak gönderildi.",
   "A knowledge base name cannot contain {{chars}} — these separate paths and URLs.": "Bilgi bankası adı şu karakterleri içeremez: {{chars}}. Bunlar yolları ve URL adreslerini ayırır.",
+  "Select text on one PDF page for this action.": "Bu işlem için tek bir PDF sayfasındaki metni seçin.",
   "Select text in the document first.": "Önce belgede metin seçin.",
   "Watch videos with a grounded AI companion.": "Videoları kaynaklara dayalı bir yapay zekâ yardımcısıyla izleyin.",
   "Conversation": "Sohbet",

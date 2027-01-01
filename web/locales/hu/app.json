@@ -4519,6 +4519,7 @@
   "references": "hivatkozások",
   "That question is no longer waiting for an answer, so this was sent as a new message.": "Erre a kérdésre már nem vár válasz, ezért ez új üzenetként ment el.",
   "A knowledge base name cannot contain {{chars}} — these separate paths and URLs.": "A tudásbázis neve nem tartalmazhat {{chars}} karaktert – ezek választják el az elérési utakat és az URL-eket.",
+  "Select text on one PDF page for this action.": "Ehhez a művelethez egyetlen PDF-oldalon jelöljön ki szöveget.",
   "Select text in the document first.": "Először jelöljön ki szöveget a dokumentumban.",
   "Watch videos with a grounded AI companion.": "Nézzen videókat forrásokhoz kötött AI-társ mellett.",
   "Conversation": "Beszélgetés",

@@ -8033,6 +8033,26 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/reading/materials/{material_id}/annotations/pdf-highlights": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    /**
+     * Save Pdf Highlights
+     * @description Create independent page highlights atomically, without changing single-row writes.
+     */
+    readonly put: operations["save_pdf_highlights_api_reading_materials__material_id__annotations_pdf_highlights_put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/reading/materials/{material_id}/assets/{asset_name}": {
     readonly parameters: {
       readonly query?: never;
@@ -17941,6 +17961,33 @@ export interface components {
       /** Expected Revision */
       readonly expected_revision?: number | null;
     };
+    /**
+     * PdfHighlightPayload
+     * @description One page of a multi-page PDF highlight, with a client-stable identity.
+     */
+    readonly PdfHighlightPayload: {
+      /** Annotation Id */
+      readonly annotation_id: string;
+      /**
+       * Color
+       * @default yellow
+       * @enum {string}
+       */
+      readonly color: "yellow" | "green" | "blue" | "pink" | "purple";
+      /** Locator */
+      readonly locator: number;
+      /** Quote */
+      readonly quote: string;
+      /** Rects */
+      readonly rects: readonly (readonly number[])[];
+    };
+    /** PdfHighlightsPayload */
+    readonly PdfHighlightsPayload: {
+      /** Highlights */
+      readonly highlights: readonly components["schemas"]["PdfHighlightPayload"][];
+      /** Revision */
+      readonly revision: number;
+    };
     /** PinTopicRequest */
     readonly PinTopicRequest: {
       /** Pinned */
@@ -21601,6 +21648,10 @@ export type SchemaPartnerTaskBody = components["schemas"]["PartnerTaskBody"];
 export type SchemaPathReviewStrategyRequest =
   components["schemas"]["PathReviewStrategyRequest"];
 export type SchemaPauseBookRequest = components["schemas"]["PauseBookRequest"];
+export type SchemaPdfHighlightPayload =
+  components["schemas"]["PdfHighlightPayload"];
+export type SchemaPdfHighlightsPayload =
+  components["schemas"]["PdfHighlightsPayload"];
 export type SchemaPinTopicRequest = components["schemas"]["PinTopicRequest"];
 export type SchemaPositionInfo = components["schemas"]["PositionInfo"];
 export type SchemaPositionPayload = components["schemas"]["PositionPayload"];
@@ -39850,6 +39901,45 @@ export interface operations {
           readonly "application/json": {
             readonly [key: string]: unknown;
           };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly save_pdf_highlights_api_reading_materials__material_id__annotations_pdf_highlights_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly material_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["PdfHighlightsPayload"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": readonly components["schemas"]["AnnotationInfo"][];
         };
       };
       /** @description Validation Error */

@@ -4519,6 +4519,7 @@
   "references": "riferimenti",
   "That question is no longer waiting for an answer, so this was sent as a new message.": "Questa domanda non è più in attesa di risposta, quindi è stata inviata come nuovo messaggio.",
   "A knowledge base name cannot contain {{chars}} — these separate paths and URLs.": "Il nome di una knowledge base non può contenere {{chars}}: questi percorsi e URL separati.",
+  "Select text on one PDF page for this action.": "Per questa azione, seleziona il testo su una sola pagina del PDF.",
   "Select text in the document first.": "Seleziona prima il testo nel documento.",
   "Watch videos with a grounded AI companion.": "Guarda i video con un compagno AI con i piedi per terra.",
   "Conversation": "Conversazione",

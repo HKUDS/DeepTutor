@@ -103,7 +103,7 @@
       "sha256": "e0c84b4c3471ab180a5934f47eaf42654d7a6fd10965857f0755854ccb76279f"
     },
     "reading.py": {
-      "sha256": "98deec1eca9827fb6a1903d04e74cf371487a801d6cb3a67be7a611bf3a755a8"
+      "sha256": "dcd4dd25d0e6be97609f780e2bcabdfe89adcc5581dccae94501337d7e632704"
     },
     "reading_extensions.py": {
       "sha256": "a06feac6ccb5d736bcf874c51360ea9329409c4b17ceb4aa709dba4bdfde7be8"
@@ -3253,6 +3253,14 @@
       {
         "path": "/materials/{material_id}/annotations",
         "name": "save_annotation",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/materials/{material_id}/annotations/pdf-highlights",
+        "name": "save_pdf_highlights",
         "kind": "http",
         "methods": [
           "PUT"

@@ -4391,6 +4391,7 @@
   "references": "tài liệu tham khảo",
   "That question is no longer waiting for an answer, so this was sent as a new message.": "Câu hỏi đó không còn chờ câu trả lời, nên nội dung này đã được gửi dưới dạng tin nhắn mới.",
   "A knowledge base name cannot contain {{chars}} — these separate paths and URLs.": "Tên cơ sở tri thức không được chứa {{chars}} — các ký tự này dùng để phân tách đường dẫn và URL.",
+  "Select text on one PDF page for this action.": "Đối với thao tác này, hãy chọn văn bản trên một trang PDF.",
   "Select text in the document first.": "Hãy chọn văn bản trong tài liệu trước.",
   "Watch videos with a grounded AI companion.": "Xem video cùng trợ lý AI bám sát nội dung.",
   "Conversation": "Hội thoại",

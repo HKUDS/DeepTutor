@@ -10767,6 +10767,83 @@
         "title": "PauseBookRequest",
         "type": "object"
       },
+      "PdfHighlightPayload": {
+        "description": "One page of a multi-page PDF highlight, with a client-stable identity.",
+        "properties": {
+          "annotation_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "title": "Annotation Id",
+            "type": "string"
+          },
+          "color": {
+            "default": "yellow",
+            "enum": [
+              "yellow",
+              "green",
+              "blue",
+              "pink",
+              "purple"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "locator": {
+            "minimum": 1.0,
+            "title": "Locator",
+            "type": "integer"
+          },
+          "quote": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Quote",
+            "type": "string"
+          },
+          "rects": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "maxItems": 2000,
+            "minItems": 1,
+            "title": "Rects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "annotation_id",
+          "locator",
+          "quote",
+          "rects"
+        ],
+        "title": "PdfHighlightPayload",
+        "type": "object"
+      },
+      "PdfHighlightsPayload": {
+        "properties": {
+          "highlights": {
+            "items": {
+              "$ref": "#/components/schemas/PdfHighlightPayload"
+            },
+            "maxItems": 100,
+            "minItems": 2,
+            "title": "Highlights",
+            "type": "array"
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "highlights"
+        ],
+        "title": "PdfHighlightsPayload",
+        "type": "object"
+      },
       "PinTopicRequest": {
         "properties": {
           "pinned": {
@@ -55470,6 +55547,95 @@
           }
         },
         "summary": "Save Annotation",
+        "tags": [
+          "reading"
+        ]
+      }
+    },
+    "/api/reading/materials/{material_id}/annotations/pdf-highlights": {
+      "put": {
+        "description": "Create independent page highlights atomically, without changing single-row writes.",
+        "operationId": "save_pdf_highlights_api_reading_materials__material_id__annotations_pdf_highlights_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "material_id",
+            "required": true,
+            "schema": {
+              "title": "Material Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PdfHighlightsPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AnnotationInfo"
+                  },
+                  "title": "Response Save Pdf Highlights Api Reading Materials  Material Id  Annotations Pdf Highlights Put",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Pdf Highlights",
         "tags": [
           "reading"
         ]
