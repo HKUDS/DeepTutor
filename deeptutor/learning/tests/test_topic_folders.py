@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from deeptutor.api.routers.mastery_path import router
+from deeptutor.learning.models import LearningProgress, TopicMetadata
 from deeptutor.learning.storage import LearningStore
 
 BASE = "/api/mastery-paths"
@@ -168,7 +169,42 @@ def test_topic_payload_names_its_folder(client):
     assert client.get(f"{BASE}/topics/{filed['path_id']}").json()["folder_name"] == ""
 
 
-def test_existing_database_gains_folder_column(tmp_path):
+def test_pin_only_changes_atlas_metadata(client, tmp_path):
+    created = _create_topic(client, "Decorators")
+    path_id = created["path_id"]
+    assert created["metadata"]["pinned"] is False
+    url = f"{BASE}/topics/{path_id}"
+    before = client.get(url).json()
+    for _ in range(2):
+        assert client.put(f"{url}/pin", json={"pinned": True}).json() == {"pinned": True}
+    [listed] = client.get(f"{BASE}/topics").json()["topics"]
+    assert listed["metadata"] == {**before["metadata"], "pinned": True}
+    for field in ("updated_at", "path_revision", "map", "reviews"):
+        assert listed[field] == before[field]
+
+    # Filing and source edits must leave the pin in place.
+    folder = _create_folder(client, "Python")
+    moved = client.put(f"{url}/folder", json={"folder_id": folder["folder_id"]}).json()
+    assert moved["metadata"]["pinned"]
+    edited = client.put(f"{url}/sources", json={"sources": []}).json()
+    assert edited["metadata"]["pinned"]
+    other = LearningStore(root=tmp_path / "other")
+    other.save(LearningProgress(book_id=path_id, name="Another workspace"))
+    assert not other.put_topic(TopicMetadata(path_id=path_id), []).metadata.pinned
+    assert other.set_topic_pinned(path_id, False)
+    assert client.get(url).json()["metadata"]["pinned"]
+    assert client.put(f"{url}/pin", json={"pinned": False}).status_code == 200
+    assert not client.get(url).json()["metadata"]["pinned"]
+
+
+def test_pin_requires_an_existing_topic_and_boolean(client):
+    url = f"{BASE}/topics/topic_missing/pin"
+    assert client.put(url, json={"pinned": True}).status_code == 404
+    for body in ({}, {"pinned": "false"}, {"pinned": 1}):
+        assert client.put(url, json=body).status_code == 422
+
+
+def test_existing_database_gains_organization_columns(tmp_path):
     db_path = tmp_path / LearningStore._DB_FILENAME
     with sqlite3.connect(db_path) as conn:
         conn.executescript(
@@ -183,6 +219,8 @@ def test_existing_database_gains_folder_column(tmp_path):
                 map_seed INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active',
                 created_at REAL NOT NULL, updated_at REAL NOT NULL
             );
+            INSERT INTO mastery_topic_meta (path_id, created_at, updated_at)
+            VALUES ('legacy', 1, 2);
             """
         )
 
@@ -190,5 +228,8 @@ def test_existing_database_gains_folder_column(tmp_path):
 
     with sqlite3.connect(store.db_path) as conn:
         columns = {row[1] for row in conn.execute("PRAGMA table_info(mastery_topic_meta)")}
-    assert "folder_id" in columns
+        assert conn.execute(
+            "SELECT pinned, updated_at FROM mastery_topic_meta WHERE path_id = 'legacy'"
+        ).fetchone() == (0, 2)
+    assert {"folder_id", "pinned"} <= columns
     assert store.list_topic_folders() == []

@@ -58,7 +58,7 @@
       "sha256": "0bfd755f683d67da9599096b6340068c01bc41a1ab60c252f8045a940e0e4b13"
     },
     "mastery_path.py": {
-      "sha256": "387688c6c5e2d514c6f54d1d0cff3ac76cd0ff53885c78eee15f5a9b578d9c22"
+      "sha256": "34ac2dc8622809d193f5684ce591b2c662447d58aed9c63434cb6517eb193e5d"
     },
     "mcp_settings.py": {
       "sha256": "4787a534650f000b20f15ba7749506c4579901f3ceff1f9a0a680033406d569e"
@@ -115,7 +115,7 @@
       "sha256": "6cb78392e1d44eb9293e57b476d8247e4936647f70ec0854c555932f344ca1bc"
     },
     "settings.py": {
-      "sha256": "a7dc65804e4b05ce9a1245b586bc7422c779015a67e62dfd60a317deece3a439"
+      "sha256": "dd0b7856c0db66e72f90297c9f0a26457f456e434b279f0285761ccaa770ea50"
     },
     "skills.py": {
       "sha256": "e77c9a0b48f83db2f0003ca45b4651ddb5a4a24f70f5d7aadefa828ea99559eb"
@@ -151,7 +151,7 @@
       "sha256": "0aec765657d533144a0e9a5c0a2f99e764994234018584374065744b8d223a62"
     },
     "workspace.py": {
-      "sha256": "6504cffb8c50a7b6d483550a8b9eb496e44d15583d637f86fbf4b8da1843bb2e"
+      "sha256": "448984b1df93d6f1a72be7d54c7ae4f02a17536de373800751119236a4b8a0cd"
     },
     "workspace_files.py": {
       "sha256": "c321d05f0630c4b0da146df6ee73714ad634e51b705beef19d7c0346bb565736"
@@ -1636,6 +1636,14 @@
         "kind": "http",
         "methods": [
           "DELETE"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/pin",
+        "name": "set_topic_pinned",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {
@@ -4551,6 +4559,22 @@
         ]
       },
       {
+        "path": "/model-catalog/status",
+        "name": "get_model_catalog_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/model-catalog/refresh",
+        "name": "refresh_model_catalog_online",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/theme",
         "name": "update_theme",
         "kind": "http",
@@ -4934,6 +4958,22 @@
         "kind": "http",
         "methods": [
           "PATCH"
+        ]
+      },
+      {
+        "path": "/registrations/{workspace_id}/removal-preview",
+        "name": "preview_workspace_removal",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/registrations/{workspace_id}/remove",
+        "name": "remove_registered_workspace",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       },
       {

@@ -79,6 +79,8 @@ In **Settings → Models & services → Language models**, DeepTutor detects eac
 | **Reasoning** | Enables deeper step-by-step thinking and the **Reasoning effort** control | Helpful for difficult math proofs and Deep Research; lower effort speeds up everyday chat. |
 | **JSON output** | Improves reliability when generating quizzes, Mastery Paths, and book outlines | Supported by mainstream cloud models; check this switch if a small local model fails structured tasks. |
 
+Capability defaults, published context-window capacities, and Top-3 recommended chat models are backed by a bundled `models.dev` metadata snapshot so new deployments work offline immediately. When vendors ship brand-new releases between DeepTutor updates, click **Refresh model catalog** at the bottom of **Settings → Language models** to sync the latest `models.dev` metadata in memory on demand.
+
 ## 5. Model configuration: defaults, fallbacks, context & limits
 
 **Settings → Model configuration** (`/settings/model-config`) is the central control panel for how your models run across DeepTutor (absorbing the older Task models and Capabilities pages):

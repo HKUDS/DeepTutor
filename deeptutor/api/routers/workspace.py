@@ -368,6 +368,45 @@ async def update_registered_workspace(workspace_id: str, payload: UpdateWorkspac
     return {"workspace": _public_edit_result(workspace)}
 
 
+class WorkspaceRemovalPayload(BaseModel):
+    display_name: str
+    path: str
+    conversations: int = Field(ge=0)
+    files: int = Field(ge=0)
+
+
+def _check_removal_scope(workspace_id: str, request: Request) -> None:
+    _require_workspace_edit()
+    # The preview includes a server path and a file count.
+    _require_storage_access()
+    # Settings requests are account scoped, so check the tab's selection explicitly.
+    if workspace_id in (
+        request.query_params.get("dt_workspace"),
+        request.headers.get("x-deeptutor-workspace"),
+    ):
+        raise HTTPException(
+            status_code=409, detail="Switch to another workspace before removing this one."
+        )
+
+
+@settings_router.get("/registrations/{workspace_id}/removal-preview")
+async def preview_workspace_removal(workspace_id: str, request: Request) -> dict:
+    _check_removal_scope(workspace_id, request)
+    return await _data_operation(
+        get_content_workspace_service().preview_workspace_removal, workspace_id
+    )
+
+
+@settings_router.post("/registrations/{workspace_id}/remove")
+async def remove_registered_workspace(
+    workspace_id: str, payload: WorkspaceRemovalPayload, request: Request
+) -> dict:
+    _check_removal_scope(workspace_id, request)
+    return await _data_operation(
+        get_content_workspace_service().remove_workspace, workspace_id, payload.model_dump()
+    )
+
+
 @settings_router.get("")
 async def get_workspace_settings() -> dict:
     try:

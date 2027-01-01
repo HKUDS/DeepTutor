@@ -637,6 +637,7 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `POST` | `/api/mastery-paths/folders` |
 | `PATCH` | `/api/mastery-paths/folders/{folder_id}` |
 | `DELETE` | `/api/mastery-paths/folders/{folder_id}` |
+| `PUT` | `/api/mastery-paths/topics/{path_id}/pin` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/folder` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/review-strategy` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/map` |
@@ -1273,6 +1274,8 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `POST` | `/api/settings/test-provider` |
 | `POST` | `/api/settings/fetch-models` |
 | `POST` | `/api/settings/model-capabilities` |
+| `GET` | `/api/settings/model-catalog/status` |
+| `POST` | `/api/settings/model-catalog/refresh` |
 | `PUT` | `/api/settings/theme` |
 | `PUT` | `/api/settings/language` |
 | `PUT` | `/api/settings/voice-autoplay` |
@@ -1336,6 +1339,8 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `GET` | `/api/settings/workspace/resources` |
 | `POST` | `/api/settings/workspace/registrations` |
 | `PATCH` | `/api/settings/workspace/registrations/{workspace_id}` |
+| `GET` | `/api/settings/workspace/registrations/{workspace_id}/removal-preview` |
+| `POST` | `/api/settings/workspace/registrations/{workspace_id}/remove` |
 | `GET` | `/api/settings/workspace` |
 | `POST` | `/api/settings/workspace/validate` |
 | `PUT` | `/api/settings/workspace` |

@@ -4803,6 +4803,26 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/mastery-paths/topics/{path_id}/pin": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    /**
+     * Set Topic Pinned
+     * @description Pin or unpin a topic in the current workspace's atlas.
+     */
+    readonly put: operations["set_topic_pinned_api_mastery_paths_topics__path_id__pin_put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/mastery-paths/topics/{path_id}/review-settings": {
     readonly parameters: {
       readonly query?: never;
@@ -11108,6 +11128,40 @@ export interface paths {
     readonly put?: never;
     /** Migrate Registered Workspace */
     readonly post: operations["migrate_registered_workspace_api_settings_workspace_registrations__workspace_id__migrate_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/settings/workspace/registrations/{workspace_id}/removal-preview": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Preview Workspace Removal */
+    readonly get: operations["preview_workspace_removal_api_settings_workspace_registrations__workspace_id__removal_preview_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/settings/workspace/registrations/{workspace_id}/remove": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Remove Registered Workspace */
+    readonly post: operations["remove_registered_workspace_api_settings_workspace_registrations__workspace_id__remove_post"];
     readonly delete?: never;
     readonly options?: never;
     readonly head?: never;
@@ -17917,6 +17971,11 @@ export interface components {
       /** Expected Revision */
       readonly expected_revision?: number | null;
     };
+    /** PinTopicRequest */
+    readonly PinTopicRequest: {
+      /** Pinned */
+      readonly pinned: boolean;
+    };
     /** PositionInfo */
     readonly PositionInfo: {
       /** Locator */
@@ -20940,6 +20999,17 @@ export interface components {
       /** Path */
       readonly path?: string | null;
     };
+    /** WorkspaceRemovalPayload */
+    readonly WorkspaceRemovalPayload: {
+      /** Conversations */
+      readonly conversations: number;
+      /** Display Name */
+      readonly display_name: string;
+      /** Files */
+      readonly files: number;
+      /** Path */
+      readonly path: string;
+    };
     /** WorkspaceReorderRequest */
     readonly WorkspaceReorderRequest: {
       /** Material Ids */
@@ -21553,6 +21623,7 @@ export type SchemaPartnerTaskBody = components["schemas"]["PartnerTaskBody"];
 export type SchemaPathReviewStrategyRequest =
   components["schemas"]["PathReviewStrategyRequest"];
 export type SchemaPauseBookRequest = components["schemas"]["PauseBookRequest"];
+export type SchemaPinTopicRequest = components["schemas"]["PinTopicRequest"];
 export type SchemaPositionInfo = components["schemas"]["PositionInfo"];
 export type SchemaPositionPayload = components["schemas"]["PositionPayload"];
 export type SchemaPracticeAnalytics =
@@ -21821,6 +21892,8 @@ export type SchemaWorkspaceMigrationPayload =
   components["schemas"]["WorkspaceMigrationPayload"];
 export type SchemaWorkspacePathPayload =
   components["schemas"]["WorkspacePathPayload"];
+export type SchemaWorkspaceRemovalPayload =
+  components["schemas"]["WorkspaceRemovalPayload"];
 export type SchemaWorkspaceReorderRequest =
   components["schemas"]["WorkspaceReorderRequest"];
 export type SchemaWorkspaceResources =
@@ -32130,6 +32203,45 @@ export interface operations {
     readonly requestBody: {
       readonly content: {
         readonly "application/json": components["schemas"]["ResumeObjectiveRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly set_topic_pinned_api_mastery_paths_topics__path_id__pin_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly path_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["PinTopicRequest"];
       };
     };
     readonly responses: {
@@ -46841,6 +46953,84 @@ export interface operations {
     readonly requestBody: {
       readonly content: {
         readonly "application/json": components["schemas"]["WorkspaceMigrationPayload"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly preview_workspace_removal_api_settings_workspace_registrations__workspace_id__removal_preview_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly workspace_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly remove_registered_workspace_api_settings_workspace_registrations__workspace_id__remove_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly workspace_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["WorkspaceRemovalPayload"];
       };
     };
     readonly responses: {
