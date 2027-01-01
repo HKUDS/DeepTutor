@@ -107,6 +107,23 @@ def test_run_command_rich_mode(monkeypatch) -> None:
     assert captured_requests[0].capability == "chat"
 
 
+@pytest.mark.parametrize("fmt", ["rich", "json"])
+@pytest.mark.parametrize(
+    ("status", "exit_code"), [("completed", 0), ("failed", 1), ("cancelled", 1)]
+)
+def test_run_command_exit_code_follows_turn_status(monkeypatch, fmt, status, exit_code) -> None:
+    _install_fake_runtime(monkeypatch, [])
+
+    async def _stream_turn(self, turn_id: str, after_seq: int = 0):  # noqa: ANN001
+        yield {"type": "done", "metadata": {"status": status}}
+
+    monkeypatch.setattr("deeptutor.app.facade.DeepTutorApp.stream_turn", _stream_turn)
+
+    result = runner.invoke(app, ["run", "chat", "hello", "--format", fmt])
+
+    assert result.exit_code == exit_code, result.output
+
+
 def test_run_command_with_config(monkeypatch) -> None:
     captured_requests: list[TurnRequest] = []
     _install_fake_runtime(monkeypatch, captured_requests)
