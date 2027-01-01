@@ -109,7 +109,7 @@
       "sha256": "a06feac6ccb5d736bcf874c51360ea9329409c4b17ceb4aa709dba4bdfde7be8"
     },
     "render_storage.py": {
-      "sha256": "b91525221c3423e2ee2ce4f9a33487705c806b7a9738d6832f0ad286eda8ca8c"
+      "sha256": "ae8f35ce320f227dad18d86882ec1ad954e18e572a652a5ab8da1ea905d5839c"
     },
     "sessions.py": {
       "sha256": "6cb78392e1d44eb9293e57b476d8247e4936647f70ec0854c555932f344ca1bc"
@@ -151,7 +151,7 @@
       "sha256": "0aec765657d533144a0e9a5c0a2f99e764994234018584374065744b8d223a62"
     },
     "workspace.py": {
-      "sha256": "9e0a70d29e681444fb7a119274921fcd4046d501ada798f24cbd63bc7affeb2a"
+      "sha256": "6504cffb8c50a7b6d483550a8b9eb496e44d15583d637f86fbf4b8da1843bb2e"
     },
     "workspace_files.py": {
       "sha256": "c321d05f0630c4b0da146df6ee73714ad634e51b705beef19d7c0346bb565736"
