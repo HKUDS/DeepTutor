@@ -194,6 +194,21 @@ describe("QuizViewer smoke", () => {
     expect(screen.queryByRole("button", { name: /Check Answer/ })).toBeNull();
   });
 
+  it("exposes independent pressed states for multiple-select options", async () => {
+    const user = userEvent.setup();
+    renderViewer([multipleSelectQuestion]);
+    const first = screen.getByRole("button", { name: /2/ });
+    const third = screen.getByRole("button", { name: /5/ });
+
+    expect(first).toHaveAttribute("aria-pressed", "false");
+    await user.click(first);
+    await user.click(third);
+    expect(first).toHaveAttribute("aria-pressed", "true");
+    await user.click(first);
+    expect(first).toHaveAttribute("aria-pressed", "false");
+    expect(third).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("grades multiple_select by exact set match (order-free)", async () => {
     const user = userEvent.setup();
     renderViewer([multipleSelectQuestion]);

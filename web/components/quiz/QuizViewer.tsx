@@ -1160,6 +1160,7 @@ export default function QuizViewer({
               return (
                 <button
                   key={key}
+                  aria-pressed={isMultiSelect ? isSelected : undefined}
                   disabled={ans.submitted}
                   onClick={() =>
                     updateAnswer({
