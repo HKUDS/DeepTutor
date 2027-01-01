@@ -575,6 +575,9 @@ def _extract_xlsx(data: bytes, filename: str) -> str:
     try:
         sheets: list[str] = []
         for ws in wb.worksheets:
+            # Stream each row to its actual end. A stale sheet range can hide cells,
+            # and padding every row to the widest one wastes the chat text budget.
+            ws.reset_dimensions()
             rows: list[str] = []
             for row in ws.iter_rows(values_only=True):
                 row_text = "\t".join(str(cell) if cell is not None else "" for cell in row)
