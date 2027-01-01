@@ -1321,3 +1321,26 @@ def test_import_edit_keeps_deduplication_atomic_and_preserves_pending_answers(ba
         assert repo.commit_import(token) == {"created": 0, "duplicates": 2, "total": 2}
     token = repo.stage_import("exam.md", "bank", payload)
     assert repo.commit_import(token) == {"created": 1, "duplicates": 1, "total": 2}
+
+
+@pytest.mark.parametrize(
+    ("kind", "options", "answer", "expected"),
+    [
+        ("single_choice", ["B", "A", "AB", "O"], "A", "A"),
+        ("single_choice", ["B", "A", "AB", "O"], "a", "A"),
+        ("multi_choice", ["B", "A", "AB", "O"], "B", "B"),
+        # Several keys without a separator are keys too.
+        ("multi_choice", ["AB", "BC", "AC", "BD"], "AB", "A,B"),
+        ("multi_choice", ["AB", "BC", "AC", "BD"], "BD", "B,D"),
+        # Text that does not name keys still finds its option.
+        ("single_choice", ["B", "A", "AB", "O"], "AB", "C"),
+        ("single_choice", ["b", "a", "c", "d"], "a", "A"),
+        ("multi_choice", ["Aa", "AB", "aa", "BB"], "BB", "D"),
+        ("multi_choice", [".", ",", ";", "?"], ",", "B"),
+    ],
+)
+def test_answer_keys_win_over_matching_option_text(kind, options, answer, expected):
+    row = normalize_question(
+        {"question": "Q?", "question_type": kind, "options": options, "answer": answer}
+    )
+    assert row["correct_answer"] == expected

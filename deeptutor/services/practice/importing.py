@@ -257,7 +257,7 @@ def normalize_question(
             raise ValueError("Choice questions need at least two options")
         labels = set()
         if (
-            prefer_multi_labels
+            (prefer_multi_labels or re.fullmatch(r"[A-Za-z]+", answer))
             and raw_type in {"multi_choice", "multiple_select"}
             and answer.upper() not in options
         ):
@@ -280,7 +280,7 @@ def normalize_question(
                     matches = list(dict.fromkeys([*matches, key]))
             if len(matches) == 1:
                 answer = matches[0]
-        keys = [key.strip().upper() for key in re.split(r"[,;，；\s]+", answer) if key.strip()]
+        keys = [key.strip().upper() for key in re.split(r"[,;，、；\s]+", answer) if key.strip()]
         if kind == "multi_choice" and len(keys) == 1 and keys[0] not in options:
             keys = list(keys[0])
         if answer and (
