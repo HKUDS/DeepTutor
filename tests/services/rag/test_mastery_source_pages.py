@@ -2128,6 +2128,9 @@ async def _prepare_two_source_objective(material, monkeypatch, *, partial=False)
         ("none", "", True),
         ("uncited_flagged", "", True),
         ("uncited_offline", "", True),
+        ("uncited_missing_index", "", True),
+        ("cited_flagged", "unavailable", False),
+        ("edited_cited_pdf", "changed", False),
         ("uncited_flagged_partial", "", True),
         ("separate_focus", "", True),
         ("cited_offline", "unavailable", False),
@@ -2154,6 +2157,24 @@ async def test_qualitative_assessment_uses_prepared_objective_sources(
     if source_change in {"uncited_flagged", "uncited_flagged_partial"}:
         topic.sources[-1].available = False
         material.store.put_topic(topic.metadata, topic.sources)
+    elif source_change == "uncited_missing_index":
+        from deeptutor.services.rag import index_versioning
+
+        resolve = index_versioning.resolve_storage_dir_for_read
+        monkeypatch.setattr(
+            index_versioning,
+            "resolve_storage_dir_for_read",
+            lambda directory, *args: (
+                None if Path(directory).name == "second" else resolve(directory, *args)
+            ),
+        )
+    elif source_change == "cited_flagged":
+        topic.sources[0].available = False
+        material.store.put_topic(topic.metadata, topic.sources)
+    elif source_change == "edited_cited_pdf":
+        topic.sources[-1].available = False
+        material.store.put_topic(topic.metadata, topic.sources)
+        material.path.write_bytes(material.path.read_bytes() + b"\n")
     elif source_change == "uncited_offline":
         offline.add("second")
     elif source_change == "cited_offline":
@@ -2202,7 +2223,7 @@ async def test_qualitative_assessment_uses_prepared_objective_sources(
         assert ("limited to the covered facets" in notice) is partial
         if source_change == "separate_focus":
             assert "VERIFIED ACTIVE LESSON" in notice and focus["id"] in notice
-    elif source_change == "cited_offline":
+    elif source_change in {"cited_offline", "cited_flagged"}:
         assert "unavailable" in notice
         assert "call mastery_assess" not in notice
     assert await pipeline._retrieve_kb_seed_block(context, stream) == ""
@@ -2921,3 +2942,29 @@ async def test_judge_rubric_lets_a_later_turn_supersede_an_earlier_claim(monkeyp
     assert "learner_turns" in instruction
     assert "supersedes" in instruction
     assert "never corrected still counts" in instruction
+
+
+@pytest.mark.asyncio
+async def test_unavailable_sibling_does_not_make_focus_only_evidence_gradable(
+    material, monkeypatch
+):
+    from unittest.mock import AsyncMock
+
+    from deeptutor.learning import semantic_assessment as semantic
+
+    _, topic, _ = await _prepare_two_source_objective(material, monkeypatch)
+    await lessons.prepare_lesson(
+        material.store, "path", "kp", material.config, focus="Membrane shape"
+    )
+    topic.sources[-1].available = False
+    material.store.put_topic(topic.metadata, topic.sources)
+    progress = material.store.load("path")
+    progress.assessment_evidence.pop("kp", None)
+    material.store.save(progress)
+    judge = AsyncMock()
+    monkeypatch.setattr(semantic, "judge_answers", judge)
+    with pytest.raises(MasteryInteractionError):
+        await LearningService(material.store).assess_qualitative_semantic(
+            "path", "kp", learner_answer="Lipids form a bilayer.", config=material.config
+        )
+    judge.assert_not_awaited()
