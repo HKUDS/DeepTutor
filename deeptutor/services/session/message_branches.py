@@ -45,6 +45,8 @@ def _retain_transcript_tree(
     rows = {str(row["id"]): row for row in messages if row.get("id") is not None}
     retained: set[str] = set()
     for key, row in rows.items():
+        if row.get("role") == "system":
+            continue
         if not (str(row.get("content") or "").strip() or row.get("attachments") or row.get("events")):
             continue
         while key not in retained and (ancestor := rows.get(key)) is not None:
@@ -57,22 +59,25 @@ def _retain_transcript_tree(
 
 
 def visible_branch(
-    messages: list[dict[str, Any]], preferences: dict[str, Any]
+    messages: list[dict[str, Any]],
+    preferences: dict[str, Any],
+    *,
+    after: int | str | None = None,
 ) -> list[dict[str, Any]]:
     """Apply the chat branch choice, retaining linear histories without links."""
     selection = preferences.get("selected_branches")
     if not isinstance(selection, dict):
         selection = {}
     roots_only = all(row.get("parent_message_id") is None for row in messages)
-    if roots_only and (
+    if after is None and roots_only and (
         any(row.get("role") == "assistant" for row in messages)
         or not any(str(row.get("id")) == str(selection.get("null", "")) for row in messages)
     ):
-        return messages
+        return [row for row in messages if row.get("role") != "system"]
 
     children: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    # Older SQLite transcripts have a flat prefix with unlinked assistant rows.
-    # An append to that prefix must not strand the earlier turns.
+    # Older SQLite transcripts have a flat prefix. A continuation under
+    # its last row must not strand the earlier rows, even if all were user rows.
     prefix = []
     for row in messages:
         if row.get("parent_message_id") is not None:
@@ -80,7 +85,14 @@ def visible_branch(
         prefix.append(row)
     legacy_parents = (
         {row["id"]: previous["id"] for previous, row in zip(prefix, prefix[1:])}
-        if any(row.get("role") == "assistant" for row in prefix)
+        if (
+            any(row.get("role") == "assistant" for row in prefix)
+            or (
+                len(prefix) > 1 and len(prefix) < len(messages)
+                and messages[len(prefix)].get("role") == "user"
+                and str(messages[len(prefix)].get("parent_message_id")) == str(prefix[-1]["id"])
+            )
+        )
         and selection.get("null") is None
         else {}
     )
@@ -98,9 +110,13 @@ def visible_branch(
     for siblings in children.values():
         siblings.sort(key=lambda row: row["id"] if isinstance(row["id"], int) else 0)
     ids = {str(row["id"]) for siblings in children.values() for row in siblings}
-    start = "null"
-    if not children.get(start):
+    start = "null" if after is None else str(after)
+    if after is None and not children.get(start):
         start = next((key for key in children if key not in ids), next(iter(children)))
+
+    def is_edit(row: dict[str, Any]) -> bool:
+        snapshot = (row.get("metadata") or {}).get("request_snapshot") or {}
+        return snapshot.get("selectBranchOnSuccess") is True
 
     # Compute continuation lengths iteratively for long chats. A back edge
     # contributes no descendants and the walk stops before repeating a row.
@@ -127,7 +143,11 @@ def visible_branch(
         selected = str(selection.get(start))
         chosen = next((row for row in siblings if str(row["id"]) == selected), None)
         if chosen is None:
-            chosen = max(reversed(siblings), key=lambda row: depths.get(str(row["id"]), 0))
-        path.append(chosen)
+            # A completed edit stores its choice. An unselected edit must
+            # not win a fallback because it streamed a partial reply.
+            candidates = [row for row in siblings if not is_edit(row)] or siblings
+            chosen = max(reversed(candidates), key=lambda row: depths.get(str(row["id"]), 0))
+        if chosen.get("role") != "system":
+            path.append(chosen)
         start = str(chosen["id"])
     return path

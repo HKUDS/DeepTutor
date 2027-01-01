@@ -43,3 +43,19 @@ def test_blank_failed_reply_cannot_make_an_unselected_edit_win_a_tie():
     original = [row(1), row(2, 1, "assistant")]
     failed_reply = {**row(4, 3, "assistant"), "content": ""}
     assert visible_branch(original + [row(3), failed_reply], {}) == original
+
+
+def test_partial_edit_is_only_used_when_selected():
+    original = [row(1), row(2, 1, "assistant")]
+    edit = {**row(3), "metadata": {"request_snapshot": {"selectBranchOnSuccess": True}}}
+    partial = row(4, 3, "assistant")
+    assert visible_branch(original + [edit, partial], {}) == original
+    assert visible_branch(original + [edit, partial], {"selected_branches": {"null": 3}}) == [
+        edit,
+        partial,
+    ]
+
+
+def test_user_only_legacy_prefix_survives_the_first_transcript_append():
+    messages = [row(1), row(2), row(3, 2), row(4, 3, "assistant")]
+    assert visible_branch(messages, {}) == messages

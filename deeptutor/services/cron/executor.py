@@ -182,6 +182,15 @@ async def _run_chat_turn(job: CronJob, prompt: str) -> tuple[str, str | None]:
         return "error", "session no longer exists"
 
     messages = await store.get_messages(job.owner.session_id)
+    metadata = {"cron_job_id": job.id}
+    if job.state.next_run_at_ms is not None:
+        metadata["cron_due_at_ms"] = job.state.next_run_at_ms
+        if any(
+            row["role"] == "assistant"
+            and all((row.get("metadata") or {}).get(key) == value for key, value in metadata.items())
+            for row in messages
+        ):
+            return "ok", None
     history = visible_branch(messages, session.get("preferences") or {})
     context = UnifiedContext(
         session_id=job.owner.session_id,
@@ -225,23 +234,20 @@ async def _run_chat_turn(job: CronJob, prompt: str) -> tuple[str, str | None]:
         reason = errors[-1] if errors else "turn produced no answer"
         return ("undelivered" if can_rerun else "error"), reason
 
-    reminder_id = await store.add_message(
-        session_id=job.owner.session_id,
-        role="user",
-        content=prompt,
-        capability="chat",
-        metadata={"cron_job_id": job.id},
-        parent_message_id=history[-1]["id"] if history else None,
-    )
-    await store.add_message(
-        session_id=job.owner.session_id,
-        role="assistant",
-        content=final_text,
-        capability="chat",
-        metadata={"cron_job_id": job.id},
-        parent_message_id=reminder_id,
-    )
-    await _maybe_send_desktop_notification(job, final_text)
+    try:
+        delivery = await store.append_chat_reminder(
+            job.owner.session_id, history[-1]["id"] if history else None,
+            prompt, final_text, metadata,
+        )
+    except Exception as exc:
+        logger.exception("Could not save chat reminder %s", job.id)
+        return ("undelivered" if can_rerun else "error"), str(exc)
+    if delivery == "missing":
+        return "error", "session or reminder branch no longer exists"
+    if delivery == "busy":
+        return ("undelivered" if can_rerun else "error"), "chat turn in progress"
+    if delivery == "saved":
+        await _maybe_send_desktop_notification(job, final_text)
     return "ok", None
 
 

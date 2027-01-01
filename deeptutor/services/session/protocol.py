@@ -184,6 +184,7 @@ class TurnRepository(Protocol):
         error: str = "",
         failure_code: str = "",
         retryable: bool = False,
+        branch_choices: dict[str, int | str] | None = None,
     ) -> bool: ...
 
     async def append_events(

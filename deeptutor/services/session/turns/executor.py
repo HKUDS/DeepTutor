@@ -156,6 +156,7 @@ class TurnExecutor:
             *,
             failure_code: str = "",
             retryable: bool = False,
+            branch_choices: dict[str, int | str] | None = None,
         ) -> bool: ...
 
         async def _maybe_generate_session_title(
@@ -1454,31 +1455,24 @@ class TurnExecutor:
             # synchronously flushed, so a reconnect can never observe a
             # terminal row with a missing durable event prefix.
             await self._flush_buffered_events(execution)
+            selections = (
+                choose_branch(await self.store.get_messages(session_id), accepted_user_message_id)
+                if turn_status == "completed"
+                and payload.get("select_branch_on_success")
+                and accepted_user_message_id is not None
+                else None
+            )
             transitioned = await self._transition_execution(
                 execution,
                 turn_status,
                 turn_error,
                 failure_code=failure_code,
                 retryable=retryable,
+                branch_choices=selections,
             )
             if not transitioned:
                 execution.lease_lost = True
                 raise asyncio.CancelledError
-            if (
-                turn_status == "completed"
-                and payload.get("select_branch_on_success")
-                and accepted_user_message_id is not None
-            ):
-                selections = choose_branch(
-                    await self.store.get_messages(session_id), accepted_user_message_id
-                )
-                if selections and not await self.store.update_session_preferences(
-                    session_id,
-                    {"selected_branches": selections},
-                    touch=False,
-                    merge_selected_branches=True,
-                ):
-                    logger.warning("Could not save edited branch for turn %s", turn_id)
             await self._publish_live_event(execution, pending_done_event)
             stream_done_sent = True
             await self._flush_buffered_events(execution)

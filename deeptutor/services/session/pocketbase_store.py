@@ -2013,10 +2013,12 @@ class PocketBaseSessionStore:
         error: str = "",
         failure_code: str = "",
         retryable: bool = False,
+        branch_choices: dict[str, int | str] | None = None,
     ) -> bool:
         if status not in ALL_TURN_STATUSES:
             raise ValueError(f"Unsupported turn status: {status}")
-        if await self.get_turn(turn_id) is None:
+        turn = await self.get_turn(turn_id)
+        if turn is None:
             return False
         tid = _validate_id(turn_id, "turn_id")
         now = time.time()
@@ -2037,6 +2039,17 @@ class PocketBaseSessionStore:
                 return False
             if current_status in TERMINAL_TURN_STATUSES and current_status != status:
                 return False
+            if branch_choices:
+                sid, uid = turn["session_id"], _current_user_id()
+                with self._prefs_lock(sid, uid):
+                    if not self._merge_session_preferences_sync(
+                        sid,
+                        {"selected_branches": branch_choices},
+                        uid=uid,
+                        touch=False,
+                        merge_selected_branches=True,
+                    ):
+                        raise RuntimeError("Could not save edited branch")
             _pb().collection("turns").update(
                 record.id,
                 {
@@ -2054,7 +2067,7 @@ class PocketBaseSessionStore:
         try:
             updated = await asyncio.to_thread(_update)
         except Exception as exc:
-            if status == "failed" and failure_code == "worker_lost":
+            if branch_choices or (status == "failed" and failure_code == "worker_lost"):
                 raise
             logger.warning(f"update_turn_status failed: {exc}")
             return False
