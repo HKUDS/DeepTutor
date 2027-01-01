@@ -24,6 +24,7 @@ from ..base import (
     BaseTTSAdapter,
     TranscriptCue,
     VoiceProviderError,
+    VoiceProviderHTTPError,
     join_audio_path,
 )
 from ..config import STTConfig, TTSConfig
@@ -155,7 +156,11 @@ class VolcengineSTTAdapter(BaseSTTAdapter):
                     json=payload,
                 )
             if response.status_code >= 400:
-                raise _failure(response.status_code, config)
+                raise VoiceProviderHTTPError(
+                    str(_failure(response.status_code, config)),
+                    status_code=response.status_code,
+                    retry_after=response.headers.get("Retry-After"),
+                )
             code = response.headers.get("X-Api-Status-Code")
             if code == "20000003":  # Valid silent audio: an empty transcript is success.
                 return {"text": "", "utterances": []}

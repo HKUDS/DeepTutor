@@ -71,6 +71,7 @@ def _raise_for_provider(resp: httpx.Response, action: str) -> None:
     raise VoiceProviderHTTPError(
         _provider_error_message(action, resp.status_code, body),
         status_code=resp.status_code,
+        retry_after=resp.headers.get("Retry-After"),
         body=body,
     )
 
@@ -369,6 +370,8 @@ class OpenAICompatSTTAdapter(BaseSTTAdapter):
                 )
         except httpx.HTTPError as exc:
             raise VoiceProviderError(f"STT request error: {exc}") from exc
+        if resp.status_code >= 400 and resp.status_code not in {400, 415, 422}:
+            _raise_for_provider(resp, "Transcription")
         if resp.status_code >= 400:
             logger.info(
                 "STT verbose_json rejected (%s); falling back to plain transcript",

@@ -56,6 +56,7 @@ def _raise_for_provider(resp: httpx.Response, action: str) -> None:
     raise VoiceProviderHTTPError(
         f"{action} failed with HTTP {resp.status_code}.",
         status_code=resp.status_code,
+        retry_after=resp.headers.get("Retry-After"),
         body=body,
     )
 
