@@ -3,11 +3,13 @@
 Bytes-in, text-out. Used by the chat turn runtime to inline the text of
 user-dropped files into the ``effective_user_message`` sent to the LLM.
 
-Three format families:
+Four format families:
   * **Binary Office** (.pdf / .docx / .xlsx / .pptx) — parsed with pymupdf /
     python-docx / openpyxl / python-pptx.
   * **EPUB** (.epub) — ZIP of XHTML documents; text is pulled in the OPF
     spine reading order using only the standard library.
+  * **ZIP** (.zip, chat attachments only) — a digest of what the archive holds;
+    see :mod:`deeptutor.utils.archive_digest`.
   * **Text-like** (plain text, Markdown, source code, JSON, XML, CSV, …) —
     the extension set is imported from ``FileTypeRouter.TEXT_EXTENSIONS`` so
     the chat composer accepts every format the knowledge-base pipeline
@@ -33,6 +35,7 @@ from typing import Any
 from urllib.parse import unquote
 import zipfile
 
+from deeptutor.utils.archive_digest import describe_zip
 from deeptutor.utils.document_images import (
     EmbeddedImage,
     ImageCollection,
@@ -207,10 +210,79 @@ def _ext(filename: str) -> str:
     return PurePosixPath(filename or "").suffix.lower()
 
 
-def _truncate(text: str, max_length: int) -> str:
-    if len(text) <= max_length:
-        return text
-    return text[:max_length] + f"... (truncated, {len(text)} chars total)"
+def _limit_document(text: str, original: int, per_doc: int, remaining: int | None = None) -> str:
+    # A saved prefix may be shorter than the original. Calculate the intermediate
+    # length independently, even if the turn cut through the per-document notice.
+    kept = min(original, per_doc)
+    notice = f"... (truncated, {original} chars total)" if original > kept else ""
+    length = kept + len(notice)
+    body = text[:kept] + notice
+    if remaining is not None and length > remaining:
+        return body[:remaining] + f"... (truncated, {length} chars total; turn quota hit)"
+    return body
+
+
+_TURN_NOTICE = re.compile(r"\.\.\. \(truncated, (\d{1,20}) chars total; turn quota hit\)\Z")
+
+
+def _limit_replayed_text(
+    text: str, saved: dict | None, per_doc: int, remaining: int, *, is_archive: bool
+) -> str:
+    if is_archive:
+        # describe_zip clips the preview itself, without a per-document notice.
+        # Only the turn limit can add a suffix to a stored ZIP preview.
+        original = len(text)
+        if saved:
+            original = saved["original"]
+            remaining = min(remaining, saved["remaining"])
+        elif (turn := _TURN_NOTICE.search(text)) and int(turn[1]) > turn.start():
+            original = int(turn[1])
+            remaining = min(remaining, turn.start())
+        return _limit_document(text, min(original, per_doc), per_doc, remaining)
+
+    if saved:
+        # Rebuild notices under today's limits whenever the saved prefix is
+        # sufficient. Otherwise retain the limit that cut off the source text.
+        needed = min(saved["original"], per_doc, remaining)
+        if needed > min(saved["per_doc"], saved["remaining"]):
+            if saved["per_doc"] <= saved["remaining"]:
+                per_doc = saved["per_doc"]
+            else:
+                remaining = saved["remaining"]
+        body = _limit_document(text, saved["original"], per_doc, remaining)
+        return body + text[saved["image_offset"] :]
+
+    # Legacy rows have only the rendered text. Separate the two possible
+    # image notices before looking for either stage of truncation.
+    body = re.sub(
+        r"\n\[\d+ embedded images from this file are attached to this message; "
+        r"their numbers match the \[图片 N\] markers in this text\]\Z",
+        "",
+        text,
+    )
+    body = re.sub(
+        r"\n\[\d+ more embedded images in this file not attached \(count/size limit\)\]\Z", "", body
+    )
+    images = text[len(body) :]
+    turn = _TURN_NOTICE.search(body)
+    if turn and int(turn[1]) > turn.start():
+        # The turn cut may have removed part of the earlier notice, including
+        # the source length. Preserve the known intermediate count.
+        prefix = body[: turn.start()]
+        suffix = prefix[per_doc:]
+        marker = "... (truncated, "
+        if not (marker.startswith(suffix) or suffix.startswith(marker)):
+            return _limit_document(prefix, int(turn[1]), per_doc, remaining) + images
+        return prefix[:remaining] + turn.group() + images
+    notice = re.search(r"\.\.\. \(truncated, (\d{1,20}) chars total\)\Z", body)
+    if notice and int(notice[1]) > notice.start():
+        return (
+            _limit_document(
+                body[: notice.start()], int(notice[1]), min(per_doc, notice.start()), remaining
+            )
+            + images
+        )
+    return _limit_document(body, len(body), per_doc, remaining) + images
 
 
 def _check_magic(ext: str, data: bytes, filename: str) -> None:
@@ -295,7 +367,23 @@ def _extract_document(
 
     if not text.strip():
         raise EmptyDocumentError(f"{filename}: no extractable text", filename=filename)
-    return (_truncate(text, max_chars) if max_chars is not None else text), images
+    return (_limit_document(text, len(text), max_chars) if max_chars is not None else text), images
+
+
+def _extract_zip(
+    filename: str, data: bytes, *, max_bytes: int, max_chars: int
+) -> tuple[str, ImageCollection]:
+    if len(data) > max_bytes:
+        raise DocumentTooLargeError(
+            f"{filename} exceeds the {max_bytes // (1024 * 1024)} MB per-file limit",
+            filename=filename,
+        )
+    try:
+        return describe_zip(data, max_chars=max_chars), ImageCollection()
+    except zipfile.BadZipFile as exc:
+        raise CorruptDocumentError(
+            f"{filename} is not a readable ZIP archive ({exc})", filename=filename
+        ) from exc
 
 
 def extract_text_from_path(
@@ -653,10 +741,25 @@ class _EpubHTMLTextParser(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self._ignored_depth = 0
+        self._in_head = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         del attrs
         tag = tag.lower()
+        if tag == "head":
+            self._in_head = True
+        elif self._in_head and tag not in {
+            "base",
+            "link",
+            "meta",
+            "noscript",
+            "script",
+            "style",
+            "template",
+            "title",
+        }:
+            # HTML can omit </head> and even the opening <body>.
+            self._in_head = False
         if tag in {"script", "style"}:
             self._ignored_depth += 1
         elif not self._ignored_depth and tag == "br":
@@ -664,13 +767,15 @@ class _EpubHTMLTextParser(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
-        if tag in {"script", "style"} and self._ignored_depth:
+        if tag == "head":
+            self._in_head = False
+        elif tag in {"script", "style"} and self._ignored_depth:
             self._ignored_depth -= 1
         elif not self._ignored_depth and tag in _EPUB_BLOCK_TAGS:
             self.parts.append("\n\n")
 
     def handle_data(self, data: str) -> None:
-        if not self._ignored_depth:
+        if not self._ignored_depth and not self._in_head:
             self.parts.append(data)
 
 
@@ -1458,8 +1563,11 @@ def extract_documents_from_records(
 
     for raw in records:
         record = dict(raw)
+        replay_text = record.pop("_replay_text", None)
+        replay_limits = record.pop("_replay_limits", None)
         filename = str(record.get("filename") or "")
-        if not is_document_extension(filename):
+        is_archive = _ext(filename) == ".zip"
+        if not is_archive and not is_document_extension(filename):
             updated.append(record)
             continue
 
@@ -1469,6 +1577,43 @@ def extract_documents_from_records(
             # it would append the PDF after all newly uploaded documents.
             if retain_native_pdf_markdown and record.get("url") and _ext(filename) == ".pdf":
                 doc_texts.append(f"[File: {filename}]\n")
+            elif replay_text:
+                # Reuse the saved extraction without parsing Office bytes again
+                # or duplicating embedded images. Limits can change between turns.
+                remaining = max_chars_total - total_chars
+                if replay_limits:
+                    # No new parsing on replay. Count only the available source prefix,
+                    # excluding stored truncation and image notices.
+                    original = replay_limits["original"]
+                    available = min(original, replay_limits["per_doc"], replay_limits["remaining"])
+                    chars = max(0, min(available, max_chars_per_doc, remaining))
+                    counts = record["_delivery"] = {
+                        "filename": filename,
+                        "chars": chars,
+                        "original_chars": original,
+                        "images": replay_limits.get("images", 0),
+                        "skipped_images": replay_limits.get("skipped_images", 0),
+                    }
+                    if chars < original:
+                        per_doc = min(max_chars_per_doc, replay_limits["per_doc"])
+                        turn = min(remaining, replay_limits["remaining"])
+                        counts["reason"] = "turn_limit" if turn < per_doc else "document_limit"
+                if remaining <= 0:
+                    doc_texts.append(
+                        f"[File: {filename} — skipped: total extracted-text quota exceeded]"
+                    )
+                else:
+                    text = _limit_replayed_text(
+                        replay_text,
+                        replay_limits,
+                        max_chars_per_doc,
+                        remaining,
+                        is_archive=is_archive,
+                    )
+                    record["extracted_text"] = text
+                    record["extracted_chars"] = len(text)
+                    total_chars += len(text)
+                    doc_texts.append(f"[File: {filename}]\n{text}")
             updated.append(record)
             continue
 
@@ -1510,12 +1655,17 @@ def extract_documents_from_records(
         retain_markdown = retain_native_pdf_markdown and _ext(filename) == ".pdf"
 
         try:
-            text, collection = _extract_document(
-                filename,
-                data,
-                max_bytes=max_file_bytes,
-                max_chars=None,
-            )
+            if is_archive:
+                text, collection = _extract_zip(
+                    filename, data, max_bytes=max_file_bytes, max_chars=max_chars_per_doc
+                )
+            else:
+                text, collection = _extract_document(
+                    filename,
+                    data,
+                    max_bytes=max_file_bytes,
+                    max_chars=None,
+                )
         except DocumentExtractionError as exc:
             delivery["reason"] = (
                 "size_limit" if isinstance(exc, DocumentTooLargeError) else "unreadable"
@@ -1547,12 +1697,20 @@ def extract_documents_from_records(
         if retain_markdown and len(text) <= max_chars_per_doc:
             record["_native_pdf_markdown"] = (sha256(data).hexdigest(), text)
         if len(text) > cap:
-            if remaining_budget < max_chars_per_doc:
-                delivery["reason"] = "turn_limit"
-                text = text[:cap] + f"... (truncated, {len(text)} chars total; turn quota hit)"
-            else:
-                delivery["reason"] = "document_limit"
-                text = _truncate(text, cap)
+            delivery["reason"] = (
+                "turn_limit" if remaining_budget < max_chars_per_doc else "document_limit"
+            )
+
+        original = len(text)
+        text = _limit_document(text, original, max_chars_per_doc, remaining_budget)
+        if _ext(filename) != ".pdf":
+            record["extraction_limits"] = {
+                "original": original,
+                "per_doc": max_chars_per_doc,
+                "remaining": remaining_budget,
+                "image_offset": len(text),
+            }
+
         # Harvest embedded pictures and emit them as image-type records right
         # after the document, so vision models see what the text refers to and
         # the UI previews them like any pasted screenshot.
@@ -1582,6 +1740,8 @@ def extract_documents_from_records(
             )
         delivery["images"] = len(emitted)
         delivery["skipped_images"] = collection.total - len(emitted)
+        if (limits_info := record.get("extraction_limits")) and collection.total:
+            limits_info.update(images=len(emitted), skipped_images=delivery["skipped_images"])
         if images and len(emitted) < len(images):
             text += (
                 f"\n[{len(images) - len(emitted)} more embedded images in this file"

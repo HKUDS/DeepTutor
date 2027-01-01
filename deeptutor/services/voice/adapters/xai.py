@@ -41,12 +41,16 @@ def _join(base_url: str, suffix: str) -> str:
     base = (base_url or "").strip()
     if not base:
         raise VoiceProviderError("No endpoint URL configured for xAI voice.")
-    head, sep, query = base.partition("?")
+    split_at = min(
+        (index for index in (base.find("?"), base.find("#")) if index >= 0),
+        default=len(base),
+    )
+    head, tail = base[:split_at], base[split_at:]
     suffix = suffix.strip("/")
     if head.rstrip("/").endswith(f"/{suffix}"):
         return base
     joined = f"{head.rstrip('/')}/{suffix}"
-    return f"{joined}?{query}" if sep else joined
+    return f"{joined}{tail}"
 
 
 def _raise_for_provider(resp: httpx.Response, action: str) -> None:
@@ -79,7 +83,7 @@ class XaiTTSAdapter(BaseTTSAdapter):
             "output_format": output_format,
         }
         if config.speed is not None:
-            payload["speed"] = max(0.7, min(1.5, float(config.speed)))
+            payload["speed"] = config.speed
 
         headers = {
             "Content-Type": "application/json",
@@ -115,9 +119,10 @@ class XaiSTTAdapter(BaseSTTAdapter):
         model = config.model or "grok-voice-transcribe-2.0"
         multipart: list[tuple[str, tuple[None, str] | tuple[str, bytes, str]]] = [
             ("model", (None, model)),
-            ("format", (None, "true")),
         ]
         if config.language:
+            # xAI only writes out numbers and the like for a stated language.
+            multipart.append(("format", (None, "true")))
             multipart.append(("language", (None, config.language)))
         multipart.append(("file", (filename, audio, content_type)))
 

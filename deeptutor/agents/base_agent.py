@@ -15,9 +15,9 @@ import logging
 import time
 from typing import Any, AsyncGenerator, Awaitable, Callable
 
-from deeptutor.config.settings import settings
 from deeptutor.logging import LLMStats
 from deeptutor.services.config import get_agent_params
+from deeptutor.services.config.harness_limits import harness_limit
 from deeptutor.services.llm import (
     StreamOutcome,
     get_llm_config,
@@ -228,7 +228,8 @@ class BaseAgent(ABC):
         Returns:
             Retry count
         """
-        return self.agent_config.get("max_retries", settings.retry.max_retries)
+        configured = self.agent_config.get("max_retries")
+        return harness_limit("llm_task_max_retries") if configured is None else configured
 
     def refresh_config(self) -> None:
         """

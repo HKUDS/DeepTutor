@@ -124,9 +124,11 @@ it("keeps an unsent retryable message when stopped before server admission", asy
   );
 });
 
-it("retains the connection error in the reply after transport closes", () => {
+it("keeps the message, not an empty reply, when the transport closes unanswered", () => {
   render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
   fireEvent.click(screen.getByText("Send"));
   act(() => transport.close?.());
-  expect(screen.getByTestId("events")).toHaveTextContent("Connection lost while generating. Please retry your message.");
+  expect(screen.getByTestId("last-message")).toHaveTextContent(
+    '"role":"user","content":"Hello","failedSubmission":true',
+  );
 });

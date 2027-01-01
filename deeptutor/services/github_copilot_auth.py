@@ -129,6 +129,12 @@ def _evict_owner_providers(owner_identity: str) -> None:
         evict_agentic_clients_for_owner(owner_identity)
     except Exception:  # noqa: BLE001 - best-effort cache invalidation
         pass
+    try:
+        from deeptutor.services.llm.failover import REGISTRY as FAILOVER_REGISTRY
+
+        FAILOVER_REGISTRY.clear_disabled()
+    except Exception:  # noqa: BLE001 - best-effort cache invalidation
+        pass
 
 
 async def _request_device_code(
@@ -136,11 +142,12 @@ async def _request_device_code(
     *,
     client_id: str,
     device_code_url: str,
+    scope: str = GITHUB_COPILOT_SCOPE,
 ) -> DeviceFlowPrompt:
     response = await client.post(
         device_code_url,
         headers={"Accept": "application/json", "User-Agent": USER_AGENT},
-        data={"client_id": client_id, "scope": GITHUB_COPILOT_SCOPE},
+        data={"client_id": client_id, "scope": scope},
     )
     response.raise_for_status()
     payload = response.json()

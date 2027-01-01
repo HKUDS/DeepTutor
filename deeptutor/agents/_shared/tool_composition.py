@@ -54,6 +54,7 @@ _CONDITIONAL_MOUNT_FLAGS: dict[str, str] = {
     "knowledge_frontier": "has_kb",
     "read_source": "has_sources",
     "propose_book_edit": "has_book_authoring",
+    "propose_skill_install": "has_skill_attachment",
     "read_memory": "has_memory",
     "list_favorites": "has_notebooks",
     "save_favorite": "has_notebooks",
@@ -80,6 +81,8 @@ _ALWAYS_ON_TOOLS: tuple[str, ...] = (
     "learning_update",
     "web_fetch",
     "github",
+    "eduhub_search",
+    "eduhub_present",
     "ask_user",
     "cron",
 )
@@ -183,6 +186,8 @@ class ToolMountFlags:
     has_kb: bool = False
     has_sources: bool = False
     has_book_authoring: bool = False
+    #: The conversation holds an attachment a skill could be installed from.
+    has_skill_attachment: bool = False
     has_memory: bool = False
     has_notebooks: bool = False
     has_question_bank: bool = False
@@ -227,7 +232,7 @@ def compose_enabled_tools(
     3. Active loop capabilities' *owned* tools (``capability_owned``) — the
        capability's own tools, added on top.
     4. Always-on auto-mounts (``write_memory`` / ``learning_status`` / ``learning_update`` / ``web_fetch`` / ``github`` /
-       ``ask_user`` / ``cron``).
+       ``eduhub_search`` / ``eduhub_present`` / ``ask_user`` / ``cron``).
 
     A loop capability (solve, mastery) reuses the *full* chat surface and only
     *adds* its owned tools — it never curates or suppresses the reused

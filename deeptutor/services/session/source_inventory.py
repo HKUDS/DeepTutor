@@ -669,7 +669,8 @@ async def load_source_user_messages(
     current: str | None = str(leaf_message_id)
     safety = 10_000
     while current is not None and safety > 0:
-        m = by_id.get(current)
+        # Broken/cyclic parent pointers must not replay an attachment repeatedly.
+        m = by_id.pop(current, None)
         if m is None:
             break
         if m.get("role") == "user":
