@@ -693,12 +693,17 @@ async function openContent(ready, installed) {
     content.on('did-finish-load', () => scheduleChromeColorSync(120));
     content.on('did-navigate-in-page', () => scheduleChromeColorSync(120));
     const { pythonPath } = bundleConfig(installed.destination, runtimeHome, installed.manifest.runtimeId);
-    mountFileMenu(window, content, origin, desktopFileKey, t, pythonPath);
+    mountFileMenu(window, content, origin, desktopFileKey, t, pythonPath, runtimeHome);
   }
   content.setWindowOpenHandler(({ url: target }) => {
     if (target.startsWith(origin + '/') || target.startsWith(`blob:${origin}/`)) {
       return { action: 'allow', overrideBrowserWindowOptions: {
-        webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true },
+        // Same partition as the main view so a popup keeps the session cookies
+        // and stays inside the permission handler's origin check.
+        webPreferences: {
+          contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true,
+          partition: 'persist:deeptutor',
+        },
       } };
     }
     if (externalURL(target)) void shell.openExternal(target);
@@ -1164,9 +1169,20 @@ else {
   const coreSession = session.fromPartition('persist:deeptutor');
   // The web UI reads this marker to name the client, e.g. "Open DeepTutor for MacOS with Apple Silicon".
   coreSession.setUserAgent(`${coreSession.getUserAgent()} ${agentMarker(app.getVersion())}`);
-  coreSession.setPermissionCheckHandler((_contents, permission) => permission === 'clipboard-sanitized-write');
+  // Clipboard writes belong to the app's own page. A popup or any other page in
+  // the same session must not inherit the permission.
+  coreSession.setPermissionCheckHandler((contents, permission) => (
+    permission === 'clipboard-sanitized-write'
+    && Boolean(state.url)
+    && contents === view?.webContents
+    && contents?.getURL().startsWith(`${state.url}/`)
+  ));
   coreSession.setPermissionRequestHandler(async (contents, permission, callback, details) => {
-    if (permission === 'clipboard-sanitized-write') return callback(true);
+    if (permission === 'clipboard-sanitized-write') {
+      return callback(Boolean(state.url && contents === view?.webContents &&
+        contents?.getURL().startsWith(state.url + '/') &&
+        (!details.requestingUrl || details.requestingUrl.startsWith(state.url + '/'))));
+    }
     if (permission !== 'media' || contents !== view?.webContents || details.requestingUrl && !details.requestingUrl.startsWith(state.url + '/')) return callback(false);
     const result = await dialog.showMessageBox(window, { type: 'question', message: t('mediaPrompt'), buttons: [t('deny'), t('allow')], defaultId: 0, cancelId: 0 });
     callback(result.response === 1);
