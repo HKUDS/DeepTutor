@@ -212,44 +212,31 @@ async def _verify_codebuddy_http_credentials(
 async def _probe_codebuddy_provider(
     base_url: str = "",
     api_key: str | None = None,
-    extra_headers: dict[str, str] | None = None,
 ) -> dict:
-    """Verify CodeBuddy credentials and discover models without inference calls."""
-    import os
-
+    """Use the chat deployment; never forward host credentials to a form URL."""
     import httpx
 
     from deeptutor.services.codebuddy_auth import get_codebuddy_auth_service
     from deeptutor.services.codebuddy_credentials import (
-        API_PATH_PREFIX,
         CodeBuddyAuthUnavailable,
         load_credentials,
         refresh_credentials,
         resolve_api_base,
     )
-    from deeptutor.services.llm.provider_core.codebuddy_http_provider import normalize_api_key
+    from deeptutor.services.llm.provider_core.codebuddy_http_provider import resolve_api_key
     from deeptutor.services.llm.provider_core.codebuddy_models import (
         fetch_codebuddy_models_with_source,
     )
 
-    raw_base = base_url.strip().rstrip("/")
-    accounts_root = ""
-    if raw_base:
-        if not _is_valid_http_url(raw_base):
-            return {"status": "invalid_url", "models": []}
-        for suffix in _INFERENCE_PATH_SUFFIXES:
-            if raw_base.endswith(suffix):
-                raw_base = raw_base.removesuffix(suffix)
-                break
-        accounts_root = raw_base.removesuffix(API_PATH_PREFIX)
-
-    key = normalize_api_key(api_key) or normalize_api_key(os.environ.get("CODEBUDDY_API_KEY"))
+    if base_url.strip() and not _is_valid_http_url(base_url.strip()):
+        return {"status": "invalid_url", "models": []}
+    key = resolve_api_key(api_key)
     credentials = None if key else load_credentials()
 
     try:
         async with asyncio.timeout(30):
             if not key and credentials is None:
-                auth_status = await get_codebuddy_auth_service().status()
+                auth_status = await get_codebuddy_auth_service().status(fresh=True)
                 if auth_status.get("connection") != "connected":
                     if auth_status.get("error_code") == "login_timeout":
                         return {"status": "timeout", "models": []}
@@ -264,13 +251,9 @@ async def _probe_codebuddy_provider(
                         credentials = await refresh_credentials(credentials)
                     except CodeBuddyAuthUnavailable:
                         return {"status": "auth_error", "models": []}
-                if not accounts_root:
-                    api_base = (
-                        credentials.api_base if credentials is not None else resolve_api_base("")
-                    )
-                    accounts_root = api_base.rstrip("/").removesuffix(API_PATH_PREFIX)
-                    if not _is_valid_http_url(accounts_root):
-                        return {"status": "invalid_url", "models": []}
+                api_base = credentials.api_base if credentials is not None else resolve_api_base("")
+                if not _is_valid_http_url(api_base):
+                    return {"status": "invalid_url", "models": []}
                 headers: dict[str, str] = {}
                 if key:
                     headers["Authorization"] = f"Bearer {key}"
@@ -279,10 +262,7 @@ async def _probe_codebuddy_provider(
                     headers["Authorization"] = f"Bearer {credentials.access_token}"
                     if credentials.user_id:
                         headers["X-User-Id"] = credentials.user_id
-                headers.update(extra_headers or {})
-                failure = await _verify_codebuddy_http_credentials(
-                    f"{accounts_root}{API_PATH_PREFIX}/accounts", headers
-                )
+                failure = await _verify_codebuddy_http_credentials(f"{api_base}/accounts", headers)
                 if failure is not None:
                     return failure
 
@@ -366,7 +346,7 @@ async def probe_provider(
         return {"status": "unavailable", "models": []}
     spec = find_by_name(binding)
     if spec and spec.name == "codebuddy":
-        return await _probe_codebuddy_provider(base_url, api_key, extra_headers)
+        return await _probe_codebuddy_provider(base_url, api_key)
     if spec and spec.is_oauth:
         return await _probe_account(spec.name, api_key)
     base_url = base_url.strip().rstrip("/")

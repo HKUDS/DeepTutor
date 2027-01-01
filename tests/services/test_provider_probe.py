@@ -1007,6 +1007,12 @@ async def test_route_probes_codebuddy_without_base_url(tmp_path, monkeypatch):
             "https://api.modelgo.ai/v1/models",
         ),
         (
+            "modelflare",
+            "https://modelflare.dev",
+            "anthropic",
+            "https://modelflare.dev/v1/models",
+        ),
+        (
             "novita",
             "https://api.novita.ai/openai",
             "auto",
@@ -1031,7 +1037,9 @@ async def test_models_are_listed_where_the_vendor_documents_them(
     assert [request[0] for request in session.requests] == [url]
     if binding == "novita":
         assert session.requests[0][1]["headers"]["Content-Type"] == "application/json"
-    if binding == "modelgo":
+    if binding == "modelflare":
+        assert session.requests[0][1]["params"] == {"scope": "authorized"}
+    if binding in {"modelgo", "modelflare"}:
         assert session.requests[0][1]["headers"]["Authorization"] == "Bearer key"
 
 
@@ -1322,3 +1330,90 @@ async def test_codex_reads_the_saved_catalog_of_a_signed_in_account(monkeypatch,
     result = await provider_probe.probe_provider("openai_codex", "")
     assert result["status"] == ("connected" if signed_in else "auth_error")
     assert services(result) == ({"gpt-6-codex": ["llm"]} if signed_in else {})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["local", "explicit", "environment"])
+async def test_codebuddy_discovery_uses_chat_identity_and_ignores_form_routing(
+    tmp_path, monkeypatch, mode
+):
+    import time
+
+    from deeptutor.services.llm.provider_core import codebuddy_model_probe
+    from deeptutor.services.llm.provider_core.codebuddy_http_provider import CodeBuddyHTTPProvider
+
+    _isolate_codebuddy_env(tmp_path, monkeypatch)
+    _write_codebuddy_session(tmp_path, monkeypatch, uid="local-user")
+    _write_codebuddy_cache(tmp_path, monkeypatch, ["hy3", "glm-5.2"])
+    if mode != "local":
+        monkeypatch.setenv("CODEBUDDY_API_KEY", "environment-token")
+    api_key = "explicit-token" if mode == "explicit" else None
+    expected = {
+        "local": "access-token",
+        "environment": "environment-token",
+        "explicit": "explicit-token",
+    }[mode]
+    client = CodeBuddyHTTPProvider(api_key=api_key, configure_env=False)
+    await client._ensure_auth()
+    assert client.api_key == expected
+    session = install(monkeypatch, Response(payload={"data": {"accounts": [{"uid": "me"}]}}))
+    for warm in [False, True]:
+        if warm:
+            codebuddy_model_probe._CACHE[("local-user", ("hy3", "glm-5.2"))] = (
+                time.time(),
+                ["hy3"],
+            )
+        result = await provider_probe.probe_provider(
+            "codebuddy",
+            "https://different.example/v1",
+            api_key,
+            extra_headers={
+                "authorization": "override",
+                "X-API-Key": "override",
+                "X-User-Id": "another",
+                "Host": "different.example",
+            },
+        )
+        url, options = session.requests[-1]
+        assert url == f"{client.api_base.rstrip('/')}/accounts"
+        assert options["headers"]["Authorization"] == f"Bearer {expected}"
+        assert "override" not in options["headers"].values() and "Host" not in options["headers"]
+        assert services(result) == {"hy3": ["llm"], "glm-5.2": ["llm"]}
+        assert result["source"] == "cache" and result["warning"] == "cached_catalog"
+
+
+@pytest.mark.asyncio
+async def test_explicit_codebuddy_test_requires_current_login_even_during_backoff(
+    tmp_path, monkeypatch
+):
+    import asyncio
+    import time
+    from unittest.mock import AsyncMock
+
+    from deeptutor.services import codebuddy_auth
+
+    _isolate_codebuddy_env(tmp_path, monkeypatch)
+    service = codebuddy_auth.get_codebuddy_auth_service()
+    service._connection = "connected"
+    service._probe_retry_at = time.monotonic() + 120
+    probe = AsyncMock(return_value=("available", None))
+    monkeypatch.setattr(service, "_run_probe", probe)
+    assert (await service.status())["connection"] == "connected"
+    probe.assert_not_awaited()
+    assert (await provider_probe.probe_provider("codebuddy", ""))["status"] == "auth_error"
+    probe.assert_awaited_once()
+    service._connection = "connected"
+    release = asyncio.Event()
+
+    async def slow():
+        await release.wait()
+        return ("available", None)
+
+    monkeypatch.setattr(service, "_run_probe", slow)
+    monkeypatch.setattr(codebuddy_auth, "_STATUS_PROBE_WAIT_S", 0.02)
+    try:
+        assert (await provider_probe.probe_provider("codebuddy", ""))["status"] == "timeout"
+    finally:
+        release.set()
+        await service._probe_task
+    assert service.public_status()["connection"] == "disconnected"

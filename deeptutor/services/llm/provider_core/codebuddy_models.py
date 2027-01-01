@@ -30,6 +30,10 @@ async def fetch_codebuddy_models_with_source(
     """
     cached = cached_model_catalog()
     if cached:
+        # Availability verdicts belong to the local login. A key can identify
+        # another user, and read-only discovery must label cached data as such.
+        if api_key or not ask:
+            return cached, "cache"
         probed = await available_codebuddy_models(api_key, candidates=cached, ask=ask)
         if probed is not None:
             return probed, "cli"

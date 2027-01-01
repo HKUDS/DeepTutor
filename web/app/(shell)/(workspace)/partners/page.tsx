@@ -14,7 +14,7 @@ import Link from "next/link";
 import { HeartHandshake, Loader2, Plus, Users, MessageCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { listPartners, type PartnerInfo } from "@/lib/partners-api";
-import { listPartnerGroups, type PartnerGroup } from "@/lib/partner-groups-api";
+import { listPartnerGroups } from "@/lib/partner-groups-api";
 import { formatRelativeTime } from "@/lib/relative-time";
 import ChannelIcon from "@/components/partners/ChannelIcon";
 import { useDiscussionModeLabel } from "@/components/partners/group/DiscussionModePicker";
@@ -29,36 +29,69 @@ function channelNames(partner: PartnerInfo): string[] {
   return [];
 }
 
+function useDirectoryList<T>(load: () => Promise<T[]>) {
+  const [state, setState] = useState({ rows: [] as T[], loading: true, failed: false })
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    void load()
+      .then(rows => {
+        if (!cancelled) setState({ rows, loading: false, failed: false })
+      })
+      .catch(() => {
+        if (!cancelled) setState(current => ({ ...current, loading: false, failed: true }))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [load, attempt])
+
+  function retry() {
+    setState(current => ({ ...current, loading: true }))
+    setAttempt(current => current + 1)
+  }
+
+  return { ...state, retry }
+}
+
+function DirectoryLoadError({
+  message,
+  retryLabel,
+  onRetry,
+}: {
+  message: string
+  retryLabel: string
+  onRetry: () => void
+}) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] p-4"
+    >
+      <p className="text-[12.5px] text-[var(--foreground)]">{message}</p>
+      <button type="button" onClick={onRetry} className={pageActionClass("secondary")}>
+        {retryLabel}
+      </button>
+    </div>
+  )
+}
+
 export default function PartnersPage() {
   const modeLabel = useDiscussionModeLabel();
   const { t, i18n } = useTranslation();
   // Anyone may build partners of their own; an admin may also assign theirs to
   // other people. The list returns both — the caller's own partners in full and
   // assigned ones as identity cards — so there is one source either way.
-  const [partners, setPartners] = useState<PartnerInfo[]>([]);
-  const [groups, setGroups] = useState<PartnerGroup[]>([]);
-  const [loading, setLoading] = useState(true);
+  const partnerList = useDirectoryList(listPartners);
+  const groupList = useDirectoryList(listPartnerGroups);
+  const partners = partnerList.rows;
+  const groups = groupList.rows;
+  const loading = partnerList.loading || groupList.loading;
   const anyAssigned = partners.some((partner) => partner.can_manage === false);
   // A group needs at least two members, so the entry point stays inert until
   // there is something to convene.
-  const canFormGroup = partners.length >= 2;
-
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const [partnerList, groupList] = await Promise.all([
-        listPartners().catch(() => [] as PartnerInfo[]),
-        listPartnerGroups().catch(() => [] as PartnerGroup[]),
-      ]);
-      if (cancelled) return;
-      setPartners(partnerList);
-      setGroups(groupList);
-      setLoading(false);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const canFormGroup = !partnerList.failed && !partnerList.loading && partners.length >= 2;
 
   useEffect(() => {
     if (loading) return;
@@ -93,10 +126,17 @@ export default function PartnersPage() {
         }
       />
 
-      {loading ? (
-        <div className="flex min-h-[320px] items-center justify-center">
-          <Loader2 className="h-5 w-5 animate-spin text-[var(--muted-foreground)]" />
+      {partnerList.loading ? (
+        <div className="flex min-h-[320px] items-center justify-center" role="status">
+          <Loader2 aria-hidden className="h-5 w-5 animate-spin text-[var(--muted-foreground)]" />
+          <span className="sr-only">{t("Loading...")}</span>
         </div>
+      ) : partnerList.failed ? (
+        <DirectoryLoadError
+          message={t("Could not load partners")}
+          retryLabel={t("Retry")}
+          onRetry={partnerList.retry}
+        />
       ) : partners.length === 0 ? (
         <div className="flex min-h-[360px] flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border)] text-center">
           <HeartHandshake
@@ -185,7 +225,7 @@ export default function PartnersPage() {
         </div>
       )}
 
-      {!loading && partners.length > 0 ? (
+      {partners.length > 0 || groups.length > 0 || groupList.failed || (partnerList.failed && groupList.loading) ? (
         <section id="groups" className="mt-9 scroll-mt-7 border-t border-[var(--border)] pt-7">
           <PageHeader
             level={2}
@@ -202,7 +242,18 @@ export default function PartnersPage() {
             ) : null}
           />
 
-          {groups.length === 0 ? (
+          {groupList.loading ? (
+            <div className="flex justify-center py-5" role="status">
+              <Loader2 aria-hidden className="h-5 w-5 animate-spin text-[var(--muted-foreground)]" />
+              <span className="sr-only">{t("Loading...")}</span>
+            </div>
+          ) : groupList.failed ? (
+            <DirectoryLoadError
+              message={t("Could not load partner groups")}
+              retryLabel={t("Retry")}
+              onRetry={groupList.retry}
+            />
+          ) : groups.length === 0 ? (
             <div className="flex items-center gap-3 rounded-2xl border border-dashed border-[var(--border)] px-4 py-5">
               <Users
                 className="h-6 w-6 shrink-0 text-[var(--muted-foreground)]"

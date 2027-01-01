@@ -47,14 +47,16 @@ class CodeBuddyAuthService:
             "error_code": self._error_code,
         }
 
-    async def status(self) -> dict[str, Any]:
+    async def status(self, *, fresh: bool = False) -> dict[str, Any]:
         """Share a bounded probe; polling never owns or cancels that probe."""
         async with self._lock:
             if self._starting_generation is not None or (self._task and not self._task.done()):
+                if fresh:
+                    return {"connection": "authorizing"}
                 return self.public_status()
             if self._probe_task and not self._probe_task.done():
                 probe_task = self._probe_task
-            elif time.monotonic() < self._probe_retry_at:
+            elif not fresh and time.monotonic() < self._probe_retry_at:
                 return self.public_status()
             else:
                 self._probe_generation += 1
@@ -63,13 +65,18 @@ class CodeBuddyAuthService:
                 )
                 self._probe_task = probe_task
                 self._track_task(probe_task)
+            generation = self._probe_generation
         try:
             await asyncio.wait_for(asyncio.shield(probe_task), timeout=_STATUS_PROBE_WAIT_S)
         except TimeoutError:
+            if fresh:
+                raise
             # A short HTTP poll deadline is not an authentication failure.
             # The independently bounded probe will publish its result later.
             pass
         async with self._lock:
+            if fresh and generation != self._probe_generation:
+                return {"connection": "unverified"}
             return self.public_status()
 
     async def _probe_and_apply(self, generation: int, probe_generation: int) -> None:

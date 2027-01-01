@@ -98,3 +98,26 @@ Update the relevant handbook topic and README links when a public behavior
 changes. Put reusable executable examples under this handbook's
 [`examples/`](examples/learning_echo/README.md). Keep command examples usable
 from the repository root and avoid personal machine paths.
+
+### Router index
+
+After editing, adding, moving or deleting a Python file under
+`deeptutor/api/routers/`, regenerate the tracked index from the repository
+root, even if the route declarations stayed the same.
+
+```bash
+python scripts/build_router_index.py
+python -m deeptutor.api.router_index
+python -m pytest -q tests/api/test_router_loader.py
+```
+
+The index records a digest for each relative source path so Git can merge
+independent edits. The loader still checks the whole index. A missing or
+outdated entry, or an older single digest, triggers eager registration.
+
+If `deeptutor/api/router_index.json` conflicts, resolve the Python sources
+first. Run the commands above on the merged sources, review the generated
+routes and stage the rebuilt index. Taking either branch's copy can drop
+the other branch's routes. Follow the
+[reference generation instructions](../docs/README.md#generated--synced-reference-pages)
+when the index changes.
