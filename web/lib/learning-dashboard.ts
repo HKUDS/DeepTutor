@@ -5,6 +5,7 @@ import type { ReadingWorkspace } from '@/lib/reading-workspace-api'
 import type { SessionSummary } from '@/lib/session-api'
 import {
   bookRoute,
+  languageReadingArticleRoute,
   masteryTopicRoute,
   readingCollectionRoute,
   practiceRoute,
@@ -12,7 +13,7 @@ import {
 import { bookPageOf, masteryPathIdOf, readingWorkspaceIdOf, sessionRoute } from '@/lib/mastery-session'
 import { sessionWorkspaceId } from '@/lib/session-api'
 
-export type LearningKind = 'books' | 'mastery' | 'reading' | 'watching' | 'practice' | 'writing'
+export type LearningKind = 'books' | 'mastery' | 'reading' | 'watching' | 'practice' | 'writing' | 'languageReading'
 export type Located<T> = T & { content_workspace_id?: string; content_workspace_name?: string }
 /** One Practice notebook entry as the learning index reads it: identity only, no answers. */
 export interface PracticeEntry {
@@ -41,10 +42,21 @@ export interface WritingEntry {
   word_count?: number
   draft_updated_at?: string
 }
+export interface LanguageReadingRecord {
+  document_id: string
+  title: string
+  article_id: string
+  article_index: number
+  article_count: number
+  mastered_count: number
+  created_at: number
+  updated_at: number
+}
 export interface LearningSources {
   books: Located<Book>[]
   mastery: Located<MasteryTopic>[]
   reading: Located<ReadingWorkspace>[]
+  languageReading?: Located<LanguageReadingRecord>[]
   practice?: Located<PracticeEntry>[]
   watching: SessionSummary[]
   writing?: Located<WritingEntry>[]
@@ -57,6 +69,7 @@ export interface LearningActivity {
   updatedAt: number
   createdAt: number
   progress?: number
+  languageReading?: LanguageReadingRecord
   writingDraft?: { wordCount: number; editedAt: number }
   /** How many questions a collapsed practice set holds. */
   count?: number
@@ -155,6 +168,18 @@ function practiceActivity(entries: readonly Located<PracticeEntry>[]): LearningA
 export function allLearningActivity(sources: LearningSources): LearningActivity[] {
   return [
     ...practiceActivity(sources.practice ?? []),
+    ...(sources.languageReading ?? []).map(doc => ({
+      key: `language-reading:${doc.content_workspace_id || ''}:${doc.document_id}`,
+      kind: 'languageReading' as const,
+      title: doc.title,
+      href: scopedUrl(
+        languageReadingArticleRoute(doc.document_id, doc.article_id, ''),
+        doc.content_workspace_id || ''
+      ),
+      updatedAt: doc.updated_at,
+      createdAt: doc.created_at,
+      languageReading: doc,
+    })),
     ...(sources.writing ?? []).map(item => ({
       key: `writing:${item.content_workspace_id || ''}:${item.task_id}`,
       kind: 'writing' as const,
@@ -274,6 +299,7 @@ export function learningSurfaceStats(
     reading: { count: 0 },
     watching: { count: 0 },
     practice: { count: 0 },
+    languageReading: { count: 0 },
     writing: { count: 0 },
   }
   // Sorted newest first, so the first activity seen for a kind is its latest.

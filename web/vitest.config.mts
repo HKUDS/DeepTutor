@@ -15,6 +15,7 @@ const sharedResolve = {
 const domTsSpecs = [
   "tests/auth-cache-account-boundary.spec.ts",
   "tests/failed-submission-account-isolation.spec.ts",
+  "tests/language-reading-resume.spec.ts",
   "tests/notes-clip-editing.spec.ts",
   "tests/pdf-page-geometry.spec.ts",
   "tests/reading-passage-prompts.spec.ts",

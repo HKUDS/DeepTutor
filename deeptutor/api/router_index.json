@@ -13,7 +13,7 @@
       "sha256": "a62c7b0206122e85452216976fa38d4a697e59e18227fba798ccc99ceab1f241"
     },
     "auth.py": {
-      "sha256": "3186ef85bbaaa0c029cc6ce89a9a967774ec503a350b25290a99ddec6d993a94"
+      "sha256": "8af7b608effe9efd748409d3d75638344092f597c1d5325563801cdb25592f57"
     },
     "book.py": {
       "sha256": "7fed4ee5ed9ebea244160763556814fb19fbf359b6b3efcae9c23db4172d57af"
@@ -34,7 +34,7 @@
       "sha256": "221cd3ca4501066a826401bcd79a6b82c55cc3f413d36958bf9ccc1d4a673be6"
     },
     "dashboard.py": {
-      "sha256": "315499179d96ff78a20d83f5ce984c7487c54723063eb675a87877f12977a689"
+      "sha256": "6825d13e53f83e1c7217463465f8887b1ce088373fecffb99c8d8859ae55b5bb"
     },
     "feedback.py": {
       "sha256": "cfaaefb0c6a96595e26bccdfb4f051b23e394275c25d7e94167ac9a8b50304c6"
@@ -50,6 +50,9 @@
     },
     "knowledge.py": {
       "sha256": "7803abf2a221acd74fdbcef647c3ced39c770f3e75e9f451875a5a1e5f64ae57"
+    },
+    "language_reading.py": {
+      "sha256": "e119a3d62a6734003e10fa052b092a19763233d677fb3b1357420039d6c4ea2d"
     },
     "learning_journal.py": {
       "sha256": "a0f128465812e7e16852757167f8e804fa8c782bd0b5618d0dd91c027bea165f"
@@ -3684,6 +3687,168 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.language_reading:router": [
+      {
+        "path": "/documents",
+        "name": "list_language_documents",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/documents/upload",
+        "name": "upload_language_document",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/documents/url",
+        "name": "import_language_url",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/documents/text",
+        "name": "import_language_text",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/library/materials",
+        "name": "list_language_library_sources",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/documents/library",
+        "name": "import_language_library",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/documents/{document_id}",
+        "name": "update_language_reading_goal",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/documents/{document_id}",
+        "name": "delete_language_document",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/documents/{document_id}/articles/{article_id}",
+        "name": "get_language_article",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/position",
+        "name": "save_language_reading_position",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/immersive-translation",
+        "name": "translate_language_paragraphs",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/immersive-translation/stream",
+        "name": "stream_language_translation",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/immersive-translation/stream",
+        "name": "watch_language_translation",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/immersive-translation/{job_id}/cancel",
+        "name": "cancel_language_translation",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/sentence-analysis",
+        "name": "analyze_language_sentence",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/translate",
+        "name": "translate_language_selection",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/quiz/generate",
+        "name": "generate_language_quiz",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/quiz/{quiz_id}/questions/{question_id}/answer",
+        "name": "answer_language_question",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/quiz/{quiz_id}/next",
+        "name": "next_language_question",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/chat",
+        "name": "ask_language_article",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       }
     ],

@@ -14,9 +14,23 @@ import { DraftEditor } from '@/app/(shell)/(workspace)/learning/language/writing
 import type { RequestGuidance } from '@/app/(shell)/(workspace)/learning/language/writing/api'
 import { PageBar } from '@/components/sidebar/PageBar'
 import { ensureLanguage, initI18n } from '@/i18n/init'
+import { readingApi } from '@/lib/language-reading-api'
 import { updateSessionTitle } from '@/lib/session-api'
 import { rememberWorkspaceId } from '@/lib/workspace-scope'
 import { loadYouTubeApi, type YouTubeNamespace } from '@/lib/youtube-iframe-api'
+
+vi.mock('@/lib/language-reading-api', () => ({
+  notifyReadingChanged: vi.fn(),
+  readingApi: {
+    documents: vi.fn(),
+    upload: vi.fn(),
+    remove: vi.fn(),
+    library: vi.fn(),
+    importUrl: vi.fn(),
+    importText: vi.fn(),
+    importLibrary: vi.fn(),
+  },
+}))
 
 const navigation = vi.hoisted(() => ({ pathname: vi.fn(), push: vi.fn(), back: vi.fn() }))
 vi.mock('next/navigation', () => ({
@@ -25,7 +39,11 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
 }))
 vi.mock('@/hooks/useAuthStatus', () => ({ useAuthStatus: () => ({ learningPolicy: null }) }))
-vi.mock('@/hooks/useModules', () => ({ useModules: () => ({ modules: null }) }))
+const inventory = vi.hoisted(() => ({ modules: null as null | { navigation: string[], installed: boolean, enabled: boolean }[] }))
+vi.mock('@/hooks/useModules', async original => ({
+  ...(await original<typeof import('@/hooks/useModules')>()),
+  useModules: () => inventory,
+}))
 vi.mock('@/hooks/useDevice', () => ({ useDevice: () => ({ isMobile: false }) }))
 vi.mock('@/lib/youtube-iframe-api', () => ({ loadYouTubeApi: vi.fn() }))
 vi.mock('@/features/capabilities/useCapabilityCatalog', () => ({
@@ -49,6 +67,7 @@ beforeAll(async () => {
 })
 
 beforeEach(() => {
+  inventory.modules = null
   navigation.pathname.mockReturnValue('/learning/language')
   navigation.push.mockClear()
   navigation.back.mockClear()
@@ -71,6 +90,20 @@ it('links from language learning to all four modules without a new learning butt
       `/learning/language/${slug}`
     )
   }
+})
+
+it('keeps listening and reading available when writing is disabled', async () => {
+  inventory.modules = [{ navigation: ['/learning/language/writing'], installed: true, enabled: false }]
+  const view = render(<LanguageLearningPage />)
+  expect(screen.getByRole('link', { name: '听力' })).toBeVisible()
+  expect(screen.getByRole('link', { name: '阅读' })).toBeVisible()
+  expect(screen.queryByRole('link', { name: '写作' })).toBeNull()
+  view.unmount()
+  navigation.pathname.mockReturnValue('/learning/language/listening')
+  render(<PageBar />)
+  fireEvent.click(screen.getByRole('button', { name: '听力' }))
+  expect(await screen.findByRole('menuitem', { name: '阅读' })).toBeVisible()
+  expect(screen.queryByRole('menuitem', { name: '写作' })).toBeNull()
 })
 
 it('shows Language Learning as the active feature in the page bar', () => {
@@ -136,7 +169,7 @@ it('shows Listening on a saved session and switches to a sibling module', async 
   expect(navigation.push).toHaveBeenCalledWith('/learning/language/speaking')
 })
 
-it.each(routes)('opens $slug as a standalone page with a return to the chooser', async ({ slug, label, Page }) => {
+it.each(routes.filter(route => route.slug !== 'reading'))('opens $slug as a standalone page with a return to the chooser', async ({ slug, label, Page }) => {
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json([]))
   try {
     render(<Page />)
@@ -889,4 +922,158 @@ it('passes the start time to the official YouTube API and surfaces player errors
     unmount()
     vi.unstubAllGlobals()
   }
+})
+
+it('opens the English reading library, uploads a material and removes it after confirmation', async () => {
+  const first = {
+    article_id: 'one',
+    document_id: 'example',
+    article_index: 0,
+    title: 'Window seats',
+    word_count: 337,
+    created_at: 1,
+  }
+  const example = {
+    document_id: 'example',
+    title: 'Everyday places',
+    filename: 'places.txt',
+    source_type: 'example' as const,
+    mastered_count: 0,
+    created_at: 1,
+    updated_at: 1,
+    goal_prompt: '',
+    articles: [first, { ...first, article_id: 'two', article_index: 1, title: 'Harbour steps' }],
+  }
+  vi.mocked(readingApi.documents).mockResolvedValue([example])
+  vi.mocked(readingApi.upload).mockResolvedValue({
+    ...example,
+    document_id: 'mine',
+    title: 'My book',
+    source_type: 'upload',
+    articles: [{ ...first, article_id: 'mine-1', document_id: 'mine' }],
+  })
+  vi.mocked(readingApi.remove).mockResolvedValue(undefined)
+  render(<ReadingPage />)
+  expect(screen.getByRole('heading', { name: '英语阅读' })).toBeVisible()
+  expect(screen.queryByText('敬请期待')).toBeNull()
+  expect(screen.getByRole('link', { name: '语言学习' })).toHaveAttribute(
+    'href',
+    '/learning/language'
+  )
+  expect(await screen.findByRole('link', { name: 'Everyday places' })).toHaveAttribute(
+    'href',
+    '/learning/language/reading/example/one'
+  )
+  fireEvent.click(screen.getByText('2 篇文章'))
+  expect(screen.getByRole('link', { name: 'Harbour steps' })).toHaveAttribute(
+    'href',
+    '/learning/language/reading/example/two'
+  )
+  expect(screen.queryByRole('button', { name: /删除/ })).toBeNull()
+  const panel = within(screen.getByRole('region', { name: '添加阅读材料' }))
+  expect(panel.getAllByRole('tab').map(el => el.textContent)).toEqual([
+    '上传文件',
+    '网页链接',
+    '粘贴文本',
+    '从已有资料库导入',
+  ])
+  expect(screen.queryByRole('dialog')).toBeNull()
+  const file = new File(['An English book'], 'book.txt', { type: 'text/plain' })
+  fireEvent.change(panel.getByLabelText('选择文件或拖放到此处'), { target: { files: [file] } })
+  fireEvent.change(panel.getByRole('textbox'), { target: { value: 'Find supporting evidence' } })
+  fireEvent.click(panel.getByRole('button', { name: '添加材料' }))
+  expect(await screen.findByRole('link', { name: 'My book' })).toHaveAttribute(
+    'href',
+    '/learning/language/reading/mine/mine-1'
+  )
+  expect(readingApi.upload).toHaveBeenCalledWith(file, 'Find supporting evidence')
+  fireEvent.click(screen.getByRole('button', { name: '删除《My book》' }))
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '删除' }))
+  await waitFor(() => expect(screen.queryByRole('link', { name: 'My book' })).toBeNull())
+  expect(readingApi.remove).toHaveBeenCalledWith('mine')
+})
+
+it('submits URLs, pasted passages and existing library items from the same panel', async () => {
+  const doc = {
+    document_id: 'book',
+    title: 'Import result',
+    filename: '',
+    source_type: 'url' as const,
+    mastered_count: 0,
+    goal_prompt: '',
+    articles: [],
+    created_at: 1,
+    updated_at: 1,
+  }
+  vi.mocked(readingApi.documents).mockResolvedValue([])
+  vi.mocked(readingApi.library).mockResolvedValue([
+    { material_id: 'source', title: 'Source material', filename: 'source.txt' },
+  ])
+  vi.mocked(readingApi.importUrl)
+    .mockRejectedValueOnce(new Error('Refusing to fetch private/loopback host: example.org.'))
+    .mockRejectedValueOnce(new Error('Redirect to private/loopback host blocked: example.org.'))
+    .mockResolvedValue(doc)
+  vi.mocked(readingApi.importText).mockResolvedValue({
+    ...doc,
+    document_id: 'text',
+    title: 'Pasted result',
+    source_type: 'text',
+  })
+  vi.mocked(readingApi.importLibrary).mockResolvedValue({
+    ...doc,
+    document_id: 'copied',
+    title: 'Library result',
+    source_type: 'library',
+  })
+  render(<ReadingPage />)
+  const panel = within(screen.getByRole('region', { name: '添加阅读材料' }))
+  const add = panel.getByRole('button', { name: '添加材料' })
+  fireEvent.change(panel.getByLabelText('阅读目标（选填）'), {
+    target: { value: 'Follow details' },
+  })
+  fireEvent.keyDown(panel.getByRole('tab', { name: '上传文件' }), { key: 'ArrowRight' })
+  expect(panel.getByRole('tab', { name: '网页链接' })).toHaveAttribute('aria-selected', 'true')
+  fireEvent.change(panel.getByRole('textbox', { name: '文章链接' }), {
+    target: { value: 'https://example.org/story' },
+  })
+  await waitFor(() => expect(add).toBeEnabled())
+  fireEvent.click(add)
+  expect(await panel.findByRole('alert')).toHaveTextContent('网址需要解析到公网 IP 地址')
+  expect(panel.getByLabelText('阅读目标（选填）')).toHaveValue('Follow details')
+  fireEvent.click(add)
+  await waitFor(() => expect(readingApi.importUrl).toHaveBeenCalledTimes(2))
+  expect(await panel.findByRole('alert')).toHaveTextContent('网址需要解析到公网 IP 地址')
+  fireEvent.click(add)
+  expect(await screen.findByRole('heading', { name: 'Import result' })).toBeVisible()
+  expect(readingApi.importUrl).toHaveBeenCalledWith('https://example.org/story', 'Follow details')
+  fireEvent.click(panel.getByRole('tab', { name: '粘贴文本' }))
+  fireEvent.change(panel.getByRole('textbox', { name: '标题' }), { target: { value: 'A title' } })
+  fireEvent.change(panel.getByRole('textbox', { name: '英文原文' }), {
+    target: { value: 'An English passage.' },
+  })
+  fireEvent.click(add)
+  expect(await screen.findByRole('heading', { name: 'Pasted result' })).toBeVisible()
+  expect(readingApi.importText).toHaveBeenCalledWith('A title', 'An English passage.', '')
+  fireEvent.click(panel.getByRole('tab', { name: '从已有资料库导入' }))
+  fireEvent.change(await panel.findByRole('combobox'), { target: { value: 'source' } })
+  fireEvent.click(add)
+  expect(await screen.findByRole('heading', { name: 'Library result' })).toBeVisible()
+  expect(readingApi.importLibrary).toHaveBeenCalledWith('source', '')
+  expect(screen.getByRole('heading', { name: 'Import result' })).toBeVisible()
+})
+
+it('explains an empty existing library and keeps the other imports available', async () => {
+  vi.mocked(readingApi.documents).mockResolvedValue([])
+  vi.mocked(readingApi.library).mockResolvedValue([])
+  render(<ReadingPage />)
+  const panel = within(screen.getByRole('region', { name: '添加阅读材料' }))
+  fireEvent.click(panel.getByRole('tab', { name: '从已有资料库导入' }))
+  expect(await panel.findByText('此工作区的资料库中暂无可导入的文本材料。')).toBeVisible()
+  expect(panel.getByRole('button', { name: '添加材料' })).toBeDisabled()
+  fireEvent.click(panel.getByRole('tab', { name: '上传文件' }))
+  const input = panel.getByLabelText('选择文件或拖放到此处')
+  fireEvent.drop(input.closest('label')!, {
+    dataTransfer: { files: [new File(['hi'], 'drop.txt')] },
+  })
+  expect(panel.getByText('drop.txt')).toBeVisible()
 })

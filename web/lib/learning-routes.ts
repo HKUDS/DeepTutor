@@ -9,11 +9,16 @@ export const PRACTICE_HOME = `${LEARNING_HUB}/practice`
 export const MASTERY_HOME = `${LEARNING_HUB}/mastery`
 export const LANGUAGE_HOME = `${LEARNING_HUB}/language`
 export const LISTENING_HOME = `${LANGUAGE_HOME}/listening`
+export const LANGUAGE_READING_HOME = `${LANGUAGE_HOME}/reading`
 export const READING_HOME = `${LEARNING_HUB}/reading`
 export const READING_MATERIALS = `${READING_HOME}/materials`
 export const WATCHING_HOME = `${LEARNING_HUB}/watching`
 
 const segment = (value: string) => encodeURIComponent(value.trim())
+
+export function languageReadingArticleRoute(documentId: string, articleId: string, workspaceId = activeWorkspaceId()): string {
+  return inWorkspace(`${LANGUAGE_READING_HOME}/${segment(documentId)}/${segment(articleId)}`, workspaceId)
+}
 
 export function bookRoute(bookId?: string | null, pageId?: string | null, workspaceId = activeWorkspaceId()): string {
   if (!bookId?.trim()) return inWorkspace(BOOKS_HOME, workspaceId)

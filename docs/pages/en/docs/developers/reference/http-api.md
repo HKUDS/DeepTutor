@@ -915,6 +915,31 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 
 ### reading
 
+#### `language_reading:router` — `/api/language/reading` · learning
+
+| Method | Path |
+| --- | --- |
+| `GET` | `/api/language/reading/documents` |
+| `POST` | `/api/language/reading/documents/upload` |
+| `POST` | `/api/language/reading/documents/url` |
+| `POST` | `/api/language/reading/documents/text` |
+| `GET` | `/api/language/reading/library/materials` |
+| `POST` | `/api/language/reading/documents/library` |
+| `PATCH` | `/api/language/reading/documents/{document_id}` |
+| `DELETE` | `/api/language/reading/documents/{document_id}` |
+| `GET` | `/api/language/reading/documents/{document_id}/articles/{article_id}` |
+| `PUT` | `/api/language/reading/articles/{article_id}/position` |
+| `POST` | `/api/language/reading/articles/{article_id}/immersive-translation` |
+| `POST` | `/api/language/reading/articles/{article_id}/immersive-translation/stream` |
+| `GET` | `/api/language/reading/articles/{article_id}/immersive-translation/stream` |
+| `POST` | `/api/language/reading/articles/{article_id}/immersive-translation/{job_id}/cancel` |
+| `POST` | `/api/language/reading/articles/{article_id}/sentence-analysis` |
+| `POST` | `/api/language/reading/articles/{article_id}/translate` |
+| `POST` | `/api/language/reading/articles/{article_id}/quiz/generate` |
+| `POST` | `/api/language/reading/articles/{article_id}/quiz/{quiz_id}/questions/{question_id}/answer` |
+| `POST` | `/api/language/reading/articles/{article_id}/quiz/{quiz_id}/next` |
+| `POST` | `/api/language/reading/articles/{article_id}/chat` |
+
 #### `reading:router` — `/api/reading` · learning
 
 | Method | Path |

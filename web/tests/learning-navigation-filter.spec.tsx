@@ -111,6 +111,8 @@ const FILTERS: Record<string, string> = {
   practice: 'Practice',
   books: 'Books',
   reading: 'Immersive Reading',
+  language: 'navigation.languageLearning',
+  writing: 'languageWriting.recordTitle',
 }
 const openFilter = () => {
   fireEvent.click(screen.getByRole('button', { name: 'Filter by type' }))
@@ -356,6 +358,62 @@ it('preserves the selected sort and time groups across filters', () => {
   choose('practice')
   expect(records().getAllByRole('link')[0]).toHaveTextContent('New exercise')
   expect(records().getByRole('heading', { name: formatMonth(earlier, 'en') })).toBeVisible()
+})
+
+it('files one resumable English material under Language Learning without claiming Listening or Immersive Reading', () => {
+  fixture.sources.languageReading = [{
+    document_id:'book 1', content_workspace_id:'physics',title:'Sea voyages',
+    article_id:'chapter/12', article_count:54,article_index:11,mastered_count:4,
+    created_at:12,updated_at:102,
+  }]
+  const audio = session('audio','Practice at the station',{
+    listening_media:{ provider:'audio-link',name:'Audio',url:'https://example.com/a.wav' },
+  })
+  show([audio])
+  choose('language')
+  expect(records().getAllByRole('link')).toHaveLength(1)
+  expect(records().getByRole('link',{name:/Sea voyages/})).toHaveAttribute(
+    'href','/learning/language/reading/book%201/chapter%2F12?dt_workspace=physics'
+  )
+  expect(records().getByText(audio.title)).toBeVisible()
+  expect(records().queryByText('Lecture collection')).toBeNull()
+  choose('reading')
+  expect(records().getByText('Lecture collection')).toBeVisible()
+  expect(records().queryByText('Sea voyages')).toBeNull()
+  expect(records().queryByText(audio.title)).toBeNull()
+  choose('all')
+  fireEvent.click(screen.getByRole('button',{name:'navigation.searchLearning'}))
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'Sea voyages'}})
+  expect(records().getAllByRole('link')).toHaveLength(1)
+  expect(records().queryByText(audio.title)).toBeNull()
+})
+
+it('keeps writing, listening and English reading together without mixing in immersive reading', () => {
+  fixture.sources.writing = [{
+    task_id: 'draft-1', title: 'A short letter', target_language: 'English', has_draft: true,
+    word_count: 80, submission_count: 0, review_count: 0, content_workspace_id: 'physics',
+    created_at: '2026-01-01T12:00:00Z', updated_at: '2026-01-01T12:05:00Z',
+  }]
+  fixture.sources.languageReading = [{
+    document_id: 'd1', content_workspace_id: 'physics', title: 'Sea voyages',
+    article_id: 'a1', article_count: 2, article_index: 1, mastered_count: 1,
+    created_at: 12, updated_at: 102,
+  }]
+  const audio = session('audio', 'At the station', {
+    listening_media: { provider: 'audio-link', name: 'Audio', url: 'https://example.com/a.wav' },
+  })
+  show([audio])
+  choose('language')
+  expect(records().getByRole('link', { name: /A short letter/ })).toHaveAttribute(
+    'href', '/learning/language/writing?task=draft-1&dt_workspace=physics'
+  )
+  expect(records().getByText('Sea voyages')).toBeVisible()
+  expect(records().getByText(audio.title)).toBeVisible()
+  expect(records().queryByText('Lecture collection')).toBeNull()
+  choose('writing')
+  expect(records().getByText('A short letter')).toBeVisible()
+  expect(records().queryByText('Sea voyages')).toBeNull()
+  expect(records().queryByText(audio.title)).toBeNull()
 })
 
 it('distinguishes a filtered empty list from a library with no learning records', () => {

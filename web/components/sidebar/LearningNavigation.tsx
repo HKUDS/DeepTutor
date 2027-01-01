@@ -30,7 +30,7 @@ function matchesKind(
   kind: LearningKind | typeof LANGUAGE_LEARNING.kind | null,
   filter: KindFilter
 ) {
-  if (filter === LANGUAGE_LEARNING.kind) return kind === LANGUAGE_LEARNING.kind || kind === 'writing'
+  if (filter === LANGUAGE_LEARNING.kind) return kind === LANGUAGE_LEARNING.kind || kind === 'writing' || kind === 'languageReading'
   return filter === 'all' || (kind === 'watching' ? 'reading' : kind) === filter
 }
 
@@ -110,6 +110,7 @@ export function LearningNavigation({
             `${row.record.title} ${t(learningSurface(row.record.kind).title)} ${row.record.folder?.name ?? ''}`,
             view.query
           ) ||
+          (row.record.languageReading && matches(t(LANGUAGE_LEARNING.title), view.query)) ||
           row.sessions.some(matchesSession) ||
           (row.record.children ?? []).some(child => matches(child.title, view.query))
     )
@@ -330,7 +331,18 @@ function RecordNode({
           }}
           className="dt-record-node-link"
         >
-          {record.writingDraft ? (
+          {record.languageReading ? (
+            <span className="min-w-0 flex-1 py-1">
+              <span className="block truncate">{record.title}</span>
+              <span className="block truncate text-xs font-normal text-muted-foreground tabular-nums">
+                {t('languageLearning.reading')} · {record.languageReading.article_index+1}/{record.languageReading.article_count}
+                {record.languageReading.mastered_count > 0 && <>
+                  <span aria-hidden> · ✓ {record.languageReading.mastered_count}</span>
+                  <span className="sr-only">{t('englishReading.masteredCount',{count:record.languageReading.mastered_count})}</span>
+                </>}
+              </span>
+            </span>
+          ) : record.writingDraft ? (
             <span className="grid min-w-0 flex-1 gap-0.5 py-1">
               <span className="truncate" dir="auto">{record.title}</span>
               <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
