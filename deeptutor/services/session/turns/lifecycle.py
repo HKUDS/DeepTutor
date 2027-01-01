@@ -199,6 +199,7 @@ class TurnLifecycle:
         *,
         failure_code: str = "",
         retryable: bool = False,
+        branch_choices: dict[str, int | str] | None = None,
     ) -> bool:
         # A turn parked on ``ask_user`` sits at ``waiting_input``, and the
         # waiter's ``finally`` fires its restore to ``running`` through
@@ -222,6 +223,7 @@ class TurnLifecycle:
                 error=error,
                 failure_code=failure_code,
                 retryable=retryable,
+                **({"branch_choices": branch_choices} if branch_choices else {}),
             ):
                 return True
         return False
