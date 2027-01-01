@@ -54,10 +54,6 @@ class LLMResponse:
     reasoning_content: str | None = None
     thinking_blocks: list[dict[str, Any]] | None = None
     provider_specific_fields: dict[str, Any] = field(default_factory=dict)
-    # Set on a ``finish_reason="error"`` response built from a raised exception,
-    # so the category survives once the exception itself is dropped. Only a
-    # fixed label, never the exception or its message: "transport".
-    error_category: str | None = None
 
     @property
     def has_tool_calls(self) -> bool:
@@ -239,7 +235,9 @@ class LLMProvider(ABC):
                 value = float(delay)
             except (TypeError, ValueError):
                 continue
-            if value > 0:
+            # Zero is a valid delay ("retry immediately"), not "skip this retry":
+            # an empty schedule means zero retries in `_call_with_retry`.
+            if value >= 0:
                 normalized.append(value)
         return tuple(normalized)
 
@@ -339,6 +337,33 @@ class LLMProvider(ABC):
             return True
         return any(marker in err for marker in cls._TRANSIENT_ERROR_MARKERS)
 
+    @staticmethod
+    def _error_response_meta(exc: Exception, *, status_code: int | None = None) -> dict[str, Any]:
+        """Carry scalar error metadata across retry exhaustion without raw exceptions."""
+        from deeptutor.services.llm.exceptions import (
+            LLMAuthenticationError,
+            LLMProviderTransportError,
+            LLMRateLimitError,
+            LLMTimeoutError,
+        )
+
+        meta: dict[str, Any] = {}
+        if isinstance(status_code, int) and not isinstance(status_code, bool):
+            meta["status_code"] = status_code
+        from deeptutor.services.llm.request_compat import is_transient_transport_error
+
+        if isinstance(exc, LLMProviderTransportError):
+            meta["error_category"] = "transport"
+        elif isinstance(exc, LLMTimeoutError):
+            meta["error_category"] = "timeout"
+        elif isinstance(exc, LLMRateLimitError):
+            meta["error_category"] = "rate_limit"
+        elif isinstance(exc, LLMAuthenticationError):
+            meta["error_category"] = "auth"
+        elif is_transient_transport_error(exc):
+            meta["error_category"] = "transport"
+        return meta
+
     async def _call_with_retry(
         self,
         call: Callable[..., Awaitable[LLMResponse]],
@@ -360,7 +385,6 @@ class LLMProvider(ABC):
             strip_image_parts,
             strip_image_parts_inplace,
         )
-        from deeptutor.services.llm.request_compat import is_transient_transport_error
 
         raw_call = call
         emitted_output = False
@@ -411,21 +435,17 @@ class LLMProvider(ABC):
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                if getattr(exc, "retryable", None) is False:
+                if getattr(exc, "retryable", None) is False or getattr(
+                    exc, "partial_response", False
+                ):
                     raise
                 status_code = self._status_code_from_exception(exc)
                 caught_exception = exc
                 response = LLMResponse(
                     content=f"Error calling LLM: {exc}",
                     finish_reason="error",
-                    # The text may not say "connection" or "timeout" (Codex
-                    # raises "Codex transport request failed."), so keep the
-                    # category for the failover decision after retries end.
-                    error_category=(
-                        "transport"
-                        if is_transient_transport_error(exc)
-                        and not getattr(exc, "partial_response", False)
-                        else None
+                    provider_specific_fields=self._error_response_meta(
+                        exc, status_code=status_code
                     ),
                 )
 

@@ -130,6 +130,22 @@ def test_true_false_checks_and_reviews_use_the_reference_answer(bank, kind):
         assert original[field] == entry[field]
 
 
+def test_multiple_select_exact_set_grading_after_notebook_save(bank):
+    """B's option text reading "A,C" must not hijack the A,C key set."""
+    store, repo, client = bank
+    entry = seed(
+        store,
+        question_type="multiple_select",
+        options={"A": "alpha", "B": "A,C", "C": "gamma", "D": "delta"},
+        correct_answer="A,C",
+        user_answer="B",
+    )
+    endpoint = f"/practice/questions/{entry['id']}/check"
+    assert client.post(endpoint, json={"answer": "A,C"}).json() == {"correct": True}
+    assert client.post(endpoint, json={"answer": "C,A"}).json() == {"correct": True}
+    assert client.post(endpoint, json={"answer": "B"}).json() == {"correct": False}
+
+
 def test_source_key_change_invalidates_open_question(bank):
     store, repo, _ = bank
     entry = seed(store)
@@ -421,6 +437,31 @@ def test_daily_scheduler_and_dst():
     assert (
         schedule(hard, "good", now)["interval_days"] >= schedule(hard, "hard", now)["interval_days"]
     )
+
+
+@pytest.mark.parametrize(
+    ("filename", "data", "expected"),
+    [
+        (
+            "quiz.tsv",
+            "question\tanswer\nPick one, 'A', 'B', or 'C'\tA\n",
+            "Pick one, 'A', 'B', or 'C'",
+        ),
+        ("quiz.csv", "题干;答案;备注,可选\nChoose, 'A', or 'B';A;note\n", "Choose, 'A', or 'B'"),
+        (
+            "quiz.csv",
+            "question,answer\nPick one; 'A'; 'B'; or 'C',A\n",
+            "Pick one; 'A'; 'B'; or 'C'",
+        ),
+        ("quiz.csv", "question;answer\n" + "x" * 9000 + ";A\n", "x" * 9000),
+    ],
+)
+def test_import_keeps_the_header_delimiter_despite_question_text(filename, data, expected):
+    parsed = preview(data.encode(), filename)
+    assert not parsed["errors"]
+    [item] = parsed["questions"]
+    assert item["question"] == expected
+    assert item["correct_answer"] == "A"
 
 
 def test_csv_quoting_follows_the_standard_past_the_sniffed_sample():
