@@ -25,7 +25,7 @@
       "sha256": "6c28ce2cf5ed8d4bb0a08ff3889e3ef1a70fa94d7c20ae12b33f0120065d87bd"
     },
     "capabilities_settings.py": {
-      "sha256": "f1f414bcb1ffa9ee1f939a21d2660e9af4b07c39376b1f6d854066fef70f988e"
+      "sha256": "347354c9a17b3c1260ce93ef2ca2f19508d96dde73ef7a43470d5372de8c1ae7"
     },
     "co_writer.py": {
       "sha256": "ee8346ffbb42514e1ec995b85083b16fb4aaab8c361843ce5fe7c2d29b4f5c3d"
@@ -49,7 +49,7 @@
       "sha256": "0b391d5fe945b6404f43c00f136314bd9c3473bc349dbe385e023ff0155cd034"
     },
     "knowledge.py": {
-      "sha256": "621d426e0848ddb7d9ae802242c7a56b71a4c601831faa9e33287a5650e84941"
+      "sha256": "a145855adbc92aecfce6292d34fd9ed7d763f0e28d8e5f30cb59dbe063a79e00"
     },
     "learning_journal.py": {
       "sha256": "a0f128465812e7e16852757167f8e804fa8c782bd0b5618d0dd91c027bea165f"
@@ -64,7 +64,7 @@
       "sha256": "4787a534650f000b20f15ba7749506c4579901f3ceff1f9a0a680033406d569e"
     },
     "memory.py": {
-      "sha256": "31a3e5151c48b21a92c42ff3aa25543394aea4b27b638047dbb312a247fc31d6"
+      "sha256": "f552e71707124cbc47b7e8a00eea36b8f0e275a01a38938d2acbc0ae68a095ea"
     },
     "modules.py": {
       "sha256": "83770b4c55edb92293a8a3e85067906b32cb0f999546fbc8d0c61f7e77b531ae"
@@ -130,7 +130,7 @@
       "sha256": "7857f5c8a6fd8282dd4a76ee367be96cf7cc4056439f950ee15dca6d651c95c2"
     },
     "system.py": {
-      "sha256": "69ec6ad577bb4fea44bbf186489c388c157aa2aa5e028fefed65c9ca052b135c"
+      "sha256": "b92d604adc3b395c589c55ab04a54aaee92297951f4178307e6bf5a939061ec6"
     },
     "task_board.py": {
       "sha256": "66ad0b23888cf0f835b81680a59576e86ae3d52ad5fdaba20ed379f0d4d016b1"
