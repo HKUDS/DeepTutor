@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+import httpx
 import pytest
 
 from deeptutor.api.routers import settings as settings_router
@@ -81,6 +82,9 @@ def test_a_saved_limit_applies_to_the_next_call_and_leaves_the_others(client) ->
         {"llm_task_max_retries": -1},
         {"imagegen_timeout_seconds": 5},
         {"web_search_max_results": 0},
+        {"llm_connect_timeout_seconds": 4},
+        {"llm_write_timeout_seconds": 301},
+        {"llm_pool_timeout_seconds": 0},
         {"backend_port": 9000},
     ],
 )
@@ -99,6 +103,28 @@ def test_a_limit_set_by_the_deployment_is_shown_as_locked(client, environment) -
     client.put(URL, json=payload["settings"])
     del environment["LLM_RETRY__MAX_RETRIES"]
     assert client.get(URL).json()["settings"]["llm_task_max_retries"] == 8
+
+
+def test_the_request_timeouts_saved_here_reach_the_next_provider_call(client, monkeypatch) -> None:
+    from deeptutor.services.llm import stream_timeout
+
+    monkeypatch.setattr(
+        stream_timeout, "get_runtime_settings_service", settings_router.get_runtime_settings_service
+    )
+    assert stream_timeout.get_http_timeout() == httpx.Timeout(60.0, read=90.0)
+
+    client.put(
+        URL,
+        json={
+            "llm_connect_timeout_seconds": 15,
+            "llm_write_timeout_seconds": 25,
+            "llm_pool_timeout_seconds": 35,
+            "llm_stream_idle_timeout_seconds": 120,
+        },
+    )
+    assert stream_timeout.get_http_timeout() == httpx.Timeout(
+        15.0, read=120.0, write=25.0, pool=35.0
+    )
 
 
 def test_the_result_count_saved_with_an_engine_holds_until_one_is_chosen(client, catalogs) -> None:

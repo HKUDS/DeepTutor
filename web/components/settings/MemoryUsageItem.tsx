@@ -45,9 +45,11 @@ interface MemoryUsage {
   processes?: MemoryProcess[];
 }
 
-function formatBytes(bytes: number | null | undefined): string {
+export function formatBytes(bytes: number | null | undefined): string {
   if (bytes == null) return "—";
-  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  // Compare the rounded MB value, so 1023.5 MiB reads 1.0 GB, not 1024 MB.
+  if (Math.round(bytes / 1024 ** 2) >= 1024)
+    return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
   return `${Math.round(bytes / 1024 ** 2)} MB`;
 }
 

@@ -3623,10 +3623,18 @@ async def connect_ima_route(payload: ConnectImaRequest):
 
 def _resource_knowledge_bases() -> list[KnowledgeBaseInfo]:
     result = []
+    defaults: dict[Path, str] = {}
     for access in list_visible_kb_access():
         try:
             resource = resolve_kb(access["id"])
-            info = manager_for_resource(resource).get_info(resource.name, refresh_config=False)
+            manager = manager_for_resource(resource)
+            if manager.base_dir not in defaults:
+                # Use the full catalog even for a filtered view. None would trigger
+                # another lookup in get_info, and an empty name cannot be a KB.
+                defaults[manager.base_dir] = manager.get_default() or ""
+            info = manager.get_info(
+                resource.name, refresh_config=False, default_name=defaults[manager.base_dir]
+            )
             result.append(
                 KnowledgeBaseInfo(
                     **{
@@ -4341,9 +4349,28 @@ def _delete_kb_file_locked(kb_dir: Path, filename: str, provider: str, kb_name: 
 
 def _delete_kb(kb_name: str) -> dict[str, str]:
     """Delete ``kb_name``, whichever route addressed it."""
+    from deeptutor.knowledge.kb_types import SUBAGENT_KB_TYPE
+
     try:
         manager, resolved_name, _ = _writable_kb(kb_name)
-        success = manager.delete_knowledge_base(resolved_name, confirm=True)
+        meta = manager.get_metadata(resolved_name) if hasattr(manager, "get_metadata") else None
+        if isinstance(meta, dict) and meta.get("type") == SUBAGENT_KB_TYPE:
+            success = manager.delete_knowledge_base(
+                resolved_name,
+                confirm=True,
+                expected_type=SUBAGENT_KB_TYPE,
+                expected_connection_id=meta.get("connection_id"),
+            )
+        elif isinstance(meta, dict):
+            # Bind to the observed type (None for ordinary or missing config entries)
+            # so a same-name replacement subagent cannot be deleted unconditionally.
+            success = manager.delete_knowledge_base(
+                resolved_name,
+                confirm=True,
+                expected_type=meta.get("type"),
+            )
+        else:
+            success = manager.delete_knowledge_base(resolved_name, confirm=True)
     except (HTTPException, AccessError):
         # Re-raised before the catch-all below, which used to turn a 404 from
         # ``_writable_kb`` into a 500 whose detail read "404: ... not found".

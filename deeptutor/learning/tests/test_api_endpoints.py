@@ -1569,6 +1569,7 @@ class TestManualObjectiveActions:
         assert progress.learning_evidence == []
         assert progress.learner_mastery_overrides == {}
         assert progress.deferred_objectives["kp1"].note == "The question is missing"
+        assert response.json()["deferred_at"] == progress.deferred_objectives["kp1"].created_at
         summary = response.json()["map"]
         assert summary["counts"]["mastered"] == 0
         assert summary["complete"] is False
@@ -1639,7 +1640,9 @@ class TestResumeDeferredObjective:
         store = TestManualObjectiveActions()._path(client, app)
         response = client.post(f"{self.TOPIC}/objectives/kp1/defer", json={"note": note})
         assert response.status_code == 200, response.text
-        return store, client.get(self.REPORT).json()["objective"]["deferred_at"]
+        report_deferred_at = client.get(self.REPORT).json()["objective"]["deferred_at"]
+        assert response.json()["deferred_at"] == report_deferred_at
+        return store, response.json()["deferred_at"]
 
     def _resume(self, client, deferred_at, kp_id="kp1"):
         return client.post(

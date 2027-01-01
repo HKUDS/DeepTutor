@@ -23,7 +23,12 @@ from deeptutor.services.provider_registry import (
 from .capabilities import supports_response_format, supports_vision
 from .config import LLMConfig, get_llm_config
 from .error_mapping import map_error
-from .exceptions import LLMProviderTransportError
+from .exceptions import (
+    LLMAuthenticationError,
+    LLMProviderTransportError,
+    LLMRateLimitError,
+    LLMTimeoutError,
+)
 from .failover import (
     call_with_failover,
     chain_configured,
@@ -96,13 +101,34 @@ def _raise_for_error_response(
     if str(getattr(response, "finish_reason", "") or "") != "error":
         return
     message = str(getattr(response, "content", "") or "").strip() or "LLM request failed"
-    error = map_error(RuntimeError(message), provider=provider_name)
-    if not is_switchable(error):
-        is_transient = getattr(provider, "_is_transient_error", None)
-        if not callable(is_transient):
-            is_transient = LLMProvider._is_transient_error
-        if is_transient(message):
-            error = map_error(LLMProviderTransportError(message), provider=provider_name)
+    meta = getattr(response, "provider_specific_fields", None)
+    meta = meta if isinstance(meta, Mapping) else {}
+    category = meta.get("error_category")
+    status_code = meta.get("status_code")
+    if isinstance(status_code, bool) or not isinstance(status_code, int):
+        status_code = None
+
+    error: Exception
+    if category == "transport":
+        error = LLMProviderTransportError(message, partial_response=partial)
+        error.provider = provider_name
+    elif category == "timeout":
+        error = LLMTimeoutError(message, provider=provider_name)
+    elif category == "rate_limit":
+        error = LLMRateLimitError(message, provider=provider_name)
+    elif category == "auth":
+        error = LLMAuthenticationError(message, provider=provider_name)
+    else:
+        raw_error = RuntimeError(message)
+        if status_code is not None:
+            raw_error.status_code = status_code  # type: ignore[attr-defined]
+        error = map_error(raw_error, provider=provider_name)
+        if not is_switchable(error):
+            is_transient = getattr(provider, "_is_transient_error", None)
+            if not callable(is_transient):
+                is_transient = LLMProvider._is_transient_error
+            if is_transient(message):
+                error = map_error(LLMProviderTransportError(message), provider=provider_name)
     if partial:
         error.partial_response = True
     raise error
