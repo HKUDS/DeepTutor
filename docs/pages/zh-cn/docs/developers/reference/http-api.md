@@ -778,6 +778,10 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `POST` | `/api/partners/companion/open` |
 | `POST` | `/api/partners/companion/read` |
 | `POST` | `/api/partners/companion/agreements` |
+| `POST` | `/api/partners/companion/attention` |
+| `PATCH` | `/api/partners/companion/attention` |
+| `POST` | `/api/partners/companion/follow-ups` |
+| `POST` | `/api/partners/companion/follow-ups/revoke` |
 | `PATCH` | `/api/partners/companion/settings` |
 | `GET` | `/api/partners/souls` |
 | `POST` | `/api/partners/souls` |

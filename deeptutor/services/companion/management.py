@@ -48,6 +48,10 @@ class AgreementRequest(BaseModel):
         max_length=500,
         description="The agreed action and conditions, in the learner's own words.",
     )
+    delivery: Literal["required", "conditional"] | None = Field(
+        default=None,
+        description="Use conditional when the user wants a check that can end quietly. Default is required delivery.",
+    )
     frequency: ScheduleKind | None = None
     timezone: str | None = Field(default=None, description="IANA time zone, e.g. Asia/Shanghai.")
     at: str | None = Field(
@@ -112,7 +116,9 @@ class AgreementRequest(BaseModel):
                 weekdays=tuple(sorted(set(days))) if frequency == "weekly" else (),
             )
         validate_schedule(schedule)
-        return AgreementSpec(content, schedule)
+        return AgreementSpec(
+            content, schedule, self.delivery or (previous.delivery if previous else "required")
+        )
 
 
 def receipt(agreement: Agreement) -> dict:
@@ -126,6 +132,7 @@ def receipt(agreement: Agreement) -> dict:
         topic=agreement.topic,
         revision=agreement.revision,
         content=agreement.spec.content,
+        delivery=agreement.spec.delivery,
         frequency=schedule.kind,
         timezone=schedule.tz,
         at=local(schedule.at_ms) or schedule.local_time,

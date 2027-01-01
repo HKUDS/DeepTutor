@@ -7655,5 +7655,18 @@
   "Something went wrong. Try again.": "Что-то пошло не так. Повторите попытку.",
   "Couldn't reconcile this message. You can try again.": "Не удалось синхронизировать сообщение. Попробуйте ещё раз.",
   "Search past conversations": "Поиск по прошлым беседам",
-  "Allow your companion to search Chat and other channels during conversations and scheduled tasks.": "Разрешить напарнику искать в чате и других каналах во время бесед и выполнения задач по расписанию."
+  "Allow your companion to search Chat and other channels during conversations and scheduled tasks.": "Разрешить напарнику искать в чате и других каналах во время бесед и выполнения задач по расписанию.",
+  "Check-ins": "Проверки",
+  "New check-in": "Новая проверка",
+  "What should I keep an eye on?": "За чем мне следить?",
+  "Daily check": "Ежедневная проверка",
+  "Permission ends": "Срок действия разрешения",
+  "I can check again sooner and contact you in this channel when needed.": "Я могу проверить раньше и при необходимости написать вам в этом канале.",
+  "Allow check-ins": "Разрешить проверки",
+  "One follow-up": "Одна повторная проверка",
+  "Revoke permission": "Отозвать разрешение",
+  "Next check": "Следующая проверка",
+  "Notify only when needed": "Уведомлять только при необходимости",
+  "Allow one follow-up next time": "Разрешить одну повторную проверку в следующий раз",
+  "Could not save this permission. Refresh and try again.": "Не удалось сохранить разрешение. Обновите страницу и попробуйте снова."
 }

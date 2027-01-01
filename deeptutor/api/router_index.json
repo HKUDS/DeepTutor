@@ -31,7 +31,7 @@
       "sha256": "bf135cd000071772d1c84c6a05fc3ef59bad56045a21334ddf657db9ead5649f"
     },
     "companion.py": {
-      "sha256": "3044f8cc8da37ecdc789d236c9efe54638fc1928cb722b7271b2898aec3161b6"
+      "sha256": "37c5d66722ed6fc1dd32619d2166fb17a8d4fd4085a6490c1cd0032c79209133"
     },
     "companion_web.py": {
       "sha256": "7e7c94ae227eb12782f8c8d2cea9378e473cc79a166e69819d6d8b94c570e101"
@@ -6115,6 +6115,38 @@
       {
         "path": "/companion/agreements",
         "name": "change_agreement",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/attention",
+        "name": "grant_attention",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/attention",
+        "name": "change_attention",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/companion/follow-ups",
+        "name": "allow_once",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/follow-ups/revoke",
+        "name": "revoke_once",
         "kind": "http",
         "methods": [
           "POST"

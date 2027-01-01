@@ -7637,5 +7637,18 @@
   "Something went wrong. Try again.": "Algo correu mal. Tenta novamente.",
   "Couldn't reconcile this message. You can try again.": "Não foi possível reconciliar esta mensagem. Podes tentar novamente.",
   "Search past conversations": "Pesquisar conversas anteriores",
-  "Allow your companion to search Chat and other channels during conversations and scheduled tasks.": "Permita que seu parceiro de estudos pesquise no Chat e em outros canais durante conversas e tarefas agendadas."
+  "Allow your companion to search Chat and other channels during conversations and scheduled tasks.": "Permita que seu parceiro de estudos pesquise no Chat e em outros canais durante conversas e tarefas agendadas.",
+  "Check-ins": "Acompanhamento",
+  "New check-in": "Novo acompanhamento",
+  "What should I keep an eye on?": "O que devo acompanhar?",
+  "Daily check": "Verificação diária",
+  "Permission ends": "Fim da autorização",
+  "I can check again sooner and contact you in this channel when needed.": "Posso verificar antes e falar com você neste canal se for preciso.",
+  "Allow check-ins": "Permitir acompanhamento",
+  "One follow-up": "Um acompanhamento",
+  "Revoke permission": "Revogar permissão",
+  "Next check": "Próxima verificação",
+  "Notify only when needed": "Notificar só quando necessário",
+  "Allow one follow-up next time": "Permitir um acompanhamento após o próximo envio",
+  "Could not save this permission. Refresh and try again.": "Não foi possível salvar a permissão. Atualize e tente novamente."
 }

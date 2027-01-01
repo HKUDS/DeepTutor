@@ -844,6 +844,86 @@
         "title": "AssetSpec",
         "type": "object"
       },
+      "AttentionChange": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "pause",
+              "resume",
+              "revoke"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 80,
+            "title": "Id",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "topic": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic",
+          "id",
+          "revision",
+          "action"
+        ],
+        "title": "AttentionChange",
+        "type": "object"
+      },
+      "AttentionGrant": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "pattern": "^\\d\\d:\\d\\d$",
+            "title": "At",
+            "type": "string"
+          },
+          "content": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "timezone": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Timezone",
+            "type": "string"
+          },
+          "topic": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Topic",
+            "type": "string"
+          },
+          "until": {
+            "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d$",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic",
+          "content",
+          "at",
+          "timezone",
+          "until"
+        ],
+        "title": "AttentionGrant",
+        "type": "object"
+      },
       "AuditRequest": {
         "properties": {
           "budget": {
@@ -10486,6 +10566,41 @@
         "title": "OccurrenceList",
         "type": "object"
       },
+      "OncePermission": {
+        "additionalProperties": false,
+        "properties": {
+          "agreement_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Agreement Id",
+            "type": "string"
+          },
+          "next_run": {
+            "maxLength": 64,
+            "title": "Next Run",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "topic": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic",
+          "agreement_id",
+          "next_run",
+          "revision"
+        ],
+        "title": "OncePermission",
+        "type": "object"
+      },
       "OpenRequest": {
         "properties": {
           "timezone": {
@@ -12929,6 +13044,29 @@
           "accept"
         ],
         "title": "ReviewSuggestionRequest",
+        "type": "object"
+      },
+      "RevokeOnce": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "maxLength": 180,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "topic": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic",
+          "source"
+        ],
+        "title": "RevokeOnce",
         "type": "object"
       },
       "RoundSummaryRequest": {
@@ -17806,6 +17944,22 @@
             ],
             "description": "The agreed action and conditions, in the learner's own words.",
             "title": "Content"
+          },
+          "delivery": {
+            "anyOf": [
+              {
+                "enum": [
+                  "required",
+                  "conditional"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Use conditional when the user wants a check that can end quietly. Default is required delivery.",
+            "title": "Delivery"
           },
           "frequency": {
             "anyOf": [
@@ -48892,6 +49046,158 @@
         ]
       }
     },
+    "/api/partners/companion/attention": {
+      "patch": {
+        "operationId": "change_attention_api_partners_companion_attention_patch",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttentionChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Change Attention Api Partners Companion Attention Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Attention",
+        "tags": [
+          "partners"
+        ]
+      },
+      "post": {
+        "operationId": "grant_attention_api_partners_companion_attention_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttentionGrant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Grant Attention Api Partners Companion Attention Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Grant Attention",
+        "tags": [
+          "partners"
+        ]
+      }
+    },
     "/api/partners/companion/channels": {
       "post": {
         "operationId": "create_channel_api_partners_companion_channels_post",
@@ -49050,6 +49356,160 @@
           }
         },
         "summary": "Edit Channel",
+        "tags": [
+          "partners"
+        ]
+      }
+    },
+    "/api/partners/companion/follow-ups": {
+      "post": {
+        "operationId": "allow_once_api_partners_companion_follow_ups_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OncePermission"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Allow Once Api Partners Companion Follow Ups Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Allow Once",
+        "tags": [
+          "partners"
+        ]
+      }
+    },
+    "/api/partners/companion/follow-ups/revoke": {
+      "post": {
+        "operationId": "revoke_once_api_partners_companion_follow_ups_revoke_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeOnce"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Revoke Once Api Partners Companion Follow Ups Revoke Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Once",
         "tags": [
           "partners"
         ]

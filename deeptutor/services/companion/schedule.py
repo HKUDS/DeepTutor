@@ -17,6 +17,7 @@ class Schedule:
     at_ms: int | None = None  # once: the instant
     local_time: str | None = None  # daily / weekly: "HH:MM" in ``tz``
     weekdays: tuple[int, ...] = ()  # weekly: 0=Monday … 6=Sunday
+    until_ms: int | None = None  # 重复日程的截止时刻，不含该时刻
 
 
 def parse_hhmm(value: str | None) -> tuple[int, int]:
@@ -75,7 +76,7 @@ def next_run_at_ms(schedule: Schedule, after_ms: int) -> int | None:
             continue
         candidate = _occurrence(day, hour, minute, tz)
         if candidate > after_ms:
-            return candidate
+            return candidate if schedule.until_ms is None or candidate < schedule.until_ms else None
     return None  # unreachable for a valid schedule
 
 
@@ -87,6 +88,8 @@ def latest_run_at_or_before(schedule: Schedule, at_ms: int) -> int | None:
         return schedule.at_ms if schedule.at_ms <= at_ms else None
     tz = zone(schedule.tz)
     hour, minute = parse_hhmm(schedule.local_time)
+    if schedule.until_ms is not None:
+        at_ms = min(at_ms, schedule.until_ms - 1)
     start = datetime.fromtimestamp(at_ms / 1000, tz=tz).date()
     for offset in range(0, 9):
         day = start - timedelta(days=offset)

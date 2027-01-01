@@ -35,7 +35,7 @@
         "name": "partner",
         "description": "Personal learning companion for an authenticated Partner session.",
         "stages": ["responding"],
-        "tools_used": ["partner_read", "partner_search", "partner_memorize", "companion_agreement", "stay_quiet", "set_follow_up", "select_daily_question", "answer_daily_question"]
+        "tools_used": ["partner_read", "partner_search", "partner_memorize", "companion_agreement", "stay_quiet", "set_follow_up", "select_daily_question", "answer_daily_question", "check_later"]
       },
       "order": 20
     }
@@ -100,6 +100,10 @@
     "answer_daily_question": {
       "class_path": "deeptutor.capabilities.partner.daily_answer:AnswerDailyQuestionTool",
       "order": 107
+    },
+    "check_later": {
+      "class_path": "deeptutor.capabilities.partner.tools:CheckLaterTool",
+      "order": 108
     }
   },
   "routes": [

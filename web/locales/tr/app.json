@@ -7619,5 +7619,18 @@
   "Something went wrong. Try again.": "Bir sorun oluştu. Tekrar dene.",
   "Couldn't reconcile this message. You can try again.": "Bu mesaj doğrulanamadı. Tekrar deneyebilirsin.",
   "Search past conversations": "Geçmiş konuşmalarda ara",
-  "Allow your companion to search Chat and other channels during conversations and scheduled tasks.": "Çalışma arkadaşının konuşmalar ve planlanmış görevler sırasında sohbette ve diğer kanallarda arama yapmasına izin ver."
+  "Allow your companion to search Chat and other channels during conversations and scheduled tasks.": "Çalışma arkadaşının konuşmalar ve planlanmış görevler sırasında sohbette ve diğer kanallarda arama yapmasına izin ver.",
+  "Check-ins": "Takipler",
+  "New check-in": "Yeni takip",
+  "What should I keep an eye on?": "Neyi takip edeyim?",
+  "Daily check": "Günlük kontrol",
+  "Permission ends": "İzin bitişi",
+  "I can check again sooner and contact you in this channel when needed.": "Gerekirse daha erken tekrar kontrol edip bu kanaldan size ulaşabilirim.",
+  "Allow check-ins": "Takibe izin verin",
+  "One follow-up": "Tek seferlik takip",
+  "Revoke permission": "İzni geri çekin",
+  "Next check": "Sonraki kontrol",
+  "Notify only when needed": "Yalnızca gerektiğinde bildirin",
+  "Allow one follow-up next time": "Sonraki gönderimden sonra bir takibe izin verin",
+  "Could not save this permission. Refresh and try again.": "İzin kaydedilemedi. Yenileyip tekrar deneyin."
 }

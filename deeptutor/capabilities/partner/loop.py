@@ -58,7 +58,7 @@ class PartnerExtension:
 
 class PartnerProactiveExtension(PartnerExtension):
     name = "partner_proactive"
-    owned_tools = ("stay_quiet", "set_follow_up", "select_daily_question")
+    owned_tools = ("stay_quiet", "set_follow_up", "select_daily_question", "check_later")
 
     def is_active(self, context: UnifiedContext) -> bool:
         return super().is_active(context) and context.runtime.private_events
@@ -80,12 +80,14 @@ class PartnerProactiveExtension(PartnerExtension):
     ) -> PromptBlock:
         check = context.extension("partner")["scope"].proactive
         key = "optional_check" if check.optional else "delivery"
-        text = prompts[key]
+        text = prompts["attention" if check.trigger.trigger_type == "heartbeat_due" else key]
         from deeptutor.services.companion.daily_question import is_daily_question
 
         daily = is_daily_question(check.trigger)
         if daily:
             text += "\n" + prompts["daily_question"]
+        if check.revisit_limit:
+            text += "\n" + prompts["offer_revisit"].format(limit=check.revisit_limit)
         if check.can_follow_up and not daily:
             text += "\n" + prompts["offer_follow_up"]
         return PromptBlock("partner_delivery", text)
@@ -102,6 +104,7 @@ class PartnerProactiveExtension(PartnerExtension):
             (tool_name == "stay_quiet" and check.optional)
             or (tool_name == "set_follow_up" and check.can_follow_up and not daily)
             or (tool_name == "select_daily_question" and daily)
+            or (tool_name == "check_later" and check.revisit_limit)
         )
         if allowed:
             return {**kwargs, "_partner_check": check}

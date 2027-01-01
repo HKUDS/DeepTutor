@@ -7299,6 +7299,24 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/partners/companion/attention": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Grant Attention */
+    readonly post: operations["grant_attention_api_partners_companion_attention_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    /** Change Attention */
+    readonly patch: operations["change_attention_api_partners_companion_attention_patch"];
+    readonly trace?: never;
+  };
   readonly "/api/partners/companion/channels": {
     readonly parameters: {
       readonly query?: never;
@@ -7331,6 +7349,40 @@ export interface paths {
     readonly head?: never;
     /** Edit Channel */
     readonly patch: operations["edit_channel_api_partners_companion_channels__topic__patch"];
+    readonly trace?: never;
+  };
+  readonly "/api/partners/companion/follow-ups": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Allow Once */
+    readonly post: operations["allow_once_api_partners_companion_follow_ups_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/partners/companion/follow-ups/revoke": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Revoke Once */
+    readonly post: operations["revoke_once_api_partners_companion_follow_ups_revoke_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
     readonly trace?: never;
   };
   readonly "/api/partners/companion/open": {
@@ -14122,6 +14174,33 @@ export interface components {
       /** Skills */
       readonly skills?: readonly string[];
     };
+    /** AttentionChange */
+    readonly AttentionChange: {
+      /**
+       * Action
+       * @enum {string}
+       */
+      readonly action: "pause" | "resume" | "revoke";
+      /** Id */
+      readonly id: string;
+      /** Revision */
+      readonly revision: number;
+      /** Topic */
+      readonly topic: string;
+    };
+    /** AttentionGrant */
+    readonly AttentionGrant: {
+      /** At */
+      readonly at: string;
+      /** Content */
+      readonly content: string;
+      /** Timezone */
+      readonly timezone: string;
+      /** Topic */
+      readonly topic: string;
+      /** Until */
+      readonly until: string;
+    };
     /** AuditRequest */
     readonly AuditRequest: {
       /** Budget */
@@ -18489,6 +18568,17 @@ export interface components {
       /** Revision */
       readonly revision: number;
     };
+    /** OncePermission */
+    readonly OncePermission: {
+      /** Agreement Id */
+      readonly agreement_id: string;
+      /** Next Run */
+      readonly next_run: string;
+      /** Revision */
+      readonly revision: number;
+      /** Topic */
+      readonly topic: string;
+    };
     /** OpenRequest */
     readonly OpenRequest: {
       /**
@@ -19574,6 +19664,13 @@ export interface components {
             readonly [key: string]: unknown;
           }[]
         | null;
+    };
+    /** RevokeOnce */
+    readonly RevokeOnce: {
+      /** Source */
+      readonly source: string;
+      /** Topic */
+      readonly topic: string;
     };
     /** RoundSummaryRequest */
     readonly RoundSummaryRequest: {
@@ -21639,6 +21736,11 @@ export interface components {
        * @description The agreed action and conditions, in the learner's own words.
        */
       readonly content?: string | null;
+      /**
+       * Delivery
+       * @description Use conditional when the user wants a check that can end quietly. Default is required delivery.
+       */
+      readonly delivery?: ("required" | "conditional") | null;
       /** Frequency */
       readonly frequency?: ("once" | "daily" | "weekly") | null;
       /** Revision */
@@ -22044,6 +22146,8 @@ export type SchemaArchiveDuplicates =
   components["schemas"]["ArchiveDuplicates"];
 export type SchemaAssetAddRequest = components["schemas"]["AssetAddRequest"];
 export type SchemaAssetSpec = components["schemas"]["AssetSpec"];
+export type SchemaAttentionChange = components["schemas"]["AttentionChange"];
+export type SchemaAttentionGrant = components["schemas"]["AttentionGrant"];
 export type SchemaAuditRequest = components["schemas"]["AuditRequest"];
 export type SchemaAuthStatusResponse =
   components["schemas"]["AuthStatusResponse"];
@@ -22448,6 +22552,7 @@ export type SchemaNotebookReference =
 export type SchemaNoteGeneration = components["schemas"]["NoteGeneration"];
 export type SchemaOccurrence = components["schemas"]["Occurrence"];
 export type SchemaOccurrenceList = components["schemas"]["OccurrenceList"];
+export type SchemaOncePermission = components["schemas"]["OncePermission"];
 export type SchemaOpenRequest = components["schemas"]["OpenRequest"];
 export type SchemaOrganizeNotesRequest =
   components["schemas"]["OrganizeNotesRequest"];
@@ -22568,6 +22673,7 @@ export type SchemaReviewStrategyRequest =
   components["schemas"]["ReviewStrategyRequest"];
 export type SchemaReviewSuggestionRequest =
   components["schemas"]["ReviewSuggestionRequest"];
+export type SchemaRevokeOnce = components["schemas"]["RevokeOnce"];
 export type SchemaRoundSummaryRequest =
   components["schemas"]["RoundSummaryRequest"];
 export type SchemaRunStartRequest = components["schemas"]["RunStartRequest"];
@@ -38828,6 +38934,84 @@ export interface operations {
       };
     };
   };
+  readonly grant_attention_api_partners_companion_attention_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["AttentionGrant"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly change_attention_api_partners_companion_attention_patch: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["AttentionChange"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly create_channel_api_partners_companion_channels_post: {
     readonly parameters: {
       readonly query?: never;
@@ -38883,6 +39067,84 @@ export interface operations {
     readonly requestBody: {
       readonly content: {
         readonly "application/json": components["schemas"]["ChannelChange"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly allow_once_api_partners_companion_follow_ups_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["OncePermission"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly revoke_once_api_partners_companion_follow_ups_revoke_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["RevokeOnce"];
       };
     };
     readonly responses: {
