@@ -2374,3 +2374,18 @@ def test_llm_provider_choices_include_standardcompute() -> None:
 
     assert llm["standardcompute"]["label"] == "Standard Compute"
     assert llm["standardcompute"]["base_url"] == "https://api.stdcmpt.com/v1"
+
+
+def test_provider_choices_include_telnyx_for_llm_and_embedding() -> None:
+    choices = {
+        service: {item["value"]: item for item in items}
+        for service, items in settings_router._provider_choices().items()
+    }
+
+    assert choices["llm"]["telnyx"]["label"] == "Telnyx"
+    assert choices["llm"]["telnyx"]["base_url"] == "https://api.telnyx.com/v2/ai/openai"
+    assert choices["embedding"]["telnyx"]["label"] == "Telnyx"
+    assert (
+        choices["embedding"]["telnyx"]["base_url"]
+        == "https://api.telnyx.com/v2/ai/openai/embeddings"
+    )

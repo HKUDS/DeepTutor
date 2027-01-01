@@ -61,6 +61,7 @@ Use **Settings → Models & services** for normal setup; it writes `data/user/se
 | <img src="/provider-icons/siliconcloud-color.svg" alt="" width="16" height="16" /> SiliconFlow | `siliconflow` | `https://api.siliconflow.cn/v1`                          |
 | <img src="/provider-icons/stepfun-color.svg" alt="" width="16" height="16" /> Step Fun | `stepfun` | `https://api.stepfun.com/v1`                             |
 | Standard Compute | `standardcompute` | `https://api.stdcmpt.com/v1` |
+| Telnyx | `telnyx` | `https://api.telnyx.com/v2/ai/openai` |
 | Unifically              | `unifically`          | `https://api.unifically.com/v1`                          |
 | <img src="/provider-icons/vllm-color.svg" alt="" width="16" height="16" /> vLLM | `vllm` | — (configure explicitly)                                 |
 | <img src="/provider-icons/volcengine-color.svg" alt="" width="16" height="16" /> VolcEngine | `volcengine` | `https://ark.cn-beijing.volces.com/api/v3`               |
@@ -102,6 +103,7 @@ Choose a provider-supported **API format** per LLM or Task profile. **Auto** rou
 | <img src="/provider-icons/qwen-color.svg" alt="" width="16" height="16" /> Aliyun DashScope | `aliyun` | `qwen3-vl-embedding`     |    2560     |
 | <img src="/provider-icons/openrouter.svg" alt="" width="16" height="16" /> OpenRouter | `openrouter` | provider-dependent        |      —      |
 | Opper                | `opper`      | `openai/text-embedding-3-large` | 3072    |
+| Telnyx | `telnyx` | `Qwen/Qwen3-Embedding-8B` | 4096 |
 | Any OpenAI-compatible| `custom`      | —                         |      —      |
 | NVIDIA NIM | `nvidia_nim` | `nvidia/nemotron-3.5-embed-8b` | 4096 |
 | <img src="/provider-icons/volcengine-color.svg" alt="" width="16" height="16" /> Volcengine Ark | `volcengine` | `doubao-embedding-vision-251215` | 2048 |

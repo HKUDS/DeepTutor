@@ -339,6 +339,15 @@ EMBEDDING_PROVIDERS: dict[str, EmbeddingProviderSpec] = {
         default_model="openai/text-embedding-3-large",
         default_dim=3072,
     ),
+    "telnyx": EmbeddingProviderSpec(
+        label="Telnyx",
+        adapter="openai_compat",
+        default_api_base=EMBEDDING_PROVIDER_DEFAULT_ENDPOINTS["telnyx"],
+        keywords=("telnyx",),
+        is_local=False,
+        default_model="Qwen/Qwen3-Embedding-8B",
+        default_dim=4096,
+    ),
 }
 
 

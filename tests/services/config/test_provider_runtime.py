@@ -1572,3 +1572,24 @@ def test_llm_standardcompute_base_url_detection_preserves_openai_binding_compati
     assert resolved.provider_name == "standardcompute"
     assert resolved.provider_mode == "gateway"
     assert resolved.effective_url == "https://api.stdcmpt.com/v1"
+
+
+def test_llm_telnyx_base_url_detection_preserves_openai_binding_compatibility() -> None:
+    catalog = _build_catalog(
+        llm_profile={
+            "id": "llm-p",
+            "name": "OpenAI Compatible",
+            "binding": "openai",
+            "base_url": "https://api.telnyx.com/v2/ai/openai",
+            "api_key": "telnyx-key",
+            "api_version": "",
+            "extra_headers": {},
+            "models": [{"id": "llm-m", "name": "GLM-5.3 Flash", "model": "zai-org/GLM-5.3-Flash"}],
+        }
+    )
+
+    resolved = resolve_llm_runtime_config(catalog=catalog)
+
+    assert resolved.provider_name == "telnyx"
+    assert resolved.provider_mode == "gateway"
+    assert resolved.effective_url == "https://api.telnyx.com/v2/ai/openai"
