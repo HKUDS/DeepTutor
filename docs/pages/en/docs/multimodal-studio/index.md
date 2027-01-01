@@ -68,6 +68,8 @@ The machine running DeepTutor needs working `latex` and `ffmpeg` binaries on `PA
 2. Specify one concept, target audience, and duration—for example: `"A three-minute lesson on the sampling theorem for a first-year class. Captions on. Include one worked numeric example."`
 3. Watch the lesson inside the thread player and verify captions match the visuals. If you want spoken audio and the lesson rendered silent, configure a Voice (TTS) provider in [Model setup](/docs/get-started/models/) and generate again.
 
+If a layout repair times out or loses its connection after the lesson has compiled, DeepTutor keeps the last playable version. Some elements may still overlap.
+
 <a id="audio-overview"></a>
 
 ## 5. Audio Overview: two-voice KB podcasts & transcripts
