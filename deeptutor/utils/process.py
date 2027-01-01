@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import time
+from typing import TypedDict
 
 
 def kill_process_tree(pid: int) -> None:
@@ -43,7 +44,11 @@ def kill_process_tree(pid: int) -> None:
         raise RuntimeError(f"Could not terminate process tree {pid}: {result.returncode}")
 
 
-def no_window_kwargs() -> dict[str, int]:
+class _WindowOptions(TypedDict, total=False):
+    creationflags: int
+
+
+def no_window_kwargs() -> _WindowOptions:
     """Return ``Popen`` keywords that keep a Windows console child windowless.
 
     The launcher starts the backend and frontend with ``CREATE_NO_WINDOW``, so
