@@ -164,6 +164,19 @@ class KnowledgeBaseConfigService:
             self._normalize_payload(data)
             self.catalog.write(data)
 
+    def set_kb_config_if_unchanged(
+        self, kb_name: str, expected: dict[str, Any], config: dict[str, Any]
+    ) -> bool:
+        """Update an existing KB only while its merged configuration matches the read snapshot."""
+        with self.catalog.locked():
+            data = self._load_config()
+            entry = data["knowledge_bases"].get(kb_name)
+            if entry is None or self.merged_config(data, kb_name) != expected:
+                return False
+            entry.update(config)
+            self.catalog.write(data)
+            return True
+
     def update_preferences(self, kb_name: str, updates: dict[str, Any]) -> dict[str, Any]:
         """Apply user preferences atomically. Index publication owns binding changes."""
         with self.catalog.locked():

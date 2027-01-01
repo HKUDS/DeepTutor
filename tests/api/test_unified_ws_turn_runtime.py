@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from threading import Event
 from types import SimpleNamespace
 
 import pytest
@@ -462,10 +463,15 @@ async def test_turn_runtime_persists_private_provider_response_state(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("locked_read", ["admission", "execution"])
 async def test_turn_runtime_persists_llm_selection_in_turn_snapshot(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
+    locked_read,
 ) -> None:
+    from deeptutor.services.config.model_catalog import ModelCatalogService
+    from deeptutor.services.llm.config import get_llm_config
+
     store = SQLiteSessionStore(tmp_path / "chat_history.db")
     runtime = TurnRuntimeManager(store)
     captured: dict[str, object] = {}
@@ -487,6 +493,7 @@ async def test_turn_runtime_persists_llm_selection_in_turn_snapshot(
     class FakeOrchestrator:
         async def handle(self, context):
             captured["metadata"] = context.metadata
+            captured["scoped_config"] = get_llm_config()
             yield StreamEvent(
                 type=StreamEventType.CONTENT,
                 source="chat",
@@ -496,23 +503,39 @@ async def test_turn_runtime_persists_llm_selection_in_turn_snapshot(
             )
             yield StreamEvent(type=StreamEventType.DONE, source="chat")
 
-    def fake_activate(selection):
-        captured["activated_selection"] = selection
-        return SimpleNamespace(
-            model="anthropic/claude-sonnet-4", provider_name="openrouter"
-        ), object()
+    path = tmp_path / "model_catalog.json"
+    catalog = ModelCatalogService(path)
+    catalog.save(_model_catalog())
+    reader = ModelCatalogService(path)
+    read = reader.load
+    loop = asyncio.get_running_loop()
+    locked = asyncio.Event()
+    reading = asyncio.Event()
+    release = Event()
+    read_finished = Event()
 
+    def hold_catalog() -> None:
+        with catalog._interprocess_lock():
+            loop.call_soon_threadsafe(locked.set)
+            assert release.wait(timeout=3), "The catalog read blocked the event loop"
+
+    def read_catalog() -> dict:
+        loop.call_soon_threadsafe(reading.set)
+        result = read()
+        read_finished.set()
+        return result
+
+    monkeypatch.setattr(reader, "load", read_catalog)
+    admission_catalog = (
+        reader if locked_read == "admission" else SimpleNamespace(load=_model_catalog)
+    )
+    execution_catalog = reader if locked_read == "execution" else catalog
     monkeypatch.setattr(
-        "deeptutor.services.config.get_model_catalog_service",
-        lambda: SimpleNamespace(load=_model_catalog),
+        "deeptutor.services.config.get_model_catalog_service", lambda: admission_catalog
     )
     monkeypatch.setattr(
-        "deeptutor.services.model_selection.runtime.activate_llm_selection",
-        fake_activate,
-    )
-    monkeypatch.setattr(
-        "deeptutor.services.model_selection.runtime.reset_llm_selection",
-        lambda _token: captured.setdefault("reset_called", True),
+        "deeptutor.services.config.provider_runtime.get_model_catalog_service",
+        lambda: execution_catalog,
     )
     monkeypatch.setattr(
         "deeptutor.services.session.context_builder.ContextBuilder", FakeContextBuilder
@@ -529,39 +552,42 @@ async def test_turn_runtime_persists_llm_selection_in_turn_snapshot(
     monkeypatch.setattr("deeptutor.services.persona.get_persona_service", _fake_persona_service)
 
     selection = {"profile_id": "p-alt", "model_id": "m-alt"}
-    session, turn = await runtime.start_turn(
-        {
-            "type": "start_turn",
-            "content": "use the alt model",
-            "session_id": None,
-            "capability": None,
-            "tools": [],
-            "knowledge_bases": [],
-            "attachments": [],
-            "language": "en",
-            "config": {},
-            "llm_selection": selection,
-        }
-    )
+    session = await store.create_session()
 
-    execution = runtime._executions[turn["id"]]
-    assert execution.task is not None
-    async for _event in runtime.subscribe_turn(turn["id"], after_seq=0):
-        pass
-    # A replay subscriber can observe DONE before the runner's finally block.
-    # Model-scope reset is an execution cleanup assertion, not a stream one.
-    await asyncio.wait_for(execution.task, timeout=5)
+    async def run_turn() -> None:
+        _, turn = await runtime.start_turn(
+            {
+                "content": "use the alt model",
+                "session_id": session["id"],
+                "tools": [],
+                "knowledge_bases": [],
+                "language": "en",
+                "llm_selection": selection,
+            }
+        )
+        execution = runtime._executions[turn["id"]]
+        assert execution.task is not None
+        await asyncio.wait_for(execution.task, timeout=10)
+
+    async with asyncio.TaskGroup() as tasks:
+        tasks.create_task(asyncio.to_thread(hold_catalog))
+        try:
+            await asyncio.wait_for(locked.wait(), timeout=5)
+            tasks.create_task(run_turn())
+            await asyncio.wait_for(reading.wait(), timeout=5)
+            assert not read_finished.is_set()
+        finally:
+            release.set()
 
     detail = await store.get_session_with_messages(session["id"])
     assert detail is not None
     assert detail["preferences"]["llm_selection"] == selection
     assert detail["messages"][0]["metadata"]["request_snapshot"]["llmSelection"] == selection
-    assert captured["activated_selection"] == selection
     assert captured["builder_llm_config"].model == "anthropic/claude-sonnet-4"
+    assert captured["scoped_config"] is captured["builder_llm_config"]
     assert captured["metadata"]["llm_selection"] == selection
     assert captured["metadata"]["llm_model"] == "anthropic/claude-sonnet-4"
     assert captured["metadata"]["llm_provider"] == "openrouter"
-    assert captured["reset_called"] is True
 
 
 @pytest.mark.asyncio
@@ -643,23 +669,27 @@ async def test_turn_runtime_persists_reasoning_effort_override(
             )
             yield StreamEvent(type=StreamEventType.DONE, source="chat")
 
-    def fake_activate(sel):
+    def fake_resolve(sel):
         captured["activated_selection"] = sel
-        return SimpleNamespace(
-            model="anthropic/claude-sonnet-4", provider_name="openrouter"
-        ), object()
+        return SimpleNamespace(model="anthropic/claude-sonnet-4", provider_name="openrouter")
+
+    from deeptutor.services.model_selection.runtime import reset_llm_selection
+
+    def capture_reset(token):
+        reset_llm_selection(token)
+        captured["reset_called"] = True
 
     monkeypatch.setattr(
         "deeptutor.services.config.get_model_catalog_service",
         lambda: SimpleNamespace(load=_model_catalog),
     )
     monkeypatch.setattr(
-        "deeptutor.services.model_selection.runtime.activate_llm_selection",
-        fake_activate,
+        "deeptutor.services.model_selection.runtime.resolve_llm_config_for_selection",
+        fake_resolve,
     )
     monkeypatch.setattr(
         "deeptutor.services.model_selection.runtime.reset_llm_selection",
-        lambda _token: captured.setdefault("reset_called", True),
+        capture_reset,
     )
     monkeypatch.setattr(
         "deeptutor.services.session.context_builder.ContextBuilder", FakeContextBuilder
@@ -1051,15 +1081,12 @@ async def test_turn_runtime_allows_model_switching_within_same_session(
             )
             yield StreamEvent(type=StreamEventType.DONE, source="chat")
 
-    def fake_activate(selection):
+    def fake_resolve(selection):
         activated.append(dict(selection or {}))
         is_alt = (selection or {}).get("profile_id") == "p-alt"
-        return (
-            SimpleNamespace(
-                model="anthropic/claude-sonnet-4" if is_alt else "gpt-4o-mini",
-                provider_name="openrouter" if is_alt else "openai",
-            ),
-            object(),
+        return SimpleNamespace(
+            model="anthropic/claude-sonnet-4" if is_alt else "gpt-4o-mini",
+            provider_name="openrouter" if is_alt else "openai",
         )
 
     monkeypatch.setattr(
@@ -1067,12 +1094,8 @@ async def test_turn_runtime_allows_model_switching_within_same_session(
         lambda: SimpleNamespace(load=_model_catalog),
     )
     monkeypatch.setattr(
-        "deeptutor.services.model_selection.runtime.activate_llm_selection",
-        fake_activate,
-    )
-    monkeypatch.setattr(
-        "deeptutor.services.model_selection.runtime.reset_llm_selection",
-        lambda _token: None,
+        "deeptutor.services.model_selection.runtime.resolve_llm_config_for_selection",
+        fake_resolve,
     )
     monkeypatch.setattr(
         "deeptutor.services.session.context_builder.ContextBuilder", FakeContextBuilder

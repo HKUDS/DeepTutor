@@ -294,12 +294,11 @@ class TurnExecutor:
             from deeptutor.core.source_context import SourceContext
             from deeptutor.modules.catalog import require_module
             from deeptutor.services.learning_journal import get_learning_journal_store
-            from deeptutor.services.model_selection.runtime import (
-                activate_llm_selection,
-            )
+            from deeptutor.services.llm.config import set_scoped_llm_config
             from deeptutor.services.model_selection.runtime import (
                 reset_llm_selection as reset_active_llm_selection,
             )
+            from deeptutor.services.model_selection.runtime import resolve_llm_config_for_selection
             from deeptutor.services.workspace import get_content_workspace_service
 
             request_config = dict(payload.get("config", {}) or {})
@@ -661,7 +660,11 @@ class TurnExecutor:
                     )
                     new_root = False
 
-            llm_config, llm_scope_token = activate_llm_selection(payload.get("llm_selection"))
+            llm_config = await asyncio.to_thread(
+                resolve_llm_config_for_selection, payload.get("llm_selection")
+            )
+            # Keep the scope token in the turn task that consumes and resets it.
+            llm_scope_token = set_scoped_llm_config(llm_config)
             builder = (
                 self._create_context_builder(tutoring=True)
                 if workspace_mode == WORKSPACE_MODE_MASTERY

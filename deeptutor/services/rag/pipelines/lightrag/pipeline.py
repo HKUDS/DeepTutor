@@ -760,7 +760,7 @@ class LightRagPipeline:
 
             embedding_config = deepcopy(get_embedding_config())
             storage.require_compatible_embedding(root_dir, embedding_config)
-            query_roles = resolve_query_roles()
+            query_roles = await asyncio.to_thread(resolve_query_roles)
 
             async def job(io_bridge: OwnerLoopBridge) -> Any:
                 rag = engine.build_rag(
