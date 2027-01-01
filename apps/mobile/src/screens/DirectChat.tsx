@@ -48,6 +48,8 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
   const [checking, check] = useState(false);
   const [panel, setPanel] = useState<Panel>('chat');
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [config, setConfig] = useState<ModelConfig | null>(null);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -63,40 +65,44 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
 
   useEffect(() => {
     let mounted = true;
-    Promise.allSettled([
+    // A storage failure must never expose setup or replace an unread history.
+    Promise.all([
       SecureStore.getItemAsync(CONFIG),
       AsyncStorage.getItem(HISTORY),
-    ]).then(([settings, history]) => {
-      if (!mounted) return;
-      try {
-        if (settings.status === 'fulfilled' && settings.value) {
-          const value: ModelConfig = JSON.parse(settings.value);
+    ])
+      .then(([settings, history]) => {
+        if (!mounted) return;
+        const saved: Thread[] = history === null ? [] : JSON.parse(history);
+        if (!Array.isArray(saved) || !saved.every(
+          thread => typeof thread?.id === 'string' && Array.isArray(thread.messages),
+        )) throw new Error('Invalid history');
+        if (settings === null) {
+          setPanel('settings');
+        } else {
+          const value: ModelConfig = JSON.parse(settings);
+          if (!value?.model?.trim() || !value.key?.trim())
+            throw new Error('Invalid model configuration');
+          modelEndpoint(value.endpoint);
           setConfig(value);
           setEndpoint(value.endpoint);
           setModel(value.model);
           setKey(value.key);
-        } else {
-          setPanel('settings');
         }
-        if (history.status === 'fulfilled' && history.value) {
-          const saved: Thread[] = JSON.parse(history.value);
-          setThreads(saved);
-          bind(saved[0]?.material);
-          setSelected(saved[0]?.id ?? null);
-        } else if (history.status === 'rejected') {
-          setError('无法读取手机上的会话历史。');
-        }
-      } catch {
-        setError('无法读取本机保存的数据。');
-      } finally {
-        setLoading(false);
-      }
-    });
+        setThreads(saved);
+        bind(saved[0]?.material);
+        setSelected(saved[0]?.id ?? null);
+      })
+      .catch(() => {
+        if (mounted) setLoadFailed(true);
+      })
+      .finally(() => {
+        if (mounted) setLoading(false);
+      });
     return () => {
       mounted = false;
       request.current?.abort();
     };
-  }, []);
+  }, [attempt]);
 
   const current = threads.find(thread => thread.id === selected);
   const messages = current?.messages ?? [];
@@ -294,9 +300,30 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
   }
 
   if (loading) return <LoadingScreen label="正在读取本机数据…" />;
+  if (loadFailed)
+    return (
+      <FormScreen title="无法读取本机数据">
+        <ErrorNotice message="请确认设备已解锁，然后重试。现有配置和会话不会被覆盖。" />
+        <Action
+          title="重试"
+          onPress={() => {
+            setLoading(true);
+            setLoadFailed(false);
+            setAttempt(n => n + 1);
+          }}
+        />
+        {openServer && (
+          <Action title="DeepTutor · Server address" tone="secondary" onPress={openServer} />
+        )}
+      </FormScreen>
+    );
   if (!config || panel === 'settings')
     return (
-      <LocalSettings configured={!!config} close={() => setPanel('chat')}>
+      <LocalSettings
+        configured={!!config}
+        close={() => setPanel('chat')}
+        openServer={openServer}
+      >
         <FormScreen
           title="API 配置"
           description="连接 OpenAI 兼容的模型 API。会话保存在本机。"

@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Supply, demand & market equilibrium",
+  "name_zh": "供需曲线与市场均衡",
+  "summary": "Shift demand and supply curves or apply price caps and taxes to see surplus and deadweight loss.",
+  "summary_zh": "拖动供需曲线并施加限价或从量税，实时观察均衡价格、消费者剩余、生产者剩余与无谓损失。",
+  "category": "humanities-social",
+  "tags": ["economics", "supply-demand", "market", "policy", "经济学", "供需", "市场均衡"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

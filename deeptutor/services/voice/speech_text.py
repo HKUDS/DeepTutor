@@ -110,6 +110,13 @@ _OPERATORS = {
     "leftarrow": "from",
     "Leftarrow": "implied by",
     "longrightarrow": "to",
+    "Longrightarrow": "implies",
+    "longleftarrow": "from",
+    "Longleftarrow": "implied by",
+    "longleftrightarrow": "if and only if",
+    "Longleftrightarrow": "if and only if",
+    "mapsto": "maps to",
+    "longmapsto": "maps to",
     "infty": "infinity",
     "emptyset": "empty set",
     "varnothing": "empty set",
@@ -141,6 +148,8 @@ _OPERATORS = {
     "supset": "superset of",
     "cup": "union",
     "cap": "intersection",
+    "setminus": "set minus",
+    "smallsetminus": "set minus",
     "vee": "or",
     "wedge": "and",
     "oplus": "plus",
@@ -152,6 +161,7 @@ _OPERATORS = {
     "to": "to",
     "gets": "from",
     "implies": "implies",
+    "impliedby": "implied by",
     "iff": "if and only if",
     "in": "in",
     "ni": "contains",
@@ -486,8 +496,21 @@ def _replace_named_commands(text: str, mapping: dict[str, str]) -> str:
     if not mapping:
         return text
     keys = sorted(mapping, key=len, reverse=True)
-    pattern = re.compile(r"\\(" + "|".join(re.escape(k) for k in keys) + r")(?![a-zA-Z])")
-    return pattern.sub(lambda m: f" {mapping[m.group(1)]} ", text)
+    pattern = re.compile(
+        r"(?P<script>[\^_]\s*)?\\(?P<name>"
+        + "|".join(re.escape(k) for k in keys)
+        + r")(?![a-zA-Z])"
+    )
+
+    def replace(match: re.Match[str]) -> str:
+        spoken = mapping[match["name"]]
+        # A bare ``x^\pi`` is braced so the script reader takes the whole word,
+        # not just its first letter.
+        if match["script"]:
+            return f"{match['script'].strip()}{{{spoken}}}"
+        return f" {spoken} "
+
+    return pattern.sub(replace, text)
 
 
 def _unwrap_style_once(text: str) -> str:
@@ -686,19 +709,36 @@ def _speak_sup(inner: str) -> str:
     return f" to the {token} "
 
 
-def _verbalize_scripts(text: str, *, chinese: bool = False) -> str:
+#: Inside another script an underscore can also be a blank (``2^{n+_}``) or part
+#: of a name (``W_{d_model}``). It is a subscript only after a one-letter base or
+#: a group, and before a group, one digit or one letter.
+_INNER_SUBSCRIPT = re.compile(
+    r"(?:(?<![a-zA-Z]{2})(?<=[a-zA-Z)}'])|(?<=[a-zA-Z] ))"
+    r"_(?:\{|[0-9](?![0-9_])|[a-zA-Z](?!\w))"
+)
+
+
+def _verbalize_scripts(
+    text: str, *, chinese: bool = False, nested: bool = False, inner: bool = False
+) -> str:
+    """Speak ``^`` and ``_``; ``nested`` also speaks the scripts inside a script."""
     out: list[str] = []
     i = 0
     n = len(text)
     while i < n:
         ch = text[i]
-        if ch in "^_" and not _is_escaped(text, i):
+        literal = inner and ch == "_" and not _INNER_SUBSCRIPT.match(text, i)
+        if ch in "^_" and not literal and not _is_escaped(text, i):
             kind = ch
             token, nxt = _read_tex_token(text, i + 1)
             if token is None:
                 i += 1
                 continue
             i = nxt
+            # ``_verbalize_math`` below already speaks the scripts of its token.
+            is_math = kind == "_" and "\\" in token
+            if nested and not is_math:
+                token = _verbalize_scripts(token, chinese=chinese, nested=True, inner=True)
             if kind == "^":
                 if chinese and token.strip() in {"2", "3"}:
                     out.append(" 的平方 " if token.strip() == "2" else " 的立方 ")
@@ -706,8 +746,8 @@ def _verbalize_scripts(text: str, *, chinese: bool = False) -> str:
                     out.append(_speak_sup(token))
             else:
                 spoken = (
-                    _verbalize_math(token, chinese=chinese).strip()
-                    if "\\" in token
+                    _verbalize_math(token, chinese=chinese, nested=nested).strip()
+                    if is_math
                     else token.strip()
                 )
                 out.append(f" 下标 {spoken} " if chinese else f" sub {spoken} ")
@@ -744,12 +784,14 @@ def _drop_unknown_commands(text: str) -> str:
             if nxt in "{}":
                 i += 2
                 continue
-            if nxt in "[]()|,.;!":
+            if nxt in "[]()|.":
                 out.append(nxt)
                 i += 2
                 continue
-            if nxt in ",;! \\":
-                out.append(" ")
+            if nxt in ",;:>! \\":
+                # Spacing, not punctuation. Only ``1\,000`` groups digits.
+                grouped = nxt == "," and text[i - 1 : i].isdigit() and text[i + 2 : i + 3].isdigit()
+                out.append("," if grouped else " ")
                 i += 2
                 continue
             i += 2
@@ -770,8 +812,13 @@ def _drop_braces(text: str) -> str:
 _DEGREE_SUPERSCRIPT = re.compile(r"\^\s*(?:\{\s*\\circ\s*\}|\\circ(?![a-zA-Z]))")
 
 
-def _verbalize_math(text: str, *, chinese: bool = False) -> str:
-    """Turn one math island's inner TeX into speakable words."""
+def _verbalize_math(text: str, *, chinese: bool = False, nested: bool = False) -> str:
+    """Turn one math island's inner TeX into speakable words.
+
+    ``nested`` is set for the whole island and for its subscripts. Calls for other
+    parts, such as a root, leave nested scripts for the last pass over the island,
+    which knows the language.
+    """
     if not text:
         return ""
     out = text.replace("&", " ")
@@ -788,7 +835,7 @@ def _verbalize_math(text: str, *, chinese: bool = False) -> str:
     out = _until_stable(_replace_limits_once, out)
     operators = _ZH_OPERATORS if chinese else _OPERATORS
     out = _replace_named_commands(out, {**_GREEK, **operators, **_FUNCTIONS, **_SPACING_DROP})
-    out = _verbalize_scripts(out, chinese=chinese)
+    out = _verbalize_scripts(out, chinese=chinese, nested=nested)
     out = _drop_unknown_commands(out)
     out = _drop_braces(out)
     if chinese:
@@ -884,7 +931,8 @@ def verbalize_latex_for_speech(
 
     def append_island(inner: str) -> None:
         flush_prose()
-        out.extend((" ", _verbalize_math(inner, chinese=chinese) if math_speak else inner, " "))
+        spoken = _verbalize_math(inner, chinese=chinese, nested=True) if math_speak else inner
+        out.extend((" ", spoken, " "))
 
     i = 0
     n = len(text)
@@ -925,7 +973,7 @@ def verbalize_latex_for_speech(
                 if text[j] == "$" and not _is_escaped(text, j):
                     break
                 j += 1
-            if j > i:
+            if i < j < n:  # no partner on this line: a price, so leave it to prose
                 append_island(text[i + 1 : j])
                 i = j + 1
                 continue

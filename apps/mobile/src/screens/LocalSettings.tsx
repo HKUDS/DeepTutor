@@ -18,10 +18,12 @@ type Page = 'menu' | 'api' | 'parent';
 export function LocalSettings({
   configured,
   close,
+  openServer,
   children,
 }: {
   configured: boolean;
   close: () => void;
+  openServer?: () => void;
   children: ReactNode;
 }) {
   const theme = useTheme();
@@ -131,6 +133,9 @@ export function LocalSettings({
             </Pressable>
           ))}
         </View>
+        {openServer && (
+          <Action title="DeepTutor · Server address" tone="secondary" onPress={openServer} />
+        )}
         <Action title="返回" tone="secondary" onPress={close} />
       </FormScreen>
     );

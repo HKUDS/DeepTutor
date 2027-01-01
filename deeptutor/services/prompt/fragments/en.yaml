@@ -8,3 +8,4 @@
 math_latex: >-
   Always write maths as LaTeX between dollar delimiters — $...$ inline, $$...$$ displayed.
   Never put a formula in backticks or leave commands like \frac bare: the reader sees the source.
+  Do not substitute Unicode maths glyphs such as ∫, ∑, √, ₜ, ^∞ or ½ for LaTeX; the renderer will not turn them into formulas.

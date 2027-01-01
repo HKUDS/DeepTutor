@@ -219,7 +219,18 @@ def inline_markdown(content: Any) -> str:
     return "".join(result)
 
 
-def blocks_to_markdown(blocks: list[dict[str, Any]], depth: int = 0) -> str:
+# Children stay inside a list item only when indented past its marker ("- " or
+# "1. "). Markdown cannot nest under other blocks, and four spaces outside a
+# list would turn the text into a code block, so those children are not indented.
+_CHILD_INDENT = {
+    "bulletListItem": "  ",
+    "checkListItem": "  ",
+    "toggleListItem": "  ",
+    "numberedListItem": "   ",
+}
+
+
+def blocks_to_markdown(blocks: list[dict[str, Any]], indent: str = "") -> str:
     parts = []
     for block in blocks:
         kind, props = block.get("type"), block.get("props") or {}
@@ -305,12 +316,10 @@ def blocks_to_markdown(blocks: list[dict[str, Any]], depth: int = 0) -> str:
             if props.get("sourceUrl"):
                 text += f"\n\n[Source]({props['sourceUrl']})"
         if text:
-            parts.append("\n".join("  " * depth + line for line in text.splitlines()))
+            parts.append("\n".join(indent + line for line in text.splitlines()))
         if block.get("children"):
             parts.append(
-                blocks_to_markdown(
-                    block["children"], depth if kind in {"noteColumns", "noteColumn"} else depth + 1
-                )
+                blocks_to_markdown(block["children"], indent + _CHILD_INDENT.get(kind, ""))
             )
     return "\n\n".join(parts)
 

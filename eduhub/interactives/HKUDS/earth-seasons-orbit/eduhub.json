@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Earth's orbit, seasons & daylight",
+  "name_zh": "地球公转与四季昼夜",
+  "summary": "Drag Earth around its solar orbit and adjust axial tilt to see sunlight angle, subsolar latitude, and hemispheric daylight hours.",
+  "summary_zh": "拖动地球沿公转轨道运行并调节黄赤交角，直观观察太阳直射点、入射角度与南北半球昼长变化。",
+  "category": "stem",
+  "tags": ["astronomy", "earth-science", "seasons", "orbit", "geography", "地球公转", "四季", "地理"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

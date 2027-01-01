@@ -46,9 +46,11 @@ function toStreamEvent(event: ServerEvent): StreamEvent | null {
     // Admission failures have no turn stream and therefore no DONE event.
     // Translate them for the chat reducer instead of leaving STREAM_START
     // pending forever. A failed subscription can still recover its live turn.
+    // Only admission failures make the turn terminal. A bad command, JSON,
+    // protocol version or message type is a command-level error: the live
+    // turn keeps running on the backend and must keep its stream open.
     const terminal = new Set([
-      "start_turn_rejected", NO_LLM_ACCESS, "regenerate_rejected", "invalid_command",
-      "invalid_json", "unsupported_protocol_version", "unknown_message_type",
+      "start_turn_rejected", NO_LLM_ACCESS, "regenerate_rejected",
     ]).has(event.error_code);
     return {
       type: "error",
@@ -97,8 +99,13 @@ export class UnifiedTurnClient {
   private connectionState: RuntimeConnectionState = "idle";
   private closeNotified = false;
 
-  constructor(onEvent: (event: StreamEvent) => void, onClose?: () => void) {
+  constructor(
+    onEvent: (event: StreamEvent) => void,
+    onClose?: () => void,
+    options: { abandonUnconfirmedStarts?: boolean } = {},
+  ) {
     this.runtime = new TurnRuntimeClient({
+      ...options,
       url: scopedUrl("/ws"),
       onEvent(event) {
         const streamEvent = toStreamEvent(event);

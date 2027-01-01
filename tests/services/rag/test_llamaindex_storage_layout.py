@@ -8,6 +8,18 @@ import pytest
 from deeptutor.services.rag.index_versioning import EmbeddingSignature
 
 
+class _BM25AdapterStub:
+    # A loaded adapter exposes corpus data and can open a fresh query adapter.
+    corpus = range(100)
+    bm25 = object()
+    skip_stemming = False
+    corpus_weight_mask = None
+    _verbose = False
+
+    def __init__(self, *, similarity_top_k=99, **kwargs):
+        self.similarity_top_k = similarity_top_k
+
+
 def _signature() -> EmbeddingSignature:
     return EmbeddingSignature(
         binding="openai",
@@ -148,11 +160,10 @@ def test_hybrid_retriever_uses_official_query_fusion_when_bm25_available(
             captured["vector_top_k"] = similarity_top_k
             return _FakeVectorRetriever(similarity_top_k)
 
-    class _FakeBM25:
+    class _FakeBM25(_BM25AdapterStub):
         @classmethod
         def from_defaults(cls, index, similarity_top_k: int, token_pattern: str):
-            captured["bm25_top_k"] = similarity_top_k
-            return cls()
+            return cls(similarity_top_k=similarity_top_k)
 
     class _FakeFusion:
         def __init__(self, retrievers, **kwargs):
@@ -171,7 +182,7 @@ def test_hybrid_retriever_uses_official_query_fusion_when_bm25_available(
 
     assert isinstance(retriever, _FakeFusion)
     assert captured["vector_top_k"] == 8
-    assert captured["bm25_top_k"] == 8
+    assert captured["retrievers"][1]._inner.similarity_top_k == 8
     assert captured["kwargs"]["similarity_top_k"] == 4
     assert captured["kwargs"]["num_queries"] == 1
 
@@ -213,10 +224,7 @@ def test_bm25_retriever_overrides_persisted_top_k(
         retriever_module.BM25_TOKEN_PATTERN, encoding="utf-8"
     )
 
-    class _FakeBM25:
-        def __init__(self) -> None:
-            self.similarity_top_k = 99
-
+    class _FakeBM25(_BM25AdapterStub):
         @classmethod
         def from_persist_dir(cls, path: str):
             assert path == str(persist_dir)
@@ -276,15 +284,15 @@ def test_bm25_available_reflects_the_import_check(monkeypatch: pytest.MonkeyPatc
 def test_effective_profile_degrades_hybrid_to_vector_without_bm25(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from deeptutor.services.rag.pipelines.llamaindex import retrievers as retriever_module
+    from deeptutor.services.rag.pipelines.llamaindex import config
 
-    monkeypatch.setattr(retriever_module, "_import_bm25_retriever", lambda: None)
-    assert retriever_module.effective_retrieval_profile("hybrid") == "vector"
+    monkeypatch.setattr(config, "bm25_installed", lambda: False)
+    assert config.effective_retrieval_profile("hybrid") == "vector"
     # Non-hybrid profiles are unaffected by BM25 availability.
-    assert retriever_module.effective_retrieval_profile("vector") == "vector"
+    assert config.effective_retrieval_profile("vector") == "vector"
 
-    monkeypatch.setattr(retriever_module, "_import_bm25_retriever", lambda: object)
-    assert retriever_module.effective_retrieval_profile("hybrid") == "hybrid"
+    monkeypatch.setattr(config, "bm25_installed", lambda: True)
+    assert config.effective_retrieval_profile("hybrid") == "hybrid"
 
 
 def test_hybrid_fallback_to_vector_warns_instead_of_staying_silent(

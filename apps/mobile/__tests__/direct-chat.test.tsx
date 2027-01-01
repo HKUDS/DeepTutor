@@ -233,6 +233,52 @@ test('first-run API setup does not wait on the parental PIN', async () => {
   ).toBe(false);
 });
 
+test('a configured user can switch to the server without opening the protected provider form', async () => {
+  jest.mocked(SecureStore.getItemAsync).mockImplementation(async id =>
+    id.includes('parent-pin')
+      ? '123456'
+      : JSON.stringify({ endpoint: 'https://example.test/v1', model: 'test', key: 'secret' }),
+  );
+  const openServer = jest.fn();
+  renderApp(openServer);
+  fireEvent.press(await screen.findByLabelText('模型设置'));
+  fireEvent.press(await screen.findByText('DeepTutor · Server address'));
+  expect(openServer).toHaveBeenCalledTimes(1);
+  expect(screen.queryByLabelText('API Key')).toBeNull();
+});
+
+test.each(['read failure', 'malformed JSON', 'invalid configuration'])(
+  'protects saved configuration on %s and retries without overwriting it',
+  async failure => {
+    const read = jest.mocked(SecureStore.getItemAsync);
+    read.mockImplementation(async id =>
+      id.includes('parent-pin')
+        ? '123456'
+        : JSON.stringify({ endpoint: 'https://example.test/v1', model: 'test', key: 'secret' }),
+    );
+    if (failure === 'read failure') read.mockRejectedValueOnce(new Error('locked'));
+    else read.mockResolvedValueOnce(failure === 'malformed JSON' ? '{' : '{}');
+    renderApp();
+    const retry = await screen.findByText('重试');
+    expect(screen.queryByLabelText('API 地址')).toBeNull();
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+    fireEvent.press(retry);
+    fireEvent.press(await screen.findByLabelText('模型设置'));
+    fireEvent.press(await screen.findByText('API 配置'));
+    expect(await screen.findByText('请输入家长密码以访问 API 配置。')).toBeTruthy();
+    expect(screen.queryByLabelText('API Key')).toBeNull();
+  },
+);
+
+test('an unreadable history is never replaced with an empty thread list', async () => {
+  await AsyncStorage.setItem('deeptutor:direct-history:v1', '{');
+  jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);
+  renderApp();
+  expect(await screen.findByText('重试')).toBeTruthy();
+  expect(screen.queryByLabelText('API 地址')).toBeNull();
+  expect(await AsyncStorage.getItem('deeptutor:direct-history:v1')).toBe('{');
+});
+
 test('parents can protect configuration without blocking ordinary chat', async () => {
   const config = JSON.stringify({
     endpoint: 'https://model.example/v1/chat/completions',

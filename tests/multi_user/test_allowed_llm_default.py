@@ -4,8 +4,13 @@ An account is often granted a model that is not the deployment's active model.
 The option list used to leave every entry unflagged in that case, so the chat
 composer fell back to "Select model" while the turn path already pinned the
 first granted model — the user had to pick a model the server had chosen
-anyway (#2438).
+anyway (#2438). Conversely, when the account *does* hold the active model, the
+turn path must pin that active default instead of the first granted model.
 """
+
+from types import SimpleNamespace
+
+import pytest
 
 from deeptutor.multi_user import model_access
 from deeptutor.multi_user.context import reset_current_user, set_current_user
@@ -122,3 +127,136 @@ def test_an_account_without_usable_models_keeps_no_default(tmp_path, monkeypatch
 
     assert allowed["options"] == []
     assert allowed["active"] is None
+
+
+def test_non_admin_allowed_llm_options_includes_reasoning_control(tmp_path, monkeypatch):
+    """Non-admin /api/settings/llm-options options must carry backend reasoning_control too."""
+    catalog = _catalog(
+        active=(SHARED_PROFILE, "m-ds"),
+        profiles=[
+            {
+                "id": SHARED_PROFILE,
+                "name": "DeepSeek",
+                "binding": "deepseek",
+                "models": [
+                    {"id": "m-ds", "name": "DeepSeek Reasoner", "model": "deepseek-reasoner"},
+                    {
+                        "id": "m-chat",
+                        "name": "DeepSeek Chat",
+                        "model": "deepseek-chat",
+                        "reasoning_effort": "high",
+                    },
+                    {
+                        "id": "m-codex",
+                        "name": "Custom Levels",
+                        "model": "gpt-5.3-codex",
+                        "codex_supported_reasoning_levels": ["low", "high"],
+                    },
+                ],
+            }
+        ],
+    )
+    allowed = _run(
+        tmp_path,
+        monkeypatch,
+        catalog,
+        _grant((SHARED_PROFILE, ["m-ds", "m-chat", "m-codex"])),
+    )
+    by_id = {opt["model_id"]: opt for opt in allowed["options"]}
+    # No declared levels or unset effort → keys are omitted, never emitted as null (#2845, #3053).
+    assert "supported_reasoning_efforts" not in by_id["m-ds"]
+    assert "reasoning_effort" not in by_id["m-ds"]
+    assert "supported_reasoning_efforts" not in by_id["m-chat"]
+    assert by_id["m-chat"]["reasoning_effort"] == "high"
+    assert by_id["m-codex"]["supported_reasoning_efforts"] == ["low", "high"]
+    assert by_id["m-ds"]["reasoning_control"] == {
+        "mode": "toggle",
+        "off_value": "minimal",
+        "on_value": "high",
+        "default_on": True,
+    }
+    assert by_id["m-chat"]["reasoning_control"] == {
+        "mode": "toggle",
+        "off_value": "minimal",
+        "on_value": "high",
+        "default_on": True,
+    }
+    assert by_id["m-codex"]["reasoning_control"] == {
+        "mode": "levels",
+        "levels": ["low", "high"],
+    }
+
+
+def _resolve_turn(tmp_path, monkeypatch, catalog, grant, raw=None):
+    from deeptutor.services import config as config_module
+    from deeptutor.services.session.turns import request_preparer
+
+    monkeypatch.setattr(model_access, "admin_catalog", lambda: catalog)
+    monkeypatch.setattr(model_access, "load_grant", grant)
+    monkeypatch.setattr(
+        config_module,
+        "get_model_catalog_service",
+        lambda: SimpleNamespace(load=lambda: catalog),
+    )
+    token = set_current_user(make_user(tmp_path))
+    try:
+        return request_preparer.resolve_turn_model_selection(raw)
+    finally:
+        reset_current_user(token)
+
+
+def test_turn_default_pins_the_picker_active_model(tmp_path, monkeypatch):
+    """A granted active model wins on the turn path too, not just in the picker."""
+    catalog = _catalog(
+        active=(SHARED_PROFILE, "m-second"),
+        profiles=[_profile(SHARED_PROFILE, ["m-first", "m-second"])],
+    )
+    grant = _grant((SHARED_PROFILE, ["m-first", "m-second"]))
+
+    allowed = _run(tmp_path, monkeypatch, catalog, grant)
+    turn_selection = _resolve_turn(tmp_path, monkeypatch, catalog, grant, None)
+
+    assert allowed["active"] == {"profile_id": SHARED_PROFILE, "model_id": "m-second"}
+    assert turn_selection == allowed["active"]
+    # An explicit selection still wins over the account default.
+    assert _resolve_turn(
+        tmp_path,
+        monkeypatch,
+        catalog,
+        grant,
+        {"profile_id": SHARED_PROFILE, "model_id": "m-first"},
+    ) == {"profile_id": SHARED_PROFILE, "model_id": "m-first"}
+
+
+def test_turn_default_falls_back_to_first_granted_without_active(tmp_path, monkeypatch):
+    """When the active model is not granted, both paths fall back to the first option."""
+    catalog = _catalog(
+        active=(SHARED_PROFILE, "m-other"),
+        profiles=[_profile(SHARED_PROFILE, ["m-other"]), _profile(LOCAL_PROFILE, ["m-one"])],
+    )
+    grant = _grant((LOCAL_PROFILE, ["m-one"]))
+
+    allowed = _run(tmp_path, monkeypatch, catalog, grant)
+    assert (
+        _resolve_turn(tmp_path, monkeypatch, catalog, grant, None)
+        == allowed["active"]
+        == {
+            "profile_id": LOCAL_PROFILE,
+            "model_id": "m-one",
+        }
+    )
+
+
+def test_turn_default_raises_no_llm_access_without_usable_models(tmp_path, monkeypatch):
+    """An empty picker default never turns into a silent global-client fall-through."""
+    from deeptutor.services.session.protocol import NoLlmAccess
+
+    catalog = _catalog(
+        active=(SHARED_PROFILE, "m-other"),
+        profiles=[_profile(SHARED_PROFILE, ["m-other"]), _profile(LOCAL_PROFILE, ["m-gone"])],
+    )
+    grant = _grant((LOCAL_PROFILE, ["m-missing"]))
+
+    assert _run(tmp_path, monkeypatch, catalog, grant)["active"] is None
+    with pytest.raises(NoLlmAccess):
+        _resolve_turn(tmp_path, monkeypatch, catalog, grant, None)

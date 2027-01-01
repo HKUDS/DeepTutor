@@ -19,7 +19,13 @@
 
 import { ResourceReuseContext, useResourceReusePolicy } from "./ResourceReuse";
 import { retainedKnowledgeBases } from "@/lib/resource-reuse";
-import { knowledgeBaseRef } from "@/lib/knowledge-helpers";
+import {
+  connectedAgents,
+  knowledgeBaseIdentity,
+  knowledgeBaseRef,
+  knowledgeBaseSetHas,
+  sameKnowledgeBase,
+} from "@/lib/knowledge-helpers";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { MessageSquare } from "lucide-react";
@@ -49,6 +55,7 @@ import {
   toOutgoingAttachment,
   type PendingAttachment,
 } from "@/features/chat/controllers/pending-attachments";
+import { readDroppedFiles } from "@/lib/dropped-files";
 import { isQuoteAttachment } from "@/lib/quote-attachments";
 import {
   listKnowledgeBases,
@@ -64,6 +71,12 @@ import {
   buildQuizWSConfig,
   type DeepQuestionFormConfig,
 } from "@/lib/quiz-types";
+import {
+  hasPaperAttachment,
+  isPdfAttachment,
+  quizConfigIssues,
+} from "@/lib/quiz-config-validation";
+import { currentWorkspaceDraftLocation } from "@/lib/workspace-drafts";
 import {
   DEFAULT_VISUALIZE_CONFIG,
   buildVisualizeWSConfig,
@@ -90,9 +103,6 @@ const QuestionBankPicker = dynamic(
   { ssr: false },
 );
 const PersonaPicker = dynamic(() => import("@/components/chat/PersonaPicker"), {
-  ssr: false,
-});
-const MemoryPicker = dynamic(() => import("@/components/chat/MemoryPicker"), {
   ssr: false,
 });
 const BookReferencePicker = dynamic(
@@ -153,6 +163,24 @@ const CHAT_ONLY_CAPABILITY = {
   allowedTools: [],
 } satisfies CapabilityDef;
 
+/**
+ * What the server will mimic, in its order: the panel's PDF, the first PDF on
+ * the message, the parsed folder, then every other readable document. Files
+ * are compared by identity, so the same file added again is a new paper.
+ */
+function mimicPaper(
+  config: DeepQuestionFormConfig,
+  panelPdf: File | null,
+  attachments: ReadonlyArray<PendingAttachment>,
+): ReadonlyArray<unknown> {
+  if (config.mode !== "mimic") return [];
+  const pdf = panelPdf ?? attachments.find(isPdfAttachment);
+  if (pdf) return [pdf];
+  const folder = config.paper_path.trim();
+  if (folder) return [folder];
+  return attachments.filter((item) => hasPaperAttachment([item]));
+}
+
 interface StandaloneComposerProps {
   /** Route a send. The composer clears its own transient selections after. */
   onSubmit: (submission: StandaloneComposerSubmission) => void;
@@ -189,7 +217,7 @@ interface StandaloneComposerProps {
   /**
    * The persona pinned for this conversation. Session-level like the KB scope
    * above: passing the pair mounts the toolbar's persona chip (and with it the
-   * `/persona` slash command), omitting it leaves persona as the one-shot the
+   * persona selector), omitting it leaves persona as the one-shot the
    * "+" menu offers. `ChatComposer` gates the chip on the setter's presence.
    */
   personaSelection?: string;
@@ -210,6 +238,11 @@ interface StandaloneComposerProps {
   agentsAvailable?: boolean;
   /** Receives a function that drops text into the textarea (ask_user chips). */
   prefillInputRef?: React.MutableRefObject<((text: string) => void) | null>;
+  /** One-shot answers controlled by the surrounding thread. */
+  answerDraft?: {
+    attachments: PendingAttachment[];
+    remove: (index: number) => void;
+  };
   /** Attachments handed in from outside (a quoted selection), added once per
    *  ``id`` — the composer then owns them like any it picked itself. */
   seedAttachments?: { id: number; attachments: PendingAttachment[] } | null;
@@ -221,6 +254,8 @@ interface StandaloneComposerProps {
   contextBudget?: ContextBudget | null;
   /** At the foot of a narrow pane — see ``ChatComposer``'s ``docked``. */
   docked?: boolean;
+  /** Whether to restore/autosave the workspace draft — see ``ChatComposer``'s ``draftPersistence``. */
+  draftPersistence?: boolean;
   /** A surface's own control at the far end of the tray (who answers). */
   trayEnd?: React.ReactNode;
   /**
@@ -255,8 +290,10 @@ function StandaloneComposerImpl({
   agentsAvailable = false,
   prefillInputRef,
   seedAttachments = null,
+  answerDraft,
   contextBudget = null,
   docked = false,
+  draftPersistence = true,
   trayEnd,
   partnerControls = true,
 }: StandaloneComposerProps) {
@@ -271,7 +308,14 @@ function StandaloneComposerImpl({
   const dragCounter = useRef(0);
 
   // ── Composer local state ──────────────────────────────────────
-  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  const [localAttachments, setAttachments] = useState<PendingAttachment[]>([]);
+  // Inline answers belong to the thread. They never enter the reusable file pool.
+  const attachments = useMemo(
+    () => answerDraft?.attachments.length
+      ? [...localAttachments, ...answerDraft.attachments]
+      : localAttachments,
+    [localAttachments, answerDraft],
+  );
   const focusInputRef = useRef<(() => void) | null>(null);
   const [seededId, setSeededId] = useState<number | null>(null);
   if (seedAttachments && seedAttachments.id !== seededId) {
@@ -302,6 +346,8 @@ function StandaloneComposerImpl({
   );
   const [capabilityConfigConfirmed, setCapabilityConfigConfirmed] =
     useState(false);
+  // The mode and paper the learner had in front of them when they confirmed.
+  const [confirmedFor, setConfirmedFor] = useState<ReadonlyArray<unknown>>([]);
 
   const [ownKnowledgeBases, setOwnKnowledgeBases] = useState<string[]>([]);
   const selectedKnowledgeBases = controlledKnowledgeBases ?? ownKnowledgeBases;
@@ -328,7 +374,6 @@ function StandaloneComposerImpl({
   const [showHistoryPicker, setShowHistoryPicker] = useState(false);
   const [showQuestionBankPicker, setShowQuestionBankPicker] = useState(false);
   const [showPersonaPicker, setShowPersonaPicker] = useState(false);
-  const [showMemoryPicker, setShowMemoryPicker] = useState(false);
   // Chrome for the toolbar's persona chip. Local even when the value itself is
   // the caller's: whether a dropdown is open is nobody else's business.
   const [personaSelectorOpen, setPersonaSelectorOpen] = useState(false);
@@ -337,6 +382,12 @@ function StandaloneComposerImpl({
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseSummary[]>(
     [],
   );
+  const [knowledgeBasesState, setKnowledgeBasesState] = useState<
+    "idle" | "refreshing" | "cached" | "fresh" | "failed"
+  >("idle");
+  const knowledgeBasesRequest = useRef(0);
+  const knowledgeBasesSettledRequest = useRef(0);
+  const mountedRef = useRef(true);
   const [llmOptions, setLLMOptions] = useState<LLMOption[]>([]);
   const [activeLLMDefault, setActiveLLMDefault] = useState<LLMSelection | null>(
     null,
@@ -349,47 +400,86 @@ function StandaloneComposerImpl({
   const [llmOptionsError, setLLMOptionsError] = useState(false);
 
   useEffect(() => {
-    let cancelled = false;
-    const run = async () => {
-      try {
-        const list = await listKnowledgeBases({ force: false });
-        if (!cancelled) setKnowledgeBases(list);
-      } catch {
-        if (!cancelled) setKnowledgeBases([]);
-      }
-    };
-    void run();
+    mountedRef.current = true;
     return () => {
-      cancelled = true;
+      mountedRef.current = false;
     };
   }, []);
+
+  const refreshKnowledgeBases = useCallback(
+    async (options?: { force?: boolean }) => {
+      const force = options?.force ?? false;
+      const request = ++knowledgeBasesRequest.current;
+      setKnowledgeBasesState("refreshing");
+      try {
+        const list = await listKnowledgeBases({ force });
+        if (!mountedRef.current || request !== knowledgeBasesRequest.current) {
+          return;
+        }
+        knowledgeBasesSettledRequest.current = request;
+        setKnowledgeBases(list);
+        setKnowledgeBasesState(force ? "fresh" : "cached");
+      } catch {
+        if (!mountedRef.current || request !== knowledgeBasesRequest.current) {
+          return;
+        }
+        knowledgeBasesSettledRequest.current = request;
+        setKnowledgeBasesState("failed");
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    void refreshKnowledgeBases();
+  }, [refreshKnowledgeBases]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const refresh = () => {
+      void refreshKnowledgeBases({ force: true });
+    };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    window.addEventListener("focus", refresh);
+    window.addEventListener("pageshow", refresh);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("pageshow", refresh);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
+  }, [refreshKnowledgeBases]);
+
+  const availableKbNames = useMemo(
+    () =>
+      new Set(
+        knowledgeBases.map((kb) => knowledgeBaseIdentity(knowledgeBaseRef(kb))),
+      ),
+    [knowledgeBases],
+  );
 
   // Connected subagents arrive as `type: subagent` knowledge bases and travel
   // the same request path, but they are a different question — "who else
   // should DeepTutor ask" rather than "what should it read" — so they get
-  // their own chip and never appear in the knowledge picker.
-  const agentNameSet = useMemo(
-    () =>
-      new Set(
-        knowledgeBases
-          .filter((kb) => kb.metadata?.type === "subagent" && kb.metadata?.agent_kind !== "partner")
-          .map((kb) => kb.name),
-      ),
-    [knowledgeBases],
+  // their own chip and never appear in the knowledge picker. The selection
+  // holds each agent's KB ref (``account:kb:<name>`` inside a workspace); the
+  // chip shows its name.
+  const agents = useMemo(() => connectedAgents(knowledgeBases), [knowledgeBases]);
+  // A saved selection may spell an agent's base differently from the library
+  // row (`account:kb:name` vs `user:kb:name`); compare by identity.
+  const agentRefSet = useMemo(
+    () => new Set(agents.map((agent) => knowledgeBaseIdentity(agent.ref))),
+    [agents],
   );
   const kbOptions = useMemo(
     () => knowledgeBases.filter((kb) => kb.metadata?.type !== "subagent"),
     [knowledgeBases],
   );
   const agentOptions = useMemo(
-    () =>
-      knowledgeBases
-        .filter((kb) => kb.metadata?.type === "subagent" && kb.metadata?.agent_kind !== "partner")
-        .map((kb) => ({
-          name: kb.name,
-          kind: kb.metadata?.agent_kind as string | undefined,
-        })),
-    [knowledgeBases],
+    () => agents.map(({ name, kind }) => ({ name, kind })),
+    [agents],
   );
 
   useEffect(() => {
@@ -440,6 +530,39 @@ function StandaloneComposerImpl({
     },
     [controlledKnowledgeBases, onKnowledgeBasesChange],
   );
+
+  // A physical KB delete does not cascade into persisted session preferences.
+  // Never prune while any catalog refresh is pending or against a non-forced
+  // (possibly cached) response: a KB created in another tab/client may be
+  // absent from the previous snapshot or this tab's still-valid cache.
+  // Revalidate with `{ force: true }` first and prune only once the latest
+  // fresh server response settles and confirms the KB is gone; a failed
+  // request keeps the existing selection untouched.
+  useEffect(() => {
+    if (
+      knowledgeBasesState === "idle" ||
+      knowledgeBasesState === "refreshing" ||
+      knowledgeBasesState === "failed" ||
+      knowledgeBasesSettledRequest.current !== knowledgeBasesRequest.current
+    ) {
+      return;
+    }
+    const pruned = selectedKnowledgeBases.filter((name) =>
+      knowledgeBaseSetHas(availableKbNames, name),
+    );
+    if (pruned.length === selectedKnowledgeBases.length) return;
+    if (knowledgeBasesState !== "fresh") {
+      void refreshKnowledgeBases({ force: true });
+      return;
+    }
+    applyKnowledgeBases(pruned);
+  }, [
+    applyKnowledgeBases,
+    availableKbNames,
+    knowledgeBasesState,
+    refreshKnowledgeBases,
+    selectedKnowledgeBases,
+  ]);
 
   // Click-outside handlers for menu chrome (cap / space).
   useEffect(() => {
@@ -519,8 +642,12 @@ function StandaloneComposerImpl({
   );
 
   const removeAttachment = useCallback((index: number) => {
+    if (answerDraft && index >= localAttachments.length) {
+      answerDraft.remove(index - localAttachments.length);
+      return;
+    }
     setAttachments((prev) => prev.filter((_, i) => i !== index));
-  }, []);
+  }, [answerDraft, localAttachments.length]);
 
   const handlePaste = useCallback(
     async (event: React.ClipboardEvent) => {
@@ -564,9 +691,16 @@ function StandaloneComposerImpl({
       e.stopPropagation();
       dragCounter.current = 0;
       setDragging(false);
-      await handleAddFiles(Array.from(e.dataTransfer.files));
+      const { files, unreadable } = await readDroppedFiles(e.dataTransfer);
+      if (unreadable.length)
+        showAttachmentError(
+          t("This folder is empty or too large: {{name}}", {
+            name: unreadable[0],
+          }),
+        );
+      await handleAddFiles(files);
     },
-    [handleAddFiles],
+    [handleAddFiles, showAttachmentError, t],
   );
 
   // ── Picker handlers ───────────────────────────────────────────
@@ -575,15 +709,22 @@ function StandaloneComposerImpl({
   const handleToggleKB = useCallback(
     (name: string) => {
       const providerOf = (kbName: string) => {
-        const kb = knowledgeBases.find((item) => knowledgeBaseRef(item) === kbName);
+        const kb = knowledgeBases.find((item) =>
+          sameKnowledgeBase(knowledgeBaseRef(item), kbName),
+        );
         return (
           (kb?.metadata?.rag_provider as string | undefined) ||
           (kb?.statistics?.rag_provider as string | undefined) ||
           ""
         );
       };
-      if (selectedKnowledgeBases.includes(name)) {
-        applyKnowledgeBases(selectedKnowledgeBases.filter((kb) => kb !== name));
+      // The saved selection may hold the same base under another spelling
+      // (`account:kb:x` from a topic vs `user:kb:x`/`x` from this library).
+      const saved = selectedKnowledgeBases.find((kb) =>
+        sameKnowledgeBase(kb, name),
+      );
+      if (saved !== undefined) {
+        applyKnowledgeBases(selectedKnowledgeBases.filter((kb) => kb !== saved));
         return;
       }
       const kept =
@@ -601,22 +742,26 @@ function StandaloneComposerImpl({
   // the backend, and an agent is a member of it — so there is no second piece
   // of state to keep in step. What the pickers see is the split view of it.
   const selectedAgent = useMemo(
-    () => selectedKnowledgeBases.find((name) => agentNameSet.has(name)) ?? null,
-    [agentNameSet, selectedKnowledgeBases],
+    () =>
+      agents.find((agent) =>
+        selectedKnowledgeBases.some((ref) => sameKnowledgeBase(ref, agent.ref)),
+      )?.name ?? null,
+    [agents, selectedKnowledgeBases],
   );
   const selectedKbOnly = useMemo(
-    () => selectedKnowledgeBases.filter((name) => !agentNameSet.has(name)),
-    [agentNameSet, selectedKnowledgeBases],
+    () => selectedKnowledgeBases.filter((name) => !knowledgeBaseSetHas(agentRefSet, name)),
+    [agentRefSet, selectedKnowledgeBases],
   );
   const handleSelectAgent = useCallback(
     (name: string | null) => {
       // Single-select: drop whichever agent was there, then add the new one.
       const withoutAgents = selectedKnowledgeBases.filter(
-        (item) => !agentNameSet.has(item),
+        (item) => !knowledgeBaseSetHas(agentRefSet, item),
       );
-      applyKnowledgeBases(name ? [...withoutAgents, name] : withoutAgents);
+      const ref = agents.find((agent) => agent.name === name)?.ref ?? name;
+      applyKnowledgeBases(ref ? [...withoutAgents, ref] : withoutAgents);
     },
-    [agentNameSet, applyKnowledgeBases, selectedKnowledgeBases],
+    [agentRefSet, agents, applyKnowledgeBases, selectedKnowledgeBases],
   );
   const handleSelectPartnerGroup = useCallback((id: string | null) => {
     setSelectedPartnerGroup(id);
@@ -723,10 +868,28 @@ function StandaloneComposerImpl({
     () => validateResearchConfig(researchConfig),
     [researchConfig],
   );
-  const quizValidationErrors =
-    quizConfig.mode === "mimic" && !quizPdf
-      ? [t("Upload a PDF to mimic its question style.")]
-      : [];
+  const quizPaperAttached = hasPaperAttachment(attachments);
+  const confirmable = [
+    activeCap.value,
+    ...(isQuizMode ? mimicPaper(quizConfig, quizPdf, attachments) : []),
+  ];
+  // Another paper was never confirmed. Dropping the flag, rather than only
+  // comparing, keeps it dropped if the first paper takes its place again.
+  const confirmedSomethingElse =
+    capabilityConfigConfirmed &&
+    (confirmable.length !== confirmedFor.length ||
+      confirmable.some((item, index) => item !== confirmedFor[index]));
+  if (confirmedSomethingElse) setCapabilityConfigConfirmed(false);
+  const confirmConfig = () => {
+    setConfirmedFor(confirmable);
+    setCapabilityConfigConfirmed(true);
+  };
+  const configConfirmed =
+    capabilityConfigConfirmed &&
+    !confirmedSomethingElse &&
+    (!isQuizMode ||
+      quizConfigIssues(quizConfig, Boolean(quizPdf) || quizPaperAttached)
+        .length === 0);
 
   const selectCapability = useCallback(
     (value: string) => {
@@ -755,15 +918,28 @@ function StandaloneComposerImpl({
       if (isQuizMode) {
         config = buildQuizWSConfig(quizConfig);
         if (quizConfig.mode === "mimic" && quizPdf) {
+          const sentFrom = currentWorkspaceDraftLocation();
           const raw = await readFileAsDataUrl(quizPdf);
+          // Reading takes a moment, and the host submits to whichever
+          // conversation is open by then. Keep the draft instead.
+          const now = currentWorkspaceDraftLocation();
+          if (
+            !mountedRef.current ||
+            now.workspaceId !== sentFrom.workspaceId ||
+            now.pathname !== sentFrom.pathname
+          ) {
+            return false;
+          }
+          // The server mimics the first PDF it finds, so the paper chosen in
+          // the form goes ahead of any PDF attached to the message.
           outgoingAttachments = [
-            ...outgoingAttachments,
             {
               type: "pdf",
               filename: quizPdf.name,
               base64: extractBase64FromDataUrl(raw),
               mime_type: "application/pdf",
             },
+            ...outgoingAttachments,
           ];
         }
       } else if (isVisualizeMode) {
@@ -776,7 +952,7 @@ function StandaloneComposerImpl({
       if (selectedPartner) config = { ...(config ?? {}), consult_partner_id: selectedPartner };
       if (selectedPartnerGroup) config = { ...(config ?? {}), partner_discussion_group_id: selectedPartnerGroup };
       config = { ...(config ?? {}), _resource_reuse: resourceReuse.policy,
-        _persistent_knowledge_bases: retainedKnowledgeBases(selectedKnowledgeBases, agentNameSet, resourceReuse.policy) };
+        _persistent_knowledge_bases: retainedKnowledgeBases(selectedKnowledgeBases, agentRefSet, resourceReuse.policy) };
       onSubmit({
         content,
         config,
@@ -805,7 +981,7 @@ function StandaloneComposerImpl({
       if (!resourceReuse.policy.chat_history) setSelectedHistorySessions([]);
       if (!resourceReuse.policy.question_bank) setSelectedQuestionEntries([]);
       if (!resourceReuse.policy.persona) setSelectedPersona(null);
-      applyKnowledgeBases(retainedKnowledgeBases(selectedKnowledgeBases, agentNameSet, resourceReuse.policy));
+      applyKnowledgeBases(retainedKnowledgeBases(selectedKnowledgeBases, agentRefSet, resourceReuse.policy));
       if (!resourceReuse.policy.memory) setSelectedMemoryFiles([]);
       if (onResourceSelectionChange) {
         const current = resourceSelection ?? { skills: [], mcp: [] };
@@ -816,7 +992,7 @@ function StandaloneComposerImpl({
       }
     },
     [
-      resourceReuse, applyKnowledgeBases, agentNameSet, onResourceSelectionChange, resourceSelection,
+      resourceReuse, applyKnowledgeBases, agentRefSet, onResourceSelectionChange, resourceSelection,
       attachments,
       awaitingUserReply,
       isStreaming,
@@ -850,10 +1026,9 @@ function StandaloneComposerImpl({
       {isQuizMode ? (
         <CapabilityConfigCard
           capability="deep_question"
-          confirmed={capabilityConfigConfirmed}
-          canConfirm={quizValidationErrors.length === 0}
-          validationErrors={quizValidationErrors}
-          onConfirm={() => setCapabilityConfigConfirmed(true)}
+          confirmed={configConfirmed}
+          canConfirm
+          onConfirm={confirmConfig}
         >
           <QuizConfigPanel
             value={quizConfig}
@@ -866,14 +1041,16 @@ function StandaloneComposerImpl({
               setQuizPdf(file);
               setCapabilityConfigConfirmed(false);
             }}
+            paperAttached={quizPaperAttached}
+            attachedPdfName={attachments.find(isPdfAttachment)?.filename ?? null}
           />
         </CapabilityConfigCard>
       ) : isVisualizeMode ? (
         <CapabilityConfigCard
           capability="visualize"
-          confirmed={capabilityConfigConfirmed}
+          confirmed={configConfirmed}
           canConfirm
-          onConfirm={() => setCapabilityConfigConfirmed(true)}
+          onConfirm={confirmConfig}
         >
           <VisualizeConfigPanel
             value={visualizeConfig}
@@ -886,10 +1063,10 @@ function StandaloneComposerImpl({
       ) : (
         <CapabilityConfigCard
           capability="deep_research"
-          confirmed={capabilityConfigConfirmed}
+          confirmed={configConfirmed}
           canConfirm={researchValidation.valid}
           validationErrors={Object.values(researchValidation.errors)}
-          onConfirm={() => setCapabilityConfigConfirmed(true)}
+          onConfirm={confirmConfig}
         >
           <ResearchConfigPanel
             value={researchConfig}
@@ -957,7 +1134,7 @@ function StandaloneComposerImpl({
         awaitingUserReply={awaitingUserReply}
         isVisualizeMode={isVisualizeMode}
         capabilityNeedsConfig={capabilityNeedsConfig}
-        capabilityConfigConfirmed={capabilityConfigConfirmed}
+        capabilityConfigConfirmed={configConfirmed}
         onRequestConfigConfirm={() => setCapabilityConfigConfirmed(false)}
         capabilities={resolvedCapabilities}
         onSetCapMenuOpen={setCapMenuOpen}
@@ -971,7 +1148,6 @@ function StandaloneComposerImpl({
         onSelectAgentsPicker={() => {}}
         onSelectQuestionBankPicker={() => setShowQuestionBankPicker(true)}
         onSelectPersonaPicker={() => setShowPersonaPicker(true)}
-        onSelectMemoryPicker={() => setShowMemoryPicker(true)}
         onClearPersona={handleClearPersona}
         onToggleMemoryFile={handleToggleMemoryFile}
         onSend={handleSend}
@@ -990,6 +1166,7 @@ function StandaloneComposerImpl({
         onSelectCapability={selectCapability}
         showCapabilityChip={showCapabilityChip}
         docked={docked}
+        draftPersistence={draftPersistence}
         trayEnd={trayEnd}
         onCancelStreaming={onCancelStreaming}
         prefillInputRef={prefillInputRef}
@@ -1055,18 +1232,6 @@ function StandaloneComposerImpl({
         onApply={(persona: string | null) => {
           setSelectedPersona(persona);
           setShowPersonaPicker(false);
-        }}
-      />
-      <MemoryPicker
-        open={showMemoryPicker}
-        initialFiles={selectedMemoryFiles}
-        onClose={() => {
-          setShowMemoryPicker(false);
-          setSpaceMenuOpen(true);
-        }}
-        onApply={(files: SpaceMemoryFile[]) => {
-          setSelectedMemoryFiles(files);
-          setShowMemoryPicker(false);
         }}
       />
     </ResourceReuseContext.Provider>

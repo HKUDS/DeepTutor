@@ -14,6 +14,7 @@ export default function SettingsRoute() {
       }
       busy={session.busy}
       error={session.error}
+      onDirect={() => router.dismissTo('/')}
       onChangeServer={session.disconnect}
       onOpenKnowledge={() => router.push('/knowledge')}
       onSignOut={session.logout}

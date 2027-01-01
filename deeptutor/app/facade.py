@@ -119,7 +119,7 @@ class DeepTutorApp:
         from deeptutor.modules.catalog import contribution_owner, module_statuses
 
         owner = contribution_owner("capabilities", resolved)
-        status = next(row for row in module_statuses() if row["id"] == owner)
+        status = next(row for row in module_statuses(names=[owner]) if row["id"] == owner)
         return CapabilityAvailability(
             name=resolved,
             available=status["ready"],
@@ -171,8 +171,10 @@ class DeepTutorApp:
                         return
                 yield item
         finally:
-            with workspace_context(scope):
-                await stream.aclose()
+            aclose = getattr(stream, "aclose", None)
+            if aclose is not None:
+                with workspace_context(scope):
+                    await aclose()
 
     async def cancel_turn(self, turn_id: str) -> bool:
         await self.container.start()

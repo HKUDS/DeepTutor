@@ -1,5 +1,6 @@
 import MarkdownIt from 'markdown-it';
-import { mapMarkdownProse, normalizeMathMarkup } from '@/lib/latex-normalize';
+import { normalizeMathMarkup } from '@/lib/latex-normalize';
+import { mapMarkdownProse } from '@/lib/markdown-fences';
 import { parseModelThinkingSegments } from '@/lib/think-segments';
 
 const markdown = new MarkdownIt({

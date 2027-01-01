@@ -61,6 +61,9 @@ export default function SettingsMain({ children }: { children: React.ReactNode }
         return
       }
       if (leaving) return
+      // A child dialog (e.g. workspace file manager or folder picker) owns
+      // Escape while it is open; closing it must not also exit settings.
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
       event.preventDefault()
       requestClose()
     }
@@ -73,10 +76,12 @@ export default function SettingsMain({ children }: { children: React.ReactNode }
       type="button"
       disabled={saving || applying}
       onClick={requestClose}
-      className="flex min-w-0 items-center gap-2 justify-self-start rounded-md px-2.5 py-1.5 text-[13px] font-medium text-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:opacity-40"
+      aria-label={t('Back to app')}
+      className="flex min-w-0 max-w-full items-center gap-2 justify-self-start rounded-md px-2.5 py-1.5 text-[13px] font-medium text-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:opacity-40"
     >
       <ArrowLeft size={16} strokeWidth={1.7} className="shrink-0" />
-      <span className="truncate">{t('Back to app')}</span>
+      <span className="truncate sm:hidden">{t('Back')}</span>
+      <span className="hidden truncate sm:inline">{t('Back to app')}</span>
     </button>
   )
   // The 224px rail has no room for "Settings" and a labelled back button side
@@ -101,7 +106,7 @@ export default function SettingsMain({ children }: { children: React.ReactNode }
     // its own rounded edge, so opening settings no longer replaces the whole
     // window. Phones have no room for a floating card and get the full sheet.
     <div
-      className="animate-overlay-in fixed inset-0 flex items-center justify-center overflow-hidden bg-[var(--overlay)] p-0 md:p-6"
+      className="animate-overlay-in fixed inset-0 z-40 flex items-center justify-center overflow-hidden bg-[var(--overlay)] p-0 md:p-6"
       data-settings-shell
       data-desktop-shell
       onMouseDown={event => {
@@ -124,9 +129,9 @@ export default function SettingsMain({ children }: { children: React.ReactNode }
           <SettingsNav />
         </aside>
         <main data-desktop-main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <div className="grid h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-[color-mix(in_srgb,var(--border)_50%,transparent)] px-2 lg:hidden">
+          <div className="grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1 border-b border-[color-mix(in_srgb,var(--border)_50%,transparent)] px-2 lg:hidden">
             {returnButton}
-            <p className="truncate text-center text-[15px] font-semibold text-[var(--foreground)]">
+            <p className="truncate px-1 text-center text-[15px] font-semibold text-[var(--foreground)]">
               {t('Settings')}
             </p>
             <button

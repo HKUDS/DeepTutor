@@ -170,6 +170,15 @@ test('connecting opens login, and signing out removes protected history', async 
   expect(testRouter.canGoBack()).toBe(false);
 });
 
+test('server setup can return to direct mode without starting a server chat', async () => {
+  mockSession('connect');
+  const { getPathname } = renderRouter(routes, { initialUrl: '/backend' });
+  fireEvent.press(await screen.findByRole('button', { name: 'Direct chat' }));
+  await waitFor(() => expect(getPathname()).toBe('/'));
+  expect(mockServer).toHaveBeenLastCalledWith(false);
+  expect(mockChat).not.toHaveBeenCalled();
+});
+
 test('direct mode does not enable the server session or mount the server chat runtime', async () => {
   mockSession('chat');
   const { getPathname } = renderRouter(routes, { initialUrl: '/' });

@@ -7,12 +7,14 @@ export function LoginScreen({
   origin,
   busy = false,
   error,
+  onDirect,
   onSignIn,
   onChangeServer,
 }: {
   origin: string;
   busy?: boolean;
   error?: string | null;
+  onDirect?: () => void;
   onSignIn: (username: string, password: string) => void;
   onChangeServer: () => void;
 }) {
@@ -65,6 +67,9 @@ export function LoginScreen({
         tone="secondary"
         disabled={busy}
       />
+      {onDirect && (
+        <Action title="Direct chat" tone="secondary" onPress={onDirect} disabled={busy} />
+      )}
     </FormScreen>
   );
 }
