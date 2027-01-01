@@ -355,6 +355,15 @@ Python callers may pass a strict `encoding="cp1254"` or `encoding="gbk"` to
 `FileTypeRouter.decode_bytes` / `read_text_file`. No decoding step rewrites the
 original uploaded file.
 
+### Verify generated quiz answers
+
+Set `capabilities.deep_question.verify_answer_keys` to `true` in
+`data/user/settings/main.yaml` to ask the configured model to solve each
+well-formed choice, multiple-select, true/false or fill-in question in a fresh
+context. The default is off. Each check costs an extra inference. A mismatch
+triggers the existing single repair attempt and a second check. An unconfirmed
+item is excluded from grading. A second inference can still repeat a mistake.
+
 ### Side chats and independent questions
 
 Side chats remain attached to their parent conversation. Open side-chat tabs
