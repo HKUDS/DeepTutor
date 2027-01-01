@@ -5051,7 +5051,7 @@ class SQLiteSessionStore:
     ) -> Iterator[dict[str, Any]]:
         """Read one snapshot with the bank's filters, excluding private session data."""
         query = query.normalized()
-        join_sql, where_sql, params = self._question_bank_filters(query)
+        join_sql, where_sql, params = self.question_bank_filters(query)
         if entry_ids is not None:
             placeholders = ",".join("?" for _ in entry_ids) or "NULL"
             where_sql += f" AND n.id IN ({placeholders})"
