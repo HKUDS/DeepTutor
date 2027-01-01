@@ -1,0 +1,722 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cubic Bézier &amp; easing studio · 贝塞尔曲线与动效缓动</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --p1: #b0501e;
+  --p1-soft: #faece7;
+  --p2: #185fa5;
+  --p2-soft: #e6f1fb;
+  --teal: #0f6e56;
+  --purple: #534ab7;
+  --rose: #993556;
+  --grid: #f1efe9;
+  --axis: #d8d4ca;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --p1: #d4734b;
+    --p1-soft: rgba(212, 115, 75, 0.18);
+    --p2: #85b7eb;
+    --p2-soft: rgba(133, 183, 235, 0.16);
+    --teal: #5dcaa5;
+    --purple: #afa9ec;
+    --rose: #ed93b1;
+    --grid: #2b2825;
+    --axis: #46423d;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(16px, 2.1vw, 22px) clamp(16px, 2.8vw, 32px) clamp(18px, 2.1vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.2px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.layout {
+  display: grid;
+  grid-template-columns: 1.38fr 1fr;
+  gap: 14px;
+  align-items: stretch;
+}
+.surface, .side-panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 15px 18px;
+  min-width: 0;
+}
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 13px;
+  flex-wrap: wrap;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink);
+  font-weight: 450;
+}
+.swatch {
+  width: 11px;
+  height: 3px;
+  border-radius: 99px;
+  display: inline-block;
+}
+.svg-wrap {
+  touch-action: none;
+  user-select: none;
+}
+svg#canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.handle { cursor: grab; }
+.handle:active { cursor: grabbing; }
+.side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.motion-box {
+  background: var(--secondary);
+  border-radius: 10px;
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.motion-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.motion-head strong { color: var(--ink); font-weight: 600; }
+svg#previewTrack {
+  display: block;
+  width: 100%;
+  height: 46px;
+}
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 10px;
+  align-items: center;
+}
+.ctrl label { font-size: 12.5px; font-weight: 500; }
+.ctrl output {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--purple);
+}
+.ctrl input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+.ctrl input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--purple);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--purple);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.action-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.btn {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--ink);
+  font: 500 12px/1 inherit;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.btn:hover { background: var(--secondary); }
+.btn.primary {
+  background: var(--p1);
+  border-color: var(--p1);
+  color: #ffffff;
+}
+.css-pill {
+  flex: 1;
+  min-width: 0;
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.6px;
+  font-weight: 550;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px 14px;
+  padding: 11px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.stat-label { font-size: 11.5px; color: var(--muted-ink); }
+.stat-val {
+  margin-top: 2px;
+  font-size: 17px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  line-height: 1.2;
+}
+.insight {
+  margin-top: auto;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--muted-ink);
+}
+@media (max-width: 820px) {
+  .layout { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Cubic Bézier &amp; easing studio</h1>
+      <p class="subtitle" data-i18n="subtitle">Drag P1 and P2 handles to inspect de Casteljau geometry, motion spacing, and live CSS cubic-bezier curves.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Easing presets">
+        <button type="button" data-preset="ease" aria-pressed="false" data-i18n="pEase">Ease</button>
+        <button type="button" data-preset="easeOut" aria-pressed="false" data-i18n="pOut">Ease-Out</button>
+        <button type="button" data-preset="spring" aria-pressed="true" data-i18n="pSpring">Spring</button>
+        <button type="button" data-preset="anticipate" aria-pressed="false" data-i18n="pAnt">Anticipate</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="layout">
+    <div class="surface">
+      <div class="stage-head">
+        <div class="legend">
+          <span><i class="swatch" style="background:var(--ink)"></i><span data-i18n="legCurve">Curve B(t)</span></span>
+          <span><i class="swatch" style="background:var(--teal)"></i><span data-i18n="legL1">Level 1 (Q)</span></span>
+          <span><i class="swatch" style="background:var(--purple)"></i><span data-i18n="legL2">Tangent (R)</span></span>
+        </div>
+        <span data-i18n="dragHint">Drag P1 / P2 handles directly</span>
+      </div>
+      <div class="svg-wrap">
+        <svg id="canvas" viewBox="0 0 640 426" role="img" aria-label="Cubic Bezier de Casteljau construction"></svg>
+      </div>
+    </div>
+
+    <div class="side-panel">
+      <div class="motion-box">
+        <div class="motion-head">
+          <strong data-i18n="motionTitle">Motion preview &amp; strobe trail</strong>
+          <button type="button" class="btn primary" id="playBtn" style="height:26px;padding:0 10px;font-size:11.5px">▶ <span data-i18n="btnPlay">Animate</span></button>
+        </div>
+        <svg id="previewTrack" viewBox="0 0 380 46" role="img" aria-label="Motion easing ball preview"></svg>
+      </div>
+
+      <div class="ctrl">
+        <label for="tSlider" data-i18n="lblT">Parameter t (de Casteljau scrub)</label>
+        <output id="outT">t = 0.42</output>
+        <input id="tSlider" type="range" min="0" max="1" step="0.01" value="0.42">
+      </div>
+
+      <div class="action-row">
+        <div class="css-pill" id="cssOut">cubic-bezier(0.34, 1.48, 0.64, 1.00)</div>
+        <button type="button" class="btn" id="copyBtn" data-i18n="btnCopy">Copy</button>
+      </div>
+
+      <div class="stats-grid">
+        <div>
+          <div class="stat-label">P1 (x₁, y₁)</div>
+          <div class="stat-val" style="color:var(--p1)" id="valP1">(0.34, 1.48)</div>
+        </div>
+        <div>
+          <div class="stat-label">P2 (x₂, y₂)</div>
+          <div class="stat-val" style="color:var(--p2)" id="valP2">(0.64, 1.00)</div>
+        </div>
+        <div>
+          <div class="stat-label" data-i18n="kPos">Curve point B(t)</div>
+          <div class="stat-val" style="color:var(--purple)" id="valPos">(0.44, 0.89)</div>
+        </div>
+        <div>
+          <div class="stat-label" data-i18n="kVel">Slope dy / dx</div>
+          <div class="stat-val" style="color:var(--teal)" id="valVel">1.62</div>
+        </div>
+      </div>
+
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const PRESETS = {
+    ease:       { x1: 0.25, y1: 0.10, x2: 0.25, y2: 1.00 },
+    easeOut:    { x1: 0.16, y1: 1.00, x2: 0.30, y2: 1.00 },
+    spring:     { x1: 0.34, y1: 1.48, x2: 0.64, y2: 1.00 },
+    anticipate: { x1: 0.68, y1: -0.45, x2: 0.28, y2: 1.32 }
+  };
+
+  const I18N = {
+    en: {
+      title: "Cubic Bézier & easing studio",
+      subtitle: "Drag P1 and P2 handles to inspect de Casteljau geometry, motion spacing, and live CSS cubic-bezier curves.",
+      pEase: "Ease", pOut: "Ease-Out", pSpring: "Spring", pAnt: "Anticipate",
+      legCurve: "Curve B(t)", legL1: "Level 1 (Q)", legL2: "Tangent (R)",
+      dragHint: "Drag P1 / P2 handles directly",
+      motionTitle: "Motion preview & strobe trail", motionHint: "Dots = equal time steps",
+      lblT: "Parameter t (de Casteljau scrub)", btnPlay: "Animate", btnStop: "Pause", btnCopy: "Copy", copied: "Copied",
+      kPos: "Curve point B(t)", kVel: "Slope dy / dx",
+      axisX: "Time (x)", axisY: "Progress (y)",
+      insOver: "Control points above y = 1 create elastic overshoot—the element zips past its target before settling back cleanly.",
+      insUnder: "Pulling y below 0 adds anticipation—a brief wind-up backward that gives UI transitions physical weight.",
+      insOut: "A steep initial tangent launches fast and gently decelerates into place, the workhorse for responsive UI entrances.",
+      insSmooth: "Balanced S-curve easing accelerates softly from rest and brakes smoothly toward the destination."
+    },
+    zh: {
+      title: "贝塞尔曲线与动效缓动",
+      subtitle: "直接拖动 P1 / P2 控制点，观察德卡斯特里奥几何构造、等时频闪间距与实时 CSS 缓动函数。",
+      pEase: "柔和 Ease", pOut: "减速 Out", pSpring: "弹性回弹", pAnt: "蓄力预备",
+      legCurve: "曲线 B(t)", legL1: "一阶插值 (Q)", legL2: "切线构造 (R)",
+      dragHint: "可直接拖动 P1 / P2 控制柄",
+      motionTitle: "运动预览与等时频闪轨迹", motionHint: "圆点间距越宽 = 速度越快",
+      lblT: "参数 t（德卡斯特里奥构造进度）", btnPlay: "播放动效", btnStop: "暂停", btnCopy: "复制", copied: "已复制",
+      kPos: "当前曲线点 B(t)", kVel: "瞬时斜率 dy/dx",
+      axisX: "时间进度 (x)", axisY: "位移进度 (y)",
+      insOver: "控制点超出 y = 1 边界会产生弹性过冲（Overshoot），元素先冲过终点再轻柔回弹落位。",
+      insUnder: "控制点拉至 y < 0 会带来蓄力回拉（Anticipation），仿佛起跳前的微蹲，让动效富有物理质感。",
+      insOut: "起点切线陡峭、末端平缓：瞬间响应并柔和刹停，是界面元素入场最自然的缓动节奏。",
+      insSmooth: "两端平缓、中段加速的经典 S 型缓动，适合状态切换与视角平稳过渡。"
+    }
+  };
+
+  const W = 640, H = 426;
+  const PAD = { l: 56, r: 34, t: 36, b: 44 };
+  const PW = W - PAD.l - PAD.r;
+  const PH = H - PAD.t - PAD.b;
+  const Y_MIN = -0.55, Y_MAX = 1.65;
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let activePreset = "spring";
+  let p1 = { x: 0.34, y: 1.48 };
+  let p2 = { x: 0.64, y: 1.00 };
+  let paramT = 0.42;
+  let dragging = null;
+  let animId = null;
+
+  const svg = document.getElementById("canvas");
+  const trackSvg = document.getElementById("previewTrack");
+  const tSlider = document.getElementById("tSlider");
+  const outT = document.getElementById("outT");
+  const cssOut = document.getElementById("cssOut");
+  const playBtn = document.getElementById("playBtn");
+  const copyBtn = document.getElementById("copyBtn");
+  const valP1 = document.getElementById("valP1");
+  const valP2 = document.getElementById("valP2");
+  const valPos = document.getElementById("valPos");
+  const valVel = document.getElementById("valVel");
+  const insightEl = document.getElementById("insight");
+
+  const xOf = (x) => PAD.l + x * PW;
+  const yOf = (y) => PAD.t + ((Y_MAX - y) / (Y_MAX - Y_MIN)) * PH;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const lerp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function evalBezier(t) {
+    const P0 = { x: 0, y: 0 }, P3 = { x: 1, y: 1 };
+    const Q0 = lerp(P0, p1, t);
+    const Q1 = lerp(p1, p2, t);
+    const Q2 = lerp(p2, P3, t);
+    const R0 = lerp(Q0, Q1, t);
+    const R1 = lerp(Q1, Q2, t);
+    const B = lerp(R0, R1, t);
+    const dx = 3 * (R1.x - R0.x);
+    const dy = 3 * (R1.y - R0.y);
+    return { P0, P3, Q0, Q1, Q2, R0, R1, B, slope: Math.abs(dx) > 1e-4 ? dy / dx : 0 };
+  }
+
+  function solveYForX(targetX) {
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 16; i++) {
+      const mid = (lo + hi) / 2;
+      const x = evalBezier(mid).B.x;
+      if (x < targetX) lo = mid; else hi = mid;
+    }
+    return evalBezier((lo + hi) / 2).B.y;
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const colInk = cssVar("--ink");
+    const colMuted = cssVar("--muted-ink");
+    const colP1 = cssVar("--p1");
+    const colP2 = cssVar("--p2");
+    const colTeal = cssVar("--teal");
+    const colPurple = cssVar("--purple");
+    const colGrid = cssVar("--grid");
+    const colAxis = cssVar("--axis");
+    const colCard = cssVar("--card");
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    document.querySelectorAll("[data-preset]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.preset === activePreset)));
+
+    const d = evalBezier(paramT);
+    outT.textContent = `t = ${paramT.toFixed(2)}`;
+    const cssStr = `cubic-bezier(${p1.x.toFixed(2)}, ${p1.y.toFixed(2)}, ${p2.x.toFixed(2)}, ${p2.y.toFixed(2)})`;
+    cssOut.textContent = cssStr;
+    valP1.textContent = `(${p1.x.toFixed(2)}, ${p1.y.toFixed(2)})`;
+    valP2.textContent = `(${p2.x.toFixed(2)}, ${p2.y.toFixed(2)})`;
+    valPos.textContent = `(${d.B.x.toFixed(2)}, ${d.B.y.toFixed(2)})`;
+    valVel.textContent = d.slope.toFixed(2);
+
+    if (p1.y < -0.05 || p2.y < -0.05) insightEl.textContent = t.insUnder;
+    else if (p1.y > 1.05 || p2.y > 1.05) insightEl.textContent = t.insOver;
+    else if (p1.y > p1.x + 0.35) insightEl.textContent = t.insOut;
+    else insightEl.textContent = t.insSmooth;
+
+    // Main Canvas SVG
+    svg.replaceChildren();
+
+    // Unit box highlight [0..1] x [0..1]
+    svg.append(svgEl("rect", {
+      x: xOf(0), y: yOf(1), width: PW, height: yOf(0) - yOf(1),
+      fill: colGrid, opacity: 0.42, rx: 4
+    }));
+
+    // Grid lines
+    [-0.5, 0, 0.25, 0.5, 0.75, 1, 1.5].forEach(yv => {
+      const y = yOf(yv);
+      const major = yv === 0 || yv === 1;
+      svg.append(svgEl("line", {
+        x1: PAD.l, y1: y, x2: W - PAD.r, y2: y,
+        stroke: major ? colAxis : colGrid,
+        "stroke-width": major ? 1.3 : 1,
+        "stroke-dasharray": major ? "none" : "3 3"
+      }));
+      if (yv === -0.5 || yv === 0 || yv === 0.5 || yv === 1 || yv === 1.5) {
+        svg.append(svgEl("text", { x: PAD.l - 10, y: y + 4, "text-anchor": "end", fill: colMuted, "font-size": 11 }, yv.toFixed(1)));
+      }
+    });
+    [0, 0.25, 0.5, 0.75, 1].forEach(xv => {
+      const x = xOf(xv);
+      svg.append(svgEl("line", { x1: x, y1: PAD.t, x2: x, y2: H - PAD.b, stroke: (xv === 0 || xv === 1) ? colAxis : colGrid, "stroke-width": 1 }));
+      svg.append(svgEl("text", { x, y: H - PAD.b + 17, "text-anchor": "middle", fill: colMuted, "font-size": 11 }, xv.toFixed(2)));
+    });
+    svg.append(svgEl("text", { x: PAD.l + PW / 2, y: H - 7, "text-anchor": "middle", fill: colMuted, "font-size": 11.5, "font-weight": 550 }, t.axisX));
+    svg.append(svgEl("text", { x: 16, y: PAD.t + PH / 2, transform: `rotate(-90 16 ${PAD.t + PH / 2})`, "text-anchor": "middle", fill: colMuted, "font-size": 11.5, "font-weight": 550 }, t.axisY));
+
+    // Linear diagonal reference
+    svg.append(svgEl("line", {
+      x1: xOf(0), y1: yOf(0), x2: xOf(1), y2: yOf(1),
+      stroke: colAxis, "stroke-width": 1.2, "stroke-dasharray": "5 5"
+    }));
+
+    // Control polygon (P0-P1, P1-P2, P2-P3)
+    svg.append(svgEl("line", { x1: xOf(p1.x), y1: yOf(p1.y), x2: xOf(p2.x), y2: yOf(p2.y), stroke: colAxis, "stroke-width": 1.2, "stroke-dasharray": "4 4" }));
+    svg.append(svgEl("line", { x1: xOf(0), y1: yOf(0), x2: xOf(p1.x), y2: yOf(p1.y), stroke: colP1, "stroke-width": 2, "stroke-opacity": 0.75 }));
+    svg.append(svgEl("line", { x1: xOf(1), y1: yOf(1), x2: xOf(p2.x), y2: yOf(p2.y), stroke: colP2, "stroke-width": 2, "stroke-opacity": 0.75 }));
+
+    // de Casteljau Level 1: Q0-Q1-Q2
+    svg.append(svgEl("polyline", {
+      points: `${xOf(d.Q0.x)},${yOf(d.Q0.y)} ${xOf(d.Q1.x)},${yOf(d.Q1.y)} ${xOf(d.Q2.x)},${yOf(d.Q2.y)}`,
+      fill: "none", stroke: colTeal, "stroke-width": 1.6, "stroke-opacity": 0.75
+    }));
+    [d.Q0, d.Q1, d.Q2].forEach(q => {
+      svg.append(svgEl("circle", { cx: xOf(q.x), cy: yOf(q.y), r: 3.5, fill: colCard, stroke: colTeal, "stroke-width": 1.8 }));
+    });
+
+    // de Casteljau Level 2: R0-R1 (exact tangent!)
+    svg.append(svgEl("line", {
+      x1: xOf(d.R0.x), y1: yOf(d.R0.y), x2: xOf(d.R1.x), y2: yOf(d.R1.y),
+      stroke: colPurple, "stroke-width": 2.2
+    }));
+    [d.R0, d.R1].forEach(r => {
+      svg.append(svgEl("circle", { cx: xOf(r.x), cy: yOf(r.y), r: 4, fill: colPurple, stroke: colCard, "stroke-width": 1.5 }));
+    });
+
+    // Full Cubic Bezier path + highlighted segment 0..t
+    const fullD = `M ${xOf(0)} ${yOf(0)} C ${xOf(p1.x)} ${yOf(p1.y)}, ${xOf(p2.x)} ${yOf(p2.y)}, ${xOf(1)} ${yOf(1)}`;
+    svg.append(svgEl("path", { d: fullD, fill: "none", stroke: colInk, "stroke-width": 2.2, "stroke-opacity": 0.28, "stroke-linecap": "round" }));
+
+    const subD = `M ${xOf(0)} ${yOf(0)} C ${xOf(d.Q0.x)} ${yOf(d.Q0.y)}, ${xOf(d.R0.x)} ${yOf(d.R0.y)}, ${xOf(d.B.x)} ${yOf(d.B.y)}`;
+    svg.append(svgEl("path", { d: subD, fill: "none", stroke: colInk, "stroke-width": 3.1, "stroke-linecap": "round" }));
+
+    // Endpoints P0 and P3
+    svg.append(svgEl("circle", { cx: xOf(0), cy: yOf(0), r: 5, fill: colInk, stroke: colCard, "stroke-width": 2 }));
+    svg.append(svgEl("circle", { cx: xOf(1), cy: yOf(1), r: 5, fill: colInk, stroke: colCard, "stroke-width": 2 }));
+
+    // Point B(t)
+    svg.append(svgEl("circle", { cx: xOf(d.B.x), cy: yOf(d.B.y), r: 6.2, fill: colPurple, stroke: colCard, "stroke-width": 2.4 }));
+    svg.append(svgEl("text", {
+      x: xOf(d.B.x) + 12, y: yOf(d.B.y) - 9,
+      fill: colPurple, stroke: colCard, "stroke-width": 3.5, "paint-order": "stroke",
+      "font-size": 11.5, "font-weight": 650
+    }, `B(${paramT.toFixed(2)})`));
+
+    // Draggable P1 and P2 handles
+    const addHandle = (pt, name, col, id) => {
+      const g = svgEl("g", { class: "handle" });
+      g.append(svgEl("circle", { cx: xOf(pt.x), cy: yOf(pt.y), r: 18, fill: "transparent" }));
+      g.append(svgEl("circle", { cx: xOf(pt.x), cy: yOf(pt.y), r: 8, fill: col, stroke: colCard, "stroke-width": 2.6 }));
+      const ly = id === "p2" && pt.y >= 0.8 ? yOf(pt.y) + 22 : yOf(pt.y) - 12;
+      g.append(svgEl("text", {
+        x: xOf(pt.x) + (id === "p1" ? -14 : 14), y: ly,
+        "text-anchor": id === "p1" ? "end" : "start",
+        fill: col, stroke: colCard, "stroke-width": 3.5, "paint-order": "stroke",
+        "font-size": 12.5, "font-weight": 700
+      }, name));
+      g.addEventListener("pointerdown", (e) => {
+        e.stopPropagation();
+        dragging = id;
+        svg.setPointerCapture(e.pointerId);
+      });
+      svg.append(g);
+    };
+    addHandle(p1, "P1", colP1, "p1");
+    addHandle(p2, "P2", colP2, "p2");
+
+    // Motion preview strobe track
+    trackSvg.replaceChildren();
+    const tL = 56, tR = 324, tW = tR - tL, tY = 23;
+    trackSvg.append(svgEl("line", { x1: 20, y1: tY, x2: 360, y2: tY, stroke: colAxis, "stroke-width": 2, "stroke-linecap": "round" }));
+    trackSvg.append(svgEl("line", { x1: tL, y1: 11, x2: tL, y2: 35, stroke: colAxis, "stroke-width": 1.6 }));
+    trackSvg.append(svgEl("line", { x1: tR, y1: 11, x2: tR, y2: 35, stroke: colAxis, "stroke-width": 1.6 }));
+    trackSvg.append(svgEl("text", { x: tL, y: 44, "text-anchor": "middle", fill: colMuted, "font-size": 9.5 }, "0%"));
+    trackSvg.append(svgEl("text", { x: tR, y: 44, "text-anchor": "middle", fill: colMuted, "font-size": 9.5 }, "100%"));
+
+    // 13 equal-time strobe ghosts (showing velocity spacing!)
+    for (let i = 0; i <= 12; i++) {
+      const fx = i / 12;
+      const fy = solveYForX(fx);
+      const cx = clamp(tL + fy * tW, 14, 366);
+      trackSvg.append(svgEl("circle", {
+        cx, cy: tY, r: 4.2,
+        fill: colP1, opacity: (0.14 + (i / 12) * 0.4).toFixed(2)
+      }));
+    }
+    // Live ball at current t's x->y progress
+    const curY = solveYForX(paramT);
+    const ballX = clamp(tL + curY * tW, 14, 366);
+    trackSvg.append(svgEl("circle", { cx: ballX, cy: tY, r: 9.5, fill: colPurple, stroke: colCard, "stroke-width": 2.5 }));
+  }
+
+  svg.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const rect = svg.getBoundingClientRect();
+    const sx = ((e.clientX - rect.left) / rect.width) * W;
+    const sy = ((e.clientY - rect.top) / rect.height) * H;
+    const nx = Math.round(clamp((sx - PAD.l) / PW, 0, 1) * 100) / 100;
+    const ny = Math.round(clamp(Y_MAX - ((sy - PAD.t) / PH) * (Y_MAX - Y_MIN), -0.5, 1.6) * 100) / 100;
+    if (dragging === "p1") p1 = { x: nx, y: ny };
+    else p2 = { x: nx, y: ny };
+    activePreset = "";
+    render();
+  });
+  svg.addEventListener("pointerup", () => { dragging = null; });
+
+  tSlider.oninput = () => {
+    stopAnim();
+    paramT = Number(tSlider.value);
+    render();
+  };
+
+  function stopAnim() {
+    if (animId) { cancelAnimationFrame(animId); animId = null; }
+    playBtn.innerHTML = `▶ <span data-i18n="btnPlay">${I18N[lang].btnPlay}</span>`;
+  }
+  playBtn.onclick = () => {
+    if (animId) { stopAnim(); return; }
+    playBtn.innerHTML = `❚❚ <span>${I18N[lang].btnStop}</span>`;
+    let start = null;
+    const dur = 1400;
+    function step(ts) {
+      if (!start) start = ts;
+      const p = ((ts - start) % (dur + 350)) / dur;
+      paramT = clamp(p, 0, 1);
+      tSlider.value = paramT.toFixed(2);
+      render();
+      animId = requestAnimationFrame(step);
+    }
+    animId = requestAnimationFrame(step);
+  };
+
+  copyBtn.onclick = () => {
+    if (navigator.clipboard) navigator.clipboard.writeText(cssOut.textContent).catch(() => {});
+    const prev = copyBtn.textContent;
+    copyBtn.textContent = I18N[lang].copied;
+    setTimeout(() => { copyBtn.textContent = I18N[lang].btnCopy; }, 1100);
+  };
+
+  document.querySelectorAll("[data-preset]").forEach(btn => {
+    btn.onclick = () => {
+      activePreset = btn.dataset.preset;
+      const pr = PRESETS[activePreset];
+      p1 = { x: pr.x1, y: pr.y1 };
+      p2 = { x: pr.x2, y: pr.y2 };
+      render();
+    };
+  });
+  document.querySelectorAll("[data-lang]").forEach(btn => {
+    btn.onclick = () => { lang = btn.dataset.lang; render(); };
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

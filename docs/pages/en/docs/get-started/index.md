@@ -15,12 +15,12 @@ For the full terminal-based app, the recommended flow is **pick a runtime-home d
 | Option | When to use | Page |
 |--------|-------------|------|
 | **Desktop** | Default for macOS, Windows & x64 Linux; no Python or Node.js setup | [**Quickstart**](/docs/get-started/desktop/) |
-| **PyPI** | Published packages; full app uses [full] in 1.7.x | [**Install from PyPI**](/docs/self-hosting/pypi/) |
+| **PyPI** | Published packages; full app uses [full] in 1.8.x | [**Install from PyPI**](/docs/self-hosting/pypi/) |
 | **From Source** | Current dev, local development, optional hot reload | [**Install from Source**](/docs/self-hosting/source/) |
-| **Docker** | Production deployments, hosted hosts, persistent volumes | [**Docker**](/docs/get-started/docker/) |
+| **Docker** | Production deployments, hosted hosts, persistent volumes | [**Docker**](/docs/self-hosting/docker/) |
 | **CLI Only** | Headless server, agent harness, no Web UI needed | [**CLI-Only Install**](/docs/self-hosting/cli-only/) |
 
-> **1.7.x installation:** `deeptutor[full]` installs the Web app; bare `deeptutor` installs core CLI/SDK. Stop DeepTutor before changing modules and keep feature wheels at the core version. For development, use the source instructions or [build local wheels](https://github.com/HKUDS/DeepTutor/blob/dev/docs-for-dev/MODULES.md). Back up your runtime home before upgrading older installations.
+> **1.8.x installation:** `deeptutor[full]` installs the Web app; bare `deeptutor` installs core CLI/SDK. Stop DeepTutor before changing modules and keep feature wheels at the core version. For development, use the source instructions or [build local wheels](https://github.com/HKUDS/DeepTutor/blob/dev/docs-for-dev/MODULES.md). Back up your runtime home before upgrading older installations.
 
 ## Minimum requirements
 
@@ -48,7 +48,7 @@ Both are overridable via `data/user/settings/system.json` or during `deeptutor i
 
 Once you can reach `http://localhost:3782/`:
 
-- [**Explore DeepTutor**](/docs/learning-workspace/) — start with workspaces, then Home, Learning, Resources, Partners, and Personalization
+- [**Explore DeepTutor**](/docs/learning-workspace/) — start with workspaces, then the five fixed sidebar places (Chat, Learning, Resources, Schedule, Partners) plus Personalization and Apps & extensions in the Account Menu
 - [**DeepTutor CLI**](/docs/developers/guides/cli/) — drive core runtime and workspace operations from the terminal
 - [**Partners: channels**](/docs/channels/) — connect autonomous tutors to WeChat, WeCom, QQ, Telegram, Slack, Feishu, and more
 - [**Multi-User Deployment**](/docs/self-hosting/multi-user/) — host DeepTutor for a team
