@@ -5,8 +5,10 @@ export interface KnowledgeUploadPolicy {
   accept: string;
   max_file_size_bytes: number;
   allow_any_extension?: boolean;
-  /** Containers "Add documents" also takes; the server expands them. */
+  /** Containers expanded by the server on create and append. */
   archive_extensions?: string[];
+  /** A loaded parser policy and the chosen provider share no document formats. */
+  noCompatibleFormats?: boolean;
 }
 
 export const DEFAULT_UPLOAD_POLICY: KnowledgeUploadPolicy = {
@@ -33,12 +35,7 @@ const PAGEINDEX_UPLOAD_EXTENSIONS: Record<string, string[]> = {
   "pageindex-oss": [".pdf"],
 };
 
-/**
- * The policy for adding documents to an existing KB: the parser types plus
- * the archives the upload route expands (a downloaded course `.zip`). KB
- * create does not take archives, so it keeps the plain policy.
- */
-export function withArchiveUploads(
+function withArchiveUploads(
   policy: KnowledgeUploadPolicy,
 ): KnowledgeUploadPolicy {
   const archives = (policy.archive_extensions ?? []).filter(
@@ -56,18 +53,26 @@ export function uploadPolicyForProvider(
   policy: KnowledgeUploadPolicy,
   provider?: string,
 ): KnowledgeUploadPolicy {
-  const extensions = PAGEINDEX_UPLOAD_EXTENSIONS[provider || ""];
-  return extensions
-    ? {
-        ...policy,
-        extensions,
-        accept: extensions.join(","),
-        allow_any_extension: false,
-      }
-    : policy;
+  const formats = PAGEINDEX_UPLOAD_EXTENSIONS[provider || ""];
+  if (!formats) return withArchiveUploads(policy);
+
+  const extensions =
+    policy.allow_any_extension || !policy.extensions.length
+      ? formats
+      : formats.filter((ext) => policy.extensions.includes(ext));
+  if (!extensions.length) {
+    return { ...policy, extensions, accept: "", noCompatibleFormats: true };
+  }
+  return withArchiveUploads({
+    ...policy,
+    extensions,
+    accept: extensions.join(","),
+    allow_any_extension: false,
+  });
 }
 
 export interface ProgressInfo {
+  results?: { source_id: string; source: string; ok: boolean; error?: string }[];
   task_id?: string;
   stage?: string;
   /** Rendered English. Prefer `progressMessage()`, which translates. */
@@ -184,6 +189,7 @@ export interface KnowledgeBase {
   status?: string;
   path?: string;
   metadata?: {
+    description?: string;
     created_at?: string;
     last_updated?: string;
     last_indexed_at?: string;
@@ -244,6 +250,16 @@ export type ProviderConnectionStatus =
 
 export const providerUsesEmbeddingMetadata = (provider?: string): boolean =>
   provider !== "pageindex" && provider !== "pageindex-oss";
+
+// Older indexes can record zero when the embedding width was not specified.
+export const hasEmbeddingDimension = (value?: number): boolean =>
+  typeof value === "number" && Number.isInteger(value) && value > 0;
+
+export function kbEmbeddingLabel(kb: KnowledgeBase, t: TFunction): string {
+  const { embedding_model: model, embedding_dim: dimension } = kb.metadata ?? {};
+  if (!model) return t("Default embedding");
+  return hasEmbeddingDimension(dimension) ? `${model} · ${dimension}${t("d")}` : model;
+}
 
 export const providerConnectionStatus = (provider: {
   id: string;
@@ -355,6 +371,7 @@ export const KB_DETAIL_SECTIONS = [
   "folders",
   "github",
   "web",
+  "zotero",
   "versions",
   "devices",
   "kiwix",
@@ -373,6 +390,7 @@ export type KbDetailSection = (typeof KB_DETAIL_SECTIONS)[number];
 export const kbDetailSections = (kb: KnowledgeBase): KbDetailSection[] =>
   isMarginNoteKb(kb)
     ? ["devices", "settings"]
+    : kb.metadata?.type === "mcp" ? ["settings"]
     : kb.metadata?.type === "kiwix"
       ? ["kiwix", "settings"]
     : KB_DETAIL_SECTIONS.filter(
@@ -397,7 +415,7 @@ export const kbProvider = (kb: KnowledgeBase): string => {
 
 /** Source-document count for a KB, or null when unknown. */
 export const kbDocCount = (kb: KnowledgeBase): number | null => {
-  if (kb.metadata?.type === "kiwix") return null;
+  if (kb.metadata?.type === "kiwix" || kb.metadata?.type === "mcp") return null;
   const raw = kb.statistics?.raw_documents;
   if (typeof raw === "number") return raw;
   const indexed = kb.metadata?.last_indexed_count;
@@ -473,6 +491,7 @@ export const kbRequiresLightRagRebuildBeforeAppend = (
     Boolean(kb.metadata?.embedding_mismatch));
 
 export const kbIsUploadable = (kb: KnowledgeBase): boolean =>
+  kb.metadata?.type !== "mcp" &&
   resolveKbStatus(kb) === "ready" &&
   !kbEmbeddingUnavailable(kb) &&
   !kbNeedsReindex(kb) &&
@@ -484,14 +503,15 @@ export const kbCanUploadDocuments = (
   indexingActive: boolean,
 ): boolean =>
   kbIsUploadable(kb) ||
-  (resolveKbStatus(kb) === "error" &&
+  (kb.metadata?.type !== "mcp" &&
+    resolveKbStatus(kb) === "error" &&
     !kbEmbeddingUnavailable(kb) &&
     !indexingActive &&
     !kb.metadata?.indexing_model_unavailable &&
     !kbRequiresLightRagRebuildBeforeAppend(kb));
 
 export const kbCanReindex = (kb: KnowledgeBase): boolean => {
-  if (kb.read_only) return false;
+  if (kb.read_only || kb.metadata?.type === "mcp") return false;
   const status = resolveKbStatus(kb);
   const hasSourceFiles =
     typeof kb.statistics?.raw_documents === "number"
@@ -551,9 +571,10 @@ export function validateFiles(
     let error: string | null = null;
 
     if (
-      !uploadPolicy.allow_any_extension &&
-      allowedExtensions.size > 0 &&
-      !allowedExtensions.has(extension)
+      uploadPolicy.noCompatibleFormats ||
+      (!uploadPolicy.allow_any_extension &&
+        allowedExtensions.size > 0 &&
+        !allowedExtensions.has(extension))
     ) {
       error = t("Unsupported file type");
     } else if (file.size > uploadPolicy.max_file_size_bytes) {
@@ -583,6 +604,75 @@ export function validateFiles(
 /** Resource identity is distinct from its display name across workspace catalogs. */
 export function knowledgeBaseRef(kb: { id?: string; name: string; assigned?: boolean }): string {
   return kb.assigned && kb.id ? kb.id : kb.id?.startsWith('account:kb:') || kb.id?.startsWith('workspace:') ? kb.id : kb.name;
+}
+
+/**
+ * The base a saved reference denotes, independent of the spelling that saved
+ * it: `name`, `user:kb:name`, `admin:kb:name` and `account:kb:name` are the
+ * same account-level base; `workspace:<id>:kb:name` keeps its workspace.
+ *
+ * A mastery topic stores its sources as `account:kb:<name>`, while the
+ * composer's library lists a user's own base as `user:kb:<name>` (and
+ * `knowledgeBaseRef` reduces that to the bare name for legacy callers).
+ * Comparing those strings directly made a selected base render as though
+ * nothing was selected. This identity is only used for matching; the saved
+ * reference keeps its original spelling so access resolution is unchanged.
+ */
+export function knowledgeBaseIdentity(ref?: string): string {
+  const value = String(ref || '').trim();
+  if (!value) return '';
+  const marker = ':kb:';
+  const index = value.lastIndexOf(marker);
+  if (index >= 0) {
+    const prefix = value.slice(0, index);
+    const name = value.slice(index + marker.length);
+    return prefix.startsWith('workspace:') ? `${prefix}:kb:${name}` : `account:kb:${name}`;
+  }
+  return `account:kb:${value}`;
+}
+
+/** Do two saved references name the same knowledge base? */
+export function sameKnowledgeBase(a?: string, b?: string): boolean {
+  return knowledgeBaseIdentity(a) === knowledgeBaseIdentity(b);
+}
+
+/** Every spelling a reference may be compared against in a Set/Map lookup. */
+export function knowledgeBaseRefKeys(ref?: string): string[] {
+  const value = String(ref || '').trim();
+  const identity = knowledgeBaseIdentity(value);
+  return value && value !== identity ? [value, identity] : [value];
+}
+
+/**
+ * Set membership by knowledge-base identity on both sides.
+ *
+ * A library entry may be keyed as `Math`/`account:kb:Math` while a restored
+ * selection is saved as `user:kb:Math`; comparing raw strings drops it.
+ */
+export function knowledgeBaseSetHas(
+  keys: ReadonlySet<string>,
+  ref?: string,
+): boolean {
+  const target = knowledgeBaseIdentity(ref);
+  if (!target) return false;
+  for (const key of keys) {
+    if (knowledgeBaseIdentity(key) === target) return true;
+  }
+  return false;
+}
+
+/** Map lookup by knowledge-base identity on both sides. */
+export function knowledgeBaseMapGet<T>(
+  values: Record<string, T> | undefined,
+  ref?: string,
+): T | undefined {
+  if (!values) return undefined;
+  const target = knowledgeBaseIdentity(ref);
+  if (!target) return undefined;
+  for (const [key, value] of Object.entries(values)) {
+    if (knowledgeBaseIdentity(key) === target) return value;
+  }
+  return undefined;
 }
 
 /**

@@ -20,11 +20,99 @@ import {
   type ReasoningControlMode,
 } from "@/lib/reasoning-effort";
 
-function formatContextWindow(value?: number) {
-  if (!value) return "";
-  if (value >= 1_000_000) return `${Math.round(value / 1_000_000)}M ctx`;
-  if (value >= 1_000) return `${Math.round(value / 1_000)}k ctx`;
-  return `${value} ctx`;
+/** Widest the dropdown may grow, and the gap it keeps from the viewport. */
+const MENU_MAX_WIDTH = 280;
+const MENU_VIEWPORT_MARGIN = 8;
+
+/**
+ * Horizontal offset that keeps a right-aligned dropdown inside the viewport.
+ *
+ * The menu is anchored to the trigger's right edge. When the trigger sits near
+ * the middle of a phone screen, that puts most of the 280px panel past the
+ * left edge, so rows are clipped. Shifting the panel back by this offset keeps
+ * both edges on screen without moving the trigger.
+ */
+export function menuViewportOffset(
+  triggerRight: number,
+  viewportWidth: number,
+  menuWidth = MENU_MAX_WIDTH,
+  margin = MENU_VIEWPORT_MARGIN,
+): number {
+  const width = Math.min(menuWidth, viewportWidth - margin * 2);
+  if (width <= 0) return 0;
+  const rightAlignedLeft = triggerRight - width;
+  const minLeft = margin;
+  const maxLeft = Math.max(minLeft, viewportWidth - width - margin);
+  const clampedLeft = Math.min(Math.max(rightAlignedLeft, minLeft), maxLeft);
+  return Math.round(clampedLeft - rightAlignedLeft);
+}
+
+const MENU_MAX_HEIGHT = 280;
+const MENU_MIN_HEIGHT = 120;
+const MENU_GAP = 6;
+
+/**
+ * Which side the menu opens on and how tall it may be, so it never runs past
+ * `bounds` (the part of the page that is actually visible). It keeps the side
+ * it was asked for unless that side is cramped and the other has more room.
+ */
+export function menuVerticalFit(
+  trigger: { top: number; bottom: number },
+  bounds: { top: number; bottom: number },
+  preferred: "top" | "bottom",
+): { side: "top" | "bottom"; maxHeight: number } {
+  const room = {
+    top: trigger.top - bounds.top - MENU_GAP - MENU_VIEWPORT_MARGIN,
+    bottom: bounds.bottom - trigger.bottom - MENU_GAP - MENU_VIEWPORT_MARGIN,
+  };
+  const other = preferred === "top" ? "bottom" : "top";
+  const side =
+    room[preferred] < MENU_MIN_HEIGHT && room[other] > room[preferred]
+      ? other
+      : preferred;
+  return {
+    side,
+    maxHeight: Math.round(Math.max(0, Math.min(MENU_MAX_HEIGHT, room[side]))),
+  };
+}
+
+/** The viewport, less what scrolling or clipping ancestors cut off. */
+function visibleBounds(element: HTMLElement): { top: number; bottom: number } {
+  let top = 0;
+  let bottom = window.innerHeight;
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    if (node === document.body) break;
+    if (getComputedStyle(node).overflowY === "visible") continue;
+    const rect = node.getBoundingClientRect();
+    top = Math.max(top, rect.top);
+    bottom = Math.min(bottom, rect.bottom);
+  }
+  return { top, bottom };
+}
+
+/**
+ * Left edge (viewport coordinates) for the reasoning flyout attached to the
+ * model menu. Prefer its right side, fall back to the left, and clamp into the
+ * viewport when neither side has room. On a phone the shifted menu leaves no
+ * 200px gutter on either side, so the flyout stacks over the menu instead of
+ * disappearing past the edge.
+ */
+export function flyoutViewportLeft(
+  menuLeft: number,
+  menuRight: number,
+  viewportWidth: number,
+  flyoutWidth: number,
+  gap = 6,
+  margin = 8,
+): number {
+  const maxLeft = Math.max(margin, viewportWidth - flyoutWidth - margin);
+  const rightSide = menuRight + gap;
+  if (rightSide + flyoutWidth <= viewportWidth - margin) {
+    return Math.round(rightSide);
+  }
+  const leftSide = menuLeft - gap - flyoutWidth;
+  if (leftSide >= margin) return Math.round(leftSide);
+  return Math.round(Math.min(Math.max(rightSide, margin), maxLeft));
 }
 
 function providerLabel(option: LLMOption) {
@@ -52,7 +140,7 @@ function ReasoningFlyout({
   isSelectedModel,
   currentEffort,
   top,
-  side,
+  left,
   onSelectReasoning,
   onCloseMenu,
   onMouseEnter,
@@ -63,7 +151,7 @@ function ReasoningFlyout({
   isSelectedModel: boolean;
   currentEffort: string | null;
   top: number;
-  side: "right" | "left";
+  left: number;
   onSelectReasoning: (selection: LLMSelection, effort: string | null) => void;
   onCloseMenu: () => void;
   onMouseEnter: () => void;
@@ -74,9 +162,6 @@ function ReasoningFlyout({
     profile_id: option.profile_id,
     model_id: option.model_id,
   };
-  const positionClass =
-    side === "right" ? "left-full pl-1.5" : "right-full pr-1.5";
-
   if (control.kind === "toggle") {
     const isThinkingOn = isToggleThinkingOn(
       control,
@@ -86,10 +171,10 @@ function ReasoningFlyout({
       <div
         role="region"
         aria-label={t("Reasoning effort")}
-        style={{ top }}
+        style={{ top, left }}
         onMouseEnter={onMouseEnter}
         onMouseLeave={onMouseLeave}
-        className={`absolute z-50 ${positionClass}`}
+        className="absolute z-50"
       >
         <div className="w-[176px] rounded-xl border border-[var(--border)] bg-[var(--popover)] p-1.5 shadow-lg backdrop-blur-md">
           <Tooltip
@@ -154,10 +239,10 @@ function ReasoningFlyout({
     <div
       role="region"
       aria-label={t("Reasoning effort")}
-      style={{ top }}
+      style={{ top, left }}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
-      className={`absolute z-50 ${positionClass}`}
+      className="absolute z-50"
     >
       <div className="w-[196px] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--popover)] py-1 shadow-lg backdrop-blur-md">
         <div className="flex items-center gap-1.5 border-b border-[var(--border)]/50 px-3 py-1.5 text-[11px] font-medium text-[var(--muted-foreground)]">
@@ -225,7 +310,6 @@ function ModelOptionRow({
   // Official model ID as the primary label (what gets sent to the API),
   // per design. The user-given nickname and profile live in the tooltip.
   const modelLabel = option.model || option.model_name;
-  const contextWindow = formatContextWindow(option.context_window);
   // Long model ids ("google/gemini-3-flash-preview") get ellipsized by the
   // inline layout; hovering the row reveals the full id as an overlay. The
   // scrollWidth check at mouseenter time keeps the overlay away from rows
@@ -278,11 +362,6 @@ function ModelOptionRow({
       <span className="min-w-0 flex-1 truncate text-[11px] text-[var(--muted-foreground)]">
         {providerLabel(option)}
       </span>
-      {contextWindow ? (
-        <span className="shrink-0 text-[11px] text-[var(--muted-foreground)]">
-          {contextWindow}
-        </span>
-      ) : null}
       {selected && (
         <Check
           size={14}
@@ -351,13 +430,15 @@ export default function ModelSelector({
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const [menuOffset, setMenuOffset] = useState(0);
+  const [menuFit, setMenuFit] = useState({ side: placement, maxHeight: MENU_MAX_HEIGHT });
   const closeFlyoutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [hoveredFlyout, setHoveredFlyout] = useState<{
     key: string;
     option: LLMOption;
     control: Exclude<ReasoningControlMode, { kind: "none" }>;
     top: number;
-    side: "right" | "left";
+    left: number;
   } | null>(null);
   const {
     expanded,
@@ -401,6 +482,31 @@ export default function ModelSelector({
 
   useOutsideClick(rootRef, open, closeMenu);
 
+  // Keep the right-aligned panel on screen on narrow layouts: the composer's
+  // model trigger can sit near the middle of a phone, where 280px to its left
+  // is past the viewport edge and the row labels get clipped.
+  const syncMenuOffset = useCallback(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const rect = root.getBoundingClientRect();
+    setMenuOffset(menuViewportOffset(rect.right, window.innerWidth));
+    setMenuFit(menuVerticalFit(rect, visibleBounds(root), placement));
+    // A nested flyout's left edge was computed for the previous viewport.
+    // Close it on resize; the next hover recomputes it instead of clipping.
+    setHoveredFlyout(null);
+  }, [placement]);
+
+  const openMenu = useCallback(() => {
+    syncMenuOffset();
+    setOpen(true);
+  }, [syncMenuOffset]);
+
+  useEffect(() => {
+    if (!open) return;
+    window.addEventListener("resize", syncMenuOffset);
+    return () => window.removeEventListener("resize", syncMenuOffset);
+  }, [open, syncMenuOffset]);
+
   const selectedReasoningActive = useMemo(() => {
     if (!onSelectReasoning || !selectedOption) return false;
     const control = resolveReasoningControl(selectedOption);
@@ -433,7 +539,7 @@ export default function ModelSelector({
       }
       const menuEl = menuRef.current;
       let top = 0;
-      let side: "right" | "left" = "right";
+      let left = 0;
       if (menuEl) {
         const menuRect = menuEl.getBoundingClientRect();
         const rowRect = rowEl.getBoundingClientRect();
@@ -441,14 +547,19 @@ export default function ModelSelector({
         const estimatedHeight = control.kind === "toggle" ? 48 : 180;
         const maxTop = Math.max(0, menuRect.height - estimatedHeight);
         top = Math.max(0, Math.min(rawTop, maxTop));
-        if (
-          typeof window !== "undefined" &&
-          menuRect.right + 204 > window.innerWidth
-        ) {
-          side = "left";
+        if (typeof window !== "undefined") {
+          const flyoutWidth = control.kind === "toggle" ? 176 : 196;
+          left = Math.round(
+            flyoutViewportLeft(
+              menuRect.left,
+              menuRect.right,
+              window.innerWidth,
+              flyoutWidth,
+            ) - menuRect.left,
+          );
         }
       }
-      setHoveredFlyout({ key: optionKey, option, control, top, side });
+      setHoveredFlyout({ key: optionKey, option, control, top, left });
     },
     [clearFlyoutTimer, onSelectReasoning],
   );
@@ -472,7 +583,7 @@ export default function ModelSelector({
           selectedOption?.model_name ||
           t("Select model");
   const menuPlacementClass =
-    placement === "bottom" ? "top-full mt-1.5" : "bottom-full mb-1.5";
+    menuFit.side === "bottom" ? "top-full mt-1.5" : "bottom-full mb-1.5";
 
   return (
     <div ref={rootRef} className="relative">
@@ -480,13 +591,14 @@ export default function ModelSelector({
       <Tooltip label={canRefresh ? t("Refresh models") : label} suppressed={open} side="top">
         <button
           type="button"
+          data-model-selector
           disabled={disabled}
           onClick={() => {
             if (open) closeMenu();
             if (canRefresh) {
               onRefresh?.();
             } else if (!open) {
-              setOpen(true);
+              openMenu();
             }
           }}
           aria-label={canRefresh ? t("Refresh models") : t("Select model")}
@@ -525,16 +637,18 @@ export default function ModelSelector({
       {open && !disabled && (
         <div
           ref={menuRef}
+          data-testid="model-selector-menu"
+          style={menuOffset ? { transform: `translateX(${menuOffset}px)` } : undefined}
           className={`absolute right-0 z-50 ${menuPlacementClass} w-[min(280px,calc(100vw-32px))] rounded-xl border border-[var(--border)] bg-[var(--popover)] shadow-lg backdrop-blur-md`}
         >
-          <div className="overflow-hidden rounded-xl">
+          <div className="flex flex-col overflow-hidden rounded-xl" style={{ maxHeight: menuFit.maxHeight }}>
             {helperText ? (
-              <div className="border-b border-[var(--border)]/50 px-3 py-1.5 text-[11px] text-[var(--muted-foreground)]">
+              <div className="shrink-0 border-b border-[var(--border)]/50 px-3 py-1.5 text-[11px] text-[var(--muted-foreground)]">
                 {helperText}
               </div>
             ) : null}
             <div
-              className="max-h-[280px] overflow-y-auto py-1"
+              className="min-h-0 overflow-y-auto overscroll-contain py-1"
               onScroll={() => setHoveredFlyout(null)}
             >
               {allowSystemDefault && (
@@ -627,7 +741,7 @@ export default function ModelSelector({
               isSelectedModel={hoveredFlyout.key === selectedKey}
               currentEffort={value?.reasoning_effort ?? null}
               top={hoveredFlyout.top}
-              side={hoveredFlyout.side}
+              left={hoveredFlyout.left}
               onSelectReasoning={onSelectReasoning}
               onCloseMenu={closeMenu}
               onMouseEnter={clearFlyoutTimer}

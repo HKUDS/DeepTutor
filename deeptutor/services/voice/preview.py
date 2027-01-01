@@ -4,7 +4,8 @@ from copy import deepcopy
 
 from .adapters import get_tts_adapter
 from .audio import _parse_pcm_content_type, _pcm16_to_wav
-from .base import VoiceProviderError, VoiceProviderHTTPError, synthesize_with_timeout
+from .base import VoiceProviderError, VoiceProviderHTTPError
+from .segments import split_for_speech, synthesize_segments
 
 
 def preview_failure_message(error: VoiceProviderError) -> str:
@@ -44,10 +45,8 @@ async def synthesize_preview(catalog: dict, profile_id: str, model_id: str, text
     config = resolve_tts_runtime_config(snapshot)
     if config.api_key == "***" or any(v == "***" for v in config.extra_headers.values()):
         raise ValueError("Saved speech credentials were not found. Enter them again.")
-    if len(text) > config.max_input_chars:
-        raise ValueError(f"This speech model accepts at most {config.max_input_chars} characters.")
-    audio, content_type = await synthesize_with_timeout(
-        get_tts_adapter(config.adapter), text, config
+    audio, content_type = await synthesize_segments(
+        get_tts_adapter(config.adapter), split_for_speech(text, config), config
     )
     if not audio:
         raise VoiceProviderError("The provider returned empty audio.")

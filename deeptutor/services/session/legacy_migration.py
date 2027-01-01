@@ -221,36 +221,12 @@ class LegacyChatSessionMigrator:
 async def migrate_all_legacy_chat_scopes(*, dry_run: bool = False) -> list[dict[str, Any]]:
     """Migrate the removed JSON store for admin and every local user scope."""
 
-    from deeptutor.multi_user.identity import list_user_info
-    from deeptutor.multi_user.models import CurrentUser
-    from deeptutor.multi_user.paths import (
-        local_admin_user,
-        scope_for_user,
-        user_context,
-    )
+    from deeptutor.multi_user.paths import local_workspace_users, user_context
     from deeptutor.services.path_service import get_path_service
     from deeptutor.services.session import get_session_store
 
-    users = [local_admin_user()]
-    for record in list_user_info():
-        user_id = str(record.get("id") or "").strip()
-        role = str(record.get("role") or "user")
-        if user_id and role != "admin":
-            users.append(
-                CurrentUser(
-                    id=user_id,
-                    username=str(record.get("username") or user_id),
-                    role="user",
-                    scope=scope_for_user(user_id, is_admin=False),
-                )
-            )
-
     reports: list[dict[str, Any]] = []
-    seen_scopes: set[str] = set()
-    for user in users:
-        if user.scope.cache_key in seen_scopes:
-            continue
-        seen_scopes.add(user.scope.cache_key)
+    for user in local_workspace_users():
         with user_context(user):
             from deeptutor.services.workspace.activity import acquire_activity
             from deeptutor.services.workspace.models import WorkspaceError

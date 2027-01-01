@@ -81,8 +81,8 @@ test("the workspace shell stays a view, with its network work in one hook", () =
 
 test("reading is reachable only through its own workspace", () => {
   const chat = [
-    source("app/(workspace)/chat/page.tsx"),
-    source("app/(workspace)/chat/[sessionId]/page.tsx"),
+    source("app/(shell)/(workspace)/chat/page.tsx"),
+    source("app/(shell)/(workspace)/chat/[sessionId]/page.tsx"),
   ].join("\n");
   const css = source("app/globals.css");
 
@@ -94,7 +94,7 @@ test("reading is reachable only through its own workspace", () => {
 });
 
 test("reading reuses the workspace runtime without nesting another provider", () => {
-  const layout = source("app/(workspace)/learning/reading/layout.tsx");
+  const layout = source("app/(shell)/(workspace)/learning/reading/layout.tsx");
 
   assert.doesNotMatch(layout, /UnifiedChatProvider|ChatRuntimeProvider/);
   assert.match(layout, /QuizFollowupProvider/);
@@ -266,12 +266,14 @@ test("a material reopens where the reader left off", () => {
   // the reader had got. This is the one place both remaining render modes
   // pass through, so it is wired once here rather than twice below.
   assert.match(pane, /getReadingPosition\(materialId\)/);
-  assert.match(pane, /saveReadingPosition\(materialId, \{/);
 
   // EPUB keeps writing its own: a CFI lands inside a reflowed page, which is
   // the difference between resuming a paragraph and resuming a chapter, and
   // an empty `source_anchor` from here would overwrite it.
-  assert.match(pane, /material\.render_mode !== "epub"/);
+  const savePosition = /const savePosition = useCallback\([\s\S]*?\n  \}, \[material\]\);/.exec(pane)?.[0];
+  assert.ok(savePosition, "ReaderPane should own the shared position writer");
+  assert.match(savePosition, /=> \{\s*if \(!material \|\| material\.render_mode === "epub"\) return;/);
+  assert.match(savePosition, /saveReadingPosition\(materialId, \{/);
   assert.match(pane, /material\?\.render_mode === "epub"\) return;/);
 
   // Once per material, and never over a destination the learner asked for.

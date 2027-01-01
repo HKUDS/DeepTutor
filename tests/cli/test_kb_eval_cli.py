@@ -303,6 +303,20 @@ def test_eval_diff_reports_metric_movement(tmp_path: Path) -> None:
     assert "improved" in result.output
 
 
+def test_eval_diff_prints_labels_and_case_ids_literally(tmp_path: Path) -> None:
+    baseline = _write_report(tmp_path / "report[red].json")
+    candidate = _write_report(tmp_path / "cand.json")
+    report = json.loads(candidate.read_text(encoding="utf-8"))
+    report["queries"] = [{"case_id": "[/INST]", "query": "example"}]
+    candidate.write_text(json.dumps(report), encoding="utf-8")
+
+    result = runner.invoke(app, ["kb", "eval-diff", str(baseline), str(candidate)])
+
+    assert result.exit_code == 0, result.output
+    assert "Baseline: report[red]" in result.output
+    assert "added (candidate only): [/INST]" in result.output
+
+
 def test_eval_diff_json_output_is_machine_readable(tmp_path: Path) -> None:
     baseline = _write_report(tmp_path / "base.json", metrics=_metric_block(5, **{"recall@5": 0.4}))
     candidate = _write_report(tmp_path / "cand.json", metrics=_metric_block(5, **{"recall@5": 0.8}))
@@ -319,13 +333,16 @@ def test_eval_diff_json_output_is_machine_readable(tmp_path: Path) -> None:
     assert payload["metrics"]["recall@5"]["delta"] == pytest.approx(0.4)
 
 
-def test_eval_diff_exits_two_on_a_regression(tmp_path: Path) -> None:
+@pytest.mark.parametrize("fmt", ["rich", "json"])
+def test_eval_diff_exits_two_on_a_regression(tmp_path: Path, fmt: str) -> None:
     baseline = _write_report(tmp_path / "base.json", metrics=_metric_block(5, **{"recall@5": 0.8}))
     candidate = _write_report(tmp_path / "cand.json", metrics=_metric_block(5, **{"recall@5": 0.4}))
 
-    result = runner.invoke(app, ["kb", "eval-diff", str(baseline), str(candidate)])
+    result = runner.invoke(app, ["kb", "eval-diff", str(baseline), str(candidate), "--format", fmt])
 
     assert result.exit_code == 2, result.output
+    if fmt == "json":
+        assert json.loads(result.stdout)["metrics"]["recall@5"]["direction"] == "regressed"
 
 
 def test_eval_diff_rejects_a_missing_report(tmp_path: Path) -> None:

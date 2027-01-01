@@ -1,50 +1,51 @@
 ---
-title: Resources
-description: Find the current workspace's conversations, favorites, learning journal, questions and knowledge bases.
+title: Resources & Favorites
+description: Manage a workspace's Knowledge Center, Learning Notebook, and Favorites under Resources—and understand how workspace resources relate to Learning assets and Account reusable assets.
 quadrant: how-to
 ---
 
-**Resources** is the current [workspace](/docs/learning-workspace/workspaces/)'s reusable material shelf. Open it from the sidebar (`/space`). The Classic layout calls this area **Learning Space**. It holds inputs and saved records that you can bring back into Chat and Learning.
+**Resources** (`/space`, called **Learning Space** in Classic layout) is the active [workspace](/docs/learning-workspace/workspaces/)'s reusable material shelf. In the Focus layout, **Resources** organizes everything into **four top tabs**: **All**, **Knowledge Center**, **Notebook**, and **Favorites** (plus optional plugin-gated rooms if installed).
 
 ![Resources for the active workspace](/screenshots/dev/resources.png)
 
-## What is on the shelf
+## 1. The four Resources top tabs
 
-| Resource | What it keeps | A useful next step |
-| --- | --- | --- |
-| **Chat History** | Previous conversations with their organization and source context | Reopen the original thread or reference it in a new turn |
-| **[Favorites](/docs/learning-workspace/favorites/)** | Collections of saved original conversations and results | Insert selected records into a Learning notebook page |
-| **Learning journal** | Current mission, session handoff and confirmed learning records | Check what you were working toward before resuming |
-| **Question Bank** | Questions, answers, explanations and mistakes | Choose a set for [Practice](/docs/learning-workspace/questions/) |
-| **[Knowledge Center](/docs/learning-workspace/knowledge/)** | Knowledge bases and retrieval integrations | Attach an available base to a conversation or learning task |
+| Tab | Route | What it keeps | Typical next step |
+| --- | --- | --- | --- |
+| **All** | `/space` | Unified searchable index across Knowledge Bases, Notebook pages, and Favorites, plus a **New** creation menu | Jump straight to any workspace resource or create a new one |
+| **[Knowledge Center](/docs/learning-workspace/knowledge/)** | `/knowledge-bases` | Local RAG libraries, zero-copy MCP KBs (Notion, GitHub, DeepWiki), Zotero/GitHub/Web syncs, and linked vaults | Mount onto Chat, Books, Mastery Path, or Deep Research |
+| **[Notebook](/docs/learning-workspace/notebook/)** | `/co-writer` | Block-based study pages, subpages, 11 AI-fillable Learning Blocks, and Dito side-suggestions | Synthesize your own understanding alongside saved sources |
+| **Favorites** | `/notebooks` | Curated collections of saved conversations, explanations, and research outputs | Insert source snapshots directly into a Notebook page |
 
-Counts help locate populated resources. Their scope follows the active workspace and resource availability; a failed count does not mean the underlying records disappeared.
+:::note[Looking for Chat History, Question Bank, or Learning journal?]
+In the Focus layout, **Chat History** (`/space/chat-history`) is opened from **All** in the sidebar's **Recent Chats** header, while **Question Bank** (`/space/questions`) and **Learning journal** (`/space/journal`) sit as top tabs inside **Learning** (`/learning`).
+:::
 
-## Start a reusable study library
+<a id="favorites"></a>
 
-1. Select the workspace for your subject.
-2. Add source documents to a knowledge base if you want reusable retrieval, or use Reading when you want the original document beside the conversation.
-3. Work in Chat, Reading, Books or Mastery Path and save useful results to Favorites.
-4. Open the [Learning notebook](/docs/learning-workspace/notebook/) from **Home** to write your own notes, inserting favorites and source links as needed.
-5. Return to Question Bank for organization and Practice for scheduled recall.
+## 2. Favorites: curate source records (`/notebooks`)
 
-For example, keep lecture PDFs in a `Signals` knowledge base, clear explanations in a Favorites collection, and your own derivations in notebook pages. These assets can work together without being interchangeable.
+**Favorites** and **Notebook** (`/co-writer`) play distinct roles: Favorites preserves **original source records and AI outputs** unchanged, while Notebook is where you write **your own synthesis** alongside them. (Older controls and integrations sometimes refer to a Favorites collection as a *Notebook*.)
 
-## Reopen and organize conversations
+![Favorites preserve original source records](/screenshots/dev/favorites.png)
 
-Chat History lets you search, filter, rename, pin, archive, restore and delete conversations. Little Tutor threads remain nested under the source conversation. A learning conversation reopens in its original study surface, such as its path or reading collection, so the accompanying context is restored. Archiving is useful for hiding completed work; permanent deletion is a separate action.
+### Save and organize collections
 
-## Resources and account personalization
+1. Click the save/bookmark action on any supported chat reply, research report, or study output.
+2. Pick a collection—or create topic collections such as `Sources`, `Worked examples`, and `Questions to revisit`.
+3. Open **Resources → Favorites** to read saved items without triggering new AI calls (threads keep speaker turns, questions hide/reveal answers, long articles show a table of contents, and media plays inline).
+4. Move or copy items across collections as your course evolves, or export an entire collection as Markdown.
 
-**Partners** and **Personalization** have their own account-level areas. My Agents, Personas, Skills, MCP Services, CLI Apps and Memory live under Personalization, so they remain available as you switch workspaces. A workspace can assign a subset of supported shared resources without moving those account settings into its library.
+### Insert Favorites into your Learning Notebook
 
-A persona changes how the assistant behaves; a knowledge base supplies source material; a favorite preserves a result; a notebook page records your own synthesis; memory carries inspectable personalization. Choose the right kind when reusing information.
+1. Open a page under **Resources → Notebook** (`/co-writer`) and choose **Insert favorite** from the page menu.
+2. Search **All favorites** or filter by collection and content type, then preview and select one or more records.
+3. Insert the raw snapshots (which keep stable back-links to the Favorites record even if moved later) or ask Dito to organize the selected sources into a cited draft.
 
-Some optional deployments show extra resource tiles only when the corresponding capability is installed. Features and access can also be limited by the account's learning policy.
+## 3. How Resources relate to Learning & Account assets
 
-## Continue from here
+DeepTutor separates user assets into three layers so workspace materials stay isolated while personal tools follow you everywhere:
 
-- [Workspaces](/docs/learning-workspace/workspaces/) — choose the container before organizing materials.
-- [Learning](/docs/learning-workspace/) — create and resume learning activities.
-- [Home](/docs/learning-workspace/chat/) — attach the appropriate material to a turn.
-- [DeepTutor Ecosystem](/docs/customize/) — configure retrieval, Skills and connected tools.
+- **Workspace Resources (`Resources`, `/space`)**: Knowledge Bases, Notebook pages, and Favorites—scoped to the active workspace. Favorites do not automatically enter a Knowledge Base index or global memory unless you attach or insert them.
+- **Workspace Learning Assets (`Learning`, `/learning`)**: Mastery Paths, Books, Immersive Reading collections, Practice & Question Bank, and Learning journal—also scoped to the active workspace.
+- **Account Reusable Assets (Account Menu → `Personalization` & `Apps and extensions`)**: Interactive **HTML pages** (`/space/html`), **Skills** (`/space/skills`), **Personas** (`/space/personas`), **Memory** (`/memory`), **Subagents** (`/agents`), **MCP Services** (`/space/mcp`), and **CLI Apps** (`/space/cli-apps`)—available across every workspace (see [Extensions & Personalization](/docs/customize/)).

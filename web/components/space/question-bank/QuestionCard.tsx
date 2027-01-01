@@ -9,23 +9,28 @@ import {
   CheckCheck,
   ExternalLink,
   MessageSquare,
+  Pencil,
   RotateCcw,
   Trash2,
   X,
 } from "lucide-react";
 import type { NotebookCategory, NotebookEntry } from "@/lib/notebook-api";
-import { optionIsAnswer, questionResult, questionResultBadge } from "@/lib/question-bank-answers";
+import { questionBankAnswerKeys, questionResult, questionResultBadge } from "@/lib/question-bank-answers";
+import { scopedUrl } from "@/lib/workspace-scope";
 import { bookRoute, masterySessionRoute } from "@/lib/learning-routes";
 import CategoryMenu from "./CategoryMenu";
 import { practiceMarkdown } from "@/lib/practice-content";
 import Tooltip from "@/shared/ui/Tooltip";
 
-const SOURCE_LABELS: Record<NotebookEntry["source"], string> = {
+const DIFFICULTY_LABELS: Record<string, string> = { easy: "Easy", medium: "Medium", hard: "Hard" };
+
+export const SOURCE_LABELS: Record<NotebookEntry["source"], string> = {
   deep_question: "Deep Question",
   mastery_path: "Mastery Path",
   immersive_reading: "Immersive Reading",
   book: "Book",
   partner_chat: "Partner Chat",
+  manual: "Manual",
   import: "Imported",
 };
 
@@ -47,6 +52,7 @@ const QUESTION_TYPE_LABELS: Record<string, string> = {
   multiple_choice: "Single Choice",
   mcq: "Single Choice",
   multi_choice: "Multiple Select",
+  multiple_select: "Multiple Select",
   true_false: "True or False",
   fill_blank: "Fill in the Blank",
   short_answer: "Short Answer",
@@ -65,6 +71,8 @@ const TREND_LABELS: Record<NotebookEntry["score_trend"], string> = {
 interface QuestionCardProps {
   entry: NotebookEntry;
   mistakesOnly?: boolean;
+  /** The list the card is in, so the editor can lead back to it. */
+  listQuery?: string;
   collapseAnswers?: boolean;
   categories: NotebookCategory[];
   selected: boolean;
@@ -136,6 +144,7 @@ function AnswerBlock({
 export default function QuestionCard({
   entry,
   mistakesOnly = false,
+  listQuery = "",
   collapseAnswers = false,
   categories,
   selected,
@@ -152,6 +161,20 @@ export default function QuestionCard({
   const [answersVisible, setAnswersVisible] = useState(!collapseAnswers);
   const options = entry.options || {};
   const hasOptions = Object.keys(options).length > 0;
+  const explicitMulti =
+    entry.question_type === "multi_choice" || entry.question_type === "multiple_select";
+  const answers =
+    answersVisible && hasOptions
+      ? questionBankAnswerKeys(entry.correct_answer, options, explicitMulti ? "explicit-multiple" : "infer")
+      : [];
+  const picks =
+    answersVisible && hasOptions
+      ? questionBankAnswerKeys(
+          entry.user_answer,
+          options,
+          explicitMulti ? "explicit-multiple" : answers.length > 1 ? "multiple" : "single",
+        )
+      : [];
   const isCode = entry.question_type === "coding";
   const filed = entry.categories || [];
   const result = questionResult(entry);
@@ -166,7 +189,8 @@ export default function QuestionCard({
     !hasConversationSession &&
     entry.source !== "book" &&
     entry.source !== "immersive_reading" &&
-    entry.source !== "mastery_path"
+    entry.source !== "mastery_path" &&
+    entry.source !== "manual"
       ? entry.material_title ||
         entry.section_title ||
         (entry.source === "partner_chat" ? entry.session_title : "") ||
@@ -210,7 +234,7 @@ export default function QuestionCard({
                       : "bg-green-50 text-green-600 dark:bg-green-950/30 dark:text-green-400"
                 }`}
               >
-                {entry.difficulty}
+                {t(DIFFICULTY_LABELS[entry.difficulty] ?? entry.difficulty)}
               </span>
             )}
             {entry.question_type && (
@@ -246,6 +270,20 @@ export default function QuestionCard({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          <Tooltip label={t("Edit question")}>
+            <Link
+              href={scopedUrl(
+                `/space/questions/${entry.id}/edit?${[mistakesOnly && "view=mistakes", listQuery].filter(Boolean).join("&")}`,
+              )}
+              prefetch={false}
+              aria-label={t("Edit question")}
+              aria-disabled={disabled}
+              tabIndex={disabled ? -1 : undefined}
+              className="rounded-lg p-1.5 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </Link>
+          </Tooltip>
           <CategoryMenu
             categories={categories}
             activeIds={filed.map(category => category.id)}
@@ -322,11 +360,9 @@ export default function QuestionCard({
         {hasOptions && (
           <div className="space-y-1">
             {Object.entries(options).map(([key, text]) => {
-              const isUserAnswer =
-                answersVisible && optionIsAnswer(key, text, entry.user_answer || "");
-              const isCorrectAnswer =
-                answersVisible && optionIsAnswer(key, text, entry.correct_answer || "");
-              const isWrongPick = isUserAnswer && result === "incorrect";
+              const isUserAnswer = picks.includes(key);
+              const isCorrectAnswer = answers.includes(key);
+              const isWrongPick = isUserAnswer && !isCorrectAnswer && result === "incorrect";
               return (
                 <div
                   key={key}
@@ -369,9 +405,11 @@ export default function QuestionCard({
                       ✓ {t("Correct")}
                     </span>
                   )}
-                  {isWrongPick && (
-                    <span className="mt-px shrink-0 text-[10px] font-medium text-red-600 dark:text-red-400">
-                      ✗ {t("Your pick")}
+                  {isUserAnswer && (
+                    <span className={`mt-px shrink-0 text-[10px] font-medium ${
+                      isWrongPick ? "text-red-600 dark:text-red-400" : "text-[var(--muted-foreground)]"
+                    }`}>
+                      {isWrongPick && "✗ "}{t("Your pick")}
                     </span>
                   )}
                 </div>

@@ -101,6 +101,9 @@ const nextConfig = {
   // production build never rewrites the tsconfig watched by a live dev server.
   typescript: {
     tsconfigPath: process.env.DEEPTUTOR_NEXT_TSCONFIG || "tsconfig.json",
+    // CI runs `npm run typecheck` immediately before `next build`; skipping the
+    // duplicate build-time check avoids running tsc twice on the same source.
+    ignoreBuildErrors: process.env.DEEPTUTOR_SKIP_NEXT_TYPECHECK === "1",
   },
 
   // Expose the build-time version to the browser so the sidebar badge

@@ -3,7 +3,7 @@
 import { masterySessionRoute as existingMasterySessionRoute } from "@/lib/learning-routes";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -45,6 +45,7 @@ export function useMasteryStudySession(
    * let a link hand a session tools its kind withholds.
    */
   requestedMode: MasteryMode = "study",
+  reviewFolder?: string,
 ) {
   const router = useRouter();
   const { t } = useTranslation();
@@ -62,6 +63,7 @@ export function useMasteryStudySession(
   const [sessionResolution, setSessionResolution] = useState<{
     routeKey: string;
     error: string | null;
+    isModuleCheck?: boolean;
   } | null>(null);
   const [draftBinding, setDraftBinding] = useState<{
     routeKey: string;
@@ -92,7 +94,7 @@ export function useMasteryStudySession(
     setTopicError(null);
     void fetchMasteryTopic(pathId, { cache: "no-store" })
       .then((result) => {
-        if (active) setTopic(result);
+        if (active) setTopic((current) => current?.path_id === result.path_id && current.path_revision > result.path_revision ? current : result);
       })
       .catch((reason: unknown) => {
         if (!active) return;
@@ -203,13 +205,12 @@ export function useMasteryStudySession(
     sessionLoadRef.current = controller;
 
     void fetchMasteryTopicSessions(pathId, { cache: "no-store" })
-      .then((topicSessions) => {
+      .then(async (topicSessions) => {
         if (controller.signal.aborted) return;
-        if (
-          !topicSessions.some(
-            (candidate) => candidate.session_id === routeSessionId,
-          )
-        ) {
+        const topicSession = topicSessions.find(
+          (candidate) => candidate.session_id === routeSessionId,
+        );
+        if (!topicSession) {
           throw new Error(
             t(
               "This session belongs to a different topic. Open a session from this topic instead.",
@@ -223,18 +224,20 @@ export function useMasteryStudySession(
             routeSessionId,
           );
         }
-        return loadSession(routeSessionId, {
+        await loadSession(routeSessionId, {
           signal: controller.signal,
           revalidate: Boolean(cached),
         });
-      })
-      .then(() => {
         if (controller.signal.aborted) return;
         configureSession(
           sessionConfiguration,
           routeSessionId,
         );
-        setSessionResolution({ routeKey, error: null });
+        setSessionResolution({
+          routeKey,
+          error: null,
+          isModuleCheck: topicSession.is_module_check,
+        });
       })
       .catch((reason: unknown) => {
         if (controller.signal.aborted) return;
@@ -276,6 +279,7 @@ export function useMasteryStudySession(
     )
       return;
     const destination = new URL(existingMasterySessionRoute(pathId, newSessionId), window.location.origin);
+    if (reviewFolder) destination.searchParams.set("review_folder", reviewFolder);
     router.replace(
       `${destination.pathname}${destination.search}`,
       { scroll: false },
@@ -284,6 +288,7 @@ export function useMasteryStudySession(
     currentRouteKey,
     pathId,
     routeSessionId,
+    reviewFolder,
     router,
     state.masteryPathId,
     state.sessionId,
@@ -310,7 +315,6 @@ export function useMasteryStudySession(
           masteryPathId: state.masteryPathId,
           pathId,
           masterySessionMode: state.masterySessionMode,
-          requestedMode,
         }) ||
         isMasteryDraftSessionReady({
           guard: draftBinding,
@@ -326,13 +330,23 @@ export function useMasteryStudySession(
   // being created.
   const sessionMode: MasteryMode =
     (state.masterySessionMode as MasteryMode | null) || requestedMode;
+  const acceptTopic = useCallback((result: MasteryTopic) => {
+    setTopic((current) => current?.path_id === result.path_id && current.path_revision <= result.path_revision ? result : current);
+  }, []);
 
   return {
+    refreshActivity,
     topic,
     topicError,
     knowledgeBases,
     sessionError,
     sessionLoading,
     sessionMode,
+    isModuleCheckSession:
+      sessionResolution?.routeKey === currentRouteKey &&
+      Boolean(sessionResolution.isModuleCheck),
+    masteryEvents: activity.events,
+    refreshTopic: activity.refresh,
+    acceptTopic,
   };
 }

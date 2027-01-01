@@ -34,6 +34,7 @@ import hashlib
 import logging
 from typing import Any, Sequence
 
+from deeptutor.services.session.answer_attachments import is_answer
 from deeptutor.services.session.protocol import SessionStoreProtocol
 
 logger = logging.getLogger(__name__)
@@ -120,8 +121,7 @@ async def build_inventory(
     current_turn_ordinal: int,
     fresh_attachment_records: Sequence[dict[str, Any]],
     fresh_notebook_records: Sequence[dict[str, Any]],
-    fresh_book_context_text: str,
-    fresh_book_references: Sequence[dict[str, Any]],
+    fresh_book_sections: dict[str, str],
     fresh_history_session_ids: Sequence[Any],
     fresh_question_entry_ids: Sequence[Any],
     fresh_partner_group_references: Sequence[Any] = (),
@@ -144,8 +144,7 @@ async def build_inventory(
         current_turn_ordinal=current_turn_ordinal,
         attachment_records=fresh_attachment_records,
         notebook_records=fresh_notebook_records,
-        book_context_text=fresh_book_context_text,
-        book_references=fresh_book_references,
+        book_sections=fresh_book_sections,
         reading_references=fresh_reading_references,
     )
     # History + question entries are async (per-id store fetches), keep them
@@ -264,8 +263,7 @@ def _add_fresh(
     current_turn_ordinal: int,
     attachment_records: Sequence[dict[str, Any]],
     notebook_records: Sequence[dict[str, Any]],
-    book_context_text: str,
-    book_references: Sequence[dict[str, Any]],
+    book_sections: dict[str, str],
     reading_references: Sequence[dict[str, Any]],
 ) -> None:
     """Add the synchronously-available fresh sources (notebook records,
@@ -286,13 +284,7 @@ def _add_fresh(
             )
         )
 
-    # Books: split the cumulative ``build_book_context`` output by the
-    # ``---`` section separator so each book gets its own ``bk-{book_id}``
-    # sid. The order in ``book_references`` matches the order
-    # ``build_book_context`` produces sections in, so we can zip them.
-    book_sections = _split_book_sections(book_context_text)
-    for ref, section in zip(book_references, book_sections, strict=False):
-        book_id = str(ref.get("book_id") or "").strip()
+    for book_id, section in book_sections.items():
         if not book_id or not section.strip():
             continue
         inv.add(
@@ -314,7 +306,8 @@ def _add_fresh(
     )
 
     for record in attachment_records:
-        if str(record.get("type", "")).lower() == "image":
+        # Inline answers already reach the model through the learner's message.
+        if is_answer(record) or str(record.get("type", "")).lower() == "image":
             continue
         mime = str(record.get("mime_type", "")).lower()
         if mime.startswith(_IMAGE_MIME_PREFIX):
@@ -442,6 +435,14 @@ def _add_fresh_partner_groups(
 # ----- Historical source collection ---------------------------------------
 
 
+def _is_stored_image(attachment: dict[str, Any]) -> bool:
+    """Uploads may omit MIME. Keep an explicit stored MIME authoritative."""
+    mime = str(attachment.get("mime_type") or "").lower()
+    if mime:
+        return mime.startswith(_IMAGE_MIME_PREFIX)
+    return str(attachment.get("type") or "").lower() == "image"
+
+
 async def _collect_from_user_message(
     inv: SourceInventory,
     *,
@@ -459,14 +460,15 @@ async def _collect_from_user_message(
     # Attachments — extracted_text was persisted at upload time, no
     # external lookup needed.
     for att in msg.get("attachments") or []:
+        if is_answer(att):
+            continue
         att_id = str(att.get("id", "") or "").strip()
         if not att_id:
             continue
         sid = f"at-{att_id}"
         if sid in inv:
             continue
-        mime = str(att.get("mime_type", "")).lower()
-        if mime.startswith(_IMAGE_MIME_PREFIX):
+        if _is_stored_image(att):
             continue
         text = str(att.get("extracted_text") or "")
         if not text.strip():
@@ -637,6 +639,25 @@ async def _collect_from_user_message(
 # ----- Lineage walker (branch-safe, store-protocol-compatible) ------------
 
 
+async def _load_source_rows(store: SessionStoreProtocol, session_id: str) -> list[dict[str, Any]]:
+    load = getattr(store, "get_messages_for_sources", None)
+    if not callable(load):
+        load = store.get_messages
+    return await load(session_id)
+
+
+async def records_parents(store: SessionStoreProtocol, session_id: str) -> bool:
+    """Whether a missing parent means "first message" in this session.
+
+    Older PocketBase sessions recorded no parents at all. Everywhere else an
+    answer points at its question.
+    """
+    rows = await _load_source_rows(store, session_id)
+    return all(
+        row.get("parent_message_id") is not None for row in rows if row.get("role") == "assistant"
+    )
+
+
 async def load_source_user_messages(
     store: SessionStoreProtocol,
     session_id: str,
@@ -648,10 +669,7 @@ async def load_source_user_messages(
     supply ordinary message rows. Keep all roles while following parent links,
     including PocketBase's opaque string IDs.
     """
-    load = getattr(store, "get_messages_for_sources", None)
-    if not callable(load):
-        load = store.get_messages
-    all_msgs = await load(session_id)
+    all_msgs = await _load_source_rows(store, session_id)
     if leaf_message_id is None:
         return [msg for msg in all_msgs if msg.get("role") == "user"]
     by_id: dict[str, dict[str, Any]] = {}
@@ -663,7 +681,8 @@ async def load_source_user_messages(
     current: str | None = str(leaf_message_id)
     safety = 10_000
     while current is not None and safety > 0:
-        m = by_id.get(current)
+        # Broken/cyclic parent pointers must not replay an attachment repeatedly.
+        m = by_id.pop(current, None)
         if m is None:
             break
         if m.get("role") == "user":
@@ -723,11 +742,10 @@ async def collect_prior_image_attachments(
         prior_user_messages = await load_source_user_messages(store, session_id, leaf_message_id)
     for msg in reversed(prior_user_messages):
         for att in msg.get("attachments") or []:
-            mime = str(att.get("mime_type", "")).lower()
             url = str(att.get("url", "") or "").strip()
             if not url or url in seen_urls or url in excluded_urls:
                 continue
-            if not mime.startswith(_IMAGE_MIME_PREFIX):
+            if not _is_stored_image(att):
                 continue
             seen_urls.add(url)
             collected.append(
@@ -785,16 +803,6 @@ def _add_reading_sources(
                 first_seen_turn=turn_ordinal,
             )
         )
-
-
-def _split_book_sections(book_context_text: str) -> list[str]:
-    """Split the output of ``build_book_context`` back into per-book
-    sections. ``build_book_context`` joins sections with ``"\\n\\n---\\n\\n"``;
-    we split on the same separator. Returns an empty list when input is
-    empty."""
-    if not book_context_text.strip():
-        return []
-    return [seg for seg in book_context_text.split("\n\n---\n\n") if seg.strip()]
 
 
 def _extract_book_title(section: str, *, fallback: str) -> str:
