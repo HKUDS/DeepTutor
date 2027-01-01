@@ -1366,6 +1366,9 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `GET` | `/api/skills/{name}` |
 | `POST` | `/api/skills/create` |
 | `POST` | `/api/skills/install` |
+| `GET` | `/api/skills/{name}/share` |
+| `POST` | `/api/skills/{name}/share/suggest` |
+| `POST` | `/api/skills/{name}/share` |
 | `PUT` | `/api/skills/{name}` |
 | `DELETE` | `/api/skills/{name}` |
 

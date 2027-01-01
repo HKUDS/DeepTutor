@@ -9,6 +9,7 @@ import asyncio
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
+import errno
 import json
 import logging
 import mimetypes
@@ -899,6 +900,29 @@ def _sanitize_rel_subdir(rel_path: str | None) -> str:
         return DocumentValidator.sanitize_relative_dir(rel_path, normalize=False)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid folder path") from exc
+
+
+def _normalize_source_rel_path(rel_path: str | None) -> str:
+    """Return a safe POSIX relative source path without altering stored names.
+
+    Unlike ``_sanitize_rel_subdir`` (used when creating destination folders),
+    moving an existing entry must preserve leading/trailing spaces, leading
+    dots, exact Unicode spelling, and full filename length so lookup and
+    journal retries address the exact stored path rather than a sibling.
+    """
+    if not rel_path or not str(rel_path).strip():
+        return ""
+    raw = str(rel_path)
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in raw):
+        raise HTTPException(status_code=400, detail="Invalid source path")
+    parts: list[str] = []
+    for seg in raw.replace("\\", "/").split("/"):
+        if seg in ("", "."):
+            continue
+        if seg.strip() in ("", ".", ".."):
+            raise HTTPException(status_code=400, detail="Invalid source path")
+        parts.append(seg)
+    return "/".join(parts)
 
 
 def _safe_join_raw(raw_dir: Path, rel_path: str) -> Path:
@@ -4077,7 +4101,7 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
 
     raw_dir = kb_dir / "raw"
 
-    source_rel = _sanitize_rel_subdir(payload.source)
+    source_rel = _normalize_source_rel_path(payload.source)
     if not source_rel:
         raise HTTPException(status_code=400, detail="Source path is required")
     requested_dest = _sanitize_rel_subdir(payload.dest_folder)
@@ -4100,8 +4124,14 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
         # A fresh move names its source exactly. Once that path is gone, a
         # retry must not pick a sibling that differs only in Unicode form.
         dest_folder = _existing_rel_path(raw_dir, requested_dest)
-    src = _safe_join_raw(raw_dir, source_rel)
-    if pending is None and src.exists():
+    try:
+        src = _safe_join_raw(raw_dir, source_rel)
+        source_exists = src.exists()
+    except OSError as exc:
+        if exc.errno == errno.ENAMETOOLONG:
+            raise HTTPException(status_code=404, detail="Source not found") from exc
+        raise
+    if pending is None and source_exists:
         _existing_rel_path(raw_dir, source_rel, exact=True)
 
     dest_dir = _safe_join_raw(raw_dir, dest_folder) if dest_folder else raw_dir.resolve()

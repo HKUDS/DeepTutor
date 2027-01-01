@@ -14,6 +14,7 @@ from deeptutor.services.videogen.adapters.atlascloud import AtlasCloudVideogenAd
 from deeptutor.services.videogen.adapters.dashscope import DashScopeVideogenAdapter
 from deeptutor.services.videogen.adapters.gemini import GeminiVideogenAdapter
 from deeptutor.services.videogen.adapters.minimax import MiniMaxVideogenAdapter
+from deeptutor.services.videogen.adapters.modelflare import ModelflareVideogenAdapter
 from deeptutor.services.videogen.adapters.openrouter import OpenRouterVideogenAdapter
 from deeptutor.services.videogen.adapters.siliconflow import SiliconFlowVideogenAdapter
 from deeptutor.services.videogen.adapters.tencent import TencentVideogenAdapter
@@ -28,6 +29,7 @@ VIDEOGEN_ADAPTERS: dict[str, BaseVideogenAdapter] = {
     "dashscope": DashScopeVideogenAdapter(),
     "gemini": GeminiVideogenAdapter(),
     "minimax": MiniMaxVideogenAdapter(),
+    "modelflare": ModelflareVideogenAdapter(),
     "openrouter": OpenRouterVideogenAdapter(),
     "siliconflow": SiliconFlowVideogenAdapter(),
     "tencent": TencentVideogenAdapter(),

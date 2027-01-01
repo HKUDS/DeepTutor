@@ -20,16 +20,12 @@ import importlib.util
 import json
 import os
 import re
+import sys
 import tempfile
 import threading
 import time
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
-
-try:  # pragma: no cover - Windows fallback path
-    import fcntl
-except ImportError:  # pragma: no cover
-    fcntl = None
 
 import httpx
 from loguru import logger
@@ -651,17 +647,33 @@ class MSTeamsChannel(BaseChannel):
     def _refs_file_lock(self):
         """Cross-process lock while merging and writing refs state."""
         self._refs_path.parent.mkdir(parents=True, exist_ok=True)
-        lock_fp = self._refs_lock_path.open("a+", encoding="utf-8")
-        try:
-            if fcntl is not None:
+        with self._refs_lock_path.open("a+b") as lock_fp:
+            # ``fcntl`` is unavailable on Windows. Without its lock there, two
+            # processes saving at once each merged the same disk state and the
+            # later write dropped the other's conversations. Windows takes a
+            # byte-range lock on the same file instead; the OS-specific module
+            # is imported where it is used so importing this module is portable.
+            lock_fp.seek(0, 2)
+            if lock_fp.tell() == 0:
+                lock_fp.write(b"\0")
+                lock_fp.flush()
+            lock_fp.seek(0)
+            if sys.platform == "win32":  # pragma: no cover - covered via platform simulation
+                import msvcrt
+
+                msvcrt.locking(lock_fp.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+
                 fcntl.flock(lock_fp.fileno(), fcntl.LOCK_EX)
-            yield
-        finally:
             try:
-                if fcntl is not None:
-                    fcntl.flock(lock_fp.fileno(), fcntl.LOCK_UN)
+                yield
             finally:
-                lock_fp.close()
+                lock_fp.seek(0)
+                if sys.platform == "win32":  # pragma: no cover - covered via simulation
+                    msvcrt.locking(lock_fp.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(lock_fp.fileno(), fcntl.LOCK_UN)
 
     def _is_webchat_service_url(self, service_url: str) -> bool:
         """Return True when service URL points to unsupported Bot Framework Web Chat."""

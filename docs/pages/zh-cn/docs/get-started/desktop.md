@@ -59,8 +59,8 @@ DeepTutor 提供的是学习界面与工具，回答问题需要接上一个 **A
 
 - **方式 A：使用已有账号登录（不用找密钥）**
   如果你有带 Codex 权限的 ChatGPT 账号、GitHub Copilot 账号或 CodeBuddy 账号，选择 **OpenAI Codex**、**GitHub Copilot** 或 **CodeBuddy/WorkBuddy**，按提示在浏览器完成登录授权。看到 **Authentication received. You can return to DeepTutor.** 后返回应用。
-- **方式 B：填写 API Key（支持 DeepTutor、ModelGo、SiliconFlow、DeepSeek、OpenAI、通义千问等）**
-  1. 选择签发密钥的平台——**DeepTutor** 作为优先提供方与 **ModelGo**、**SiliconFlow** 一同列在最前，下方涵盖 **DeepSeek**、**OpenAI**、**DashScope (Qwen)** 等主流平台。列表里没有时，选择 **Custom（自定义）** 并填写接口地址。
+- **方式 B：填写 API Key（支持 DeepTutor、ModelGo、Modelflare、SiliconFlow、DeepSeek、OpenAI、通义千问等）**
+  1. 选择签发密钥的平台——**DeepTutor** 作为优先提供方与 **ModelGo**、**Modelflare**、**SiliconFlow** 一同列在最前，下方涵盖 **DeepSeek**、**OpenAI**、**DashScope (Qwen)** 等主流平台。列表里没有时，选择 **Custom（自定义）** 并填写接口地址。
   2. 粘贴 **API key**（这是给程序用的访问密钥，不是账号登录密码；不要在截图或群聊中泄露）。
   3. 点击 **Check and continue（检测并继续）**。DeepTutor 会检测密钥、保存可复用的供应商连接，并自动发现可用模型。如果检测没有通过，而你清楚原因，可以点击 **Save anyway（仍然保存）**。
 
