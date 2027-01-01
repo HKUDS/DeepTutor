@@ -2814,13 +2814,14 @@ def _assess_next_move(mastered: bool, next_step: dict, *, passed: bool = True) -
     which leaves the learner nothing to answer.
     """
     if not passed and mastered:
-        # #4211: a failed re-assessment keeps the gate cleared (the earlier
-        # answer earned it), so never credit this attempt with the pass.
+        # #4211: a failed re-assessment keeps the gate cleared — by earlier
+        # evidence or a learner override — so never credit this attempt with
+        # the pass.
         return (
-            "This attempt did not pass; the objective's gate was already cleared "
-            "by an earlier answer. Explain what was wrong or missing in this "
-            "attempt (for a partial result, name the missing part) and do not "
-            "claim this attempt cleared the gate."
+            "This attempt did not pass. The objective was already marked as "
+            "mastered, so its gate stays cleared: explain what was wrong or "
+            "missing in this attempt (for a partial result, name the missing "
+            "part) and do not claim this attempt cleared the gate."
         )
     if not mastered:
         return (
