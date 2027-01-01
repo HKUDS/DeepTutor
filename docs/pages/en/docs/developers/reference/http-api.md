@@ -1195,6 +1195,7 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `DELETE` | `/api/sessions/{session_id}/purge` |
 | `PUT` | `/api/sessions/{session_id}/branch-selection` |
 | `DELETE` | `/api/sessions/{session_id}/messages/{message_id}` |
+| `POST` | `/api/sessions/{session_id}/attachments/{attachment_id}/skill` |
 | `POST` | `/api/sessions/{session_id}/quiz-results` |
 
 #### `settings:public_router` — `/api/settings` · public
@@ -1365,6 +1366,9 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `GET` | `/api/skills/{name}` |
 | `POST` | `/api/skills/create` |
 | `POST` | `/api/skills/install` |
+| `GET` | `/api/skills/{name}/share` |
+| `POST` | `/api/skills/{name}/share/suggest` |
+| `POST` | `/api/skills/{name}/share` |
 | `PUT` | `/api/skills/{name}` |
 | `DELETE` | `/api/skills/{name}` |
 
