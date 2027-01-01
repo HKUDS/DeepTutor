@@ -10,6 +10,7 @@ import wave
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+import httpx
 import pytest
 from starlette.requests import ClientDisconnect, Request
 
@@ -118,6 +119,68 @@ def test_tts_file_only_adapter_serves_the_negotiated_request_once(client, monkey
     assert calls == ["hello"]
     assert response.headers["content-type"] == "audio/mpeg"
     assert response.content == b"mp3"
+
+
+@pytest.mark.parametrize(
+    "expected_chunks",
+    [
+        ("a" * 600,),
+        ("a" * 600, "b"),
+        ("中" * 290 + "。", "后" * 60 + "。"),
+    ],
+    ids=["at-limit", "long-word", "chinese-sentences"],
+)
+def test_qwen3_read_aloud_respects_provider_text_limit(client, monkeypatch, expected_chunks):
+    from deeptutor.services.config import provider_runtime
+    from deeptutor.services.voice.audio import pcm_to_wav
+    from deeptutor.services.voice.config import TTSConfig
+
+    config = TTSConfig(
+        model="qwen3-tts-flash",
+        adapter="dashscope",
+        base_url="https://dashscope.example.test/api/v1",
+        response_format="wav",
+        voice="Cherry",
+    )
+    monkeypatch.setattr(provider_runtime, "resolve_tts_runtime_config", lambda **_: config)
+    submitted = []
+    audio_frames = []
+
+    def provider(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            payload = json.loads(request.content)
+            text = payload["input"]["text"]
+            submitted.append(text)
+            if sum(2 if char in "中后" else 1 for char in text) > 600:
+                return httpx.Response(400, json={"code": "InvalidParameter"})
+            assert payload["model"] == config.model
+            assert payload["input"]["voice"] == "Cherry"
+            url = f"https://audio.example.test/{len(submitted)}.wav"
+            return httpx.Response(200, json={"output": {"audio": {"url": url}}})
+        frames = len(submitted).to_bytes(2, "little") * 5
+        audio_frames.append(frames)
+        return httpx.Response(
+            200, content=pcm_to_wav(frames), headers={"content-type": "audio/wav"}
+        )
+
+    original_client = httpx.AsyncClient
+    transport = httpx.MockTransport(provider)
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kwargs: original_client(transport=transport, **kwargs)
+    )
+    response = client.post(
+        "/api/voice/tts",
+        json={"text": "".join(expected_chunks)},
+        headers={"Accept": "application/x-ndjson, audio/*"},
+    )
+
+    assert response.status_code == 200
+    assert tuple(submitted) == expected_chunks
+    assert response.headers["content-type"] == "audio/wav"
+    with wave.open(io.BytesIO(response.content), "rb") as wav:
+        assert wav.getframerate() == 24000
+        assert wav.getnframes() == 5 * len(expected_chunks)
+        assert wav.readframes(wav.getnframes()) == b"".join(audio_frames)
 
 
 @pytest.mark.parametrize(
@@ -268,3 +331,19 @@ def test_stt_rejects_empty_upload(client: TestClient) -> None:
         files={"file": ("empty.webm", b"", "audio/webm")},
     )
     assert resp.status_code == 400
+
+
+@pytest.mark.parametrize("second", ["mp3", "different-rate"])
+def test_qwen3_rejects_incompatible_clips(second):
+    from deeptutor.services.voice.adapters.dashscope import _join_wav_clips
+    from deeptutor.services.voice.audio import pcm_to_wav
+    from deeptutor.services.voice.base import VoiceProviderError
+
+    pcm = bytes(40)
+    clips = [(pcm_to_wav(pcm), "audio/wav")]
+    if second == "mp3":
+        clips.append((b"ID3" + pcm, "audio/mpeg"))
+    else:
+        clips.append((pcm_to_wav(pcm, sample_rate=16000), "audio/wav"))
+    with pytest.raises(VoiceProviderError, match="Could not join DashScope WAV clips"):
+        _join_wav_clips(clips)
