@@ -11,6 +11,7 @@ test("attachment selection applies type, per-file, and total limits once", () =>
   const result = selectAttachmentFiles(
     [
       file("notes.txt", 4, "text/plain"),
+      file("skill.zip", 1, "application/x-zip-compressed"),
       file("script.exe", 1, "application/x-msdownload"),
       file("large.pdf", 11, "application/pdf"),
       file("more.txt", 4, "text/plain"),
@@ -21,7 +22,7 @@ test("attachment selection applies type, per-file, and total limits once", () =>
 
   assert.deepEqual(
     result.accepted.map((item) => item.name),
-    ["notes.txt"],
+    ["notes.txt", "skill.zip"],
   );
   assert.deepEqual(result.rejected, [
     { name: "script.exe", reason: "unsupported" },

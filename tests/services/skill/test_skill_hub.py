@@ -228,6 +228,18 @@ def test_extract_skill_zip_preserves_dirs_and_blocks_traversal(tmp_path: Path) -
         _extract_skill_zip(evil, tmp_path / "out2")
 
 
+def test_extract_skill_zip_takes_one_folder_and_measures_only_that(tmp_path: Path) -> None:
+    pack = tmp_path / "pack.zip"
+    crowd = {f"other/{index}.md": "x" for index in range(700)}
+    pack.write_bytes(_zip_bytes({"one/SKILL.md": "x", "one-more/SKILL.md": "y", **crowd}))
+
+    _extract_skill_zip(pack, tmp_path / "one", folder="one")
+    assert [p.name for p in (tmp_path / "one").iterdir()] == ["one"]
+
+    with pytest.raises(SkillImportError, match="too many"):
+        _extract_skill_zip(pack, tmp_path / "all")
+
+
 # ── ClawHubProvider over MockTransport ───────────────────────────────────
 
 

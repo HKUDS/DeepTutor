@@ -59,6 +59,7 @@ import zipfile
 import httpx
 
 from deeptutor.services.path_service import get_path_service
+from deeptutor.utils.archive_digest import member_path
 
 from .service import SkillImportError, SkillInstallResult, SkillService
 
@@ -207,7 +208,7 @@ def _owner_handle_from_row(row: dict[str, Any]) -> str:
 # ── safe archive extraction (directory-preserving) ──────────────────────
 
 
-def _extract_skill_zip(zip_path: Path, dest: Path) -> None:
+def _extract_skill_zip(zip_path: Path, dest: Path, *, folder: str = "") -> None:
     """Extract a package zip preserving subdirectories, defensively.
 
     Unlike the KB upload extractor (:func:`safe_extract_zip`), which sanitises
@@ -217,6 +218,9 @@ def _extract_skill_zip(zip_path: Path, dest: Path) -> None:
     traversal segment rejects the whole package. Bomb guards mirror the
     extractor's posture. Members are streamed through ``ZipFile.open``, so no
     permission bits or links materialise.
+
+    ``folder`` limits extraction, and the size limits, to one folder of the
+    archive: a download may hold many skills when only one is wanted.
     """
     dest.mkdir(parents=True, exist_ok=True)
     dest_root = dest.resolve()
@@ -226,16 +230,17 @@ def _extract_skill_zip(zip_path: Path, dest: Path) -> None:
     except zipfile.BadZipFile as exc:
         raise SkillImportError(f"Downloaded package is not a valid zip: {exc}") from exc
     with archive:
-        members = [info for info in archive.infolist() if not info.is_dir()]
-        if len(members) > _ZIP_MAX_ENTRIES:
-            raise SkillImportError("Package archive has too many entries.")
-        for info in members:
+        members: list[tuple[zipfile.ZipInfo, str, Path]] = []
+        for info in archive.infolist():
             raw = info.filename.replace("\\", "/")
             rel = Path(raw)
             if rel.is_absolute() or ".." in rel.parts:
                 raise SkillImportError(f"Illegal path in package archive: {raw}")
-            if raw.startswith("__MACOSX/") or rel.name.startswith("."):
-                continue
+            if member_path(info) is not None and rel.is_relative_to(folder):
+                members.append((info, raw, rel))
+        if len(members) > _ZIP_MAX_ENTRIES:
+            raise SkillImportError("Package archive has too many entries.")
+        for info, raw, rel in members:
             if info.file_size > _ZIP_MAX_ENTRY_BYTES:
                 raise SkillImportError(f"Package entry too large: {raw}")
             if info.compress_size > 0:

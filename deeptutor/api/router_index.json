@@ -82,7 +82,7 @@
       "sha256": "5648a3e67efdd1162e0334f91c868832439b83147599f311d312d6e65393cc22"
     },
     "partners.py": {
-      "sha256": "ae0cf796a52e405069636d85a4c82ab0386514848fc0eeb32db22df0afbd69ea"
+      "sha256": "f46438bfe9db8631cc4f8fbb57d7475dfc8bbb5068107c91939060a305b96bbd"
     },
     "personas.py": {
       "sha256": "02173860034f5eff0f99551169ea9a50031bcd02c955defef02f1ab4a282f041"
@@ -112,7 +112,7 @@
       "sha256": "b91525221c3423e2ee2ce4f9a33487705c806b7a9738d6832f0ad286eda8ca8c"
     },
     "sessions.py": {
-      "sha256": "09473e8891df75ab1418dca1f36a5a00cad6cceb4fc919a57b80ae1400f41798"
+      "sha256": "6cb78392e1d44eb9293e57b476d8247e4936647f70ec0854c555932f344ca1bc"
     },
     "settings.py": {
       "sha256": "c85f55459ab84f734e1824b3d49380765f58d9e48d1afa7a61f14accf636bae9"
@@ -3780,6 +3780,14 @@
         "kind": "http",
         "methods": [
           "DELETE"
+        ]
+      },
+      {
+        "path": "/{session_id}/attachments/{attachment_id}/skill",
+        "name": "install_skill_from_attachment",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       },
       {
