@@ -113,6 +113,25 @@ test("apiFetch does NOT redirect on 401 when auth is disabled (default)", async 
   }
 });
 
+test("partner directory and navigation requests keep the existing 401 redirect once auth is enabled", async () => {
+  const { requestJson, setRuntimeAuthEnabled } = await loadApiModule();
+  setRuntimeAuthEnabled(true);
+  const restore = stubFetch(jsonResponse(401, { detail: "unauthorized" }));
+  try {
+    for (const endpoint of ["/api/partners", "/api/partner-groups", "/api/partners/navigation"]) {
+      const win = installWindow("/partners", "?view=all", "#groups");
+      let rejected: unknown;
+      void requestJson(endpoint).catch((error) => { rejected = error; });
+      await tick();
+      assert.equal(rejected, undefined);
+      assert.equal(win.redirectedTo(), "/login?next=%2Fpartners%3Fview%3Dall%23groups");
+    }
+  } finally {
+    restore();
+    clearWindow();
+  }
+});
+
 test("apiFetch does NOT redirect on 401 when skipAuthRedirect is set", async () => {
   // Regression guard: the login endpoint returns 401 for wrong credentials, and
   // that must reach the caller as an inline error instead of reloading the page.
