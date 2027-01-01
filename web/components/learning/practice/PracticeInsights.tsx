@@ -24,6 +24,7 @@ const SOURCES: Record<string, string> = {
   immersive_reading: "Immersive Reading",
   partner_chat: "Partner Chat",
   import: "Imported",
+  manual: "Manual",
 };
 const number = (value: number) => value.toLocaleString();
 const dateLabel = (date: string) =>

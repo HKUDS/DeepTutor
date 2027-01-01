@@ -12,11 +12,41 @@ drive runtime composition.
 
 from __future__ import annotations
 
+import pytest
+
 from deeptutor.agents.research.request_config import (
+    MAX_CONFIRMED_SUBTOPICS,
     build_research_execution_policy,
     build_research_runtime_config,
     validate_research_request_config,
 )
+from deeptutor.runtime.request_contracts import validate_capability_config
+
+
+def _outline_request(count: int) -> dict:
+    return {
+        "mode": "report",
+        "depth": "quick",
+        "confirmed_outline": [{"title": f"Topic {n}"} for n in range(count)],
+    }
+
+
+def test_confirmed_outline_accepts_the_limit_unchanged() -> None:
+    config = validate_capability_config("deep_research", _outline_request(MAX_CONFIRMED_SUBTOPICS))
+
+    assert [item["title"] for item in config["confirmed_outline"]] == [
+        f"Topic {n}" for n in range(12)
+    ]
+
+
+def test_confirmed_outline_over_the_limit_is_refused_not_cut() -> None:
+    """Turn admission runs this validator, so no turn or model call starts."""
+    request = _outline_request(MAX_CONFIRMED_SUBTOPICS + 1)
+
+    with pytest.raises(ValueError, match="has 13 sub-topics.*at most 12"):
+        validate_capability_config("deep_research", request)
+
+    assert len(request["confirmed_outline"]) == 13
 
 
 def test_validate_research_request_config_accepts_minimal_payload() -> None:

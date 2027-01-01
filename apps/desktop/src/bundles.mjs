@@ -2,12 +2,37 @@ import { createHash, verify } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createReadStream } from 'node:fs';
-import { readFile, mkdir, realpath, rename, rm, access, writeFile } from 'node:fs/promises';
+import { readFile, mkdir, mkdtemp, realpath, rename, rm, access, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { runtimeLayout, systemTar } from './platform.mjs';
 
 const TAR_DIAGNOSTIC_CHARS = 8192;
+// Windows refuses to rename a directory while a file inside it is open without
+// delete sharing. Antivirus and search indexers hold such handles on the
+// executables that were just extracted and release them within moments, so a
+// transient EPERM/EBUSY/EACCES from the final move must not fail startup.
+const TRANSIENT_RENAME_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
+const RENAME_RETRY_DELAYS_MS = [100, 250, 500, 1000, 2000, 4000];
+
+/**
+ * Move the staging directory into place, retrying briefly while Windows
+ * reports a transient sharing or access error. Any other error, or a lock that
+ * outlives the retry schedule, is thrown as before.
+ */
+export async function renameWithRetry(from, to, {
+  move = rename, wait = delay => new Promise(resolve => setTimeout(resolve, delay)), delays = RENAME_RETRY_DELAYS_MS,
+} = {}) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await move(from, to);
+      return;
+    } catch (error) {
+      if (!TRANSIENT_RENAME_CODES.has(error?.code) || attempt >= delays.length) throw error;
+      await wait(delays[attempt]);
+    }
+  }
+}
 
 export function canonicalManifest(manifest) {
   return JSON.stringify(Object.fromEntries(Object.entries(manifest).filter(([key]) => key !== 'signature').sort(([a], [b]) => a.localeCompare(b))));
@@ -33,7 +58,13 @@ export function verifyManifest(manifest, publicKey, architecture = process.arch,
  * the runtime from the bundled seed instead of starting from a damaged file.
  */
 export async function verifiedInstalledManifest(file, publicKey) {
-  try { return verifyManifest(JSON.parse(await readFile(file, 'utf8')), publicKey); }
+  let content;
+  try { content = await readFile(file, 'utf8'); }
+  catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+  try { return verifyManifest(JSON.parse(content), publicKey); }
   catch { return null; }
 }
 
@@ -93,18 +124,15 @@ export async function sha256(filename) {
 export async function installBundle(manifestFile, root, publicKey, progress = () => {}) {
   const manifest = verifyManifest(JSON.parse(await readFile(manifestFile, 'utf8')), publicKey);
   const destination = path.join(root, 'runtimes', manifest.runtimeId);
-  try {
-    const existing = JSON.parse(await readFile(path.join(destination, 'installed.json'), 'utf8'));
-    if (existing.sha256 === manifest.sha256 && existing.signature === manifest.signature) {
+  const existing = await verifiedInstalledManifest(path.join(destination, 'installed.json'), publicKey);
+  if (existing) {
+    if (existing.sha256 !== manifest.sha256 || existing.signature !== manifest.signature) {
+      throw new Error('A different core is already installed under this runtime ID; use a new runtime ID');
+    }
+    try {
       await checkLayout(destination);
       return { manifest, destination };
-    }
-    throw new Error('A different core is already installed under this runtime ID; use a new runtime ID');
-  } catch (error) {
-    // A missing or unparsable manifest both mean "this runtime is not installed
-    // here", so the signed bundle can reinstall it. Anything else -- such as a
-    // different core already using this runtime ID -- must still fail loudly.
-    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+    } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
   progress('verifying');
   const archive = path.join(path.dirname(manifestFile), manifest.archive);
@@ -118,11 +146,23 @@ export async function installBundle(manifestFile, root, publicKey, progress = ()
     await extractArchive(archive, staging);
     await checkLayout(staging);
     await writeFile(path.join(staging, 'installed.json'), JSON.stringify(manifest, null, 2));
-    // Windows cannot rename a directory over an existing one (EPERM). Only the
-    // completed, verified staging copy replaces the damaged install, and only
-    // after everything above succeeded.
-    await rm(destination, { recursive: true, force: true });
-    await rename(staging, destination);
+    // Keep the old directory intact until the verified replacement is in place.
+    const backup = await mkdtemp(path.join(root, 'runtimes', '.repair-'));
+    const previous = path.join(backup, 'previous');
+    let moved = false;
+    try {
+      try {
+        await renameWithRetry(destination, previous);
+        moved = true;
+      } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      await renameWithRetry(staging, destination);
+    } catch (error) {
+      // Leave the backup available if rollback itself fails.
+      if (moved) await renameWithRetry(previous, destination);
+      await rm(backup, { recursive: true, force: true });
+      throw error;
+    }
+    await rm(backup, { recursive: true, force: true });
     return { manifest, destination };
   } catch (error) {
     await rm(staging, { recursive: true, force: true });

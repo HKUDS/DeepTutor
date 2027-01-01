@@ -199,7 +199,7 @@ def test_move_reports_name_conflict_without_touching_either_catalog(as_user):
 def test_failed_publish_restores_source_destination_and_assignment(
     as_user, monkeypatch, return_move
 ):
-    from deeptutor.services.workspace import kb_move
+    from deeptutor.services.config import kb_catalog
 
     with as_user("alice"):
         _make_kb("atlas", b"source")
@@ -216,7 +216,7 @@ def test_failed_publish_restores_source_destination_and_assignment(
         with workspace_context(source_workspace_id):
             source_config = current_kb_manager().config_file
         aliases_before = move_aliases()
-        original = kb_move.atomic_write_json
+        original = kb_catalog.atomic_write_json
         failed = False
 
         def fail_once(path, payload):
@@ -227,7 +227,7 @@ def test_failed_publish_restores_source_destination_and_assignment(
                 raise OSError("injected write failure")
             original(path, payload)
 
-        monkeypatch.setattr(kb_move, "atomic_write_json", fail_once)
+        monkeypatch.setattr(kb_catalog, "atomic_write_json", fail_once)
         with pytest.raises(OSError, match="injected"):
             move_kb(old_id, destination)
         assert "atlas" in json.loads(source_config.read_text())["knowledge_bases"]
@@ -505,7 +505,7 @@ async def test_create_destination_overrides_library_scope(as_user, monkeypatch):
         destination = ContentWorkspaceService().create_workspace("Research")["workspace_id"]
         seen = []
 
-        async def fake_create(*_args):
+        async def fake_create(*_args, **_kwargs):
             seen.append(knowledge._current_kb_base_dir())
             return {"name": "new"}
 

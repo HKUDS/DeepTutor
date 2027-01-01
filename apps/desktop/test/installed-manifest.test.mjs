@@ -39,7 +39,7 @@ async function fixture({ installed } = {}) {
     await mkdir(destination, { recursive: true });
     await writeFile(path.join(destination, 'installed.json'), installed);
   }
-  return { root, publicKey, manifestFile };
+  return { root, publicKey, privateKey, manifestFile };
 }
 
 async function realBundle({ installed } = {}) {
@@ -79,10 +79,19 @@ test('a missing installed manifest still reinstalls', async () => {
   await assert.rejects(installBundle(manifestFile, root, publicKey), /checksum does not match/);
 });
 
-test('a different core under the same runtime id is still rejected', async () => {
-  const { root, publicKey, manifestFile } = await fixture({
-    installed: JSON.stringify({ ...manifest(), signature: 'b'.repeat(88) }),
+for (const installed of ['null', '{}', JSON.stringify({ ...manifest(), signature: 'A'.repeat(88) })]) {
+  test(`invalid installed metadata can be repaired: ${installed.slice(0, 12)}`, async () => {
+    const { root, publicKey, manifestFile, signed } = await realBundle({ installed });
+    const { destination } = await installBundle(manifestFile, root, publicKey);
+    assert.deepEqual(await verifiedInstalledManifest(path.join(destination, 'installed.json'), publicKey), signed);
   });
+}
+
+test('a different verified core under the same runtime id is still rejected', async () => {
+  const { root, publicKey, privateKey, manifestFile } = await fixture({ installed: '{}' });
+  const body = manifest({ sha256: 'b'.repeat(64) });
+  const signature = sign(null, Buffer.from(canonicalManifest(body)), privateKey).toString('base64');
+  await writeFile(path.join(root, 'runtimes', body.runtimeId, 'installed.json'), JSON.stringify({ ...body, signature }));
   await assert.rejects(installBundle(manifestFile, root, publicKey), /different core is already installed/);
 });
 
