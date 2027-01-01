@@ -7496,5 +7496,11 @@
   "Explanation still open": "Пояснення ще потрібне",
   "Current objective: {{pct}}% of the {{target}}% needed": "Поточна ціль: {{pct}}% із потрібних {{target}}%",
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor виповнився рік. Дякуємо, що навчаєтеся з нами.",
-  "Hide the anniversary effect": "Приховати ефект річниці"
+  "Hide the anniversary effect": "Приховати ефект річниці",
+  "0 results": "0 результатів",
+  "Close search": "Закрити пошук",
+  "Find in document": "Пошук у документі",
+  "Find in document (Ctrl+F)": "Пошук у документі (Ctrl+F)",
+  "Next match": "Наступний збіг",
+  "Previous match": "Попередній збіг"
 }
