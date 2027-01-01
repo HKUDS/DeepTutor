@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Projectile motion & velocity vectors",
+  "name_zh": "抛体运动与矢量分解",
+  "summary": "Tune launch angle, speed, and planet gravity to decompose projectile velocity into vx and vy while inspecting peak height and range.",
+  "summary_zh": "调节发射角、初速度与星球重力，实时分解抛体速度矢量 vx 与 vy，观察最大高度、射程与飞行轨迹。",
+  "category": "stem",
+  "tags": ["physics", "kinematics", "projectile", "vectors", "抛体运动", "物理", "矢量分解"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

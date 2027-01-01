@@ -80,7 +80,7 @@ test("resetting the cache drops the previous account's rows", async () => {
   const first = renderHook(() => useChatWorkspaces());
   await waitFor(() => expect(first.result.current.workspaces).toHaveLength(1));
 
-  resetChatWorkspacesCache();
+  act(resetChatWorkspacesCache);
   first.unmount();
 
   listWorkspaces.mockReturnValue(new Promise(() => {}));

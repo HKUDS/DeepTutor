@@ -15,6 +15,7 @@ const draftLocation = vi.hoisted(() => ({
   current: { workspaceId: "ws_test", pathname: "/chat" },
 }));
 
+vi.mock("@/hooks/useAuthStatus", () => ({ useAuthStatus: () => ({ learningPolicy: null }) }));
 vi.mock("@/lib/workspace-drafts", () => ({
   currentWorkspaceDraftLocation: () => draftLocation.current,
   readWorkspaceDraft: drafts.read,
@@ -101,7 +102,6 @@ function Harness({
       onSelectAgentsPicker={() => {}}
       onSelectQuestionBankPicker={() => {}}
       onSelectPersonaPicker={() => {}}
-      onSelectMemoryPicker={() => {}}
       onClearPersona={() => {}}
       onToggleMemoryFile={() => {}}
       onSend={onSend}

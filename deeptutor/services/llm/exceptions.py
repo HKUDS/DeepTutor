@@ -13,6 +13,11 @@ class LLMError(Exception):
 
     # Any mapped failure can interrupt a stream after a delta reached the reader.
     partial_response: bool = False
+    # Finished copy for the reader. ``str(exc)`` adds provider and status
+    # prefixes for logs, which this sentence already states.
+    user_message: str = ""
+    # Structured facts about a provider failure that are safe to show.
+    provider_failure: dict[str, object] | None = None
 
     def __init__(
         self,

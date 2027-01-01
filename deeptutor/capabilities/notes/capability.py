@@ -104,6 +104,7 @@ class NotesCapability:
                 **kwargs,
                 "_note_document_id": context.metadata.get("note_document_id", ""),
                 "_note_read_state": context.metadata.setdefault("_note_read_state", {}),
+                "_session_id": str(getattr(context, "session_id", "") or ""),
             }
         return kwargs
 
