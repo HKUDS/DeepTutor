@@ -53,8 +53,8 @@ def _handoff_client(
     else:
         monkeypatch.setattr(
             auth_service,
-            "_load_users",
-            lambda: {"alice": {"id": "u-alice", "role": "user"}},
+            "_load_user",
+            {"alice": {"id": "u-alice", "role": "user"}}.get,
         )
         bearer = auth_service.create_token("alice", "user", "u-alice")
 

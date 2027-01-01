@@ -11125,6 +11125,50 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/skills/{name}/share": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /**
+     * Review Skill Share
+     * @description What sharing would publish. Nothing leaves this installation.
+     */
+    readonly get: operations["review_skill_share_api_skills__name__share_get"];
+    readonly put?: never;
+    /**
+     * Share Skill To Eduhub
+     * @description Publish the skill for review, under the connected GitHub name.
+     */
+    readonly post: operations["share_skill_to_eduhub_api_skills__name__share_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/skills/{name}/share/suggest": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /**
+     * Suggest Skill Card
+     * @description Let the user's model write a first version of the catalog entry.
+     */
+    readonly post: operations["suggest_skill_card_api_skills__name__share_suggest_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/skills/create": {
     readonly parameters: {
       readonly query?: never;
@@ -18858,6 +18902,89 @@ export interface components {
       /** Schema Version */
       readonly schema_version: string;
     };
+    /**
+     * ShareCard
+     * @description The catalog entry as its author approved it.
+     */
+    readonly ShareCard: {
+      /**
+       * Category
+       * @enum {string}
+       */
+      readonly category:
+        "academics" | "skills-interests" | "educators" | "companions";
+      /** License */
+      readonly license: string;
+      /** Name */
+      readonly name: string;
+      /**
+       * Name Zh
+       * @default
+       */
+      readonly name_zh: string;
+      /** Summaries */
+      readonly summaries?: {
+        readonly [key: string]: string;
+      };
+      /** Summary */
+      readonly summary: string;
+      /** Tags */
+      readonly tags?: readonly string[];
+    };
+    /**
+     * ShareReview
+     * @description What sharing would publish, and what stands in the way.
+     */
+    readonly ShareReview: {
+      /** Files */
+      readonly files: readonly string[];
+      /** Fits */
+      readonly fits: boolean;
+      /** Keys */
+      readonly keys: readonly string[];
+      /** Left Out */
+      readonly left_out: readonly string[];
+      /** License */
+      readonly license: string;
+      /** Name */
+      readonly name: string;
+      /** Origin */
+      readonly origin: string;
+    };
+    /**
+     * ShareSuggestion
+     * @description A first version of the entry, for its author to check and change.
+     */
+    readonly ShareSuggestion: {
+      /**
+       * Category
+       * @default
+       */
+      readonly category: string;
+      /**
+       * Name
+       * @default
+       */
+      readonly name: string;
+      /**
+       * Name Zh
+       * @default
+       */
+      readonly name_zh: string;
+      /** Notes */
+      readonly notes?: readonly string[];
+      /** Summaries */
+      readonly summaries?: {
+        readonly [key: string]: string;
+      };
+      /**
+       * Summary
+       * @default
+       */
+      readonly summary: string;
+      /** Tags */
+      readonly tags?: readonly string[];
+    };
     /** SidebarDescriptionUpdate */
     readonly SidebarDescriptionUpdate: {
       /** Description */
@@ -19037,6 +19164,14 @@ export interface components {
       readonly id: string;
       /** Status */
       readonly status: string;
+    };
+    /** SuggestCardRequest */
+    readonly SuggestCardRequest: {
+      /**
+       * Language
+       * @default en
+       */
+      readonly language: string;
     };
     /** SupplementRequest */
     readonly SupplementRequest: {
@@ -21346,6 +21481,9 @@ export type SchemaSettingsPresetDraftRequest =
   components["schemas"]["SettingsPresetDraftRequest"];
 export type SchemaSettingsProfileImportPayload =
   components["schemas"]["SettingsProfileImportPayload"];
+export type SchemaShareCard = components["schemas"]["ShareCard"];
+export type SchemaShareReview = components["schemas"]["ShareReview"];
+export type SchemaShareSuggestion = components["schemas"]["ShareSuggestion"];
 export type SchemaSidebarDescriptionUpdate =
   components["schemas"]["SidebarDescriptionUpdate"];
 export type SchemaSidebarNavOrder = components["schemas"]["SidebarNavOrder"];
@@ -21374,6 +21512,8 @@ export type SchemaSubmissionReplacementResponse =
 export type SchemaSubmissionStatusResponse =
   components["schemas"]["SubmissionStatusResponse"];
 export type SchemaSubmissionTurn = components["schemas"]["SubmissionTurn"];
+export type SchemaSuggestCardRequest =
+  components["schemas"]["SuggestCardRequest"];
 export type SchemaSupplementRequest =
   components["schemas"]["SupplementRequest"];
 export type SchemaSupportedFileTypesInfo =
@@ -46675,6 +46815,119 @@ export interface operations {
           readonly "application/json": {
             readonly [key: string]: string;
           };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly review_skill_share_api_skills__name__share_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly name: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ShareReview"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly share_skill_to_eduhub_api_skills__name__share_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly name: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ShareCard"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["FiledIssue"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly suggest_skill_card_api_skills__name__share_suggest_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly name: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["SuggestCardRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ShareSuggestion"];
         };
       };
       /** @description Validation Error */
