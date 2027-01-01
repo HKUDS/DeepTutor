@@ -1418,7 +1418,7 @@ class PartnerManager:
                 media=media,
                 on_event=on_event,
             )
-            reply = {"type": "content", "content": final}
+            reply: dict[str, object] = {"type": "content", "content": final}
             if failure:
                 reply["failure"] = failure
             turn.finish([reply, {"type": "done"}])
