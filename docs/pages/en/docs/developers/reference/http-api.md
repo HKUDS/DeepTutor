@@ -638,6 +638,7 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `POST` | `/api/mastery-paths/folders` |
 | `PATCH` | `/api/mastery-paths/folders/{folder_id}` |
 | `DELETE` | `/api/mastery-paths/folders/{folder_id}` |
+| `PUT` | `/api/mastery-paths/topics/{path_id}/pin` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/folder` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/review-strategy` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/map` |
@@ -854,6 +855,10 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 
 | Method | Path |
 | --- | --- |
+| `POST` | `/api/question-notebook/practice/duplicates/preview` |
+| `POST` | `/api/question-notebook/practice/duplicates/archive` |
+| `GET` | `/api/question-notebook/practice/duplicates/archived` |
+| `POST` | `/api/question-notebook/practice/duplicates/restore` |
 | `GET` | `/api/question-notebook/practice/summary` |
 | `GET` | `/api/question-notebook/practice/queue` |
 | `GET` | `/api/question-notebook/practice/analytics` |
@@ -1270,6 +1275,8 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `POST` | `/api/settings/test-provider` |
 | `POST` | `/api/settings/fetch-models` |
 | `POST` | `/api/settings/model-capabilities` |
+| `GET` | `/api/settings/model-catalog/status` |
+| `POST` | `/api/settings/model-catalog/refresh` |
 | `PUT` | `/api/settings/theme` |
 | `PUT` | `/api/settings/language` |
 | `PUT` | `/api/settings/voice-autoplay` |
@@ -1332,6 +1339,8 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `GET` | `/api/settings/workspace/resources` |
 | `POST` | `/api/settings/workspace/registrations` |
 | `PATCH` | `/api/settings/workspace/registrations/{workspace_id}` |
+| `GET` | `/api/settings/workspace/registrations/{workspace_id}/removal-preview` |
+| `POST` | `/api/settings/workspace/registrations/{workspace_id}/remove` |
 | `GET` | `/api/settings/workspace` |
 | `POST` | `/api/settings/workspace/validate` |
 | `PUT` | `/api/settings/workspace` |

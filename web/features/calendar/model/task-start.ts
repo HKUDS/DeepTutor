@@ -26,17 +26,19 @@ export function startsTaskNow(occurrence: Occurrence, now: number): boolean {
  * To do after this ran stays where it is.
  */
 export async function startLinkedTask(occurrence: Occurrence, now: number, signal: AbortSignal) {
-  const id = `${occurrence.id}:${occurrence.start}`
+  const id = JSON.stringify([occurrence.task_workspace_id, occurrence.task_id, occurrence.id, occurrence.start])
   const run = async () => {
-    if (signal.aborted) return
+    if (signal.aborted || !startsTaskNow(occurrence, now)) return
     let started: Record<string, number> = {}
     try {
       started = JSON.parse(browserStorage.readRaw('local', STARTED_KEY) ?? '{}')
     } catch {}
+    if (!started || typeof started !== 'object' || Array.isArray(started)) started = {}
     if (started[id]) return
     // The card's own workspace, which need not be the one this tab shows.
     const workspaceId = occurrence.task_workspace_id ?? ''
     const board = await getTaskBoard(signal, workspaceId)
+    if (signal.aborted) return
     const card = board.cards.find(item => item.id === occurrence.task_id)
     if (card && !card.archived && card.status === 'todo')
       await updateTaskCard(card.id, { status: 'doing' }, workspaceId)

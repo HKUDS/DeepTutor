@@ -38,11 +38,10 @@ const SEARCH_DEBOUNCE_MS = 250;
 export const DEFAULT_SCOPE: BankScope = { kind: "all" };
 
 /** Build the question filter for the selected view. */
-export function buildQuestionBankFilter(
+export function questionBankScope(
   scope: BankScope,
   filters: ReviewFilters,
   search: string,
-  sort: BankSort,
 ) {
   return {
     category_id: scope.kind === "category" ? scope.categoryId : undefined,
@@ -54,6 +53,17 @@ export function buildQuestionBankFilter(
     resolved: scope.kind === "unresolved" ? false : undefined,
     score_trend: filters.scoreTrend || undefined,
     search: search || undefined,
+  };
+}
+
+export function buildQuestionBankFilter(
+  scope: BankScope,
+  filters: ReviewFilters,
+  search: string,
+  sort: BankSort,
+) {
+  return {
+    ...questionBankScope(scope, filters, search),
     sort,
     limit: PAGE_SIZE,
   };

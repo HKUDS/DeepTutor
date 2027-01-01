@@ -465,6 +465,8 @@ def _validate_llm_selection_payload(
         # executes in the partner's synthetic scope, where the owner's grants
         # are no longer visible, so the check has to land here.
         return apply_allowed_llm_selection(selection)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from None
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
 
