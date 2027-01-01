@@ -33,14 +33,19 @@ class OpenAICompatImagegenAdapter(JsonImagegenAdapter):
     def is_gpt_image(self, config: ImagegenConfig) -> bool:
         return bool(_GPT_IMAGE.search(config.model))
 
+    @staticmethod
+    def gpt_quality(config: ImagegenConfig) -> str:
+        quality = config.quality.lower()
+        return _GPT_IMAGE_QUALITY.get(quality, quality)
+
     def payload(self, prompt: str, config: ImagegenConfig, n: int) -> dict[str, Any]:
         payload: dict[str, Any] = {"model": config.model, "prompt": prompt, "n": n}
         if self.is_gpt_image(config):
-            size, quality = config.size, config.quality.lower()
+            size = config.size
             if size and size.lower() != "auto" and _FLEXIBLE_GPT_IMAGE.search(config.model):
                 width, height = _GPT_IMAGE_LIMITS.fit(parse_shape(size))
                 size = f"{width}x{height}"
-            settings = {"size": size, "quality": _GPT_IMAGE_QUALITY.get(quality, quality)}
+            settings = {"size": size, "quality": self.gpt_quality(config)}
         else:
             settings = {
                 "size": config.size,
