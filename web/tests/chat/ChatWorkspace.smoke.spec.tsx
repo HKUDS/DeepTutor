@@ -2,6 +2,7 @@ import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@t
 import type { ComponentProps, ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { PRACTICE_SOLVE_PARAM, stagePracticeSolve } from '@/lib/practice-solve-handoff'
 import { notify } from '@/lib/notifications'
 import { MAX_QUOTE_LENGTH, quoteText } from '@/lib/quote-attachments'
 import { updateRecoveryPrincipal } from '@/lib/recovery-principal'
@@ -776,6 +777,46 @@ describe('ChatWorkspace smoke', () => {
       []
     )
     view.unmount()
+  })
+
+  it('sends a staged practice question once in solve mode when the fresh draft is ready', async () => {
+    const prompt = 'Explain which word has a different pronunciation.'
+    const handoffId = stagePracticeSolve({ prompt, workspaceId: '' })
+    expect(handoffId).toBeTruthy()
+    const storageKey = `deeptutor:practice-solve:${handoffId}`
+    expect(JSON.parse(window.localStorage.getItem(storageKey)!).workspaceId).toBeNull()
+    // Accept an existing ticket created from dt_workspace= before normalization.
+    window.localStorage.setItem(storageKey, JSON.stringify({ prompt, workspaceId: '' }))
+
+    const originalUrl = window.location.href
+    window.history.replaceState(null, '', `/chat?${PRACTICE_SOLVE_PARAM}=${handoffId}&dt_workspace=`)
+
+    fixture.extraCapabilities = [{
+      value: 'deep_solve',
+      label: 'Deep Solve',
+      allowedTools: [],
+      defaultTools: [],
+    }]
+    applyState({ sessionKey: 'stale-draft', knowledgeBasesInitialized: false })
+    const view = renderWorkspace()
+
+    try {
+      await waitFor(() => expect(fixture.adapter.newSession).toHaveBeenCalledTimes(1))
+      expect(fixture.adapter.sendMessage).not.toHaveBeenCalled()
+
+      applyState({ sessionKey: 'draft:general', knowledgeBasesInitialized: true })
+      view.rerender(<ChatWorkspace />)
+      await waitFor(() => expect(fixture.adapter.sendMessage).toHaveBeenCalledWith(
+        prompt, undefined, undefined, undefined, undefined, { capability: 'deep_solve' },
+      ))
+      expect(fixture.adapter.setCapability).toHaveBeenCalledWith('deep_solve')
+
+      view.rerender(<ChatWorkspace />)
+      expect(fixture.adapter.sendMessage).toHaveBeenCalledTimes(1)
+    } finally {
+      view.unmount()
+      window.history.replaceState(null, '', originalUrl)
+    }
   })
 
   // The conversation empties before the route leaves the old session. The home

@@ -12,7 +12,7 @@ from typing import Any, Literal, get_args
 import uuid as _uuid
 
 from fastapi import APIRouter, HTTPException, Query, Response
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import UUID4, BaseModel, Field, field_validator, model_validator
 
 from deeptutor.core.assessment import (
     AssessmentResult,
@@ -90,6 +90,7 @@ class NotebookEntryItem(BaseModel):
     followup_session_id: str = ""
     ai_judgment: str = ""
     ai_verdict: dict[str, Any] | None = None
+    quiz_attempt_id: UUID4 | None = None
     created_at: float
     updated_at: float
     categories: list[CategoryItem] | None = None
@@ -108,6 +109,7 @@ class EntryUpdateRequest(BaseModel):
     # Structured AI-judge verdict (see ``quiz_judge`` verdict frame) and the
     # grade it implies for answers exact matching cannot grade.
     ai_verdict: dict[str, Any] | None = None
+    quiz_attempt_id: UUID4 | None = None
     is_correct: bool | None = None
     result: VerdictResult | None = None
     resolved: bool | None = None
@@ -128,6 +130,11 @@ class EntryUpdateRequest(BaseModel):
 
     @model_validator(mode="after")
     def _grade_is_consistent(self) -> EntryUpdateRequest:
+        if self.quiz_attempt_id is not None and all(
+            field is None
+            for field in (self.ai_judgment, self.ai_verdict, self.is_correct, self.result)
+        ):
+            raise ValueError("quiz_attempt_id is only accepted with a judgment update")
         if self.result is not None:
             if self.is_correct is None:
                 self.is_correct = self.result == "correct"
@@ -209,6 +216,7 @@ class UpsertEntryRequest(BaseModel):
     # ``None`` means "don't touch any previously-stored images on update";
     # an empty list explicitly clears them.
     user_answer_images: list[AnswerImageUpload] | None = None
+    start_quiz_attempt: bool = False
     source: AssessmentSource = "deep_question"
     material_id: str = ""
     material_title: str = ""
@@ -227,6 +235,14 @@ class UpsertEntryRequest(BaseModel):
 
     @model_validator(mode="after")
     def _validate_origin(self) -> "UpsertEntryRequest":
+        if self.start_quiz_attempt and (
+            self.origin_type != "conversation"
+            or not self.turn_id
+            or self.user_answer_images is None
+        ):
+            raise ValueError(
+                "start_quiz_attempt requires a conversation submission with turn and images"
+            )
         self.session_id = self.session_id.strip()
         self.origin_ref = self.origin_ref.strip()
         if self.origin_type == "conversation":
@@ -325,6 +341,9 @@ async def upsert_single_entry(payload: UpsertEntryRequest):
     )
     images_records = await _persist_answer_images(owner_id, payload.user_answer_images)
     item = payload.model_dump()
+    attempt_id = str(_uuid.uuid4()) if item.pop("start_quiz_attempt") else None
+    if attempt_id is not None:
+        item["quiz_attempt_id"] = attempt_id
     # The store expects ``user_answer_images`` as a plain list of dicts
     # (or absent to mean "leave the stored images alone"). Strip the
     # upload payload version and replace with the persisted records.
@@ -343,7 +362,11 @@ async def upsert_single_entry(payload: UpsertEntryRequest):
     )
     if entry is None:
         raise HTTPException(status_code=500, detail="Upsert failed")
-    if images_records is not None and existing is not None:
+    if attempt_id is not None and entry["quiz_attempt_id"] != attempt_id:
+        raise HTTPException(status_code=409, detail="Quiz attempt is no longer current")
+    # A managed image may still be referenced by a previous attempt or its
+    # follow-up. Legacy upserts retain their original attachment cleanup.
+    if images_records is not None and existing is not None and attempt_id is None:
         retained = {str(image.get("id") or "") for image in images_records}
         old_owner = _answer_image_owner(
             str(existing.get("session_id") or ""),
@@ -473,6 +496,8 @@ async def update_entry(entry_id: int, payload: EntryUpdateRequest):
         raise HTTPException(status_code=400, detail="No fields to update")
     updated = await store.update_notebook_entry(entry_id, updates)
     if not updated:
+        if await store.get_notebook_entry(entry_id) is not None:
+            raise HTTPException(status_code=409, detail="Quiz attempt is no longer current")
         raise HTTPException(status_code=404, detail="Entry not found")
     return {"updated": True, "id": entry_id}
 

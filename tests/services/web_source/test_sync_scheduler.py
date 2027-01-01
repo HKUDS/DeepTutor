@@ -261,3 +261,10 @@ async def test_scheduler_renews_lease_during_a_long_sync(tmp_path: Path, monkeyp
         release_sync.set()
         await running
     assert repository.get(key).state == "pending"
+
+
+@pytest.mark.parametrize("value, expected", [("120", 120), ("0", 15), ("bad", 15), ("9999", 15)])
+def test_configurable_inventory_poll(monkeypatch, value, expected):
+    monkeypatch.setenv("DEEPTUTOR_WEB_SYNC_CHECK_SECONDS", value)
+    assert WebSourceSyncScheduler()._check_interval_s == expected
+    assert WebSourceSyncScheduler(check_interval_s=0.25)._check_interval_s == 0.25

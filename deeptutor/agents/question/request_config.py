@@ -4,6 +4,7 @@ Mirrors the shape used by :mod:`deeptutor.agents.research.request_config`,
 but with a much smaller surface — the question pipeline only needs a
 handful of knobs out of the service config:
 
+* ``verify_answer_keys`` (bool, default False) — solve objective questions independently.
 * ``exploring.max_iterations`` (int, default 8) — agentic-loop cap for the
   Explore phase.
 * ``exploring.tool_summarizer.enabled`` (bool, default True) — toggle the
@@ -40,11 +41,7 @@ def build_question_runtime_config(
     *,
     base_config: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """Build the runtime_config dict passed to :class:`QuestionPipeline`.
-
-    The pipeline reads its knobs from ``runtime_config["exploring"]`` —
-    everything else in ``base_config`` is currently ignored by question.
-    """
+    """Build the runtime_config dict passed to :class:`QuestionPipeline`."""
     base = base_config if isinstance(base_config, dict) else {}
     capabilities = base.get("capabilities") if isinstance(base.get("capabilities"), dict) else {}
     question_root = (
@@ -70,6 +67,7 @@ def build_question_runtime_config(
     }
 
     runtime_config = dict(base)
+    runtime_config["verify_answer_keys"] = _read_bool(question_root, "verify_answer_keys", False)
     runtime_config["exploring"] = exploring
     return runtime_config
 

@@ -66,6 +66,7 @@ from deeptutor.agents.loop.provider_visibility import (
 from deeptutor.agents.loop.request_plan import ContextOverflow, RequestPlan
 from deeptutor.core.context import UnifiedContext
 from deeptutor.core.trace import build_trace_metadata, merge_trace_metadata, new_call_id
+from deeptutor.runtime.agentic.chain_client import reasoning_effort_retry_kwargs
 from deeptutor.runtime.agentic.messages import (
     image_content_hashes,
     with_transient_model_messages,
@@ -1861,7 +1862,7 @@ class AgentLoop:
                 # provider rejects its default rather than the presence of the field.
                 if reasoning_retry_used:
                     raise
-                retry_kwargs = apply_reasoning_effort_tools_retry(kwargs, mode)
+                retry_kwargs = reasoning_effort_retry_kwargs(self.client, kwargs, mode)
                 if retry_kwargs is not None:
                     logger.warning(
                         "provider rejected tools with reasoning_effort for model=%s; "

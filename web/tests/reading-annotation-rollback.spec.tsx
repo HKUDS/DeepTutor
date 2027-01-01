@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ReadingProvider, useReading } from "@/context/ReadingContext";
-import type { AnnotationItem, MaterialDetail } from "@/lib/reading-api";
+import type { AnnotationItem, MaterialDetail, PdfHighlightDraft } from "@/lib/reading-api";
 
 const api = vi.hoisted(() => ({ fetch: vi.fn() }));
 vi.mock("@/lib/api", () => ({ apiFetch: api.fetch, apiUrl: (url: string) => url }));
@@ -115,5 +115,42 @@ describe("Reading document open races", () => {
     expect(result.current.error).toBe("This document could not be opened.");
     expect(result.current.loading).toBe(false);
     expect(result.current.material).toBeNull();
+  });
+});
+
+describe("Atomic PDF highlight creation", () => {
+  const drafts: PdfHighlightDraft[] = [1, 2].map(locator => ({
+    annotation_id: `pdf-${locator}`, locator, quote: `word ${locator}`,
+    rects: [[0.1, 0.2, 0.3, 0.4]], color: "yellow",
+  }));
+  const saved: AnnotationItem[] = drafts.map(draft => ({ ...mark(draft.annotation_id), ...draft }));
+
+  it("waits for the server, sends one atomic PUT, and reconciles a failed response", async () => {
+    const { result } = renderHook(useReading, { wrapper: ReadingProvider });
+    await open(result, "doc-a", []);
+    let reject!: (err: Error) => void;
+    api.fetch.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+    api.fetch.mockResolvedValueOnce(new Response(JSON.stringify(saved)));
+    let pending!: Promise<boolean>;
+    act(() => { pending = result.current.savePdfHighlights(drafts); });
+    expect(result.current.annotations).toEqual([]);
+    expect(api.fetch).toHaveBeenLastCalledWith(
+      "/api/reading/materials/doc-a/annotations/pdf-highlights",
+      expect.objectContaining({
+        method: "PUT", body: JSON.stringify({ revision: 1, highlights: drafts }),
+      }),
+    );
+    await act(async () => { reject(new Error("Response lost")); expect(await pending).toBe(false); });
+    expect(result.current.annotations).toEqual(saved);
+    expect(result.current.error).toBe("Response lost");
+  });
+
+  it("shows the whole acknowledged batch without duplicates after a refresh", async () => {
+    const { result } = renderHook(useReading, { wrapper: ReadingProvider });
+    await open(result, "doc-a", [saved[0]]);
+    api.fetch.mockResolvedValueOnce(new Response(JSON.stringify(saved)));
+    api.fetch.mockResolvedValueOnce(new Response(JSON.stringify(saved)));
+    await act(async () => { expect(await result.current.savePdfHighlights(drafts)).toBe(true); });
+    expect(result.current.annotations).toEqual(saved);
   });
 });

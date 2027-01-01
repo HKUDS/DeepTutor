@@ -13,6 +13,7 @@ from deeptutor.api.desktop_files import (
     desktop_file_request,
 )
 from deeptutor.api.routers.auth import require_auth
+from deeptutor.api.utils.http_headers import inline_file_sandbox_headers
 from deeptutor.multi_user.context import get_current_user_or_none
 from deeptutor.multi_user.partner_access import visible_partners
 from deeptutor.multi_user.paths import get_current_path_service, get_path_service_for_scope
@@ -101,6 +102,9 @@ async def read_output(
     headers = desktop_file_headers(path) if desktop_file_request(request) else {}
     if path.suffix.lower() == ".html" and "video_lesson" in path.parts:
         headers["Content-Security-Policy"] = _SANDBOXED_PAGE_CSP
+        headers["X-Content-Type-Options"] = "nosniff"
+    else:
+        headers.update(inline_file_sandbox_headers(path))
     return FileResponse(
         path, media_type=browser_file_media_type(request, path.name), headers=headers
     )

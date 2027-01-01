@@ -19,8 +19,9 @@ shared. Catalog ``material_id`` values identify independent titles, annotations,
 and reading positions over that shared content.
 
 Writes go through :func:`_atomic_write` (temp file in the same directory, then
-``os.replace``) under a per-material re-entrant lock, so a concurrent annotation
-save and export can never observe a half-written JSON file — the failure mode
+``os.replace``) under a per-content re-entrant lock shared across store instances and
+server processes, so a concurrent annotation save and export can never
+observe a half-written JSON file — the failure mode
 that produced the corrupted-notebook reports.
 """
 
@@ -28,6 +29,7 @@ from __future__ import annotations
 
 from contextlib import closing, contextmanager
 from dataclasses import replace as dataclass_replace
+import errno
 import hashlib
 import json
 import logging
@@ -37,10 +39,13 @@ import posixpath
 import re
 import shutil
 import sqlite3
+import stat
+import sys
 import threading
 import time
 from typing import Any, Iterator, Literal, Mapping, Sequence
 import uuid
+import weakref
 
 from deeptutor.reading.extract import MARKDOWN_SUFFIXES, extract_material, synthesise_outline
 from deeptutor.reading.models import (
@@ -94,6 +99,115 @@ _ID_LENGTH = 16
 # for "1-400" cannot blow the turn's context budget. The tool reports the
 # truncation rather than silently trimming.
 MAX_READ_CHARS = 60_000
+
+
+# The API constructs a ReadingStore per request, and deployed workers can run
+# in separate processes. A per-instance RLock cannot protect a read/modify/
+# write of the same on-disk marks. Keep a stable lock beside the content dirs,
+# not in a directory that an ingest, revision or delete can atomically replace.
+_LOCK_DIR = ".reading-locks"
+_material_locks: weakref.WeakValueDictionary[str, threading.RLock] = weakref.WeakValueDictionary()
+_material_locks_guard = threading.Lock()
+_material_lock_local = threading.local()
+
+
+def _reset_material_locks_after_fork() -> None:
+    global _material_locks, _material_locks_guard, _material_lock_local
+    _material_locks = weakref.WeakValueDictionary()
+    _material_locks_guard = threading.Lock()
+    _material_lock_local = threading.local()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_material_locks_after_fork)
+
+
+def _is_lock_link(path: Path) -> bool:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+    )
+
+
+@contextmanager
+def _content_write_lock(root: Path, content_id: str) -> Iterator[None]:
+    """Serialize one canonical reading content key across threads and workers."""
+    lock_dir = root.resolve() / _LOCK_DIR
+    path = lock_dir / f"{content_id}.lock"
+    key = os.path.normcase(str(path))
+    with _material_locks_guard:
+        lock = _material_locks.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _material_locks[key] = lock
+    with lock:
+        # Different stores can be nested on this thread. Do not take the OS
+        # lock again through another handle (flock is per open file description).
+        held = getattr(_material_lock_local, "held", None)
+        if held is None:
+            held = _material_lock_local.held = set()
+        if key in held:
+            yield
+            return
+        if _is_lock_link(lock_dir):
+            raise ReadingError("Unsafe reading lock directory")
+        lock_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if _is_lock_link(lock_dir) or _is_lock_link(path):
+            raise ReadingError("Unsafe reading lock path")
+
+        flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        # On POSIX, open relative to a real directory handle so following a
+        # swapped symlink isn't needed to create the per-content lock file.
+        if sys.platform != "win32" and os.open in os.supports_dir_fd:
+            dir_fd = os.open(
+                lock_dir, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+            )
+            try:
+                fd = os.open(path.name, flags, 0o600, dir_fd=dir_fd)
+            finally:
+                os.close(dir_fd)
+        else:
+            fd = os.open(path, flags, 0o600)
+        with os.fdopen(fd, "r+b") as handle:
+            info = os.fstat(handle.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
+                raise ReadingError("Unsafe reading lock file")
+            if sys.platform == "win32":
+                import msvcrt
+
+                handle.seek(0, os.SEEK_END)
+                if handle.tell() == 0:
+                    handle.write(b"\0")
+                    handle.flush()
+                while True:
+                    try:
+                        handle.seek(0)
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                        break
+                    except OSError as exc:
+                        if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                            raise
+                        time.sleep(0.05)
+                held.add(key)
+                try:
+                    yield
+                finally:
+                    held.remove(key)
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+                held.add(key)
+                try:
+                    yield
+                finally:
+                    held.remove(key)
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def _normalise_selector_text(value: str) -> str:
@@ -175,8 +289,6 @@ class ReadingStore:
                 else None
             )
         )
-        self._locks_guard = threading.Lock()
-        self._locks: dict[str, threading.RLock] = {}
 
     # -- paths ------------------------------------------------------------
 
@@ -242,13 +354,7 @@ class ReadingStore:
 
     @contextmanager
     def _locked(self, material_id: str) -> Iterator[None]:
-        lock_id = self._content_id(material_id)
-        with self._locks_guard:
-            lock = self._locks.get(lock_id)
-            if lock is None:
-                lock = threading.RLock()
-                self._locks[lock_id] = lock
-        with lock:
+        with _content_write_lock(self.root, self._content_id(material_id)):
             yield
 
     # -- ingest -----------------------------------------------------------
@@ -1341,6 +1447,13 @@ class ReadingStore:
         Read-modify-write under the material lock, so two rapid highlights from
         the same reader cannot clobber each other.
         """
+        # Reject a nonexistent material before creating its persistent lock
+        # file; validation repeats under the lock to guard a concurrent revision.
+        self.manifest(material_id)
+        with self._locked(material_id):
+            return self._save_annotation_locked(material_id, annotation)
+
+    def _save_annotation_locked(self, material_id: str, annotation: Annotation) -> Annotation:
         manifest = self.manifest(material_id)
         if not 1 <= annotation.locator <= manifest.unit_count:
             raise ReadingError(
@@ -1424,34 +1537,101 @@ class ReadingStore:
             ) != _normalise_selector_text(position_text):
                 raise ReadingError("annotation quote does not match its TextPositionSelector")
             annotation = dataclass_replace(annotation, quote=position_text)
-        with self._locked(material_id):
-            existing = self.annotations(material_id)
-            stored = annotation
-            if not stored.annotation_id:
-                stored = dataclass_replace(stored, annotation_id=uuid.uuid4().hex[:12])
-            now = time.time()
-            index = next(
-                (i for i, row in enumerate(existing) if row.annotation_id == stored.annotation_id),
-                None,
+        existing = self.annotations(material_id)
+        stored = annotation
+        if not stored.annotation_id:
+            stored = dataclass_replace(stored, annotation_id=uuid.uuid4().hex[:12])
+        now = time.time()
+        index = next(
+            (i for i, row in enumerate(existing) if row.annotation_id == stored.annotation_id),
+            None,
+        )
+        if index is None:
+            stored = dataclass_replace(
+                stored,
+                material_revision=manifest.revision,
+                created_at=stored.created_at or now,
+                updated_at=now,
             )
-            if index is None:
-                stored = dataclass_replace(
-                    stored,
-                    material_revision=manifest.revision,
-                    created_at=stored.created_at or now,
+            existing.append(stored)
+        else:
+            stored = dataclass_replace(
+                stored,
+                material_revision=existing[index].material_revision,
+                created_at=existing[index].created_at or now,
+                updated_at=now,
+            )
+            existing[index] = stored
+        self._write_annotations(material_id, existing)
+        return stored
+
+    def save_pdf_highlights(
+        self, material_id: str, revision: int, highlights: Sequence[Annotation]
+    ) -> list[Annotation]:
+        """Create page highlights together or leave the annotation file unchanged.
+
+        A client repeats the same IDs if its create response was lost. Never
+        treat a batch as an edit or restore only part of a previously saved batch.
+        """
+        self.manifest(material_id)
+        with self._locked(material_id):
+            manifest = self.manifest(material_id)
+            if manifest.render_mode != "pdf" or manifest.revision != revision:
+                raise ReadingError("PDF highlights require the current PDF revision")
+            ids = {row.annotation_id for row in highlights}
+            locators = {row.locator for row in highlights}
+            if (
+                not 2 <= len(highlights) <= 100
+                or len(ids) != len(highlights)
+                or len(locators) != len(highlights)
+            ):
+                raise ReadingError("PDF highlights require unique IDs and pages")
+            for row in highlights:
+                if (
+                    not row.annotation_id
+                    or not 1 <= row.locator <= manifest.unit_count
+                    or not row.quote.strip()
+                    or not row.rects
+                    or row.kind != "highlight"
+                    or row.note
+                    or row.source_anchor
+                    or row.selectors
+                    or row.author != "user"
+                ):
+                    raise ReadingError("Invalid PDF page highlight")
+
+            existing = self.annotations(material_id)
+            by_id = {row.annotation_id: row for row in existing}
+            matches = ids.intersection(by_id)
+            if matches:
+                if matches != ids:
+                    raise ReadingError("PDF highlight IDs overlap an existing selection")
+                saved = [by_id[row.annotation_id] for row in highlights]
+                for row, old in zip(highlights, saved, strict=True):
+                    if (
+                        dataclass_replace(
+                            row,
+                            material_revision=revision,
+                            created_at=old.created_at,
+                            updated_at=old.updated_at,
+                        )
+                        != old
+                    ):
+                        raise ReadingError("PDF highlight ID already belongs to a different mark")
+                return saved
+
+            now = time.time()
+            saved = [
+                dataclass_replace(
+                    row,
+                    material_revision=revision,
+                    created_at=now,
                     updated_at=now,
                 )
-                existing.append(stored)
-            else:
-                stored = dataclass_replace(
-                    stored,
-                    material_revision=existing[index].material_revision,
-                    created_at=existing[index].created_at or now,
-                    updated_at=now,
-                )
-                existing[index] = stored
-            self._write_annotations(material_id, existing)
-            return stored
+                for row in highlights
+            ]
+            self._write_annotations(material_id, [*existing, *saved])
+            return saved
 
     # -- bookmarks ---------------------------------------------------------
 

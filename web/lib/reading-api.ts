@@ -142,6 +142,14 @@ export interface AnnotationDraft {
   selectors?: ReadingTextSelector[];
 }
 
+export interface PdfHighlightDraft {
+  annotation_id: string;
+  locator: number;
+  quote: string;
+  rects: NormalisedRect[];
+  color: AnnotationColor;
+}
+
 export interface ReadingPosition {
   locator: number;
   source_anchor: string;
@@ -595,6 +603,21 @@ export async function saveAnnotation(
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(draft),
+    }),
+  );
+}
+
+/** The server creates all of these independent page highlights, or none. */
+export async function savePdfHighlights(
+  materialId: string,
+  revision: number,
+  highlights: PdfHighlightDraft[],
+): Promise<AnnotationItem[]> {
+  return unwrap(
+    await apiFetch(apiUrl(`${BASE}/materials/${materialId}/annotations/pdf-highlights`), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ revision, highlights }),
     }),
   );
 }

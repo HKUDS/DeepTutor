@@ -149,7 +149,8 @@ class KimiBackend(SubagentBackend):
         try:
             async for channel, line in stream_process_lines(cmd, cwd=cwd):
                 if channel == "exit":
-                    if line != "0" and result.success and not result.final_text:
+                    # Print mode also emits intermediate assistant messages.
+                    if line != "0" and result.success:
                         result.success = False
                         suffix = " (transient provider error)" if line == _RETRYABLE_EXIT else ""
                         result.error = f"kimi exited with code {line}{suffix}"
