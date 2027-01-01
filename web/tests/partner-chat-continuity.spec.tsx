@@ -81,9 +81,6 @@ vi.mock("@/components/partners/PartnerComposer", () => ({
     return <div data-testid="composer" />;
   },
 }));
-vi.mock("@/components/partners/PartnerAvatar", () => ({
-  default: () => <div data-testid="avatar" />,
-}));
 vi.mock("@/features/chat/trace", () => ({ AssistantActivity: () => null }));
 vi.mock("next/dynamic", () => ({
   default: () => ({ content }: { content: string }) => <span>{content}</span>,
@@ -132,6 +129,25 @@ async function ready() {
   await act(async () => {});
   return sockets.instances[0];
 }
+
+it("uses the partner image for history, live replies and channel drafts", async () => {
+  const props = { partnerId: "ada", partnerName: "Ada", sessionKey: "web-current", emoji: "🦉" };
+  const avatar = "data:image/png;base64,YWRh";
+  const { rerender } = render(<PartnerChat {...props} avatar={avatar} />);
+  const socket = await ready();
+  expect(screen.getByText("Earlier answer")).toBeInTheDocument();
+  act(() => {
+    composer.current?.onSend("Question", []);
+    socket.emit({ type: "user_echo", external: true, activity_id: "a1", content: "From chat" });
+  });
+
+  const images = screen.getAllByAltText("");
+  expect(images).toHaveLength(3);
+  for (const image of images) expect(image).toHaveAttribute("src", avatar);
+
+  rerender(<PartnerChat {...props} />);
+  expect(screen.getAllByText(props.emoji)).toHaveLength(3);
+});
 
 it.each(["turn_busy", "stale_session"])(
   "restores the rejected draft after %s and removes its optimistic row",

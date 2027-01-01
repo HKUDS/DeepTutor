@@ -45,6 +45,38 @@ test("PageIndex OSS upload policy accepts PDF only", () => {
   assert.equal(uploadPolicyForProvider(base, "llamaindex"), base);
 });
 
+test("Create and append allow archives after applying provider formats", () => {
+  const base = {
+    extensions: [".md", ".pdf"],
+    accept: ".md,.pdf",
+    max_file_size_bytes: 100,
+    allow_any_extension: false,
+    archive_extensions: [".zip"],
+  };
+  const course = new File(["PK"], "Course.ZIP");
+  const t = ((key: string) => key) as never;
+
+  for (const provider of ["llamaindex", "lightrag", "graphrag", "pageindex", "pageindex-oss"]) {
+    const policy = uploadPolicyForProvider(base, provider);
+    const expected = provider === "pageindex-oss" ? [".pdf", ".zip"] : [".md", ".pdf", ".zip"];
+    assert.deepEqual([...policy.extensions].sort(), expected);
+    assert.equal(policy.accept.split(",").filter((ext) => ext === ".zip").length, 1);
+    assert.deepEqual(validateFiles([course], policy, t).validFiles, [course]);
+  }
+  assert.deepEqual(base.extensions, [".md", ".pdf"]);
+  const incompatible = uploadPolicyForProvider(
+    { ...base, extensions: [".md"], accept: ".md" },
+    "pageindex-oss",
+  );
+  assert.deepEqual(validateFiles([course], incompatible, t).validFiles, []);
+  const unbounded = { ...base, extensions: [], accept: "", allow_any_extension: true };
+  assert.equal(uploadPolicyForProvider(unbounded, "llamaindex"), unbounded);
+  assert.deepEqual(uploadPolicyForProvider(unbounded, "pageindex-oss").extensions, [".pdf", ".zip"]);
+  // An older backend that lists no archive types changes nothing.
+  const legacy = { extensions: [".pdf"], accept: ".pdf", max_file_size_bytes: 1 };
+  assert.equal(uploadPolicyForProvider(legacy, "llamaindex"), legacy);
+});
+
 test("unbounded parser policy delegates unknown extensions", () => {
   const custom = new File(["payload"], "document.vendor-format");
   const result = validateFiles(
@@ -256,6 +288,7 @@ test("an ordinary knowledge base has no devices section", () => {
     "folders",
     "github",
     "web",
+    "zotero",
     "versions",
     "settings",
   ]);
@@ -268,6 +301,6 @@ test("connected knowledge bases do not expose local source-folder controls", () 
       name: "Obsidian",
       metadata: { type: "obsidian", vault_path: "/notes" },
     }),
-    ["files", "add", "github", "web", "versions", "settings"],
+    ["files", "add", "github", "web", "zotero", "versions", "settings"],
   );
 });

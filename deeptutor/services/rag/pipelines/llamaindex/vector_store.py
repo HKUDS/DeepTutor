@@ -27,9 +27,13 @@ working (just without the speed-up).
 
 from __future__ import annotations
 
+from functools import lru_cache
+import json
 import logging
+import math
 import os
 from pathlib import Path
+import struct
 from typing import Any, Iterable, Optional
 
 from fsspec.implementations.local import LocalFileSystem
@@ -183,6 +187,83 @@ def _uniform_dimension(embeddings: Iterable[Any]) -> Optional[int]:
         elif length != dimension:
             return None
     return dimension if dimension and dimension > 0 else None
+
+
+def persisted_embedding_dimension(storage_dir: Path) -> int | None:
+    """Read the actual width of a persisted default text vector store.
+
+    Used only for legacy dimension-zero signatures, where metadata alone
+    cannot prove compatibility. Missing, empty or mixed stores are unknown.
+    """
+    path = storage_dir / DEFAULT_VECTOR_STORE_FILENAME
+    try:
+        stat = path.stat()
+        return _persisted_embedding_dimension(
+            path, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+        )
+    except OSError:
+        return None
+
+
+# Metadata reconciliation may run during listing. Bound JSON reads and never
+# deserialize a native FAISS index here, even if the serialized file is small.
+_LEGACY_SIMPLE_PROBE_LIMIT = 16 * 1024 * 1024
+# FAISS IndexFlat on supported little-endian 64-bit platforms writes its header
+# followed by a float count and the contiguous float32 vectors (index_write.cpp:
+# write_index_header / WRITEXBVECTOR). Other formats are deliberately unknown.
+_FLAT_HEADER = struct.Struct("<4siqqq?iQ")
+
+
+def _flat_index_dimension(handle) -> int | None:
+    header = handle.read(_FLAT_HEADER.size)
+    if len(header) != _FLAT_HEADER.size:
+        return None
+    tag, dimension, count, _, _, trained, metric, floats = _FLAT_HEADER.unpack(header)
+    expected_metric = {b"IxFI": 0, b"IxF2": 1}.get(tag)
+    if (
+        expected_metric is None
+        or metric != expected_metric
+        or not trained
+        or dimension <= 0
+        or count <= 0
+        or floats != dimension * count
+        or os.fstat(handle.fileno()).st_size != _FLAT_HEADER.size + floats * 4
+    ):
+        return None
+    return dimension
+
+
+@lru_cache(maxsize=64)
+def _persisted_embedding_dimension(
+    path: Path, size: int, modified: int, changed: int
+) -> int | None:
+    # File stat values invalidate cached width after replacement or modification.
+    try:
+        with path.open("rb") as handle:
+            simple = handle.read(1) == b"{"
+            handle.seek(0)
+            if not simple:
+                return _flat_index_dimension(handle)
+            if size > _LEGACY_SIMPLE_PROBE_LIMIT:
+                return None
+            data = handle.read(_LEGACY_SIMPLE_PROBE_LIMIT + 1)
+        if len(data) > _LEGACY_SIMPLE_PROBE_LIMIT:
+            return None
+        payload = json.loads(data)
+        payload = payload.get("data", payload)
+        vectors = payload.get("embedding_dict")
+        if not isinstance(vectors, dict) or not vectors:
+            return None
+        if not all(
+            isinstance(vector, list)
+            and all(type(value) in {float, int} and math.isfinite(value) for value in vector)
+            for vector in vectors.values()
+        ):
+            return None
+        return _uniform_dimension(vectors.values())
+    except (OSError, ValueError, TypeError, AttributeError, OverflowError, RecursionError):
+        # Missing, unreadable or unsupported stores must not break listing.
+        return None
 
 
 def _new_faiss_index(faiss: Any, dimension: int, config: VectorIndexConfig) -> Any:

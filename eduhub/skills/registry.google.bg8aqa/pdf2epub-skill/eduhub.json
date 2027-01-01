@@ -1,0 +1,36 @@
+{
+  "owner": "bg8aqa",
+  "owner_id": null,
+  "owner_provider": "google",
+  "owner_display_name": "yihan wu",
+  "collaborators": [],
+  "name": "pdf2epub",
+  "summary": "Turn a PDF that has a usable text layer into a clean, TTS-friendly EPUB 3 - per-chapter plain text first, then the whole book - dropping figures, figure captions, footnotes and page furniture while keeping every body sentence, and styling headings so text-to-speech pauses correctly. Use when the user hands you a PDF and asks for an EPUB / e-book / 朗读读本 / 逐章文本 / \"去掉插图脚注只要正文\", especially multi-column textbooks, application notes and scanned-layout reports.",
+  "category": "skills-interests",
+  "tags": [],
+  "version": "1.0.0",
+  "license": null,
+  "created_at": 1793095575878,
+  "updated_at": 1793095575878,
+  "stats": {
+    "downloads": 145,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "pdf2epub-skill",
+    "version": "1.0.0",
+    "sha256": "e2bdb412a553859045f912eb1b0d56b77729d6b82d824a81d1a9fc2bb1927661",
+    "bundled": false,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "bg8aqa"
+  }
+}

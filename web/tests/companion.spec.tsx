@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import CompanionPage from "@/app/(workspace)/companion/page";
+import CompanionPage from "@/app/(shell)/(workspace)/companion/page";
 import { initI18n } from "@/i18n/init";
 
 const api = vi.hoisted(() => ({

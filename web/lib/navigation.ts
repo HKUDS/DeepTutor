@@ -1,6 +1,6 @@
 /** Product grouping only. Existing URLs and persisted records remain authoritative. */
 import type { SessionSummary } from '@/lib/session-api'
-import { sessionRoute } from '@/lib/mastery-session'
+import { isNoteSession, sessionRoute } from '@/lib/mastery-session'
 export type NavigationCategory = 'home' | 'learning' | 'resources' | 'partners' | 'personalization'
 /** Account-level places: the same in every workspace. */
 export const PERSONALIZATION_ROOTS = [
@@ -8,6 +8,7 @@ export const PERSONALIZATION_ROOTS = [
   '/agents',
   '/space/personas',
   '/space/skills',
+  '/space/html',
   '/space/mcp',
   '/space/cli-apps',
   '/memory',
@@ -28,6 +29,17 @@ export function categoryForPath(pathname: string): NavigationCategory {
 }
 export function isLearningSession(session: SessionSummary): boolean {
   return categoryForPath(sessionRoute(session).split('?')[0]) === 'learning'
+}
+export type SessionPlace = 'chat' | 'learning' | 'resources'
+/**
+ * The place a conversation belongs to. Nothing records which page started one,
+ * so it follows what the conversation is attached to: a learning surface or a
+ * note page. A linked task does not move it; it is still a chat.
+ */
+export function sessionPlace(session: SessionSummary): SessionPlace {
+  if (isLearningSession(session)) return 'learning'
+  if (isNoteSession(session)) return 'resources'
+  return 'chat'
 }
 export function partnerSessionHref(session: {
   kind: 'partner' | 'group'

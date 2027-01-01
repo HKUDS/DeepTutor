@@ -11,6 +11,7 @@
  * the same retraction rules as chat.
  */
 
+import { isPageCovered } from "@/lib/page-cover";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PartnerTaskEditor } from "./PartnerTaskEditor";
@@ -53,6 +54,15 @@ import {
   type PartnerPendingAttachment,
 } from "@/components/partners/PartnerComposer";
 import PartnerAvatar from "@/components/partners/PartnerAvatar";
+import {
+  PartnerFailureActions,
+  PartnerTurnEnded,
+} from "@/components/partners/PartnerTurnEnded";
+import {
+  partnerFailureText,
+  readPartnerTurnFailure,
+  type PartnerTurnFailure,
+} from "@/lib/partner-turn-failure";
 
 const AssistantResponse = dynamic(
   () => import("@/components/common/AssistantResponse"),
@@ -67,7 +77,13 @@ interface ChatMsg {
   attachments?: PartnerMessageAttachment[];
   /** Full turn event stream (live turns only; restored history has none). */
   events?: StreamEvent[];
+  /** A connection or admission error; only this page knows about it. */
   error?: boolean;
+  /** The turn ran and failed. Saved with the conversation. */
+  failure?: PartnerTurnFailure;
+  stopped?: boolean;
+  /** What was sent, kept while the page is open so it can be sent again. */
+  sentAttachments?: PartnerPendingAttachment[];
   optimisticId?: number;
   scheduledTrigger?: boolean;
   scheduledDescription?: string;
@@ -324,6 +340,10 @@ function normalizeHistoryMessages(history: PartnerHistoryMessage[]): ChatMsg[] {
       channel: message.channel,
       attachments: normalizeHistoryAttachments(message.attachments),
       events: normalizeHistoryEvents(message.events),
+      failure:
+        message.role === "assistant"
+          ? readPartnerTurnFailure(message.metadata?.turn_failure)
+          : undefined,
     }));
 }
 
@@ -416,6 +436,7 @@ export default function PartnerChat({
   switchingSession = false,
   sharedAcrossBrowsers = false,
   onSelectionStale,
+  onChangeModel,
   embedded = false,
   canEditTasks = false,
   isCompanion = false,
@@ -448,6 +469,8 @@ export default function PartnerChat({
   switchingSession?: boolean;
   sharedAcrossBrowsers?: boolean;
   onSelectionStale?: () => void | Promise<void>;
+  /** Open the partner's model settings; absent for people who can't edit it. */
+  onChangeModel?: () => void;
 }) {
   const { t } = useTranslation();
   const [editingTask, setEditingTask] = useState<{ message: ChatMsg; session: string } | null>(null);
@@ -747,6 +770,7 @@ export default function PartnerChat({
         content?: string;
         session_key?: string;
         event?: StreamEvent;
+        failure?: unknown;
         activity_id?: string;
         channel?: string;
         external?: boolean;
@@ -832,6 +856,7 @@ export default function PartnerChat({
                     content: data.content || finished?.content || "",
                     activityId,
                     channel: data.channel,
+                    failure: readPartnerTurnFailure(data.failure),
                     events: finished?.events.length
                       ? finished.events
                       : undefined,
@@ -955,6 +980,7 @@ export default function PartnerChat({
             role: "assistant",
             content: data.content || finished?.content || "",
             events: finished?.events.length ? finished.events : undefined,
+            failure: readPartnerTurnFailure(data.failure),
           },
         ]);
         publishNow();
@@ -979,6 +1005,7 @@ export default function PartnerChat({
               role: "assistant",
               content: finished.content,
               events: finished.events.length ? finished.events : undefined,
+              stopped: true,
             },
           ]);
         }
@@ -1170,6 +1197,7 @@ export default function PartnerChat({
     if (!streaming) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      if (isPageCovered()) return;
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) {
         return;
       }
@@ -1383,6 +1411,7 @@ export default function PartnerChat({
           role: "user",
           content: visibleContent,
           attachments: sentAttachmentsForMessage(attachments),
+          sentAttachments: [...attachments],
           optimisticId,
         },
       ]);
@@ -1403,6 +1432,44 @@ export default function PartnerChat({
       t,
     ],
   );
+
+  // The question behind a failed last reply, when it was asked here. Nothing is
+  // resent on its own: a person picks Retry, which a refusal doesn't offer.
+  const failedReply =
+    lastMessage?.failure || lastMessage?.error ? lastMessage : undefined;
+  const previous = messages[messages.length - 2];
+  const failedQuestion =
+    failedReply &&
+    !streaming &&
+    previous?.role === "user" &&
+    !previous.scheduledTrigger &&
+    (!previous.channel || previous.channel === "web")
+      ? previous
+      : undefined;
+  // Files aren't kept in the browser after a reload, so they must be re-added.
+  const filesLost = Boolean(
+    failedQuestion?.attachments?.length && !failedQuestion.sentAttachments,
+  );
+  const retryFailed =
+    failedQuestion && !filesLost && (failedReply?.failure?.retryable ?? true)
+      ? () => {
+          if (!handleSend(failedQuestion.content, failedQuestion.sentAttachments ?? [])) {
+            onToast?.(t("Connecting…"));
+          }
+        }
+      : undefined;
+  const editFailed = failedQuestion
+    ? () => {
+        setRestoreDraft({
+          id: ++nextSendIdRef.current,
+          content: failedQuestion.content,
+          attachments: failedQuestion.sentAttachments ?? [],
+        });
+        if (filesLost) onToast?.(t("Add the attached files again before sending."));
+      }
+    : undefined;
+
+  const avatarProps = { name: partnerName, emoji, color, image: avatar };
 
   return (
     <div className={`flex h-full min-h-0 flex-col ${embedded ? "px-4" : ""}`}>
@@ -1426,13 +1493,7 @@ export default function PartnerChat({
         ) : null}
         {messages.length === 0 && !draft ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
-            <PartnerAvatar
-              name={partnerName}
-              emoji={emoji}
-              color={color}
-              image={avatar}
-              size={56}
-            />
+            <PartnerAvatar {...avatarProps} size={56} />
             <div>
               <p className="text-[15px] font-medium text-[var(--foreground)]">
                 {partnerName}
@@ -1486,12 +1547,7 @@ export default function PartnerChat({
                 </div>
               ) : (
                 <div key={i} className="flex items-start gap-2.5">
-                  <PartnerAvatar
-                    name={partnerName}
-                    emoji={emoji}
-                    color={color}
-                    size={26}
-                  />
+                  <PartnerAvatar {...avatarProps} size={26} />
                   <div className="min-w-0 flex-1">
                     {msg.proactive ||
                     (isCompanion &&
@@ -1514,7 +1570,9 @@ export default function PartnerChat({
                         ) : null}
                       </div>
                     ) : null}
-                    {msg.events && msg.events.length > 0 && (
+                    {msg.stopped ? (
+                      <PartnerTurnEnded outcome="stopped" events={msg.events} />
+                    ) : !msg.failure && !msg.error && msg.events && msg.events.length > 0 && (
                       <AssistantActivity
                         events={msg.events}
                         isStreaming={false}
@@ -1525,10 +1583,21 @@ export default function PartnerChat({
                         headerClassName="min-h-[26px]"
                       />
                     )}
-                    {msg.error ? (
-                      <p className="text-[13px] text-[var(--destructive)]">
-                        {msg.content}
-                      </p>
+                    {msg.failure || msg.error ? (
+                      <PartnerTurnEnded outcome="failed" events={msg.events}>
+                        <p className="text-[13px] leading-relaxed text-[var(--foreground)]">
+                          {msg.failure
+                            ? partnerFailureText(msg.failure, msg.content, t)
+                            : msg.content}
+                        </p>
+                        {msg === failedReply ? (
+                          <PartnerFailureActions
+                            onRetry={retryFailed}
+                            onEdit={editFailed}
+                            onChangeModel={msg.failure ? onChangeModel : undefined}
+                          />
+                        ) : null}
+                      </PartnerTurnEnded>
                     ) : (
                       <InlineFileCardProvider
                         attachments={workspaceAttachments(msg.attachments)}
@@ -1561,12 +1630,7 @@ export default function PartnerChat({
 
             {draft && (
               <div className="flex items-start gap-2.5">
-                <PartnerAvatar
-                  name={partnerName}
-                  emoji={emoji}
-                  color={color}
-                  size={26}
-                />
+                <PartnerAvatar {...avatarProps} size={26} />
                 <div className="min-w-0 flex-1">
                   <AssistantActivity
                     events={draft.events}
@@ -1599,12 +1663,7 @@ export default function PartnerChat({
                 key={externalDraft.activityId}
                 className="flex items-start gap-2.5"
               >
-                <PartnerAvatar
-                  name={partnerName}
-                  emoji={emoji}
-                  color={color}
-                  size={26}
-                />
+                <PartnerAvatar {...avatarProps} size={26} />
                 <div className="min-w-0 flex-1">
                   <AssistantActivity
                     events={externalDraft.events}

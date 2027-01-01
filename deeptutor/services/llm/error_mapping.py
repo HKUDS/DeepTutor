@@ -21,6 +21,7 @@ from .exceptions import (
     LLMTimeoutError,
     ProviderContextWindowError,
 )
+from .provider_core.base import LLMProvider
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,14 @@ def _message_contains(*needles: str) -> ErrorClassifier:
         return any(needle in msg for needle in needles)
 
     return _classifier
+
+
+def _has_rate_limit_status(exc: Exception) -> bool:
+    # A token count or request ID can contain "429" even on an HTTP 400.
+    message = str(exc).strip().removeprefix("Error: ").removeprefix("Error calling LLM: ")
+    if message == "429" or message.startswith(("429:", "429 -")):
+        return True
+    return LLMProvider._status_code_from_message(message) == 429
 
 
 def _class_named(*names: str) -> ErrorClassifier:
@@ -135,7 +144,11 @@ _GLOBAL_RULES: list[MappingRule] = [
         factory=_rate_limit_error,
     ),
     MappingRule(
-        classifier=_message_contains("rate limit", "429", "quota"),
+        classifier=_has_rate_limit_status,
+        factory=_rate_limit_error,
+    ),
+    MappingRule(
+        classifier=_message_contains("rate limit", "quota"),
         factory=_rate_limit_error,
     ),
     MappingRule(

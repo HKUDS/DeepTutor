@@ -17,7 +17,6 @@ type ModelCatalogSlice = Pick<
   | "updateProfileField"
   | "updateModelField"
   | "updateModelBoolField"
-  | "updateContextWindowField"
   | "updateReasoningEffort"
   | "connectionTargets"
   | "connectionTarget"
@@ -26,8 +25,6 @@ type ModelCatalogSlice = Pick<
   | "removeConnection"
   | "unlinkProfile"
   | "linkConnectionToServices"
-  | "llmContextDetection"
-  | "applyDetectedContextWindow"
   | "embeddingCapabilities"
   | "embeddingDefaultDim"
 >;
@@ -50,7 +47,6 @@ export function ModelCatalogProvider({ children }: { children: ReactNode }) {
       updateProfileField: source.updateProfileField,
       updateModelField: source.updateModelField,
       updateModelBoolField: source.updateModelBoolField,
-      updateContextWindowField: source.updateContextWindowField,
       updateReasoningEffort: source.updateReasoningEffort,
       connectionTargets: source.connectionTargets,
       connectionTarget: source.connectionTarget,
@@ -59,8 +55,6 @@ export function ModelCatalogProvider({ children }: { children: ReactNode }) {
       removeConnection: source.removeConnection,
       unlinkProfile: source.unlinkProfile,
       linkConnectionToServices: source.linkConnectionToServices,
-      llmContextDetection: source.llmContextDetection,
-      applyDetectedContextWindow: source.applyDetectedContextWindow,
       embeddingCapabilities: source.embeddingCapabilities,
       embeddingDefaultDim: source.embeddingDefaultDim,
     }),
@@ -77,7 +71,6 @@ export function ModelCatalogProvider({ children }: { children: ReactNode }) {
       source.updateProfileField,
       source.updateModelField,
       source.updateModelBoolField,
-      source.updateContextWindowField,
       source.updateReasoningEffort,
       source.connectionTargets,
       source.connectionTarget,
@@ -86,8 +79,6 @@ export function ModelCatalogProvider({ children }: { children: ReactNode }) {
       source.removeConnection,
       source.unlinkProfile,
       source.linkConnectionToServices,
-      source.llmContextDetection,
-      source.applyDetectedContextWindow,
       source.embeddingCapabilities,
       source.embeddingDefaultDim,
     ],

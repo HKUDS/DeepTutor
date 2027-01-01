@@ -170,6 +170,18 @@ test("remaps selectedBranches keys and values that used optimistic ids", () => {
   assert.deepEqual(result.selectedBranches, { "11": 12, "12": 13 });
 });
 
+test("remaps both optimistic rows and branch selections to opaque ids", () => {
+  const result = reconcileTurnIds(optimisticTurn(), { "11": -2000, "-2000": -2001 }, {
+    turnId: TURN,
+    userMessageId: "pb_user",
+    assistantMessageId: "pb_answer",
+  });
+  assert.equal(result.messages[2].id, "pb_user");
+  assert.equal(result.messages[3].parentMessageId, "pb_user");
+  assert.equal(result.messages[3].id, "pb_answer");
+  assert.deepEqual(result.selectedBranches, { "11": "pb_user", pb_user: "pb_answer" });
+});
+
 test("returns original references when there is nothing to reconcile", () => {
   const messages = optimisticTurn();
   const branches = { "11": -2000 };
