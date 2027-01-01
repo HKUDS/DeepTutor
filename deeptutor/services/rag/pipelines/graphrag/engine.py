@@ -19,6 +19,7 @@ from typing import Any, TypeVar
 
 from .config import (
     COMPLETION_MODEL_ID,
+    COMPLETION_SELECTION_FIELD,
     DEFAULT_MODE,
     normalize_mode,
     query_config_from_settings,
@@ -76,6 +77,162 @@ _OUTPUTS_BY_MODE: dict[str, tuple[list[str], list[str]]] = {
 _T = TypeVar("_T")
 
 
+_COMPLETION_ROUTED_CALL_ARGS = frozenset(
+    {"extra_headers", "reasoning_effort", "thinking", "extra_body"}
+)
+
+
+def _same_selection(left: Any, right: Any) -> bool:
+    return getattr(left, "profile_id", None) == getattr(right, "profile_id", None) and getattr(
+        left, "model_id", None
+    ) == getattr(right, "model_id", None)
+
+
+def _legacy_completion_live_config(model_config: Any) -> tuple[Any, Any]:
+    """Resolve an older snapshot that predates the recorded catalog selection.
+
+    Older ``settings.yaml`` files only record the pinned completion identity
+    (``model`` / ``model_provider``). Refresh one only when the catalog resolves
+    to that same GraphRAG model and provider through exactly one profile/model.
+    If several entries share the name, the snapshot's persisted ``api_base``
+    must match exactly one of them. Anything ambiguous stays on persisted data.
+    """
+    from deeptutor.services.config import (
+        get_model_catalog_service,
+        resolve_llm_runtime_config,
+    )
+    from deeptutor.services.model_selection import LLMSelection
+
+    model = str(getattr(model_config, "model", "") or "")
+    if not model:
+        return None, None
+    service = get_model_catalog_service()
+    catalog = service.load()
+    services = catalog.get("services", {}) if isinstance(catalog, dict) else {}
+    llm_bucket = services.get("llm", {}) if isinstance(services, dict) else {}
+    profiles = llm_bucket.get("profiles", []) if isinstance(llm_bucket, dict) else []
+    matches: list[tuple[Any, Any]] = []
+    for profile in profiles:
+        if not isinstance(profile, dict) or profile.get("provider_only"):
+            continue
+        profile_id = str(profile.get("id") or "").strip()
+        if not profile_id:
+            continue
+        models = profile.get("models", [])
+        if not isinstance(models, list):
+            continue
+        for item in models:
+            if not isinstance(item, dict):
+                continue
+            model_id = str(item.get("id") or "").strip()
+            raw_model = str(item.get("model") or "")
+            if not model_id or not raw_model:
+                continue
+            if raw_model != model and raw_model.rsplit("/", 1)[-1] != model:
+                continue
+            selection = LLMSelection(profile_id=profile_id, model_id=model_id)
+            try:
+                live = resolve_llm_runtime_config(
+                    catalog=catalog, service=service, llm_selection=selection
+                )
+                if (
+                    _same_selection(getattr(live, "catalog_selection", None), selection)
+                    and resolve_completion_provider(live) == model_config.model_provider
+                    and resolve_completion_model(live) == model
+                ):
+                    matches.append((selection, live))
+            except Exception:
+                # An unsupported or unreadable candidate proves nothing about the
+                # snapshot; other catalog entries may still be an exact match.
+                continue
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        snapshot_url = str(getattr(model_config, "api_base", "") or "").rstrip("/")
+        narrowed = [
+            pair
+            for pair in matches
+            if str(
+                getattr(pair[1], "effective_url", None) or getattr(pair[1], "base_url", None) or ""
+            ).rstrip("/")
+            == snapshot_url
+        ]
+        if len(narrowed) == 1:
+            return narrowed[0]
+    return None, None
+
+
+def _completion_runtime_updates(model_config: Any) -> dict[str, Any]:
+    """Refresh a pinned completion entry from the live catalog, in memory only.
+
+    The snapshot's ``model``, ``model_provider`` and ``type`` identify the
+    GraphRAG index and are never changed here. Credentials, endpoint, API
+    version and request options (``call_args``) rotate in Settings -> Catalog,
+    so only those in-memory fields are refreshed, and only after the live
+    catalog proves it still resolves the same selection. The persisted
+    ``settings.yaml`` stays untouched.
+    """
+    from deeptutor.services.config import resolve_llm_runtime_config
+    from deeptutor.services.model_selection import LLMSelection
+
+    call_args = getattr(model_config, "call_args", None) or {}
+    # GraphRAG expands call_args after api_base/api_key/model. Do not mix
+    # catalog credentials into a snapshot with a custom route override.
+    if (
+        not isinstance(call_args, dict)
+        or set(call_args) - _COMPLETION_ROUTED_CALL_ARGS
+        or getattr(model_config, "auth_method", None) != "api_key"
+        or getattr(model_config, "azure_deployment_name", None)
+        or not getattr(model_config, "api_base", None)
+    ):
+        return {}
+
+    payload = getattr(model_config, COMPLETION_SELECTION_FIELD, None)
+    try:
+        if payload is None:
+            selection, live = _legacy_completion_live_config(model_config)
+        else:
+            selection = LLMSelection.from_payload(payload)
+            if selection is None:
+                return {}
+            live = resolve_llm_runtime_config(llm_selection=selection)
+        if (
+            selection is None
+            or live is None
+            or not _same_selection(getattr(live, "catalog_selection", None), selection)
+        ):
+            return {}
+        if (
+            resolve_completion_provider(live) != model_config.model_provider
+            or resolve_completion_model(live) != model_config.model
+        ):
+            return {}
+    except Exception:
+        logger.debug("GraphRAG: catalog selection unavailable; using persisted settings")
+        return {}
+
+    api_key = getattr(live, "api_key", None)
+    if not isinstance(api_key, str) or not api_key:
+        return {}
+
+    updates: dict[str, Any] = {
+        "api_key": api_key,
+        # An emptied catalog api_version must not leave the old version behind.
+        "api_version": getattr(live, "api_version", None) or None,
+    }
+    api_base = getattr(live, "effective_url", None) or getattr(live, "base_url", None)
+    if api_base:
+        updates["api_base"] = api_base
+
+    updated_args = dict(call_args)
+    updated_args.pop("extra_headers", None)
+    headers = getattr(live, "extra_headers", None)
+    if isinstance(headers, dict) and headers:
+        updated_args["extra_headers"] = dict(headers)
+    updates["call_args"] = updated_args
+    return updates
+
+
 def _load_config(root_dir: Path):
     from graphrag.config.load_config import load_config
 
@@ -102,10 +259,15 @@ def _load_config(root_dir: Path):
         )
         for name, model_config in config.embedding_models.items():
             config.embedding_models[name] = model_config.model_copy(update=fields)
-    for model_config in config.completion_models.values():
+
+    for name, model_config in config.completion_models.items():
         if model_config.type in {"litellm", COMPLETION_TYPE}:
             model_config.type = COMPLETION_TYPE
-            model_config.model_provider = resolve_persisted_completion_provider(model_config)
+            if not getattr(model_config, COMPLETION_SELECTION_FIELD, None):
+                model_config.model_provider = resolve_persisted_completion_provider(model_config)
+            updates = _completion_runtime_updates(model_config)
+            if updates:
+                config.completion_models[name] = model_config.model_copy(update=updates)
     return config
 
 

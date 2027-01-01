@@ -1,0 +1,700 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Iterated prisoner's dilemma · 博弈论与迭代囚徒困境</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --cobalt: #185fa5;
+  --cobalt-soft: #e6f1fb;
+  --terracotta: #b0501e;
+  --terra-soft: #faece7;
+  --teal: #0f6e56;
+  --teal-soft: rgba(15, 110, 86, 0.10);
+  --grid: #f1efe9;
+  --axis: #d8d4ca;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --cobalt: #85b7eb;
+    --cobalt-soft: rgba(133, 183, 235, 0.18);
+    --terracotta: #d4734b;
+    --terra-soft: rgba(212, 115, 75, 0.20);
+    --teal: #5dcaa5;
+    --teal-soft: rgba(93, 202, 165, 0.14);
+    --grid: #2d2a27;
+    --axis: #46423d;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(14px, 2vw, 22px) clamp(14px, 2.6vw, 30px) clamp(16px, 2vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+  white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.layout {
+  display: grid;
+  grid-template-columns: 1.38fr 1fr;
+  gap: 14px;
+  align-items: stretch;
+}
+.surface, .side-panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 14px 17px;
+  min-width: 0;
+}
+.surface {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.section-head strong { color: var(--ink); font-weight: 600; font-size: 12.5px; }
+.legend {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.legend span { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); }
+.dot { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+.strip-box {
+  background: var(--secondary);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.strip-row {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  align-items: center;
+  gap: 8px;
+}
+.strip-name {
+  font-size: 11.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.moves {
+  display: grid;
+  gap: 3px;
+}
+.mv {
+  height: 22px;
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.mv.c { background: var(--cobalt-soft); color: var(--cobalt); }
+.mv.d { background: var(--terra-soft); color: var(--terracotta); }
+svg#scoreChart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.pick-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.pick-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pick-box label {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.pick-box select {
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--secondary);
+  color: var(--ink);
+  font: 500 12.2px/1 inherit;
+  cursor: pointer;
+}
+.matrix-wrap {
+  background: var(--secondary);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.matrix-title {
+  font-size: 11.2px;
+  color: var(--muted-ink);
+  margin-bottom: 5px;
+  display: flex;
+  justify-content: space-between;
+}
+table.payoff {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.8px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+table.payoff th, table.payoff td {
+  padding: 5px 4px;
+  border: 1px solid var(--border);
+}
+table.payoff th {
+  font-weight: 600;
+  color: var(--muted-ink);
+  background: transparent;
+  border-top: none;
+}
+table.payoff td {
+  background: var(--card);
+}
+table.payoff td.pareto { background: var(--teal-soft); }
+table.payoff td.nash { background: var(--terra-soft); }
+.sliders-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+}
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 6px;
+  align-items: center;
+}
+.ctrl label { font-size: 12px; font-weight: 500; }
+.ctrl output {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--cobalt);
+}
+input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--cobalt);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--cobalt);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label { font-size: 11px; color: var(--muted-ink); }
+.kpi-val {
+  margin-top: 2px;
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.insight {
+  margin-top: auto;
+  font-size: 12.2px;
+  line-height: 1.5;
+  color: var(--muted-ink);
+}
+@media (max-width: 820px) {
+  .layout { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  .pick-grid, .sliders-2 { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Iterated prisoner's dilemma</h1>
+      <p class="subtitle" data-i18n="subtitle">Match game-theory strategies over repeated rounds to see how reciprocity sustains cooperation beyond the one-shot Nash trap.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Matchup presets">
+        <button type="button" data-match="tft_rand" aria-pressed="true" data-i18n="m1">TFT vs Random</button>
+        <button type="button" data-match="tft_def" aria-pressed="false" data-i18n="m2">TFT vs Defect</button>
+        <button type="button" data-match="tft_gtft" aria-pressed="false" data-i18n="m3">Noisy TFT</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="layout">
+    <div class="surface">
+      <div class="section-head">
+        <strong data-i18n="stripTitle">Round-by-round move strip</strong>
+        <div class="legend">
+          <span><i class="dot" style="background:var(--cobalt)"></i><span data-i18n="legC">Cooperate (C)</span></span>
+          <span><i class="dot" style="background:var(--terracotta)"></i><span data-i18n="legD">Defect (D)</span></span>
+        </div>
+      </div>
+      <div class="strip-box">
+        <div class="strip-row">
+          <span class="strip-name" style="color:var(--cobalt)" id="lblRowA">Player A</span>
+          <div class="moves" id="movesA"></div>
+        </div>
+        <div class="strip-row">
+          <span class="strip-name" style="color:var(--terracotta)" id="lblRowB">Player B</span>
+          <div class="moves" id="movesB"></div>
+        </div>
+      </div>
+
+      <div class="section-head" style="margin-top:2px">
+        <strong data-i18n="chartTitle">Cumulative payoff trajectory</strong>
+        <span data-i18n="refNote">Dashed = mutual cooperation (3R)</span>
+      </div>
+      <svg id="scoreChart" viewBox="0 0 600 286" role="img" aria-label="Cumulative payoff chart"></svg>
+    </div>
+
+    <div class="side-panel">
+      <div class="pick-grid">
+        <div class="pick-box">
+          <label for="selA" style="color:var(--cobalt)" data-i18n="lblA">Player A strategy</label>
+          <select id="selA"></select>
+        </div>
+        <div class="pick-box">
+          <label for="selB" style="color:var(--terracotta)" data-i18n="lblB">Player B strategy</label>
+          <select id="selB"></select>
+        </div>
+      </div>
+
+      <div class="matrix-wrap">
+        <div class="matrix-title">
+          <span data-i18n="matTitle">Payoff matrix (A, B)</span>
+          <span data-i18n="matLegend">Green: Pareto · Warm: Nash</span>
+        </div>
+        <table class="payoff">
+          <thead>
+            <tr><th></th><th data-i18n="colC">B: C</th><th data-i18n="colD">B: D</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th data-i18n="rowC">A: C</th>
+              <td class="pareto"><strong style="color:var(--cobalt)">3</strong>, <strong style="color:var(--terracotta)">3</strong></td>
+              <td><strong style="color:var(--cobalt)">0</strong>, <strong style="color:var(--terracotta)">5</strong></td>
+            </tr>
+            <tr>
+              <th data-i18n="rowD">A: D</th>
+              <td><strong style="color:var(--cobalt)">5</strong>, <strong style="color:var(--terracotta)">0</strong></td>
+              <td class="nash"><strong style="color:var(--cobalt)">1</strong>, <strong style="color:var(--terracotta)">1</strong></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="sliders-2">
+        <div class="ctrl">
+          <label for="roundsRange" data-i18n="lblRounds">Rounds (R)</label>
+          <output id="outRounds">20</output>
+          <input id="roundsRange" type="range" min="10" max="30" step="2" value="20">
+        </div>
+        <div class="ctrl">
+          <label for="noiseRange" data-i18n="lblNoise">Mistake noise</label>
+          <output id="outNoise">0%</output>
+          <input id="noiseRange" type="range" min="0" max="20" step="5" value="0">
+        </div>
+      </div>
+
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label" data-i18n="kpiA">Player A Total</div>
+          <div class="kpi-val" style="color:var(--cobalt)" id="valA">45</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiB">Player B Total</div>
+          <div class="kpi-val" style="color:var(--terracotta)" id="valB">45</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiCC">Mutual Coop</div>
+          <div class="kpi-val" style="color:var(--teal)" id="valCC">35%</div>
+        </div>
+      </div>
+
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const STRATS = [
+    { id: "tft", en: "Tit-for-Tat", zh: "一报还一报 (TFT)" },
+    { id: "gtft", en: "Generous TFT", zh: "宽容 TFT" },
+    { id: "allc", en: "Always Cooperate", zh: "永远合作" },
+    { id: "alld", en: "Always Defect", zh: "永远背叛" },
+    { id: "rand", en: "Random (50/50)", zh: "随机出牌" }
+  ];
+
+  const I18N = {
+    en: {
+      title: "Iterated prisoner's dilemma",
+      subtitle: "Match strategies over repeated rounds to see how reciprocity sustains cooperation beyond the one-shot Nash trap.",
+      m1: "TFT vs Random", m2: "TFT vs Defect", m3: "Noisy TFT",
+      stripTitle: "Round-by-round move strip", legC: "Cooperate (C)", legD: "Defect (D)",
+      chartTitle: "Cumulative score over rounds", refNote: "Dashed = mutual cooperation (3R)",
+      lblA: "Player A", lblB: "Player B",
+      matTitle: "2×2 Payoff Matrix (A, B)", matLegend: "Teal: Pareto · Warm: Nash",
+      colC: "B: Coop", colD: "B: Defect", rowC: "A: Coop", rowD: "A: Defect",
+      lblRounds: "Rounds (R)", lblNoise: "Noise %",
+      kpiA: "Player A Score", kpiB: "Player B Score", kpiCC: "Mutual (C,C)",
+      pA: "Player A", pB: "Player B",
+      insCoop: (sa, sb, cc) => `Reciprocal cooperation holds on ${cc}% of rounds, delivering strong joint welfare (${sa} vs ${sb}) far above the (1,1) Nash trap.`,
+      insExploit: (sa, sb) => `Unconditional cooperation gets exploited (${sa} vs ${sb}): a defector earns 5 per round unless met with swift retaliation.`,
+      insRetaliate: (sa, sb, noise) => noise > 0
+        ? `With ${noise}% noise, occasional mistakes trigger retaliation cascades (${sa} vs ${sb}); Generous TFT forgives slips to restore cooperation.`
+        : `Swift retaliation prevents exploitation (${sa} vs ${sb}), though mutual defection drags both payoffs down toward 1 per round.`
+    },
+    zh: {
+      title: "博弈论与迭代囚徒困境",
+      subtitle: "让经典博弈策略在多轮对局中交锋，观察互惠机制如何突破单次纳什均衡陷阱、催生长期合作。",
+      m1: "TFT 对 随机", m2: "TFT 对 背叛", m3: "含噪声 TFT",
+      stripTitle: "逐轮出牌序列", legC: "合作 (C)", legD: "背叛 (D)",
+      chartTitle: "累计得分走势", refNote: "虚线 = 双方持续合作上限 (3R)",
+      lblA: "玩家 A 策略", lblB: "玩家 B 策略",
+      matTitle: "2×2 收益矩阵 (A, B)", matLegend: "绿: 帕累托最优 · 暖: 纳什均衡",
+      colC: "B: 合作", colD: "B: 背叛", rowC: "A: 合作", rowD: "A: 背叛",
+      lblRounds: "对局轮数 (R)", lblNoise: "误操作噪声",
+      kpiA: "玩家 A 总分", kpiB: "玩家 B 总分", kpiCC: "双合作率",
+      pA: "玩家 A", pB: "玩家 B",
+      insCoop: (sa, sb, cc) => `双方在 ${cc}% 的回合中维持互惠合作（得分 ${sa} : ${sb}），远高于单次背叛纳什均衡的每轮 1 分。`,
+      insExploit: (sa, sb) => `无条件合作会被背叛者持续剥削（${sa} : ${sb}）：缺乏反制机制时，背叛方每轮稳定拿走 5 分诱惑收益。`,
+      insRetaliate: (sa, sb, noise) => noise > 0
+        ? `在 ${noise}% 噪声下，偶发误操作会引发连环报复（${sa} : ${sb}）；采用宽容 TFT 可及时打破死循环、重建合作。`
+        : `及时报复阻止了对手持续占便宜（${sa} : ${sb}），但持续互相背叛会把双方收益拖向每轮 1 分的均衡陷阱。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let stratA = "tft", stratB = "rand";
+  let rounds = 20, noise = 0;
+  let activeMatch = "tft_rand";
+
+  const selA = document.getElementById("selA"), selB = document.getElementById("selB");
+  const roundsRange = document.getElementById("roundsRange"), noiseRange = document.getElementById("noiseRange");
+  const outRounds = document.getElementById("outRounds"), outNoise = document.getElementById("outNoise");
+  const movesAEl = document.getElementById("movesA"), movesBEl = document.getElementById("movesB");
+  const lblRowA = document.getElementById("lblRowA"), lblRowB = document.getElementById("lblRowB");
+  const valA = document.getElementById("valA"), valB = document.getElementById("valB"), valCC = document.getElementById("valCC");
+  const insightEl = document.getElementById("insight");
+  const svg = document.getElementById("scoreChart");
+  const cssVar = (k) => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function fillSelects() {
+    [selA, selB].forEach((sel, idx) => {
+      const val = idx === 0 ? stratA : stratB;
+      sel.replaceChildren();
+      STRATS.forEach(s => {
+        const opt = document.createElement("option");
+        opt.value = s.id;
+        opt.textContent = lang === "zh" ? s.zh : s.en;
+        if (s.id === val) opt.selected = true;
+        sel.append(opt);
+      });
+    });
+  }
+
+  function simulate() {
+    let seed = 918273 + rounds * 19 + noise * 7 + stratA.charCodeAt(0) * 13 + stratB.charCodeAt(0) * 29;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+
+    const pick = (strat, oppLast) => {
+      if (strat === "allc") return "C";
+      if (strat === "alld") return "D";
+      if (strat === "rand") return rnd() < 0.5 ? "C" : "D";
+      if (strat === "tft") return oppLast === null ? "C" : oppLast;
+      if (strat === "gtft") {
+        if (oppLast === null || oppLast === "C") return "C";
+        return rnd() < 0.35 ? "C" : "D";
+      }
+      return "C";
+    };
+
+    const mA = [], mB = [], cA = [0], cB = [0];
+    let lastA = null, lastB = null, ccCount = 0;
+    for (let r = 0; r < rounds; r++) {
+      let a = pick(stratA, lastB);
+      let b = pick(stratB, lastA);
+      if (noise > 0) {
+        if (rnd() < noise / 100) a = a === "C" ? "D" : "C";
+        if (rnd() < noise / 100) b = b === "C" ? "D" : "C";
+      }
+      mA.push(a); mB.push(b);
+      let pa = 1, pb = 1;
+      if (a === "C" && b === "C") { pa = 3; pb = 3; ccCount++; }
+      else if (a === "C" && b === "D") { pa = 0; pb = 5; }
+      else if (a === "D" && b === "C") { pa = 5; pb = 0; }
+      cA.push(cA[cA.length - 1] + pa);
+      cB.push(cB[cB.length - 1] + pb);
+      lastA = a; lastB = b;
+    }
+    return { mA, mB, cA, cB, ccPct: Math.round((ccCount / rounds) * 100) };
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const colCobalt = cssVar("--cobalt");
+    const colTerra = cssVar("--terracotta");
+    const colTeal = cssVar("--teal");
+    const colGrid = cssVar("--grid");
+    const colAxis = cssVar("--axis");
+    const colMuted = cssVar("--muted-ink");
+    const colCard = cssVar("--card");
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    document.querySelectorAll("[data-match]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.match === activeMatch)));
+    fillSelects();
+
+    lblRowA.textContent = t.pA;
+    lblRowB.textContent = t.pB;
+    outRounds.textContent = String(rounds);
+    outNoise.textContent = `${noise}%`;
+
+    const sim = simulate();
+    const totA = sim.cA[rounds], totB = sim.cB[rounds];
+    valA.textContent = String(totA);
+    valB.textContent = String(totB);
+    valCC.textContent = `${sim.ccPct}%`;
+
+    if (sim.ccPct >= 70) insightEl.textContent = t.insCoop(totA, totB, sim.ccPct);
+    else if (Math.abs(totA - totB) >= rounds * 2) insightEl.textContent = t.insExploit(totA, totB);
+    else insightEl.textContent = t.insRetaliate(totA, totB, noise);
+
+    // Move strip
+    [ [movesAEl, sim.mA], [movesBEl, sim.mB] ].forEach(([el, arr]) => {
+      el.style.gridTemplateColumns = `repeat(${rounds}, 1fr)`;
+      el.replaceChildren();
+      arr.forEach(m => {
+        const d = document.createElement("div");
+        d.className = `mv ${m === "C" ? "c" : "d"}`;
+        d.textContent = rounds <= 24 ? m : "";
+        el.append(d);
+      });
+    });
+
+    // Cumulative score chart
+    svg.replaceChildren();
+    const W = 600, H = 286;
+    const pad = { l: 42, r: 22, t: 18, b: 30 };
+    const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+    const maxY = Math.max(rounds * 3.3, totA + 6, totB + 6);
+    const xOf = (r) => pad.l + (r / rounds) * pw;
+    const yOf = (v) => pad.t + (1 - v / maxY) * ph;
+
+    for (let i = 0; i <= 4; i++) {
+      const val = Math.round((maxY * i) / 4);
+      const yy = yOf(val);
+      svg.append(svgEl("line", { x1: pad.l, y1: yy, x2: W - pad.r, y2: yy, stroke: i === 0 ? colAxis : colGrid, "stroke-width": 1 }));
+      svg.append(svgEl("text", { x: pad.l - 8, y: yy + 4, "text-anchor": "end", fill: colMuted, "font-size": 10.5 }, String(val)));
+    }
+    const stepX = rounds <= 16 ? 2 : 5;
+    for (let r = 0; r <= rounds; r += stepX) {
+      const xx = xOf(r);
+      svg.append(svgEl("text", { x: xx, y: H - 10, "text-anchor": "middle", fill: colMuted, "font-size": 10.5 }, `R${r}`));
+    }
+
+    // Mutual cooperation 3*r reference line
+    svg.append(svgEl("line", {
+      x1: xOf(0), y1: yOf(0), x2: xOf(rounds), y2: yOf(rounds * 3),
+      stroke: colTeal, "stroke-opacity": 0.55, "stroke-width": 1.4, "stroke-dasharray": "5 4"
+    }));
+    svg.append(svgEl("text", {
+      x: xOf(rounds) - 4, y: yOf(rounds * 3) - 6, "text-anchor": "end",
+      fill: colTeal, "font-size": 10.5, "font-weight": 600
+    }, `3R = ${rounds * 3}`));
+
+    const pathOf = (arr) => arr.map((v, i) => `${i ? "L" : "M"}${xOf(i).toFixed(1)} ${yOf(v).toFixed(1)}`).join(" ");
+    svg.append(svgEl("path", { d: pathOf(sim.cA), fill: "none", stroke: colCobalt, "stroke-width": 2.6, "stroke-linejoin": "round" }));
+    svg.append(svgEl("path", { d: pathOf(sim.cB), fill: "none", stroke: colTerra, "stroke-width": 2.6, "stroke-linejoin": "round" }));
+
+    // Endpoints
+    const yA = yOf(totA), yB = yOf(totB);
+    svg.append(svgEl("circle", { cx: xOf(rounds), cy: yA, r: 4.5, fill: colCobalt, stroke: colCard, "stroke-width": 1.8 }));
+    svg.append(svgEl("circle", { cx: xOf(rounds), cy: yB, r: 4.5, fill: colTerra, stroke: colCard, "stroke-width": 1.8 }));
+    const sep = Math.abs(yA - yB) < 18;
+    svg.append(svgEl("text", {
+      x: xOf(rounds) - 10, y: sep ? Math.min(yA, yB) - 9 : yA - 8, "text-anchor": "end",
+      fill: colCobalt, stroke: colCard, "stroke-width": 3.5, "paint-order": "stroke",
+      "font-size": 11.5, "font-weight": 650
+    }, `A: ${totA}`));
+    svg.append(svgEl("text", {
+      x: xOf(rounds) - 10, y: sep ? Math.max(yA, yB) + 19 : yB + 17, "text-anchor": "end",
+      fill: colTerra, stroke: colCard, "stroke-width": 3.5, "paint-order": "stroke",
+      "font-size": 11.5, "font-weight": 650
+    }, `B: ${totB}`));
+  }
+
+  selA.onchange = () => { stratA = selA.value; activeMatch = ""; render(); };
+  selB.onchange = () => { stratB = selB.value; activeMatch = ""; render(); };
+  roundsRange.oninput = () => { rounds = Number(roundsRange.value); render(); };
+  noiseRange.oninput = () => { noise = Number(noiseRange.value); activeMatch = ""; render(); };
+
+  document.querySelectorAll("[data-match]").forEach(btn => {
+    btn.onclick = () => {
+      activeMatch = btn.dataset.match;
+      if (activeMatch === "tft_rand") { stratA = "tft"; stratB = "rand"; noise = 0; }
+      if (activeMatch === "tft_def") { stratA = "tft"; stratB = "alld"; noise = 0; }
+      if (activeMatch === "tft_gtft") { stratA = "tft"; stratB = "gtft"; noise = 15; }
+      noiseRange.value = String(noise);
+      render();
+    };
+  });
+  document.querySelectorAll("[data-lang]").forEach(btn => {
+    btn.onclick = () => { lang = btn.dataset.lang; render(); };
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

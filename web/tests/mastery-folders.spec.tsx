@@ -7,9 +7,9 @@ import { MasteryRequestError, type MasteryFolder, type MasteryTopic } from '@/li
 import { groupByFolder } from '@/lib/mastery-folders'
 import { TopicAtlas } from '@/components/space/learning/TopicAtlas'
 import { CreateTopicWizard } from '@/components/space/learning/CreateTopicWizard'
-import MasteryPathPage from '@/app/(workspace)/learning/mastery/page'
+import MasteryPathPage from '@/app/(shell)/(workspace)/learning/mastery/page'
 import { learningLibrary } from '@/lib/learning-library'
-import MasteryTopicPage from '@/app/(workspace)/learning/mastery/[pathId]/page'
+import MasteryTopicPage from '@/app/(shell)/(workspace)/learning/mastery/[pathId]/page'
 
 initI18n('en')
 
@@ -251,6 +251,15 @@ describe('finding topics in the atlas', () => {
 })
 
 describe('the atlas folders', () => {
+  it('shows folder and global progress without treating an empty folder as complete', () => {
+    atlas()
+    expect(within(section('Math')).getByText('0/1 topics complete')).toBeVisible()
+    expect(within(section('Math')).getByText('1/2 points mastered')).toBeVisible()
+    expect(within(section('Art')).getByText('0/0 topics complete')).toBeVisible()
+    expect(screen.getByText('3/6 points mastered')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Review this folder' })).toBeNull()
+  })
+
   it('groups paths under their folders, shows empty folders, and puts Uncategorized last', () => {
     atlas()
     const sections = within(screen.getByRole('region', { name: 'Active learning topics' })).getAllByRole(
@@ -406,7 +415,8 @@ describe('the path page menu', () => {
     api.fetchMasteryFolders.mockResolvedValue(folders)
     api.moveMasteryTopicToFolder.mockResolvedValue({ ...detailTopic, metadata: { ...detailTopic.metadata, folder_id: 'f-art' } })
     render(<MasteryTopicPage />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Move to…' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move to…' }))
     const dialog = screen.getByRole('dialog', { name: 'Move to' })
     fireEvent.click(await within(dialog).findByRole('radio', { name: 'Art' }))
     expect(within(dialog).getByRole('radio', { name: 'Math' })).toHaveAttribute('aria-checked', 'false')
