@@ -670,6 +670,7 @@
   "This will empty the editor. The previous content is kept in Undo until you leave this draft.": "Spowoduje to wyczyszczenie edytora. Poprzednia zawartość będzie dostępna przez funkcję Cofnij do czasu opuszczenia tego szkicu.",
   "Clear draft": "Wyczyść szkic",
   "Replace with the example template?": "Zastąpić przykładowym szablonem?",
+  "Move to In progress at start": "Przenieś do „W toku” na początku",
   "This will replace the current editor content. The previous content is kept in Undo until you leave this draft.": "Spowoduje to zastąpienie bieżącej zawartości edytora. Poprzednia zawartość będzie dostępna przez funkcję Cofnij do czasu opuszczenia tego szkicu.",
   "Load template": "Załaduj szablon",
   "Undo is available with Ctrl/Cmd+Z or the toolbar Undo button.": "Funkcja Cofnij jest dostępna pod skrótem Ctrl/Cmd+Z lub przyciskiem Cofnij na pasku narzędzi.",

@@ -669,6 +669,7 @@
   "This will empty the editor. The previous content is kept in Undo until you leave this draft.": "Das leert den Editor. Der bisherige Inhalt bleibt in Rückgängig, bis du diesen Entwurf verlässt.",
   "Clear draft": "Entwurf leeren",
   "Replace with the example template?": "Durch die Beispielvorlage ersetzen?",
+  "Move to In progress at start": "Bei Beginn auf „In Bearbeitung“ setzen",
   "This will replace the current editor content. The previous content is kept in Undo until you leave this draft.": "Das ersetzt den aktuellen Editor-Inhalt. Der bisherige Inhalt bleibt in Rückgängig, bis du diesen Entwurf verlässt.",
   "Load template": "Vorlage laden",
   "Undo is available with Ctrl/Cmd+Z or the toolbar Undo button.": "Rückgängig geht mit Strg/Cmd+Z oder über den Rückgängig-Button in der Werkzeugleiste.",

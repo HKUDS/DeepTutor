@@ -669,6 +669,7 @@
   "Observe": "Observation",
   "Rendering diagram...": "Rendu du diagramme…",
   "Process Logs": "Journaux du processus",
+  "Move to In progress at start": "Passer à « En cours » au début",
   "Raw logs": "Journaux bruts",
   "Select one or more notebooks. A summary will be generated automatically.": "Sélectionnez un ou plusieurs collections. Une synthèse sera générée automatiquement.",
   "Title": "Titre",

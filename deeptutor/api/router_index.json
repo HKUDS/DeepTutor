@@ -19,7 +19,7 @@
       "sha256": "c36b9f352f37a23c4d6f04c8381479ac98e18eca87cd9f4a3d9e7f9b030019ea"
     },
     "calendar.py": {
-      "sha256": "2592e8d7e5c36afefc5b877aceade198a6a26a0f73a91e4596693c3af0326307"
+      "sha256": "86d24f2b13e66edf57135d884b4d8f0efd2a211af6e68a33c5e53078625d3b00"
     },
     "capabilities.py": {
       "sha256": "6c28ce2cf5ed8d4bb0a08ff3889e3ef1a70fa94d7c20ae12b33f0120065d87bd"
@@ -2479,6 +2479,14 @@
         "kind": "http",
         "methods": [
           "DELETE"
+        ]
+      },
+      {
+        "path": "/events/{id}/task/autostart",
+        "name": "set_event_task_autostart",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {

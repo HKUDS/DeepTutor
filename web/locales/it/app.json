@@ -669,6 +669,7 @@
   "Delete knowledge base \"{{name}}\"?": "Eliminare la knowledge base \"{{name}}\"?",
   "This knowledge base is in legacy index format and needs reindex before upload.": "Questa knowledge base è in formato indice legacy e necessita di essere reindicizzata prima del caricamento.",
   "This knowledge base is currently {{status}} and cannot accept uploads yet.": "Questa knowledge base è attualmente {{status}} e non può ancora accettare caricamenti.",
+  "Move to In progress at start": "Sposta in «In corso» all’inizio",
   "Skip tour": "Salta il giro",
   "Got it": "Capito",
   "Passed": "Superato",

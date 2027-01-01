@@ -833,6 +833,7 @@
   "errorType.deviation": "개념 오해",
   "errorType.application": "적용 오류",
   "errorType.metacognitive": "메타인지 오류",
+  "Move to In progress at start": "시작 시 진행 중으로 이동",
   "Suggestions could not be generated. Please try again.": "추천 항목을 생성하지 못했습니다. 다시 시도하세요.",
   "Assigned resources": "연결된 자료",
   "Resources are managed in Learning Space. Assigning them creates references; removing an assignment keeps the original resource.": "자료는 학습 공간에서 관리합니다. 자료를 연결하면 참조가 생성되며, 연결을 해제해도 원본은 유지됩니다.",
