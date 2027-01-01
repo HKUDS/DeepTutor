@@ -681,12 +681,43 @@ def _epub_parse_member(zf: zipfile.ZipFile, member: str, filename: str) -> Any |
         return None
 
 
+class _EpubText:
+    """Normalize prose separately so whitespace inside <pre> survives inline markup."""
+
+    def __init__(self) -> None:
+        self._parts: list[str] = []
+        self._blocks: list[str] = []
+        self._preformatted = False
+
+    def append(self, text: str) -> None:
+        self._parts.append(text)
+
+    def set_preformatted(self, enabled: bool) -> None:
+        if enabled != self._preformatted:
+            self._flush()
+            self._preformatted = enabled
+
+    def _flush(self) -> None:
+        if self._preformatted:
+            raw = "".join(self._parts).replace("\r\n", "\n").replace("\r", "\n")
+            block = raw.removeprefix("\n").removesuffix("\n")
+        else:
+            block = _normalize_epub_text(self._parts)
+        if block:
+            self._blocks.append(block)
+        self._parts.clear()
+
+    def finish(self) -> str:
+        self._flush()
+        return "\n".join(self._blocks)
+
+
 class _EpubHTMLTextParser(HTMLParser):
     """Best-effort text renderer for EPUB chapters that are not valid XML."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.parts: list[str] = []
+        self.parts = _EpubText()
         self._ignored_depth = 0
         self._in_head = False
 
@@ -709,6 +740,8 @@ class _EpubHTMLTextParser(HTMLParser):
             self._in_head = False
         if tag in {"script", "style"}:
             self._ignored_depth += 1
+        elif not self._ignored_depth and tag == "pre":
+            self.parts.set_preformatted(True)
         elif not self._ignored_depth and tag == "br":
             self.parts.append("\n")
         elif not self._ignored_depth and tag in _EPUB_BLOCK_TAGS:
@@ -720,6 +753,8 @@ class _EpubHTMLTextParser(HTMLParser):
             self._in_head = False
         elif tag in {"script", "style"} and self._ignored_depth:
             self._ignored_depth -= 1
+        elif not self._ignored_depth and tag == "pre":
+            self.parts.set_preformatted(False)
         elif not self._ignored_depth and tag in _EPUB_BLOCK_TAGS:
             self.parts.append("\n\n")
 
@@ -728,7 +763,7 @@ class _EpubHTMLTextParser(HTMLParser):
             self.parts.append(data)
 
 
-def _epub_render_text(element: Any, parts: list[str]) -> None:
+def _epub_render_text(element: Any, parts: _EpubText) -> None:
     """Append the text of one XHTML element and its subtree to ``parts``.
 
     Element text is emitted before its children and each child's tail after
@@ -739,7 +774,9 @@ def _epub_render_text(element: Any, parts: list[str]) -> None:
     tag = _local_name(element.tag) if isinstance(element.tag, str) else ""
     if tag in {"head", "script", "style"}:
         return
-    if tag in _EPUB_BLOCK_TAGS:
+    if tag == "pre":
+        parts.set_preformatted(True)
+    elif tag in _EPUB_BLOCK_TAGS:
         parts.append("\n\n")
     if element.text:
         parts.append(element.text)
@@ -749,7 +786,9 @@ def _epub_render_text(element: Any, parts: list[str]) -> None:
         _epub_render_text(child, parts)
         if child.tail:
             parts.append(child.tail)
-    if tag in _EPUB_BLOCK_TAGS:
+    if tag == "pre":
+        parts.set_preformatted(False)
+    elif tag in _EPUB_BLOCK_TAGS:
         parts.append("\n\n")
 
 
@@ -757,12 +796,12 @@ def _epub_xhtml_text(root: Any) -> str:
     """Render one XHTML document as plain text with paragraph breaks.
 
     Keeps the source whitespace of text nodes (XHTML carries its own word
-    spacing) and collapses each line afterwards, so ``<b>world</b>.`` stays
+    spacing) and collapses prose lines afterwards, so ``<b>world</b>.`` stays
     ``world.`` instead of gaining a stray space.
     """
-    parts: list[str] = []
+    parts = _EpubText()
     _epub_render_text(root, parts)
-    return _normalize_epub_text(parts)
+    return parts.finish()
 
 
 def _normalize_epub_text(parts: Iterable[str]) -> str:
@@ -784,7 +823,7 @@ def _epub_chapter_text(zf: zipfile.ZipFile, member: str, filename: str) -> str:
         except Exception:
             logger.warning("EPUB %s: skipping unparseable member %s", filename, member)
             return ""
-        text = _normalize_epub_text(parser.parts)
+        text = parser.parts.finish()
         if text:
             logger.info("EPUB %s: used tolerant HTML parser for %s (%s)", filename, member, exc)
         return text

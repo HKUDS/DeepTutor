@@ -482,6 +482,26 @@ class TestExtractEpub:
 
         assert "Hello world. Nice day." in text
 
+    @pytest.mark.parametrize("trailer", ["", "<p>unclosed"], ids=["xhtml", "html-fallback"])
+    def test_preformatted_code_keeps_indentation_and_spacing(self, trailer: str) -> None:
+        data = _make_epub(
+            {
+                "c.xhtml": (
+                    "First   example:"
+                    "<pre><code>def greet():\n    <span>return</span> 'hello  world'</code></pre>"
+                    "Next   example:<pre>if ready:<br/>\trun()\n\nfinish()</pre>"
+                    f"End.{trailer}"
+                )
+            }
+        )
+
+        text = extract_text_from_bytes("book.epub", data)
+
+        assert text.startswith(
+            "First example:\ndef greet():\n    return 'hello  world'\n"
+            "Next example:\nif ready:\n\trun()\n\nfinish()\nEnd."
+        )
+
     def test_minified_table_cells_are_not_glued_together(self) -> None:
         # Commercially produced EPUBs often ship whitespace-free XHTML. Without
         # a separator after each cell, "Revenue" / "100" / "Q1" merge into one
