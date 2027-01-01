@@ -372,9 +372,11 @@ class OpenAICompatProvider(LLMProvider):
     async def _create_with_key_rotation(self, create, kwargs: dict[str, Any]) -> Any:
         if not self._key_pool:
             return await create(**kwargs)
-        api_key = self._key_pool.next()
+        tried_keys: set[str] = set()
+        api_key = self._key_pool.next(exclude=tried_keys)
         attempts = max(2, len(self._key_pool))
         for attempt in range(attempts):
+            tried_keys.add(api_key)
             request = dict(kwargs)
             headers = dict(request.get("extra_headers") or {})
             headers["Authorization"] = f"Bearer {api_key}"
@@ -387,7 +389,7 @@ class OpenAICompatProvider(LLMProvider):
                 self._key_pool.mark_429(api_key)
                 if attempt == attempts - 1:
                     raise
-                api_key = self._key_pool.next()
+                api_key = self._key_pool.next(exclude=tried_keys)
         raise RuntimeError("LLM key rotation exhausted")
 
     def _setup_env(self, api_key: str, api_base: str | None) -> None:

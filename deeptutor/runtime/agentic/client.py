@@ -241,8 +241,10 @@ class _KeyRotatingCompletions:
 
     async def create(self, **kwargs: Any) -> Any:
         attempts = max(2, len(self._key_pool))
+        tried_keys: set[str] = set()
         for attempt in range(attempts):
-            api_key = self._key_pool.next()
+            api_key = self._key_pool.next(exclude=tried_keys)
+            tried_keys.add(api_key)
             try:
                 return await self._clients[api_key].chat.completions.create(**kwargs)
             except Exception as exc:
