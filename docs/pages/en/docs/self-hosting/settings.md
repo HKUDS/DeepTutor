@@ -62,7 +62,7 @@ The figures are measured locally from DeepTutor's own calls. They are not the pr
 
 The **Models & services** group covers every model provider and media capability across seven pages:
 
-- **Quick setup** (`/settings/quick-setup`) — absorbs the previous Connections view. Run the 3-stage wizard (**Provider → Connect → Models**) or manage saved provider connections from the service summary row (**DeepTutor** is listed first alongside ModelGo and SiliconFlow). Enter a vendor key once and reuse it across every service that vendor serves.
+- **Quick setup** (`/settings/quick-setup`) — absorbs the previous Connections view. Run the 3-stage wizard (**Provider → Connect → Models**) or manage saved provider connections from the service summary row (**DeepTutor** is listed first alongside ModelGo, Modelflare, and SiliconFlow). Enter a vendor key once and reuse it across every service that vendor serves.
 - **Model configuration** (`/settings/model-config`) — consolidates default selections, background task overrides, fallback chains, chat context limits, harness limits, and per-feature settings (see below).
 - **Language models** (`/settings/llm`) and **Embedding models** (`/settings/embedding`) — master–detail profiles and model catalogs; credential edits trigger model discovery for bulk import, with automatic detection or manual overrides for tools, images, JSON, and reasoning.
 - **Search** (`/settings/search`) — selects the active web search engine, reuses vendor search endpoints from saved chat connections, supports DeepSeek V4 native search, and configures the web fetch backend.

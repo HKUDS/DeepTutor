@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator
-from contextlib import contextmanager
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, Response
 
+from deeptutor.api.utils.explained_errors import explained
 from deeptutor.services.feedback import (
     AccountStatus,
     FeedbackDraft,
-    FeedbackError,
     FeedbackPreview,
     FiledIssue,
     build_report,
@@ -22,40 +20,30 @@ from deeptutor.services.feedback import (
 router = APIRouter()
 
 
-@contextmanager
-def _explained() -> Iterator[None]:
-    try:
-        yield
-    except FeedbackError as exc:
-        raise HTTPException(
-            status_code=exc.status, detail={"error_code": exc.code, "message": str(exc)}
-        ) from exc
-
-
 @router.get("/github", response_model=AccountStatus)
 async def github_status(response: Response) -> AccountStatus:
     response.headers["Cache-Control"] = "no-store"
-    with _explained():
+    with explained():
         return await get_feedback_account().named_status()
 
 
 @router.post("/github/connect", response_model=AccountStatus)
 async def connect_github(response: Response) -> AccountStatus:
     response.headers["Cache-Control"] = "no-store"
-    with _explained():
+    with explained():
         return await get_feedback_account().connect()
 
 
 @router.post("/github/poll", response_model=AccountStatus)
 async def poll_github(response: Response) -> AccountStatus:
     response.headers["Cache-Control"] = "no-store"
-    with _explained():
+    with explained():
         return await get_feedback_account().poll()
 
 
 @router.delete("/github", response_model=AccountStatus)
 async def disconnect_github() -> AccountStatus:
-    with _explained():
+    with explained():
         return await asyncio.to_thread(get_feedback_account().disconnect)
 
 
@@ -66,5 +54,5 @@ def preview_feedback(draft: FeedbackDraft) -> FeedbackPreview:
 
 @router.post("/issues", response_model=FiledIssue, status_code=201)
 async def file_feedback(draft: FeedbackDraft) -> FiledIssue:
-    with _explained():
+    with explained():
         return await file_issue(draft, get_feedback_account())

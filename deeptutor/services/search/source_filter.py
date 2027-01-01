@@ -554,13 +554,64 @@ def filter_web_search_response(
     return response
 
 
-def resolve_moderation_api_key() -> str:
-    """Pick a Moderation bearer token from the process environment."""
+def _is_official_openai_base_url(base_url: Any) -> bool:
+    raw = str(base_url or "").strip()
+    if not raw:
+        return True
+    parsed = urlparse(raw)
+    return parsed.scheme.lower() == "https" and (parsed.hostname or "").lower() == "api.openai.com"
+
+
+def _extract_openai_api_key(entry: Any) -> str:
+    if not isinstance(entry, dict):
+        return ""
+    provider = str(entry.get("provider") or entry.get("binding") or "").strip().lower()
+    if provider != "openai":
+        return ""
+    if not _is_official_openai_base_url(entry.get("base_url")):
+        return ""
+    raw_key = str(entry.get("api_key") or "").strip()
+    if not raw_key or raw_key == "***":
+        return ""
+    return raw_key
+
+
+def _moderation_key_from_catalog(catalog: dict[str, Any] | None = None) -> str:
+    loaded = catalog
+    if loaded is None:
+        try:
+            from deeptutor.services.config import get_model_catalog_service
+
+            loaded = get_model_catalog_service().load()
+        except Exception:
+            return ""
+    if not isinstance(loaded, dict):
+        return ""
+    for connection in loaded.get("connections") or []:
+        key = _extract_openai_api_key(connection)
+        if key:
+            return key
+    services = loaded.get("services")
+    if not isinstance(services, dict):
+        return ""
+    for service_name in ("search", "llm", "imagegen", "embedding", "tts", "stt"):
+        service = services.get(service_name)
+        if not isinstance(service, dict):
+            continue
+        for profile in service.get("profiles") or []:
+            key = _extract_openai_api_key(profile)
+            if key:
+                return key
+    return ""
+
+
+def resolve_moderation_api_key(catalog: dict[str, Any] | None = None) -> str:
+    """Pick a Moderation bearer token from env, falling back to an official OpenAI catalog entry."""
     for name in ("OPENAI_API_KEY", "DEEPTUTOR_OPENAI_API_KEY"):
         value = str(os.environ.get(name) or "").strip()
         if value:
             return value
-    return ""
+    return _moderation_key_from_catalog(catalog)
 
 
 def resolve_web_risk_api_key() -> str:
@@ -577,7 +628,7 @@ def settings_from_config(config: Any) -> dict[str, Any]:
     raw = config.get("source_filtering", {}) if isinstance(config, dict) else {}
     settings = raw if isinstance(raw, dict) else {}
     use_moderation = _as_bool(settings.get("use_moderation"), False)
-    moderation_key = resolve_moderation_api_key()
+    moderation_key = resolve_moderation_api_key() if use_moderation else ""
     use_web_risk = _as_bool(settings.get("use_web_risk"), False)
     web_risk_key = resolve_web_risk_api_key()
     return {
@@ -590,7 +641,7 @@ def settings_from_config(config: Any) -> dict[str, Any]:
             False,
         ),
         "use_moderation": use_moderation,
-        "moderation_api_key": moderation_key if use_moderation else "",
+        "moderation_api_key": moderation_key,
         "use_web_risk": use_web_risk,
         "web_risk_api_key": web_risk_key if use_web_risk else "",
     }

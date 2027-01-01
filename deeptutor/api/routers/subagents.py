@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import unicodedata
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -157,11 +158,26 @@ async def create_connection(payload: ConnectSubagentRequest):
 
     return {
         "status": "connected",
-        "name": name,
+        "name": entry.get("path") or name,
         "agent_kind": entry["agent_kind"],
         "cwd": entry["cwd"],
         "partner_id": entry.get("partner_id", ""),
     }
+
+
+def _lookup_subagent_metadata(manager, name: str) -> tuple[str, dict] | None:
+    """Resolve *name* (with NFC fallback) to ``(canonical_name, metadata)``."""
+    from deeptutor.knowledge.kb_types import SUBAGENT_KB_TYPE
+
+    meta = manager.get_metadata(name)
+    if isinstance(meta, dict) and meta.get("type") == SUBAGENT_KB_TYPE:
+        return str(meta.get("name") or name), meta
+    normalized = unicodedata.normalize("NFC", name)
+    if normalized != name:
+        meta = manager.get_metadata(normalized)
+        if isinstance(meta, dict) and meta.get("type") == SUBAGENT_KB_TYPE:
+            return str(meta.get("name") or normalized), meta
+    return None
 
 
 @router.delete("/connections/{name}")
@@ -173,19 +189,30 @@ async def delete_connection(name: str):
     from deeptutor.knowledge.kb_types import SUBAGENT_KB_TYPE
 
     manager = account_kb_manager()
-    meta = manager.get_metadata(name)
-    if not isinstance(meta, dict) or meta.get("type") != SUBAGENT_KB_TYPE:
+    found = _lookup_subagent_metadata(manager, name)
+    if found is None:
         raise HTTPException(status_code=404, detail=f"No connected subagent named {name!r}.")
+    canonical_name, meta = found
     try:
-        await asyncio.to_thread(manager.delete_knowledge_base, name, confirm=True)
+        deleted = await asyncio.to_thread(
+            manager.delete_knowledge_base,
+            canonical_name,
+            confirm=True,
+            expected_type=SUBAGENT_KB_TYPE,
+            expected_connection_id=meta.get("connection_id"),
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=404, detail=f"No connected subagent named {name!r}."
+        ) from exc
     except Exception as exc:  # pragma: no cover - defensive
         logger.error("Error disconnecting subagent: %s", exc)
         raise HTTPException(status_code=500, detail=str(exc)) from exc
-    # Drop any remembered live-session ids for this connection.
-    from deeptutor.services.subagent.sessions import forget_connection
-
-    forget_connection(name)
-    return {"status": "disconnected", "name": name}
+    if not deleted:
+        raise HTTPException(
+            status_code=409, detail=f"Failed to disconnect subagent {canonical_name!r}."
+        )
+    return {"status": "disconnected", "name": canonical_name}
 
 
 def _ndjson(obj: dict) -> str:
@@ -209,20 +236,36 @@ async def message_connection(name: str, payload: SubagentMessageRequest):
     from deeptutor.modules.catalog import require_module
 
     require_module("knowledge")
-    from deeptutor.knowledge.kb_types import SUBAGENT_KB_TYPE
-
-    manager = account_kb_manager()
-    meta = manager.get_metadata(name)
-    if not isinstance(meta, dict) or meta.get("type") != SUBAGENT_KB_TYPE:
-        raise HTTPException(status_code=404, detail=f"No connected subagent named {name!r}.")
-
     from deeptutor.services.subagent import get_backend
     from deeptutor.services.subagent.sessions import (
-        get_session,
+        connection_generation,
+        get_session_for_connection,
+        lifecycle_epoch,
         remember_session,
         session_key,
         session_lock,
     )
+
+    manager = account_kb_manager()
+    epoch_before = lifecycle_epoch()
+    found = _lookup_subagent_metadata(manager, name)
+    if found is None:
+        raise HTTPException(status_code=404, detail=f"No connected subagent named {name!r}.")
+    canonical_name, meta = found
+    connection_id = str(meta.get("connection_id") or "")
+    expected_generation = connection_generation(canonical_name)
+    # Re-read metadata only if a connection lifecycle change raced with lookup.
+    if lifecycle_epoch() != epoch_before:
+        confirmed = _lookup_subagent_metadata(manager, canonical_name)
+        if confirmed is None:
+            raise HTTPException(status_code=404, detail=f"No connected subagent named {name!r}.")
+        _, meta2 = confirmed
+        if (
+            str(meta2.get("connection_id") or "") != connection_id
+            or str(meta2.get("agent_kind") or "") != str(meta.get("agent_kind") or "")
+            or str(meta2.get("cwd") or "") != str(meta.get("cwd") or "")
+        ):
+            raise HTTPException(status_code=404, detail=f"No connected subagent named {name!r}.")
 
     kind = str(meta.get("agent_kind") or "")
     cwd = str(meta.get("cwd") or "")
@@ -232,7 +275,7 @@ async def message_connection(name: str, payload: SubagentMessageRequest):
         raise HTTPException(status_code=400, detail=f"Unknown agent kind: {kind!r}")
 
     config = load_subagent_settings().backend(kind)
-    skey = session_key(payload.chat_session_id, name) if payload.chat_session_id else ""
+    skey = session_key(payload.chat_session_id, canonical_name) if payload.chat_session_id else ""
 
     async def event_stream():
         queue: asyncio.Queue = asyncio.Queue()
@@ -243,7 +286,12 @@ async def message_connection(name: str, payload: SubagentMessageRequest):
         async def run() -> None:
             try:
                 async with session_lock(skey):
-                    resume_id = get_session(skey) if skey else None
+                    resume_id = get_session_for_connection(skey, connection_id) if skey else None
+                    if connection_generation(canonical_name) != expected_generation:
+                        await queue.put(
+                            ("fail", f"Subagent connection {canonical_name!r} was disconnected.")
+                        )
+                        return
                     res = await backend.consult(
                         message,
                         on_event=on_event,
@@ -252,9 +300,23 @@ async def message_connection(name: str, payload: SubagentMessageRequest):
                         config=config,
                         partner_id=partner_id or None,
                     )
-                    if skey and res.session_id:
-                        remember_session(skey, res.session_id, kind=kind, cwd=cwd)
-                await queue.put(("done", res))
+                    persisted_session_id = ""
+                    if res.session_id:
+                        if skey:
+                            persisted = remember_session(
+                                skey,
+                                res.session_id,
+                                kind=kind,
+                                cwd=cwd,
+                                connection=canonical_name,
+                                expected_generation=expected_generation,
+                                connection_id=connection_id,
+                            )
+                            if persisted is not False:
+                                persisted_session_id = res.session_id
+                        elif connection_generation(canonical_name) == expected_generation:
+                            persisted_session_id = res.session_id
+                await queue.put(("done", (res, persisted_session_id)))
             except Exception as exc:  # pragma: no cover - defensive
                 logger.warning("subagent message failed: %s", exc, exc_info=True)
                 await queue.put(("fail", str(exc)))
@@ -273,8 +335,13 @@ async def message_connection(name: str, payload: SubagentMessageRequest):
                         line["merge_id"] = f"side:{merge_id}"
                     yield _ndjson(line)
                 elif kind_ == "done":
+                    res, persisted_session_id = item
                     yield _ndjson(
-                        {"done": True, "success": item.success, "session_id": item.session_id or ""}
+                        {
+                            "done": True,
+                            "success": res.success,
+                            "session_id": persisted_session_id,
+                        }
                     )
                     break
                 else:  # fail

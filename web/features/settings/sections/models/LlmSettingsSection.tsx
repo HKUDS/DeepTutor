@@ -2,6 +2,7 @@
 
 import { useTranslation } from "react-i18next";
 
+import { ModelCatalogStatusBar } from "@/components/settings/ModelCatalogStatusBar";
 import { ModelsWorkspace } from "@/components/settings/ModelsWorkspace";
 import { ModelSectionGuideBanner } from "@/components/settings/ModelSectionGuideBanner";
 import { SettingsPageHeader } from "@/components/settings/shared";
@@ -22,6 +23,7 @@ export default function LlmSettingsPage() {
       />
       {needsModel && <ModelSectionGuideBanner kind="llm" />}
       <ModelsWorkspace page="llm" />
+      <ModelCatalogStatusBar />
     </div>
   );
 }

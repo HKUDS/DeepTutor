@@ -180,47 +180,25 @@ async def _semantic_tool_result(
     )
 
 
-def _document_keys_of(value: Any) -> set[str]:
-    """Normalised relative path (under raw/) a document is recognised by, case-exact."""
-    normalized = str(value or "").replace("\\", "/").strip("/")
-    return {normalized} if normalized else set()
-
-
-def _scoped_source_identity(entry: dict[str, Any]) -> set[str] | None:
-    """Document keys one retrieved source entry claims, or ``None`` if it names none.
-
-    Pipelines disagree on how a provenance row names its document —
-    ``document_key`` (LlamaIndex source pages), ``file_name``/``source``
-    (chunk provenance). Full-path namings (``document_key`` and
-    ``source``, the row's location under the KB's ``raw`` directory) are
-    authoritative: when either is present it alone defines the row's
-    identity, and basename-only metadata (``file_name``) cannot widen
-    it (#2374). A row whose full path is under another folder therefore
-    never matches a bare basename request — or a different folder path.
-    Rows that name no document at all (query metadata) stay neutral.
-    """
-    keys: set[str] = set()
-    for field in ("document_key", "source"):
-        keys |= _document_keys_of(entry.get(field))
-    if not keys:
-        keys = _document_keys_of(entry.get("file_name"))
-    return keys or None
-
-
 def _split_scoped_sources(
-    entries: list[Any] | None, source_path: str
+    entries: list[Any] | None, source_path: str, verified_path: str
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Partition retrieved rows into (matching, foreign) for one source scope."""
-    wanted = _document_keys_of(source_path)
+    """Accept only the requested key or its verified location in this knowledge base."""
     matching: list[dict[str, Any]] = []
     foreign: list[dict[str, Any]] = []
     for entry in entries or []:
         if not isinstance(entry, dict):
             continue
-        identity = _scoped_source_identity(entry)
-        if identity is None:
+        # LlamaIndex reports absolute paths for plain text and relative keys for parsed pages.
+        claims = [entry[k] for k in ("document_key", "source") if k in entry]
+        if not claims and "file_name" in entry:
+            claims = [entry["file_name"]]
+        if not claims:
             continue
-        (matching if identity & wanted else foreign).append(entry)
+        if all(isinstance(v, str) and v in (source_path, verified_path) for v in claims):
+            matching.append(entry)
+        else:
+            foreign.append(entry)
     return matching, foreign
 
 
@@ -589,7 +567,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             return await _semantic_tool_result(
                 result, query=query, kb_name=kb_name, vision_supported=vision_supported
             )
-        matching, foreign = _split_scoped_sources(result.get("sources"), source_path)
+        matching, foreign = _split_scoped_sources(result.get("sources"), source_path, str(source))
         if foreign:
             provider = str(result.get("provider") or "").strip() or "rag"
             return ToolResult(
@@ -1138,6 +1116,11 @@ class ZoteroSearchToolWrapper(_PromptHintsMixin, BaseTool):
             lines.append(f"**{item['title']}** ({year})")
             if item.get("authors"):
                 lines.append(f"Authors: {', '.join(item['authors'])}")
+            if item.get("other_creators"):
+                creators = ", ".join(
+                    f"{creator['name']} ({creator['role']})" for creator in item["other_creators"]
+                )
+                lines.append(f"Other creators: {creators}")
             if item.get("doi"):
                 lines.append(f"DOI: {item['doi']}")
             if item.get("url"):
@@ -2123,7 +2106,10 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
                         "properties": {
                             "prompt": {
                                 "type": "string",
-                                "description": "The complete question text.",
+                                "description": (
+                                    "Make the question self-contained. Include any examples "
+                                    "or formulas it refers to in the prompt or options."
+                                ),
                             },
                             "header": {
                                 "type": "string",
@@ -2178,6 +2164,23 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
         )
         if payload is None:
             return ToolResult(content=err or "Invalid ask_user arguments.", success=False)
+
+        # Streaming previews can still be waiting for options. Check the
+        # finished card after duplicate and incomplete choices are removed.
+        for index, question in enumerate(payload.questions, start=1):
+            if question.multi_select and len(question.options) < 2:
+                return ToolResult(
+                    content=(
+                        f"Question #{index}: provide at least two distinct options for "
+                        "multi_select or disable multi_select for a free-text question."
+                    ),
+                    success=False,
+                )
+            if not question.options and not question.allow_free_text:
+                return ToolResult(
+                    content=f"Question #{index}: provide options or enable allow_free_text.",
+                    success=False,
+                )
 
         payload_dict = payload.to_dict()
         prompts = ", ".join(q.prompt for q in payload.questions)

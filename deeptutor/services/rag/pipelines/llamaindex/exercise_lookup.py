@@ -16,7 +16,7 @@ from typing import Any
 import unicodedata
 
 from deeptutor.services.parsing.cache import source_hash_from_path
-from deeptutor.services.rag.source_pages import _list_item_pieces
+from deeptutor.services.rag.source_pages import PDF_GLOB, _list_item_pieces
 
 MAX_QUESTIONS = 30
 MAX_CONTENT = 24000
@@ -29,6 +29,63 @@ _BETWEEN_TERMS = tuple("+-−*/×·=<>≤≥,，、;；")
 _INTENT = re.compile(
     r"习题|思考题|练习题|题干|题目|第.{0,8}题|解答|怎么做|怎么解|problem|exercise", re.I
 )
+
+# A dot also writes a decimal: "2.5 kg", "2.5x + 1" and "x = 2.5" are not exercises.
+_QUANTITY = re.compile(
+    r"\s*[%°]|[i-z]\s*[+*/=^-]\s*\w"
+    r"|\s*(?:[kmnμ]?mol|[kM]?eV|[kM]?Pa|k[gmJWNV]|[cmnμ]m|m[gLlsVA]|[kM]?Hz|m/s"
+    r"|hours?|min(?:ute)?s?|seconds?|days?|years?|times|percent|degrees?"
+    r"|met(?:er|re)s?|lit(?:er|re)s?|miles?|grams?)(?![A-Za-z])"
+    r"|\s*(?:千克|公斤|厘米|毫米|千米|公里|分钟|小时)"
+)
+# Right after "Exercise 3.5" these can also belong to the text that follows it.
+_AMBIGUOUS = re.compile(
+    r"\s*[+×÷=^<>]|\*\w|\s+\*|\s*/(?!\s*\d{1,3}\.\d)"
+    r"|\s*(?:[gmslLNJWVK](?![A-Za-z.])|[米克秒升伏牛焦瓦倍元]|度(?!量))"
+)
+_NAMED = re.compile(
+    r"(?:习题|练习题|思考题|(?:exercise|problem|question)s?)\s*(?:no\.?|number)?\s*[#(]?\s*$", re.I
+)
+_OTHER = re.compile(
+    r"(?:[=≈<>*×÷^]|\b(?:equals|times|version|section|figure|equation|table|example)|等于)$",
+    re.I,
+)
+# "is" also names an exercise ("the one I need is 3.5"), so it marks a value only
+# after a quantity or a one-letter variable.
+_VALUE_IS = re.compile(
+    r"(?:\b(?:the|a|an|its|my|your|their)\s+(?:(?:initial|final|total|average|correct)\s+)?"
+    r"(?:answer|result|value|mass|weight|speed|velocity|acceleration|length|width|height"
+    r"|distance|radius|diameter|area|volume|density|temperature|pressure|force|energy"
+    r"|ratio|probability|average|angle|slope|coefficient|constant|concentration|frequency)"
+    r"|(?<![\w'])(?:pH|pi|π|[b-hj-z]))\s+(?:is|was)$",
+    re.I,
+)
+_VALUE_SHI = re.compile(
+    r"(?:答案|结果|的值|数值|质量|速度|长度|高度|距离|半径|直径|面积|体积|密度|温度|压强|概率|圆周率"
+    r"|(?<![A-Za-z])(?:pH|π|[b-hj-z]))\s*[是为]$",
+    re.I,
+)
+
+
+def _is_measurement(query: str, match: re.Match[str]) -> bool:
+    """Whether a dotted pair is a decimal number rather than an exercise."""
+    if "." not in match[0]:
+        return False
+    before = query[max(0, match.start() - 30) : match.start()]
+    after = query[match.end() : match.end() + 12]
+    if _QUANTITY.match(after):
+        return True
+    if _NAMED.search(before):
+        return False
+    if _AMBIGUOUS.match(after):
+        return True
+    stem = before.rstrip()
+    if _OTHER.search(stem):
+        return True
+    # The suffix test keeps the longer pattern off most of a long list of numbers.
+    if stem.endswith(("是", "为")):
+        return bool(_VALUE_SHI.search(stem))
+    return stem.lower().endswith(("is", "was")) and bool(_VALUE_IS.search(stem))
 
 
 def _normal(text: str) -> str:
@@ -62,6 +119,8 @@ def requested_exercises(query: str) -> tuple[list[tuple[int, int]], str | None]:
     lookup_request = bool(re.search(r"找|查找|查一下|查下|搜索|lookup|find", query, re.I))
     if not explicit and not bare and not lookup_request:
         return [], None
+    if not bare:
+        matches = [match for match in matches if not _is_measurement(query, match)]
     keys = []
     for match in matches:
         key = (int(match[1]), int(match[2]))
@@ -77,7 +136,7 @@ def requested_exercises(query: str) -> tuple[list[tuple[int, int]], str | None]:
     for left, right in zip(matches, matches[1:]):
         if re.fullmatch(r"\s*(?:到|至|~|～)\s*", query[left.end() : right.start()]):
             a, b = (int(left[1]), int(left[2])), (int(right[1]), int(right[2]))
-            if a[0] == b[0] and 0 < b[1] - a[1] < MAX_QUESTIONS:
+            if a in keys and a[0] == b[0] and 0 < b[1] - a[1] < MAX_QUESTIONS:
                 pos = keys.index(a)
                 keys[pos : pos + 1] = [(a[0], n) for n in range(a[1], b[1])]
     kind = (
@@ -395,7 +454,7 @@ def lookup_exercises(
     supported = False
     raw = kb_dir / "raw"
     sources_in_scope = (
-        [raw / key for key in sorted(set(document_keys))] if scoped else sorted(raw.glob("*.pdf"))
+        [raw / key for key in sorted(set(document_keys))] if scoped else sorted(raw.glob(PDF_GLOB))
     )
     for source in sources_in_scope:
         if source.suffix.lower() != ".pdf" or not source.is_file():

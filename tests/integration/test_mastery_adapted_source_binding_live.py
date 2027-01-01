@@ -120,9 +120,9 @@ async def test_real_verifier_distinguishes_scenario_premises_from_factual_keys(
     request = semantic._request
     decisions = []
 
-    async def request_with_text_only(config, instruction, payload, **kwargs):
+    async def request_with_text_only(config, instruction, payload, trailing=None, **kwargs):
         # The text already travels in the request payload. Omit only the PDF attachment.
-        decision = await request(config, instruction, payload)
+        decision = await request(config, instruction, payload, trailing=trailing)
         decisions.append(decision)
         return decision
 

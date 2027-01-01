@@ -220,3 +220,7 @@ empty:
   user_answered: "User answered:"
   no_tool_traces: "No tools were actually called in this turn."
   no_intermediate_trace: "No intermediate execution trace was provided."
+
+
+partner_rag_guidance: >-
+  Answer casual messages directly. Use rag with the relevant subject for requests about a textbook, past paper, page reference or personal source.
