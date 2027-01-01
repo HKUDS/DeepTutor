@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from .context_settings import coerce_positive_int, configured_model_window
-from .provider_links import provider_source
+from .provider_links import is_profile_provider_enabled, provider_source
 
 if TYPE_CHECKING:
     from .context_window_detection import ContextWindowDetectionResult
@@ -136,6 +136,29 @@ def persist_diagnostic_window(
         return False
     bucket = tested.get("services", {}).get("llm", {})
     key = (bucket.get("active_profile_id"), bucket.get("active_model_id"))
+    raw_profile = next(
+        (p for p in bucket.get("profiles", []) if isinstance(p, dict) and p.get("id") == key[0]),
+        None,
+    )
+    raw_model = (
+        next(
+            (
+                m
+                for m in raw_profile.get("models", [])
+                if isinstance(m, dict) and m.get("id") == key[1]
+            ),
+            None,
+        )
+        if raw_profile
+        else None
+    )
+    if (
+        raw_profile is None
+        or raw_model is None
+        or not is_profile_provider_enabled(tested, raw_profile, raw_model)
+        or configured_model_window(raw_model)[1] == "manual"
+    ):
+        return False
     candidate = dict(_deployments(tested)).get(key)
     if not candidate:
         return False
@@ -144,9 +167,34 @@ def persist_diagnostic_window(
         pass
 
     def update(current: dict) -> None:
+        current_bucket = current.get("services", {}).get("llm", {})
+        cur_profile = next(
+            (
+                p
+                for p in current_bucket.get("profiles", [])
+                if isinstance(p, dict) and p.get("id") == key[0]
+            ),
+            None,
+        )
+        cur_model = (
+            next(
+                (
+                    m
+                    for m in cur_profile.get("models", [])
+                    if isinstance(m, dict) and m.get("id") == key[1]
+                ),
+                None,
+            )
+            if cur_profile
+            else None
+        )
         actual = dict(_deployments(current)).get(key)
         if (
             not actual
+            or cur_profile is None
+            or cur_model is None
+            or not is_profile_provider_enabled(current, cur_profile, cur_model)
+            or configured_model_window(actual[0])[1] == "manual"
             or candidate[1] != actual[1]
             or _window_state(candidate[0]) != _window_state(actual[0])
         ):

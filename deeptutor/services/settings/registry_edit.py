@@ -6,16 +6,19 @@ from deeptutor.services.config.model_catalog import SERVICE_NAMES, restore_catal
 from deeptutor.services.config.provider_links import (
     CREDENTIAL_FIELDS,
     PROVIDER_FIELDS,
+    is_profile_provider_enabled,
+    is_profile_selectable,
     provider_source,
     referenced_models,
 )
 
 
-def _select_remaining(bucket, service):
+def _select_remaining(bucket, service, catalog=None):
     candidates = [
         p
         for p in bucket["profiles"]
-        if not p.get("provider_only") and (service == "search" or p.get("models"))
+        if (service == "search" or p.get("models"))
+        and (catalog is None or is_profile_selectable(catalog, service, p))
     ]
     profile = next(
         (p for p in candidates if p["id"] == bucket.get("active_profile_id")),
@@ -23,7 +26,11 @@ def _select_remaining(bucket, service):
     )
     bucket["active_profile_id"] = profile["id"] if profile else None
     if service != "search":
-        models = (profile or {}).get("models", [])
+        models = [
+            m
+            for m in (profile or {}).get("models", [])
+            if catalog is None or is_profile_provider_enabled(catalog, profile, m)
+        ]
         if not any(m["id"] == bucket.get("active_model_id") for m in models):
             bucket["active_model_id"] = models[0]["id"] if models else None
 
@@ -68,7 +75,31 @@ def _remove_models(result, used):
             if ("llm", entry.get("profile_id"), entry.get("model_id")) not in gone
         ]
     for service in {service for service, _, _ in used}:
-        _select_remaining(result["services"][service], service)
+        _select_remaining(result["services"][service], service, result)
+
+
+def _task_choice_uses_model(choice, service, profile_id, model_id):
+    """Whether a stored task choice (global or override) pins this model."""
+    if not isinstance(choice, dict):
+        return False
+    if service == "llm" and choice.get("mode") == "reference":
+        selection = choice.get("selection") or {}
+        return selection.get("profile_id") == profile_id and selection.get("model_id") == model_id
+    if service == "task" and choice.get("mode") == "profiles":
+        return (
+            choice.get("active_profile_id") == profile_id
+            and choice.get("active_model_id") == model_id
+        )
+    return False
+
+
+def _task_references_model(result, service, profile_id, model_id):
+    task = result.get("services", {}).get("task", {})
+    choices = [task]
+    overrides = task.get("overrides")
+    if isinstance(overrides, dict):
+        choices.extend(overrides.values())
+    return any(_task_choice_uses_model(choice, service, profile_id, model_id) for choice in choices)
 
 
 def _task_choice(result, bucket, choice):
@@ -92,9 +123,15 @@ def _task_choice(result, bucket, choice):
         profile = next(
             (p for p in bucket["profiles"] if p["id"] == choice.get("active_profile_id")), None
         )
-        if not profile or not any(
-            m.get("id") == choice.get("active_model_id") for m in profile.get("models", [])
-        ):
+        model = next(
+            (
+                m
+                for m in (profile or {}).get("models", [])
+                if m.get("id") == choice.get("active_model_id")
+            ),
+            None,
+        )
+        if not profile or not model or not is_profile_provider_enabled(result, profile, model):
             raise ValueError("Choose a configured task model.")
         return {
             "mode": mode,
@@ -156,6 +193,34 @@ def merge_registry_edit(current, edit, *, stored_draft=None):
             source.update(fields)
             if not str(source.get("name") or "").strip():
                 raise ValueError("A provider name is required.")
+            if "enabled" in fields:
+                for svc_name in SERVICE_NAMES:
+                    svc_bucket = result["services"][svc_name]
+                    active_pid = svc_bucket.get("active_profile_id")
+                    active_prof = next(
+                        (p for p in svc_bucket["profiles"] if p["id"] == active_pid),
+                        None,
+                    )
+                    if fields["enabled"] is False:
+                        active_mid = svc_bucket.get("active_model_id")
+                        active_mod = (
+                            next(
+                                (
+                                    m
+                                    for m in (active_prof or {}).get("models", [])
+                                    if m.get("id") == active_mid
+                                ),
+                                None,
+                            )
+                            if svc_name != "search"
+                            else None
+                        )
+                        if active_prof and not is_profile_provider_enabled(
+                            result, active_prof, active_mod
+                        ):
+                            _select_remaining(svc_bucket, svc_name, result)
+                    elif not active_pid and svc_bucket["profiles"]:
+                        _select_remaining(svc_bucket, svc_name, result)
     elif kind == "task_choice":
         choice = edit.get("task") or {}
         bucket = result["services"]["task"]
@@ -234,12 +299,7 @@ def merge_registry_edit(current, edit, *, stored_draft=None):
             if kind == "model":
                 if deleting:
                     if existing:
-                        if (
-                            service == "llm"
-                            and result["services"].get("task", {}).get("mode") == "reference"
-                            and result["services"]["task"].get("selection")
-                            == {"profile_id": profile_id, "model_id": model_id}
-                        ):
+                        if _task_references_model(result, service, profile_id, model_id):
                             raise ValueError(
                                 "This model is assigned to background tasks. Choose another task model first."
                             )
@@ -267,19 +327,28 @@ def merge_registry_edit(current, edit, *, stored_draft=None):
             elif existing is None:
                 raise ValueError("The selected model no longer exists.")
         chosen_id = edit.get("model_id") or model.get("id")
+        target_model = None if service == "search" else existing
+        if kind == "default" and not is_profile_provider_enabled(result, profile, target_model):
+            raise ValueError("The selected provider is disabled.")
         # `default_id` names the one of several new entries to switch to.
         chosen = kind == "default" or (
             not deleting
             and edit.get("default_id") == (profile_id if service == "search" else chosen_id)
+            and is_profile_provider_enabled(result, profile, target_model)
         )
-        if chosen or (not deleting and not bucket.get("active_profile_id")):
+        auto_promote = (
+            not deleting
+            and not bucket.get("active_profile_id")
+            and is_profile_provider_enabled(result, profile, target_model)
+        )
+        if chosen or auto_promote:
             bucket["active_profile_id"] = profile_id
             if service != "search":
                 bucket["active_model_id"] = chosen_id
             if service == "task":
                 bucket["mode"] = "profiles"
         if deleting:
-            _select_remaining(bucket, service)
+            _select_remaining(bucket, service, result)
     else:
         raise ValueError("Unknown registry edit.")
     if stored_draft:

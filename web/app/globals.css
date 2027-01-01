@@ -377,11 +377,19 @@
      control that reads as a read-only text box. This paints the arrow back
      with a theme-neutral stroke that holds up on all four palettes. */
   .dt-select {
-    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23909090' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8a8e' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
     background-repeat: no-repeat;
     background-position: right 0.7rem center;
     background-size: 14px 14px;
     padding-right: 2.15rem;
+  }
+
+  .dt-select::-ms-expand,
+  .dt-select::picker-icon {
+    display: none;
   }
 }
 

@@ -87,6 +87,7 @@ export function providerCatalog(
     }
   const order = [...PARTNER_ORDER, ...featuredProviderIds(language)]
   const rank = (value: string) => {
+    if (value === 'custom') return -1
     const index = order.indexOf(value)
     return index === -1 ? order.length : index
   }

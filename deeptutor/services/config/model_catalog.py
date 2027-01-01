@@ -747,14 +747,18 @@ class ModelCatalogService:
                             model.setdefault("aspect_ratio", "")
                             model.setdefault("duration", "")
                             model.setdefault("resolution", "")
-            selectable = [
-                p
-                for p in profiles
-                if not p.get("provider_only") and (service_name == "search" or p.get("models"))
-            ]
+            from .provider_links import is_profile_provider_enabled, is_profile_selectable
+
+            selectable = [p for p in profiles if is_profile_selectable(catalog, service_name, p)]
             profile_ids = {profile.get("id") for profile in selectable}
-            if selectable and service.get("active_profile_id") not in profile_ids:
-                service["active_profile_id"] = selectable[0]["id"]
+            active_profile_id = service.get("active_profile_id")
+            next_profile_id = (
+                active_profile_id
+                if active_profile_id in profile_ids
+                else (selectable[0]["id"] if selectable else None)
+            )
+            if next_profile_id != active_profile_id:
+                service["active_profile_id"] = next_profile_id
                 changed = True
             if service_name != "search":
                 active_profile = next(
@@ -763,12 +767,26 @@ class ModelCatalogService:
                         for item in profiles
                         if item.get("id") == service.get("active_profile_id")
                     ),
-                    profiles[0] if profiles else None,
+                    None,
                 )
-                models = (active_profile or {}).get("models") or []
+                models = (
+                    [
+                        model
+                        for model in (active_profile or {}).get("models") or []
+                        if is_profile_provider_enabled(catalog, active_profile, model)
+                    ]
+                    if active_profile
+                    else []
+                )
                 model_ids = {model.get("id") for model in models}
-                if models and service.get("active_model_id") not in model_ids:
-                    service["active_model_id"] = models[0]["id"]
+                active_model_id = service.get("active_model_id")
+                next_model_id = (
+                    active_model_id
+                    if active_model_id in model_ids
+                    else (models[0]["id"] if models else None)
+                )
+                if next_model_id != active_model_id:
+                    service["active_model_id"] = next_model_id
                     changed = True
         if self._drop_legacy_llm_tasks(catalog):
             changed = True
@@ -779,50 +797,60 @@ class ModelCatalogService:
     def get_active_profile(
         self, catalog: dict[str, Any], service_name: str
     ) -> dict[str, Any] | None:
+        from .provider_links import is_profile_provider_enabled, is_profile_selectable
+
         service = catalog.get("services", {}).get(service_name, {})
         active_id = service.get("active_profile_id")
-        for profile in service.get("profiles", []):
-            if profile.get("id") == active_id and not profile.get("provider_only"):
-                break
-        else:
-            profiles = [
-                p
-                for p in service.get("profiles", [])
-                if not p.get("provider_only") and (service_name == "search" or p.get("models"))
-            ]
+        profiles = [
+            p
+            for p in service.get("profiles", [])
+            if is_profile_selectable(catalog, service_name, p)
+        ]
+        profile = next((p for p in profiles if p.get("id") == active_id), None)
+        if profile is None:
             profile = profiles[0] if profiles else None
         if not profile:
             return None
         from .provider_links import resolve_profile_provider
 
         models = profile.get("models", [])
+        eligible_models = (
+            [item for item in models if is_profile_provider_enabled(catalog, profile, item)]
+            if service_name != "search"
+            else []
+        )
         model = next(
-            (item for item in models if item.get("id") == service.get("active_model_id")),
-            models[0] if models else None,
+            (item for item in eligible_models if item.get("id") == service.get("active_model_id")),
+            eligible_models[0] if eligible_models else None,
         )
         return resolve_profile_provider(catalog, service_name, profile, model)
 
     def get_active_model(self, catalog: dict[str, Any], service_name: str) -> dict[str, Any] | None:
         if service_name == "search":
             return None
+        from .provider_links import is_profile_provider_enabled, is_profile_selectable
+
         service = catalog.get("services", {}).get(service_name, {})
         active_model_id = service.get("active_model_id")
+        profiles = [
+            p
+            for p in service.get("profiles", [])
+            if is_profile_selectable(catalog, service_name, p)
+        ]
         profile = next(
-            (
-                p
-                for p in service.get("profiles", [])
-                if p.get("id") == service.get("active_profile_id")
-            ),
-            None,
+            (p for p in profiles if p.get("id") == service.get("active_profile_id")),
+            profiles[0] if profiles else None,
         )
         if profile is None:
-            profile = next((p for p in service.get("profiles", []) if p.get("models")), None)
-        if not profile:
             return None
-        for model in profile.get("models", []):
+        models = [
+            model
+            for model in profile.get("models", [])
+            if is_profile_provider_enabled(catalog, profile, model)
+        ]
+        for model in models:
             if model.get("id") == active_model_id:
                 return model
-        models = profile.get("models", [])
         return models[0] if models else None
 
 

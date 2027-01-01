@@ -69,6 +69,9 @@ export const SERVICE_TITLES: Record<ServiceName, string> = {
   imagegen: "Image Generation",
   videogen: "Video Generation",
 };
+export function isProviderSourceEnabled(source: ProviderSource | undefined): boolean {
+  return source ? source.source.enabled !== false : true;
+}
 export function providerIdentity(ref: ProviderRef): string {
   return ref.connection_id
     ? `connection:${ref.connection_id}`
@@ -270,7 +273,7 @@ export function reconcileRegistrySave(
   const same = (a: unknown, b: unknown) =>
     JSON.stringify(a) === JSON.stringify(b);
   /** Take the saved value of each key the user has not edited since submitting. */
-  const adopt = (service: "llm" | "task", fields: (keyof CatalogService)[]) => {
+  const adopt = (service: ServiceName, fields: (keyof CatalogService)[]) => {
     const bucket = next.services[service];
     for (const field of fields) {
       if (!same(bucket[field], submitted.services[service][field])) continue;
@@ -301,6 +304,10 @@ export function reconcileRegistrySave(
       for (const key of Object.keys(edit.fields ?? {}))
         if (same(Reflect.get(now, key), Reflect.get(before, key)))
           Reflect.set(now, key, structuredClone(Reflect.get(saved, key)));
+      if ("enabled" in (edit.fields ?? {})) {
+        for (const svc of REGISTRY_SERVICES)
+          adopt(svc, ["active_profile_id", "active_model_id", "mode"]);
+      }
     } else if (!now && !before && saved && edit.ref.connection_id) {
       // Created by this save, so the draft has never seen it.
       (next.connections ??= []).push(structuredClone(saved) as CatalogConnection);

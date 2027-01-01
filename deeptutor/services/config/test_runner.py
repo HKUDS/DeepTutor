@@ -14,6 +14,7 @@ from .catalog_windows import persist_diagnostic_window
 from .context_window_detection import ContextWindowDetectionResult, detect_context_window
 from .embedding_endpoint import redact_embedding_endpoint_for_display
 from .model_catalog import get_model_catalog_service, redact_catalog_secrets
+from .provider_links import is_profile_provider_enabled
 from .provider_runtime import (
     resolve_embedding_runtime_config,
     resolve_llm_runtime_config,
@@ -119,9 +120,43 @@ class ConfigTestRunner:
         run.cancelled = True
         return True
 
+    def _validate_target_enabled(self, service: str, catalog: dict[str, Any]) -> None:
+        raw_service = catalog.get("services", {}).get(service)
+        if not isinstance(raw_service, dict):
+            return
+        if service == "task" and raw_service.get("mode") in {"inherit", "reference"}:
+            return
+        requested_profile_id = raw_service.get("active_profile_id")
+        if not requested_profile_id:
+            return
+        raw_profile = next(
+            (
+                p
+                for p in raw_service.get("profiles", [])
+                if isinstance(p, dict) and p.get("id") == requested_profile_id
+            ),
+            None,
+        )
+        if raw_profile is None:
+            return
+        if service == "search":
+            if not is_profile_provider_enabled(catalog, raw_profile):
+                raise ValueError("The selected provider is disabled.")
+            return
+        requested_model_id = raw_service.get("active_model_id")
+        models = [m for m in raw_profile.get("models", []) if isinstance(m, dict)]
+        raw_model = (
+            next((m for m in models if m.get("id") == requested_model_id), None)
+            if requested_model_id
+            else (models[0] if models else None)
+        )
+        if not is_profile_provider_enabled(catalog, raw_profile, raw_model):
+            raise ValueError("The selected provider is disabled.")
+
     def _run_sync(self, run: TestRun, catalog: dict[str, Any]) -> None:
         try:
             service = run.service
+            self._validate_target_enabled(service, catalog)
             profile = get_model_catalog_service().get_active_profile(catalog, service)
             model = get_model_catalog_service().get_active_model(catalog, service)
 
@@ -143,7 +178,11 @@ class ConfigTestRunner:
             result_fields = {}
             if service == "llm":
                 detection = asyncio.run(self._test_llm(run, catalog))
-                if not run.cancelled and detection.source == "metadata":
+                if (
+                    not run.cancelled
+                    and not (profile or {}).get("read_only")
+                    and detection.source == "metadata"
+                ):
                     # A diagnostic draft may name an inactive, saved model. The
                     # compare-and-set never applies draft settings or selects it.
                     result_fields["context_window_saved"] = persist_diagnostic_window(

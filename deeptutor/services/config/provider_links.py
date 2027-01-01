@@ -17,12 +17,59 @@ PROVIDER_FIELDS = (
     "base_url",
     "api_format",
     "wire_api",
+    "enabled",
     *CREDENTIAL_FIELDS,
     "discovery",
     "source_service",
     "service_overrides",
     "user_name",
 )
+
+
+def is_profile_provider_enabled(catalog: dict, profile: dict, model: dict | None = None) -> bool:
+    """Return False when the effective provider for *model* (or *profile*) is disabled."""
+    model_ref = model.get("provider_ref") if isinstance(model, dict) else None
+    if isinstance(model_ref, dict) and (
+        model_ref.get("connection_id") or (model_ref.get("service") and model_ref.get("profile_id"))
+    ):
+        try:
+            source, _ = provider_source(catalog, model_ref)
+        except ValueError:
+            return True
+        return source.get("enabled") is not False
+
+    if profile.get("enabled") is False:
+        return False
+    ref = profile.get("provider_ref") or (
+        {"connection_id": profile["connection_id"]} if profile.get("connection_id") else None
+    )
+    if isinstance(ref, dict):
+        try:
+            source, _ = provider_source(catalog, ref)
+        except ValueError:
+            return True
+        if source.get("enabled") is False:
+            return False
+    return True
+
+
+def is_profile_selectable(catalog: dict, service: str, profile: dict) -> bool:
+    """Whether *profile* can currently be chosen for *service*.
+
+    A disabled provider keeps its credentials and models so it can be turned
+    back on, but it is never a selectable default while disabled.  A profile
+    with at least one model whose effective provider is enabled stays selectable
+    even when the profile's own default provider is disabled.
+    """
+    if profile.get("provider_only"):
+        return False
+    if service == "search":
+        return is_profile_provider_enabled(catalog, profile)
+    return any(
+        is_profile_provider_enabled(catalog, profile, model)
+        for model in profile.get("models", [])
+        if isinstance(model, dict)
+    )
 
 
 def provider_source(catalog: dict, ref: dict) -> tuple[dict, str | None]:
@@ -174,6 +221,10 @@ def resolve_profile_provider(
         return result
     source, source_service = provider_source(catalog, ref)
     result = deepcopy(profile)
+    if source.get("enabled") is False:
+        result["enabled"] = False
+    else:
+        result.pop("enabled", None)
     overrides = source.get("service_overrides")
     override = (
         overrides.get("llm" if service == "task" else service, {})
@@ -265,13 +316,14 @@ def resolve_profile_provider(
         result["wire_api"] = profile_wire
     else:
         source_fmt = source.get("api_format")
+        source_wire = source.get("wire_api")
         if source_fmt not in (None, ""):
             result["api_format"] = source_fmt
-            result["wire_api"] = source.get("wire_api") or "auto"
+            result["wire_api"] = source_wire or "auto"
         else:
             # Apply the same legacy rule when inheriting the source protocol.
-            result["api_format"] = _legacy_api_format(binding, source.get("wire_api"))
-            result["wire_api"] = source.get("wire_api") or "auto"
+            result["api_format"] = _legacy_api_format(binding, source_wire)
+            result["wire_api"] = source_wire or "auto"
     if source.get("owner_bound"):
         result["owner_bound"] = True
     result["name"] = source.get("name") or profile.get("name", "")

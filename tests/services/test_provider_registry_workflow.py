@@ -865,3 +865,352 @@ def test_a_search_engine_can_be_added_and_made_default_in_one_save(tmp_path):
     )["services"]["search"]
 
     assert search["active_profile_id"] == "engine"
+
+
+def test_disabling_provider_switches_active_default_and_hides_models_from_options(tmp_path):
+    from deeptutor.services.model_selection.fallbacks import configured_fallbacks
+    from deeptutor.services.model_selection.llm import list_llm_options
+
+    _, catalog = fixture(tmp_path)
+    catalog = merge_registry_edit(catalog, provider_edit())
+    ref = {"connection_id": "account", "binding": "openai"}
+    catalog = merge_registry_edit(
+        catalog,
+        {
+            "kind": "model",
+            "service": "llm",
+            "profile_id": "second",
+            "default_id": "m2",
+            "models": [{"id": "m2", "model": "gpt-4o", "name": "gpt-4o", "provider_ref": ref}],
+        },
+    )
+    catalog["services"]["llm"]["fallbacks"] = [{"profile_id": "second", "model_id": "m2"}]
+
+    disabled = merge_registry_edit(
+        catalog,
+        {"kind": "provider", "ref": {"connection_id": "account"}, "fields": {"enabled": False}},
+    )
+    assert disabled["services"]["llm"]["active_profile_id"] == "llm"
+    assert {o["profile_id"] for o in list_llm_options(disabled)["options"]} == {"llm"}
+    assert configured_fallbacks(disabled) == []
+
+    reenabled = merge_registry_edit(
+        disabled,
+        {"kind": "provider", "ref": {"connection_id": "account"}, "fields": {"enabled": True}},
+    )
+    assert {o["profile_id"] for o in list_llm_options(reenabled)["options"]} == {"llm", "second"}
+    assert configured_fallbacks(reenabled) == [{"profile_id": "second", "model_id": "m2"}]
+
+
+def test_disabling_the_only_provider_stays_disabled_after_normalization(tmp_path):
+    from deeptutor.services.model_selection.llm import (
+        apply_llm_selection_to_catalog,
+        list_llm_options,
+    )
+
+    store, catalog = fixture(tmp_path)
+    catalog["connections"] = [
+        {
+            "id": "only",
+            "name": "Only provider",
+            "provider": "custom",
+            "api_key": "secret-key",
+            "base_url": "https://only.test/v1",
+        }
+    ]
+    catalog["services"]["llm"] = {
+        "active_profile_id": "only-profile",
+        "active_model_id": "only-model",
+        "profiles": [
+            {
+                "id": "only-profile",
+                "name": "Only provider",
+                "binding": "custom",
+                "provider_ref": {"connection_id": "only"},
+                "api_key": "secret-key",
+                "base_url": "https://only.test/v1",
+                "models": [{"id": "only-model", "model": "gpt-only", "name": "gpt-only"}],
+            }
+        ],
+    }
+    catalog = store.save(catalog)
+
+    disabled = store.save(
+        merge_registry_edit(
+            catalog,
+            {
+                "kind": "provider",
+                "ref": {"connection_id": "only"},
+                "fields": {"enabled": False},
+            },
+        )
+    )
+
+    assert disabled["services"]["llm"]["active_profile_id"] is None
+    assert disabled["services"]["llm"]["active_model_id"] is None
+    assert list_llm_options(disabled)["options"] == []
+    assert disabled["connections"][0]["api_key"] == "secret-key"
+    assert disabled["services"]["llm"]["profiles"][0]["models"][0]["id"] == "only-model"
+    assert resolve_llm_runtime_config(disabled, service=store).api_key == ""
+    with pytest.raises(ValueError, match="disabled"):
+        apply_llm_selection_to_catalog(
+            disabled, {"profile_id": "only-profile", "model_id": "only-model"}
+        )
+
+    reenabled = store.save(
+        merge_registry_edit(
+            disabled,
+            {
+                "kind": "provider",
+                "ref": {"connection_id": "only"},
+                "fields": {"enabled": True},
+            },
+        )
+    )
+    assert reenabled["services"]["llm"]["active_profile_id"] == "only-profile"
+    assert reenabled["services"]["llm"]["active_model_id"] == "only-model"
+    assert resolve_llm_runtime_config(reenabled, service=store).api_key == "secret-key"
+
+
+def test_removing_a_model_pinned_by_a_task_override_is_rejected(tmp_path):
+    _, catalog = fixture(tmp_path)
+    catalog = merge_registry_edit(
+        catalog,
+        {
+            "kind": "task_choice",
+            "task": {
+                "task_kind": "session_title",
+                "mode": "reference",
+                "selection": {"profile_id": "llm", "model_id": "llm-two"},
+            },
+        },
+    )
+
+    with pytest.raises(ValueError, match="assigned to background tasks"):
+        merge_registry_edit(
+            catalog,
+            {
+                "kind": "model",
+                "service": "llm",
+                "profile_id": "llm",
+                "model_id": "llm-two",
+                "delete": True,
+            },
+        )
+
+
+def test_testing_disabled_provider_rejects_fallback_and_keeps_manual_window(tmp_path, monkeypatch):
+    from deeptutor.services.config import test_runner
+    from deeptutor.services.config.catalog_windows import persist_diagnostic_window
+    from deeptutor.services.config.context_window_detection import ContextWindowDetectionResult
+    from deeptutor.services.llm import factory as llm_factory
+
+    store, catalog = fixture(tmp_path)
+    catalog["connections"] = [
+        {
+            "id": "conn-a",
+            "name": "Provider A",
+            "provider": "custom",
+            "api_key": "key-a",
+            "base_url": "https://a.example.test/v1",
+            "enabled": False,
+        },
+        {
+            "id": "conn-b",
+            "name": "Provider B",
+            "provider": "custom",
+            "api_key": "key-b",
+            "base_url": "https://b.example.test/v1",
+            "enabled": True,
+        },
+    ]
+    catalog["services"]["llm"] = {
+        "active_profile_id": "p-b",
+        "active_model_id": "m-b",
+        "profiles": [
+            {
+                "id": "p-a",
+                "name": "Provider A",
+                "binding": "custom",
+                "connection_id": "conn-a",
+                "provider_ref": {"connection_id": "conn-a", "binding": "custom"},
+                "api_key": "key-a",
+                "base_url": "https://a.example.test/v1",
+                "models": [
+                    {
+                        "id": "m-a",
+                        "name": "Model A",
+                        "model": "model-a",
+                        "context_window": "64000",
+                        "context_window_source": "manual",
+                    }
+                ],
+            },
+            {
+                "id": "p-b",
+                "name": "Provider B",
+                "binding": "custom",
+                "connection_id": "conn-b",
+                "provider_ref": {"connection_id": "conn-b", "binding": "custom"},
+                "api_key": "key-b",
+                "base_url": "https://b.example.test/v1",
+                "models": [{"id": "m-b", "name": "Model B", "model": "model-b"}],
+            },
+        ],
+    }
+    saved_before = store.save(catalog)
+
+    called_targets: list[tuple[str, str | None]] = []
+
+    async def fake_complete(llm_config, **kwargs):
+        called_targets.append((llm_config.model, llm_config.base_url))
+        return "OK"
+
+    async def fake_detect(llm_config, **kwargs):
+        return ContextWindowDetectionResult(16384, "metadata", "provider", "2026-01-01T00:00:00Z")
+
+    monkeypatch.setattr(test_runner, "get_model_catalog_service", lambda: store)
+    monkeypatch.setattr(llm_factory, "complete_with_config", fake_complete)
+    monkeypatch.setattr(test_runner, "detect_context_window", fake_detect)
+
+    # 1. A raw snapshot pointing active_profile_id at disabled A must fail clearly
+    #    without calling B or overwriting A's saved manual 64,000 context window.
+    raw_disabled = deepcopy(saved_before)
+    raw_disabled["services"]["llm"]["active_profile_id"] = "p-a"
+    raw_disabled["services"]["llm"]["active_model_id"] = "m-a"
+    runner = test_runner.ConfigTestRunner()
+    failed_run = test_runner.TestRun(id="disabled-raw", service="llm", persist_results=False)
+    runner._run_sync(failed_run, raw_disabled)
+
+    assert failed_run.status == "failed"
+    assert "disabled" in failed_run.events[-1]["message"].lower()
+    assert called_targets == []
+    assert store.load() == saved_before
+
+    # 2. An isolated read-only diagnostic snapshot (as sent by the UI Test button)
+    #    tests only the targeted provider and leaves saved settings unchanged for
+    #    both disabled and enabled providers.
+    isolated_a = deepcopy(saved_before)
+    isolated_a["connections"] = [{**saved_before["connections"][0], "enabled": True}]
+    isolated_a["services"]["llm"] = {
+        "active_profile_id": "__diag_profile_a",
+        "active_model_id": "__diag_model_a",
+        "profiles": [
+            {
+                "id": "__diag_profile_a",
+                "read_only": True,
+                "enabled": True,
+                "name": "Provider A",
+                "binding": "custom",
+                "connection_id": "conn-a",
+                "provider_ref": {"connection_id": "conn-a", "binding": "custom"},
+                "api_key": "key-a",
+                "base_url": "https://a.example.test/v1",
+                "models": [{"id": "__diag_model_a", "name": "Model A", "model": "model-a"}],
+            }
+        ],
+    }
+    ok_run = test_runner.TestRun(id="isolated-a", service="llm", persist_results=False)
+    runner._run_sync(ok_run, isolated_a)
+
+    assert ok_run.status == "completed"
+    assert called_targets == [("model-a", "https://a.example.test/v1")]
+    assert "context_window_saved" not in ok_run.events[-1]
+    assert store.load() == saved_before
+
+    # 3. Direct metadata persistence never overwrites an explicit manual window.
+    enabled_manual = deepcopy(saved_before)
+    enabled_manual["connections"][0]["enabled"] = True
+    enabled_manual["services"]["llm"]["active_profile_id"] = "p-a"
+    enabled_manual["services"]["llm"]["active_model_id"] = "m-a"
+    saved_enabled_manual = store.save(enabled_manual)
+    assert not persist_diagnostic_window(
+        store,
+        saved_enabled_manual,
+        ContextWindowDetectionResult(16384, "metadata", "provider", "2026-01-01T00:00:00Z"),
+    )
+    assert store.load()["services"]["llm"]["profiles"][0]["models"][0]["context_window"] == "64000"
+
+
+def test_model_override_on_disabled_profile_runs_selected_model_without_switching(tmp_path):
+    from deeptutor.services.model_selection.llm import (
+        apply_llm_selection_to_catalog,
+        list_llm_options,
+    )
+
+    store, catalog = fixture(tmp_path)
+    catalog["connections"] = [
+        {
+            "id": "conn-a",
+            "name": "Disabled A",
+            "provider": "custom",
+            "api_key": "key-a",
+            "base_url": "https://a.example.test/v1",
+            "enabled": False,
+        },
+        {
+            "id": "conn-b",
+            "name": "Enabled B",
+            "provider": "custom",
+            "api_key": "key-b",
+            "base_url": "https://b.example.test/v1",
+            "enabled": True,
+        },
+    ]
+    catalog["services"]["llm"] = {
+        "active_profile_id": "p2",
+        "active_model_id": "m2",
+        "profiles": [
+            {
+                "id": "p1",
+                "name": "Disabled A",
+                "binding": "custom",
+                "provider_ref": {"connection_id": "conn-a", "binding": "custom"},
+                "api_key": "key-a",
+                "base_url": "https://a.example.test/v1",
+                "models": [
+                    {"id": "m0", "name": "On Disabled A", "model": "model-a"},
+                    {
+                        "id": "m1",
+                        "name": "Overridden To B",
+                        "model": "model-b-override",
+                        "provider_ref": {"connection_id": "conn-b", "binding": "custom"},
+                    },
+                ],
+            },
+            {
+                "id": "p2",
+                "name": "Enabled B",
+                "binding": "custom",
+                "provider_ref": {"connection_id": "conn-b", "binding": "custom"},
+                "api_key": "key-b",
+                "base_url": "https://b.example.test/v1",
+                "models": [{"id": "m2", "name": "Default On B", "model": "model-b-default"}],
+            },
+        ],
+    }
+    catalog = store.save(catalog)
+
+    options = list_llm_options(catalog)["options"]
+    assert [(opt["profile_id"], opt["model_id"]) for opt in options] == [
+        ("p1", "m1"),
+        ("p2", "m2"),
+    ]
+
+    resolved = resolve_llm_runtime_config(
+        catalog,
+        service=store,
+        llm_selection={"profile_id": "p1", "model_id": "m1"},
+    )
+    assert resolved.model == "model-b-override"
+    assert resolved.api_key == "key-b"
+    assert resolved.base_url == "https://b.example.test/v1"
+
+    with pytest.raises(ValueError, match="disabled"):
+        apply_llm_selection_to_catalog(catalog, {"profile_id": "p1", "model_id": "m0"})
+    with pytest.raises(ValueError, match="disabled"):
+        resolve_llm_runtime_config(
+            catalog,
+            service=store,
+            llm_selection={"profile_id": "p1", "model_id": "m0"},
+        )

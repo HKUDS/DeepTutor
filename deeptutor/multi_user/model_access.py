@@ -17,7 +17,10 @@ from __future__ import annotations
 from typing import Any
 
 from deeptutor.services.config.model_catalog import ModelCatalogService
-from deeptutor.services.config.provider_links import resolve_profile_provider
+from deeptutor.services.config.provider_links import (
+    is_profile_provider_enabled,
+    resolve_profile_provider,
+)
 from deeptutor.services.model_selection import list_llm_options
 from deeptutor.services.model_selection.llm import (
     chat_request_limits,
@@ -102,6 +105,9 @@ def redacted_model_access(user_id: str | None = None) -> dict[str, list[dict[str
             continue
         for model_id in item.get("model_ids") or []:
             model = _model_by_id(profile, str(model_id))
+            if not is_profile_provider_enabled(catalog, profile, model):
+                # Keep the grant on disk so re-enabling the provider restores access.
+                continue
             try:
                 effective = resolve_profile_provider(catalog, "llm", profile, model)
             except ValueError:

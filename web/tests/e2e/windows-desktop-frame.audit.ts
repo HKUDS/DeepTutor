@@ -318,9 +318,9 @@ test.describe("Windows desktop shell and card frame", () => {
           await page.screenshot({ path: test.info().outputPath("settings-dark.png") });
         }
 
-        // Below the rail breakpoint, the navigation dialog must be above the
-        // settings shell and actually accept pointer input.
-        await page.setViewportSize({ width: 1000, height: 760 });
+        // Below the rail breakpoint (768px), the navigation dialog must be
+        // above the settings shell and actually accept pointer input.
+        await page.setViewportSize({ width: 720, height: 760 });
         await page.getByRole("button", { name: "Settings sections", exact: true }).click();
         const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
         await expect(dialog.getByRole("navigation", { name: "Settings sections" })).toBeVisible();

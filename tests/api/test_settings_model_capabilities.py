@@ -40,13 +40,23 @@ async def test_model_capabilities_endpoint_reports_table_defaults(
     assert local == {
         "binding": "ollama",
         "model": "llama3",
-        "defaults": {"tools": False, "vision": False, "json_output": True},
+        "defaults": {
+            "tools": False,
+            "vision": False,
+            "json_output": True,
+            "context_window": None,
+        },
     }
 
     vision = await settings_router.resolve_model_capabilities(
         settings_router.ModelCapabilitiesQuery(binding="openai", model="gpt-4o")
     )
-    assert vision["defaults"] == {"tools": True, "vision": True, "json_output": True}
+    assert vision["defaults"] == {
+        "tools": True,
+        "vision": True,
+        "json_output": True,
+        "context_window": 128000,
+    }
 
 
 @pytest.mark.asyncio
