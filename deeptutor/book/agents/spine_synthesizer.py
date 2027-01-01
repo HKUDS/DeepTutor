@@ -35,6 +35,7 @@ import logging
 from typing import Any
 
 from deeptutor.book.generation_context import BookAgent
+from deeptutor.config.settings import limits
 from deeptutor.services.llm.structured_retry import json_with_reasoning_retry
 from deeptutor.services.llm.types import StreamOutcome
 
@@ -512,11 +513,12 @@ class SpineSynthesizer(BookAgent):
     def _render_chunks(exploration: ExplorationReport | None) -> str:
         if not exploration or not exploration.chunks:
             return "(no exploration evidence)"
-        slice_chunks = sorted(exploration.chunks, key=lambda c: -c.score)[:18]
+        budget = limits.book_evidence
+        slice_chunks = sorted(exploration.chunks, key=lambda c: -c.score)[: budget.spine_chunks]
         lines = []
         for ch in slice_chunks:
             tag = ch.kb_name or ch.source
-            lines.append(f"- [{tag}] {_clip(ch.text, 280)}")
+            lines.append(f"- [{tag}] {_clip(ch.text, budget.spine_chunk_chars)}")
         return "\n".join(lines)
 
 

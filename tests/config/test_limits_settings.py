@@ -113,3 +113,22 @@ def test_tutoring_and_book_limits(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DEEPTUTOR_LIMITS__BOOK_INPUTS__MAX_SOURCE_CHARS", "0")
     with pytest.raises(ValidationError):
         LimitsSettings()
+
+
+def test_book_evidence_defaults_and_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert LimitsSettings().book_evidence.model_dump() == {
+        "record_chunk_chars": 3000,
+        "max_report_chunks": 96,
+        "kb_chunk_chars": 1200,
+        "summary_chunks": 24,
+        "summary_chunk_chars": 320,
+        "spine_chunks": 18,
+        "spine_chunk_chars": 280,
+        "section_outline_chars": 1800,
+        "section_chunks": 8,
+        "subsection_chunks": 3,
+        "subsection_chunk_chars": 320,
+    }
+    monkeypatch.setenv("DEEPTUTOR_LIMITS__BOOK_EVIDENCE__RECORD_CHUNK_CHARS", "0")
+    with pytest.raises(ValidationError):
+        LimitsSettings()
