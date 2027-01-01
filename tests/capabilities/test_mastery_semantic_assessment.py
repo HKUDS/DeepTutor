@@ -495,7 +495,11 @@ async def test_qualitative_probe_uses_only_the_bound_tutor_turn(service, monkeyp
         expected = "Earlier reply\n\n" + answer
 
     async def request(config, instruction, payload, **kwargs):
-        item = payload[0]
+        question_item = payload[0]
+        assert "answer" not in question_item and "learner_turns" not in question_item
+        response = json.loads(kwargs["trailing"])["answers"][0]
+        assert response["question_id"] == question_item["question_id"]
+        item = {**question_item, **response}
         if case == "clarification":
             assert "answer" not in item
             assert item["learner_turns"] == [
