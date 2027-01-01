@@ -17,7 +17,12 @@ from __future__ import annotations
 from typing import Any
 
 from deeptutor.capabilities.protocol import KnowledgeCapability, PromptBlock
-from deeptutor.capabilities.subagent.binding import connection_for_turn, subagent_refs
+from deeptutor.capabilities.subagent.binding import (
+    _CONN_ID_CACHE_KEY,
+    _GEN_CACHE_KEY,
+    connection_for_turn,
+    subagent_refs,
+)
 from deeptutor.capabilities.subagent.tools import SUBAGENT_TOOL_NAMES
 from deeptutor.core.context import UnifiedContext
 
@@ -75,13 +80,18 @@ class SubagentCapability(KnowledgeCapability):
         if conn is None:
             return kwargs
         from deeptutor.services.subagent import load_subagent_settings
-        from deeptutor.services.subagent.sessions import get_session, session_key
+        from deeptutor.services.subagent.sessions import (
+            get_session,
+            get_session_for_connection,
+            session_key,
+        )
 
         settings = load_subagent_settings()
         # Turn-scoped, mutable: persists across the loop's rounds via the shared
         # context object — the consult counter and the backend session id that
         # threads context across the model's successive questions.
-        state = context.extension(self.name).setdefault(
+        ext = context.extension(self.name)
+        state = ext.setdefault(
             "session",
             {"count": 0, "session_id": None, "name": conn["name"]},
         )
@@ -89,20 +99,23 @@ class SubagentCapability(KnowledgeCapability):
         # id from the cross-turn registry so we resume the SAME local agent
         # session the user/DeepTutor built up earlier (and the sidebar shares).
         chat_sid = str(getattr(context, "session_id", "") or "")
+        is_partner = conn["kind"] in {"partner_group", "partner"}
         skey = (
             session_key(
                 chat_sid,
-                f"{conn['kind']}:{conn['partner_id']}"
-                if conn["kind"] in {"partner_group", "partner"}
-                else conn["name"],
+                f"{conn['kind']}:{conn['partner_id']}" if is_partner else conn["name"],
             )
             if chat_sid
             else ""
         )
+        conn_id = "" if is_partner else str(ext.get(_CONN_ID_CACHE_KEY) or "")
+        conn_gen = None if is_partner else ext.get(_GEN_CACHE_KEY)
         if skey and not state.get("_seeded"):
             state["_seeded"] = True
             if not state.get("session_id"):
-                state["session_id"] = get_session(skey)
+                state["session_id"] = (
+                    get_session(skey) if is_partner else get_session_for_connection(skey, conn_id)
+                )
         config = _effective_config(settings.backend(conn["kind"]))
         # Multimodal: forward the turn's image attachments only when the user
         # opted this backend in (/settings → forward_images). The tool
@@ -125,6 +138,8 @@ class SubagentCapability(KnowledgeCapability):
             "state": state,
             "images": images,
             "session_key": skey,
+            "connection_generation": conn_gen,
+            "connection_id": conn_id,
             "original_question": context.user_message if conn["kind"] == "partner_group" else "",
         }
         return updated

@@ -18,6 +18,7 @@ export type DiscoveredModel = {
 export type Discovery = {
   status: string;
   models: DiscoveredModel[];
+  recommended_models?: string[];
   capabilities?: { category: string; evidence: string }[];
   checked_at?: string;
   http_status?: number | null;
@@ -266,6 +267,8 @@ export type ProviderOption = {
   default_model?: string;
   /** Known model IDs for this service, for vendors whose listing omits them. */
   models?: string[];
+  /** Top recommended chat model IDs derived from the models.dev catalog. */
+  recommended_models?: string[];
   default_voice?: string;
   auth_mode?: "api_key" | "oauth";
   supports_wire_api_selection?: boolean;

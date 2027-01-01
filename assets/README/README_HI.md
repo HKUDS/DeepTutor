@@ -66,6 +66,18 @@
     </td>
     <td valign="middle">ModelGo एक AI API platform है जो Claude, GPT, Gemini, और DeepSeek सहित mainstream models तक unified access प्रदान करता है (v4.1 Flash पर 40% छूट)। <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">साइन अप करें</a> और top up करने पर $25 तक का bonus पाएं।</td>
   </tr>
+  <tr>
+    <td width="240" align="center" valign="middle">
+      <a href="https://modelflare.dev/sign-up?utm_source=github&amp;utm_campaign=deeptutor">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/modelflare-dark.svg">
+          <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/modelflare.svg">
+          <img src="../../assets/figs/partners/modelflare.svg" alt="Modelflare" height="38">
+        </picture>
+      </a>
+    </td>
+    <td valign="middle">Modelflare कम लागत पर 200+ text, image और video models देता है, GPT पर 85% तक की cache-hit guarantee और 24 घंटे के भीतर बिना कारण refund के साथ। <a href="https://modelflare.dev/sign-up?utm_source=github&amp;utm_campaign=deeptutor">साइन अप करें</a> और $0.25 पाएं; एक बार में $20 top up करने पर GPT 0.015× और $50 पर Claude 0.1× दरें मिलती हैं।</td>
+  </tr>
 </table>
 
 #### भागीदार

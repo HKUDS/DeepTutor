@@ -33,6 +33,39 @@ _ALLOWED_ROOTS_ENV = "DEEPTUTOR_WORKSPACE_ALLOWED_ROOTS"
 _INTERNAL_DIR = ".deeptutor"
 _MAX_SEARCH_SCAN_ENTRIES = 10_000
 _SAFE_COMPONENT = re.compile(r"[^A-Za-z0-9._-]+")
+# Win32 CreateDirectoryW caps unprefixed directories at 247 chars ( files at 259 ).
+_WIN_EXTENDED_PATH_THRESHOLD = 245
+# Module-level flag so tests can simulate Windows without patching the global os.name.
+_IS_WINDOWS = os.name == "nt"
+
+
+def _strip_win_extended_prefix(path: Path) -> Path:
+    if not _IS_WINDOWS:
+        return path
+    raw = str(path)
+    if raw.startswith("\\\\?\\UNC\\") or raw.startswith("\\\\?\\unc\\"):
+        return Path("\\\\" + raw[8:])
+    if raw.startswith("\\\\?\\"):
+        return Path(raw[4:])
+    return path
+
+
+def _fs_path(path: Path) -> Path:
+    """Use Win32 extended-length prefix when *path* nears ``MAX_PATH`` (260).
+
+    Ordinary short paths stay unprefixed so callers can compare them against
+    standard ``PathService`` roots, while deep presentation blob/manifest paths
+    (>240 chars) work reliably on Windows without ``LongPathsEnabled``.
+    """
+    if not _IS_WINDOWS:
+        return path
+    raw = str(path)
+    if raw.startswith("\\\\?\\") or len(raw) < _WIN_EXTENDED_PATH_THRESHOLD:
+        return path
+    absolute = os.path.abspath(raw)
+    if absolute.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + absolute.lstrip("\\"))
+    return Path("\\\\?\\" + absolute)
 
 
 def _utc_now() -> str:
@@ -313,6 +346,94 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
         atomic_update(self._settings_file(), _mutate)
         return binding
 
+    def _removal_details(self, workspace_id: str) -> dict[str, Any]:
+        from deeptutor.services.path_service import get_path_service as scoped_paths
+        from deeptutor.services.workspace.context import current_workspace_id, workspace_context
+        from deeptutor.services.workspace.data_migration import _sessions
+        from deeptutor.services.workspace.files import count_managed_files
+
+        self.assert_available()
+        row = next((item for item in self._catalog() if item["workspace_id"] == workspace_id), None)
+        if not row or row["kind"] != "workspace" or not row["archived"]:
+            raise WorkspaceError("Only archived custom workspaces can be removed.")
+        binding = self._registered_binding(row)
+        current = self.current_binding()
+        if workspace_id in (current_workspace_id(), current.workspace_id) or binding.root in (
+            current.root,
+            self._default_root(),
+        ):
+            raise WorkspaceError("Switch to another workspace before removing this one.")
+        with workspace_context(workspace_id):
+            return {
+                "display_name": binding.display_name,
+                "path": str(binding.root),
+                "conversations": len(_sessions(scoped_paths())),
+                "files": count_managed_files(binding.root),
+            }
+
+    def preview_workspace_removal(self, workspace_id: str) -> dict[str, Any]:
+        from deeptutor.services.workspace.activity import data_activity
+
+        with data_activity():
+            return self._removal_details(workspace_id)
+
+    def remove_workspace(self, workspace_id: str, confirmed: dict[str, Any]) -> dict[str, str]:
+        """Unregister an archived workspace without deleting its folder or conversations."""
+        from deeptutor.services.workspace.activity import data_activity
+        from deeptutor.services.workspace.data_migration import assert_no_pending_recovery
+        from deeptutor.services.workspace.file_grants import has_file_grant, revoke_files
+
+        with data_activity(exclusive=True):
+            assert_no_pending_recovery(reject_unreadable=True)
+            if self._removal_details(workspace_id) != confirmed:
+                raise WorkspaceError(
+                    "The workspace changed. Review its details before removing it."
+                )
+            with self._catalog_connection() as conn:
+                deleted = conn.execute(
+                    "DELETE FROM workspaces WHERE id = ? "
+                    "AND json_extract(payload, '$.owner_id') = ? "
+                    "AND json_extract(payload, '$.kind') = 'workspace' "
+                    "AND json_extract(payload, '$.archived') = 1 "
+                    "AND json_extract(payload, '$.path') = ? "
+                    "AND json_extract(payload, '$.display_name') = ?",
+                    (
+                        workspace_id,
+                        get_current_user().scope.user_id,
+                        confirmed["path"],
+                        confirmed["display_name"],
+                    ),
+                )
+                if not deleted.rowcount:
+                    raise WorkspaceError("The workspace changed. Refresh and try again.")
+
+                # list_workspaces reimports legacy bindings on every read.
+                # A folder selected after registration can have a second, path-based ID.
+                legacy_ids = {
+                    item["id"]
+                    for item in self._read_settings().get("bindings") or []
+                    if item.get("id") == workspace_id or item.get("path") == confirmed["path"]
+                }
+                if legacy_ids:
+
+                    def forget_bindings(settings: dict[str, Any]) -> dict[str, Any]:
+                        if settings.get("active_workspace_id") in legacy_ids:
+                            raise WorkspaceError(
+                                "Switch to another workspace before removing this one."
+                            )
+                        settings["bindings"] = [
+                            item
+                            for item in settings.get("bindings") or []
+                            if item.get("id") not in legacy_ids
+                        ]
+                        return settings
+
+                    atomic_update(self._settings_file(), forget_bindings)
+                for binding_id in legacy_ids | {workspace_id}:
+                    if has_file_grant(binding_id):
+                        revoke_files(binding_id)
+        return {"workspace_id": workspace_id}
+
     def describe_current(self) -> dict[str, Any]:
         binding = self.current_binding()
         status = self.validate(binding.root)
@@ -417,13 +538,16 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
         root = presentations / binding.workspace_id
         if create:
             for candidate in (base, presentations, root):
-                if candidate.is_symlink():
+                fs_candidate = _fs_path(candidate)
+                if fs_candidate.is_symlink():
                     raise WorkspaceError(
                         "The private workspace presentation path cannot contain symbolic links."
                     )
-                ensure_private_directory(candidate)
+                ensure_private_directory(fs_candidate)
         try:
-            root.resolve().relative_to(base.resolve())
+            _strip_win_extended_prefix(_fs_path(root).resolve()).relative_to(
+                _strip_win_extended_prefix(_fs_path(base).resolve())
+            )
         except ValueError as exc:
             raise WorkspaceError("The private workspace presentation path is invalid.") from exc
         return root
@@ -656,7 +780,7 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
             if _INTERNAL_DIR in PurePosixPath(relative).parts:
                 raise WorkspaceError("DeepTutor's internal workspace files cannot be presented.")
             source = self.resolve(binding, relative)
-            if not source.is_file():
+            if not _fs_path(source).is_file():
                 raise WorkspaceError(f"Workspace item is not a file: {relative}")
             prepared.append((raw, relative, source))
         if not prepared:
@@ -666,18 +790,21 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
         blobs = root / "blobs"
         manifests = root / "items"
         for directory in (blobs, manifests):
-            if directory.is_symlink():
+            fs_directory = _fs_path(directory)
+            if fs_directory.is_symlink():
                 raise WorkspaceError(
                     "The private workspace presentation path cannot contain symbolic links."
                 )
-            ensure_private_directory(directory)
+            ensure_private_directory(fs_directory)
+        fs_blobs = _fs_path(blobs)
         published: list[WorkspaceItem] = []
         for raw, relative, source in prepared:
+            fs_source = _fs_path(source)
             digest = hashlib.sha256()
-            fd, temp_name = tempfile.mkstemp(prefix=".publish-", dir=blobs)
+            fd, temp_name = tempfile.mkstemp(prefix=".publish-", dir=fs_blobs)
             size = 0
             try:
-                with os.fdopen(fd, "wb") as target, source.open("rb") as handle:
+                with os.fdopen(fd, "wb") as target, fs_source.open("rb") as handle:
                     while chunk := handle.read(1024 * 1024):
                         target.write(chunk)
                         digest.update(chunk)
@@ -685,7 +812,7 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
                     target.flush()
                     os.fsync(target.fileno())
                 sha256 = digest.hexdigest()
-                blob = blobs / sha256
+                blob = _fs_path(blobs / sha256)
                 if blob.exists():
                     Path(temp_name).unlink(missing_ok=True)
                 else:
@@ -711,7 +838,7 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
                 generated=relative.startswith("outputs/"),
                 data_workspace_id=current_workspace_id(),
             )
-            manifest = manifests / f"{item_id}.json"
+            manifest = _fs_path(manifests / f"{item_id}.json")
             payload = item.to_dict()
             atomic_update(manifest, lambda _stored: payload)
             published.append(item)
@@ -807,11 +934,11 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
         binding = self.binding_by_id(workspace_id)
         root = self._presentation_root(binding)
         for directory in (root / "items", root / "blobs"):
-            if directory.is_symlink():
+            if _fs_path(directory).is_symlink():
                 raise WorkspaceError(
                     "The private workspace presentation path cannot contain symbolic links."
                 )
-        manifest_path = root / "items" / f"{workspace_item_id}.json"
+        manifest_path = _fs_path(root / "items" / f"{workspace_item_id}.json")
         try:
             payload = json.loads(manifest_path.read_text(encoding="utf-8"))
             item = WorkspaceItem(**payload)
@@ -823,14 +950,20 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
 
         if get_workspace_scope() is not None and item.data_workspace_id != current_workspace_id():
             raise WorkspaceError("The presented item belongs to another workspace.")
-        blob = (root / "blobs" / item.sha256).resolve()
+        clean_blob = _strip_win_extended_prefix(_fs_path(root / "blobs" / item.sha256).resolve())
         try:
-            blob.relative_to(root.resolve())
+            clean_blob.relative_to(_strip_win_extended_prefix(_fs_path(root).resolve()))
         except ValueError as exc:
             raise WorkspaceError("The workspace item path is invalid.") from exc
-        if not blob.is_file():
+        try:
+            if clean_blob.is_file():
+                return clean_blob, item
+        except OSError:
+            pass
+        fs_blob = _fs_path(clean_blob)
+        if not fs_blob.is_file():
             raise WorkspaceError("The presented workspace item is unavailable.")
-        return blob, item
+        return fs_blob, item
 
     def resolve_published_original(self, item: WorkspaceItem) -> Path | None:
         """Look up the current copy behind an already authorized snapshot."""

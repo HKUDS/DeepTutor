@@ -71,7 +71,9 @@ KNOWN_CONTEXT_WINDOWS: dict[str, int] = {
     "claude-sonnet-5": 1000000,
     "claude-sonnet-5-5": 1000000,
     "claude-sonnet-5-6": 1000000,
+    "deepseek-chat": 128000,
     "deepseek-flash": 1000000,
+    "deepseek-reasoner": 128000,
     "deepseek-v4": 1000000,
     "deepseek-v4-flash": 1000000,
     "deepseek-v4-flash-vision-exp": 1000000,
@@ -215,6 +217,8 @@ KNOWN_CONTEXT_WINDOWS: dict[str, int] = {
 
 def known_context_window(model: str) -> int | None:
     name = (model or "").strip().lower()
+    if not name:
+        return None
     # Provider namespaces are allowed; quantization tags are NOT model aliases.
     names = [name, name.rsplit("/", 1)[-1]]
     for candidate in names:
@@ -223,7 +227,9 @@ def known_context_window(model: str) -> int | None:
         dated = re.sub(r"-\d{4}-?\d{2}-?\d{2}$", "", candidate)
         if dated in KNOWN_CONTEXT_WINDOWS:
             return KNOWN_CONTEXT_WINDOWS[dated]
-    return None
+    from deeptutor.services.llm.models_dev_catalog import lookup_catalog_context_window
+
+    return lookup_catalog_context_window(model)
 
 
 def resolve_window_source(
