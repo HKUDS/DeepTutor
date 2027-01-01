@@ -90,7 +90,8 @@ published, read this guide and follow it:
 https://raw.githubusercontent.com/HKUDS/DeepTutor/dev/.github/skills/content-contributor/SKILL.md
 
 Its sections 4 and 4.2 cover skills and lessons, and the later sections cover
-the checks and the pull request. Search EduHub first (§1) so the user does not
+the checks and the pull request. A skill in the user's own DeepTutor library can
+also go out with **Share to EduHub** on its page. Search EduHub first (§1) so the user does not
 publish a duplicate. Resources are published by a GitHub pull request to `dev`
 from the user's own account, and maintainers review it. Show the user the draft,
 and ask before pushing a branch or opening the pull request.
