@@ -77,6 +77,7 @@ Multi-stage pipelines that own the turn:
 | `visualize`      | analyzing → generating → reviewing (SVG / Chart.js / Mermaid / HTML; or routes to Manim sub-stages via `render_type`) |
 | `math_animator`  | concept_analysis → concept_design → code_generation → code_retry → summary → render_output |
 | `mastery_path`   | responding (Guided Learning — chat loop + mastery tools, gated per topic type) |
+| `partner`        | responding (internal companion for an authenticated Partner session) |
 | `immersive_reading` | responding (document- or timestamp-grounded media reading loop) |
 | `video_lesson`   | code_generation → render_check → render_output (Remotion lesson played live in the browser, with TTS narration) |
 | `audio_overview` | retrieving → script_writing → voice_generation → publishing (grounded two-voice audio overview + transcript from a knowledge base) |

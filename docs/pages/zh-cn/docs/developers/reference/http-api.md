@@ -733,6 +733,15 @@ openapi-python-client generate --path deeptutor.openapi.json
 
 ### partners
 
+#### `companion_web:router` — `/api/companion` · learning
+
+| 方法 | 路径 |
+| --- | --- |
+| `POST` | `/api/companion/init` |
+| `PUT` | `/api/companion/persona` |
+| `GET` | `/api/companion/history` |
+| `POST` | `/api/companion/chat` |
+
 #### `partner_groups:router` — `/api/partner-groups` · learning
 
 | 方法 | 路径 |
@@ -763,6 +772,13 @@ openapi-python-client generate --path deeptutor.openapi.json
 
 | 方法 | 路径 |
 | --- | --- |
+| `POST` | `/api/partners/companion/channels` |
+| `PATCH` | `/api/partners/companion/channels/{topic}` |
+| `GET` | `/api/partners/companion/state` |
+| `POST` | `/api/partners/companion/open` |
+| `POST` | `/api/partners/companion/read` |
+| `POST` | `/api/partners/companion/agreements` |
+| `PATCH` | `/api/partners/companion/settings` |
 | `GET` | `/api/partners/souls` |
 | `POST` | `/api/partners/souls` |
 | `GET` | `/api/partners/souls/{soul_id}` |
@@ -774,6 +790,8 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `GET` | `/api/partners/consultation-session` |
 | `GET` | `/api/partners/recent` |
 | `GET` | `/api/partners/channels/schema` |
+| `GET` | `/api/partners/companion/unread` |
+| `GET` | `/api/partners/companion/unread/stream` |
 | `POST` | `/api/partners/{partner_id}/channels/weixin/qr` |
 | `GET` | `/api/partners/{partner_id}/channels/weixin/qr/{session_id}` |
 | `GET` | `/api/partners/tool-options` |
@@ -805,6 +823,13 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `PUT` | `/api/partners/{partner_id}/scheduled-tasks/{job_id}` |
 | `POST` | `/api/partners/{partner_id}/scheduled-tasks` |
 | `GET` | `/api/partners/{partner_id}/history/page` |
+| `GET` | `/api/partners/{partner_id}/companion/channels` |
+| `PUT` | `/api/partners/{partner_id}/companion/primary-channel` |
+| `DELETE` | `/api/partners/{partner_id}/companion/channels/{channel}` |
+| `POST` | `/api/partners/{partner_id}/companion/test-delivery` |
+| `POST` | `/api/partners/{partner_id}/companion/read` |
+| `GET` | `/api/partners/{partner_id}/companion/delivery-logs` |
+| `POST` | `/api/partners/{partner_id}/companion/failures/dismiss` |
 | `GET` | `/api/partners/{partner_id}/web-continuity` |
 | `PUT` | `/api/partners/{partner_id}/web-continuity` |
 | `GET` | `/api/partners/{partner_id}/sessions` |

@@ -12,6 +12,7 @@ quadrant: reference
 | `chat` | `core` | `exploring`, `responding` | `chat` | Agentic chat: an exploring agent loop with tools, followed by a respond stage that streams the answer. |
 | `ask_questions` | `core` | `responding` | `ask` | Ask the user high-value questions to fill in missing context, then complete the original request with their answers. |
 | `mastery_path` | `mastery` | `responding` | `mastery` | Mastery-based tutoring: a dedicated agent loop drives an adaptive mastery path with a hard, per-type mastery gate and spaced review. |
+| `partner` | `partners` | `responding` | — | Personal learning companion for an authenticated Partner session. |
 | `deep_question` | `questions` | `ideation`, `generation` | `quiz` | Fast question generation (Template batches -> Generate). |
 | `immersive_reading` | `reading` | `responding` | `reading`, `read` | Read a document alongside the assistant, which cites the exact page or section behind every claim. |
 | `math_animator` | `renderer-manim` | `concept_analysis`, `concept_design`, `code_generation`, `code_retry`, `summary`, `render_output` | `animate` | Generate math animations or storyboard images with Manim. |
