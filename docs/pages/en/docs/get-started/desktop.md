@@ -59,8 +59,8 @@ A **provider** is the platform or local server that supplies your AI model. Pick
 
 - **Option A: Sign in with an existing account (no API key needed)**
   If you have an eligible ChatGPT account with Codex access, a GitHub Copilot account, or a CodeBuddy account, select **OpenAI Codex**, **GitHub Copilot**, or **CodeBuddy/WorkBuddy** and complete browser sign-in. Return to DeepTutor when you see **Authentication received. You can return to DeepTutor.**
-- **Option B: Enter an API key (works with DeepTutor, ModelGo, SiliconFlow, DeepSeek, OpenAI, Qwen, and more)**
-  1. Select the platform that issued your key—**DeepTutor** appears first alongside **ModelGo** and **SiliconFlow**, followed by providers such as **OpenAI**, **DeepSeek**, and **DashScope (Qwen)**. If yours is not listed, choose **Custom** and enter its URL.
+- **Option B: Enter an API key (works with DeepTutor, ModelGo, Modelflare, SiliconFlow, DeepSeek, OpenAI, Qwen, and more)**
+  1. Select the platform that issued your key—**DeepTutor** appears first alongside **ModelGo**, **Modelflare**, and **SiliconFlow**, followed by providers such as **OpenAI**, **DeepSeek**, and **DashScope (Qwen)**. If yours is not listed, choose **Custom** and enter its URL.
   2. Paste your **API key** (an access credential for programs, not your account password; never share it in screenshots or chats).
   3. Click **Check and continue**. DeepTutor checks the key, saves a reusable provider connection, and looks up the models it can use. If the check fails for a reason you understand, **Save anyway** keeps the key.
 

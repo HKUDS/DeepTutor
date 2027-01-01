@@ -14,7 +14,7 @@ quadrant: explanation
 
 | 概念 | 界面名称 | 大白话解释 |
 | --- | --- | --- |
-| **供应商（提供方）** | Provider（供应商） | **“你从哪家平台拿 AI”**，例如 **DeepTutor**、**ModelGo**、**SiliconFlow**、DeepSeek、OpenAI、通义千问（DashScope）、OpenRouter 或本地的 Ollama。通过快速配置的 **供应商 → 连接 → 模型** 三步向导保存一次凭据，这家平台支持的所有服务都能共用这份已保存的连接。 |
+| **供应商（提供方）** | Provider（供应商） | **“你从哪家平台拿 AI”**，例如 **DeepTutor**、**ModelGo**、**Modelflare**、**SiliconFlow**、DeepSeek、OpenAI、通义千问（DashScope）、OpenRouter 或本地的 Ollama。通过快速配置的 **供应商 → 连接 → 模型** 三步向导保存一次凭据，这家平台支持的所有服务都能共用这份已保存的连接。 |
 | **模型** | Models（模型） | **“具体干活的 AI 型号”**。同一家提供方通常会提供多个型号——有的擅长快速对话，有的擅长复杂推理，有的能看懂图片。 |
 | **API Key** | API key | **“给程序用的门禁卡”**。它是平台颁发的一串随机字符（常见以 `sk-` 开头），用于验证身份并按用量计费。它**不是**你的网页登录密码。 |
 | **接口地址** | Provider URL / Base URL | **“程序发请求的门牌号”**。使用官方平台时，按页面提示留空就会走默认地址；使用中转网关或自建服务时，需要填平台文档给出的 API 地址（不是厂商官网首页）。 |
@@ -49,7 +49,7 @@ quadrant: explanation
 | 方式 | 适合谁 | 费用与门槛 | 典型代表 |
 | --- | --- | --- | --- |
 | **已有账号直接登录（OAuth）** | 已经订阅了对应会员、不想折腾 API Key 的用户 | 复用已有账号权限与额度，在浏览器完成授权 | **OpenAI Codex**（ChatGPT 账号）、**GitHub Copilot**、**CodeBuddy / WorkBuddy** |
-| **云端 API Key（按量付费）** | 大多数学习者；无需本地显卡，可自由切换国内外强模型 | 到对应平台的 API 开放平台创建密钥并确认余额，按实际用量扣费 | 优先推荐：**DeepTutor**、**ModelGo**、**硅基流动（SiliconFlow）**<br/>国内直连：**DeepSeek**、**通义千问（DashScope）**、**智谱（GLM）**、**火山引擎（VolcEngine）**<br/>海外/聚合：**OpenAI**、**Anthropic**、**Gemini**、**OpenRouter** |
+| **云端 API Key（按量付费）** | 大多数学习者；无需本地显卡，可自由切换国内外强模型 | 到对应平台的 API 开放平台创建密钥并确认余额，按实际用量扣费 | 优先推荐：**DeepTutor**、**ModelGo**、**Modelflare**、**硅基流动（SiliconFlow）**<br/>国内直连：**DeepSeek**、**通义千问（DashScope）**、**智谱（GLM）**、**火山引擎（VolcEngine）**<br/>海外/聚合：**OpenAI**、**Anthropic**、**Gemini**、**OpenRouter** |
 | **本地运行模型** | 注重隐私、想离线免费使用、且电脑内存或显卡充足的用户 | 免费，无需 API Key；速度与效果取决于本机硬件 | **Ollama**、**LM Studio**、**llama.cpp**、**Lemonade**、**vLLM** |
 
 :::caution[网页聊天会员 ≠ API 额度]

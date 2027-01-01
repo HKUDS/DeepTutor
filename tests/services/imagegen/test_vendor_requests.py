@@ -18,6 +18,7 @@ from deeptutor.services.imagegen.config import ImagegenConfig
 PNG = b"\x89PNG\r\n\x1a\npicture"
 JPEG = b"\xff\xd8\xffpicture"
 LINK = "https://cdn.invalid/picture"
+MODELFLARE = "https://modelflare.dev/v1/images/generations"
 Handler = Callable[[httpx.Request], httpx.Response]
 
 
@@ -215,7 +216,110 @@ CASES: list[tuple[str, str, dict[str, Any], str, dict[str, Any], dict[str, Any]]
         | {"aspect_ratio": "16:9", "resolution": "1K", "quality": "high"},
         {"data": [{"b64_json": base64.b64encode(PNG).decode(), "media_type": "image/png"}]},
     ),
+    # Modelflare: OpenAI's format, Google's format, and a tier with a ratio for the rest.
+    (
+        "modelflare",
+        "gpt-image-2.6-flare",
+        {"size": "1536x1024", "quality": "hd", "style": "vivid"},
+        MODELFLARE,
+        {"model": "gpt-image-2.6-flare", "prompt": "a cat", "n": 1}
+        | {"size": "1536x1024", "quality": "high"},
+        {"data": [{"b64_json": base64.b64encode(PNG).decode()}]},
+    ),
+    (
+        "modelflare",
+        "gpt-image-2.6-flare-mf",
+        {"size": "1792x1024", "quality": "hd"},
+        MODELFLARE,
+        {"model": "gpt-image-2.6-flare-mf", "prompt": "a cat", "n": 1}
+        | {"size": "1K", "ratio": "16:9", "quality": "high"},
+        {"data": [{"url": LINK}]},
+    ),
+    (
+        "modelflare",
+        "gemini-nano-banana-3",
+        {"size": "1792x1024"},
+        "https://modelflare.dev/v1/models/gemini-nano-banana-3:generateContent",
+        {
+            "contents": [{"role": "user", "parts": [{"text": "a cat"}]}],
+            "generationConfig": {
+                "responseModalities": ["TEXT", "IMAGE"],
+                "imageConfig": {"aspectRatio": "16:9", "imageSize": "1K"},
+            },
+        },
+        {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {"text": "Here it is"},
+                            {
+                                "inlineData": {
+                                    "mimeType": "image/png",
+                                    "data": base64.b64encode(PNG).decode(),
+                                }
+                            },
+                        ]
+                    }
+                }
+            ]
+        },
+    ),
+    (
+        "modelflare",
+        "gemini-nano-banana-3-mf",
+        {"size": "1024x1024"},
+        MODELFLARE,
+        {
+            "model": "gemini-nano-banana-3-mf",
+            "prompt": "a cat",
+            "n": 1,
+            "size": "1K",
+            "ratio": "1:1",
+        },
+        {"data": [{"url": LINK}]},
+    ),
+    (
+        "modelflare",
+        "seedream-5-5",
+        {"size": "2K 16:9", "quality": "hd"},
+        MODELFLARE,
+        {"model": "seedream-5-5", "prompt": "a cat", "n": 1, "size": "2K"},
+        {"data": [{"url": LINK}]},
+    ),
+    (
+        "modelflare",
+        "flux-3.1-image",
+        {"size": "1024x1024"},
+        MODELFLARE,
+        {"model": "flux-3.1-image", "prompt": "a cat", "n": 1, "size": "1MP", "ratio": "1:1"},
+        {"data": [{"url": LINK}]},
+    ),
+    (
+        "modelflare",
+        "wan2.7-image-pro",
+        {"size": "1024x768"},
+        MODELFLARE,
+        {"model": "wan2.7-image-pro", "prompt": "a cat", "n": 1, "size": "1024x768"},
+        {"data": [{"url": LINK}]},
+    ),
+    (
+        "modelflare",
+        "qwen-image-3.0-pro",
+        {},
+        MODELFLARE,
+        {"model": "qwen-image-3.0-pro", "prompt": "a cat", "n": 1},
+        {"data": [{"url": LINK}]},
+    ),
 ]
+
+
+@pytest.mark.asyncio
+async def test_modelflare_says_why_gemini_drew_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    refusal = {"candidates": [{"finishReason": "IMAGE_SAFETY"}]}
+    _serve(monkeypatch, lambda request: httpx.Response(200, json=refusal))
+    with pytest.raises(GenerationProviderError, match="IMAGE_SAFETY"):
+        await _generate(_config("modelflare", "gemini-nano-banana-3"))
 
 
 @pytest.mark.asyncio
