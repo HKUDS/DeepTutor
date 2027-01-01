@@ -444,6 +444,14 @@ def _add_fresh_partner_groups(
 # ----- Historical source collection ---------------------------------------
 
 
+def _is_stored_image(attachment: dict[str, Any]) -> bool:
+    """Uploads may omit MIME. Keep an explicit stored MIME authoritative."""
+    mime = str(attachment.get("mime_type") or "").lower()
+    if mime:
+        return mime.startswith(_IMAGE_MIME_PREFIX)
+    return str(attachment.get("type") or "").lower() == "image"
+
+
 async def _collect_from_user_message(
     inv: SourceInventory,
     *,
@@ -469,8 +477,7 @@ async def _collect_from_user_message(
         sid = f"at-{att_id}"
         if sid in inv:
             continue
-        mime = str(att.get("mime_type", "")).lower()
-        if mime.startswith(_IMAGE_MIME_PREFIX):
+        if _is_stored_image(att):
             continue
         text = str(att.get("extracted_text") or "")
         if not text.strip():
@@ -728,11 +735,10 @@ async def collect_prior_image_attachments(
         prior_user_messages = await load_source_user_messages(store, session_id, leaf_message_id)
     for msg in reversed(prior_user_messages):
         for att in msg.get("attachments") or []:
-            mime = str(att.get("mime_type", "")).lower()
             url = str(att.get("url", "") or "").strip()
             if not url or url in seen_urls or url in excluded_urls:
                 continue
-            if not mime.startswith(_IMAGE_MIME_PREFIX):
+            if not _is_stored_image(att):
                 continue
             seen_urls.add(url)
             collected.append(

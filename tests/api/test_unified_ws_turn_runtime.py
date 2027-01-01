@@ -1449,9 +1449,11 @@ async def test_a_null_mode_on_the_wire_keeps_the_conversation_in_the_mode_it_was
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mime_type", ["image/png", "", None])
 async def test_prior_image_attachments_are_reattached_on_the_next_turn(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
+    mime_type: str | None,
 ) -> None:
     """An image attached in turn 1 must still reach a vision model on turn 2.
 
@@ -1465,6 +1467,7 @@ async def test_prior_image_attachments_are_reattached_on_the_next_turn(
     store = SQLiteSessionStore(tmp_path / "chat_history.db")
     runtime = TurnRuntimeManager(store)
     captured: list[list[SimpleNamespace]] = []
+    manifests: list[str] = []
 
     class FakeContextBuilder:
         def __init__(self, *_args, **_kwargs) -> None:
@@ -1482,6 +1485,7 @@ async def test_prior_image_attachments_are_reattached_on_the_next_turn(
     class FakeOrchestrator:
         async def handle(self, context):
             captured.append(list(context.attachments or []))
+            manifests.append(context.source_manifest or "")
             yield StreamEvent(
                 type=StreamEventType.CONTENT,
                 source="chat",
@@ -1517,9 +1521,11 @@ async def test_prior_image_attachments_are_reattached_on_the_next_turn(
         "type": "image",
         "url": "/files/attachments/s1/img-1/shot.png",
         "filename": "shot.png",
-        "mime_type": "image/png",
         "base64": "",
     }
+
+    if mime_type is not None:
+        image_attachment["mime_type"] = mime_type
 
     session, turn1 = await runtime.start_turn(
         {
@@ -1537,6 +1543,8 @@ async def test_prior_image_attachments_are_reattached_on_the_next_turn(
     async for _event in runtime.subscribe_turn(turn1["id"], after_seq=0):
         pass
 
+    # Read the persisted attachment in a fresh runtime.
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "chat_history.db"))
     _session2, turn2 = await runtime.start_turn(
         {
             "type": "start_turn",
@@ -1558,6 +1566,7 @@ async def test_prior_image_attachments_are_reattached_on_the_next_turn(
     # image is re-attached for the model. (The payload contract has no
     # attachment id, so the URL is the stable identity across turns.)
     assert len(captured[1]) == 1
+    assert "shot.png" not in manifests[1]
     reattached = captured[1][0]
     assert reattached.base64 == ""
     assert reattached.url == image_attachment["url"]
