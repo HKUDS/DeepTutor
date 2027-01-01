@@ -115,6 +115,7 @@ export function buildStartTurnInput(input: StartTurnInput): StartTurnCommand {
     ...(input.parentMessageId !== undefined
       ? { parent_message_id: input.parentMessageId }
       : {}),
+    ...(input.selectBranchOnSuccess ? { select_branch_on_success: true } : {}),
     persist_user_message: input.persistUserMessage ?? true,
     ...(input.researchOutlineMessageId != null
       ? { research_outline_message_id: input.researchOutlineMessageId }
