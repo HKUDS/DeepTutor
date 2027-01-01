@@ -87,7 +87,7 @@ export function PathTitle({
   if (!editing) {
     return (
       <div className="flex min-w-0 items-center gap-2">
-        <h1 className={`truncate ${TITLE_TYPE}`}>{displayName}</h1>
+        <h1 className={TITLE_TYPE}>{displayName}</h1>
         {/* Always present, like the reset/delete controls beside it. A
             hover-revealed affordance does not exist on a touch screen. */}
         <Tooltip label={t("Rename")}>

@@ -66,6 +66,9 @@ export interface SidebarShellProps {
   /** Conversations the caller is streaming right now; they sort to the top. */
   liveSessionIds?: ReadonlySet<string>;
   loadingSessions?: boolean;
+  /** The conversation list has never loaded, so an empty one says nothing. */
+  sessionsFailed?: boolean;
+  onRetrySessions?: () => void;
   showSessions?: boolean;
   /** Clicking the Chat nav item resets to a fresh session via this handler. */
   onNewChat?: () => void;

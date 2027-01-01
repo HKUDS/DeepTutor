@@ -23,12 +23,17 @@ DeepTutor 的公开路线图维护在 [`HKUDS/DeepTutor#498`](https://github.com
 
 ## 快速上手
 
-```bash
-# 1. Fork + clone，先与目标分支同步
-git checkout dev && git pull origin dev
+先在 GitHub 上 [Fork DeepTutor](https://github.com/HKUDS/DeepTutor/fork)。你的 Fork（`origin`）可能只有 `main` 分支，所以要从上游仓库（`upstream`）获取 `dev`。请将 `YOUR-USERNAME` 和 `fix/short-name` 分别替换为你的 GitHub 用户名和工作分支名。
 
-# 2. 拉新分支
-git checkout -b feature/your-feature-name
+```bash
+# 1. 克隆你的 Fork 并添加上游仓库
+git clone https://github.com/YOUR-USERNAME/DeepTutor.git
+cd DeepTutor
+git remote add upstream https://github.com/HKUDS/DeepTutor.git
+
+# 2. 从上游最新的 dev 创建工作分支
+git fetch upstream dev
+git switch --no-track -c fix/short-name upstream/dev
 
 # 3. 编辑模式安装全套
 python -m pip install -r requirements/full.txt
@@ -42,9 +47,9 @@ pre-commit install
 
 # 5. 改完跑一遍校验
 pre-commit run --all-files
-
-# 6. 把 PR 提到 dev，并附相关测试证据
 ```
+
+提交改动后，用 `git push -u origin fix/short-name` 将工作分支推送到你的 Fork。向 `dev` 发起 PR，并附上测试结果。
 
 可以从 [`good first issue`](https://github.com/HKUDS/DeepTutor/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) 标签找入手点。开工前先在 issue 下留言，避免重复劳动。
 

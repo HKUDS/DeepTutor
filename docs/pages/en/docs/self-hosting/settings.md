@@ -4,31 +4,28 @@ description: The control plane for DeepTutor — appearance, network, workspace,
 quadrant: how-to
 ---
 
-Settings is the operational control plane for DeepTutor. Most sections use a **draft-and-apply** model: you edit a draft, test it, then **Apply** — so a bad provider change never takes down a working setup. Values persist to `data/user/settings/*.json` (and a couple of YAML files) in your account. The file names and the setup-agent keys are listed in [Configuration files](/docs/self-hosting/configuration/).
+Settings is the operational control plane for DeepTutor. Most sections use a **draft-and-apply** model: you edit a draft, test it, then **Apply** — so a bad provider change never takes down a working setup. Values persist to `data/user/settings/*.json` (and a couple of YAML files) in your account. The file names and the setup-agent keys are listed in [Runtime home & configuration](/docs/self-hosting/).
 
 ## Where it is
 
-Open **Settings** at the bottom of the left sidebar. Its searchable navigator opens independent pages, grouped into Personal, Learning & conversation, Models & services, Features & integrations, System, and Archived. **General** holds the two language toggles; **Runtime status** holds backend health, resident memory, and the **Readiness** matrix grading capabilities as blocker, warning, or suggestion. Optional unconfigured capabilities are not faults. **Usage statistics** shows model usage and conversation activity; **Archived chats** lets you search, restore, or delete archived conversations. Sidebar feature and history order remains a per-machine preference: drag to reorder or fold features into **More**.
+Open **Settings** from the gear icon at the bottom of the left sidebar (or from the **Account Menu**). Each section opens as an independent `/settings/<section>` page with a searchable navigator and a shared staged-draft **Apply** bar, organized into **six groups**:
 
 ![Settings and its section navigator](/screenshots/dev/settings.png)
 
-| Section | What it controls |
-| --- | --- |
-| **Appearance** | Theme, learning text, and code-block appearance. |
-| **Network** | The backend API base the frontend proxy uses, ports, and CORS. |
-| **Workspace** | System, general, and custom workspaces, root folders, and storage migration. |
-| **Models** | Providers, Language models, Task models, Embedding, Search, Voice, and Multimodal generation. |
-| **Knowledge Base** | The document parsing engine. |
-| **Chat** | Video Learning, tools, per-capability parameters, starting points, and attachment limits. |
-| **Partners & Agents** | The ten local agent harnesses you can call from chat. |
-| **Memory** | Chunking, budgets, dedup, and reference policies for the consolidator. |
-| **About** | Running version, installation type, release channel, update checks, and the safe update path. |
+| Group | Sections | What it controls |
+| --- | --- | --- |
+| **Personal** | **General**, **Workspace**, **Data migration**, **Appearance**, **Usage statistics** | UI and linked model output language, subject workspaces and storage migration, interface layout (`New` / `Previous` / `Classic`), themes, reading typography, math/code display, and model usage activity. |
+| **Models & services** | **Quick setup**, **Model configuration**, **Language models**, **Embedding models**, **Search**, **Voice**, **Multimodal generation** | 3-stage setup wizard and saved provider connections (with **DeepTutor** first), default/background/fallback models, global context window, harness limits, vendor search and web fetch, unified TTS + STT, and unified image + video generation. |
+| **Learning & conversation** | **Conversation**, **Attachments**, **Video Learning**, **Learner profile**, **Learning progress**, **Guardian**, **Memory** | Empty-chat starting points, upload caps (admin), YouTube/Invidious playback (admin), learner profile and guardian controls, reading & learning progress overview (`/settings/progress`), and memory consolidator tuning. |
+| **Features & integrations** | **Tools**, **Partners & agents**, **Knowledge & documents** | Eight user-toggleable built-in tools, 11 subagent connectors, and eight document parsing engines plus the image description model. |
+| **System** | **Network**, **Runtime status**, **About** | Frontend-to-backend API base, ports and CORS, backend health and Readiness matrix, version, install type, and update path. |
+| **Archived** | **Archived chats** | Search, restore, or permanently delete archived conversations. |
 
 ## Choose the right scope
 
-Use **Settings** to configure the application, services, and workspace policy. Use [Personalization](/docs/customize/) to manage reusable personas, skills, agents, and service connections. Use the working workspace's **Home**, **Learning**, and **Resources** for conversations, study, and materials. Partners has its own account-level shelf.
+Use **Settings** to configure the application, model providers, document parsing, and workspace policies. Use the **Account Menu** at the bottom of the sidebar for account-scoped reusable assets: **Personalization** (`Personas`, `HTML pages`, `Memory`) and **Apps and extensions** (`Skills`, `MCP Services`, `CLI Apps`, `Subagents`)—see [Extensions & personalization](/docs/customize/). Use the active workspace's **Chat**, **Learning**, **Resources**, and **Schedule** for daily study; **Partners** stays account-scoped across workspaces.
 
-Personal preferences accompany the account across workspace switches. Deployment settings such as provider infrastructure, local harness execution, and application installation may require an administrator. Changing a workspace's resource selection does not change either type of ownership.
+Personal preferences accompany the account across workspace switches. Deployment settings such as provider infrastructure, attachments, Video Learning, local subagent execution, and application installation may require an administrator. Changing a workspace's resource selection does not change either type of ownership.
 
 ## Workspace resources and instructions
 
@@ -41,41 +38,89 @@ For an existing workspace, open **Assigned resources**. Skills, MCP services, an
 | **Inherit available resources** | Preserve the account's existing access rules and include newly available resources automatically |
 | **Only selected resources** | Allow the checked entries only; checking none allows none of that category |
 
-Save the selection, return to Home, and check its resource picker. Assignments are references: removing an assignment preserves the original library resource. The **Manage library** link opens the relevant catalog for editing the resource itself. If an item is marked unavailable, repair the connection, installation, or source; leaving a stale reference selected does not restore it.
+Save the selection, return to **Chat**, and check its resource picker (`+`). Assignments are references: removing an assignment preserves the original library resource. The **Manage library** link opens the relevant catalog for editing the resource itself. If an item is marked unavailable, repair the connection, installation, or source; leaving a stale reference selected does not restore it.
 
 The workspace policy is an upper bound. Selecting skills or MCP services in a conversation can narrow it further; clearing a conversation selection restores inheritance from the workspace. On a shared deployment, per-user grants are applied as well. The policy never reveals another account's files or credentials.
 
 A Partner can bind an owner workspace to share its current materials. Manage those materials in the workspace's Resources; configure the Partner's identity, channels, and model from Partners. See [Partners](/docs/channels/).
 
-## Appearance
+## Appearance and General
 
-Theme, learning text, and code blocks. The two language toggles moved to the General settings page: **Interface language** covers navigation, settings, and status text only; **Model output language** sets the default language of chat and capability responses. Five themes ship in the box: **System** (follows your device), **Default** (clean pure-white with a blue accent), **Cream** (warm, paper-like, terracotta accent), **Dark** (Cream's warmth on near-black), and **Glass** (translucent purple panels on a deep gradient). Each tile previews the theme it applies. A **Code blocks** panel sets the syntax theme, line numbers, and wrapping.
+**Settings → Appearance** (`/settings/appearance`) controls the **Interface layout** switcher (**New** Focus layout by default, **Previous**, or **Classic**—also accessible from **Account Menu → Help and documentation**), five built-in themes (**System**, **Default**, **Cream**, **Dark**, and **Glass**, each with a live preview tile), learning text scale and spacing, math rendering in user messages, and **Code blocks** (syntax theme, line numbers, and wrapping).
+
+The two language toggles live on **Settings → General** (`/settings/general`) alongside guided setup shortcuts: **Interface language** covers navigation, settings, and status text; **Model output language** sets the default language of chat and capability responses. When both match, changing the interface language also updates the output language after confirming; when they already differ, only the interface changes.
 
 ![Appearance settings](/screenshots/dev/appearance.png)
 
-## Models
+## Models & services
 
-The hub for every model and service: language models, a **task model** for automatic calls and Math Animator/Video Lesson repairs, embeddings, web search, voice (TTS/STT), and generation (image/video). Each service uses profiles and a model catalog; credential edits trigger discovery for bulk model import. LLM and Task profiles offer provider-supported API formats: default URLs follow the format, while custom URLs stay unchanged. Models use automatic capability detection or overrides for tools, images, JSON, and reasoning. The **Providers** page holds one vendor credential and links it into every service that vendor serves — one key, entered once. A voice model powers read-aloud and the composer mic; image/video models become chat tools. Use **Test** before **Apply** — a green test proves the profile can make a minimal call, not that the model suits every capability.
+The **Models & services** group covers every model provider and media capability across seven pages:
 
-See [Chat Workspace → Configure what Chat can use](/docs/learning-workspace/chat/#configure-what-chat-can-use) for the Models page in context, and [Providers](/docs/get-started/providers/) for setup recipes.
+- **Quick setup** (`/settings/quick-setup`) — absorbs the previous Connections view. Run the 3-stage wizard (**Provider → Connect → Models**) or manage saved provider connections from the service summary row (**DeepTutor** is listed first alongside ModelGo, Modelflare, and SiliconFlow). Enter a vendor key once and reuse it across every service that vendor serves.
+- **Model configuration** (`/settings/model-config`) — consolidates default selections, background task overrides, fallback chains, chat context limits, harness limits, and per-feature settings (see below).
+- **Language models** (`/settings/llm`) and **Embedding models** (`/settings/embedding`) — master–detail profiles and model catalogs; credential edits trigger model discovery for bulk import, with automatic detection or manual overrides for tools, images, JSON, and reasoning.
+- **Search** (`/settings/search`) — selects the active web search engine, reuses vendor search endpoints from saved chat connections, supports DeepSeek V4 native search, and configures the web fetch backend.
+- **Voice** (`/settings/voice`) — unifies **Text-to-Speech** (read-aloud) and **Speech-to-Text** (composer microphone) with live voice discovery and an inline audio test.
+- **Multimodal generation** (`/settings/multimodal`) — unifies **Image Generation** and **Video Generation** (which expose `imagegen` and `videogen` as chat tools) with a live preview test.
 
-## Knowledge Base
+Use **Test** before **Apply**—a green test confirms the profile can complete a minimal call, not that the model fits every capability.
 
-The **document parsing** engine that converts uploads into text for knowledge bases and question generation — Text-only, MinerU, Docling, Tika, markitdown, PyMuPDF4LLM, or LiteParse. Local model downloads are **off by default**. See [Knowledge Center → Document parsing](/docs/learning-workspace/knowledge/#document-parsing).
+### Model configuration
 
-## Chat
+**Settings → Model configuration** (`/settings/model-config`) absorbs the former Task models and Capabilities views. Changes take effect on the next request after you **Apply**, with no restart required:
 
-Five related controls have their own settings pages:
+- **Default models & Background task model** — pick defaults for chat, embeddings, search, voice, images, and video, set a shared background task model (`Follow the chat model` or a lighter model), and expand the foldable override list for 10 individual background tasks.
+- **Fallback models** — order up to **4 fallback LLMs** tried in sequence when the primary chat model fails before producing any text, before retries run.
+- **Chat global context window & feature settings** — configure the shared **131,072-token** context window, temperature, max rounds, exploring/responding budgets, and foldable **Settings for each feature** (Solve, Question, Research, Math animator including `repair_timeout`, Visualize, and Co-writer).
+- **Harness limits** — tune reliability and wait bounds:
 
-- **Video Learning** — choose the caption provider and configure a self-hosted Invidious browsing/API origin with a connection test. Reading uses native YouTube playback; changing these settings preserves materials and progress.
-- **Tools** — the built-in tools the chat agent can invoke. **Experience-enhancement** tools (`brainstorm`, `web_search`, `paper_search`, `zotero_search`, `reason`, `geogebra_analysis`, and — once the model is configured — `imagegen` / `videogen`) are yours to toggle; the rest, including retrieval and workspace execution tools, are context-gated or capability-owned and mount only when the turn permits them.
-- **Capabilities** — per-capability LLM parameters and runtime knobs (temperature, token budgets, loop limits) for Chat, Solve, Question, Research, Math animator, Visualize, and Co-writer.
-- **Starting points** — how much recent activity feeds the three suggestions under an empty composer.
-- **Attachments** — upload size caps and extracted-text budgets for chat attachments (admin-gated).
+| Setting | Default | Range |
+| --- | --- | --- |
+| Chat retries | 2 | 0–10 |
+| Background task retries | 8 | 0–10 |
+| No-response limit | 90 seconds | 30–1800 seconds |
+| Results per search | 5 | 1–10 |
+| Image wait | 300 seconds | 30–3600 seconds |
+| Video wait | 600 seconds | 60–7200 seconds |
 
-MCP servers are **not** here any more: each account installs its own from the MCP Services store at `/space/mcp` in Personalization, or adds a remote server by URL. See [MCP Services](/docs/customize/mcp/).
+See [Chat Workspace](/docs/learning-workspace/chat/) for how Chat uses these models in context, and [Providers](/docs/get-started/providers/) for setup recipes.
+
+### Try keyless web search and fetch with WebRouter
+
+DeepTutor 1.7.6 includes [WebRouter](https://github.com/Nimbleway/webrouter) for both tools when the providers module is installed. The two settings are independent and need no WebRouter API key.
+
+1. In **Settings → Quick setup** (or directly in **Settings → Search**), add **WebRouter (no proxy support)** if it is not already configured.
+2. In **Settings → Search**, choose **Add search configuration**, select the WebRouter provider, and click **Continue**. Choose **Set as default** for the new configuration. WebRouter search requires a blank search proxy.
+3. On the same page, under **Web fetch backend**, choose **WebRouter** in **Backend** and click **Apply** to save your changes. If the page shows a `DEEPTUTOR_FETCH_BACKEND` override, the deployment setting takes precedence.
+4. In a chat that has access to the web tools, ask: “Search the web for the Python `pathlib` documentation, then fetch `https://docs.python.org/3/library/pathlib.html` and show me the section on `Path.read_text`.” Look for search results with source links and Markdown from the fetched page. The chat still uses your configured language model.
+
+Both adapters ignore backend credentials from the server environment in this setup. Web Fetch is for public URLs and still applies DeepTutor’s URL safety checks. See the [WebRouter documentation](https://docs.webrouter.net/) for details on backend routing.
+
+## Knowledge & documents
+
+**Settings → Knowledge & documents** (`/settings/knowledge`) selects the **document parsing** engine that converts uploads into text for knowledge bases and question generation—**Text-only** (`text_only`), **MinerU** (`mineru`), **Docling** (`docling`, local or remote Docling Serve with layout/enrichment options), **markitdown** (`markitdown`), **PyMuPDF4LLM** (`pymupdf4llm`), **LiteParse** (`liteparse`), **PaddleOCR** (`paddle`), or **Apache Tika** (`tika`)—plus the optional **Image description model** for describing embedded figures. Local model downloads are **off by default**. See [Knowledge Center → Document parsing](/docs/learning-workspace/knowledge/#document-parsing).
+
+## Learning, conversation, and tools
+
+Pages under **Learning & conversation** and **Features & integrations** tune daily study and chat behavior:
+
+- **Conversation** (`/settings/starters`) — how much recent activity shapes the starting suggestions under an empty composer, plus the default consult agent or Partner and round limit for new chats.
+- **Attachments** (`/settings/attachments`, admin-gated) — upload size caps and extracted-text budgets for chat attachments.
+- **Video Learning** (`/settings/video-learning`, admin-gated) — choose the caption provider and configure a self-hosted Invidious browsing/API origin with a connection test. Immersive Reading uses native YouTube playback; changing these settings preserves materials and progress.
+- **Learning progress** (`/settings/progress`) — review reading progress and recent learning activity across workspaces; **Learner profile** (`/settings/learner-profile`) and **Guardian** (`/settings/guardian`) appear automatically for learner or guardian accounts.
+- **Tools** (`/settings/tools`) — the eight user-toggleable built-in tools (`brainstorm`, `web_search`, `paper_search`, `zotero_search`, `reason`, `geogebra_analysis`, and—once configured—`imagegen` / `videogen`). Retrieval, memory, notebook, and workspace execution tools remain context-gated or capability-owned and mount only when the turn permits them.
+
+MCP servers are **not** here: each account manages its own from **Account Menu → Apps and extensions → MCP Services** (`/space/mcp`), or adds a remote server by URL. See [MCP Services](/docs/customize/mcp/).
 
 ![Video Learning settings](/screenshots/dev/settings-video.png)
+
+### Set one context window for Chat
+
+Open **Settings → Model configuration → Chat → Agent context window**. The default is **131,072 tokens**. The value applies to the next turn, across providers and model switches. You can connect a model without entering its context length. When provider metadata or the built-in model list gives a smaller capacity, Chat uses the smaller limit for that request and keeps your setting. For an unknown deployment with no metadata, choose a window your server can accept.
+
+The window covers input **and** output. Chat targets about 35% for earlier conversation (up to 131,072 tokens). It summarizes older exchanges and keeps recent messages in full when possible. Before each model call, the agent accounts for instructions, tools, history, attachments and the current request. It keeps a 10% safety margin, reserves room for the reply, and shortens older tool results under pressure. If the required input cannot fit, shorten it or remove attachments.
+
+Open **Context window** by the composer to check estimated input, reserved output and free space. Estimates can change after the provider reports usage. In an idle, ordinary chat, **View summary** shows the summary for the selected branch. **Compact history** asks the selected model to summarize older messages, which can incur model charges. It keeps the latest exchange and the original conversation. Editing or deleting an earlier message can invalidate a summary.
 
 ## Configure it from Chat
 
@@ -91,19 +136,21 @@ Three rules keep it from being reckless:
 
 It can also do the slow jobs: installing a parsing engine or fetching its model weights, following the install log inside the single call rather than leaving you to poll. Only allow-listed engine ids — never an arbitrary package name or command.
 
-## Partners & Agents
+## Partners & agents
 
-Configure the **local agent harnesses you can call on in chat** — Claude Code, Codex, Grok CLI, Antigravity CLI, Kimi CLI, opencode, MiMo Code, Hermes Agent, OpenClaw, and DeepSeek Harness, plus a remote Hermes connection. Each local block reports whether the command exists on this machine, offers model-list sync where supported, and exposes that harness's unattended-run parameters. See [My Agents](/docs/customize/agents/).
+**Settings → Partners & agents** (`/settings/agent-*`, admin-gated) configures the **11 subagent connectors you can call on in chat** — **Claude Code**, **Codex**, **Grok CLI**, **Antigravity CLI**, **Kimi CLI**, **opencode**, **MiMo Code**, **Hermes Agent**, **Hermes Agent (remote)**, **OpenClaw**, and **DeepSeek Harness**. Each local tab reports whether the command exists on this machine, offers model-list sync where supported, and exposes that harness's unattended-run parameters. See [Subagents](/docs/customize/agents/).
 
 ![Partners and agents settings](/screenshots/dev/settings-agents.png)
 
 ## Memory
 
-Tunes the chunk-based consolidator: LLM-round budgets per L2 surface and L3 slot for **Update** and **Audit**, plus **Dedup** iterations. See [Memory → Tuning the consolidator](/docs/learning-workspace/memory/#tuning-the-consolidator).
+**Settings → Memory** (`/settings/memory`) tunes the chunk-based consolidator: LLM-round budgets per L2 surface and L3 slot for **Update** and **Audit**, plus **Dedup** iterations. See [Memory](/docs/learning-workspace/memory/).
 
-## About and updates
+## System: Network, Runtime status, and About
 
-The sidebar version badge links to **About** and carries an update-state dot. About identifies the running version, install type, stable release channel, latest published release, and release notes. Checks are cached for 24 hours and can be disabled for offline or controlled deployments; DeepTutor never starts an install without confirmation.
+- **Network** (`/settings/network`) — frontend proxy API base, ports, and CORS rules.
+- **Runtime status** (`/settings/status`) — backend health, resident memory, and the **Readiness** matrix grading capabilities as blocker, warning, or suggestion (optional unconfigured capabilities are not faults).
+- **About** (`/settings/about`) — linked from the sidebar version badge with an update-state dot; identifies the running version, install type, stable release channel, latest published release, release notes, and **Send feedback** (also in the **Account Menu**) to report issues or suggest ideas to GitHub. Checks are cached for 24 hours and can be disabled for offline or controlled deployments; DeepTutor never starts an install without confirmation.
 
 Automatic **Update and restart** is offered only for a regular PyPI install inside the active virtual environment and when DeepTutor owns the launcher process. Active conversations must finish before the updater can start; it then hands off to a worker, upgrades the package, and reconnects to the same data directory. Source checkouts stay in Git, Docker deployments update their image, and unknown or direct-artifact installs receive a manual path instead.
 
@@ -118,6 +165,6 @@ Automatic **Update and restart** is offered only for a regular PyPI install insi
 ## See also
 
 - [Providers](/docs/get-started/providers/) — model and search setup recipes
-- [DeepTutor Ecosystem](/docs/customize/) — Skills, MCP Services, and CLI Apps managed from Personalization
-- [Docker](/docs/get-started/docker/) — port and reverse-proxy notes
-- [Memory](/docs/learning-workspace/memory/) · [Knowledge Center](/docs/learning-workspace/knowledge/) · [My Agents](/docs/customize/agents/)
+- [Extensions & personalization](/docs/customize/) — Personalization (`Personas`, `HTML pages`, `Memory`) and Apps & extensions (`Skills`, `MCP Services`, `CLI Apps`, `Subagents`)
+- [Docker](/docs/self-hosting/docker/) — port and reverse-proxy notes
+- [Memory](/docs/learning-workspace/memory/) · [Knowledge Center](/docs/learning-workspace/knowledge/) · [Subagents](/docs/customize/agents/)

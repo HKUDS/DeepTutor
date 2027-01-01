@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type DragEvent } from "react";
+import Tooltip from "@/shared/ui/Tooltip";
 import { useTranslation } from "react-i18next";
 import { FolderInput, Loader2, RefreshCw, Upload } from "lucide-react";
 import {
@@ -12,13 +13,14 @@ import {
   kbCanUploadDocuments,
   kbNeedsReindex,
   kbRequiresLightRagRebuildBeforeAppend,
+  knowledgeBaseRef,
   providerUsesEmbeddingMetadata,
   resolveKbStatus,
   uploadPolicyForProvider,
   validateFiles,
-  withArchiveUploads,
   type KnowledgeBase,
 } from "@/lib/knowledge-helpers";
+import { useScopedUploadPolicy } from "@/hooks/useScopedUploadPolicy";
 import type { TaskState } from "@/hooks/useKnowledgeProgress";
 import type { HistoryEntry } from "@/hooks/useKnowledgeHistory";
 import FileDropZone from "./FileDropZone";
@@ -56,6 +58,8 @@ export default function KbDocumentsSection({
   onUpload,
 }: KbDocumentsSectionProps) {
   const { t } = useTranslation();
+  const isObsidian = kb.metadata?.type === "obsidian";
+  const obsidianNotice = t("You can’t upload files here. Add files in Obsidian.");
   const [files, setFiles] = useState<File[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [retrySubmitting, setRetrySubmitting] = useState(false);
@@ -68,6 +72,8 @@ export default function KbDocumentsSection({
   );
 
   useEffect(() => {
+    if (isObsidian) return;
+
     let cancelled = false;
     void listKnowledgeBaseFiles(kb.name)
       .then((entries) => {
@@ -87,7 +93,7 @@ export default function KbDocumentsSection({
     return () => {
       cancelled = true;
     };
-  }, [kb.name]);
+  }, [isObsidian, kb.name]);
 
   const needsReindex = kbNeedsReindex(kb);
   const requiresLightRagRebuild = kbRequiresLightRagRebuildBeforeAppend(kb);
@@ -95,10 +101,10 @@ export default function KbDocumentsSection({
   const isError = status === "error";
   const provider =
     kb.statistics?.rag_provider || kb.metadata?.rag_provider || "llamaindex";
-  const policyForProvider = uploadPolicyForProvider(
-    withArchiveUploads(uploadPolicy),
-    provider,
-  );
+  const kbPolicy = useScopedUploadPolicy(uploadPolicy, {
+    kbName: provider === "llamaindex" ? knowledgeBaseRef(kb) : "",
+  });
+  const policyForProvider = uploadPolicyForProvider(kbPolicy, provider);
   const publishedLightRagVersion =
     provider === "lightrag"
       ? kb.statistics?.index_versions?.find(
@@ -120,7 +126,7 @@ export default function KbDocumentsSection({
   // (Files tab) and upload replacements here, instead of being forced to
   // delete and rebuild the whole base. Uploads stay open unless a rebuild is
   // actively running; legacy/transition states remain genuinely blocked.
-  const canUpload = kbCanUploadDocuments(kb, isIndexingHere);
+  const canUpload = !isObsidian && kbCanUploadDocuments(kb, isIndexingHere);
 
   const blockedReason = canUpload
     ? null
@@ -185,8 +191,37 @@ export default function KbDocumentsSection({
     }
   };
 
+  const blockFileDrop = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "none";
+  };
+
+  const uploadButton = (
+    <button
+      type="button"
+      onClick={handleSubmit}
+      disabled={!canSubmit}
+      className={`inline-flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--primary-foreground)] transition-opacity disabled:cursor-not-allowed ${
+        isObsidian ? "disabled:opacity-45" : "hover:opacity-90 disabled:opacity-40"
+      }`}
+    >
+      {submitting || isUploadingHere ? (
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      ) : (
+        <Upload size={14} />
+      )}
+      {t("Upload")}
+    </button>
+  );
+
   return (
-    <div className="space-y-5">
+    <div
+      className="space-y-5"
+      onDragOverCapture={isObsidian ? blockFileDrop : undefined}
+      onDropCapture={isObsidian ? blockFileDrop : undefined}
+    >
       <div>
         <div className="text-[13px] font-medium text-[var(--foreground)]">
           {t("Add documents")}
@@ -205,7 +240,13 @@ export default function KbDocumentsSection({
         </p>
       </div>
 
-      {provider === "lightrag" && publishedLightRagVersion && (
+      {isObsidian && (
+        <div className="rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11.5px] text-amber-700 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-300">
+          {obsidianNotice}
+        </div>
+      )}
+
+      {!isObsidian && provider === "lightrag" && publishedLightRagVersion && (
         <LightRagIndexingProvenance
           policy={kb.metadata?.indexing_policy}
           version={publishedLightRagVersion}
@@ -213,13 +254,13 @@ export default function KbDocumentsSection({
         />
       )}
 
-      {blockedReason && (
+      {!isObsidian && blockedReason && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-700 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
           {blockedReason}
         </div>
       )}
 
-      {isError && !blockedReason && (
+      {!isObsidian && isError && !blockedReason && (
         <KbIndexFailureBanner
           kb={kb}
           action={
@@ -253,6 +294,7 @@ export default function KbDocumentsSection({
         onChange={setFiles}
         uploadPolicy={policyForProvider}
         disabled={!canUpload || isUploadingHere}
+        readOnly={isObsidian}
       />
 
       {folders.length > 0 && files.length > 0 && (
@@ -276,19 +318,11 @@ export default function KbDocumentsSection({
       )}
 
       <div className="flex items-center justify-end">
-        <button
-          type="button"
-          onClick={handleSubmit}
-          disabled={!canSubmit}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          {submitting || isUploadingHere ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Upload size={14} />
-          )}
-          {t("Upload")}
-        </button>
+        {isObsidian ? (
+          <Tooltip label={obsidianNotice} side="top">
+            {uploadButton}
+          </Tooltip>
+        ) : uploadButton}
       </div>
 
       {lastUpload && (

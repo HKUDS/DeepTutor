@@ -3,7 +3,11 @@ import { sourceModuleInventory } from './fixtures/modules'
 
 const SESSION = 'tray-overlap'
 
-async function openConversation(page: Page, layout: 'classic' | 'modern' = 'modern') {
+async function openConversation(
+  page: Page,
+  layout: 'classic' | 'modern' = 'modern',
+  reply = 'What is the pH of the solution?\n\n[[answer:q1]]\n\nExplain why it is buffered.\n\n[[answer:q2]]'
+) {
   await page.addInitScript(layout => {
     localStorage.setItem('deeptutor.ui-layout', layout)
     localStorage.setItem('deeptutor-language', 'en')
@@ -43,8 +47,7 @@ async function openConversation(page: Page, layout: 'classic' | 'modern' = 'mode
             id: 2,
             session_id: SESSION,
             role: 'assistant',
-            content:
-              'What is the pH of the solution?\n\n[[answer:q1]]\n\nExplain why it is buffered.\n\n[[answer:q2]]',
+            content: reply,
             capability: 'chat',
             events: [],
             attachments: [],
@@ -116,10 +119,6 @@ for (const layout of ['classic', 'modern'] as const) {
   test(`${layout}: the tray does not intercept the bottom of composer buttons`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    // Use a browser that has already dismissed the promotion to isolate the tray.
-    await page.addInitScript(() => {
-      localStorage.setItem('deeptutor.modelgo_sidebar_promo_dismissed_v1', '1')
-    })
     await openConversation(page, layout)
     await expect(page.locator('html')).toHaveAttribute('data-ui-layout', layout)
 
@@ -139,23 +138,6 @@ for (const layout of ['classic', 'modern'] as const) {
   })
 }
 
-test('dismissing the ModelGo promotion keeps the composer in place', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await openConversation(page)
-
-  const surface = page.locator('.dt-composer-surface')
-  await surface.locator('textarea').fill('A draft')
-  await expect(surface.getByRole('button', { name: 'Send', exact: true })).toBeEnabled()
-  const card = page.getByRole('region', { name: 'ModelGo is ready!' })
-  await expect(card).toBeVisible()
-  const top = await surface.evaluate(element => element.getBoundingClientRect().top)
-
-  await card.getByRole('button', { name: 'Dismiss' }).click()
-  await expect(card).toBeHidden()
-  expect(await surface.evaluate(element => element.getBoundingClientRect().top)).toBe(top)
-})
-
 test('an inline answer card attaches to the next message', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -174,6 +156,32 @@ test('an inline answer card attaches to the next message', async ({ page }) => {
   ).toBeVisible()
   await expect(page.locator('.dt-composer-surface').getByText('pH 12.26')).toBeVisible()
   await page.screenshot({ path: test.info().outputPath('inline-answer-after.png') })
+})
+
+test('following and removing a draft answer keeps the composer docked in a long math chat', async ({ page }) => {
+  await page.setViewportSize({ width: 635, height: 707 })
+  await openConversation(
+    page,
+    'modern',
+    'Find the roots.\n\n[[answer:q1]]' + '\n\n$$x^2 + 3x + 2 = 0$$'.repeat(24)
+  )
+  const card = page.locator('[data-answer-question="q1"]')
+  const composer = page.locator('.dt-composer-surface')
+  const bottom = () => composer.evaluate(el => el.getBoundingClientRect().bottom)
+  await expect(page.locator('[data-chat-scroll-root] .katex-mathml')).toHaveCount(24)
+  await card.getByRole('textbox', { name: 'Your answer' }).fill('-1 and -2')
+  await card.getByRole('button', { name: 'Attach', exact: true }).click()
+  const draft = composer.locator('[id^="answer-draft-"]')
+  await expect(draft).toBeVisible()
+  const before = await bottom()
+
+  await card.getByRole('button', { name: /-1 and -2/ }).click()
+  await expect(draft).toHaveClass(/inline-answer-flash/)
+  await expect(draft).not.toHaveClass(/inline-answer-flash/)
+  await draft.getByRole('button', { name: 'Remove' }).click()
+  await expect(draft).toHaveCount(0)
+  await page.screenshot({ path: test.info().outputPath('inline-answer-removed.png') })
+  expect(await bottom()).toBeCloseTo(before, 0)
 })
 
 test('upward tray menus keep their final option reachable above the composer', async ({ page }) => {

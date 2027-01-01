@@ -14,6 +14,7 @@ test('sign-in answers send the browser to the login page', () => {
 });
 
 test('other answers are reported as an error', () => {
+  assert.equal(browserOpenAction(304), 'error');
   assert.equal(browserOpenAction(403), 'error');
   assert.equal(browserOpenAction(404), 'error');
   assert.equal(browserOpenAction(500), 'error');

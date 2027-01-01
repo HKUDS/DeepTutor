@@ -40,7 +40,7 @@ export function canCopyFileText(headers, filename) {
  */
 export function browserOpenAction(status) {
   if (status === 401) return 'login';
-  if (status >= 300 && status < 400) return 'login';
+  if ([301, 302, 303, 307, 308].includes(status)) return 'login';
   if (status >= 200 && status < 300) return 'open';
   return 'error';
 }

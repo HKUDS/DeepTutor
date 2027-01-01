@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Cubic Bézier & easing studio",
+  "name_zh": "贝塞尔曲线与动效缓动",
+  "summary": "Drag cubic Bézier control handles to inspect de Casteljau construction lines, live motion easing preview, and CSS cubic-bezier curves.",
+  "summary_zh": "直接在画布上拖动贝塞尔控制点，观察德卡斯特里奥几何构造、小球缓动节奏与实时 CSS cubic-bezier 参数。",
+  "category": "arts-design",
+  "tags": ["animation", "bezier", "easing", "motion-design", "css", "贝塞尔曲线", "动效", "交互设计"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

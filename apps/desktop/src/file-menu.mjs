@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { browserOpenAction, canCopyFileText, mayOpenInBrowser, readFileText } from './file-content.mjs';
-import { withinWorkspace } from './path-scope.mjs';
+import { localOriginal } from './path-scope.mjs';
 
 const runFile = promisify(execFile);
 const openWithScript = fileURLToPath(new URL('./windows_open_with.py', import.meta.url));
@@ -54,7 +54,7 @@ function decodeHeader(value) {
   catch { return ''; }
 }
 
-async function readMetadata(session, url, key, workspaceRoot) {
+async function readMetadata(session, url, key, runtimeHome) {
   const response = await session.fetch(url.href, {
     method: 'HEAD',
     headers: { 'x-deeptutor-desktop-file-key': key },
@@ -66,7 +66,7 @@ async function readMetadata(session, url, key, workspaceRoot) {
   if (!response.ok) return null;
   const headers = response.headers;
   const decoded = decodeHeader(headers.get('x-deeptutor-local-file'));
-  const original = withinWorkspace(decoded, workspaceRoot) ? decoded : '';
+  const original = await localOriginal(decoded, runtimeHome, url.pathname);
   const disposition = headers.get('content-disposition') || '';
   const filename = decodeHeader(/filename\*=utf-8''([^;]+)/i.exec(disposition)?.[1]) ||
     /filename="([^"]+)"/i.exec(disposition)?.[1] || decodeHeader(url.pathname.split('/').pop());
@@ -126,7 +126,7 @@ function saveAs(content, url, failed) {
   const onDownload = (_event, item, sender) => {
     // This view started the save prompt for this URL; other downloads in the
     // session are left alone. An interrupted save must still report back.
-    if (sender !== content || item.getURL() !== url.href) return;
+    if (sender !== content || item.getURL() !== url.href || item.getInitiatorOrigin()) return;
     cleanup();
     item.once('done', (_doneEvent, state) => {
       if (state === 'interrupted') failed();
@@ -147,7 +147,7 @@ function saveAs(content, url, failed) {
   }
 }
 
-export function mountFileMenu(window, content, origin, key, t, pythonPath, workspaceRoot) {
+export function mountFileMenu(window, content, origin, key, t, pythonPath, runtimeHome) {
   let latestRequest = 0;
   const session = content.session;
   content.on('context-menu', async (_event, params) => {
@@ -165,7 +165,7 @@ export function mountFileMenu(window, content, origin, key, t, pythonPath, works
     const anchorReady = await withChatFileLink(content, target.href, false);
     if (!stillHere() || request !== latestRequest) return;
     const resolve = () => target.url
-      ? readMetadata(session, target.url, key, workspaceRoot).catch(() => null)
+      ? readMetadata(session, target.url, key, runtimeHome).catch(() => null)
       : Promise.resolve(null);
     const file = await resolve();
     const canOpenInDefaultApp = canOpenInSystemApp(file?.original || '');
@@ -192,7 +192,7 @@ export function mountFileMenu(window, content, origin, key, t, pythonPath, works
       await run(current);
     }, enabled, errorLabel);
     const pathAction = (label, run, enabled = Boolean(file?.original)) => readAction(label, (current) => {
-      if (!current.original) throw new Error('Original file is unavailable');
+      if (!current.original || current.original !== file?.original) throw new Error('Original file is unavailable');
       return run(current.original);
     }, enabled);
     const useHandler = (handler) => (original) => openWith(pythonPath, 'open', original, handler.id);

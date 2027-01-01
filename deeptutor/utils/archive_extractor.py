@@ -29,6 +29,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 import errno
 import logging
+import os
 from pathlib import Path
 import zipfile
 
@@ -51,6 +52,22 @@ _MEMBER_PATH_ERRNOS = {
     errno.EISDIR: "path conflict",
     errno.ENAMETOOLONG: "path too long",
 }
+# Windows error code for paths exceeding MAX_PATH when long paths are disabled.
+_WIN_ERROR_FILENAME_EXCED_RANGE = 206
+
+
+def _member_path_error_reason(exc: OSError, destination: Path) -> str | None:
+    """Return a skip reason for a per-member path error, or ``None`` to abort."""
+    if getattr(exc, "winerror", None) == _WIN_ERROR_FILENAME_EXCED_RANGE:
+        return "path too long"
+    if destination.is_dir() and isinstance(
+        exc, (FileExistsError, IsADirectoryError, PermissionError)
+    ):
+        return "path conflict"
+    reason = _MEMBER_PATH_ERRNOS.get(exc.errno)
+    if reason is None or (isinstance(exc, FileExistsError) and not destination.is_dir()):
+        return None
+    return reason
 
 
 class ArchiveTooLargeError(ValueError):
@@ -131,6 +148,8 @@ def make_dirs_recorded(directory: Path, root: Path, created: list[Path]) -> None
     while current != root and not current.exists():
         missing.append(current)
         current = current.parent
+    if current.exists() and not current.is_dir():
+        raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), str(current))
     for folder in reversed(missing):
         folder.mkdir()
         created.append(folder)
@@ -143,6 +162,7 @@ def safe_extract_zip(
     allowed_extensions: set[str],
     limits: ZipExtractionLimits | None = None,
     keep_subdirs: bool = False,
+    name_encoding: str | None = None,
 ) -> ZipExtractionResult:
     """Extract ``zip_path`` into ``target_dir`` under safe names.
 
@@ -162,6 +182,10 @@ def safe_extract_zip(
             both extracted. A member whose path has a ``..`` segment is skipped
             as an ``"unsafe path"``; an absolute name is re-rooted under
             ``target_dir``.
+        name_encoding: Codec for member names stored without the UTF-8 flag,
+            passed to ``zipfile.ZipFile`` as ``metadata_encoding``. ``None``
+            keeps ``zipfile``'s own reading (CP437). Names flagged as UTF-8
+            are always read as UTF-8.
 
     Returns:
         A :class:`ZipExtractionResult` listing written paths and skipped
@@ -170,6 +194,7 @@ def safe_extract_zip(
     Raises:
         ArchiveTooLargeError: If the archive trips a zip-bomb guard.
         zipfile.BadZipFile: If the file is not a valid zip archive.
+        UnicodeDecodeError: If a member name is not valid in ``name_encoding``.
 
     When any error propagates, the files this call already wrote are removed
     first, so a rejected archive leaves none of its members behind in
@@ -192,7 +217,7 @@ def safe_extract_zip(
     )
 
     with (
-        zipfile.ZipFile(zip_path) as archive,
+        zipfile.ZipFile(zip_path, metadata_encoding=name_encoding) as archive,
         _remove_on_error(result.extracted, created_dirs),
     ):
         members = [info for info in archive.infolist() if not info.is_dir()]
@@ -267,6 +292,9 @@ def safe_extract_zip(
                 if destination.exists() and any(destination.samefile(p) for p in result.extracted):
                     result.skipped.append((member, duplicate_reason))
                     continue
+                if destination.is_dir():
+                    result.skipped.append((member, "path conflict"))
+                    continue
 
                 make_dirs_recorded(destination.parent, target_root, member_dirs)
                 written = _extract_member(archive, info, destination, limits.max_entry_bytes)
@@ -276,10 +304,8 @@ def safe_extract_zip(
                 # problem, not a reason to drop the archive. A regular file
                 # already at the destination is still refused: it is never
                 # overwritten. Anything else (disk full, permissions) aborts.
-                reason = _MEMBER_PATH_ERRNOS.get(exc.errno)
-                if reason is None or (
-                    isinstance(exc, FileExistsError) and not destination.is_dir()
-                ):
+                reason = _member_path_error_reason(exc, destination)
+                if reason is None:
                     created_dirs.extend(member_dirs)
                     raise
                 for directory in reversed(member_dirs):

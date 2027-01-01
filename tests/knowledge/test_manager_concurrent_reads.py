@@ -15,7 +15,6 @@ import sys
 import threading
 from types import SimpleNamespace
 
-import deeptutor.knowledge.manager as manager_module
 from deeptutor.knowledge.manager import KnowledgeBaseManager
 
 
@@ -46,7 +45,6 @@ def test_windows_reader_does_not_take_an_exclusive_lock(tmp_path, monkeypatch) -
         if native is not None:
             native.locking(fd, mode, length)
 
-    monkeypatch.setattr(manager_module, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setitem(
         sys.modules,
         "msvcrt",

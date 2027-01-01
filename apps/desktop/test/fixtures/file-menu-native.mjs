@@ -15,7 +15,7 @@ const deadline = setTimeout(() => { console.error('Native file menu test timed o
 
 app.whenReady().then(async () => {
   const workspace = path.join(root, 'workspace');
-  const original = path.join(workspace, 'data', 'sample.txt');
+  const original = path.join(workspace, 'data', 'user', 'workspace', 'sample.txt');
   const outside = path.join(root, 'outside.txt');
   await mkdir(path.dirname(original), { recursive: true });
   await writeFile(original, 'hello');
