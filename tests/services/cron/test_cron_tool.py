@@ -275,7 +275,7 @@ class TestExecutorRouting:
             async def get_session(self, _session_id):
                 return {"id": "s1"}
 
-            async def get_messages_for_context(self, _session_id):
+            async def get_messages(self, _session_id):
                 return []
 
             async def add_message(self, **message):
@@ -333,7 +333,7 @@ class TestExecutorRouting:
             async def get_session(self, _session_id):
                 return {"id": "s1"}
 
-            async def get_messages_for_context(self, _session_id):
+            async def get_messages(self, _session_id):
                 return []
 
             async def add_message(self, **message):
@@ -379,6 +379,92 @@ class TestExecutorRouting:
         assert stored == []
         dropped = [r.getMessage() for r in caplog.records if "Dropping one-shot" in r.getMessage()]
         assert len(dropped) == 1 and "model unavailable" in dropped[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["at", "every", "cron"])
+async def test_busy_chat_reminder_keeps_its_occurrence_and_cadence(monkeypatch, tmp_path, kind):
+    from unittest.mock import AsyncMock
+
+    from deeptutor.core.stream import StreamEvent, StreamEventType
+    from deeptutor.services.cron import executor
+    from deeptutor.services.cron.service import CronOwner, CronSchedule
+    from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+
+    due = 1_020_000
+    clock = [due - 60_000]
+    monkeypatch.setattr("deeptutor.services.cron.service._now_ms", lambda: clock[0])
+    store = SQLiteSessionStore(tmp_path / "chat.sqlite3")
+    await store.create_session(session_id="schedule-test")
+    root = await store.add_message("schedule-test", "user", "Original question")
+    active = await store.begin_turn("schedule-test", "chat")
+    notify = AsyncMock()
+    attempts = []
+
+    class Engine:
+        async def execute(self, context):
+            attempts.append(context.conversation_history)
+            yield StreamEvent(
+                type=StreamEventType.RESULT, source="chat", metadata={"response": "Test notice"}
+            )
+
+    monkeypatch.setattr("deeptutor.runtime.turn_engine.get_turn_engine", Engine)
+    monkeypatch.setattr("deeptutor.services.session.get_sqlite_session_store", lambda: store)
+    monkeypatch.setattr("deeptutor.services.cron.executor._maybe_send_desktop_notification", notify)
+    job_path = tmp_path / "jobs.sqlite3"
+    service = CronService(job_path, on_job=executor.execute_job)
+    schedule = {
+        "at": CronSchedule(kind="at", at_ms=due),
+        "every": CronSchedule(kind="every", every_seconds=60),
+        "cron": CronSchedule(kind="cron", expr="* * * * *", tz="UTC"),
+    }[kind]
+    job = service.add_job(
+        name="Test",
+        message="Fixture only",
+        schedule=schedule,
+        owner=CronOwner(kind="chat", session_id="schedule-test"),
+    )
+    clock[0] = due
+    await service._tick()
+    deferred = service.get_job(job.id)
+    assert deferred.state.last_status == "undelivered"
+    assert deferred.state.pending_occurrence_at_ms == due
+    assert deferred.state.next_run_at_ms == due + 30_000
+    await service._tick()
+    assert len(attempts) == 1 and notify.await_count == 0
+
+    answer = await store.add_message(
+        "schedule-test", "assistant", "Ordinary answer", parent_message_id=root
+    )
+    assert await store.transition_turn(active["id"], "completed")
+    # Simulate a late wake, after the next regular occurrence, with a new scheduler.
+    clock[0] = due + 95_000
+    service = CronService(job_path, on_job=executor.execute_job)
+    monkeypatch.setattr(service, "_loop", _noop_notify)
+    await service.start()
+    await service.stop()
+    await service._tick()
+    assert attempts[-1][-1]["content"] == "Ordinary answer"
+    rows = await store.get_messages("schedule-test")
+    assert rows[-2]["parent_message_id"] == answer
+    assert rows[-1]["parent_message_id"] == rows[-2]["id"]
+    assert rows[-1]["metadata"]["cron_due_at_ms"] == due
+    assert notify.await_count == 1
+    # A stale dispatch with the old retry timestamp still has the same identity.
+    await service._run_job(deferred)
+    assert notify.await_count == 1 and len(attempts) == 2
+
+    if kind == "at":
+        assert service.get_job(job.id) is None
+    else:
+        assert service.get_job(job.id).state.next_run_at_ms == due + 60_000
+        await service._tick()
+        assert notify.await_count == 2
+        rows = await store.get_messages("schedule-test")
+        assert rows[-1]["metadata"]["cron_due_at_ms"] == due + 60_000
+        assert service.get_job(job.id).state.next_run_at_ms == due + 120_000
+    await service._tick()
+    assert notify.await_count == (1 if kind == "at" else 2)
 
 
 async def _noop_notify(*_args, **_kwargs):
