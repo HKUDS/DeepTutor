@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Callable
 import contextlib
 import os
+import time
 from typing import Any
 
 from deeptutor.runtime.capability_catalog import get_capability_catalog
@@ -106,6 +107,7 @@ class ApplicationContainer:
             self.runtime_registry,
             coordinator,
         )
+        self._next_idle_sweep = 0.0
         self._recovery_services: dict[str, TurnRecoveryService] = {}
         self._started = False
         self._module_lease: contextlib.AbstractContextManager | None = None
@@ -166,6 +168,21 @@ class ApplicationContainer:
             if lease is not None:
                 lease.__exit__(None, None, None)
                 self._module_lease = None
+
+    async def recover_if_due(self) -> None:
+        """Probe leases on every tick, reserving idle durable sweeps for restarts and CLI orphans."""
+        if self.coordinator.mode != "memory":
+            await self.recover_once()
+            return
+        if (
+            time.monotonic() < self._next_idle_sweep
+            and not await self.coordinator.list_expired_turn_ids()
+        ):
+            return
+        await self.recover_once()
+        # CLI processes sharing this home have private lease indexes. A
+        # periodic durable pass still discovers them after abnormal exit.
+        self._next_idle_sweep = time.monotonic() + 300
 
     async def recover_once(self) -> None:
         """Recover expired turns across every registered user repository.
