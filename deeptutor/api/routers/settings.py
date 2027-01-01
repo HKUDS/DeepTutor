@@ -1638,10 +1638,21 @@ async def get_mineru_settings():
 
 @router.put("/mineru")
 async def update_mineru_settings(payload: MinerUSettingsUpdate):
+    """Merge explicitly provided fields into stored MinerU settings.
+
+    Uses ``model_fields_set`` semantics like ``PUT /settings/ui``: omitted
+    fields keep their stored values instead of being reset to schema defaults.
+    """
     _require_settings_admin()
     service = get_runtime_settings_service()
     current = service.load_mineru(include_process_overrides=False)
-    # Tri-state token: None keeps the stored value, anything else replaces it.
+    merged = dict(current)
+    for name in payload.model_fields_set:
+        if name == "api_token" or not hasattr(payload, name):
+            continue
+        merged[name] = getattr(payload, name)
+    # Tri-state token: omitted or None keeps the stored value, "" clears it,
+    # and a non-empty string or string array replaces it.
     token = current.get("api_token", "")
     if payload.api_token is not None:
         token = (
@@ -1649,24 +1660,8 @@ async def update_mineru_settings(payload: MinerUSettingsUpdate):
             if isinstance(payload.api_token, list)
             else payload.api_token.strip()
         )
-    service.save_mineru(
-        {
-            "mode": payload.mode,
-            "api_base_url": payload.api_base_url,
-            "api_token": token,
-            "local_cli_path": payload.local_cli_path,
-            "model_download_source": payload.model_download_source,
-            "model_download_endpoint": payload.model_download_endpoint,
-            "model_version": payload.model_version,
-            "language": payload.language,
-            "enable_formula": payload.enable_formula,
-            "enable_table": payload.enable_table,
-            "is_ocr": payload.is_ocr,
-            "max_pages_per_part": current.get("max_pages_per_part", 180),
-            "normalize_tiny_scans": current.get("normalize_tiny_scans", False),
-            "allow_local_model_download": payload.allow_local_model_download,
-        }
-    )
+    merged["api_token"] = token
+    service.save_mineru(merged)
     return _mineru_settings_payload()
 
 
