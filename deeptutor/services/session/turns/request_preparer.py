@@ -336,9 +336,12 @@ class TurnRequestPreparer:
         ):
             raise RuntimeError("Conversation not found in this workspace.")
         session = await self.store.ensure_session(payload.get("session_id"))
-        from deeptutor.services.session.mastery_history import resolve_mastery_history
+        from deeptutor.modules.catalog import module_enabled
 
-        session = (await resolve_mastery_history([session]))[0]
+        if module_enabled("mastery"):
+            from deeptutor.learning.history import resolve_mastery_history
+
+            session = (await resolve_mastery_history([session]))[0]
         preferences = session.get("preferences") or {}
         _restore_ordinary_chat(payload, preferences)
         # A conversation-level choice wins over the account default that the

@@ -1,8 +1,8 @@
 import pytest
 
+from deeptutor.learning import history as mastery_history
 from deeptutor.learning.models import LearningProgress
 from deeptutor.learning.storage import LearningStore
-from deeptutor.services.session import mastery_history
 from deeptutor.services.session.turns.request_preparer import _restore_ordinary_chat
 
 
@@ -25,7 +25,6 @@ async def test_deleted_mastery_history_uses_normal_chat_after_reopening(tmp_path
             return store.db_path
 
     monkeypatch.setattr("deeptutor.learning.storage.LearningStore", WorkspaceStore)
-    monkeypatch.setattr(mastery_history, "module_enabled", lambda _: True)
     preferences = {
         "workspace_mode": "mastery_path",
         "mastery_path_id": path_id,

@@ -5,8 +5,6 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from deeptutor.modules.catalog import module_enabled
-
 
 def _resolve(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     from deeptutor.learning.storage import LearningStore
@@ -66,6 +64,6 @@ def _remembered_path(preferences: dict[str, Any]) -> str:
 
 
 async def resolve_mastery_history(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    if not rows or not module_enabled("mastery"):
+    if not rows:
         return rows
     return await asyncio.to_thread(_resolve, rows)

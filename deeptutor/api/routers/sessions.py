@@ -22,7 +22,6 @@ from deeptutor.services.session import (
     get_session_store,
     get_sqlite_session_store,
 )
-from deeptutor.services.session.mastery_history import resolve_mastery_history
 from deeptutor.services.session.organization import (
     list_all_sessions_snapshot,
     validate_parent_assignment,
@@ -410,6 +409,14 @@ async def list_sessions(
         **({"workspace_id": workspace_id} if workspace_id is not None else {}),
     )
     return {"sessions": _with_source_workspace(await resolve_mastery_history(sessions))}
+
+
+async def resolve_mastery_history(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if not rows or not module_enabled("mastery"):
+        return rows
+    from deeptutor.learning.history import resolve_mastery_history as resolve
+
+    return await resolve(rows)
 
 
 def _with_source_workspace(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
