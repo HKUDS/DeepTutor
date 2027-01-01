@@ -265,7 +265,10 @@ it('moves archived workspaces into a collapsed section and restores them to the 
   const archiveSection = archiveToggle.closest('section')!
   const archivedAlgebra = within(archiveSection).getByRole('article', { name: 'Algebra' })
   expect(archivedAlgebra).toHaveTextContent('/materials/algebra')
-  expect(within(archivedAlgebra).getAllByRole('button')).toEqual([within(archivedAlgebra).getByRole('button', { name: 'Restore workspace' })])
+  expect(within(archivedAlgebra).getAllByRole('button')).toEqual([
+    within(archivedAlgebra).getByRole('button', { name: 'Restore workspace' }),
+    within(archivedAlgebra).getByRole('button', { name: 'Remove workspace' }),
+  ])
   expect(within(archivedAlgebra).queryByRole('link')).toBeNull()
   expect(within(activeSection).queryByRole('article', { name: 'Algebra' })).toBeNull()
   fireEvent.click(archiveToggle)
@@ -421,7 +424,7 @@ it('saves an explicit empty resource selection without changing other resource t
 
 it('previews archived workspace removal, cancels, then confirms and refreshes', async () => {
   const archived = { ...workspace, archived: true }
-  fixtures.catalog.mockResolvedValueOnce({ root: '/root', workspaces: [archived] })
+  fixtures.catalog.mockResolvedValueOnce({ root: '/root', capabilities: adminCapabilities, workspaces: [archived] })
   const preview = { display_name: 'Algebra', path: '/materials/algebra', conversations: 3, files: 12 }
   fixtures.preview.mockResolvedValue(preview)
   render(<WorkspaceSettingsSection />)
@@ -435,7 +438,7 @@ it('previews archived workspace removal, cancels, then confirms and refreshes', 
   fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
   expect(fixtures.remove).not.toHaveBeenCalled()
   fireEvent.click(button)
-  fixtures.catalog.mockResolvedValueOnce({ root: '/root', workspaces: [] })
+  fixtures.catalog.mockResolvedValueOnce({ root: '/root', capabilities: adminCapabilities, workspaces: [] })
   fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
   await waitFor(() => expect(screen.queryByText('Algebra')).toBeNull())
   expect(fixtures.remove).toHaveBeenCalledWith('ws_a', preview)
@@ -443,7 +446,7 @@ it('previews archived workspace removal, cancels, then confirms and refreshes', 
 
 it('hides removal for active, unarchived and built-in workspaces', async () => {
   window.history.replaceState(null, '', '/settings?dt_workspace=ws_a')
-  fixtures.catalog.mockResolvedValueOnce({ root: '/root', workspaces: [
+  fixtures.catalog.mockResolvedValueOnce({ root: '/root', capabilities: adminCapabilities, workspaces: [
     { ...workspace, archived: true },
     { ...workspace, workspace_id: 'ws_b', display_name: 'Course' },
     { ...workspace, workspace_id: 'ws_general', kind: 'general', archived: true },
@@ -455,7 +458,7 @@ it('hides removal for active, unarchived and built-in workspaces', async () => {
 })
 
 it('keeps the workspace registered when the removal preview fails', async () => {
-  fixtures.catalog.mockResolvedValueOnce({ root: '/root', workspaces: [{ ...workspace, archived: true }] })
+  fixtures.catalog.mockResolvedValueOnce({ root: '/root', capabilities: adminCapabilities, workspaces: [{ ...workspace, archived: true }] })
   fixtures.preview.mockRejectedValueOnce(new Error('Workspace data is busy'))
   render(<WorkspaceSettingsSection />)
   fireEvent.click(await screen.findByRole('button', { name: 'Archived workspaces (1)' }))
