@@ -7453,6 +7453,8 @@
   "Explain relationships": "Kapcsolatok magyarázata",
   "Read a table or graph": "Táblázat vagy grafikon értelmezése",
   "Selected knowledge points": "Kiválasztott ismeretek",
+  "Explanation still open": "A magyarázat még hiányzik",
+  "Current objective: {{pct}}% of the {{target}}% needed": "Jelenlegi cél: {{pct}}% a szükséges {{target}}%-ból",
   "One year of DeepTutor. Thank you for learning with us.": "Egyéves a DeepTutor. Köszönjük, hogy velünk tanul.",
   "Hide the anniversary effect": "Évfordulós effekt elrejtése"
 }

@@ -7453,6 +7453,8 @@
   "Explain relationships": "関係を説明する",
   "Read a table or graph": "表やグラフを読み取る",
   "Selected knowledge points": "選択した知識項目",
+  "Explanation still open": "説明がまだです",
+  "Current objective: {{pct}}% of the {{target}}% needed": "現在の目標：{{pct}}%（必要 {{target}}%）",
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor は1周年を迎えました。一緒に学んでいただきありがとうございます。",
   "Hide the anniversary effect": "1周年エフェクトを非表示"
 }

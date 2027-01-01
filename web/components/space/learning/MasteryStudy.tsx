@@ -130,6 +130,11 @@ const SaveToNotebookModal = dynamic(
   () => import("@/components/notebook/SaveToNotebookModal"),
   { ssr: false },
 );
+// Loaded after the page: the line waits for the topic anyway.
+const WaypointGate = dynamic(
+  () => import("./WaypointGate").then((module) => module.WaypointGate),
+  { ssr: false },
+);
 const ModuleCheckSession = dynamic(
   () => import("./ModuleCheckPanel").then(module => module.ModuleCheckSession),
   { ssr: false },
@@ -977,6 +982,7 @@ export function MasteryStudy({
               ref={composerBoxRef}
               className="shrink-0 bg-[var(--background)]"
             >
+              {sessionMode !== "outline" && <WaypointGate step={topic.next} />}
               <MasteryComposer
                 placeholder={t("Ask your tutor about “{{waypoint}}”…", {
                   waypoint: waypoint.name,

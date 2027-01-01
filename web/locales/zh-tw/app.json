@@ -7453,6 +7453,8 @@
   "Explain relationships": "解釋圖中關係",
   "Read a table or graph": "解讀表格或圖表",
   "Selected knowledge points": "已選知識點",
+  "Explanation still open": "尚待解釋",
+  "Current objective: {{pct}}% of the {{target}}% needed": "目前目標：{{pct}}%（需達到 {{target}}%）",
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor 一週年，謝謝你一路同行",
   "Hide the anniversary effect": "隱藏週年特效"
 }

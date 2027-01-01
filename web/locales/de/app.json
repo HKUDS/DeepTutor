@@ -7453,6 +7453,8 @@
   "Explain relationships": "Zusammenhänge erklären",
   "Read a table or graph": "Tabelle oder Diagramm lesen",
   "Selected knowledge points": "Ausgewählte Lernziele",
+  "Explanation still open": "Erklärung noch offen",
+  "Current objective: {{pct}}% of the {{target}}% needed": "Aktuelles Lernziel: {{pct}} % von benötigten {{target}} %",
   "One year of DeepTutor. Thank you for learning with us.": "Ein Jahr DeepTutor. Danke, dass du mit uns lernst.",
   "Hide the anniversary effect": "Jubiläumseffekt ausblenden"
 }

@@ -7453,6 +7453,8 @@
   "Explain relationships": "İlişkileri açıkla",
   "Read a table or graph": "Tablo veya grafik oku",
   "Selected knowledge points": "Seçilen bilgi noktaları",
+  "Explanation still open": "Açıklama bekleniyor",
+  "Current objective: {{pct}}% of the {{target}}% needed": "Geçerli hedef: %{{pct}} (gereken %{{target}})",
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor bir yaşında. Bizimle öğrendiğiniz için teşekkürler.",
   "Hide the anniversary effect": "Yıl dönümü efektini gizle"
 }

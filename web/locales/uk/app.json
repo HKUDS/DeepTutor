@@ -7489,6 +7489,8 @@
   "Explain relationships": "Пояснити зв’язки",
   "Read a table or graph": "Прочитати таблицю або графік",
   "Selected knowledge points": "Вибрані знання",
+  "Explanation still open": "Пояснення ще потрібне",
+  "Current objective: {{pct}}% of the {{target}}% needed": "Поточна ціль: {{pct}}% із потрібних {{target}}%",
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor виповнився рік. Дякуємо, що навчаєтеся з нами.",
   "Hide the anniversary effect": "Приховати ефект річниці"
 }
