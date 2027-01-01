@@ -40,7 +40,11 @@ _TERM_SPLIT = re.compile(r"\W+", re.UNICODE)
 # Terms this short carry no signal in the ranking fallback (English stop-ish
 # noise and single CJK particles), so they are dropped rather than diluting it.
 _MIN_TERM_LEN = 2
-_CJK = re.compile(r"[㐀-䶿一-鿿豈-﫿぀-ヿ]")
+_CJK_CHARS = "㐀-䶿一-鿿豈-﫿぀-ヿ"
+_CJK = re.compile(f"[{_CJK_CHARS}]")
+# A run of two or more characters inside a CJK term that aren't CJK themselves,
+# such as "ChatGPT" in "ChatGPT如何训练".
+_NON_CJK_RUN = re.compile(f"[^{_CJK_CHARS}]{{2,}}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,13 +78,17 @@ def terms_of(query: str) -> tuple[str, ...]:
     CJK runs have no word separators, so ``\\W+`` alone would yield one giant
     term and the ranking layer would degenerate into exact matching. Runs of
     three or more CJK characters are therefore expanded into overlapping
-    bigrams, which is what lets a Chinese query match partially.
+    bigrams, which is what lets a Chinese query match partially. A word inside
+    such a run is one term, and its own bigrams ("ch", "ha", "at") are left out:
+    they match almost any Latin text and outrank the pages the query is about.
     """
     raw = [term for term in _TERM_SPLIT.split((query or "").lower()) if term]
     expanded: list[str] = []
     for term in raw:
         if len(term) >= 3 and _CJK.search(term):
-            expanded.extend(term[i : i + 2] for i in range(len(term) - 1))
+            expanded.extend(run for run in _NON_CJK_RUN.findall(term) if not run.isdigit())
+            bigrams = (term[i : i + 2] for i in range(len(term) - 1))
+            expanded.extend(pair for pair in bigrams if _CJK.search(pair) or pair.isdigit())
         elif len(term) >= _MIN_TERM_LEN:
             expanded.append(term)
     # Preserve first-seen order while de-duplicating overlapping bigrams.
@@ -156,10 +164,9 @@ def _literal_hits(
         position = haystack.find(target)
         if position < 0:
             continue
-        # Snippet always comes from the ORIGINAL text: a normalised offset does
-        # not index the original, so for that layer we anchor on the first term
-        # instead of trusting the position.
-        anchor = position if mode == "exact" else _first_term_offset(text, needle)
+        # Snippet always comes from the ORIGINAL text, which a normalised offset
+        # does not index, so that layer maps the position back first.
+        anchor = position if mode == "exact" else _source_offset(text, position)
         hits.append(
             SearchHit(
                 locator=locator,
@@ -207,12 +214,22 @@ def _term_hits(
     return [hit for _, _, hit in scored[:limit]]
 
 
-def _first_term_offset(text: str, needle: str) -> int:
-    lowered = text.lower()
-    for term in terms_of(needle):
-        found = lowered.find(term)
-        if found >= 0:
-            return found
+def _source_offset(text: str, position: int) -> int:
+    """Offset in *text* of the character at *position* in ``normalise(text)``."""
+    length = 0
+    pending_space = False
+    for offset, char in enumerate(text):
+        if _SOFT_PUNCT.match(char):
+            continue
+        if char.isspace():
+            # A whitespace run becomes one space, and a leading run disappears.
+            pending_space = length > 0
+            continue
+        # Lowercasing can lengthen a character ("İ" becomes two).
+        length += pending_space + len(char.lower())
+        pending_space = False
+        if length > position:
+            return offset
     return 0
 
 

@@ -219,11 +219,30 @@ def meta_is_native_published(root_dir: Path | None) -> bool:
 
 
 def _parser_inputs(root_dir: Path) -> list[dict[str, str]]:
-    from .ingress import bundles_root, load_verified_bundle
+    from .ingress import (
+        MANIFEST_FILENAME,
+        _bundle_name,
+        _contained_regular_file,
+        bundles_root,
+        load_verified_bundle,
+    )
 
     records: set[tuple[str, str]] = set()
-    for bundle in sorted(bundles_root(root_dir).glob("*.bundle")):
-        canonical_name = bundle.name.removesuffix(".bundle")
+    root = bundles_root(root_dir)
+    bundles = list(root.glob("*.bundle")) + list((root / ".long").glob("*.bundle"))
+    for bundle in sorted(bundles):
+        manifest_path = _contained_regular_file(
+            bundle, bundle / MANIFEST_FILENAME, label="manifest"
+        )
+        candidate = json.loads(manifest_path.read_text(encoding="utf-8"))
+        canonical_name = (
+            candidate.get("canonical_filename") if isinstance(candidate, dict) else None
+        )
+        if (
+            not isinstance(canonical_name, str)
+            or _bundle_name(canonical_name) != bundle.relative_to(root).as_posix()
+        ):
+            raise ValueError("Invalid bundle name")
         manifest, _ = load_verified_bundle(root_dir, canonical_name)
         parser = manifest.get("parser")
         if not isinstance(parser, dict):

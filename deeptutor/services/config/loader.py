@@ -263,6 +263,8 @@ def get_agent_params(module_name: str) -> dict:
 
 
 DEFAULT_CHAT_PARAMS: dict[str, Any] = {
+    # The agent's history/compaction budget is independent of model selection.
+    "context_window": 131_072,
     "temperature": 0.2,
     # Exploring-loop budget: max LLM rounds in one turn's loop (a round
     # without tool calls ends the loop early — the normal exit).
@@ -271,6 +273,7 @@ DEFAULT_CHAT_PARAMS: dict[str, Any] = {
     "responding": {"max_tokens": 8000},
     "reasoning_budget_recovery": {"strategy": "prompt", "max_tokens": 0},
 }
+MIN_CHAT_RESPONSE_TOKENS = 256
 
 # A capability that makes several different LLM calls cannot be described by
 # one ``max_tokens``: the step that emits a whole JSON plan and the step that
@@ -388,6 +391,17 @@ def get_chat_params() -> dict[str, Any]:
     return get_capability_params("chat")
 
 
+def resolve_chat_response_max_tokens(responding: Any) -> int:
+    """Coerce the responding stage's configured budget for replies and summaries."""
+    default = DEFAULT_CHAT_PARAMS["responding"]["max_tokens"]
+    configured = responding.get("max_tokens", default) if isinstance(responding, dict) else default
+    try:
+        budget = int(configured)
+    except (TypeError, ValueError, OverflowError):
+        budget = default
+    return max(MIN_CHAT_RESPONSE_TOKENS, budget)
+
+
 __all__ = [
     "PROJECT_ROOT",
     "get_runtime_settings_dir",
@@ -397,5 +411,7 @@ __all__ = [
     "get_agent_params",
     "get_chat_params",
     "DEFAULT_CHAT_PARAMS",
+    "MIN_CHAT_RESPONSE_TOKENS",
+    "resolve_chat_response_max_tokens",
     "_deep_merge",
 ]

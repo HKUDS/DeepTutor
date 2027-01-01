@@ -422,7 +422,7 @@ def _format_stale_pins(stale: list[tuple[str, str]], current: str) -> str:
         lines.append(f"  {page}: =={version}")
     lines += [
         "",
-        "Update the pin, or write the family as 1.7.x when the exact patch",
+        "Update the pin, or write the family as 1.8.x when the exact patch",
         "release is not what the page is describing.",
     ]
     return "\n".join(lines)

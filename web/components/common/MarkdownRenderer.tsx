@@ -1,15 +1,16 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import { createElement, useEffect, useState } from "react";
 import { hasMarkdownMath } from "@/lib/latex";
 import SimpleMarkdownRenderer from "./SimpleMarkdownRenderer";
+import {
+  getRichMarkdownRenderer,
+  preloadRichMarkdownRenderer,
+  resetRichMarkdownRendererAfterFailure,
+} from "./rich-markdown-loader";
 import type { MarkdownRendererProps } from "./markdown-renderer-types";
 
 export type { MarkdownRendererProps } from "./markdown-renderer-types";
-
-const RichMarkdownRenderer = dynamic(() => import("./RichMarkdownRenderer"), {
-  ssr: false,
-});
 
 function detectCodeContent(content: string): boolean {
   // Match any opening triple-backtick, even before the language identifier
@@ -41,6 +42,7 @@ export default function MarkdownRenderer({
   allowHtml,
   trackSourceLines,
 }: MarkdownRendererProps) {
+  const [, setRichReady] = useState(Boolean(getRichMarkdownRenderer()));
   const resolvedEnableMath = enableMath ?? hasMarkdownMath(content);
   const resolvedEnableCode = enableCode ?? detectCodeContent(content);
   const resolvedEnableMermaid = enableMermaid ?? detectMermaidContent(content);
@@ -63,6 +65,23 @@ export default function MarkdownRenderer({
     resolvedEnableMermaid ||
     resolvedAllowHtml;
 
+  useEffect(() => {
+    if (!shouldUseRich || getRichMarkdownRenderer()) return;
+    let alive = true;
+    void preloadRichMarkdownRenderer()
+      .then(() => {
+        if (alive) setRichReady(true);
+      })
+      .catch(() => {
+        // Keep the shell honest rather than throwing inside markdown; the
+        // chunk is retried on a later mount.
+        resetRichMarkdownRendererAfterFailure();
+      });
+    return () => {
+      alive = false;
+    };
+  }, [shouldUseRich]);
+
   if (!shouldUseRich) {
     return (
       <SimpleMarkdownRenderer
@@ -74,18 +93,31 @@ export default function MarkdownRenderer({
     );
   }
 
-  return (
-    <RichMarkdownRenderer
-      content={content}
-      learningTextSize={learningTextSize}
-      className={className}
-      variant={variant}
-      enableMath={resolvedEnableMath}
-      enableCode={resolvedEnableCode}
-      enableMermaid={resolvedEnableMermaid}
-      enableImages={enableImages}
-      allowHtml={resolvedAllowHtml}
-      trackSourceLines={trackSourceLines}
-    />
-  );
+  const rich = getRichMarkdownRenderer();
+  if (!rich) {
+    // Render the cheap path while the rich chunk loads (or if it fails).
+    // Chat preloads it before mounting the transcript, so this is only a
+    // fallback for surfaces that discover rich content later.
+    return (
+      <SimpleMarkdownRenderer
+        content={content}
+        learningTextSize={learningTextSize}
+        className={className}
+        variant={variant}
+      />
+    );
+  }
+
+  return createElement(rich, {
+    content,
+    learningTextSize,
+    className,
+    variant,
+    enableMath: resolvedEnableMath,
+    enableCode: resolvedEnableCode,
+    enableMermaid: resolvedEnableMermaid,
+    enableImages,
+    allowHtml: resolvedAllowHtml,
+    trackSourceLines,
+  });
 }

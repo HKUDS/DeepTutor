@@ -67,11 +67,16 @@ def test_mistral_voice_options() -> None:
     tts = voice_options("mistral", "tts")
     stt = voice_options("mistral", "stt")
 
-    assert [model["id"] for model in tts["models"]] == ["voxtral-mini-tts-2603"]
+    assert [model["id"] for model in tts["models"]] == [
+        "voxtral-mini-tts-3-0",
+        "voxtral-mini-tts-latest",
+    ]
     assert "opus" in tts["models"][0]["formats"]
     assert [model["id"] for model in stt["models"]] == [
-        "voxtral-mini-latest",
-        "voxtral-small-latest",
+        "voxtral-mini-transcribe-3-0",
+        "voxtral-small-transcribe-3-1",
+        "voxtral-mini-transcribe-latest",
+        "voxtral-small-transcribe-latest",
     ]
 
 
@@ -154,6 +159,7 @@ async def test_mistral_tts_decodes_json_audio_data(monkeypatch) -> None:
             model="voxtral-mini-tts-2603",
             api_key="test-key",
             base_url="https://api.mistral.ai/v1",
+            voice="eve",
             response_format="wav",
         ),
     ) == (b"RIFFwav", "audio/wav")
@@ -170,6 +176,7 @@ async def test_mistral_tts_rejects_json_without_audio(monkeypatch, body) -> None
                 model="voxtral-mini-tts-2603",
                 api_key="test-key",
                 base_url="https://api.mistral.ai/v1",
+                voice="eve",
             ),
         )
 
