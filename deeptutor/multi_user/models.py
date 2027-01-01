@@ -6,9 +6,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-Role = Literal["admin", "teacher", "student", "user"]
+from deeptutor.core.identities import LOCAL_ADMIN_ID as LOCAL_ADMIN_ID
+from deeptutor.core.identities import CurrentUser as CurrentUser
+from deeptutor.core.identities import Role as Role
+from deeptutor.core.identities import ScopeKind as ScopeKind
+from deeptutor.core.identities import UserScope as UserScope
+
 AccountPreset = Literal["standard", "learner", "custom"]
-ScopeKind = Literal["admin", "user"]
 
 #: The single source of truth for valid role values. Every role-bearing
 #: store/validator must accept exactly this set; authorization itself stays
@@ -55,37 +59,6 @@ class UserRecord:
 
 
 @dataclass(frozen=True, slots=True)
-class UserScope:
-    kind: ScopeKind
-    user_id: str
-    root: Path
-
-    @property
-    def cache_key(self) -> str:
-        return f"{self.kind}:{self.user_id}:{self.root.resolve()}"
-
-
-@dataclass(frozen=True, slots=True)
-class CurrentUser:
-    id: str
-    username: str
-    role: Role
-    scope: UserScope
-
-    @property
-    def is_admin(self) -> bool:
-        return self.role == "admin"
-
-    def public_dict(self) -> dict[str, Any]:
-        return {
-            "id": self.id,
-            "username": self.username,
-            "role": self.role,
-            "is_admin": self.is_admin,
-        }
-
-
-@dataclass(frozen=True, slots=True)
 class KnowledgeResource:
     id: str
     name: str
@@ -100,5 +73,4 @@ class KnowledgeResource:
         return self.name
 
 
-LOCAL_ADMIN_ID = "local-admin"
 LOCAL_ADMIN_USERNAME = "local"

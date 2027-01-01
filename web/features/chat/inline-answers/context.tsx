@@ -44,8 +44,12 @@ export function questionAnchorId(messageId: MessageId | undefined, questionId: s
   return `question-${messageId ?? 'stream'}-${questionId}`
 }
 
-export function answerAnchorId(messageId: MessageId | undefined, questionId: string): string {
-  return `answer-${messageId ?? 'draft'}-${questionId}`
+export function answerAnchorId(
+  messageId: MessageId | undefined,
+  questionId: string,
+  sourceMessageId?: MessageId
+): string {
+  return `answer-${messageId ?? 'draft'}-${inlineAnswerKey(questionId, sourceMessageId)}`
 }
 
 /** Scroll to a question/answer anchor and flash it briefly. */

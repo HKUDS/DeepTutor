@@ -166,7 +166,7 @@ export default function ArchivedChatsSettingsSection() {
         </button>
       </div>
       <div className="mb-6 flex flex-wrap gap-2">
-        <label className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-[var(--border)] px-3 py-2">
+        <label className="flex w-full min-w-0 items-center gap-2 rounded-xl border border-[var(--border)] px-3 py-2 sm:w-auto sm:min-w-[200px] sm:flex-1">
           <Search
             size={16}
             className="shrink-0 text-[var(--muted-foreground)]"
@@ -185,7 +185,7 @@ export default function ArchivedChatsSettingsSection() {
             setKind(event.target.value as ArchiveKind | "all")
           }
           aria-label={t("Filter by conversation type")}
-          className="rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-[13px]"
+          className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-[13px] sm:flex-none"
         >
           <option value="all">{t("All conversation types")}</option>
           <option value="chat">{t("Conversations")}</option>

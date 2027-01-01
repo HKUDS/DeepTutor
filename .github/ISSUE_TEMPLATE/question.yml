@@ -1,6 +1,6 @@
 name: Question
 description: Ask a general question
-labels: ["question"]
+labels: ["question", "needs-triage"]
 title: "[Question]:"
 
 body:

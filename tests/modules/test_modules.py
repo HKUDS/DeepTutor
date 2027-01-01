@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import nullcontext
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -117,6 +118,55 @@ def test_source_install_has_no_pip_side_effect(monkeypatch):
         lifecycle.change("install", "solve")
 
 
+@pytest.mark.parametrize("action", ["install", "uninstall"])
+@pytest.mark.parametrize("has_ensurepip", [True, False])
+@pytest.mark.parametrize(
+    ("platform", "shell", "python", "quoted", "call_prefix"),
+    [
+        (
+            "win32",
+            "PowerShell",
+            "C:\\Test env\\O'Brien\u2019s\\Scripts\\python.exe",
+            "'C:\\Test env\\O''Brien\u2019\u2019s\\Scripts\\python.exe'",
+            "& ",
+        ),
+        (
+            "linux",
+            "POSIX shell",
+            '/tmp/Test env/O\'Brien "quoted"/bin/python',
+            "'/tmp/Test env/O'\"'\"'Brien \"quoted\"/bin/python'",
+            "",
+        ),
+    ],
+)
+def test_missing_pip_reports_how_to_prepare_the_same_environment(
+    action, has_ensurepip, platform, shell, python, quoted, call_prefix, monkeypatch
+):
+    monkeypatch.setattr(lifecycle, "source_checkout", lambda: False)
+    monkeypatch.setattr(lifecycle, "environment_lease", lambda **_: nullcontext())
+    monkeypatch.setattr(
+        lifecycle,
+        "find_spec",
+        lambda name: object() if has_ensurepip and name == "ensurepip" else None,
+    )
+    monkeypatch.setattr(lifecycle, "_pip", lambda _argv: pytest.fail("pip was invoked"))
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "platform", platform)
+        patch.setattr(sys, "executable", python)
+        with pytest.raises(
+            lifecycle.ModuleLifecycleError, match=f"Module {action} requires pip"
+        ) as exc:
+            lifecycle.change(action, "renderer-manim")
+
+    lines = str(exc.value).splitlines()
+    assert shell in lines[1]
+    assert [line for line in lines if "-m ensurepip" in line] == (
+        [f"{call_prefix}{quoted} -m ensurepip --upgrade"] if has_ensurepip else []
+    )
+    assert f"uv pip install --python {quoted} pip" in lines
+    assert not catalog.state_path().exists()
+
+
 def test_per_turn_factory_once_and_state_isolation(monkeypatch):
     from deeptutor.capabilities import registry
     from deeptutor.core.context import UnifiedContext
@@ -183,6 +233,7 @@ def test_failed_install_rolls_back_new_packages_without_touching_selection(
     from deeptutor.__version__ import __version__
 
     monkeypatch.setattr(lifecycle, "source_checkout", lambda: False)
+    monkeypatch.setattr(lifecycle, "find_spec", lambda _name: object())
     packages = [SimpleNamespace(metadata={"Name": "deeptutor"}, version=__version__)]
     monkeypatch.setattr(lifecycle.metadata, "distributions", lambda: list(packages))
     calls = []

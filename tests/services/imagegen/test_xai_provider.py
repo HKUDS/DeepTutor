@@ -11,7 +11,7 @@ def test_xai_imagegen_spec() -> None:
 
     assert spec.default_model == "grok-imagine-image-2.0"
     assert spec.default_api_base == "https://api.x.ai/v1"
-    assert spec.adapter == "openai_compat"
+    assert spec.adapter == "xai"
 
 
 def test_xai_imagegen_runtime_resolution() -> None:
@@ -46,6 +46,6 @@ def test_xai_imagegen_runtime_resolution() -> None:
     resolved = resolve_imagegen_runtime_config(catalog=catalog)
 
     assert resolved.provider_name == "xai"
-    assert resolved.adapter == "openai_compat"
+    assert resolved.adapter == "xai"
     assert resolved.base_url == "https://api.x.ai/v1"
     assert resolved.model == "grok-imagine-image-2.0"

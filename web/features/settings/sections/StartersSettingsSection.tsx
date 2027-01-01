@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Loader2 } from "lucide-react";
-import ChatResponseTimeoutSection from "@/components/settings/ChatResponseTimeoutSection";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -12,6 +11,7 @@ import {
   SettingsPageHeader,
   inputClass,
 } from "@/components/settings/shared";
+import ChatConsultSection from "@/components/settings/ChatConsultSection";
 import { Toggle } from "@/components/settings/Toggle";
 import { useSettings } from "@/features/settings/store/SettingsStore";
 import { apiFetch, apiUrl } from "@/lib/api";
@@ -131,11 +131,11 @@ export default function StarterSettingsPage() {
       <SettingsPageHeader
         title={t("Conversation")}
         description={t(
-          "Manage home suggestions and how long DeepTutor waits for replies.",
+          "settings.starters.hint",
         )}
       />
 
-      <ChatResponseTimeoutSection />
+      <ChatConsultSection />
 
       {loading && (
         <div className="flex items-center gap-2 text-[13px] text-[var(--muted-foreground)]">
@@ -207,10 +207,10 @@ export default function StarterSettingsPage() {
         <p className="mt-5 text-[11.5px] leading-relaxed text-[var(--muted-foreground)]">
           {t("These lines are written by the active model unless you pin one.")}{" "}
           <Link
-            href="/settings/task-models"
+            href="/settings/model-config"
             className="inline-flex items-center gap-1 text-[var(--foreground)] underline-offset-2 hover:underline"
           >
-            {t("Task models")}
+            {t("settings.modelConfig.title")}
             <ArrowUpRight className="h-3 w-3" />
           </Link>
         </p>
