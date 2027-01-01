@@ -5,10 +5,11 @@ SQLite-backed unified chat session store.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager, nullcontext
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -107,6 +108,142 @@ def _json_loads(value: str | None, default: Any) -> Any:
         return json.loads(value)
     except json.JSONDecodeError:
         return default
+
+
+def _loads_turn_event_metadata(value: str | None, default: Any) -> Any:
+    """Decode ``turn_events.metadata_json``, safely degrading oversized ints or deep nesting."""
+    if not value:
+        return default
+    try:
+        return json.loads(value)
+    except (ValueError, RecursionError):
+        return default
+
+
+def _detect_sqlite_json5_valid() -> bool:
+    """Return whether this SQLite runtime supports 2-arg ``json_valid(x, 2)`` (3.45+)."""
+    try:
+        with closing(sqlite3.connect(":memory:")) as probe:
+            row = probe.execute("SELECT json_valid('{a:1}', 2)").fetchone()
+            return bool(row and row[0])
+    except sqlite3.OperationalError:
+        return False
+
+
+_SQLITE_HAS_JSON5_VALID = _detect_sqlite_json5_valid()
+
+_CRITICAL_TURN_EVENT_TYPES = frozenset({"done", "error", "cancelled", "result"})
+_SEMANTIC_TURN_EVENT_TYPES = _CRITICAL_TURN_EVENT_TYPES | {"tool_call", "tool_result"}
+
+# Shared predicates for turn_events partial indexes and queries. Persisted index
+# definitions use only 1-arg ``json_valid(metadata_json)`` (SQLite 3.38+) with
+# ``ELSE 1`` so standard non-card JSON rows stay out of the partial indexes
+# while rare JSON5 (e.g. Python NaN/Infinity) or malformed rows are retained as
+# conservative candidates and filtered safely at query time without crashing or
+# dropping interactive cards.
+_TURN_EVENT_ASK_USER_EXTRACT_SQL = (
+    "json_extract(metadata_json, '$.ask_user') IS NOT NULL "
+    "OR json_extract(metadata_json, '$.ask_user_resolved') IS NOT NULL "
+    "OR json_extract(metadata_json, '$.tool_metadata.ask_user') IS NOT NULL"
+)
+_TURN_EVENT_CARD_EXTRACT_SQL = (
+    f"{_TURN_EVENT_ASK_USER_EXTRACT_SQL} "
+    "OR json_extract(metadata_json, '$.mastery_question') IS NOT NULL "
+    "OR json_extract(metadata_json, '$.tool_metadata.mastery_question') IS NOT NULL "
+    "OR json_extract(metadata_json, '$.trace_kind') = 'user_input'"
+)
+_TURN_EVENT_ASK_USER_INDEX_SQL = (
+    "CASE WHEN metadata_json IS NULL OR metadata_json = '' THEN 0 "
+    f"WHEN json_valid(metadata_json) THEN ({_TURN_EVENT_ASK_USER_EXTRACT_SQL}) "
+    "ELSE 1 END"
+)
+_TURN_EVENT_CARD_INDEX_SQL = (
+    "CASE WHEN metadata_json IS NULL OR metadata_json = '' THEN 0 "
+    f"WHEN json_valid(metadata_json) THEN ({_TURN_EVENT_CARD_EXTRACT_SQL}) "
+    "ELSE 1 END"
+)
+_TURN_EVENT_CRITICAL_INDEX_SQL = (
+    f"type IN ('done', 'error', 'cancelled', 'result') OR ({_TURN_EVENT_CARD_INDEX_SQL})"
+)
+_TURN_EVENT_SEMANTIC_INDEX_SQL = (
+    "type IN ('done', 'error', 'cancelled', 'result', 'tool_call', 'tool_result') "
+    f"OR ({_TURN_EVENT_CARD_INDEX_SQL})"
+)
+
+# Runtime-only JSON5 predicates used when SQLite supports 2-arg ``json_valid``.
+# Never persisted in sqlite_master so databases remain portable to older builds.
+_TURN_EVENT_ASK_USER_RUNTIME_SQL = (
+    "CASE WHEN json_valid(metadata_json) THEN 1 "
+    f"WHEN json_valid(metadata_json, 2) THEN ({_TURN_EVENT_ASK_USER_EXTRACT_SQL}) "
+    "ELSE 0 END"
+)
+_TURN_EVENT_CARD_RUNTIME_SQL = (
+    "CASE WHEN json_valid(metadata_json) THEN 1 "
+    f"WHEN json_valid(metadata_json, 2) THEN ({_TURN_EVENT_CARD_EXTRACT_SQL}) "
+    "ELSE 0 END"
+)
+_TURN_EVENT_CRITICAL_RUNTIME_SQL = (
+    f"type IN ('done', 'error', 'cancelled', 'result') OR ({_TURN_EVENT_CARD_RUNTIME_SQL})"
+)
+_TURN_EVENT_SEMANTIC_RUNTIME_SQL = (
+    "type IN ('done', 'error', 'cancelled', 'result', 'tool_call', 'tool_result') "
+    f"OR ({_TURN_EVENT_CARD_RUNTIME_SQL})"
+)
+
+
+def _has_sql_non_null_field(container: dict[str, Any], key: str) -> bool:
+    """Mirror SQLite ``json_extract(doc, '$.<key>') IS NOT NULL`` on fallback rows."""
+    value = container.get(key)
+    if value is None:
+        return False
+    # SQLite JSON5 maps bare NaN to SQL NULL while preserving Infinity and
+    # nested containers (even when they contain NaN inside).
+    if isinstance(value, float) and math.isnan(value):
+        return False
+    return True
+
+
+def _matches_ask_user_metadata(metadata: dict[str, Any]) -> bool:
+    tool_metadata = metadata.get("tool_metadata")
+    return (
+        _has_sql_non_null_field(metadata, "ask_user")
+        or _has_sql_non_null_field(metadata, "ask_user_resolved")
+        or (isinstance(tool_metadata, dict) and _has_sql_non_null_field(tool_metadata, "ask_user"))
+    )
+
+
+def _matches_ask_user_fallback(row: sqlite3.Row) -> bool:
+    if row["_json_valid"]:
+        return True
+    metadata = _loads_turn_event_metadata(row["metadata_json"], None)
+    return isinstance(metadata, dict) and _matches_ask_user_metadata(metadata)
+
+
+def _matches_card_fallback(row: sqlite3.Row) -> bool:
+    if row["_json_valid"]:
+        return True
+    metadata = _loads_turn_event_metadata(row["metadata_json"], None)
+    if not isinstance(metadata, dict):
+        return False
+    if _matches_ask_user_metadata(metadata):
+        return True
+    tool_metadata = metadata.get("tool_metadata")
+    return (
+        _has_sql_non_null_field(metadata, "mastery_question")
+        or (
+            isinstance(tool_metadata, dict)
+            and _has_sql_non_null_field(tool_metadata, "mastery_question")
+        )
+        or metadata.get("trace_kind") == "user_input"
+    )
+
+
+def _matches_semantic_fallback(row: sqlite3.Row) -> bool:
+    return row["type"] in _SEMANTIC_TURN_EVENT_TYPES or _matches_card_fallback(row)
+
+
+def _matches_critical_fallback(row: sqlite3.Row) -> bool:
+    return row["type"] in _CRITICAL_TURN_EVENT_TYPES or _matches_card_fallback(row)
 
 
 # Imported conversations share the session tables with native chats but carry
@@ -494,6 +631,14 @@ class SQLiteSessionStore:
                     PRIMARY KEY (entry_id, category_id)
                 );
                 """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_turn_events_trace_semantic "
+                f"ON turn_events(turn_id, seq) WHERE {_TURN_EVENT_SEMANTIC_INDEX_SQL}"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_turn_events_ask_user "
+                f"ON turn_events(turn_id, seq) WHERE {_TURN_EVENT_ASK_USER_INDEX_SQL}"
             )
             submission_columns = {
                 row[1] for row in conn.execute("PRAGMA table_info(turn_submissions)")
@@ -2058,7 +2203,7 @@ class SQLiteSessionStore:
             "source": row["source"] or "",
             "stage": row["stage"] or "",
             "content": row["content"] or "",
-            "metadata": _json_loads(row["metadata_json"], {}),
+            "metadata": _loads_turn_event_metadata(row["metadata_json"], {}),
             "session_id": "",
             "turn_id": row["turn_id"],
             "seq": row["seq"],
@@ -2309,21 +2454,33 @@ class SQLiteSessionStore:
             limit,
         )
 
-    def _update_session_title_sync(self, session_id: str, title: str) -> bool:
+    def _update_session_title_sync(
+        self, session_id: str, title: str, only_default: bool = False
+    ) -> bool:
         with self._connect() as conn:
             cur = conn.execute(
                 """
                 UPDATE sessions
                 SET title = ?, updated_at = ?
-                WHERE id = ?
+                WHERE id = ? AND (? = 0 OR (
+                    deleted_at IS NULL AND TRIM(COALESCE(title, '')) IN ('', 'New conversation')
+                ))
                 """,
-                ((title.strip() or "New conversation")[:100], time.time(), session_id),
+                (
+                    (title.strip() or "New conversation")[:100],
+                    time.time(),
+                    session_id,
+                    only_default,
+                ),
             )
             conn.commit()
         return cur.rowcount > 0
 
     async def update_session_title(self, session_id: str, title: str) -> bool:
         return await self._run(self._update_session_title_sync, session_id, title)
+
+    async def update_default_session_title(self, session_id: str, title: str) -> bool:
+        return await self._run(self._update_session_title_sync, session_id, title, True)
 
     def _delete_session_sync(self, session_id: str) -> bool:
         with self._connect() as conn:
@@ -2995,6 +3152,68 @@ class SQLiteSessionStore:
             **({"trace": trace} if trace is not None else {}),
         }
 
+    @staticmethod
+    def _select_indexed_turn_events_sync(
+        conn: sqlite3.Connection,
+        turn_id: str,
+        *,
+        where_sql: str,
+        runtime_sql: str,
+        fallback_predicate: Callable[[sqlite3.Row], bool],
+        limit: int,
+    ) -> list[sqlite3.Row]:
+        columns = "turn_id, seq, type, source, stage, content, metadata_json, timestamp"
+        if _SQLITE_HAS_JSON5_VALID:
+            return conn.execute(
+                f"""
+                SELECT {columns}
+                FROM turn_events
+                WHERE turn_id = ?
+                  AND ({where_sql})
+                  AND ({runtime_sql})
+                ORDER BY seq DESC
+                LIMIT ?
+                """,  # nosec B608 - columns/where_sql/runtime_sql are module constants; values bound via ?
+                (turn_id, limit),
+            ).fetchall()
+
+        matched: list[sqlite3.Row] = []
+        before_seq: int | None = None
+        while len(matched) < limit:
+            if before_seq is None:
+                page = conn.execute(
+                    f"""
+                    SELECT {columns}, json_valid(metadata_json) AS _json_valid
+                    FROM turn_events
+                    WHERE turn_id = ? AND ({where_sql})
+                    ORDER BY seq DESC
+                    LIMIT ?
+                    """,  # nosec B608 - columns/where_sql are module constants; values bound via ?
+                    (turn_id, limit),
+                ).fetchall()
+            else:
+                page = conn.execute(
+                    f"""
+                    SELECT {columns}, json_valid(metadata_json) AS _json_valid
+                    FROM turn_events
+                    WHERE turn_id = ? AND seq < ? AND ({where_sql})
+                    ORDER BY seq DESC
+                    LIMIT ?
+                    """,  # nosec B608 - columns/where_sql are module constants; values bound via ?
+                    (turn_id, before_seq, limit),
+                ).fetchall()
+            if not page:
+                break
+            for row in page:
+                if fallback_predicate(row):
+                    matched.append(row)
+                    if len(matched) == limit:
+                        return matched
+            if len(page) < limit:
+                break
+            before_seq = int(page[-1]["seq"])
+        return matched
+
     def _canonical_trace_preview_sync(
         self,
         conn: sqlite3.Connection,
@@ -3009,37 +3228,31 @@ class SQLiteSessionStore:
             """,
             (turn_id,),
         ).fetchone()
-        # Preview queries stay bounded even for a very long agentic turn. The
-        # critical query reserves older terminal/result/card state; the
-        # semantic query fills the remaining tail with tool activity. Both card
-        # channels are named: the generic ask_user one and the mastery course's
-        # own question card, which a settled message cannot render without.
-        columns = "turn_id, seq, type, source, stage, content, metadata_json, timestamp"
-        cards = """
-            json_extract(metadata_json, '$.ask_user') IS NOT NULL
-            OR json_extract(metadata_json, '$.ask_user_resolved') IS NOT NULL
-            OR json_extract(metadata_json, '$.tool_metadata.ask_user') IS NOT NULL
-            OR json_extract(metadata_json, '$.mastery_question') IS NOT NULL
-            OR json_extract(metadata_json, '$.tool_metadata.mastery_question') IS NOT NULL
-            OR json_extract(metadata_json, '$.trace_kind') = 'user_input'
-        """
-        conditions = (
-            f"type IN ('done', 'error', 'cancelled', 'result') OR {cards}",
-            f"type IN ('done', 'error', 'cancelled', 'result', 'tool_call', 'tool_result') OR {cards}",
+        # Preview queries stay bounded even for a very long agentic turn. Run
+        # the broader semantic query first against idx_turn_events_trace_semantic;
+        # critical rows are a strict subset of semantic rows, so the critical
+        # reservation pass is only needed when the semantic tail hits the limit.
+        semantic_rows = self._select_indexed_turn_events_sync(
+            conn,
+            turn_id,
+            where_sql=_TURN_EVENT_SEMANTIC_INDEX_SQL,
+            runtime_sql=_TURN_EVENT_SEMANTIC_RUNTIME_SQL,
+            fallback_predicate=_matches_semantic_fallback,
+            limit=MAX_TRACE_PREVIEW_EVENTS,
         )
-        rows_by_seq: dict[int, sqlite3.Row] = {}
-        for condition in conditions:
-            rows = conn.execute(
-                f"""
-                SELECT {columns}
-                FROM turn_events
-                WHERE turn_id = ? AND ({condition})
-                ORDER BY seq DESC
-                LIMIT ?
-                """,  # nosec B608 - columns/condition are literals; every value binds via ?
-                (turn_id, MAX_TRACE_PREVIEW_EVENTS),
-            ).fetchall()
-            rows_by_seq.update({int(row["seq"]): row for row in rows})
+        rows_by_seq: dict[int, sqlite3.Row] = {int(row["seq"]): row for row in semantic_rows}
+        if len(semantic_rows) >= MAX_TRACE_PREVIEW_EVENTS:
+            critical_rows = self._select_indexed_turn_events_sync(
+                conn,
+                turn_id,
+                where_sql=(
+                    f"({_TURN_EVENT_SEMANTIC_INDEX_SQL}) AND ({_TURN_EVENT_CRITICAL_INDEX_SQL})"
+                ),
+                runtime_sql=_TURN_EVENT_CRITICAL_RUNTIME_SQL,
+                fallback_predicate=_matches_critical_fallback,
+                limit=MAX_TRACE_PREVIEW_EVENTS,
+            )
+            rows_by_seq.update({int(row["seq"]): row for row in critical_rows})
         events = [self._turn_event_row_to_payload(rows_by_seq[seq]) for seq in sorted(rows_by_seq)]
         for event in events:
             event["session_id"] = session_id
@@ -3080,21 +3293,14 @@ class SQLiteSessionStore:
     def _ask_user_events_sync(
         self, conn: sqlite3.Connection, turn_id: str, session_id: str
     ) -> list[dict[str, Any]]:
-        rows = conn.execute(
-            """
-            SELECT turn_id, seq, type, source, stage, content, metadata_json, timestamp
-            FROM turn_events
-            WHERE turn_id = ?
-              AND (
-                json_extract(metadata_json, '$.ask_user') IS NOT NULL
-                OR json_extract(metadata_json, '$.ask_user_resolved') IS NOT NULL
-                OR json_extract(metadata_json, '$.tool_metadata.ask_user') IS NOT NULL
-              )
-            ORDER BY seq DESC
-            LIMIT ?
-            """,
-            (turn_id, MAX_TRACE_PREVIEW_EVENTS),
-        ).fetchall()
+        rows = self._select_indexed_turn_events_sync(
+            conn,
+            turn_id,
+            where_sql=_TURN_EVENT_ASK_USER_INDEX_SQL,
+            runtime_sql=_TURN_EVENT_ASK_USER_RUNTIME_SQL,
+            fallback_predicate=_matches_ask_user_fallback,
+            limit=MAX_TRACE_PREVIEW_EVENTS,
+        )
         events = [self._turn_event_row_to_payload(row) for row in reversed(rows)]
         for event in events:
             event["session_id"] = session_id

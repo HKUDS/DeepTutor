@@ -439,6 +439,31 @@ def test_daily_scheduler_and_dst():
     )
 
 
+@pytest.mark.parametrize(
+    ("filename", "data", "expected"),
+    [
+        (
+            "quiz.tsv",
+            "question\tanswer\nPick one, 'A', 'B', or 'C'\tA\n",
+            "Pick one, 'A', 'B', or 'C'",
+        ),
+        ("quiz.csv", "题干;答案;备注,可选\nChoose, 'A', or 'B';A;note\n", "Choose, 'A', or 'B'"),
+        (
+            "quiz.csv",
+            "question,answer\nPick one; 'A'; 'B'; or 'C',A\n",
+            "Pick one; 'A'; 'B'; or 'C'",
+        ),
+        ("quiz.csv", "question;answer\n" + "x" * 9000 + ";A\n", "x" * 9000),
+    ],
+)
+def test_import_keeps_the_header_delimiter_despite_question_text(filename, data, expected):
+    parsed = preview(data.encode(), filename)
+    assert not parsed["errors"]
+    [item] = parsed["questions"]
+    assert item["question"] == expected
+    assert item["correct_answer"] == "A"
+
+
 def test_csv_quoting_follows_the_standard_past_the_sniffed_sample():
     filler = "".join(f"Plain question number {n},A\n" for n in range(300))
     late_escape = "question,answer\n" + filler + '"He said ""hi"", then left. Who?",B\n'

@@ -27,3 +27,6 @@ Start here when you already have lecture slides, notes, or a reading PDF and wan
 4. Export your marks as Markdown to bring questions to class, or export an annotated PDF so highlights travel with the original file.
 
 [See Chat controls & attachments](/docs/learning-workspace/chat/) · [Open the Immersive Reading guide](/docs/learning-workspace/reading/)
+
+
+To compare several lectures, [ask across your course readings](/manual/university/course-reading-shelf/).

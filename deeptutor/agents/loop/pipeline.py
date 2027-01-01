@@ -2127,6 +2127,12 @@ class AgenticLoopPipeline:
     ) -> str:
         # Only traditional RAG KBs are pre-seeded. PageIndex and capability-owned
         # KBs are read with their tools inside the reasoning loop.
+        # A partner inherits every KB visible to its workspace rather than a
+        # per-turn selection, so the first three alphabetical KBs are not the
+        # sender's choice. Leave rag mounted and let the model retrieve only
+        # the subject it needs with a focused query.
+        if self._is_partner_turn(context):
+            return ""
         kbs = self._coexisting_rag_kbs(context)
         query = (context.user_message or "").strip()
         if not kbs or not query:
@@ -2511,6 +2517,10 @@ class AgenticLoopPipeline:
                     "must be one of these names."
                 )
             )
+        if rag_note and self._is_partner_turn(context):
+            guidance = str(self._prompts.get("partner_rag_guidance") or "").strip()
+            if guidance:
+                rag_note += " " + guidance
         return rag_note + self._kb_manifest_system_note() + self._pageindex_system_note()
 
     async def _prepare_kb_manifests(self, context: UnifiedContext) -> None:

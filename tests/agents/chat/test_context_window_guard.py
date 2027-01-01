@@ -11,10 +11,18 @@ import pytest
 from deeptutor.agents.loop.pipeline import CONTEXT_WINDOW_GUARD_RATIO, AgenticLoopPipeline
 from deeptutor.agents.loop.request_plan import ContextOverflow
 from deeptutor.runtime.stream_bus import StreamBus
+from deeptutor.services.session import context_builder, token_encoding
 from deeptutor.services.session.context_builder import _count_model_context_tokens, count_tokens
 
 WINDOW = 8192
 BUDGET = int(WINDOW * CONTEXT_WINDOW_GUARD_RATIO)
+
+
+@pytest.fixture(autouse=True)
+def offline_counter(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Size fixtures and plan requests with the same counter, even during cache warmup.
+    monkeypatch.setattr(context_builder, "get_local_encoding", lambda: None)
+    monkeypatch.setattr(token_encoding, "model_encoding", lambda model: None)
 
 
 def _text(tokens: int) -> str:
