@@ -53,7 +53,8 @@ def _redact_operation(value: Any) -> Any:
         return value
     result: dict[str, Any] = {}
     for key, item in value.items():
-        if key in {"recovery_path", "installed_paths"}:
+        # An import journal's plan names its workspace folder and staging folder.
+        if key in {"recovery_path", "installed_paths", "root", "stage"}:
             continue
         if key == "path":
             result[key] = ""

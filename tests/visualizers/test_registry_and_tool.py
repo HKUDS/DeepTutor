@@ -169,7 +169,13 @@ def test_core_visualizer_quality_gates(tmp_path: Path) -> None:
     assert cleaned_mermaid == cleaned_mindmap
 
     keyword_label_mindmap = (
-        "mindmap\n  root((CSS Vocabulary))\n    classDef syntax\n    linkStyle syntax\n    Other"
+        "mindmap\n"
+        "  root((CSS Vocabulary))\n"
+        "    classDef syntax\n"
+        "    linkStyle syntax\n"
+        "    style Node color: red\n"
+        "    classDef CSS fill:red\n"
+        "    Other"
     )
     ok, kept_mindmap, error = mindmap.validate_payload(keyword_label_mindmap)
     assert ok is True, error

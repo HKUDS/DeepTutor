@@ -2,6 +2,7 @@ import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@t
 import type { ComponentProps, ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { PRACTICE_SOLVE_PARAM, stagePracticeSolve } from '@/lib/practice-solve-handoff'
 import { notify } from '@/lib/notifications'
 import { MAX_QUOTE_LENGTH, quoteText } from '@/lib/quote-attachments'
 import { updateRecoveryPrincipal } from '@/lib/recovery-principal'
@@ -491,6 +492,48 @@ describe('ChatWorkspace smoke', () => {
     expect(signal?.aborted).toBe(true)
   })
 
+  it('keeps the reader in control between the two cold-load positioning frames', async () => {
+    const messages: MessageItem[] = [{ id: 1, role: 'assistant', content: 'Long answer' }]
+    fixture.routeSessionId = 'cold-chat'
+    applyState({ sessionId: 'cold-chat', sessionKey: 'cold-chat', messages })
+    let finishLoad!: (messages: never[]) => void
+    fixture.adapter.loadSession.mockImplementationOnce(() => new Promise(resolve => { finishLoad = resolve }))
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+    const frame = () => act(async () => { vi.advanceTimersToNextFrame() })
+    const view = renderWorkspace()
+    try {
+      await act(async () => { await vi.dynamicImportSettled() })
+      await frame()
+      await frame()
+      expect(screen.queryByTestId('message-list')).not.toBeInTheDocument()
+      await act(async () => { finishLoad([]) })
+      const transcript = (await screen.findByTestId('message-list'))
+        .closest<HTMLDivElement>('[data-chat-scroll-root]')!
+      let top = 800
+      Object.defineProperties(transcript, {
+        clientHeight: { get: () => 200 },
+        scrollHeight: { get: () => 1000 },
+        scrollTop: {
+          get: () => top,
+          set: (value: number) => { top = Math.min(value, 800) },
+        },
+      })
+      applyState({ messages: [{ ...messages[0], content: 'Measured long answer' }] })
+      view.rerender(<ChatWorkspace />)
+      await frame()
+      top = 799
+      fireEvent.scroll(transcript)
+      const jump = screen.getByRole('button', { name: 'Jump to latest' })
+      expect(jump).toBeVisible()
+      await frame()
+      expect(top).toBe(799)
+      expect(jump).toBeVisible()
+    } finally {
+      view.unmount()
+      vi.useRealTimers()
+    }
+  })
+
   it('ignores a header delete that resolves after its page unmounted', async () => {
     let finish!: () => void
     vi.mocked(deleteSession).mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
@@ -778,6 +821,46 @@ describe('ChatWorkspace smoke', () => {
     view.unmount()
   })
 
+  it('sends a staged practice question once in solve mode when the fresh draft is ready', async () => {
+    const prompt = 'Explain which word has a different pronunciation.'
+    const handoffId = stagePracticeSolve({ prompt, workspaceId: '' })
+    expect(handoffId).toBeTruthy()
+    const storageKey = `deeptutor:practice-solve:${handoffId}`
+    expect(JSON.parse(window.localStorage.getItem(storageKey)!).workspaceId).toBeNull()
+    // Accept an existing ticket created from dt_workspace= before normalization.
+    window.localStorage.setItem(storageKey, JSON.stringify({ prompt, workspaceId: '' }))
+
+    const originalUrl = window.location.href
+    window.history.replaceState(null, '', `/chat?${PRACTICE_SOLVE_PARAM}=${handoffId}&dt_workspace=`)
+
+    fixture.extraCapabilities = [{
+      value: 'deep_solve',
+      label: 'Deep Solve',
+      allowedTools: [],
+      defaultTools: [],
+    }]
+    applyState({ sessionKey: 'stale-draft', knowledgeBasesInitialized: false })
+    const view = renderWorkspace()
+
+    try {
+      await waitFor(() => expect(fixture.adapter.newSession).toHaveBeenCalledTimes(1))
+      expect(fixture.adapter.sendMessage).not.toHaveBeenCalled()
+
+      applyState({ sessionKey: 'draft:general', knowledgeBasesInitialized: true })
+      view.rerender(<ChatWorkspace />)
+      await waitFor(() => expect(fixture.adapter.sendMessage).toHaveBeenCalledWith(
+        prompt, undefined, undefined, undefined, undefined, { capability: 'deep_solve' },
+      ))
+      expect(fixture.adapter.setCapability).toHaveBeenCalledWith('deep_solve')
+
+      view.rerender(<ChatWorkspace />)
+      expect(fixture.adapter.sendMessage).toHaveBeenCalledTimes(1)
+    } finally {
+      view.unmount()
+      window.history.replaceState(null, '', originalUrl)
+    }
+  })
+
   // The conversation empties before the route leaves the old session. The home
   // layout has to follow the conversation, or the composer paints at the
   // bottom of the page first and jumps once the route catches up.
@@ -892,6 +975,51 @@ describe('ChatWorkspace smoke', () => {
     })
     expect(fixture.adapter.sendMessage).toHaveBeenCalledOnce()
     expect(fixture.adapter.sendMessage.mock.calls[0][1]).toEqual([])
+  })
+
+  it('returns focus to the transcript on jump and still follows a new pending card', async () => {
+    const messages: MessageItem[] = [
+      { id: 1, role: 'user', content: 'Explain photosynthesis' },
+      { id: 2, role: 'assistant', content: 'Plants convert light into energy' },
+    ]
+    applyState({ messages })
+    const view = renderWorkspace()
+    const list = await screen.findByTestId('message-list')
+    const transcript = list.closest<HTMLDivElement>('[data-chat-scroll-root]')!
+    let height = 1000
+    let top = 800
+    Object.defineProperties(transcript, {
+      clientHeight: { get: () => 200 },
+      scrollHeight: { get: () => height },
+      scrollTop: {
+        get: () => top,
+        set: (value: number) => { top = Math.min(value, height - 200) },
+      },
+    })
+    applyState({ isStreaming: true })
+    view.rerender(<ChatWorkspace />)
+    const jump = () => screen.queryByRole('button', { name: 'Jump to latest' })
+    top = 796
+    fireEvent.scroll(transcript)
+    expect(jump()).toBeVisible()
+    fireEvent.click(jump()!)
+    expect(jump()).not.toBeInTheDocument()
+    expect(transcript).toHaveFocus()
+    expect(top).toBe(800)
+
+    top = 400
+    fireEvent.scroll(transcript)
+    expect(jump()).toBeVisible()
+    height = 1200
+    const card = streamEvent('tool_result', '', {
+      metadata: { tool_metadata: { ask_user: { questions: [
+        { id: 'scope', prompt: 'Which part should we explore?' },
+      ] } } },
+    })
+    applyState({ messages: [messages[0], { ...messages[1], events: [card] }] })
+    view.rerender(<ChatWorkspace />)
+    await waitFor(() => expect(top).toBe(1000))
+    expect(jump()).not.toBeInTheDocument()
   })
 
   it('walks the streaming turn: sent → streaming → done', async () => {

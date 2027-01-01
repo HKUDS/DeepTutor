@@ -25,7 +25,7 @@ function canonical(value: unknown): string {
       .join(",")}}`;
   return JSON.stringify(value);
 }
-const pauseLast = new Set(["ask_user", "workspace_export"]);
+const pauseLast = new Set(["ask_user", "workspace_export", "propose_calendar_plan"]);
 export class ToolDispatcher {
   nativeCalls = 0;
   legacyCalls = 0;

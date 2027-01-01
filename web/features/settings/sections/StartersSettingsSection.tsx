@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Loader2 } from "lucide-react";
+import DefaultPersonaSection from "@/components/settings/DefaultPersonaSection";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -134,6 +135,8 @@ export default function StarterSettingsPage() {
           "settings.starters.hint",
         )}
       />
+
+      <DefaultPersonaSection />
 
       <ChatConsultSection />
 

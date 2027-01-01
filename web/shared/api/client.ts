@@ -25,6 +25,20 @@ export function setRuntimeAuthEnabled(enabled: boolean): void {
   runtimeAuthEnabled = enabled;
 }
 
+/** Send the browser to login after a 401 while runtime auth is on; true when it did. */
+export function redirectToLogin(status: number): boolean {
+  if (
+    status !== 401 ||
+    !runtimeAuthEnabled ||
+    typeof window === "undefined" ||
+    isAuthPage(window.location.pathname)
+  ) {
+    return false;
+  }
+  window.location.href = loginHref(browserReturnPath(window.location));
+  return true;
+}
+
 export async function apiFetch(
   input: RequestInfo | URL,
   init?: RequestInit & { skipAuthRedirect?: boolean },
@@ -35,14 +49,7 @@ export async function apiFetch(
     : new Request(scopedUrl(input.url), input);
   const response = await fetch(scopedInput, { credentials: "include", ...fetchInit });
 
-  if (
-    response.status === 401 &&
-    runtimeAuthEnabled &&
-    !skipAuthRedirect &&
-    typeof window !== "undefined" &&
-    !isAuthPage(window.location.pathname)
-  ) {
-    window.location.href = loginHref(browserReturnPath(window.location));
+  if (!skipAuthRedirect && redirectToLogin(response.status)) {
     return new Promise(() => {});
   }
 

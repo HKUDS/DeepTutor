@@ -215,13 +215,16 @@ async def _request(
             )
         # The configured provider owns its request deadline and cancellation.
         # Do not impose a shorter assessment timeout on a reasoning provider.
-        return await _complete_json(
-            config or get_llm_config(),
-            max_tokens=8192,
-            messages=messages,
-            retry_instruction=retry_instruction,
-            allow_image_fallback=False,
-        )
+        from deeptutor.services.llm.metrics import mastery_stage
+
+        with mastery_stage("grading" if trailing is not None else "question_check"):
+            return await _complete_json(
+                config or get_llm_config(),
+                max_tokens=8192,
+                messages=messages,
+                retry_instruction=retry_instruction,
+                allow_image_fallback=False,
+            )
     except AssessmentUnavailable:
         raise
     except Exception as exc:

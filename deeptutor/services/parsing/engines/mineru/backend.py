@@ -24,6 +24,7 @@ from deeptutor.services.config.mineru_backends import (
     MINERU_LOCAL_BACKENDS,
     canonical_mineru_backend,
 )
+from deeptutor.utils.process import no_window_kwargs
 
 from .config import (
     MinerUConfig,
@@ -193,6 +194,7 @@ def local_cli_version(command: str, timeout: float = 60.0) -> str:
             timeout=timeout,
             check=False,
             shell=False,
+            **no_window_kwargs(),
         )
     except Exception:
         return ""

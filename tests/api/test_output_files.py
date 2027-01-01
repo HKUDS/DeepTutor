@@ -244,3 +244,22 @@ def test_absolute_parent_and_symlink_escapes_are_rejected(tmp_path: Path) -> Non
     link.parent.mkdir(parents=True, exist_ok=True)
     link.symlink_to(external)
     assert service.resolve_public_output_path(link.absolute()) is None
+
+
+def test_generated_html_output_is_served_in_a_script_free_sandbox(output_app) -> None:
+    relative_path = "workspace/chat/chat/session-1/exec/report.html"
+    alice = TokenPayload(username="alice", role="user", user_id="u_alice")
+    client, _admin_root, users_root = output_app({"alice-token": alice})
+    _write_output(
+        users_root / "u_alice",
+        relative_path,
+        b"<!doctype html><script>fetch('/api/auth/status')</script>",
+    )
+
+    with client:
+        client.cookies.set("dt_token", "alice-token")
+        response = client.get(f"/files/outputs/{relative_path}")
+
+    assert response.status_code == 200
+    assert response.headers["content-security-policy"] == "sandbox"
+    assert response.headers["x-content-type-options"] == "nosniff"

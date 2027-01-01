@@ -91,7 +91,46 @@ class TopicGenerationLimits(BaseModel):
         return self
 
 
+class TopicMaterialLimits(BaseModel):
+    """Text indexed for tutoring, independent of route generation."""
+
+    max_chapter_chars: int = Field(default=24_000, ge=1)
+    # Previously a 240k constant was declared but never applied. Leave the
+    # shared total as the only whole-book ceiling unless configured.
+    max_book_chars: int | None = Field(default=None, ge=1)
+    max_notebook_chars: int = Field(default=120_000, ge=1)
+    max_total_chars: int = Field(default=600_000, ge=1)
+    max_chapters_per_book: int = Field(default=40, ge=1)
+
+
+class BookInputLimits(BaseModel):
+    """Reference count and text budget per source group for book creation."""
+
+    max_source_refs: int = Field(default=32, ge=1)
+    max_source_chars: int = Field(default=80_000, ge=1)
+
+
+class BookEvidenceLimits(BaseModel):
+    """Source text kept by exploration and passed to each writing stage."""
+
+    record_chunk_chars: int = Field(default=3000, ge=1)
+    max_report_chunks: int = Field(default=96, ge=1)
+    kb_chunk_chars: int = Field(default=1200, ge=1)
+    summary_chunks: int = Field(default=24, ge=1)
+    summary_chunk_chars: int = Field(default=320, ge=1)
+    spine_chunks: int = Field(default=18, ge=1)
+    spine_chunk_chars: int = Field(default=280, ge=1)
+    section_outline_chars: int = Field(default=1800, ge=1)
+    section_chunks: int = Field(default=8, ge=1)
+    subsection_chunks: int = Field(default=3, ge=1)
+    subsection_chunk_chars: int = Field(default=320, ge=1)
+
+
 class LimitsSettings(BaseSettings):
+    topic_materials: TopicMaterialLimits = Field(default_factory=TopicMaterialLimits)
+    book_evidence: BookEvidenceLimits = Field(default_factory=BookEvidenceLimits)
+    book_inputs: BookInputLimits = Field(default_factory=BookInputLimits)
+
     # The `DEEPTUTOR_LIMITS__` prefix, not a bare `DEEPTUTOR_`, is what makes the
     # nested name read DEEPTUTOR_LIMITS__TOPIC_GENERATION__MAX_SOURCES:
     # pydantic-settings builds env names from prefix + field path, and "limits"

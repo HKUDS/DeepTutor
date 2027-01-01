@@ -469,6 +469,7 @@ def _run_managed_process_threaded(
         stderr=subprocess.PIPE,
         bufsize=0,
         text=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
 
     def _reader(stream: Any, capture: _BoundedTextCapture) -> None:

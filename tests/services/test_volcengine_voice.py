@@ -44,7 +44,8 @@ def event(code=0, data=None):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stop_early", [False, True])
-async def test_streams_aligned_pcm_before_completion_and_closes(monkeypatch, stop_early):
+@pytest.mark.parametrize("fmt", ["pcm", "mp3"])
+async def test_streams_requested_format_before_completion_and_closes(monkeypatch, stop_early, fmt):
     release = asyncio.Event()
     closed = asyncio.Event()
 
@@ -63,18 +64,25 @@ async def test_streams_aligned_pcm_before_completion_and_closes(monkeypatch, sto
         params = json.loads(request.content)["req_params"]
         requests.append(params["text"])
         assert params["speaker"] == "zh_female_vv_uranus_bigtts"
-        assert params["audio_params"] == {"format": "pcm", "sample_rate": 24000, "speech_rate": 25}
+        assert params["audio_params"] == {
+            "format": fmt,
+            "sample_rate": 24000 if fmt == "pcm" else 16000,
+            "speech_rate": 25,
+        }
         return httpx.Response(200, stream=AudioStream())
 
     transport(monkeypatch, handle)
     config = tts(response_format="mp3", sample_rate=16000, speed=1.25)
-    stream = VolcengineTTSAdapter().stream_pcm("hello", config)
+    adapter = VolcengineTTSAdapter()
+    stream = (
+        adapter.stream_pcm("hello", config) if fmt == "pcm" else adapter.stream_mp3("hello", config)
+    )
     try:
         async with asyncio.timeout(3):
-            assert await anext(stream) == b"12"
+            assert await anext(stream) == (b"12" if fmt == "pcm" else b"123")
         if not stop_early:
             release.set()
-            assert [chunk async for chunk in stream] == [b"3456"]
+            assert [chunk async for chunk in stream] == ([b"3456"] if fmt == "pcm" else [b"456"])
     finally:
         await stream.aclose()
     assert closed.is_set()

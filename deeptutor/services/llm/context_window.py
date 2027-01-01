@@ -215,7 +215,9 @@ KNOWN_CONTEXT_WINDOWS: dict[str, int] = {
 }
 
 
-def known_context_window(model: str) -> int | None:
+def known_context_window(
+    model: str, *, binding: str | None = None, base_url: str | None = None
+) -> int | None:
     name = (model or "").strip().lower()
     if not name:
         return None
@@ -229,21 +231,33 @@ def known_context_window(model: str) -> int | None:
             return KNOWN_CONTEXT_WINDOWS[dated]
     from deeptutor.services.llm.models_dev_catalog import lookup_catalog_context_window
 
-    return lookup_catalog_context_window(model)
+    return lookup_catalog_context_window(model, binding=binding, base_url=base_url)
 
 
 def resolve_window_source(
-    *, model: str, context_window: Any = None, source: str | None = None
+    *,
+    model: str,
+    context_window: Any = None,
+    source: str | None = None,
+    binding: str | None = None,
+    base_url: str | None = None,
 ) -> str:
     """Report provenance without treating a guessed budget as measured capacity."""
     configured = configured_window_source(context_window, source)
     if configured != "default":
         return configured
-    return "known_model" if known_context_window(model) is not None else "default"
+    known = known_context_window(model, binding=binding, base_url=base_url)
+    return "known_model" if known is not None else "default"
 
 
 def resolve_chat_window(
-    *, model: str, global_window: int, context_window: Any = None, source: str | None = None
+    *,
+    model: str,
+    global_window: int,
+    context_window: Any = None,
+    source: str | None = None,
+    binding: str | None = None,
+    base_url: str | None = None,
 ) -> tuple[int, str]:
     """Use the shared agent budget unless the deployment has a smaller limit.
 
@@ -252,7 +266,7 @@ def resolve_chat_window(
     cap the agent budget. Only a measured deployment or exact known ID can.
     """
     explicit = coerce_positive_int(context_window) if source == "metadata" else None
-    known = known_context_window(model)
+    known = known_context_window(model, binding=binding, base_url=base_url)
     ceiling = min(global_window, MAX_EFFECTIVE_CONTEXT_WINDOW)
     if explicit and explicit < ceiling and (not known or explicit <= known):
         return explicit, "metadata"
@@ -274,9 +288,11 @@ def default_context_window_for_model(
     *,
     model: str,
     max_tokens: Any = None,
+    binding: str | None = None,
+    base_url: str | None = None,
 ) -> int:
     """Return the fallback window used when no explicit model metadata exists."""
-    known = known_context_window(model)
+    known = known_context_window(model, binding=binding, base_url=base_url)
     if known is not None:
         return known
     # Output limits cannot tell us the input + output context capacity.
@@ -292,13 +308,17 @@ def resolve_effective_context_window(
     context_window: Any = None,
     model: str,
     max_tokens: Any = None,
+    binding: str | None = None,
+    base_url: str | None = None,
 ) -> int:
     """Resolve the bounded history-planning window for the current model."""
     configured = coerce_positive_int(context_window)
     if configured is not None:
         return min(configured, MAX_EFFECTIVE_CONTEXT_WINDOW)
     return min(
-        default_context_window_for_model(model=model, max_tokens=max_tokens),
+        default_context_window_for_model(
+            model=model, max_tokens=max_tokens, binding=binding, base_url=base_url
+        ),
         MAX_EFFECTIVE_CONTEXT_WINDOW,
     )
 

@@ -101,6 +101,7 @@ async def test_failed_repairs_restore_previous_compiled_candidate(
     assert captured["title"] == "原始标题"
     assert captured["code"]["content"] == "原始源码"
     assert captured["render"]["narrated"] is True
+    assert captured["render"]["narration"] == {"scenes": 1, "voiced": 1}
     if repair_error is not None:
         assert captured["render"]["attempts"][-1]["stage"] == "repair_interrupted"
     assert (tmp_path / "turn" / "source" / "Lesson.tsx").read_text(encoding="utf-8") == "原始源码"

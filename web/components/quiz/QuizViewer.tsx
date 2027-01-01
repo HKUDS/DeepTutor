@@ -115,6 +115,9 @@ type AnswerState = {
   typed: string;
   submitted: boolean;
   images: AnswerImage[];
+  restoredVerdict?: QuizVerdict | null;
+  quizAttemptId?: string;
+  submissionId?: string;
 };
 
 const EMPTY_ANSWER: AnswerState = {
@@ -203,7 +206,8 @@ function resolveObjectiveChoiceKey(question: QuizQuestion): string {
   return resolveChoiceAnswerKey(question.correct_answer, question.options);
 }
 
-function isAnswerCorrect(question: QuizQuestion, answer: AnswerState): boolean {
+/** Null means the numeric labels could not be paired. */
+function matchAnswer(question: QuizQuestion, answer: AnswerState): boolean | null {
   const userAnswer = getUserAnswer(question, answer);
   if (!userAnswer) return false;
   const correct = question.correct_answer.trim();
@@ -225,10 +229,9 @@ function isAnswerCorrect(question: QuizQuestion, answer: AnswerState): boolean {
     return userAnswer.toLowerCase() === correctTF;
   }
   // Numeric keys also accept other notations ("1.250,50" for "1250.50").
-  return (
-    sameAnswerText(userAnswer, correct) ||
-    numericEquivalent(userAnswer, correct).correct
-  );
+  if (sameAnswerText(userAnswer, correct)) return true;
+  const numeric = numericEquivalent(userAnswer, correct);
+  return numeric.unresolvedLabels ? null : numeric.correct;
 }
 
 /**
@@ -265,8 +268,12 @@ function getAssessment(
   if ((isMultipleChoice(question) || isMultipleSelect(question)) && !objective && !verdict?.final) {
     return { is_correct: false, result: "ungraded" as const };
   }
+  const match = matchAnswer(question, answer);
+  if (isFillInBlankQuizQuestion(question.question_type) && match === null && !verdict?.final) {
+    return { is_correct: false, result: "ungraded" as const };
+  }
   return resolveQuizAssessment({
-    exactCorrect: isAnswerCorrect(question, answer),
+    exactCorrect: match === true,
     objective,
     hasImages: answer.images.length > 0,
     verdict,
@@ -292,13 +299,14 @@ export default function QuizViewer({
   const followupThreads = useAllFollowupThreads();
   const [idx, setIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<number, AnswerState>>({});
+  const editedAnswersRef = useRef(new Set<number>());
   const lastReportedSignatureRef = useRef("");
 
   const [entryIds, setEntryIds] = useState<Record<string, number>>({});
-  const entryIdsRef = useRef(entryIds);
-  useEffect(() => {
-    entryIdsRef.current = entryIds;
-  }, [entryIds]);
+  const pendingSubmissions = useRef(new Map<
+    string,
+    { id: string; saved: Promise<{ entryId: number; attemptId: string } | undefined> }
+  >());
   const [bookmarked, setBookmarked] = useState<Record<string, boolean>>({});
   // Captured from the notebook entry on lookup so QuizFollowupTabBody
   // can hydrate prior chat history when the follow-up tab opens.
@@ -339,11 +347,13 @@ export default function QuizViewer({
   );
 
   const updateAnswer = useCallback(
-    (patch: Partial<AnswerState>) =>
+    (patch: Partial<AnswerState>) => {
+      editedAnswersRef.current.add(idx);
       setAnswers((prev) => ({
         ...prev,
         [idx]: { ...(prev[idx] ?? EMPTY_ANSWER), ...patch },
-      })),
+      }));
+    },
     [idx],
   );
 
@@ -376,53 +386,54 @@ export default function QuizViewer({
               previewUrl: null,
             }),
           );
-          if (
-            questionIndex !== undefined &&
-            (entry.user_answer || persistedImages.length > 0)
-          ) {
+          const storedVerdict = parseQuizVerdict(entry.ai_verdict);
+          if (questionIndex !== undefined &&
+              !editedAnswersRef.current.has(questionIndex) &&
+              (entry.user_answer || persistedImages.length > 0)) {
+            const restoredAnswer: AnswerState = {
+              ...EMPTY_ANSWER,
+              selected: entry.user_answer || null,
+              typed: entry.user_answer || "",
+              images: persistedImages,
+              restoredVerdict: storedVerdict,
+              quizAttemptId: entry.quiz_attempt_id ?? undefined,
+              submitted: true,
+            };
             setAnswers((prev) => {
               if (prev[questionIndex]?.submitted) return prev;
-              return {
-                ...prev,
-                [questionIndex]: {
-                  ...EMPTY_ANSWER,
-                  selected: entry.user_answer || null,
-                  typed: entry.user_answer || "",
-                  images: persistedImages,
-                  submitted: true,
-                },
-              };
+              return { ...prev, [questionIndex]: restoredAnswer };
             });
-          }
-          // Rehydrate the AI judgment so the learner can keep reading
-          // it across page refreshes. We only overwrite when local state
-          // is still empty so an in-flight judge run isn't clobbered.
-          const storedVerdict = parseQuizVerdict(entry.ai_verdict);
-          if (
-            questionIndex !== undefined &&
-            ((entry.ai_judgment && entry.ai_judgment.length > 0) ||
-              storedVerdict)
-          ) {
-            setJudgments((prev) => {
-              const current = prev[questionIndex];
-              if (current?.text || current?.isStreaming) return prev;
-              return {
-                ...prev,
-                [questionIndex]: {
-                  text: entry.ai_judgment ?? "",
-                  isStreaming: false,
-                  error: null,
-                  verdict: storedVerdict,
-                },
-              };
-            });
+            // Older upserts could clear the verdict but retain another
+            // attempt's prose. It cannot be attributed on a neutral binding.
+            const question = questions[questionIndex];
+            const legacyUnbound =
+              !storedVerdict &&
+              entry.result === "ungraded" &&
+              question &&
+              isFillInBlankQuizQuestion(question.question_type) &&
+              matchAnswer(question, restoredAnswer) === null;
+            if (!legacyUnbound && (entry.ai_judgment || storedVerdict)) {
+              setJudgments((prev) => {
+                const current = prev[questionIndex];
+                if (current?.text || current?.isStreaming) return prev;
+                return {
+                  ...prev,
+                  [questionIndex]: {
+                    text: entry.ai_judgment ?? "",
+                    isStreaming: false,
+                    error: null,
+                    verdict: storedVerdict,
+                  },
+                };
+              });
+            }
           }
         }
       } catch {
         /* entry may not exist yet */
       }
     },
-    [turnId],
+    [questions, turnId],
   );
 
   useEffect(() => {
@@ -506,6 +517,7 @@ export default function QuizViewer({
   const canAttachImage = isFillBlank || !isGradable;
   const currentUserAnswer = q ? getUserAnswer(q, ans) : "";
   const canShowCorrectness = isGradable && currentUserAnswer.length > 0;
+  const currentJudgment = judgments[idx];
 
   const isCorrect = useMemo(() => {
     // An image-only fill-in-the-blank answer needs the multimodal AI judge;
@@ -520,7 +532,8 @@ export default function QuizViewer({
     ? getAssessment(q, ans, judgments[idx]?.verdict).result
     : undefined;
 
-  // Reported once per set of answers, with the submit-time grade: each post
+  // Reported once per set of answers, using the submit-time grade or restored
+  // verdict: each post
   // adds a ``[Quiz Performance]`` chat message, so a verdict that arrives
   // later is stored through the entry PATCH only (the server keeps it).
   const submittedResults = useMemo(
@@ -538,7 +551,7 @@ export default function QuizViewer({
             correct_answer: question.correct_answer,
             explanation: question.explanation ?? "",
             difficulty: question.difficulty ?? "",
-            ...getAssessment(question, answer, null),
+            ...getAssessment(question, answer, answer.restoredVerdict),
           },
         ];
       }),
@@ -604,6 +617,7 @@ export default function QuizViewer({
           difficulty: question.difficulty ?? "",
           user_answer: getUserAnswer(question, answer),
           user_answer_images: imagePayload,
+          start_quiz_attempt: true,
           ...getAssessment(question, answer, null),
         });
         setEntryIds((prev) => ({ ...prev, [key]: entry.id }));
@@ -616,7 +630,7 @@ export default function QuizViewer({
         if (persisted.length > 0) {
           setAnswers((prev) => {
             const current = prev[questionIndex];
-            if (!current) return prev;
+            if (!current || current.submissionId !== answer.submissionId) return prev;
             const byId = new Map(persisted.map((image) => [image.id, image]));
             const nextImages = current.images.map((image) => {
               const match = byId.get(image.id);
@@ -634,6 +648,9 @@ export default function QuizViewer({
             };
           });
         }
+        if (entry.quiz_attempt_id) {
+          return { entryId: entry.id, attemptId: entry.quiz_attempt_id };
+        }
       } catch {
         /* best-effort */
       }
@@ -643,15 +660,24 @@ export default function QuizViewer({
 
   const handleSubmit = () => {
     if (ans.submitted || !q) return;
-    const newAnswer = { ...(answers[idx] ?? EMPTY_ANSWER), submitted: true };
-    updateAnswer({ submitted: true });
-    void upsertSingleQuestion(q, newAnswer, idx);
+    const key = getQuestionKey(q, idx);
+    const id = randomUuid();
+    const newAnswer = { ...ans, submitted: true, submissionId: id };
+    updateAnswer(newAnswer);
+    // Keep explicit submissions in order even when an earlier image upload
+    // is still pending. A judge captures this particular save, not the latest ID.
+    const previous = pendingSubmissions.current.get(key)?.saved ?? Promise.resolve();
+    const saved = previous.then(() => upsertSingleQuestion(q, newAnswer, idx));
+    pendingSubmissions.current.set(key, { id, saved });
   };
 
   const handleReset = () => {
     // Reset typed/selected state but keep an attached image so the learner
     // doesn't have to re-upload it when retrying.
-    updateAnswer({ selected: null, typed: "", submitted: false });
+    updateAnswer({
+      selected: null, typed: "", submitted: false, restoredVerdict: null,
+      quizAttemptId: undefined, submissionId: undefined,
+    });
     setJudgments((prev) => {
       const next = { ...prev };
       delete next[idx];
@@ -732,6 +758,11 @@ export default function QuizViewer({
     const answer = answers[idx] ?? EMPTY_ANSWER;
     const userAnswer = getUserAnswer(q, answer);
     if (!userAnswer && answer.images.length === 0) return;
+    const key = getQuestionKey(q, idx);
+    const submission = pendingSubmissions.current.get(key);
+    const entry = answer.submissionId
+      ? (submission?.id === answer.submissionId ? submission.saved : Promise.resolve(undefined))
+      : Promise.resolve({ entryId: entryIds[key], attemptId: answer.quizAttemptId });
 
     // Cancel any in-flight judge for this question before starting a new run.
     const existing = judgeHandlesRef.current.get(idx);
@@ -801,27 +832,33 @@ export default function QuizViewer({
           // Persist the AI judgment text on the notebook entry so it
           // survives a page refresh. Best-effort — a failed write just
           // means the next reload won't have the judgment cached.
-          // Read the id now: the submit upsert may have landed after the
-          // learner clicked the judge button.
-          const key = q ? getQuestionKey(q, idx) : "";
-          const eId = key ? entryIdsRef.current[key] : undefined;
-          if (eId && (finalText.trim().length > 0 || verdict)) {
+          if (finalText.trim().length > 0 || verdict) {
             const assessment = q ? getAssessment(q, answer, verdict) : null;
-            void updateNotebookEntry(eId, {
-              ai_judgment: finalText,
-              // A final verdict sends an explicit result so a re-judge
-              // replaces the previous one; the server derives ``resolved``
-              // from it. An unsure verdict is no grade: it keeps the stored
-              // one instead of turning a judged-correct answer into a mistake.
-              ...(verdict ? { ai_verdict: verdict } : {}),
-              ...(verdict?.final && assessment
+            // Preserve completed prose from a text-only judge response without
+            // treating it as a grade or confusing it with legacy orphaned text.
+            const storedVerdict: QuizVerdict | null = verdict ?? (
+              q && isFillInBlankQuizQuestion(q.question_type) && matchAnswer(q, answer) === null
                 ? {
-                    is_correct: assessment.is_correct,
-                    result:
-                      assessment.result ??
-                      (assessment.is_correct ? "correct" : "incorrect"),
+                    result: "ungraded", is_correct: null, final: false,
+                    confidence: 0, steps: [], reason: "missing_verdict",
                   }
-                : {}),
+                : null
+            );
+            void entry.then((target) => {
+              if (target?.entryId === undefined) return;
+              return updateNotebookEntry(target.entryId, {
+                ...(target.attemptId ? { quiz_attempt_id: target.attemptId } : {}),
+                ai_judgment: finalText,
+                ...(storedVerdict ? { ai_verdict: storedVerdict } : {}),
+                ...(verdict?.final && assessment
+                  ? {
+                      is_correct: assessment.is_correct,
+                      result:
+                        assessment.result ??
+                        (assessment.is_correct ? "correct" : "incorrect"),
+                    }
+                  : {}),
+              });
             }).catch(() => {});
           }
         },
@@ -838,7 +875,7 @@ export default function QuizViewer({
       },
     );
     judgeHandlesRef.current.set(idx, handle);
-  }, [answers, idx, language, q]);
+  }, [answers, entryIds, idx, language, q]);
 
   const handleStopAiJudge = useCallback(() => {
     judgeHandlesRef.current.get(idx)?.cancel();
@@ -1370,6 +1407,21 @@ export default function QuizViewer({
           </div>
         )}
 
+        {ans.submitted &&
+          isFillBlank &&
+          judgedResult === "ungraded" &&
+          (currentJudgment?.isStreaming ||
+            (!currentJudgment?.text && !currentJudgment?.error && !currentJudgment?.verdict)) &&
+          matchAnswer(q, ans) === null && (
+            <div role="status" className="mt-3 rounded-lg bg-[var(--muted)] px-3 py-2 text-[12px]">
+              <p className="font-semibold">{t("Not Graded")}</p>
+              <p className="text-[var(--muted-foreground)]">
+                {currentJudgment?.isStreaming
+                  ? t("Judging...")
+                  : t("Review your answer and retry, or use AI Judge.")}
+              </p>
+            </div>
+          )}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {!ans.submitted ? (
             <button

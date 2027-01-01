@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from deeptutor.capabilities.audio_overview.request_config import AudioOverviewRequestConfig
 from deeptutor.utils.json_parser import parse_json_response
+from deeptutor.utils.process import no_window_kwargs
 
 
 class AudioOverviewError(ValueError):
@@ -312,6 +313,7 @@ def _run_ffmpeg_sync(
             stderr=subprocess.PIPE,
             timeout=timeout,
             check=False,
+            **no_window_kwargs(),
         )
     except FileNotFoundError as exc:
         raise AudioOverviewError("ffmpeg is required to join this speech format.") from exc
@@ -334,6 +336,7 @@ async def _run_ffmpeg(
             stdin=asyncio.subprocess.PIPE if stdin_data is not None else asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE if capture_stdout else asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.PIPE,
+            **no_window_kwargs(),
         )  # nosec B603 - fixed ffmpeg binary and argv, no shell
     except FileNotFoundError as exc:
         raise AudioOverviewError("ffmpeg is required to join this speech format.") from exc

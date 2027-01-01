@@ -1,6 +1,7 @@
 import type { AttachmentLimits } from "@/lib/attachment-limits";
 import {
   classifyFile,
+  isHeifFilename,
   isSvgFilename,
   isZipFilename,
 } from "@/lib/doc-attachments";
@@ -79,13 +80,14 @@ export async function fileToPendingAttachment(
 ): Promise<PendingAttachment> {
   const raw = await readFileAsDataUrl(file);
   const svg = isSvgFilename(file.name) || file.type === "image/svg+xml";
-  const isImage = !svg && file.type.startsWith("image/");
+  const heif = isHeifFilename(file.name);
+  const isImage = !svg && (file.type.startsWith("image/") || heif);
   return {
     type: isImage ? "image" : "file",
     filename: file.name,
     base64: extractBase64FromDataUrl(raw),
     previewUrl: isImage || svg ? raw : undefined,
     size: file.size,
-    mimeType: file.type || undefined,
+    mimeType: file.type || (heif ? "image/heic" : undefined),
   };
 }

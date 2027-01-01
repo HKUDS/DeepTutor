@@ -42,6 +42,11 @@ class BuildResult:
     frames: list[dict] = field(default_factory=list)
     scene_lengths: list[int] | None = None
 
+    @property
+    def seconds(self) -> int:
+        """Playing time, from the last frame the check sampled (30 fps)."""
+        return round((max((f.get("frame", 0) for f in self.frames), default=0) + 1) / 30)
+
 
 def runtime_dir() -> Path:
     """Where the npm packages live; ``DEEPTUTOR_REMOTION_RUNTIME`` overrides the default."""

@@ -124,6 +124,11 @@ export class UnifiedTurnClient {
     return this.connectionState === "connected";
   }
 
+  /** The live turn id and sequence the runtime last accepted. */
+  get cursor(): { turnId: string | null; afterSeq: number } {
+    return this.runtime.cursor;
+  }
+
   setResumeState(turnId: string | null, seq: number): void {
     this.runtime.setResumeCursor(turnId, seq);
   }
