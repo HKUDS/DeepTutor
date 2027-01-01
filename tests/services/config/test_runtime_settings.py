@@ -707,7 +707,9 @@ def test_chat_attachment_limits_defaults_and_clamping(tmp_path: Path) -> None:
     assert system["chat_attachment_max_file_mb"] == 20
     assert system["chat_attachment_max_total_mb"] == 25
     assert system["chat_attachment_max_chars_per_doc"] == 200_000
-    assert system["chat_attachment_max_chars_total"] == 150_000
+    assert system["chat_attachment_max_chars_total"] == 400_000
+    service.save_system({"chat_attachment_max_chars_total": 150_000})
+    assert service.load_system()["chat_attachment_max_chars_total"] == 150_000
 
     # Total below the per-file cap is contradictory — lifted to match.
     saved = service.save_system(

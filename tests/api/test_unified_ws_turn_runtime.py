@@ -1061,13 +1061,57 @@ async def test_regenerate_reuses_snapshot_or_override_llm_selection(tmp_path) ->
     }
 
 
+def _pictured_document(kind, body):
+    from io import BytesIO
+
+    from PIL import Image
+
+    picture = BytesIO()
+    Image.new("RGB", (512, 512), "red").save(picture, format="PNG")
+    picture.seek(0)
+    output = BytesIO()
+    if kind == "docx":
+        from docx import Document
+
+        document = Document()
+        document.add_paragraph(body)
+        document.add_picture(picture)
+    else:
+        from pptx import Presentation
+
+        document = Presentation()
+        slide = document.slides.add_slide(document.slide_layouts[6])
+        slide.shapes.add_textbox(0, 0, 100000, 100000).text = body
+        slide.shapes.add_picture(picture, 0, 100000)
+    document.save(output)
+    return output.getvalue()
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("capability", ["chat", "deep_solve"])
 @pytest.mark.parametrize("resend", [False, True])
-async def test_replay_keeps_stored_document_text(monkeypatch, tmp_path, capability, resend):
+@pytest.mark.parametrize(
+    "kind,per_doc,total,tighten",
+    [
+        ("txt", 200000, 150000, False),
+        ("txt", 10, 20, False),
+        ("docx", 75, 2000, False),
+        ("pptx", 75, 2000, False),
+        ("docx", 200000, 150000, False),
+        ("pptx", 200000, 150000, False),
+        ("txt", 10, 20, True),
+        ("zip", 200000, 150000, True),
+        ("docx", 75, 2000, True),
+        ("pptx", 75, 2000, True),
+    ],
+)
+async def test_replay_keeps_stored_document_text(
+    monkeypatch, tmp_path, capability, resend, kind, per_doc, total, tighten
+):
     import base64
 
     from deeptutor.services.storage.attachment_store import LocalDiskAttachmentStore
+    from deeptutor.utils import document_extractor
 
     files = LocalDiskAttachmentStore(root=tmp_path / "files")
     monkeypatch.setattr("deeptutor.services.storage.get_attachment_store", lambda: files)
@@ -1085,27 +1129,58 @@ async def test_replay_keeps_stored_document_text(monkeypatch, tmp_path, capabili
     _patch_turn_services(monkeypatch, Capture)
     db = tmp_path / "history.db"
     runtime = TurnRuntimeManager(SQLiteSessionStore(db_path=db))
-    session, turn = await runtime.start_turn(
-        {
+
+    limits = (20_000_000, 25_000_000, per_doc, total)
+    monkeypatch.setattr(document_extractor, "_current_limits", lambda: limits)
+    duplicates = kind == "txt" and per_doc > 10
+    if kind == "zip":
+        from io import BytesIO
+        from zipfile import ZipFile
+
+        data = BytesIO()
+        with ZipFile(data, "w") as archive:
+            archive.writestr("notes.txt", b"a" * 12_000)
+        uploads = [
+            ("one", "notes.zip", data.getvalue()),
+            ("two", "book.txt", b"b" * 9_980),
+            ("three", "solution.txt", b"Answer is 42."),
+        ]
+    elif duplicates:
+        uploads = [("one", "notes.txt", b"Optics"), ("two", "notes.txt", b"Algebra")]
+    elif kind == "txt":
+        uploads = [("one", "notes.txt", b"a" * 50)]
+    else:
+        body = "a" * (149950 if total == 150000 else 20)
+        uploads = [("one", f"notes.{kind}", _pictured_document(kind, body))]
+
+    def request():
+        return {
             "content": "Compare these.",
             "capability": capability,
             "attachments": [
                 {
                     "type": "file",
                     "id": key,
-                    "filename": "notes.txt",
+                    "filename": filename,
                     "base64": base64.b64encode(text).decode(),
                 }
-                for key, text in [("one", b"Optics"), ("two", b"Algebra")]
+                for key, filename, text in uploads
             ],
         }
-    )
+
+    session, turn = await runtime.start_turn(request())
     async for _ in runtime.subscribe_turn(turn["id"], after_seq=0):
         pass
 
     store = SQLiteSessionStore(db_path=db)
     saved = await store.get_last_message(session["id"], role="user")
-    assert all(a["extracted_text"] and not a["base64"] for a in saved["attachments"])
+    docs = [a for a in saved["attachments"] if a["type"] == "file"]
+    assert len(docs) == len(uploads)
+    assert all(a["extracted_text"] and not a["base64"] for a in docs)
+    if kind in {"docx", "pptx"}:
+        assert "embedded images from this file" in docs[0]["extracted_text"]
+    if tighten:
+        limits = (*limits[:2], 10_000, 20_000) if kind == "zip" else (*limits[:2], 7, 12)
     runtime = TurnRuntimeManager(store)
     _, retry = await runtime.regenerate_last_turn(
         session["id"], overrides={"replay_snapshot": True} if resend else None
@@ -1114,11 +1189,25 @@ async def test_replay_keeps_stored_document_text(monkeypatch, tmp_path, capabili
         pass
 
     first, replay = captured
+    if tighten:
+        _, fresh = await runtime.start_turn(request())
+        async for _ in runtime.subscribe_turn(fresh["id"], after_seq=0):
+            pass
+        assert replay != first
+        if kind == "zip":
+            if capability == "chat":
+                assert replay[1]["at-three"] == "Answer is 42."
+            else:
+                assert "[File: solution.txt]\nAnswer is 42." in replay[0]
+        assert replay == captured[2]
+        return
+    assert replay == first
+    if not duplicates:
+        return
     if capability == "chat":
         assert first[1] == {"at-one": "Optics", "at-two": "Algebra"}
     else:
         assert "[File: notes.txt]\nOptics\n\n[File: notes.txt]\nAlgebra" in first[0]
-    assert replay == first
 
 
 @pytest.mark.asyncio
@@ -1891,6 +1980,68 @@ def _patch_turn_services(monkeypatch, orchestrator) -> None:
     monkeypatch.setattr("deeptutor.runtime.orchestrator.ChatOrchestrator", orchestrator)
     monkeypatch.setattr("deeptutor.services.skill.get_skill_service", _fake_skill_service)
     monkeypatch.setattr("deeptutor.services.persona.get_persona_service", _fake_persona_service)
+
+
+@pytest.mark.asyncio
+async def test_attachment_delivery_survives_turn_and_replay(monkeypatch, tmp_path) -> None:
+    import base64
+
+    from deeptutor.services.config.runtime_settings import RuntimeSettingsService
+    from deeptutor.services.storage.attachment_store import LocalDiskAttachmentStore
+
+    settings = RuntimeSettingsService(tmp_path / "settings", process_env={})
+    monkeypatch.setattr(
+        "deeptutor.services.config.runtime_settings.get_runtime_settings_service", lambda: settings
+    )
+    store = SQLiteSessionStore(tmp_path / "chat_history.db")
+    runtime = TurnRuntimeManager(store)
+    text = "hello" * 39_000
+
+    class FakeOrchestrator:
+        async def handle(self, context):
+            assert context.metadata["source_index"]["at-doc"] == text
+            yield StreamEvent(type=StreamEventType.DONE, source="chat")
+
+    _patch_turn_services(monkeypatch, FakeOrchestrator)
+    monkeypatch.setattr(
+        "deeptutor.services.storage.get_attachment_store",
+        lambda: LocalDiskAttachmentStore(root=tmp_path / "attachments"),
+    )
+    session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "Summarize",
+            "capability": "chat",
+            "attachments": [
+                {
+                    "id": "doc",
+                    "type": "file",
+                    "filename": "notes.txt",
+                    "base64": base64.b64encode(text.encode()).decode(),
+                }
+            ],
+        }
+    )
+    events = [event async for event in runtime.subscribe_turn(turn["id"], after_seq=0)]
+    done = next(event for event in events if event["type"] == "done")
+    detail = await store.get_session_with_messages(session["id"])
+    user = next(m for m in detail["messages"] if m["role"] == "user")
+    assert "_delivery" not in user["attachments"][0]
+    assert done["metadata"]["status"] == "completed"
+    assert (
+        done["metadata"]["attachment_delivery"]
+        == user["metadata"]["attachment_delivery"]
+        == [
+            {
+                "filename": "notes.txt",
+                "chars": 195_000,
+                "original_chars": 195_000,
+                "preview_chars": 2000,
+                "images": 0,
+                "skipped_images": 0,
+            }
+        ]
+    )
 
 
 @pytest.mark.asyncio

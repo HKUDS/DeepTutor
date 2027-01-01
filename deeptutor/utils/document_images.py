@@ -193,6 +193,16 @@ class ImageCollection:
     skipped_budget: int = 0
     skipped_page_budget: int = 0
 
+    @property
+    def total(self) -> int:
+        return (
+            len(self.images)
+            + self.skipped_vector
+            + self.skipped_other
+            + self.skipped_budget
+            + self.skipped_page_budget
+        )
+
     def summary_note(self) -> str:
         """One-line note for the extracted text describing what was dropped."""
         parts: list[str] = []

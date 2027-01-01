@@ -1,4 +1,4 @@
-"""Configured parser integration for chat PDF attachments."""
+"""Chat attachment delivery metadata and configured PDF parsing."""
 
 from __future__ import annotations
 
@@ -16,6 +16,8 @@ from deeptutor.services.config.runtime_settings import get_chat_attachment_limit
 from deeptutor.services.storage import AttachmentStore
 from deeptutor.utils.document_images import find_markers
 
+from .source_inventory import source_preview
+
 logger = logging.getLogger(__name__)
 _PDF_PAGE_HEADER = re.compile(r"--- Page (\d+) ---")
 
@@ -30,6 +32,23 @@ def _stored_pdf_digest(path: Path) -> str | None:
     except OSError:
         pass  # Let the configured parser handle unreadable or missing files.
     return None
+
+
+def attachment_delivery_metadata(
+    records: Iterable[dict[str, Any]], *, chat: bool
+) -> dict[str, Any]:
+    """Move final counts into user metadata, without copying source text or parser errors."""
+    files = []
+    for record in records:
+        delivery = record.pop("_delivery", None)
+        if delivery is None:
+            continue
+        if chat:
+            # Quota notices and image annotations are not source characters.
+            source = record.get("extracted_text", "")[: delivery["chars"]]
+            _, delivery["preview_chars"] = source_preview(source)
+        files.append(delivery)
+    return {"attachment_delivery": files} if files else {}
 
 
 async def parse_chat_pdf_attachments(
@@ -65,6 +84,19 @@ async def parse_chat_pdf_attachments(
         filename = str(record.get("filename") or "")
         if not filename.lower().endswith(".pdf"):
             continue
+        fallback_text = str(record.get("extracted_text") or "").strip()
+        delivery = record["_delivery"] = dict(
+            record.get("_delivery")
+            or {
+                "filename": filename,
+                "chars": len(fallback_text),
+                "images": 0,
+                "skipped_images": 0,
+            }
+        )
+        remaining = limits.max_chars_total - total_chars
+        cap = max(0, min(limits.max_chars_per_doc, remaining))
+        limit_reason = "turn_limit" if remaining < limits.max_chars_per_doc else "document_limit"
         attachment_id = str(record.get("id") or "")
         if on_progress:
             on_progress(attachment_id, "submitting", "Submitting to the configured document parser")
@@ -75,11 +107,12 @@ async def parse_chat_pdf_attachments(
         )
         error = ""
         text = ""
-        fallback_text = str(record.get("extracted_text") or "").strip()
-        if path is None:
-            error = "stored attachment could not be found for configured parsing"
-        elif limits.max_chars_total - total_chars <= 0:
+        if delivery.get("reason") == "size_limit":
+            error = "attachment size limit exceeded"
+        elif not cap:
             error = "total extracted-text quota exceeded"
+        elif path is None:
+            error = "stored attachment could not be found for configured parsing"
         else:
             try:
                 parser = get_parse_service()
@@ -115,7 +148,9 @@ async def parse_chat_pdf_attachments(
                 logger.info("Configured parser failed for chat PDF %s: %s", filename, exc)
                 error = str(exc)
         if text:
-            cap = min(limits.max_chars_per_doc, limits.max_chars_total - total_chars)
+            delivery.pop("reason", None)
+            delivery["original_chars"] = len(text)
+            source_cap = cap
             image_locations = _pdf_image_locations(fallback_text, text)
             if image_locations:
                 # Reserve room for the original page-to-image mapping even if
@@ -126,11 +161,15 @@ async def parse_chat_pdf_attachments(
                         break
                     note += "\n" + location
                 if note != "\n\n[Embedded image locations in original PDF]":
-                    text = text[: cap - len(note)] + note
+                    source_cap -= len(note)
+                    text = text[:source_cap] + note
                 else:
                     text = text[:cap]
             elif len(text) > cap:
                 text = text[:cap] + f"... (truncated, {len(text)} chars total; chat quota hit)"
+            delivery["chars"] = min(delivery["original_chars"], source_cap)
+            if delivery["chars"] < delivery["original_chars"]:
+                delivery["reason"] = limit_reason
             record["extracted_text"] = text
             record["extracted_chars"] = len(text)
             record.pop("extraction_error", None)
@@ -138,11 +177,22 @@ async def parse_chat_pdf_attachments(
             total_chars += len(text)
             phase = "completed"
             detail = "Document parsing completed"
-        elif fallback_text:
+        elif fallback_text and cap:
             # A configured cloud/local engine can be temporarily unavailable.
             # Preserve usable native text rather than turning a readable PDF
             # into a failed attachment; the parser error remains observable.
+            # Earlier PDFs can grow when parsed, leaving less room for this fallback.
+            delivery["fallback"] = True
+            delivery.setdefault("original_chars", len(fallback_text))
+            available = min(len(fallback_text), delivery["chars"])
+            delivery["chars"] = min(available, cap)
             text = fallback_text
+            if available > cap:
+                delivery["reason"] = limit_reason
+                text = (
+                    fallback_text[:cap]
+                    + f"... (truncated, {delivery['original_chars']} chars total; chat quota hit)"
+                )
             record["extracted_text"] = text
             record["extracted_chars"] = len(text)
             record.pop("extraction_error", None)
@@ -151,6 +201,9 @@ async def parse_chat_pdf_attachments(
             phase = "fallback"
             detail = f"Configured parser failed; using local PDF text: {error}"
         else:
+            delivery["chars"] = 0
+            if delivery.get("reason") != "size_limit":
+                delivery["reason"] = "turn_limit" if not cap else "unreadable"
             record["extracted_text"] = ""
             record["extracted_chars"] = 0
             record["extraction_error"] = error
