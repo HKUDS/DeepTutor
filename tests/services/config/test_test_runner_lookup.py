@@ -79,22 +79,19 @@ def test_start_propagates_caller_context_to_worker(
     monkeypatch.setattr(test_runner_module.threading, "Thread", _RecordingThread)
     runner = ConfigTestRunner()
     seen: list[str | None] = []
-    monkeypatch.setattr(
-        runner, "_run_sync", lambda run, catalog: seen.append(_OWNER.get())
-    )
+    monkeypatch.setattr(runner, "_run_sync", lambda run, catalog: seen.append(_OWNER.get()))
 
-    token = _OWNER.set("u_admin")
-    try:
-        runner.start("llm", catalog={})
-    finally:
-        _OWNER.reset(token)
+    for owner in ("u_admin", "u_guest"):
+        token = _OWNER.set(owner)
+        try:
+            runner.start("llm", catalog={"owner": owner})
+        finally:
+            _OWNER.reset(token)
 
-    (thread,) = _RecordingThread.instances
-    assert _OWNER.get() is None
-    thread.target(*thread.args)
-    assert seen == ["u_admin"]
+    for thread in reversed(_RecordingThread.instances):
+        thread.target(*thread.args)
+        assert _OWNER.get() is None
+    assert seen == ["u_guest", "u_admin"]
 
 
-_OWNER: contextvars.ContextVar[str | None] = contextvars.ContextVar(
-    "test_owner", default=None
-)
+_OWNER: contextvars.ContextVar[str | None] = contextvars.ContextVar("test_owner", default=None)

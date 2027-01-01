@@ -97,9 +97,7 @@ class ConfigTestRunner:
         # user) into the worker thread; owner-scoped lookups inside the
         # test run resolve credentials for whoever triggered the test.
         ctx = contextvars.copy_context()
-        thread = threading.Thread(
-            target=ctx.run, args=(self._run_sync, run, resolved), daemon=True
-        )
+        thread = threading.Thread(target=ctx.run, args=(self._run_sync, run, resolved), daemon=True)
         thread.start()
         return run
 

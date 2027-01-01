@@ -168,6 +168,7 @@ class QuestionType(StrEnum):
     quiz-step prompt schema, and the normalizer / validator below."""
 
     CHOICE = "choice"
+    MULTIPLE_SELECT = "multiple_select"
     CONCEPT = "concept"
     FILL_IN_BLANK = "fill_in_blank"
     SHORT_ANSWER = "short_answer"
@@ -176,10 +177,44 @@ class QuestionType(StrEnum):
 
 
 _VALID_QUESTION_TYPES: frozenset[str] = frozenset(qt.value for qt in QuestionType)
-_TYPES_WITH_OPTIONS: frozenset[str] = frozenset({QuestionType.CHOICE.value})
+_TYPES_WITH_OPTIONS: frozenset[str] = frozenset(
+    {QuestionType.CHOICE.value, QuestionType.MULTIPLE_SELECT.value}
+)
 _VALID_DIFFICULTIES = ("easy", "medium", "hard")
 _CHOICE_KEYS = ("A", "B", "C", "D")
-_LABELED_CHOICE_OPTION_RE = re.compile(r"^\s*([A-Da-d])\s*[:：.)\-]\s*(.+?)\s*$")
+# Labeled option entries: ``A: 14`` / ``A. 14`` / ``A - 14`` / ``A-14`` /
+# ``A- Paris``. A bare hyphen with no following space only separates when
+# the value does not start with a letter, so ``A-extra`` stays ambiguous
+# (repair) instead of silently becoming option A with text ``extra``,
+# while numeric ``A-14`` and spaced text ``A- Paris`` keep working.
+_LABELED_CHOICE_OPTION_RE = re.compile(
+    r"^\s*([A-Da-d])\s*(?:[:：.)]\s*|\s+-\s+|-\s+|-\s*(?=\d)|-(?=[^A-Za-z\s]))(.+?)\s*$"
+)
+# Set on a parsed quiz payload when the raw model reply contained an exact
+# duplicate JSON key (which ``json.loads`` would otherwise resolve silently
+# by keeping the last value). ``_collect_quiz_issues`` turns it into a
+# repair-triggering issue; the field never reaches the learner.
+_DUPLICATE_JSON_KEYS_FIELD = "__duplicate_json_keys__"
+
+
+def _parse_option_keys(raw: object) -> list[str]:
+    """Option keys from a list (``["A", "C"]``) or a string (``"A,C"`` /
+    ``"A、C"`` / ``"AC"``), deduped in A-D order. Any token outside A-D
+    invalidates the whole answer (returns ``[]``) so the validator
+    rejects it instead of silently grading against a truncated key."""
+    tokens: list[str] = []
+    if isinstance(raw, (list, tuple)):
+        tokens = [str(item or "").strip().upper() for item in raw]
+    elif isinstance(raw, str):
+        text = raw.strip().upper()
+        tokens = [t for t in re.split(r"[,;，、；\s]+", text) if t]
+        if len(tokens) == 1 and len(tokens[0]) > 1 and set(tokens[0]) <= set(_CHOICE_KEYS):
+            tokens = list(tokens[0])
+    if any(token not in _CHOICE_KEYS for token in tokens):
+        return []
+    return [key for key in _CHOICE_KEYS if key in tokens]
+
+
 _FILL_IN_BLANK_TOKEN = "____"
 _CONCEPT_ANSWERS: frozenset[str] = frozenset({"true", "false"})
 
@@ -349,7 +384,8 @@ def _parse_labeled_choice_options(raw_options: list[Any]) -> dict[str, str]:
     "D: 20"]`` instead of the schema's object. That list is unambiguous only
     when every entry is a string carrying a distinct A–D label and all four
     labels are present. Anything else returns an empty mapping so the strict
-    schema check still rejects it.
+    schema check still rejects it. Applies to both ``choice`` and
+    ``multiple_select`` (adapted from #3813).
     """
     clean: dict[str, str] = {}
     for item in raw_options:
@@ -656,6 +692,7 @@ class QuestionPipeline:
 
         # ----- Phase 3: Quiz (per-question) -----
         qa_pairs: list[QuizPair] = []
+        failed_count = 0
         async with stream.stage(STAGE_QUIZZING, source=SOURCE):
             for index, template in enumerate(plan.templates):
                 qa_pair = await self._quiz_one(
@@ -670,6 +707,13 @@ class QuestionPipeline:
                     stream=stream,
                     client=client,
                 )
+                if qa_pair.metadata.get("issues"):
+                    # Still invalid after repair: count it, but never publish
+                    # it — a streamed/final card would be gradable against an
+                    # answer key validation already rejected (e.g. duplicate
+                    # JSON option keys resolved by keeping the last value).
+                    failed_count += 1
+                    continue
                 await self._emit_quiz_question(
                     stream=stream,
                     qa_pair=qa_pair,
@@ -678,9 +722,22 @@ class QuestionPipeline:
                 )
                 qa_pairs.append(qa_pair)
 
+        if not qa_pairs:
+            # No usable question: stream the retry notice as a content
+            # event, not only inside the result payload. Chat rebuilds the
+            # visible reply from content events and session persistence
+            # captures the same events, so a payload-only notice would
+            # leave the bubble (and the reloaded reply) showing just the
+            # introduction with no quiz card behind it.
+            await self._emit_all_questions_failed(stream, finish_text=finish_text)
+
         # ----- Result envelope -----
         result_payload = self._build_result_payload(
-            plan, qa_pairs, is_mimic=is_mimic, finish_text=finish_text
+            plan,
+            qa_pairs,
+            is_mimic=is_mimic,
+            finish_text=finish_text,
+            failed_count=failed_count,
         )
         await emit_capability_result(stream, result_payload, source=SOURCE, usage=self.usage)
         return result_payload
@@ -1077,13 +1134,19 @@ class QuestionPipeline:
             self._t("repair.system"),
             self.language,
         )
+        # Internal diagnostics (e.g. duplicate-key names) are not part of
+        # the model payload: never show them to the repair model, or it may
+        # echo the marker back and poison an otherwise clean repair.
+        model_payload = {
+            key: value for key, value in payload.items() if key != _DUPLICATE_JSON_KEYS_FIELD
+        }
         user_prompt = self._t(
             "repair.user_template",
             question_id=template.question_id,
             topic=template.topic,
             question_type=template.question_type,
             difficulty=template.difficulty,
-            invalid_payload=json.dumps(payload, ensure_ascii=False, indent=2),
+            invalid_payload=json.dumps(model_payload, ensure_ascii=False, indent=2),
             issues=json.dumps(issues, ensure_ascii=False),
         )
         messages = self._build_system_user_messages(system_prompt, user_prompt)
@@ -1423,6 +1486,39 @@ class QuestionPipeline:
     # ------------------------------------------------------------------
     # Final result envelope
     # ------------------------------------------------------------------
+    def _all_questions_failed_notice(self) -> str:
+        return self._t(
+            "notices.all_questions_failed",
+            default=(
+                "I couldn't generate a usable question this time — "
+                "the generated question failed validation and was "
+                "skipped. Please try again, or narrow the topic."
+            ),
+        )
+
+    async def _emit_all_questions_failed(self, stream: StreamBus, *, finish_text: str) -> None:
+        call_id = new_call_id("quiz-all-failed")
+        meta = build_trace_metadata(
+            call_id=call_id,
+            phase=STAGE_QUIZZING,
+            label=self._t("labels.quiz_step", default="Question"),
+            call_kind="llm_final_response",
+            trace_id=call_id,
+            trace_role="response",
+            trace_group="stage",
+        )
+        notice = self._all_questions_failed_notice()
+        # The introduction already streamed as content; append the notice
+        # after a blank line so the visible/saved reply reads as one
+        # message with each part exactly once.
+        text = f"\n\n{notice}" if finish_text.strip() else notice
+        await stream.content(
+            text,
+            source=SOURCE,
+            stage=STAGE_QUIZZING,
+            metadata=merge_trace_metadata(meta, {"trace_kind": "llm_output"}),
+        )
+
     def _build_result_payload(
         self,
         plan: QuizPlan,
@@ -1430,6 +1526,7 @@ class QuestionPipeline:
         *,
         is_mimic: bool = False,
         finish_text: str = "",
+        failed_count: int | None = None,
     ) -> dict[str, Any]:
         """Compose the terminal envelope.
 
@@ -1443,21 +1540,33 @@ class QuestionPipeline:
         shows in the bubble even though the QuizViewer carries the same
         content.
         """
+        # ``issues`` is what survives the repair attempt, so a non-empty list
+        # means the question is still broken. Such items are counted as
+        # failed but excluded from ``results``: publishing them would make
+        # them gradable against a rejected answer key. ``error`` was read
+        # here but is written nowhere, so an all-placeholder quiz reported
+        # success=True / failed=0 and #1508 left no trace of having failed.
+        valid_pairs = [qa for qa in qa_pairs if not qa.metadata.get("issues")]
+        if failed_count is None:
+            failed_count = len(qa_pairs) - len(valid_pairs)
         results = [
             {
                 "qa_pair": self._qa_pair_to_dict(qa_pair),
                 "metadata": dict(qa_pair.metadata),
             }
-            for qa_pair in qa_pairs
+            for qa_pair in valid_pairs
         ]
-        # ``issues`` is what survives the repair attempt, so a non-empty list
-        # means the learner got a question that is still broken. ``error`` was
-        # read here but is written nowhere, so an all-placeholder quiz reported
-        # success=True / failed=0 and #1508 left no trace of having failed.
-        successful = sum(1 for qa in qa_pairs if not qa.metadata.get("issues"))
-        markdown = self._render_summary_markdown(qa_pairs)
+        successful = len(valid_pairs)
+        markdown = self._render_summary_markdown(valid_pairs)
         finish_block = finish_text.strip()
-        if finish_block:
+        if not valid_pairs:
+            # Every question failed validation (and repair): there is no
+            # quiz card to show, so the introduction must not stand alone
+            # as the final reply. Say plainly that generation failed and
+            # suggest retrying, keeping the streamed preface above it.
+            notice = self._all_questions_failed_notice()
+            response_body = f"{finish_block}\n\n{notice}" if finish_block else notice
+        elif finish_block:
             # Custom mode: the user already watched FINISH stream into the
             # bubble. Keep that as the bubble's body so it doesn't disappear
             # when QuizViewer mounts. Question markdown lives in QuizViewer
@@ -1470,12 +1579,12 @@ class QuestionPipeline:
         payload: dict[str, Any] = {
             "response": response_body,
             "summary": {
-                "success": successful == len(qa_pairs) and bool(qa_pairs),
+                "success": failed_count == 0 and bool(valid_pairs),
                 "source": "exam" if is_mimic else "topic",
                 "requested": len(plan.templates),
                 "template_count": len(plan.templates),
                 "completed": successful,
-                "failed": len(qa_pairs) - successful,
+                "failed": failed_count,
                 "templates": [self._template_to_dict(t) for t in plan.templates],
                 "results": results,
                 "analysis": plan.analysis,
@@ -1487,6 +1596,41 @@ class QuestionPipeline:
     # ------------------------------------------------------------------
     # Quiz payload parsing / validation / normalization
     # ------------------------------------------------------------------
+    @staticmethod
+    def _decode_json(text: str, *, raw: bool = False) -> Any:
+        """Decode JSON, flagging exact duplicate keys instead of letting the
+        decoder silently keep the last value.
+
+        ``{"options": {"A": "original", ..., "A": "replacement"}}`` would
+        otherwise overwrite option A before validation ever sees it. The
+        payload content is preserved (so the repair prompt still shows the
+        question) and the duplicate key names ride along under
+        ``_DUPLICATE_JSON_KEYS_FIELD`` for ``_collect_quiz_issues``.
+        """
+        duplicates: list[str] = []
+
+        def _object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            seen: set[str] = set()
+            for key, _value in pairs:
+                if key in seen and key not in duplicates:
+                    duplicates.append(key)
+                seen.add(key)
+            return dict(pairs)
+
+        if raw:
+            parsed, _end = json.JSONDecoder(object_pairs_hook=_object).raw_decode(text)
+        else:
+            parsed = json.loads(text, object_pairs_hook=_object)
+        if isinstance(parsed, dict):
+            if duplicates:
+                parsed[_DUPLICATE_JSON_KEYS_FIELD] = duplicates
+            else:
+                # A literal marker in the model reply is an echo of internal
+                # diagnostics, not evidence of duplicate keys; drop it so a
+                # clean repair cannot be invalidated by echoing it back.
+                parsed.pop(_DUPLICATE_JSON_KEYS_FIELD, None)
+        return parsed
+
     @classmethod
     def _parse_quiz_payload(cls, raw: str) -> dict[str, Any]:
         text = (raw or "").strip()
@@ -1496,7 +1640,7 @@ class QuestionPipeline:
         # reply can sit inside a field. A complete object is taken as it is
         # before any fence is read as a wrapper around the JSON.
         try:
-            parsed = json.loads(text)
+            parsed = cls._decode_json(text)
         except json.JSONDecodeError:
             parsed = None
         if isinstance(parsed, dict):
@@ -1510,17 +1654,17 @@ class QuestionPipeline:
         # No fence, or the wrapped object's own fences cut the match short.
         return cls._first_json_object(text)
 
-    @staticmethod
-    def _first_json_object(text: str) -> dict[str, Any]:
+    @classmethod
+    def _first_json_object(cls, text: str) -> dict[str, Any]:
         try:
-            parsed = json.loads(text)
+            parsed = cls._decode_json(text)
         except json.JSONDecodeError:
             # First JSON object only; trailing brace-prose must not extend the slice.
             start = text.find("{")
             if start == -1:
                 return {}
             try:
-                parsed, _end = json.JSONDecoder().raw_decode(text[start:])
+                parsed = cls._decode_json(text[start:], raw=True)
             except json.JSONDecodeError:
                 return {}
         return parsed if isinstance(parsed, dict) else {}
@@ -1533,22 +1677,38 @@ class QuestionPipeline:
         expected_type = template.question_type
         normalized["question_type"] = expected_type
         normalized["question"] = str(normalized.get("question", "") or "").strip()
-        normalized["correct_answer"] = str(normalized.get("correct_answer", "") or "").strip()
+        raw_answer = normalized.get("correct_answer", "")
+        if expected_type == QuestionType.MULTIPLE_SELECT.value:
+            # Accept a key list (["A", "C"]) or a string ("A,C" / "AC");
+            # store the canonical sorted comma-joined form so every
+            # downstream consumer keeps seeing a plain string.
+            normalized["correct_answer"] = ",".join(_parse_option_keys(raw_answer))
+        else:
+            normalized["correct_answer"] = str(raw_answer or "").strip()
         normalized["explanation"] = str(normalized.get("explanation", "") or "").strip()
 
         raw_options = normalized.get("options")
-        if expected_type == QuestionType.CHOICE.value:
+        if expected_type in _TYPES_WITH_OPTIONS:
             clean: dict[str, str] = {}
             if isinstance(raw_options, dict):
                 for key, value in raw_options.items():
-                    k = str(key or "").strip().upper()[:1]
+                    # Reject unexpected/ambiguous keys (``E``, ``A-extra``,
+                    # a second ``a``) instead of discarding or overwriting
+                    # an option: an empty mapping fails validation and the
+                    # payload goes to repair.
+                    k = str(key or "").strip().upper()
                     v = str(value or "").strip()
-                    if k in _CHOICE_KEYS and v:
-                        clean[k] = v
+                    if k not in _CHOICE_KEYS or k in clean or not v:
+                        clean = {}
+                        break
+                    clean[k] = v
             elif isinstance(raw_options, (list, tuple)):
                 clean = _parse_labeled_choice_options(list(raw_options))
             normalized["options"] = clean or None
-            if clean and normalized["correct_answer"]:
+            if expected_type == QuestionType.MULTIPLE_SELECT.value and clean:
+                keys = [k for k in _parse_option_keys(normalized["correct_answer"]) if k in clean]
+                normalized["correct_answer"] = ",".join(keys)
+            elif clean and normalized["correct_answer"]:
                 ans = normalized["correct_answer"].upper().strip()
                 if ans in clean:
                     normalized["correct_answer"] = ans
@@ -1601,6 +1761,11 @@ class QuestionPipeline:
             issues.append("missing_correct_answer")
         if not explanation:
             issues.append("missing_explanation")
+        if payload.get(_DUPLICATE_JSON_KEYS_FIELD):
+            # The raw reply repeated a key (e.g. two ``"A"`` options); the
+            # decoder kept the last value, so the item is ambiguous and must
+            # go through repair instead of being accepted as-is.
+            issues.append("duplicate_json_keys")
 
         qtype = template.question_type
         if qtype == QuestionType.CHOICE.value:
@@ -1608,6 +1773,12 @@ class QuestionPipeline:
                 issues.append("choice_options_must_be_a_to_d")
             if correct.upper() not in _CHOICE_KEYS:
                 issues.append("choice_correct_answer_must_be_option_key")
+        elif qtype == QuestionType.MULTIPLE_SELECT.value:
+            if not isinstance(options, dict) or set(options.keys()) != set(_CHOICE_KEYS):
+                issues.append("multiple_select_options_must_be_a_to_d")
+            keys = _parse_option_keys(correct)
+            if len(keys) < 2 or ",".join(keys) != correct.upper().replace(" ", ""):
+                issues.append("multiple_select_correct_answer_must_be_option_keys")
         elif qtype == QuestionType.CONCEPT.value:
             if isinstance(options, dict) and options:
                 issues.append("concept_must_not_have_options")
@@ -1616,8 +1787,15 @@ class QuestionPipeline:
         elif qtype == QuestionType.FILL_IN_BLANK.value:
             if isinstance(options, dict) and options:
                 issues.append("fill_in_blank_must_not_have_options")
-            if question and _FILL_IN_BLANK_TOKEN not in question:
-                issues.append("fill_in_blank_question_must_contain_blank_token")
+            if question:
+                blank_count = question.count(_FILL_IN_BLANK_TOKEN)
+                if not blank_count:
+                    issues.append("fill_in_blank_question_must_contain_blank_token")
+                elif blank_count > 1:
+                    # The generator prompt asks for exactly one blank and a
+                    # single canonical answer, so a multi-blank question can
+                    # never line up with the answer key.
+                    issues.append("fill_in_blank_question_must_contain_single_blank")
         else:
             if isinstance(options, dict) and options:
                 issues.append("non_choice_must_not_have_options")
@@ -1635,6 +1813,21 @@ class QuestionPipeline:
         question = str(payload.get("question") or "").strip()
         if not question:
             question = f"[Generation failed] {template.topic}"
+        if issues:
+            # Unresolved validation failure: strip everything gradable so
+            # the item cannot be answered against a rejected key even if
+            # it reaches a renderer. Publication paths also drop it.
+            return QuizPair(
+                question_id=template.question_id,
+                question=question,
+                question_type=template.question_type,
+                correct_answer="N/A",
+                explanation="N/A",
+                options=None,
+                topic=template.topic,
+                difficulty=template.difficulty,
+                metadata={"issues": issues},
+            )
         return QuizPair(
             question_id=template.question_id,
             question=question,
@@ -1644,7 +1837,7 @@ class QuestionPipeline:
             options=payload.get("options") if isinstance(payload.get("options"), dict) else None,
             topic=template.topic,
             difficulty=template.difficulty,
-            metadata={"issues": issues} if issues else {},
+            metadata={},
         )
 
     # ------------------------------------------------------------------
