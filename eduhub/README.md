@@ -42,6 +42,10 @@ folder — the same format Claude, Codex and other compatible agents load. A ski
 written for another agent can be submitted as it is, and every EduHub skill download
 unpacks into a folder those agents can use directly.
 
+The shortest way is **Share to EduHub** in DeepTutor's skill library. It files an
+issue under your GitHub name, and [a workflow](../.github/workflows/eduhub-share.yml)
+turns it into a pull request. To prepare the pull request yourself:
+
 1. Create a folder under your own GitHub username namespace:
    ```text
    eduhub/skills/<your-github-username>/<skill-name>/
@@ -125,10 +129,26 @@ must include their own English summary.
 
 Every PR touching `eduhub/**` is automatically verified by `.github/workflows/eduhub-ownership.yml`. Every file in a skill or lesson folder is governed by that folder's `eduhub.json`:
 
-- **New skills and lessons**: `owner` and `owner_id` must match the GitHub account opening the PR.
+- **New skills and lessons**: `owner` and `owner_id` must match the GitHub account opening the PR. For a skill shared from DeepTutor, that is the account that opened the issue.
 - **Updates / Upgrades / Deletions**: only the original author (`owner_id`) can modify, delete, or change `collaborators` for an existing resource.
 - **Collaborators**: users listed in `collaborators` may submit content updates to that resource, but cannot change ownership or delete it.
 - **Maintainers**: repository maintainers listed in `eduhub/MAINTAINERS.json` retain moderation permissions for safety/abuse handling.
+
+## Reviewing a skill shared from DeepTutor
+
+The pull request comes from `github-actions[bot]`, on the branch
+`eduhub-share/<GitHub user ID>/<skill>`. It names the person who shared the
+skill, the issue, the version and any scripts. Only that person's folder can change.
+
+1. Read `SKILL.md` and every script. An agent follows them once they are installed.
+2. The workflow has already checked the catalog rules and the ownership. GitHub
+   starts no other checks for a pull request opened by a workflow. Close the pull
+   request and open it again to run them.
+3. Merge it, or explain in the issue what has to change and close it. Sharing
+   again updates a pull request that is still open. The branch of a merged one is
+   deleted automatically.
+
+If the workflow run fails, the issue stays open. Run the job again after fixing the cause.
 
 ## Imported registry releases
 

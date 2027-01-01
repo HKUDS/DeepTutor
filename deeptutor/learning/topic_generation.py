@@ -524,11 +524,14 @@ def _coverage_report(
         for source in sorted(sources, key=lambda item: item.position)
         for name in source_documents(source)
     ]
+    path_counts = Counter(path for _, _, path in documents)
     basename_counts = Counter(path.rsplit("/", 1)[-1] for _, _, path in documents)
     missing: list[dict[str, str]] = []
     for label, name, path in documents:
         basename = path.rsplit("/", 1)[-1]
-        if path in covered or (basename in covered and basename_counts[basename] == 1):
+        if (path in covered and path_counts[path] == 1) or (
+            basename in covered and basename_counts[basename] == 1
+        ):
             continue
         missing.append({"label": label, "document": name})
     return {

@@ -436,3 +436,13 @@ async def test_a_regeneration_tells_the_model_what_was_missed(
     prompt = complete.await_args.kwargs["prompt"]
     assert "left these documents out" in prompt
     assert "- c.pdf" in prompt
+
+
+def test_same_path_across_sources_cannot_be_attributed_twice() -> None:
+    from deeptutor.learning.topic_generation import _coverage_report
+
+    first = _kb_source(["intro.pdf"])
+    second = first.model_copy(update={"id": "other", "source_id": "other-kb", "label": "Other KB"})
+    report = _coverage_report([first, second], [_region("Intro", ["intro.pdf"])])
+    assert report["covered"] == 0
+    assert [item["label"] for item in report["missing"]] == ["Course KB", "Other KB"]
