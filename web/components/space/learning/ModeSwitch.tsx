@@ -61,6 +61,7 @@ export function ModeSwitch({
               onClick={() => !active && onSelect(candidate)}
               disabled={disabled || active}
               aria-pressed={active}
+              aria-label={t(MASTERY_MODE_LABELS[candidate])}
               className={`flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] font-medium transition ${
                 active
                   ? "bg-[var(--background)] text-[var(--foreground)] shadow-sm"
@@ -75,7 +76,9 @@ export function ModeSwitch({
                     : "border-[var(--muted-foreground)]/45"
                 }`}
               />
-              {t(MASTERY_MODE_LABELS[candidate])}
+              <span className="hidden lg:inline">
+                {t(MASTERY_MODE_LABELS[candidate])}
+              </span>
             </button>
           </Tooltip>
         );

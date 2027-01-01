@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 from datetime import datetime
-import json
 import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
@@ -15,11 +14,11 @@ if TYPE_CHECKING:
     from deeptutor.multi_user.models import CurrentUser
     from deeptutor.services.rag.pipelines.lightrag.indexing_policy import IndexingPolicySnapshot
 
+from deeptutor.knowledge.metadata_lock import edit_metadata
 from deeptutor.knowledge.naming import validate_knowledge_base_name
 from deeptutor.knowledge.progress_tracker import ProgressStage, ProgressTracker
-from deeptutor.knowledge.staging import stage_source
+from deeptutor.knowledge.staging import raw_staging_lock, stage_source
 from deeptutor.services.config import resolve_llm_runtime_config
-from deeptutor.services.file_io import atomic_write_json
 from deeptutor.services.rag.factory import normalize_provider_name
 from deeptutor.services.rag.service import RAGService
 from deeptutor.services.setup.data_volume import (
@@ -67,70 +66,68 @@ class KnowledgeBaseInitializer:
             from deeptutor.knowledge.manager import KnowledgeBaseManager
 
             manager = KnowledgeBaseManager(base_dir=str(self.base_dir))
-            manager.config = manager._load_config()
-            if self.kb_name in manager.config.get("knowledge_bases", {}):
-                return
+            with manager.catalog_transaction():
+                if self.kb_name in manager.config.get("knowledge_bases", {}):
+                    return
 
-            manager.update_kb_status(
-                name=self.kb_name,
-                status="initializing",
-                progress={
-                    "stage": "initializing",
-                    "message": "Creating directory structure...",
-                    "percent": 0,
-                    "current": 0,
-                    "total": 0,
-                },
-            )
-            manager.config = manager._load_config()
-            manager.config.setdefault("knowledge_bases", {}).setdefault(self.kb_name, {})[
-                "rag_provider"
-            ] = self.rag_provider
-            manager._save_config()
+                manager.update_kb_status(
+                    name=self.kb_name,
+                    status="initializing",
+                    progress={
+                        "stage": "initializing",
+                        "message": "Creating directory structure...",
+                        "percent": 0,
+                        "current": 0,
+                        "total": 0,
+                    },
+                )
+                manager.config.setdefault("knowledge_bases", {}).setdefault(self.kb_name, {})[
+                    "rag_provider"
+                ] = self.rag_provider
+                manager._save_config()
         except Exception as e:
             logger.warning(f"Failed to register KB to config: {e}")
 
     def _update_metadata_with_provider(self, provider: str) -> None:
-        metadata_file = self.kb_dir / "metadata.json"
-        metadata: dict = {}
-        if metadata_file.exists():
-            try:
-                with open(metadata_file, "r", encoding="utf-8") as f:
-                    metadata = json.load(f)
-            except Exception:
-                metadata = {}
-
-        metadata["rag_provider"] = provider
-        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        metadata["last_updated"] = timestamp
-        metadata["last_indexed_at"] = timestamp
-        metadata["last_indexed_count"] = len(
-            FileTypeRouter.collect_supported_files(self.raw_dir, recursive=True)
-        )
+        receipt = None
         if provider == "llamaindex":
             from deeptutor.knowledge.indexing_run import load_run
 
             receipt = load_run(self.kb_dir)
-            if receipt:
-                metadata["last_indexed_count"] = sum(
-                    doc.get("status") == "completed" for doc in receipt["documents"].values()
-                )
-                metadata["indexing_state"] = receipt["state"]
-        metadata["last_indexed_action"] = "create"
+        if receipt:
+            indexed_count = sum(
+                doc.get("status") == "completed" for doc in receipt["documents"].values()
+            )
+        else:
+            indexed_count = len(
+                FileTypeRouter.collect_supported_files(self.raw_dir, recursive=True)
+            )
 
-        atomic_write_json(metadata_file, metadata)
+        with edit_metadata(self.kb_dir) as (metadata, save):
+            timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            metadata["rag_provider"] = provider
+            metadata["last_updated"] = timestamp
+            metadata["last_indexed_at"] = timestamp
+            metadata["last_indexed_count"] = indexed_count
+            if receipt:
+                metadata["indexing_state"] = receipt["state"]
+            metadata["last_indexed_action"] = "create"
+            save()
 
         try:
-            from deeptutor.services.config import get_kb_config_service
+            from deeptutor.services.config import KnowledgeBaseConfigService
 
-            service = get_kb_config_service()
-            service.set_rag_provider(self.kb_name, provider)
-            service.set_kb_config(self.kb_name, {"needs_reindex": False})
+            service = KnowledgeBaseConfigService(self.base_dir / "kb_config.json")
+            service.set_kb_config(self.kb_name, {"rag_provider": provider, "needs_reindex": False})
         except Exception as config_err:
             logger.warning(f"Failed to persist provider in centralized config: {config_err}")
 
     def create_directory_structure(self) -> None:
         """Create KB directory structure."""
+        with raw_staging_lock(self.raw_dir):
+            self._create_directory_structure_locked()
+
+    def _create_directory_structure_locked(self) -> None:
         logger.info(f"Creating directory structure for knowledge base: {self.kb_name}")
         ensure_data_volume_writable(self.base_dir)
 
@@ -139,7 +136,7 @@ class KnowledgeBaseInitializer:
         ]:
             dir_path.mkdir(parents=True, exist_ok=True)
 
-        metadata = {
+        defaults = {
             "name": self.kb_name,
             "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "description": f"Knowledge base: {self.kb_name}",
@@ -148,7 +145,12 @@ class KnowledgeBaseInitializer:
             "needs_reindex": False,
         }
 
-        atomic_write_json(self.kb_dir / "metadata.json", metadata)
+        # A source can be registered as soon as the catalog claim is visible.
+        with edit_metadata(self.kb_dir) as (metadata, save):
+            missing = {key: value for key, value in defaults.items() if key not in metadata}
+            if missing:
+                metadata.update(missing)
+                save()
 
         self._register_to_config()
 
@@ -160,6 +162,10 @@ class KnowledgeBaseInitializer:
         is kept under a distinct name instead of overwriting the one before it
         (#2041) — the same rule the incremental add path already followed.
         """
+        with raw_staging_lock(self.raw_dir):
+            return self._copy_documents_locked(source_files)
+
+    def _copy_documents_locked(self, source_files: list[str]) -> list[str]:
         copied_files: list[str] = []
         staged: set[Path] = set()
         for source in source_files:
@@ -275,7 +281,7 @@ class KnowledgeBaseInitializer:
             self.index_published = provider == "lightrag"
             try:
                 if provider != "lightrag":
-                    self._update_metadata_with_provider(provider)
+                    await asyncio.to_thread(self._update_metadata_with_provider, provider)
                     self.progress_tracker.update(
                         ProgressStage.PROCESSING_DOCUMENTS,
                         message_key="Documents processed successfully",
@@ -362,8 +368,8 @@ async def initialize_knowledge_base(
         rag_provider=rag_provider,
     )
     try:
-        initializer.create_directory_structure()
-        copied_files = initializer.copy_documents(source_files)
+        await asyncio.to_thread(initializer.create_directory_structure)
+        copied_files = await asyncio.to_thread(initializer.copy_documents, source_files)
         await initializer.process_documents()
         manager.update_kb_status(
             name=kb_name,
@@ -435,10 +441,10 @@ async def main() -> None:
         api_key=args.api_key,
         base_url=args.base_url,
     )
-    initializer.create_directory_structure()
+    await asyncio.to_thread(initializer.create_directory_structure)
 
     if doc_files:
-        initializer.copy_documents(doc_files)
+        await asyncio.to_thread(initializer.copy_documents, doc_files)
 
     if not args.skip_processing:
         await initializer.process_documents()

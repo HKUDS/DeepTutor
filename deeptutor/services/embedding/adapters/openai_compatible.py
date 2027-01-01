@@ -6,7 +6,10 @@ from typing import Any, Dict
 
 import httpx
 
-from deeptutor.services.embedding.request_options import should_send_embedding_dimensions
+from deeptutor.services.embedding.request_options import (
+    embedding_dimension_field,
+    should_send_embedding_dimensions,
+)
 from deeptutor.services.llm.error_mapping import parse_retry_after_seconds
 from deeptutor.services.llm.openai_http_client import disable_ssl_verify_enabled
 
@@ -141,6 +144,18 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
                     # wrong documents. Index-free proxy schemas retain their
                     # historical positional behavior.
                     indices = [item.get("index") if isinstance(item, dict) else None for item in c]
+                    # Google's endpoint is protobuf-backed. proto3 JSON omits a
+                    # field at its default, so `index: 0` is absent on exactly
+                    # one row of an otherwise indexed batch. Fill only that
+                    # missing 0. Do not guess another gap: the check below
+                    # still requires the indices to cover every input once.
+                    omitted = [
+                        position
+                        for position, item in enumerate(c)
+                        if isinstance(item, dict) and "index" not in item
+                    ]
+                    if len(omitted) == 1:
+                        indices[omitted[0]] = 0
                     if any(type(index) is not int for index in indices) or set(indices) != set(
                         range(len(c))
                     ):
@@ -149,7 +164,7 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
                         )
                     return [
                         item.get("embedding") or []
-                        for item in sorted(c, key=lambda item: item["index"])
+                        for _, item in sorted(zip(indices, c), key=lambda pair: pair[0])
                     ]
                 return [item.get("embedding") or [] for item in c if isinstance(item, dict)]
             # list of vectors [[...], ...]
@@ -178,7 +193,7 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
           Qwen3-Embedding, Qwen3-VL-Embedding.
         """
         return should_send_embedding_dimensions(
-            binding=None,
+            binding=self.binding,
             model=model_name,
             # ``embed`` only calls this hook when a request dimension exists.
             # Keep the historical one-argument override contract used by
@@ -221,7 +236,7 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
         # litellm gateway) return HTTP 400 if we send it.
         dim_value = request.dimensions or self.dimensions
         if dim_value and self._should_send_dimensions(model):
-            payload["dimensions"] = dim_value
+            payload[embedding_dimension_field(self.binding)] = dim_value
         return payload
 
     async def embed(self, request: EmbeddingRequest) -> EmbeddingResponse:
@@ -237,7 +252,7 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
         # URL transparency: hit `base_url` verbatim. Azure's `?api-version=...`
         # is a query param (not a path component) so we still append it.
         url = self.base_url
-        if self.api_version:
+        if self.api_version and "api-version=" not in url:
             if "?" not in url:
                 url += f"?api-version={self.api_version}"
             else:

@@ -47,7 +47,10 @@ from deeptutor.knowledge.kb_types import (
     IMA_KB_TYPE,
     KIWIX_KB_TYPE,
     LIGHTRAG_SERVER_KB_TYPE,
+    MARGINNOTE4_KB_TYPE,
+    MCP_KB_TYPE,
     SUBAGENT_KB_TYPE,
+    WEKNORA_KB_TYPE,
     external_root_of,
 )
 
@@ -73,6 +76,9 @@ _NON_DOCUMENT_KB_TYPES: dict[str, str] = {
     LIGHTRAG_SERVER_KB_TYPE: UNAVAILABLE_REMOTE,
     IMA_KB_TYPE: UNAVAILABLE_REMOTE,
     KIWIX_KB_TYPE: UNAVAILABLE_REMOTE,
+    MCP_KB_TYPE: UNAVAILABLE_REMOTE,
+    WEKNORA_KB_TYPE: UNAVAILABLE_REMOTE,
+    MARGINNOTE4_KB_TYPE: UNAVAILABLE_REMOTE,
     SUBAGENT_KB_TYPE: UNAVAILABLE_AGENT,
 }
 
@@ -492,7 +498,8 @@ def _human_size(size: int) -> str:
     value = float(size)
     for unit in ("KB", "MB", "GB"):
         value /= 1024
-        if value < 1024:
+        # Compare the rounded value, so 1048575 bytes reads 1.0 MB, not 1024.0 KB.
+        if round(value, 1) < 1024:
             return f"{value:.1f} {unit}"
     return f"{value:.1f} TB"
 

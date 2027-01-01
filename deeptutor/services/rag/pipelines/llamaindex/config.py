@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from email.errors import MessageError
+from importlib.metadata import PackageNotFoundError, version
 import os
 import sys
+
+from packaging.version import Version
 
 VECTOR_PROFILE = "vector"
 HYBRID_PROFILE = "hybrid"
@@ -67,6 +71,24 @@ def normalize_retrieval_profile(value: str | None) -> str:
     if profile in SUPPORTED_RETRIEVAL_PROFILES:
         return profile
     return HYBRID_PROFILE
+
+
+def bm25_installed() -> bool:
+    """Check whether the optional integration has readable version metadata."""
+    try:
+        Version(version("llama-index-retrievers-bm25") or "")
+    except (PackageNotFoundError, OSError, ValueError, MessageError, KeyError, TypeError):
+        # Some Python versions raise for missing metadata or headers; others return None.
+        return False
+    return True
+
+
+def effective_retrieval_profile(profile: str | None) -> str:
+    """Report the profile supported by the installed retrieval packages."""
+    normalized = normalize_retrieval_profile(profile)
+    if normalized == HYBRID_PROFILE and not bm25_installed():
+        return VECTOR_PROFILE
+    return normalized
 
 
 def normalize_reranker_model(value: str | None) -> str:

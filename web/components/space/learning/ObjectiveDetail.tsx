@@ -30,6 +30,11 @@ export function ObjectiveDetail({
   return (
     <div className="mt-1 mb-2 ml-5 space-y-3 border-l border-[var(--border)] pl-3">
       <GateBar report={report} />
+      {report.repeated_failure_candidate && (
+        <Row label={t("Possible recurring difficulty")}>
+          {t("Repeated independent failures: {{count}}", { count: report.repeated_failure_candidate.count })}
+        </Row>
+      )}
 
       {report.review && (
         <Row label={t("Spaced review")}>
@@ -79,7 +84,11 @@ export function ObjectiveDetail({
                 key={`${attempt.question_id}-${index}`}
                 className="flex gap-2 text-xs"
               >
-                {attempt.is_correct ? (
+                {attempt.result === "partial" ? (
+                  <span className="shrink-0 text-amber-600 dark:text-amber-400">
+                    {t("Partially correct")}
+                  </span>
+                ) : attempt.is_correct ? (
                   <Check className="mt-0.5 h-3 w-3 shrink-0 text-green-500" />
                 ) : (
                   <X className="mt-0.5 h-3 w-3 shrink-0 text-red-500" />

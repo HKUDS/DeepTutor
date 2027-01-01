@@ -91,6 +91,21 @@ test("the canonical tooltip owns every tooltip role and guards import paths", ()
   assert.match(eslintConfig, /JSXAttribute\[name\.name='title'\]/);
 });
 
+test("the reading companion defers the activity viewer chunk", () => {
+  const source = fs.readFileSync(
+    path.join(
+      root,
+      "components/reading/workspace/ReadingCompanion.tsx",
+    ),
+    "utf8",
+  );
+  assert.match(source, /LazySessionViewerPanel/);
+  assert.doesNotMatch(
+    source,
+    /from ["']@\/components\/chat\/home\/SessionViewerPanel["']/,
+  );
+});
+
 test("tracked source contains no editor backups or generated trash", () => {
   const suspicious = execFileSync("git", ["ls-files", "web"], {
     cwd: path.dirname(root),

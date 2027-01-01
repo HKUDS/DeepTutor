@@ -142,6 +142,17 @@ def test_resolve_maps_client_refs_and_source_aliases_to_final_ids():
     assert second.topic_source_ids == ["source_notes"]
 
 
+def test_source_ref_map_rejects_alias_targeting_another_alias():
+    from deeptutor.learning.objective_relations import source_ref_map
+
+    source = _source()
+    with pytest.raises(ObjectiveRelationError, match="unknown source 'first_alias'"):
+        source_ref_map(
+            [source],
+            {"first_alias": source.id, "second_alias": "first_alias"},
+        )
+
+
 def test_duplicate_client_refs_reject_topic_creation_without_persisting(tmp_path):
     store = LearningStore(root=tmp_path)
     service = LearningService(store)

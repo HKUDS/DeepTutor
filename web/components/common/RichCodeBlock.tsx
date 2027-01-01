@@ -1,15 +1,16 @@
 "use client";
 
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
+import { PrismLight as SyntaxHighlighter } from "./rich-code-languages";
 
 import {
   getCodeBlockTheme,
   getCodeBlockThemeBackground,
 } from "./code-block-themes";
 import { useAppShell } from "../../context/AppShellContext";
+import { rememberChatCode } from "@/lib/chat-math-clipboard";
 
 const MONOSPACE =
-  'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
+  'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", var(--font-hangul), monospace';
 
 const PLAIN_LANGS = new Set(["", "text", "txt", "plain", "plaintext", "none"]);
 const DEFAULT_CODE_BLOCK_BACKGROUND = "#1f2937";
@@ -53,6 +54,8 @@ export default function RichCodeBlock({
 
   return (
     <div
+      ref={node => rememberChatCode(node, raw, lang || "text")}
+      data-chat-copy-code={lang || "text"}
       className={`md-code-block overflow-hidden rounded-xl border border-[var(--border)] ${
         className || ""
       }`}
@@ -60,6 +63,7 @@ export default function RichCodeBlock({
     >
       {!isPlain ? (
         <div
+          data-chat-copy-decoration
           className="border-b border-[var(--border)] px-3 py-2 text-[11px] font-medium uppercase tracking-wider"
           style={{ color: textColor, opacity: 0.8 }}
         >
@@ -84,6 +88,7 @@ export default function RichCodeBlock({
         }}
         codeTagProps={{
           className: "md-code-block__code",
+          ...{ "data-chat-prism-code": "" },
           style: {
             fontFamily: MONOSPACE,
             ...(codeBlockWrapLongLines ? { wordWrap: "break-word" } : {}),

@@ -229,3 +229,59 @@ class TestApprove:
             )
         finally:
             reset_current_user(other_token)
+
+
+PAGE = "<!doctype html><html><head><title>Wave lab</title></head><body>{}</body></html>"
+
+
+class TestHtmlPages:
+    @pytest.fixture(autouse=True)
+    def account(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            "deeptutor.multi_user.paths.get_account_path_service",
+            lambda: SimpleNamespace(get_workspace_dir=lambda: tmp_path / "account"),
+        )
+
+    def _draft(self, body: str, **overrides):
+        return _make_draft(kind="html", name="wave-lab", content=PAGE.format(body), **overrides)
+
+    def test_save_revise_read_and_delete(self, client: TestClient) -> None:
+        assert client.get("/api/creations/pages").json() == {"pages": []}
+        for body, replaced in (("one", False), ("two", True)):
+            draft = self._draft(body)
+            saved = client.post(f"/api/creations/drafts/{draft.draft_id}/approve", json={}).json()
+            assert (saved["saved_name"], saved["replaced"]) == ("wave-lab", replaced)
+        (page,) = client.get("/api/creations/pages").json()["pages"]
+        assert (page["name"], page["title"]) == ("wave-lab", "Wave lab")
+        assert client.get("/api/creations/pages/wave-lab").json()["html"] == PAGE.format("two")
+        assert client.delete("/api/creations/pages/wave-lab").status_code == 200
+        assert client.get("/api/creations/pages/wave-lab").status_code == 404
+        assert client.delete("/api/creations/pages/wave-lab").status_code == 404
+
+    def test_another_conversation_cannot_overwrite_a_page(self, client: TestClient) -> None:
+        first, second = self._draft("one"), self._draft("two", session_id="session-b")
+        approve = "/api/creations/drafts/{}/approve"
+        assert client.post(approve.format(first.draft_id), json={}).status_code == 200
+        assert client.post(approve.format(second.draft_id), json={}).status_code == 409
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            "<p>part of a page</p>",
+            PAGE.replace("Wave lab", "").format(""),
+            PAGE.format('<script src="https://cdn.example/x.js"></script>'),
+            PAGE.format("<style>body{background:url(photo.png)}</style>"),
+            PAGE.format("<form></form>"),
+        ],
+    )
+    def test_a_page_that_cannot_stand_alone_is_refused(self, client: TestClient, content) -> None:
+        draft = self._draft("ok")
+        response = client.post(
+            f"/api/creations/drafts/{draft.draft_id}/approve", json={"content": content}
+        )
+        assert response.status_code == 400
+        assert client.get("/api/creations/pages").json() == {"pages": []}
+
+    def test_a_name_never_leaves_the_folder(self, client: TestClient) -> None:
+        assert client.delete("/api/creations/pages/..%5C..").status_code == 404
+        assert client.get("/api/creations/pages/%2E%2E").status_code == 404

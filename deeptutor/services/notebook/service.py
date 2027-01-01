@@ -452,7 +452,7 @@ class NotebookManager:
         }
 
         added_to: list[str] = []
-        for notebook_id in notebook_ids:
+        for notebook_id in dict.fromkeys(notebook_ids):
             # One lock per notebook rather than one around the whole loop:
             # the notebooks are independent files and nothing here reads two
             # of them at once, so a single wide lock would only add contention.

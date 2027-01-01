@@ -113,135 +113,58 @@ describe('ReviewTrail strategies (#1908)', () => {
 })
 
 describe('ReviewTrail strategy retry (#3227)', () => {
-  const submit = async (name: string, count = 1) => {
-    const button = screen.getByRole('button', { name })
-    await act(async () => {
-      for (let i = 0; i < count; i += 1) {
-        fireEvent.click(
-          // Re-query: earlier successes close the editor between saves.
-          screen.queryByRole('button', { name }) ?? button,
-        )
-      }
-    })
+  const click = async (name: string) => {
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name })) })
   }
 
-  it('keeps the editor open with the learner input when the save fails', async () => {
-    const onStrategySave = vi
-      .fn()
-      .mockResolvedValueOnce({ ok: false, template_id: 'tpl-1', message: 'bind failed' })
-      .mockResolvedValueOnce({ ok: false, message: 'create failed' })
-    renderTrail({ onStrategySave })
-
-    fireEvent.click(screen.getByRole('button', { name: 'Edit strategy' }))
-    fireEvent.change(screen.getByLabelText('Name'), {
-      target: { value: 'My plan' },
-    })
-    await submit('Save as custom')
-
-    // Bind failed: the editor stays open, the input is preserved and the
-    // failure is visible inside the editor.
-    expect(await screen.findByText('bind failed')).toBeTruthy()
+  it('keeps the draft when creation fails', async () => {
+    renderTrail({ onStrategySave: vi.fn().mockResolvedValue(null) })
+    await click('Edit strategy')
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'My plan' } })
+    await click('Save as custom')
     expect(screen.getByLabelText('Name')).toHaveProperty('value', 'My plan')
-    expect(
-      screen.getByRole('button', { name: 'Save as custom' }),
-    ).toBeTruthy()
-
-    // A second failing save does not close the editor either.
-    await submit('Save as custom')
-    expect(await screen.findByText('create failed')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Save as custom' })).toBeTruthy()
   })
 
-  it('retries with the created template id instead of creating a duplicate', async () => {
-    const onStrategySave = vi
-      .fn()
-      .mockResolvedValueOnce({ ok: false, template_id: 'tpl-1', message: 'bind failed' })
-      .mockResolvedValueOnce({ ok: true })
-    renderTrail({ onStrategySave })
-
-    fireEvent.click(screen.getByRole('button', { name: 'Edit strategy' }))
-    await submit('Save as custom')
-    await screen.findByText('bind failed')
-
-    await submit('Save as custom')
-
-    // The second save carries the template id created by the first attempt.
-    expect(onStrategySave).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({ name: 'Default copy' }),
-      'tpl-1',
-    )
-    // Success closes the editor.
-    expect(await screen.findByText('No custom strategies yet')).toBeTruthy()
-    expect(
-      screen.queryByRole('button', { name: 'Save as custom' }),
-    ).toBeNull()
+  it('retries binding without creating the same template again', async () => {
+    const onStrategySave = vi.fn().mockResolvedValue('tpl-1')
+    const onStrategyChange = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    renderTrail({ onStrategySave, onStrategyChange })
+    await click('Edit strategy')
+    await click('Save as custom')
+    await click('Save')
+    expect(onStrategySave).toHaveBeenCalledTimes(1)
+    expect(onStrategyChange.mock.calls).toEqual([['tpl-1'], ['tpl-1']])
+    expect(screen.queryByLabelText('Name')).toBeNull()
   })
 
-  it('ignores a stale save that resolves after the editor reopens (#3262)', async () => {
-    let resolveFirst: (outcome: { ok: boolean; template_id?: string; message?: string }) => void;
-    const onStrategySave = vi
-      .fn()
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            resolveFirst = resolve as typeof resolveFirst;
-          }),
-      )
-      .mockResolvedValueOnce({ ok: true });
-    renderTrail({ onStrategySave });
+  it('updates the existing draft after a failed bind and forgets it on close', async () => {
+    const onStrategySave = vi.fn().mockResolvedValue('tpl-1')
+    renderTrail({ onStrategySave, onStrategyChange: vi.fn().mockResolvedValue(false) })
+    await click('Edit strategy')
+    await click('Save as custom')
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Edited' } })
+    await click('Save')
+    expect(onStrategySave).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Edited' }), 'tpl-1')
+    await click('Close strategy editor')
+    await click('Edit strategy')
+    await click('Save as custom')
+    expect(onStrategySave).toHaveBeenLastCalledWith(expect.anything(), undefined)
+  })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit strategy' }));
-    fireEvent.change(screen.getByLabelText('Name'), {
-      target: { value: 'Old plan' },
-    });
-    await submit('Save as custom');
-
-    // While the first save is still unresolved, close and reopen the editor
-    // and retype the plan under a new name.
-    fireEvent.click(screen.getByRole('button', { name: 'Close strategy editor' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Edit strategy' }));
-    fireEvent.change(screen.getByLabelText('Name'), {
-      target: { value: 'New plan' },
-    });
-
-    // The first save now fails with the template it already created.
-    await act(async () => {
-      resolveFirst!({ ok: false, template_id: 'tpl-old', message: 'bind failed' });
-    });
-
-    // The stale failure must not surface in the reopened editor.
-    expect(screen.queryByText('bind failed')).toBeNull();
-    expect(screen.getByLabelText('Name')).toHaveProperty('value', 'New plan');
-
-    // Saving the new input creates a fresh template instead of adopting the
-    // template the discarded attempt created.
-    await submit('Save as custom');
-    expect(onStrategySave).toHaveBeenLastCalledWith(
-      expect.objectContaining({ name: 'New plan' }),
-      undefined,
-    );
-  });
-
-  it('bounds the created template only until the editor is toggled', async () => {
-    const onStrategySave = vi
-      .fn()
-      .mockResolvedValueOnce({ ok: false, template_id: 'tpl-1', message: 'bind failed' })
-      .mockResolvedValue({ ok: true })
-    renderTrail({ onStrategySave })
-
-    fireEvent.click(screen.getByRole('button', { name: 'Edit strategy' }))
-    await submit('Save as custom')
-    await screen.findByText('bind failed')
-
-    // Close and reopen the editor: the stale template binding is forgotten.
-    fireEvent.click(screen.getByRole('button', { name: 'Close strategy editor' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Edit strategy' }))
-    await submit('Save as custom')
-
-    expect(onStrategySave).toHaveBeenLastCalledWith(
-      expect.objectContaining({ name: 'Default copy' }),
-      undefined,
-    )
+  it('ignores a save that resolves after the editor reopens', async () => {
+    let finish!: (id: string) => void
+    const onStrategySave = vi.fn().mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve }))
+    const onStrategyChange = vi.fn()
+    renderTrail({ onStrategySave, onStrategyChange })
+    await click('Edit strategy')
+    await click('Save as custom')
+    await click('Close strategy editor')
+    await click('Edit strategy')
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'New plan' } })
+    await act(async () => { finish('tpl-old') })
+    expect(onStrategyChange).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('Name')).toHaveProperty('value', 'New plan')
+    await click('Save as custom')
+    expect(onStrategySave).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'New plan' }), undefined)
   })
 })

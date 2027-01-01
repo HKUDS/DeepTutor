@@ -40,19 +40,6 @@ const BASELINE_INTERVALS: Record<ReviewIntervalType, number[]> = {
   design: [14, 28],
 };
 
-/**
- * The result of saving a strategy from the editor, which decides whether the
- * editor may close (#3227). When the strategy was created but binding it to
- * the topic failed, ``template_id`` carries the created template back so a
- * retry updates and binds it instead of creating another one.
- */
-export type StrategySaveOutcome = {
-  ok: boolean;
-  template_id?: string;
-  /** Learner-facing reason the save did not finish; shown inside the editor. */
-  message?: string;
-};
-
 type StrategyForm = {
   name: string;
   intervals: Record<ReviewIntervalType, string>;
@@ -92,6 +79,7 @@ function parseStrategyForm(form: StrategyForm): ReviewStrategyInput | null {
 }
 
 export function ReviewTrail({
+  questionReview,
   reviews,
   desiredRetention,
   retentionBusy,
@@ -111,6 +99,7 @@ export function ReviewTrail({
   onSelect,
   onStartReview,
 }: {
+  questionReview?: React.ReactNode;
   reviews: TopicReview[];
   desiredRetention: number;
   retentionBusy: boolean;
@@ -121,12 +110,12 @@ export function ReviewTrail({
   strategyLoading: boolean;
   strategyError: string | null;
   strategyBusy: boolean;
-  onStrategyChange: (templateId: string) => void;
-  onRetryStrategies: () => void;
+  onStrategyChange: (templateId: string) => Promise<boolean>;
+  onRetryStrategies?: () => void;
   onStrategySave: (
     input: ReviewStrategyInput,
     templateId?: string,
-  ) => Promise<StrategySaveOutcome>;
+  ) => Promise<string | null>;
   onStrategyDuplicate: (templateId: string, name: string) => Promise<void>;
   onStrategyDelete: (templateId: string) => Promise<void>;
   zh: boolean;
@@ -135,34 +124,30 @@ export function ReviewTrail({
 }) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
+  const [useSuggestedOrder, setUseSuggestedOrder] = useState(false);
+  const editorSession = useRef(0);
   const [editorOpen, setEditorOpen] = useState(false);
   const [form, setForm] = useState<StrategyForm>(() =>
     formFromStrategy(undefined),
   );
+  const [savedDraft, setSavedDraft] = useState<{
+    form: StrategyForm;
+    templateId: string;
+  } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  /**
-   * Template created in an earlier save whose binding failed (#3227). While
-   * it is set, retrying the save updates this template instead of creating a
-   * duplicate one.
-   */
-  const [createdTemplateId, setCreatedTemplateId] = useState<string | null>(
-    null,
-  );
-  /**
-   * Identity of the editing session currently open (#3262). A save that is
-   * still in flight when the editor is closed must not land in the next
-   * session: its failure message would surface there and a template it
-   * created would be adopted as the retry target of the new input.
-   */
-  const editorSessionRef = useRef(0);
   const selectedStrategy = strategies.find(
     (strategy) => strategy.template_id === selectedStrategyId,
   );
   const editingCustom = Boolean(selectedStrategy && !selectedStrategy.builtin);
   const due = reviews.filter((review) => review.due);
+  const canSuggestOrder = due.some((review) => (review.repeated_independent_failures ?? 0) > 0 && review.recommended_rank != null);
   const ordered = [...reviews].sort(
     (left, right) =>
       Number(right.due) - Number(left.due) ||
+      (useSuggestedOrder && canSuggestOrder && left.due
+        ? (left.recommended_rank ?? Number.MAX_SAFE_INTEGER) -
+          (right.recommended_rank ?? Number.MAX_SAFE_INTEGER)
+        : 0) ||
       (left.due
         ? right.forgetting_risk - left.forgetting_risk
         : left.due_at - right.due_at),
@@ -181,29 +166,18 @@ export function ReviewTrail({
       return;
     }
     setFormError(null);
-    // A retry after a failed bind updates the template the earlier attempt
-    // already created, keeping the learner's input (#3227).
-    const session = editorSessionRef.current;
-    const outcome = await onStrategySave(
-      input,
-      createdTemplateId ?? (editingCustom ? selectedStrategyId : undefined),
-    );
-    if (session !== editorSessionRef.current) {
-      // The editor was closed and reopened while this save was in flight.
-      // The result belongs to the past session: surfacing its failure or
-      // adopting the template it created would corrupt the new input (#3262).
-      return;
-    }
-    if (!outcome.ok) {
-      if (outcome.template_id) setCreatedTemplateId(outcome.template_id);
-      setFormError(
-        outcome.message ??
-          t("Could not save review strategy. Try again."),
-      );
-      return;
-    }
-    setCreatedTemplateId(null);
-    setEditorOpen(false);
+    const session = editorSession.current;
+    const templateId =
+      savedDraft?.form === form
+        ? savedDraft.templateId
+        : await onStrategySave(
+            input,
+            savedDraft?.templateId ?? (editingCustom ? selectedStrategyId : undefined),
+          );
+    if (!templateId || session !== editorSession.current) return;
+    setSavedDraft({ form, templateId });
+    const bound = await onStrategyChange(templateId);
+    if (bound && session === editorSession.current) setEditorOpen(false);
   };
 
   return (
@@ -214,14 +188,15 @@ export function ReviewTrail({
             {t("Review plan")}
           </h2>
         </Tooltip>
+        {questionReview}
         <div className="flex min-w-0 flex-wrap items-center gap-2.5">
           <label className="flex items-center gap-1.5 text-[11px] text-[var(--muted-foreground)]">
             <span>{t("Strategy")}</span>
             <select
               value={selectedStrategyId}
               onChange={(event) => {
+                editorSession.current += 1;
                 setEditorOpen(false);
-                setCreatedTemplateId(null);
                 onStrategyChange(event.target.value);
               }}
               disabled={strategyLoading || strategyBusy}
@@ -242,16 +217,16 @@ export function ReviewTrail({
             <button
               type="button"
               onClick={() => {
+                editorSession.current += 1;
                 const next = !editorOpen;
                 setEditorOpen(next);
                 if (next) {
-                  editorSessionRef.current += 1;
+                  setSavedDraft(null);
                   setForm(formFromStrategy(selectedStrategy));
                   setFormError(null);
                 }
-                setCreatedTemplateId(null);
               }}
-              disabled={strategyLoading}
+              disabled={strategyLoading || strategyBusy}
               aria-pressed={editorOpen}
               aria-label={editorOpen ? t("Close strategy editor") : t("Edit strategy")}
               className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border)] text-[var(--muted-foreground)] transition hover:text-[var(--foreground)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40 disabled:opacity-60"
@@ -284,6 +259,12 @@ export function ReviewTrail({
           <span className="text-[11px] tabular-nums text-[var(--muted-foreground)]">
             {due.length} {t("due")}
           </span>
+          {canSuggestOrder && (
+            <label className="flex items-center gap-1 text-[11px] text-[var(--muted-foreground)]">
+              <input type="checkbox" checked={useSuggestedOrder} onChange={(event) => setUseSuggestedOrder(event.target.checked)} />
+              {t("Suggested review order")}
+            </label>
+          )}
         </div>
       </div>
       {!editorOpen && strategies.every((strategy) => strategy.builtin) && (
@@ -301,14 +282,16 @@ export function ReviewTrail({
         >
           <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{strategyError}</span>
-          <button
-            type="button"
-            onClick={onRetryStrategies}
-            className="inline-flex items-center gap-1 font-medium underline"
-          >
-            <RotateCcw className="h-3 w-3" aria-hidden="true" />
-            {t("Try again")}
-          </button>
+          {onRetryStrategies && (
+            <button
+              type="button"
+              onClick={onRetryStrategies}
+              className="inline-flex items-center gap-1 font-medium underline"
+            >
+              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+              {t("Try again")}
+            </button>
+          )}
         </div>
       )}
       {editorOpen && (
@@ -317,6 +300,7 @@ export function ReviewTrail({
             <label className="text-[10px] font-medium text-[var(--muted-foreground)] sm:col-span-2 xl:col-span-4">
               {t("Name")}
               <input
+                disabled={strategyBusy}
                 value={form.name}
                 onChange={(event) =>
                   setForm((current) => ({
@@ -334,6 +318,7 @@ export function ReviewTrail({
               >
                 {t(type)} {t("rounds (days)")}
                 <input
+                  disabled={strategyBusy}
                   value={form.intervals[type]}
                   onChange={(event) =>
                     setForm((current) => ({
@@ -365,7 +350,7 @@ export function ReviewTrail({
               className="inline-flex h-7 items-center gap-1.5 rounded-md bg-[var(--primary)] px-2.5 text-[11px] font-medium text-[var(--primary-foreground)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40 disabled:opacity-60"
             >
               <Check className="h-3 w-3" aria-hidden="true" />
-              {editingCustom ? t("Save") : t("Save as custom")}
+              {editingCustom || savedDraft ? t("Save") : t("Save as custom")}
             </button>
             {selectedStrategy && (
               <Tooltip label={t("Duplicate")}>
@@ -454,6 +439,11 @@ export function ReviewTrail({
                 <span className="block truncate text-[10px] text-[var(--muted-foreground)]">
                   {review.reason}
                 </span>
+                {(review.repeated_independent_failures ?? 0) > 0 && (
+                  <span className="block text-[10px] text-[var(--muted-foreground)]">
+                    {t("Repeated independent failures: {{count}}", { count: review.repeated_independent_failures })}
+                  </span>
+                )}
               </button>
               <button
                 type="button"
