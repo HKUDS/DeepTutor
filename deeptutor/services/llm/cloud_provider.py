@@ -7,19 +7,18 @@ Chat traffic goes through :mod:`deeptutor.services.llm.factory` and the
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Mapping
+from collections.abc import AsyncGenerator
 import logging
 import threading
-from typing import Any, cast
+from typing import Any
 import warnings
 
 import aiohttp
 
 from deeptutor.services.config import load_system_settings
-from deeptutor.services.provider_registry import effective_backend, find_by_name
 
 from .minimax_models import prioritize_model_names
-from .utils import build_auth_headers, collect_model_names
+from .model_listing import plan_listing, read_listing
 
 logger = logging.getLogger(__name__)
 
@@ -55,14 +54,6 @@ def _get_aiohttp_connector() -> aiohttp.TCPConnector | None:
     return aiohttp.TCPConnector(ssl=False)
 
 
-def _auth_binding(binding: str, api_format: str) -> str:
-    """The header style ``/models`` needs: Anthropic Messages endpoints take
-    ``x-api-key`` whatever vendor name the profile carries."""
-    if effective_backend(find_by_name(binding), api_format) == "anthropic":
-        return "anthropic"
-    return binding
-
-
 async def fetch_models(
     base_url: str,
     api_key: str | None = None,
@@ -82,38 +73,16 @@ async def fetch_models(
         List of available model names
     """
     binding = binding.lower()
-    base_url = base_url.rstrip("/")
-
-    # Build headers using unified utility
-    headers = build_auth_headers(api_key, _auth_binding(binding, api_format))
-    # Remove Content-Type for GET request
-    headers.pop("Content-Type", None)
-
-    timeout = aiohttp.ClientTimeout(total=30)
-    connector = _get_aiohttp_connector()
+    listing = plan_listing(binding, base_url.rstrip("/"), api_format=api_format)
     async with aiohttp.ClientSession(
-        timeout=timeout, connector=connector, trust_env=True
+        timeout=aiohttp.ClientTimeout(total=30),
+        connector=_get_aiohttp_connector(),
+        trust_env=True,
     ) as session:
-        try:
-            url = f"{base_url}/models"
-            async with session.get(url, headers=headers) as resp:
-                if resp.status == 200:
-                    payload = await resp.json()
-                    if isinstance(payload, Mapping):
-                        mapping = cast(Mapping[str, object], payload)
-                        items = mapping.get("data")
-                        if isinstance(items, list):
-                            return prioritize_model_names(
-                                collect_model_names(cast(list[object], items)), binding
-                            )
-                    elif isinstance(payload, list):
-                        return prioritize_model_names(
-                            collect_model_names(cast(list[object], payload)), binding
-                        )
-            return []
-        except Exception as e:
-            logger.error("Error fetching models from %s: %s", base_url, e)
-            return []
+        found = await read_listing(session, listing, api_key)
+    if found.status != "connected":
+        logger.error("Could not list models from %s: %s", base_url, found.status)
+    return prioritize_model_names(list(dict.fromkeys(row["id"] for row in found.rows)), binding)
 
 
 def _warn_deprecated(name: str) -> None:

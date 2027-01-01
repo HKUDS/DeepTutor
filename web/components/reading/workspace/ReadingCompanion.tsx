@@ -46,6 +46,7 @@ import { useResearchOutlineContinuation } from "@/hooks/useResearchOutlineContin
 import { buildChatOutline, scrollToChatTurn } from "@/lib/chat-outline";
 import { copyText } from "@/lib/clipboard";
 import { buildConversationNotebookSave } from "@/lib/conversation-notebook-save";
+import { onScreenMessages } from "@/lib/message-branches";
 import { setReadingViewport } from "@/lib/reading-turn-state";
 import { buildSessionActivity } from "@/lib/session-activity";
 import {
@@ -61,6 +62,7 @@ import {
 } from "@/components/reading/reading-actions-context";
 import { ReadingActionCards } from "./ReadingActionCards";
 import { ReadingComposer } from "./ReadingComposer";
+import { useModelMenuEscape } from "./useModelMenuEscape";
 import { CompanionWelcome } from "./WorkspaceChrome";
 import {
   useWorkspaceMenuSection,
@@ -182,6 +184,7 @@ export function ReadingCompanion({
      viewport sat still and the answer looked like it had stopped. */
   const { ref: composerBoxRef, height: composerHeight } =
     useMeasuredHeight<HTMLDivElement>();
+  useModelMenuEscape(composerBoxRef);
   const lastMessage = state.messages[state.messages.length - 1];
   const {
     containerRef: messagesContainerRef,
@@ -278,12 +281,16 @@ export function ReadingCompanion({
           activeCapability: state.activeCapability,
           language: state.language,
           sessionId: state.sessionId,
+          selectedBranches: state.selectedBranches,
+          isStreaming: state.isStreaming,
         }),
       [
         material?.title,
         state.activeCapability,
+        state.isStreaming,
         state.language,
         state.messages,
+        state.selectedBranches,
         state.sessionId,
       ],
     );
@@ -296,13 +303,13 @@ export function ReadingCompanion({
   const downloadMarkdown = useCallback(async () => {
     if (!state.messages.length) return;
     const { downloadChatMarkdown } = await import("@/lib/chat-export");
-    downloadChatMarkdown(state.messages, {
+    downloadChatMarkdown(onScreenMessages(state.messages, state.selectedBranches), {
       title:
         activeConversation?.title ||
         material?.title ||
         t("Reading conversation"),
     });
-  }, [activeConversation?.title, material?.title, state.messages, t]);
+  }, [activeConversation?.title, material?.title, state.messages, state.selectedBranches, t]);
 
   // Handed to the workspace's single ⋯. Only the question list stays here: it
   // is a long, scrolling list, and it belongs over the conversation it jumps

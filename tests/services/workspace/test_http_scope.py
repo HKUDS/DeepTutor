@@ -189,3 +189,26 @@ def test_removed_legacy_binding_stays_unregistered_after_refresh(
     assert wid not in {item["workspace_id"] for item in account.list_workspaces()}
     assert str(legacy) not in {item["path"] for item in account.list_workspaces()}
     assert legacy.exists()
+
+
+def test_archived_registration_removal_requires_storage_and_workspace_access(
+    account, scoped_client, monkeypatch
+):
+    from types import SimpleNamespace
+
+    wid = account.create_workspace("Retained")["workspace_id"]
+    account.update_workspace(wid, archived=True)
+    url = f"/api/settings/workspace/registrations/{wid}"
+    preview = scoped_client.get(f"{url}/removal-preview").json()
+    for admin, surfaces in [(False, ["chat"]), (True, ["reading"])]:
+        monkeypatch.setattr(
+            workspace, "get_current_user", lambda admin=admin: SimpleNamespace(is_admin=admin)
+        )
+        monkeypatch.setattr(
+            workspace,
+            "current_learning_policy",
+            lambda surfaces=surfaces: {"allowed_surfaces": surfaces},
+        )
+        assert scoped_client.get(f"{url}/removal-preview").status_code == 403
+        assert scoped_client.post(f"{url}/remove", json=preview).status_code == 403
+    assert account.binding_by_id(wid).display_name == "Retained"

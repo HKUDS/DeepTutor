@@ -1,0 +1,697 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fractions &amp; common denominator lab · 分数与通分实验室</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --f1: #185fa5;
+  --f1-soft: rgba(24, 95, 165, 0.16);
+  --f2: #b0501e;
+  --f2-soft: rgba(176, 80, 30, 0.16);
+  --res: #0f6e56;
+  --res-soft: rgba(15, 110, 86, 0.15);
+  --purple: #534ab7;
+  --empty: #f3f1eb;
+  --axis: #cfc9bd;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --f1: #85b7eb;
+    --f1-soft: rgba(133, 183, 235, 0.22);
+    --f2: #d4734b;
+    --f2-soft: rgba(212, 115, 75, 0.22);
+    --res: #5dcaa5;
+    --res-soft: rgba(93, 202, 165, 0.22);
+    --purple: #a79ff0;
+    --empty: #2c2926;
+    --axis: #4a4640;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(14px, 2vw, 22px) clamp(14px, 2.6vw, 30px) clamp(16px, 2vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.2px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px 12px;
+}
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-weight: 450;
+}
+.box {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  display: inline-block;
+}
+.toggle-chip {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--ink);
+  font: 500 12px/1 inherit;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.toggle-chip[aria-pressed="true"] {
+  background: var(--secondary);
+  border-color: var(--purple);
+  color: var(--purple);
+}
+svg#stage {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+}
+.pie-slice { cursor: pointer; }
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 13px;
+  align-items: stretch;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.frac-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.frac-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 8px;
+  align-items: center;
+}
+.ctrl label { font-size: 12px; font-weight: 500; color: var(--ink); }
+.ctrl output {
+  font-size: 12.2px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.ctrl input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+.ctrl input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--f1));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--f1));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.f1-theme { --accent-col: var(--f1); color: var(--f1); }
+.f2-theme { --accent-col: var(--f2); color: var(--f2); }
+.presets-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.chip {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--ink);
+  font: 500 11.8px/1 inherit;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.chip:hover { background: var(--secondary); }
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label { font-size: 11.2px; color: var(--muted-ink); }
+.kpi-val {
+  margin-top: 2px;
+  font-size: clamp(18px, 2vw, 22px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.eq-box {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.6px;
+  font-weight: 600;
+  background: var(--secondary);
+  border-radius: 8px;
+  padding: 7px 11px;
+  color: var(--ink);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.insight {
+  margin-top: auto;
+  font-size: 12.5px;
+  line-height: 1.52;
+  color: var(--muted-ink);
+}
+@media (max-width: 780px) {
+  .bottom-grid, .frac-controls { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Fractions &amp; common denominator lab</h1>
+      <p class="subtitle" data-i18n="subtitle">Slice pies and align number-line bars to see equivalent fractions, common denominators, and + / − results.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Operation">
+        <button type="button" data-op="add" aria-pressed="true" data-i18n="opAdd">Add (+)</button>
+        <button type="button" data-op="sub" aria-pressed="false" data-i18n="opSub">Subtract (−)</button>
+        <button type="button" data-op="cmp" aria-pressed="false" data-i18n="opCmp">Compare</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="surface">
+    <div class="stage-head">
+      <div class="legend">
+        <span><i class="box" style="background:var(--f1-soft);border:1.3px solid var(--f1)"></i><span data-i18n="legA">Fraction A</span></span>
+        <span><i class="box" style="background:var(--f2-soft);border:1.3px solid var(--f2)"></i><span data-i18n="legB">Fraction B</span></span>
+        <span><i class="box" style="background:var(--res-soft);border:1.3px solid var(--res)"></i><span data-i18n="legRes">Result</span></span>
+      </div>
+      <button type="button" class="toggle-chip" id="lcdToggle" aria-pressed="true" data-i18n="btnLcdGrid">Show LCD subdivisions</button>
+    </div>
+    <svg id="stage" viewBox="0 0 1000 308" role="img" aria-label="Interactive fraction pies and number-line bars"></svg>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="frac-controls">
+        <div class="frac-group f1-theme">
+          <div class="ctrl">
+            <label for="n1" data-i18n="lblN1">Fraction A · numerator</label>
+            <output id="outN1">2</output>
+            <input id="n1" type="range" min="1" max="12" step="1" value="2">
+          </div>
+          <div class="ctrl">
+            <label for="d1" data-i18n="lblD1">Fraction A · denominator</label>
+            <output id="outD1">3</output>
+            <input id="d1" type="range" min="2" max="12" step="1" value="3">
+          </div>
+        </div>
+        <div class="frac-group f2-theme">
+          <div class="ctrl">
+            <label for="n2" data-i18n="lblN2">Fraction B · numerator</label>
+            <output id="outN2">1</output>
+            <input id="n2" type="range" min="1" max="12" step="1" value="1">
+          </div>
+          <div class="ctrl">
+            <label for="d2" data-i18n="lblD2">Fraction B · denominator</label>
+            <output id="outD2">4</output>
+            <input id="d2" type="range" min="2" max="12" step="1" value="4">
+          </div>
+        </div>
+      </div>
+      <div class="presets-row">
+        <button type="button" class="chip" data-ex="2,3,1,4,add">2/3 + 1/4</button>
+        <button type="button" class="chip" data-ex="3,4,2,5,sub">3/4 − 2/5</button>
+        <button type="button" class="chip" data-ex="2,3,4,6,cmp">2/3 = 4/6</button>
+        <button type="button" class="chip" data-ex="5,6,3,8,add">5/6 + 3/8</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label" data-i18n="kpiLcd">Common denom (LCD)</div>
+          <div class="kpi-val" style="color:var(--purple)" id="valLcd">12</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiRes">Simplified result</div>
+          <div class="kpi-val" style="color:var(--res)" id="valRes">11/12</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiDec">Decimal value</div>
+          <div class="kpi-val" style="color:var(--ink)" id="valDec">0.917</div>
+        </div>
+      </div>
+      <div class="eq-box" id="eqBox">2/3 + 1/4 = 8/12 + 3/12 = 11/12</div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const I18N = {
+    en: {
+      title: "Fractions & common denominator lab",
+      subtitle: "Slice pies and align number-line bars to see equivalent fractions, common denominators, and + / − results.",
+      opAdd: "Add (+)", opSub: "Subtract (−)", opCmp: "Compare",
+      legA: "Fraction A", legB: "Fraction B", legRes: "Result",
+      btnLcdGrid: "Show LCD grid",
+      lblN1: "A · Numerator", lblD1: "A · Denominator",
+      lblN2: "B · Numerator", lblD2: "B · Denominator",
+      kpiLcd: "Common denom (LCD)", kpiRes: "Simplified result", kpiDec: "Decimal / Relation",
+      barA: "A (original → LCD)", barB: "B (original → LCD)",
+      barAdd: "Sum A + B", barSub: "Difference A − B", barCmp: "Difference |A − B|",
+      clickTip: "Click any pie slice to adjust numerator",
+      insAdd: (a, b, lcd, ea, eb, simp) => `Rewriting ${a} = ${ea} and ${b} = ${eb} over LCD ${lcd} makes every slice the same size, yielding ${simp}.`,
+      insSub: (a, b, lcd, ea, eb, simp) => `With common denominator ${lcd}, ${ea} − ${eb} subtracts equal-sized pieces directly to give ${simp}.`,
+      insEq: (a, b, lcd, ea) => `${a} and ${b} are equivalent fractions — both scale to ${ea} on a ${lcd}-part grid and land at the exact same point on the number line.`,
+      insCmp: (a, b, rel, lcd, ea, eb) => `Over LCD ${lcd}, ${a} = ${ea} and ${b} = ${eb}, so ${a} ${rel} ${b} by ${Math.abs(Number(ea.split("/")[0]) - Number(eb.split("/")[0]))}/${lcd}.`
+    },
+    zh: {
+      title: "分数与通分实验室",
+      subtitle: "点击饼图扇区或调节分子分母，在饼图与数轴分数条上直观观察等值分数、最小公倍数通分与加减。",
+      opAdd: "加法 (+)", opSub: "减法 (−)", opCmp: "比较大小",
+      legA: "分数 A", legB: "分数 B", legRes: "运算结果",
+      btnLcdGrid: "显示通分刻度",
+      lblN1: "分数 A · 分子", lblD1: "分数 A · 分母",
+      lblN2: "分数 B · 分子", lblD2: "分数 B · 分母",
+      kpiLcd: "最小公分母 (LCD)", kpiRes: "最简结果", kpiDec: "小数 / 关系",
+      barA: "分数 A（通分对齐）", barB: "分数 B（通分对齐）",
+      barAdd: "相加结果 A + B", barSub: "相减结果 A − B", barCmp: "差值 |A − B|",
+      clickTip: "点击饼图扇区可直接增减分子",
+      insAdd: (a, b, lcd, ea, eb, simp) => `以最小公倍数 ${lcd} 通分，将 ${a} = ${ea} 与 ${b} = ${eb} 切成等大份数后直接相加，化简得 ${simp}。`,
+      insSub: (a, b, lcd, ea, eb, simp) => `通分至公分母 ${lcd} 后，${ea} − ${eb} 可直接相减分子，化简得到 ${simp}。`,
+      insEq: (a, b, lcd, ea) => `${a} 与 ${b} 是等值分数——在 ${lcd} 等分刻度下均为 ${ea}，在数轴上落于完全相同的位置。`,
+      insCmp: (a, b, rel, lcd, ea, eb) => `通分到分母 ${lcd}：${a} = ${ea}、${b} = ${eb}，因此 ${a} ${rel} ${b}，相差 ${Math.abs(Number(ea.split("/")[0]) - Number(eb.split("/")[0]))}/${lcd}。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let n1 = 2, d1 = 3, n2 = 1, d2 = 4;
+  let op = "add";
+  let showLcd = true;
+
+  const svg = document.getElementById("stage");
+  const elN1 = document.getElementById("n1"), elD1 = document.getElementById("d1");
+  const elN2 = document.getElementById("n2"), elD2 = document.getElementById("d2");
+  const outN1 = document.getElementById("outN1"), outD1 = document.getElementById("outD1");
+  const outN2 = document.getElementById("outN2"), outD2 = document.getElementById("outD2");
+  const valLcd = document.getElementById("valLcd"), valRes = document.getElementById("valRes"), valDec = document.getElementById("valDec");
+  const eqBox = document.getElementById("eqBox"), insightEl = document.getElementById("insight");
+  const lcdToggle = document.getElementById("lcdToggle");
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  const gcd = (a, b) => { a = Math.abs(a); b = Math.abs(b); while (b) { const t = b; b = a % b; a = t; } return a || 1; };
+  const lcm = (a, b) => (a * b) / gcd(a, b);
+
+  function simplify(num, den) {
+    if (num === 0) return "0";
+    const sign = num < 0 ? "−" : "";
+    const an = Math.abs(num);
+    const g = gcd(an, den);
+    const sn = an / g, sd = den / g;
+    if (sd === 1) return `${sign}${sn}`;
+    return `${sign}${sn}/${sd}`;
+  }
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function drawPie(cx, cy, r, num, den, lcd, fillCol, strokeCol, which) {
+    const emptyCol = cssVar("--empty"), cardCol = cssVar("--card"), inkCol = cssVar("--ink"), mutedCol = cssVar("--muted-ink");
+    const filled = Math.min(num, den);
+    const g = svgEl("g");
+    for (let i = 0; i < den; i++) {
+      const a0 = -Math.PI / 2 + (i / den) * Math.PI * 2;
+      const a1 = -Math.PI / 2 + ((i + 1) / den) * Math.PI * 2;
+      const x0 = cx + r * Math.cos(a0), y0 = cy + r * Math.sin(a0);
+      const x1 = cx + r * Math.cos(a1), y1 = cy + r * Math.sin(a1);
+      const large = (a1 - a0) > Math.PI ? 1 : 0;
+      const dPath = `M ${cx} ${cy} L ${x0.toFixed(1)} ${y0.toFixed(1)} A ${r} ${r} 0 ${large} 1 ${x1.toFixed(1)} ${y1.toFixed(1)} Z`;
+      const slice = svgEl("path", {
+        d: dPath, class: "pie-slice",
+        fill: i < filled ? fillCol : emptyCol,
+        stroke: cardCol, "stroke-width": 2
+      });
+      slice.onclick = () => {
+        const next = (i + 1 === num) ? Math.max(1, i) : i + 1;
+        if (which === 1) { n1 = next; elN1.value = String(n1); }
+        else { n2 = next; elN2.value = String(n2); }
+        render();
+      };
+      g.append(slice);
+    }
+
+    // Optional LCD finer ticks on pie
+    if (showLcd && lcd > den && lcd <= 36) {
+      for (let j = 0; j < lcd; j++) {
+        if ((j * den) % lcd === 0) continue;
+        const ang = -Math.PI / 2 + (j / lcd) * Math.PI * 2;
+        g.append(svgEl("line", {
+          x1: cx, y1: cy,
+          x2: (cx + r * Math.cos(ang)).toFixed(1), y2: (cy + r * Math.sin(ang)).toFixed(1),
+          stroke: strokeCol, "stroke-opacity": 0.32, "stroke-width": 1, "stroke-dasharray": "2 2",
+          "pointer-events": "none"
+        }));
+      }
+    }
+
+    g.append(svgEl("circle", { cx, cy, r, fill: "none", stroke: strokeCol, "stroke-width": 1.8, "pointer-events": "none" }));
+    g.append(svgEl("text", { x: cx, y: cy + r + 21, "text-anchor": "middle", fill: strokeCol, "font-size": 14.5, "font-weight": 700 }, `${num}/${den}`));
+    const eqNum = num * (lcd / den);
+    g.append(svgEl("text", { x: cx, y: cy + r + 38, "text-anchor": "middle", fill: mutedCol, "font-size": 11.5 }, `= ${eqNum}/${lcd}`));
+    svg.append(g);
+  }
+
+  function render() {
+    const t = I18N[lang];
+    n1 = Math.min(n1, d1);
+    n2 = Math.min(n2, d2);
+    elN1.max = String(d1); elN1.value = String(n1);
+    elN2.max = String(d2); elN2.value = String(n2);
+    outN1.textContent = String(n1); outD1.textContent = String(d1);
+    outN2.textContent = String(n2); outD2.textContent = String(d2);
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-op]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.op === op)));
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    lcdToggle.setAttribute("aria-pressed", String(showLcd));
+
+    const col1 = cssVar("--f1"), soft1 = cssVar("--f1-soft");
+    const col2 = cssVar("--f2"), soft2 = cssVar("--f2-soft");
+    const colRes = cssVar("--res"), softRes = cssVar("--res-soft");
+    const colEmpty = cssVar("--empty"), colAxis = cssVar("--axis"), colInk = cssVar("--ink"), colMuted = cssVar("--muted-ink"), colCard = cssVar("--card");
+
+    const lcd = lcm(d1, d2);
+    const e1 = n1 * (lcd / d1);
+    const e2 = n2 * (lcd / d2);
+    const v1 = n1 / d1, v2 = n2 / d2;
+
+    valLcd.textContent = String(lcd);
+    const strA = `${n1}/${d1}`, strB = `${n2}/${d2}`;
+    const eqA = `${e1}/${lcd}`, eqB = `${e2}/${lcd}`;
+
+    let resNum = 0, resDec = 0, simpStr = "";
+    if (op === "add") {
+      resNum = e1 + e2;
+      resDec = v1 + v2;
+      simpStr = simplify(resNum, lcd);
+      valRes.textContent = simpStr;
+      valDec.textContent = resDec.toFixed(3);
+      eqBox.textContent = `${strA} + ${strB} = ${eqA} + ${eqB} = ${resNum}/${lcd}${simpStr !== `${resNum}/${lcd}` ? ` = ${simpStr}` : ""}`;
+      insightEl.textContent = t.insAdd(strA, strB, lcd, eqA, eqB, simpStr);
+    } else if (op === "sub") {
+      resNum = e1 - e2;
+      resDec = v1 - v2;
+      simpStr = simplify(resNum, lcd);
+      valRes.textContent = simpStr;
+      valDec.textContent = resDec.toFixed(3).replace("-", "−");
+      const rawRes = resNum < 0 ? `−${Math.abs(resNum)}/${lcd}` : `${resNum}/${lcd}`;
+      eqBox.textContent = `${strA} − ${strB} = ${eqA} − ${eqB} = ${rawRes}${simpStr !== rawRes ? ` = ${simpStr}` : ""}`;
+      insightEl.textContent = t.insSub(strA, strB, lcd, eqA, eqB, simpStr);
+    } else {
+      const rel = e1 > e2 ? ">" : e1 < e2 ? "<" : "=";
+      resNum = Math.abs(e1 - e2);
+      resDec = Math.abs(v1 - v2);
+      simpStr = simplify(resNum, lcd);
+      valRes.textContent = `${strA} ${rel} ${strB}`;
+      valDec.textContent = rel === "=" ? "Equivalent" : `Δ ${simpStr}`;
+      eqBox.textContent = `${strA} (${eqA})  ${rel}  ${strB} (${eqB})`;
+      insightEl.textContent = rel === "=" ? t.insEq(strA, strB, lcd, eqA) : t.insCmp(strA, strB, rel, lcd, eqA, eqB);
+    }
+
+    svg.replaceChildren();
+
+    // Left panel: Two interactive pies
+    drawPie(108, 126, 74, n1, d1, lcd, soft1, col1, 1);
+    const opSym = op === "add" ? "+" : op === "sub" ? "−" : (e1 > e2 ? ">" : e1 < e2 ? "<" : "=");
+    svg.append(svgEl("text", { x: 204, y: 134, "text-anchor": "middle", fill: colInk, "font-size": 24, "font-weight": 600 }, opSym));
+    drawPie(300, 126, 74, n2, d2, lcd, soft2, col2, 2);
+    svg.append(svgEl("text", { x: 204, y: 286, "text-anchor": "middle", fill: colMuted, "font-size": 11.2 }, t.clickTip));
+
+    // Divider line
+    svg.append(svgEl("line", { x1: 406, y1: 18, x2: 406, y2: 292, stroke: colAxis, "stroke-opacity": 0.45, "stroke-width": 1 }));
+
+    // Right panel: Aligned Number-Line Bars (0 to maxUnits)
+    const maxUnits = (op === "add" && v1 + v2 > 1.001) ? 2 : 1;
+    const bx0 = 436, bx1 = 968, bw = bx1 - bx0;
+    const xVal = (val) => bx0 + (val / maxUnits) * bw;
+
+    function drawBarRow(y, label, val, origDen, fillCol, strokeCol, valueTag, secondSegment) {
+      svg.append(svgEl("text", { x: bx0, y: y - 7, fill: colMuted, "font-size": 11.5, "font-weight": 550 }, label));
+      svg.append(svgEl("text", { x: bx1, y: y - 7, "text-anchor": "end", fill: strokeCol, "font-size": 12, "font-weight": 700 }, valueTag));
+      const bh = 32;
+      svg.append(svgEl("rect", { x: bx0, y, width: bw, height: bh, rx: 6, fill: colEmpty, stroke: colAxis, "stroke-width": 1 }));
+
+      if (secondSegment) {
+        // Stacked sum bar (A in cobalt + B in terracotta)
+        const w1 = Math.max(0, Math.min(bw, (secondSegment.v1 / maxUnits) * bw));
+        const w2 = Math.max(0, Math.min(bw - w1, (secondSegment.v2 / maxUnits) * bw));
+        if (w1 > 0) svg.append(svgEl("rect", { x: bx0, y, width: w1, height: bh, rx: 5, fill: soft1, stroke: col1, "stroke-width": 1.6 }));
+        if (w2 > 0) svg.append(svgEl("rect", { x: bx0 + w1, y, width: w2, height: bh, rx: 5, fill: soft2, stroke: col2, "stroke-width": 1.6 }));
+      } else {
+        const w = Math.max(0, Math.min(bw, (Math.abs(val) / maxUnits) * bw));
+        if (w > 0) svg.append(svgEl("rect", { x: bx0, y, width: w, height: bh, rx: 5, fill: fillCol, stroke: strokeCol, "stroke-width": 1.6 }));
+      }
+
+      // LCD ticks
+      const totalLcd = lcd * maxUnits;
+      if (showLcd && totalLcd <= 48) {
+        for (let k = 1; k < totalLcd; k++) {
+          const tx = bx0 + (k / totalLcd) * bw;
+          svg.append(svgEl("line", { x1: tx, y1: y + 1, x2: tx, y2: y + bh - 1, stroke: colInk, "stroke-opacity": 0.14, "stroke-width": 1 }));
+        }
+      }
+      // Original denominator ticks
+      if (origDen) {
+        for (let k = 1; k < origDen * maxUnits; k++) {
+          const tx = bx0 + (k / (origDen * maxUnits)) * bw;
+          svg.append(svgEl("line", { x1: tx, y1: y + 1, x2: tx, y2: y + bh - 1, stroke: strokeCol, "stroke-opacity": 0.45, "stroke-width": 1.3 }));
+        }
+      }
+      // Whole-unit marker at 1 if maxUnits === 2
+      if (maxUnits === 2) {
+        svg.append(svgEl("line", { x1: xVal(1), y1: y - 2, x2: xVal(1), y2: y + bh + 2, stroke: colInk, "stroke-width": 1.6, "stroke-dasharray": "3 2" }));
+      }
+    }
+
+    drawBarRow(36, t.barA, v1, d1, soft1, col1, `${strA} = ${eqA}`, null);
+    drawBarRow(112, t.barB, v2, d2, soft2, col2, `${strB} = ${eqB}`, null);
+
+    if (op === "add") {
+      drawBarRow(188, t.barAdd, v1 + v2, null, softRes, colRes, `${resNum}/${lcd} = ${simpStr}`, { v1, v2 });
+    } else if (op === "sub") {
+      drawBarRow(188, t.barSub, Math.abs(v1 - v2), null, softRes, colRes, `${resNum < 0 ? "−" : ""}${Math.abs(resNum)}/${lcd} (${simpStr})`, null);
+    } else {
+      drawBarRow(188, t.barCmp, Math.abs(v1 - v2), null, softRes, colRes, `${Math.abs(e1 - e2)}/${lcd} (${simpStr})`, null);
+    }
+
+    // Number line below bars
+    const ny = 258;
+    svg.append(svgEl("line", { x1: bx0, y1: ny, x2: bx1, y2: ny, stroke: colAxis, "stroke-width": 1.6 }));
+    const stepMarks = maxUnits === 2 ? [0, 0.5, 1, 1.5, 2] : [0, 0.25, 0.5, 0.75, 1];
+    stepMarks.forEach(m => {
+      const mx = xVal(m);
+      svg.append(svgEl("line", { x1: mx, y1: ny - 5, x2: mx, y2: ny + 5, stroke: colAxis, "stroke-width": 1.4 }));
+      svg.append(svgEl("text", { x: mx, y: ny + 20, "text-anchor": "middle", fill: colMuted, "font-size": 11 }, String(m)));
+    });
+
+    // Plot A, B, and Result pins on number line
+    const plotPin = (val, col, label, dy) => {
+      if (val < 0 || val > maxUnits) return;
+      const px = xVal(val);
+      svg.append(svgEl("circle", { cx: px, cy: ny, r: 5, fill: col, stroke: colCard, "stroke-width": 2 }));
+      svg.append(svgEl("text", {
+        x: px, y: ny + dy, "text-anchor": "middle",
+        fill: col, stroke: colCard, "stroke-width": 3.5, "paint-order": "stroke",
+        "font-size": 11, "font-weight": 700
+      }, label));
+    };
+    plotPin(v1, col1, "A", -10);
+    plotPin(v2, col2, "B", Math.abs(v1 - v2) < 0.08 ? 20 : -10);
+    if (op === "add") plotPin(v1 + v2, colRes, "A+B", -10);
+  }
+
+  [elN1, elD1, elN2, elD2].forEach(el => {
+    el.oninput = () => {
+      n1 = Number(elN1.value); d1 = Number(elD1.value);
+      n2 = Number(elN2.value); d2 = Number(elD2.value);
+      render();
+    };
+  });
+  lcdToggle.onclick = () => { showLcd = !showLcd; render(); };
+  document.querySelectorAll("[data-op]").forEach(btn => {
+    btn.onclick = () => { op = btn.dataset.op; render(); };
+  });
+  document.querySelectorAll("[data-ex]").forEach(btn => {
+    btn.onclick = () => {
+      const [a, b, c, d, o] = btn.dataset.ex.split(",");
+      n1 = Number(a); d1 = Number(b); n2 = Number(c); d2 = Number(d); op = o;
+      elD1.value = String(d1); elN1.value = String(n1);
+      elD2.value = String(d2); elN2.value = String(n2);
+      render();
+    };
+  });
+  document.querySelectorAll("[data-lang]").forEach(btn => {
+    btn.onclick = () => { lang = btn.dataset.lang; render(); };
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

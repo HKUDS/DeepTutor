@@ -5,10 +5,11 @@ SQLite-backed unified chat session store.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager, nullcontext
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -30,11 +31,16 @@ from deeptutor.core.turn_status import (
 )
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.session.protocol import (
+    HIDDEN_SUBMISSION_PREFIX,
     SUBMISSION_ASSISTANT_FIELD,
     SUBMISSION_PREVIOUS_TURN_FIELD,
     SUBMISSION_REPLAY_FIELD,
     SUBMISSION_USER_FIELD,
     ActiveTurnConflict,
+    ResearchAttempt,
+    ResearchOutlineActive,
+    ResearchOutlineRejected,
+    SubmissionNotFound,
 )
 from deeptutor.services.session.recovery_events import worker_loss_events
 from deeptutor.utils.secret_files import ensure_private_directory, ensure_private_file
@@ -102,6 +108,142 @@ def _json_loads(value: str | None, default: Any) -> Any:
         return json.loads(value)
     except json.JSONDecodeError:
         return default
+
+
+def _loads_turn_event_metadata(value: str | None, default: Any) -> Any:
+    """Decode ``turn_events.metadata_json``, safely degrading oversized ints or deep nesting."""
+    if not value:
+        return default
+    try:
+        return json.loads(value)
+    except (ValueError, RecursionError):
+        return default
+
+
+def _detect_sqlite_json5_valid() -> bool:
+    """Return whether this SQLite runtime supports 2-arg ``json_valid(x, 2)`` (3.45+)."""
+    try:
+        with closing(sqlite3.connect(":memory:")) as probe:
+            row = probe.execute("SELECT json_valid('{a:1}', 2)").fetchone()
+            return bool(row and row[0])
+    except sqlite3.OperationalError:
+        return False
+
+
+_SQLITE_HAS_JSON5_VALID = _detect_sqlite_json5_valid()
+
+_CRITICAL_TURN_EVENT_TYPES = frozenset({"done", "error", "cancelled", "result"})
+_SEMANTIC_TURN_EVENT_TYPES = _CRITICAL_TURN_EVENT_TYPES | {"tool_call", "tool_result"}
+
+# Shared predicates for turn_events partial indexes and queries. Persisted index
+# definitions use only 1-arg ``json_valid(metadata_json)`` (SQLite 3.38+) with
+# ``ELSE 1`` so standard non-card JSON rows stay out of the partial indexes
+# while rare JSON5 (e.g. Python NaN/Infinity) or malformed rows are retained as
+# conservative candidates and filtered safely at query time without crashing or
+# dropping interactive cards.
+_TURN_EVENT_ASK_USER_EXTRACT_SQL = (
+    "json_extract(metadata_json, '$.ask_user') IS NOT NULL "
+    "OR json_extract(metadata_json, '$.ask_user_resolved') IS NOT NULL "
+    "OR json_extract(metadata_json, '$.tool_metadata.ask_user') IS NOT NULL"
+)
+_TURN_EVENT_CARD_EXTRACT_SQL = (
+    f"{_TURN_EVENT_ASK_USER_EXTRACT_SQL} "
+    "OR json_extract(metadata_json, '$.mastery_question') IS NOT NULL "
+    "OR json_extract(metadata_json, '$.tool_metadata.mastery_question') IS NOT NULL "
+    "OR json_extract(metadata_json, '$.trace_kind') = 'user_input'"
+)
+_TURN_EVENT_ASK_USER_INDEX_SQL = (
+    "CASE WHEN metadata_json IS NULL OR metadata_json = '' THEN 0 "
+    f"WHEN json_valid(metadata_json) THEN ({_TURN_EVENT_ASK_USER_EXTRACT_SQL}) "
+    "ELSE 1 END"
+)
+_TURN_EVENT_CARD_INDEX_SQL = (
+    "CASE WHEN metadata_json IS NULL OR metadata_json = '' THEN 0 "
+    f"WHEN json_valid(metadata_json) THEN ({_TURN_EVENT_CARD_EXTRACT_SQL}) "
+    "ELSE 1 END"
+)
+_TURN_EVENT_CRITICAL_INDEX_SQL = (
+    f"type IN ('done', 'error', 'cancelled', 'result') OR ({_TURN_EVENT_CARD_INDEX_SQL})"
+)
+_TURN_EVENT_SEMANTIC_INDEX_SQL = (
+    "type IN ('done', 'error', 'cancelled', 'result', 'tool_call', 'tool_result') "
+    f"OR ({_TURN_EVENT_CARD_INDEX_SQL})"
+)
+
+# Runtime-only JSON5 predicates used when SQLite supports 2-arg ``json_valid``.
+# Never persisted in sqlite_master so databases remain portable to older builds.
+_TURN_EVENT_ASK_USER_RUNTIME_SQL = (
+    "CASE WHEN json_valid(metadata_json) THEN 1 "
+    f"WHEN json_valid(metadata_json, 2) THEN ({_TURN_EVENT_ASK_USER_EXTRACT_SQL}) "
+    "ELSE 0 END"
+)
+_TURN_EVENT_CARD_RUNTIME_SQL = (
+    "CASE WHEN json_valid(metadata_json) THEN 1 "
+    f"WHEN json_valid(metadata_json, 2) THEN ({_TURN_EVENT_CARD_EXTRACT_SQL}) "
+    "ELSE 0 END"
+)
+_TURN_EVENT_CRITICAL_RUNTIME_SQL = (
+    f"type IN ('done', 'error', 'cancelled', 'result') OR ({_TURN_EVENT_CARD_RUNTIME_SQL})"
+)
+_TURN_EVENT_SEMANTIC_RUNTIME_SQL = (
+    "type IN ('done', 'error', 'cancelled', 'result', 'tool_call', 'tool_result') "
+    f"OR ({_TURN_EVENT_CARD_RUNTIME_SQL})"
+)
+
+
+def _has_sql_non_null_field(container: dict[str, Any], key: str) -> bool:
+    """Mirror SQLite ``json_extract(doc, '$.<key>') IS NOT NULL`` on fallback rows."""
+    value = container.get(key)
+    if value is None:
+        return False
+    # SQLite JSON5 maps bare NaN to SQL NULL while preserving Infinity and
+    # nested containers (even when they contain NaN inside).
+    if isinstance(value, float) and math.isnan(value):
+        return False
+    return True
+
+
+def _matches_ask_user_metadata(metadata: dict[str, Any]) -> bool:
+    tool_metadata = metadata.get("tool_metadata")
+    return (
+        _has_sql_non_null_field(metadata, "ask_user")
+        or _has_sql_non_null_field(metadata, "ask_user_resolved")
+        or (isinstance(tool_metadata, dict) and _has_sql_non_null_field(tool_metadata, "ask_user"))
+    )
+
+
+def _matches_ask_user_fallback(row: sqlite3.Row) -> bool:
+    if row["_json_valid"]:
+        return True
+    metadata = _loads_turn_event_metadata(row["metadata_json"], None)
+    return isinstance(metadata, dict) and _matches_ask_user_metadata(metadata)
+
+
+def _matches_card_fallback(row: sqlite3.Row) -> bool:
+    if row["_json_valid"]:
+        return True
+    metadata = _loads_turn_event_metadata(row["metadata_json"], None)
+    if not isinstance(metadata, dict):
+        return False
+    if _matches_ask_user_metadata(metadata):
+        return True
+    tool_metadata = metadata.get("tool_metadata")
+    return (
+        _has_sql_non_null_field(metadata, "mastery_question")
+        or (
+            isinstance(tool_metadata, dict)
+            and _has_sql_non_null_field(tool_metadata, "mastery_question")
+        )
+        or metadata.get("trace_kind") == "user_input"
+    )
+
+
+def _matches_semantic_fallback(row: sqlite3.Row) -> bool:
+    return row["type"] in _SEMANTIC_TURN_EVENT_TYPES or _matches_card_fallback(row)
+
+
+def _matches_critical_fallback(row: sqlite3.Row) -> bool:
+    return row["type"] in _CRITICAL_TURN_EVENT_TYPES or _matches_card_fallback(row)
 
 
 # Imported conversations share the session tables with native chats but carry
@@ -367,6 +509,15 @@ class SQLiteSessionStore:
                 CREATE INDEX IF NOT EXISTS idx_turn_events_turn_seq
                     ON turn_events(turn_id, seq);
 
+                CREATE INDEX IF NOT EXISTS idx_turn_events_resource_results
+                    ON turn_events(turn_id, seq) WHERE type = 'result';
+
+                CREATE INDEX IF NOT EXISTS idx_turn_events_resource_geogebra
+                    ON turn_events(turn_id, seq) WHERE type = 'tool_result'
+                    AND CASE WHEN json_valid(metadata_json)
+                        THEN json_extract(metadata_json, '$.tool') = 'geogebra_analysis'
+                        ELSE 0 END;
+
                 CREATE TABLE IF NOT EXISTS notebook_entries (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
@@ -481,11 +632,29 @@ class SQLiteSessionStore:
                 );
                 """
             )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_turn_events_trace_semantic "
+                f"ON turn_events(turn_id, seq) WHERE {_TURN_EVENT_SEMANTIC_INDEX_SQL}"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_turn_events_ask_user "
+                f"ON turn_events(turn_id, seq) WHERE {_TURN_EVENT_ASK_USER_INDEX_SQL}"
+            )
             submission_columns = {
                 row[1] for row in conn.execute("PRAGMA table_info(turn_submissions)")
             }
             if "superseded_by" not in submission_columns:
                 conn.execute("ALTER TABLE turn_submissions ADD COLUMN superseded_by TEXT")
+            # Null for every request that is not bound to a research outline,
+            # including all rows written before these columns existed. The
+            # generation orders an outline's attempts and outlives their turns.
+            for name in ("outline_message_id", "outline_generation"):
+                if name not in submission_columns:
+                    conn.execute(f"ALTER TABLE turn_submissions ADD COLUMN {name} INTEGER")
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_turn_submissions_outline "
+                "ON turn_submissions(session_id, outline_message_id, outline_generation)"
+            )
             columns = {row[1] for row in conn.execute("PRAGMA table_info(sessions)").fetchall()}
             if "preferences_json" not in columns:
                 conn.execute("ALTER TABLE sessions ADD COLUMN preferences_json TEXT DEFAULT '{}'")
@@ -1217,7 +1386,7 @@ class SQLiteSessionStore:
             ).fetchone()
             if prior is not None:
                 if prior["superseded_by"]:
-                    raise RuntimeError("This submission was superseded by an edited message.")
+                    raise RuntimeError(self._superseded_message(prior))
                 if prior["request_digest"] != digest or prior["workspace_id"] != workspace_id:
                     raise RuntimeError(
                         "This submission ID belongs to a different request or workspace."
@@ -1346,6 +1515,212 @@ class SQLiteSessionStore:
         return await self._run(
             self._replace_submission_sync, original_id, replacement_id, digest, session_id
         )
+
+    # ``superseded_by`` normally names the edit that replaced a request. An ID
+    # can never replace itself, so these two values are free to say that nothing
+    # replaced it. Both refuse a late arrival like any other superseded ID.
+    _TURN_DELETED_SUFFIX = "#turn-deleted"
+    # The same, for a turn whose worker was lost: its end was never confirmed,
+    # and deleting the record does not confirm it.
+    _LOST_TURN_DELETED_SUFFIX = "#lost-turn-deleted"
+
+    @classmethod
+    def _superseded_message(cls, row: sqlite3.Row) -> str:
+        submission_id = row["client_submission_id"]
+        if row["superseded_by"] == submission_id:
+            return "This request was withdrawn before it started and can no longer run."
+        if row["superseded_by"] in {
+            submission_id + cls._TURN_DELETED_SUFFIX,
+            submission_id + cls._LOST_TURN_DELETED_SUFFIX,
+        }:
+            return "This request already ran, and its record was deleted."
+        return "This submission was superseded by an edited message."
+
+    @staticmethod
+    def _require_visible_session(conn: sqlite3.Connection, session_id: str) -> str:
+        """Return the workspace in scope if it holds this conversation."""
+        from deeptutor.services.workspace.context import get_workspace_scope
+
+        scope = get_workspace_scope()
+        workspace_id = scope.workspace_id if scope is not None else ""
+        session = conn.execute(
+            "SELECT preferences_json FROM sessions WHERE id=? AND deleted_at IS NULL",
+            (session_id,),
+        ).fetchone()
+        if (
+            session is None
+            or str(_json_loads(session["preferences_json"], {}).get("workspace_id") or "")
+            != workspace_id
+        ):
+            raise SubmissionNotFound("Conversation not found in this workspace.")
+        return workspace_id
+
+    def _hidden_submission_row(
+        self, conn: sqlite3.Connection, session_id: str, submission_id: str
+    ) -> sqlite3.Row | None:
+        """Return the reservation, or None when this conversation never saw it."""
+        workspace_id = self._require_visible_session(conn, session_id)
+        row = conn.execute(
+            "SELECT * FROM turn_submissions WHERE client_submission_id=?", (submission_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        hidden = row["request_digest"].startswith(HIDDEN_SUBMISSION_PREFIX)
+        # An empty digest is a fence written before its request ever arrived.
+        if (
+            row["session_id"] != session_id
+            or row["workspace_id"] != workspace_id
+            or not (hidden or (row["superseded_by"] and not row["request_digest"]))
+        ):
+            raise SubmissionNotFound("Submission not found in this conversation.")
+        return row
+
+    def _submission_state(
+        self, conn: sqlite3.Connection, submission_id: str, row: sqlite3.Row | None
+    ) -> dict[str, Any]:
+        # ``execution_ended`` is None where nothing was ever admitted.
+        if row is None:
+            return {"state": "unknown", "turn": None, "execution_ended": None}
+        if row["turn_id"]:
+            turn = conn.execute("SELECT * FROM turns WHERE id=?", (row["turn_id"],)).fetchone()
+            return {
+                "state": "bound",
+                "turn": self._serialize_turn(turn),
+                "execution_ended": self._execution_ended(turn),
+            }
+        for suffix, ended in (
+            (self._TURN_DELETED_SUFFIX, True),
+            (self._LOST_TURN_DELETED_SUFFIX, False),
+        ):
+            if row["superseded_by"] == submission_id + suffix:
+                return {"state": "turn_deleted", "turn": None, "execution_ended": ended}
+        state = "retired" if row["superseded_by"] else "reserved"
+        return {"state": state, "turn": None, "execution_ended": None}
+
+    @staticmethod
+    def _execution_ended(turn: sqlite3.Row) -> bool:
+        """Whether the execution itself recorded its end.
+
+        Recovery writes ``worker_lost`` after a lease lapses. That proves the
+        worker went silent, not that it stopped: it may be paused, cut off, or
+        on another host.
+        """
+        return turn["status"] in TERMINAL_TURN_STATUSES and turn["failure_code"] != "worker_lost"
+
+    def _latest_outline_attempt(
+        self, conn: sqlite3.Connection, session_id: str, outline_message_id: int
+    ) -> sqlite3.Row | None:
+        return conn.execute(
+            "SELECT * FROM turn_submissions WHERE session_id=? AND outline_message_id=? "
+            "AND outline_generation IS NOT NULL ORDER BY outline_generation DESC LIMIT 1",
+            (session_id, outline_message_id),
+        ).fetchone()
+
+    def _next_outline_generation(
+        self, conn: sqlite3.Connection, session_id: str, attempt: ResearchAttempt
+    ) -> int:
+        """Admit or refuse an attempt. Runs inside begin_turn's write lock."""
+        message = conn.execute(
+            "SELECT role FROM messages WHERE id=? AND session_id=?",
+            (attempt.outline_message_id, session_id),
+        ).fetchone()
+        if message is None or message["role"] != "assistant":
+            raise RuntimeError("The research outline was not found in this conversation.")
+        latest = self._latest_outline_attempt(conn, session_id, attempt.outline_message_id)
+        latest_id = str(latest["client_submission_id"]) if latest is not None else ""
+        status = self._submission_state(conn, latest_id, latest)
+        turn = status["turn"]
+        if turn is not None and turn["status"] in ACTIVE_TURN_STATUSES:
+            raise ResearchOutlineActive(submission_id=latest_id, turn_id=turn["id"])
+        turn_id = turn["id"] if turn is not None else ""
+        if latest is not None and not status["execution_ended"]:
+            # Nobody can show that the lost worker stopped, and a reader giving
+            # up on it is not evidence either. The outline therefore stays
+            # locked, even after its turn is deleted.
+            raise ResearchOutlineRejected(
+                "The previous attempt lost its worker and may still be running.",
+                reason="research_outline_unconfirmed",
+                submission_id=latest_id,
+                turn_id=turn_id,
+            )
+        if attempt.restart_of != latest_id:
+            raise ResearchOutlineRejected(
+                "This outline has another latest attempt. Review it before starting again.",
+                reason="research_outline_restart_required",
+                submission_id=latest_id,
+                turn_id=turn_id,
+            )
+        return int(latest["outline_generation"]) + 1 if latest is not None else 1
+
+    def _outline_attempts_sync(
+        self, session_id: str, outline_message_id: int
+    ) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            conn.execute("BEGIN")
+            self._require_visible_session(conn, session_id)
+            rows = conn.execute(
+                "SELECT * FROM turn_submissions WHERE session_id=? AND outline_message_id=? "
+                "AND outline_generation IS NOT NULL ORDER BY outline_generation DESC",
+                (session_id, outline_message_id),
+            ).fetchall()
+            return [
+                {
+                    "submission_id": row["client_submission_id"],
+                    **self._submission_state(conn, row["client_submission_id"], row),
+                }
+                for row in rows
+            ]
+
+    async def outline_attempts(
+        self, session_id: str, outline_message_id: int
+    ) -> list[dict[str, Any]]:
+        """List an outline's admitted attempts, newest first. Read-only.
+
+        Empty does not mean that nothing ran: a request may still be on its
+        way, and an older client does not say which outline it executes.
+        """
+        return await self._run(self._outline_attempts_sync, session_id, outline_message_id)
+
+    def _submission_status_sync(self, session_id: str, submission_id: str) -> dict[str, Any]:
+        with self._connect() as conn:
+            # One snapshot, so a deletion cannot land between the two reads.
+            conn.execute("BEGIN")
+            row = self._hidden_submission_row(conn, session_id, submission_id)
+            return self._submission_state(conn, submission_id, row)
+
+    async def submission_status(self, session_id: str, submission_id: str) -> dict[str, Any]:
+        """Report what became of a hidden request without changing anything."""
+        return await self._run(self._submission_status_sync, session_id, submission_id)
+
+    def _retire_submission_sync(self, session_id: str, submission_id: str) -> dict[str, Any]:
+        with self._connect() as conn:
+            # begin_turn takes the same write lock, so either it has bound a
+            # turn that we return, or it will find the ID already fenced.
+            conn.execute("BEGIN IMMEDIATE")
+            row = self._hidden_submission_row(conn, session_id, submission_id)
+            current = self._submission_state(conn, submission_id, row)
+            if current["state"] not in {"unknown", "reserved"}:
+                return current
+            if row is None:
+                # The request may still be in a delayed transport queue.
+                conn.execute(
+                    "INSERT INTO turn_submissions (client_submission_id, workspace_id, request_digest, session_id, superseded_by) "
+                    "SELECT ?, COALESCE(json_extract(preferences_json, '$.workspace_id'), ''), '', id, ? FROM sessions WHERE id=?",
+                    (submission_id, submission_id, session_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE turn_submissions SET superseded_by=? WHERE client_submission_id=?",
+                    (submission_id, submission_id),
+                )
+            return {"state": "retired", "turn": None, "execution_ended": None}
+
+    async def retire_submission(self, session_id: str, submission_id: str) -> dict[str, Any]:
+        """Stop an unadmitted hidden request from ever starting.
+
+        An admitted one is returned as it is, neither cancelled nor restarted.
+        """
+        return await self._run(self._retire_submission_sync, session_id, submission_id)
 
     def _submission_turn_sync(self, submission_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:
@@ -1484,8 +1859,10 @@ class SQLiteSessionStore:
         owner_id: str = "",
         fencing_token: int = 0,
         submission_id: str | None = None,
+        research_attempt: ResearchAttempt | None = None,
     ) -> dict[str, Any]:
         now = time.time()
+        outline_generation: int | None = None
         resolved_turn_id = turn_id or f"turn_{int(now * 1000)}_{uuid.uuid4().hex[:10]}"
         replay_fields: dict[str, Any] = {}
         try:
@@ -1503,7 +1880,7 @@ class SQLiteSessionStore:
                         (submission_id,),
                     ).fetchone()
                     if reservation is not None and reservation["superseded_by"]:
-                        raise RuntimeError("This submission was superseded by an edited message.")
+                        raise RuntimeError(self._superseded_message(reservation))
                     if reservation is not None and reservation["session_id"] != session_id:
                         raise RuntimeError("This submission belongs to another conversation.")
                     old = conn.execute(
@@ -1511,7 +1888,10 @@ class SQLiteSessionStore:
                         (submission_id, session_id),
                     ).fetchone()
                     if old is not None:
-                        if old["status"] not in {"failed", "cancelled"}:
+                        # A hidden request never runs twice under one ID, even
+                        # after a failure: only its reader may start another.
+                        hidden = reservation["request_digest"].startswith(HIDDEN_SUBMISSION_PREFIX)
+                        if hidden or old["status"] not in {"failed", "cancelled"}:
                             return {**self._serialize_turn(old), SUBMISSION_REPLAY_FIELD: True}
                         user = conn.execute(
                             "SELECT id FROM messages WHERE session_id=? AND role='user' AND json_valid(metadata_json) AND json_extract(metadata_json, '$.client_submission_id')=? ORDER BY id LIMIT 1",
@@ -1523,6 +1903,12 @@ class SQLiteSessionStore:
                                 SUBMISSION_ASSISTANT_FIELD: old["assistant_message_id"],
                                 SUBMISSION_PREVIOUS_TURN_FIELD: old["id"],
                             }
+                if research_attempt is not None:
+                    if not submission_id or reservation is None:
+                        raise RuntimeError("A research attempt requires a reserved submission.")
+                    outline_generation = self._next_outline_generation(
+                        conn, session_id, research_attempt
+                    )
                 active = conn.execute(
                     """
                     SELECT id
@@ -1562,6 +1948,12 @@ class SQLiteSessionStore:
                         "UPDATE turn_submissions SET turn_id=? WHERE client_submission_id=? AND session_id=?",
                         (resolved_turn_id, submission_id, session_id),
                     )
+                if research_attempt is not None:
+                    conn.execute(
+                        "UPDATE turn_submissions SET outline_message_id=?, outline_generation=? "
+                        "WHERE client_submission_id=?",
+                        (research_attempt.outline_message_id, outline_generation, submission_id),
+                    )
         except sqlite3.IntegrityError as exc:
             # The partial unique index wins races where another process inserts
             # after our read but before our insert.
@@ -1594,6 +1986,7 @@ class SQLiteSessionStore:
         owner_id: str = "",
         fencing_token: int = 0,
         submission_id: str | None = None,
+        research_attempt: ResearchAttempt | None = None,
     ) -> dict[str, Any]:
         return await self._run(
             self._begin_turn_sync,
@@ -1603,12 +1996,23 @@ class SQLiteSessionStore:
             owner_id,
             fencing_token,
             submission_id,
+            research_attempt,
         )
 
     async def create_turn(
-        self, session_id: str, capability: str = "", *, submission_id: str | None = None
+        self,
+        session_id: str,
+        capability: str = "",
+        *,
+        submission_id: str | None = None,
+        research_attempt: ResearchAttempt | None = None,
     ) -> dict[str, Any]:
-        return await self.begin_turn(session_id, capability, submission_id=submission_id)
+        return await self.begin_turn(
+            session_id,
+            capability,
+            submission_id=submission_id,
+            research_attempt=research_attempt,
+        )
 
     def _get_turn_sync(self, turn_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:
@@ -1799,7 +2203,7 @@ class SQLiteSessionStore:
             "source": row["source"] or "",
             "stage": row["stage"] or "",
             "content": row["content"] or "",
-            "metadata": _json_loads(row["metadata_json"], {}),
+            "metadata": _loads_turn_event_metadata(row["metadata_json"], {}),
             "session_id": "",
             "turn_id": row["turn_id"],
             "seq": row["seq"],
@@ -2419,6 +2823,35 @@ class SQLiteSessionStore:
             detached.append(row["id"])
         return detached
 
+    @staticmethod
+    def _invalidate_deleted_history(
+        conn: sqlite3.Connection, session_id: str, first_id: int
+    ) -> None:
+        """Invalidate a summary and any later replay copies of derived state."""
+        from .model_history import invalidate_snapshots
+
+        conn.execute(
+            """
+            UPDATE sessions SET summary_up_to_msg_id = 0, compressed_summary = ''
+            WHERE id = ? AND (summary_up_to_msg_id >= ? OR summary_up_to_msg_id = 0)
+            """,
+            (session_id, first_id),
+        )
+        for row in conn.execute(
+            """
+            SELECT id, metadata_json FROM messages
+            WHERE session_id = ? AND id > ? AND role = 'assistant'
+              AND instr(metadata_json, '"_context_snapshot"') > 0
+            """,
+            (session_id, first_id),
+        ):
+            metadata = _json_loads(row["metadata_json"], {})
+            if isinstance(metadata, dict) and invalidate_snapshots(metadata):
+                conn.execute(
+                    "UPDATE messages SET metadata_json = ? WHERE id = ?",
+                    (_json_dumps(metadata), row["id"]),
+                )
+
     def _delete_message_sync(self, message_id: int | str) -> bool:
         with self._connect() as conn:
             row = conn.execute(
@@ -2426,6 +2859,7 @@ class SQLiteSessionStore:
             ).fetchone()
             cur = conn.execute("DELETE FROM messages WHERE id = ?", (int(message_id),))
             if cur.rowcount > 0 and row is not None:
+                self._invalidate_deleted_history(conn, str(row["session_id"]), int(message_id))
                 self._detach_threads_for_messages_sync(
                     conn, str(row["session_id"]), [int(message_id)]
                 )
@@ -2567,6 +3001,23 @@ class SQLiteSessionStore:
                             attachment_ids.append(aid)
 
             if turn_id is not None:
+                # Deleting the turn clears the binding (ON DELETE SET NULL). A
+                # hidden request that ran must not then look like one that never
+                # started, nor start again when its transport retries.
+                # The row, with its outline and generation, stays as the tombstone.
+                turn = conn.execute("SELECT * FROM turns WHERE id = ?", (turn_id,)).fetchone()
+                conn.execute(
+                    "UPDATE turn_submissions SET superseded_by = client_submission_id || ? "
+                    "WHERE turn_id = ? AND substr(request_digest, 1, ?) = ?",
+                    (
+                        self._TURN_DELETED_SUFFIX
+                        if self._execution_ended(turn)
+                        else self._LOST_TURN_DELETED_SUFFIX,
+                        turn_id,
+                        len(HIDDEN_SUBMISSION_PREFIX),
+                        HIDDEN_SUBMISSION_PREFIX,
+                    ),
+                )
                 conn.execute("DELETE FROM turn_events WHERE turn_id = ?", (turn_id,))
                 conn.execute("DELETE FROM turns WHERE id = ?", (turn_id,))
 
@@ -2597,17 +3048,7 @@ class SQLiteSessionStore:
                 conn, session_id, ids_to_delete
             )
 
-            session_row = conn.execute(
-                "SELECT summary_up_to_msg_id FROM sessions WHERE id = ?",
-                (session_id,),
-            ).fetchone()
-            if session_row is not None:
-                summary_up_to = int(session_row["summary_up_to_msg_id"])
-                if any(mid <= summary_up_to for mid in ids_to_delete):
-                    conn.execute(
-                        "UPDATE sessions SET summary_up_to_msg_id = 0 WHERE id = ?",
-                        (session_id,),
-                    )
+            self._invalidate_deleted_history(conn, session_id, min(ids_to_delete))
 
             conn.execute(
                 "UPDATE sessions SET updated_at = ? WHERE id = ?",
@@ -2699,6 +3140,68 @@ class SQLiteSessionStore:
             **({"trace": trace} if trace is not None else {}),
         }
 
+    @staticmethod
+    def _select_indexed_turn_events_sync(
+        conn: sqlite3.Connection,
+        turn_id: str,
+        *,
+        where_sql: str,
+        runtime_sql: str,
+        fallback_predicate: Callable[[sqlite3.Row], bool],
+        limit: int,
+    ) -> list[sqlite3.Row]:
+        columns = "turn_id, seq, type, source, stage, content, metadata_json, timestamp"
+        if _SQLITE_HAS_JSON5_VALID:
+            return conn.execute(
+                f"""
+                SELECT {columns}
+                FROM turn_events
+                WHERE turn_id = ?
+                  AND ({where_sql})
+                  AND ({runtime_sql})
+                ORDER BY seq DESC
+                LIMIT ?
+                """,  # nosec B608 - columns/where_sql/runtime_sql are module constants; values bound via ?
+                (turn_id, limit),
+            ).fetchall()
+
+        matched: list[sqlite3.Row] = []
+        before_seq: int | None = None
+        while len(matched) < limit:
+            if before_seq is None:
+                page = conn.execute(
+                    f"""
+                    SELECT {columns}, json_valid(metadata_json) AS _json_valid
+                    FROM turn_events
+                    WHERE turn_id = ? AND ({where_sql})
+                    ORDER BY seq DESC
+                    LIMIT ?
+                    """,  # nosec B608 - columns/where_sql are module constants; values bound via ?
+                    (turn_id, limit),
+                ).fetchall()
+            else:
+                page = conn.execute(
+                    f"""
+                    SELECT {columns}, json_valid(metadata_json) AS _json_valid
+                    FROM turn_events
+                    WHERE turn_id = ? AND seq < ? AND ({where_sql})
+                    ORDER BY seq DESC
+                    LIMIT ?
+                    """,  # nosec B608 - columns/where_sql are module constants; values bound via ?
+                    (turn_id, before_seq, limit),
+                ).fetchall()
+            if not page:
+                break
+            for row in page:
+                if fallback_predicate(row):
+                    matched.append(row)
+                    if len(matched) == limit:
+                        return matched
+            if len(page) < limit:
+                break
+            before_seq = int(page[-1]["seq"])
+        return matched
+
     def _canonical_trace_preview_sync(
         self,
         conn: sqlite3.Connection,
@@ -2713,37 +3216,31 @@ class SQLiteSessionStore:
             """,
             (turn_id,),
         ).fetchone()
-        # Preview queries stay bounded even for a very long agentic turn. The
-        # critical query reserves older terminal/result/card state; the
-        # semantic query fills the remaining tail with tool activity. Both card
-        # channels are named: the generic ask_user one and the mastery course's
-        # own question card, which a settled message cannot render without.
-        columns = "turn_id, seq, type, source, stage, content, metadata_json, timestamp"
-        cards = """
-            json_extract(metadata_json, '$.ask_user') IS NOT NULL
-            OR json_extract(metadata_json, '$.ask_user_resolved') IS NOT NULL
-            OR json_extract(metadata_json, '$.tool_metadata.ask_user') IS NOT NULL
-            OR json_extract(metadata_json, '$.mastery_question') IS NOT NULL
-            OR json_extract(metadata_json, '$.tool_metadata.mastery_question') IS NOT NULL
-            OR json_extract(metadata_json, '$.trace_kind') = 'user_input'
-        """
-        conditions = (
-            f"type IN ('done', 'error', 'cancelled', 'result') OR {cards}",
-            f"type IN ('done', 'error', 'cancelled', 'result', 'tool_call', 'tool_result') OR {cards}",
+        # Preview queries stay bounded even for a very long agentic turn. Run
+        # the broader semantic query first against idx_turn_events_trace_semantic;
+        # critical rows are a strict subset of semantic rows, so the critical
+        # reservation pass is only needed when the semantic tail hits the limit.
+        semantic_rows = self._select_indexed_turn_events_sync(
+            conn,
+            turn_id,
+            where_sql=_TURN_EVENT_SEMANTIC_INDEX_SQL,
+            runtime_sql=_TURN_EVENT_SEMANTIC_RUNTIME_SQL,
+            fallback_predicate=_matches_semantic_fallback,
+            limit=MAX_TRACE_PREVIEW_EVENTS,
         )
-        rows_by_seq: dict[int, sqlite3.Row] = {}
-        for condition in conditions:
-            rows = conn.execute(
-                f"""
-                SELECT {columns}
-                FROM turn_events
-                WHERE turn_id = ? AND ({condition})
-                ORDER BY seq DESC
-                LIMIT ?
-                """,  # nosec B608 - columns/condition are literals; every value binds via ?
-                (turn_id, MAX_TRACE_PREVIEW_EVENTS),
-            ).fetchall()
-            rows_by_seq.update({int(row["seq"]): row for row in rows})
+        rows_by_seq: dict[int, sqlite3.Row] = {int(row["seq"]): row for row in semantic_rows}
+        if len(semantic_rows) >= MAX_TRACE_PREVIEW_EVENTS:
+            critical_rows = self._select_indexed_turn_events_sync(
+                conn,
+                turn_id,
+                where_sql=(
+                    f"({_TURN_EVENT_SEMANTIC_INDEX_SQL}) AND ({_TURN_EVENT_CRITICAL_INDEX_SQL})"
+                ),
+                runtime_sql=_TURN_EVENT_CRITICAL_RUNTIME_SQL,
+                fallback_predicate=_matches_critical_fallback,
+                limit=MAX_TRACE_PREVIEW_EVENTS,
+            )
+            rows_by_seq.update({int(row["seq"]): row for row in critical_rows})
         events = [self._turn_event_row_to_payload(rows_by_seq[seq]) for seq in sorted(rows_by_seq)]
         for event in events:
             event["session_id"] = session_id
@@ -2784,21 +3281,14 @@ class SQLiteSessionStore:
     def _ask_user_events_sync(
         self, conn: sqlite3.Connection, turn_id: str, session_id: str
     ) -> list[dict[str, Any]]:
-        rows = conn.execute(
-            """
-            SELECT turn_id, seq, type, source, stage, content, metadata_json, timestamp
-            FROM turn_events
-            WHERE turn_id = ?
-              AND (
-                json_extract(metadata_json, '$.ask_user') IS NOT NULL
-                OR json_extract(metadata_json, '$.ask_user_resolved') IS NOT NULL
-                OR json_extract(metadata_json, '$.tool_metadata.ask_user') IS NOT NULL
-              )
-            ORDER BY seq DESC
-            LIMIT ?
-            """,
-            (turn_id, MAX_TRACE_PREVIEW_EVENTS),
-        ).fetchall()
+        rows = self._select_indexed_turn_events_sync(
+            conn,
+            turn_id,
+            where_sql=_TURN_EVENT_ASK_USER_INDEX_SQL,
+            runtime_sql=_TURN_EVENT_ASK_USER_RUNTIME_SQL,
+            fallback_predicate=_matches_ask_user_fallback,
+            limit=MAX_TRACE_PREVIEW_EVENTS,
+        )
         events = [self._turn_event_row_to_payload(row) for row in reversed(rows)]
         for event in events:
             event["session_id"] = session_id
@@ -3307,6 +3797,76 @@ class SQLiteSessionStore:
         """Return a bounded page of native sessions matching a literal query."""
         return await self._run(self._search_sessions_sync, query, limit, offset)
 
+    def _resource_candidates_sync(self, session_id: str | None) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                r"""
+                SELECT s.id AS session_id, s.title AS session_title, m.id AS message_id,
+                       t.id AS turn_id, t.created_at AS turn_timestamp,
+                       m.created_at AS message_timestamp, e.timestamp, e.source,
+                       e.type, e.seq, e.metadata_json AS metadata
+                FROM turn_events e
+                JOIN turns t ON t.id = e.turn_id
+                JOIN sessions s ON s.id = t.session_id
+                JOIN messages m ON m.id = t.assistant_message_id
+                    AND m.session_id = s.id AND m.role = 'assistant'
+                WHERE e.type = 'result' AND s.deleted_at IS NULL
+                  AND s.id NOT LIKE 'imported\_%' ESCAPE '\'
+                  AND (? IS NULL OR s.id = ?)
+                ORDER BY e.turn_id, e.seq
+                """,
+                (session_id, session_id),
+            )
+            result = [dict(row) for row in rows]
+            geo = conn.execute(
+                r"""
+                SELECT s.id AS session_id, s.title AS session_title, m.id AS message_id,
+                       t.id AS turn_id, t.created_at AS turn_timestamp,
+                       m.created_at AS message_timestamp, e.timestamp, e.source,
+                       e.type, e.seq, e.metadata_json AS metadata
+                FROM turn_events e
+                JOIN turns t ON t.id = e.turn_id
+                JOIN sessions s ON s.id = t.session_id
+                JOIN messages m ON m.id = t.assistant_message_id
+                    AND m.session_id = s.id AND m.role = 'assistant'
+                WHERE e.type = 'tool_result' AND s.deleted_at IS NULL
+                  AND s.id NOT LIKE 'imported\_%' ESCAPE '\'
+                  AND (? IS NULL OR s.id = ?)
+                  AND CASE WHEN json_valid(e.metadata_json)
+                      THEN json_extract(e.metadata_json, '$.tool') = 'geogebra_analysis'
+                      ELSE 0 END
+                ORDER BY e.turn_id, e.seq
+                """,
+                (session_id, session_id),
+            )
+            result.extend(dict(row) for row in geo)
+            attachments = conn.execute(
+                r"""
+                SELECT s.id AS session_id, s.title AS session_title, m.id AS message_id,
+                       t.id AS turn_id, t.created_at AS turn_timestamp,
+                       m.created_at AS message_timestamp, m.attachments_json AS attachments
+                FROM messages m
+                JOIN sessions s ON s.id = m.session_id
+                LEFT JOIN turns t ON t.assistant_message_id = m.id AND t.session_id = s.id
+                WHERE m.role = 'assistant' AND s.deleted_at IS NULL
+                  AND s.id NOT LIKE 'imported\_%' ESCAPE '\'
+                  AND (? IS NULL OR s.id = ?)
+                  AND CASE WHEN json_valid(m.attachments_json) THEN EXISTS (
+                      SELECT 1 FROM json_each(m.attachments_json) a
+                      WHERE CASE WHEN a.type = 'object'
+                                 THEN json_type(a.value, '$.generated') = 'true' ELSE 0 END
+                  ) ELSE 0 END
+                ORDER BY m.id
+                """,
+                (session_id, session_id),
+            )
+            result.extend(dict(row) for row in attachments)
+            return result
+
+    async def resource_candidates(self, session_id: str | None = None) -> list[dict[str, Any]]:
+        """Read only result candidates in this request's scoped history database."""
+        return await self._run(self._resource_candidates_sync, session_id)
+
     async def get_session_summaries(
         self,
         session_ids: list[str],
@@ -3320,8 +3880,37 @@ class SQLiteSessionStore:
     ) -> list[dict[str, Any]]:
         return await self._run(self._list_imported_sessions_sync, limit, offset)
 
-    def _update_summary_sync(self, session_id: str, summary: str, up_to_msg_id: int) -> bool:
+    def _update_summary_sync(
+        self,
+        session_id: str,
+        summary: str,
+        up_to_msg_id: int,
+        expected: dict[str, Any] | None = None,
+    ) -> bool:
         with self._connect() as conn:
+            if expected is not None:
+                # The active turn must still be the one that read this branch.
+                # For a manual compaction that means it must still be idle.
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute(
+                    """
+                    SELECT updated_at, compressed_summary, summary_up_to_msg_id FROM sessions
+                    WHERE id = ? AND deleted_at IS NULL
+                      AND EXISTS (SELECT 1 FROM messages WHERE session_id = ? AND id = ?)
+                      AND COALESCE((SELECT id FROM turns WHERE session_id = ?
+                                    AND status IN ('queued', 'running', 'waiting_input')
+                                    ORDER BY updated_at DESC LIMIT 1), '') = ?
+                    """,
+                    (
+                        session_id,
+                        session_id,
+                        up_to_msg_id,
+                        session_id,
+                        expected.get("active_turn_id") or "",
+                    ),
+                ).fetchone()
+                if row is None or any(row[k] != expected.get(k) for k in row.keys()):
+                    return False
             cur = conn.execute(
                 """
                 UPDATE sessions
@@ -3333,8 +3922,17 @@ class SQLiteSessionStore:
             conn.commit()
         return cur.rowcount > 0
 
-    async def update_summary(self, session_id: str, summary: str, up_to_msg_id: int | str) -> bool:
-        return await self._run(self._update_summary_sync, session_id, summary, int(up_to_msg_id))
+    async def update_summary(
+        self,
+        session_id: str,
+        summary: str,
+        up_to_msg_id: int | str,
+        *,
+        expected: dict[str, Any] | None = None,
+    ) -> bool:
+        return await self._run(
+            self._update_summary_sync, session_id, summary, int(up_to_msg_id), expected
+        )
 
     def _update_session_preferences_sync(
         self, session_id: str, preferences: dict[str, Any], touch: bool = True
@@ -3543,6 +4141,7 @@ class SQLiteSessionStore:
             # provisional exact-match grade must not re-grade the answer.
             keep_verdict = (
                 images_json is None
+                and not (source == "mastery_path" and item.get("result") == "voided")
                 and existing is not None
                 and existing["user_answer"] == user_answer
             )
@@ -3617,6 +4216,12 @@ class SQLiteSessionStore:
                     is_correct = excluded.is_correct,
                     resolved = CASE
                         WHEN excluded.result = 'ungraded' THEN notebook_entries.resolved
+                        -- Voiding the original grade must not resolve an
+                        -- independent practice mistake that survives it.
+                        WHEN excluded.result = 'voided' AND EXISTS (
+                            SELECT 1 FROM practice_review_events
+                            WHERE entry_id = notebook_entries.id AND rating = 'again'
+                        ) THEN notebook_entries.resolved
                         WHEN excluded.result = 'voided' THEN 1
                         WHEN excluded.is_correct = 1 THEN 1
                         WHEN excluded.is_correct = 0 AND notebook_entries.is_correct = 1 THEN 0
@@ -3807,6 +4412,30 @@ class SQLiteSessionStore:
             # Duplicate ids have already returned. A new event on the same
             # clock tick comes last in the (occurred_at, rowid) replay order.
             is_latest = latest is None or occurred_at >= float(latest["occurred_at"])
+            path_id = str(attempt.get("mastery_path_id") or "")
+            is_mastery = attempt.get("source") == "mastery_path" and bool(path_id)
+            is_withdrawal = (
+                is_mastery
+                and attempt.get("result") == "voided"
+                and attempt_id.startswith("withdraw:")
+            )
+            prior_withdrawal = (
+                is_mastery
+                and conn.execute(
+                    "SELECT 1 FROM assessment_attempts "
+                    "WHERE origin_type = ? AND origin_ref = ? AND turn_id = ? AND question_id = ? "
+                    "AND source = 'mastery_path' AND mastery_path_id = ? "
+                    "AND result = 'voided' AND attempt_id GLOB 'withdraw:*' LIMIT 1",
+                    (origin_type, origin_ref, turn_id, question_id, path_id),
+                ).fetchone()
+                is not None
+            )
+            # A withdrawn interaction cannot acquire a fresh grade through
+            # a delayed writer, even if that writer has a later timestamp.
+            if prior_withdrawal:
+                is_latest = False
+            elif is_withdrawal:
+                is_latest = True
             conn.execute(
                 """
                 INSERT INTO assessment_attempts (
@@ -3832,6 +4461,16 @@ class SQLiteSessionStore:
                     _json_dumps(attempt),
                 ),
             )
+            if is_withdrawal and latest is not None:
+                projection_exists = conn.execute(
+                    "SELECT 1 FROM notebook_entries WHERE origin_type = ? "
+                    "AND origin_ref = ? AND turn_id = ? AND question_id = ?",
+                    (origin_type, origin_ref, turn_id, question_id),
+                ).fetchone()
+                if projection_exists is None:
+                    # The original event survived a user's notebook deletion.
+                    # Keep the withdrawal event without recreating that card.
+                    return 0, False, True
             upserted = (
                 self._upsert_notebook_entries_in_conn(conn, session_id, [item]) if is_latest else 0
             )
@@ -3841,6 +4480,8 @@ class SQLiteSessionStore:
                 (origin_type, origin_ref, turn_id, question_id),
             ).fetchone()
             if row is None:
+                if prior_withdrawal:
+                    return 0, False, True
                 raise ValueError("Assessment projection was not persisted")
             entry_id = int(row["id"])
             conn.execute(
@@ -4398,6 +5039,37 @@ class SQLiteSessionStore:
             entry_ids,
         ).fetchall()
         return {int(row["entry_id"]): dict(row) for row in rows}
+
+    def iter_question_bank_export(
+        self, query: QuestionBankQuery, entry_ids: Sequence[int] | None = None
+    ) -> Iterator[dict[str, Any]]:
+        """Read one snapshot with the bank's filters, excluding private session data."""
+        query = query.normalized()
+        join_sql, where_sql, params = self._question_bank_filters(query)
+        if entry_ids is not None:
+            placeholders = ",".join("?" for _ in entry_ids) or "NULL"
+            where_sql += f" AND n.id IN ({placeholders})"
+            params.extend(entry_ids)
+        order = "ASC" if query.sort == "oldest" else "DESC"
+        with self._connect() as conn:
+            conn.execute("BEGIN")
+            cursor = conn.execute(
+                f"""SELECT n.id, n.question, n.question_type, n.options_json, n.correct_answer,
+                           n.explanation, n.difficulty, n.user_answer, n.source, n.material_title,
+                           n.is_correct, n.result, n.resolved, n.created_at
+                    FROM notebook_entries n{join_sql}{where_sql}
+                    ORDER BY n.created_at {order}, n.id {order}""",  # nosec B608 - fixed fragments and bound values
+                params,
+            )
+            while rows := cursor.fetchmany(100):
+                tags = self._load_categories_for(conn, [row["id"] for row in rows])
+                for row in rows:
+                    item = dict(row)
+                    item["options"] = json.loads(item.pop("options_json") or "{}")
+                    item["tags"] = [tag["name"] for tag in tags.get(item["id"], [])]
+                    item["is_correct"] = bool(item["is_correct"])
+                    item["resolved"] = bool(item["resolved"])
+                    yield item
 
     def _list_notebook_entries_sync(self, query: QuestionBankQuery) -> dict[str, Any]:
         query = query.normalized()
