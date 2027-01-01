@@ -206,6 +206,7 @@ export interface SendMessageOptions {
    *  sibling under this parent rather than appended to the session tail.
    *  ``null`` means "explicitly attach to the session root". */
   parentMessageId?: MessageId | null;
+  selectBranchOnSuccess?: boolean;
   /** Pin the conversation captured when the composer admitted the message. */
   targetKey?: string;
   /** Which mastery question this message is answering. Set when the message
@@ -4146,6 +4147,8 @@ export function ChatStateAdapterProvider({
         // negative id, omit the key and let the backend auto-append to
         // the latest persisted row.
         parentMessageId: wireParentId,
+        selectBranchOnSuccess: options?.selectBranchOnSuccess ??
+          (replaySnapshot?.submissionRequest?.select_branch_on_success === true),
         });
       const originalRequest = replaySnapshot?.submissionRequest;
       if (!replacesSubmissionId && submissionId &&
@@ -5055,6 +5058,7 @@ export function ChatStateAdapterProvider({
         undefined,
         undefined,
         { parentMessageId: parentId,
+          selectBranchOnSuccess: true,
           targetKey: key,
           requestSnapshotOverride: (local?.requestSnapshot ?? original.requestSnapshot)
             ? withCurrentGenerationSettings(

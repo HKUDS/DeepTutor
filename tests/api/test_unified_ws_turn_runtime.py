@@ -1253,6 +1253,70 @@ async def test_replay_keeps_stored_document_text(monkeypatch, tmp_path, capabili
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("fails_first", [False, True])
+async def test_successful_edit_or_resend_saves_its_branch(monkeypatch, tmp_path, fails_first):
+    attempts = 0
+
+    class Capture:
+        async def handle(self, _context):
+            nonlocal attempts
+            attempts += 1
+            if fails_first and attempts == 1:
+                yield StreamEvent(
+                    type=StreamEventType.ERROR,
+                    source="chat",
+                    content="Fixture error",
+                    metadata={"turn_terminal": True, "retryable": True},
+                )
+                return
+            yield StreamEvent(type=StreamEventType.CONTENT, source="chat", content="Monday noted")
+            yield StreamEvent(type=StreamEventType.DONE, source="chat")
+
+    _patch_turn_services(monkeypatch, Capture)
+    store = SQLiteSessionStore(db_path=tmp_path / "branches.db")
+    runtime = TurnRuntimeManager(store)
+    sid = "exam-branches"
+    await store.create_session(session_id=sid)
+    original_id = await store.add_message(sid, "user", "FRIDAY")
+    original_reply = await store.add_message(
+        sid, "assistant", "Friday noted", parent_message_id=original_id
+    )
+    await store.update_session_preferences(
+        sid, {"selected_branches": {"null": original_id, str(original_id): original_reply}}
+    )
+
+    _, turn = await runtime.start_turn(
+        {
+            "session_id": sid,
+            "content": "MONDAY",
+            "capability": "chat",
+            "parent_message_id": None,
+            "select_branch_on_success": True,
+        }
+    )
+    async for _ in runtime.subscribe_turn(turn["id"], after_seq=0):
+        pass
+    edited = await store.get_last_message(sid, role="user")
+    assert edited["content"] == "MONDAY"
+    if fails_first:
+        session = await store.get_session(sid)
+        assert session["preferences"]["selected_branches"]["null"] == original_id
+        _, retry = await runtime.regenerate_last_turn(sid, overrides={"replay_snapshot": True})
+        async for _ in runtime.subscribe_turn(retry["id"], after_seq=0):
+            pass
+
+    session = await store.get_session(sid)
+    assert session["preferences"]["selected_branches"] == {
+        "null": edited["id"],
+        str(original_id): original_reply,
+    }
+    messages = await store.get_messages(sid)
+    assert [row["id"] for row in messages if row["role"] == "user"] == [original_id, edited["id"]]
+    assert messages[-1]["parent_message_id"] == edited["id"]
+    assert messages[-1]["content"] == "Monday noted"
+
+
+@pytest.mark.asyncio
 async def test_turn_runtime_bootstraps_question_followup_context_once(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,

@@ -67,17 +67,28 @@ _MD_TABLE_SEP_RE = re.compile(r"^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")
 _MD_FENCE_RE = re.compile(r"^`{3,}")
 
 _UNPARSEABLE_ROW_CELL = "(unparseable row)"
+# ``**`` stays permissive around spaces and punctuation because the Notes
+# editor saves bold selections as ``** 重点 **`` and ``**Note: **``. Other
+# markers need boundaries: spaced operators (``2 * 3 * 4``), intraword
+# multiplication (``2*3*4``), and blank runs (``_____``) are literal text.
+# Underscore emphasis also avoids punctuation/blank markers that would swallow
+# a nearby hint (``Fill __. __Hint__``), while a closing ``__`` may still start
+# a blank directly after a bold label (``__姓名：______``).
 _INLINE_RE = re.compile(
     r"\[(?P<link_text>[^\]\n]*)\]\((?P<link_href>[^)\s]*)\)"
     r"|`(?P<code>[^`\n]+)`"
-    r"|\*\*\*(?P<bi>[^\n]+?)\*\*\*"
-    r"|\*\*(?P<b1>[^\n]+?)\*\*"
-    r"|__(?P<b2>[^\n]+?)__"
+    r"|(?<!\*)\*\*\*(?!\*)(?!\s)(?P<bi>[^\n]+?)(?<!\s)\*\*\*(?!\*)"
+    r"|(?:(?<!\*)\*\*(?!\*)|(?<=\*)\*\*(?![\s*]))(?P<b1>[^\n]+?)(?<!\*)\*\*"
+    r"|(?<!\w)__(?!_)(?P<b2>"
+    r"(?![)\]}）】」』])"
+    r"(?![.,;:!?，。；：！？、…]+(?:\s|_+[^\W_]))"
+    r"[^\s_][^\n]*?)(?<![\s_])__(?![^\W_])"
     r"|~~(?P<strike>[^\n]+?)~~"
-    r"|\*(?P<i1>[^\n]+?)\*"
-    # ``_`` emphasis only at a word boundary (CommonMark): ``snake_case_word``
-    # is literal, not italic ``case``. ``*`` above may still emphasise intra-word.
-    r"|(?<!\w)_(?!_)(?P<i2>[^\n]+?)(?<!_)_(?!\w)"
+    r"|(?<![A-Za-z0-9])\*(?![\s*])(?P<i1>[^\n]+?)(?<![\s*])\*(?![A-Za-z0-9])"
+    r"|(?<!\w)_(?!_)(?P<i2>"
+    r"(?![)\]}）】」』])"
+    r"(?![.,;:!?，。；：！？、…]+(?:\s|_+[^\W_]))"
+    r"[^\s_][^\n]*?)(?<![\s_])_(?!\w)"
 )
 # Characters we escape when emitting markdown, and honour when parsing it.
 _ESCAPABLE = set("\\`*_[]~|<>#+-.!()")

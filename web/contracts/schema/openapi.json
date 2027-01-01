@@ -15354,6 +15354,11 @@
             "default": null,
             "title": "Research Restart Of"
           },
+          "select_branch_on_success": {
+            "default": false,
+            "title": "Select Branch On Success",
+            "type": "boolean"
+          },
           "selection_tutor_context": {
             "anyOf": [
               {
