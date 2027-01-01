@@ -52,12 +52,19 @@ async def test_windows_sandbox_exec_hides_the_powershell_console(
     monkeypatch.setattr(
         runtime_process.subprocess, "CREATE_NO_WINDOW", CREATE_NO_WINDOW, raising=False
     )
+    # Executable discovery uses the host platform. Only emulate the child command
+    # and creation flags here, without asking a POSIX host to resolve a Windows PATH.
+    monkeypatch.setattr(
+        backends.RestrictedSubprocessBackend, "_powershell_executable", staticmethod(lambda: "pwsh")
+    )
     monkeypatch.setattr(backends.asyncio, "create_subprocess_exec", fake_spawn)
     monkeypatch.setattr(backends, "_communicate", fake_communicate)
 
     result = await backends.RestrictedSubprocessBackend().exec(ExecRequest(command="echo hi"))
 
-    assert result.stdout == "ok"
+    assert result.stdout == "ok", result.error
+    argv = captured["args"]
+    assert isinstance(argv, tuple) and argv[0] == "pwsh"
     kwargs = captured["kwargs"]
     assert isinstance(kwargs, dict)
     assert kwargs["creationflags"] == CREATE_NO_WINDOW
