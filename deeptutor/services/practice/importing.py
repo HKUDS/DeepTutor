@@ -16,6 +16,7 @@ MAX_BYTES = 5 * 1024 * 1024
 MAX_ROWS = 500
 MAX_CELL = 20000
 MAX_COLUMNS = 64
+DELIMITERS = ",;\t"
 ALIASES = {
     "question": ("question", "题目", "题干"),
     "question_type": ("question_type", "type", "题型"),
@@ -72,6 +73,17 @@ def _cell(value: object) -> str:
     return text
 
 
+def _header_delimiter(sample: str) -> str | None:
+    """Only trust a delimiter that uniquely exposes both required columns."""
+    matches = []
+    for sep in DELIMITERS:
+        rows = csv.reader(io.StringIO(sample, newline=""), delimiter=sep, skipinitialspace=True)
+        header = {cell.strip().lower() for cell in next(rows, [])}
+        if all(header.intersection(ALIASES[key]) for key in ("question", "correct_answer")):
+            matches.append(sep)
+    return matches[0] if len(matches) == 1 else None
+
+
 def parse_rows(
     data: bytes, filename: str, *, skip_invalid: bool = False
 ) -> list[tuple[int, dict | ValueError]]:
@@ -98,16 +110,20 @@ def parse_rows(
             content = data.decode("utf-8-sig")
         except UnicodeDecodeError:
             content = data.decode("gb18030")
+        # Punctuation in a question (e.g. "a, 'b', c") can fool Sniffer.
+        # Constrain its delimiter when the header identifies one unambiguously.
+        sample = content[:8192]
+        header_delimiter = _header_delimiter(sample)
         # Only the delimiter and leading-space handling come from the sniffer.
         # Its quoting guesses only see the sample: it turns off doubled-quote
         # escapes when the sample has none and can take an apostrophe in the
         # text for the quote character, which splits later rows mid-cell.
-        delimiter, skip_space = ("\t" if suffix == ".tsv" else ","), False
         try:
-            sniffed = csv.Sniffer().sniff(content[:8192], delimiters=",;\t")
+            sniffed = csv.Sniffer().sniff(sample, delimiters=header_delimiter or DELIMITERS)
             delimiter, skip_space = sniffed.delimiter, sniffed.skipinitialspace
         except csv.Error:
-            pass
+            delimiter = header_delimiter or ("\t" if suffix == ".tsv" else ",")
+            skip_space = False
         rows = []
         try:
             for row in csv.reader(

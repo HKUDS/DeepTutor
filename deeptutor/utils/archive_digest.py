@@ -56,9 +56,13 @@ def _text(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> str | None:
             data = source.read(_MAX_QUOTED_BYTES + 1)
     except _UNREADABLE:
         return None
-    if len(data) > _MAX_QUOTED_BYTES or b"\x00" in data:
+    if len(data) > _MAX_QUOTED_BYTES:
         return None
-    return FileTypeRouter.decode_bytes(data).strip() or None
+    # UTF-16 and UTF-32 use zero bytes even for ordinary letters.
+    text = FileTypeRouter.decode_bytes(data)
+    if "\x00" in text:
+        return None
+    return text.strip() or None
 
 
 def describe_zip(data: bytes, *, max_chars: int) -> str:

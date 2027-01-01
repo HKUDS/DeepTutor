@@ -162,6 +162,7 @@ PROVIDER_ALIASES = {
     "api route": "api_route",
     "future_infra": "futureinfra",
     "model_go": "modelgo",
+    "model_flare": "modelflare",
     "y-api": "y_api",
     "yapi": "y_api",
 }
@@ -322,6 +323,17 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         detect_by_base_keyword="modelgo",
         default_api_base="https://api.modelgo.ai/v1",
         api_base_by_format=(("anthropic", "https://api.modelgo.ai"),),
+    ),
+    ProviderSpec(
+        name="modelflare",
+        keywords=("modelflare", "model flare"),
+        env_key="MODELFLARE_API_KEY",
+        display_name="Modelflare",
+        backend="openai_compat",
+        is_gateway=True,
+        detect_by_base_keyword="modelflare",
+        default_api_base="https://modelflare.dev/v1",
+        api_base_by_format=(("anthropic", "https://modelflare.dev"),),
     ),
     ProviderSpec(
         name="novita",

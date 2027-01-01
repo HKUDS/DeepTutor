@@ -1243,6 +1243,132 @@ def test_repeated_move_preserves_sibling(
     assert sorted(p.name for p in (raw / "dest").iterdir()) == [source]
 
 
+def test_move_preserves_leading_space_filename_and_sibling(tmp_path: Path, monkeypatch) -> None:
+    client, raw = _unicode_twin_client(tmp_path, monkeypatch)
+    raw.mkdir(parents=True)
+    uploaded_names, _ = _save_uploaded_files(
+        [_direct("a.md", b"alpha ordinary"), _direct(" a.md", b"beta leading space")],
+        raw,
+        allowed_extensions=ALLOWED,
+    )
+    assert uploaded_names == ["a.md", " a.md"]
+
+    metadata = raw.parent / "metadata.json"
+    metadata.write_text(
+        json.dumps({"file_hashes": {"a.md": "hash-a", " a.md": "hash-space-a"}}),
+        encoding="utf-8",
+    )
+
+    first = client.post(
+        "/api/knowledge-bases/course/files/move",
+        json={"source": " a.md", "dest_folder": "dest"},
+    )
+    assert first.status_code == 200
+    assert first.json()["path"] == "dest/ a.md"
+    assert (raw / "a.md").read_bytes() == b"alpha ordinary"
+    assert not (raw / " a.md").exists()
+    assert (raw / "dest" / " a.md").read_bytes() == b"beta leading space"
+    assert not (raw / "dest" / "a.md").exists()
+    assert json.loads(metadata.read_text(encoding="utf-8"))["file_hashes"] == {
+        "a.md": "hash-a",
+        "dest/ a.md": "hash-space-a",
+    }
+
+    # Repeating the move after " a.md" is gone must fail rather than move "a.md".
+    retry = client.post(
+        "/api/knowledge-bases/course/files/move",
+        json={"source": " a.md", "dest_folder": "dest"},
+    )
+    assert retry.status_code == 404
+    assert (raw / "a.md").read_bytes() == b"alpha ordinary"
+    assert not (raw / "dest" / "a.md").exists()
+
+
+@pytest.mark.parametrize("source", [" a.md", "a" * 253 + ".md"], ids=["leading-space", "overlong"])
+def test_move_missing_exact_source_does_not_move_sibling(
+    tmp_path: Path, monkeypatch, source: str
+) -> None:
+    client, raw = _unicode_twin_client(tmp_path, monkeypatch)
+    raw.mkdir(parents=True)
+    (raw / "a.md").write_bytes(b"alpha ordinary")
+
+    response = client.post(
+        "/api/knowledge-bases/course/files/move",
+        json={"source": source, "dest_folder": "dest"},
+    )
+
+    assert response.status_code == 404
+    assert (raw / "a.md").read_bytes() == b"alpha ordinary"
+    assert not (raw / "dest").exists()
+
+
+def test_move_nested_leading_space_and_resume_preserves_sibling(
+    tmp_path: Path, monkeypatch
+) -> None:
+    kb_dir = tmp_path / "kb"
+    raw = kb_dir / "raw"
+    (raw / "sub").mkdir(parents=True)
+    (raw / "sub" / "a.md").write_bytes(b"alpha ordinary")
+    (raw / "sub" / " a.md").write_bytes(b"beta leading space")
+    metadata = kb_dir / "metadata.json"
+    metadata.write_text(
+        json.dumps({"file_hashes": {"sub/a.md": "hash-a", "sub/ a.md": "hash-space-a"}}),
+        encoding="utf-8",
+    )
+
+    original = knowledge_router.relocate_raw_document_metadata
+    monkeypatch.setattr(
+        knowledge_router,
+        "relocate_raw_document_metadata",
+        lambda *_: (_ for _ in ()).throw(RuntimeError("interrupted")),
+    )
+    payload = knowledge_router.MoveFilePayload(source="sub/ a.md", dest_folder="dest")
+    with pytest.raises(RuntimeError, match="interrupted"):
+        knowledge_router._move_indexed_kb_file(kb_dir, payload)
+
+    assert (raw / "dest" / " a.md").read_bytes() == b"beta leading space"
+    assert (raw / "sub" / "a.md").read_bytes() == b"alpha ordinary"
+
+    # A move of the trimmed sibling must not hijack the pending move journal.
+    monkeypatch.setattr(knowledge_router, "relocate_raw_document_metadata", original)
+    with pytest.raises(HTTPException) as conflict:
+        knowledge_router._move_indexed_kb_file(
+            kb_dir,
+            knowledge_router.MoveFilePayload(source="sub/a.md", dest_folder="dest"),
+        )
+    assert conflict.value.status_code == 409
+
+    resumed = knowledge_router._move_indexed_kb_file(kb_dir, payload)
+    assert resumed == {"status": "ok", "path": "dest/ a.md"}
+    assert not (kb_dir / ".pending-raw-move.json").exists()
+    assert (raw / "sub" / "a.md").read_bytes() == b"alpha ordinary"
+    assert (raw / "dest" / " a.md").read_bytes() == b"beta leading space"
+    assert json.loads(metadata.read_text(encoding="utf-8"))["file_hashes"] == {
+        "sub/a.md": "hash-a",
+        "dest/ a.md": "hash-space-a",
+    }
+
+
+@pytest.mark.parametrize(
+    "bad_source",
+    ["", "   ", "/", ".", "../a.md", "sub/../ a.md", " .. ", "sub/   /a.md", "a\x00.md"],
+)
+def test_move_rejects_unsafe_or_empty_source_paths(
+    tmp_path: Path, monkeypatch, bad_source: str
+) -> None:
+    client, raw = _unicode_twin_client(tmp_path, monkeypatch)
+    raw.mkdir(parents=True)
+    (raw / "a.md").write_bytes(b"alpha")
+
+    response = client.post(
+        "/api/knowledge-bases/course/files/move",
+        json={"source": bad_source, "dest_folder": "dest"},
+    )
+
+    assert response.status_code == 400
+    assert (raw / "a.md").read_bytes() == b"alpha"
+
+
 def test_rollback_does_not_remove_other_process_upload(tmp_path: Path) -> None:
     import multiprocessing
 
