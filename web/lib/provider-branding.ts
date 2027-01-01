@@ -24,6 +24,7 @@ export const PROVIDER_ICONS: Readonly<Record<string, ProviderIconSpec>> = {
   deeptutor: { file: "deeptutor.png" },
   doubao: { file: "doubao.png" },
   doubao_custom: { file: "doubao.png" },
+  droprouter: { file: "droprouter.png" },
   duckduckgo: { file: "duckduckgo.svg" },
   edge: { file: "microsoft-color.svg" },
   you: { file: "youcom.ico" },
