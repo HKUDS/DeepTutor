@@ -100,7 +100,9 @@ def test_cache_limits_and_expiry(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_playback_caches_only_a_complete_stream(monkeypatch):
+@pytest.mark.parametrize("stream_mp3", [False, True])
+@pytest.mark.parametrize("provider_error", [False, True])
+async def test_playback_caches_only_a_complete_stream(monkeypatch, stream_mp3, provider_error):
     from types import SimpleNamespace
 
     from deeptutor.services.voice import replay as replay_store
@@ -111,6 +113,8 @@ async def test_playback_caches_only_a_complete_stream(monkeypatch):
     async def stream(text, config):
         starts.append(text)
         yield b"\x00\x00"
+        if provider_error and len(starts) == 1:
+            raise VoiceProviderError("Synthesis interrupted")
         yield b"\x01\x00"
 
     config = TTSConfig(model="test", voice="reader")
@@ -118,17 +122,31 @@ async def test_playback_caches_only_a_complete_stream(monkeypatch):
         voice,
         "_prepare_speech",
         lambda text, **_: (
-            SimpleNamespace(stream_pcm=stream),
+            SimpleNamespace(stream_pcm=stream, stream_mp3=stream),
             text,
             config,
         ),
     )
     monkeypatch.setattr(voice, "read_aloud_cache", replay_store.AudioReplayCache())
-    partial = await voice.synthesize_for_playback("read", replay_for_user="alice")
+    partial = await voice.synthesize_for_playback(
+        "read", replay_for_user="alice", stream_mp3=stream_mp3
+    )
     await anext(partial)
-    await partial.aclose()
-    full = await voice.synthesize_for_playback("read", replay_for_user="alice")
+    if provider_error:
+        with pytest.raises(VoiceProviderError):
+            await anext(partial)
+    else:
+        await partial.aclose()
+    full = await voice.synthesize_for_playback(
+        "read", replay_for_user="alice", stream_mp3=stream_mp3
+    )
     assert len([chunk async for chunk in full]) == 2
-    data, mime = await voice.synthesize_for_playback("read", replay_for_user="alice")
-    assert mime == "audio/wav" and data.startswith(b"RIFF")
+    # Both clients can play a completed audio file, even across streamed formats.
+    data, mime = await voice.synthesize_for_playback(
+        "read", replay_for_user="alice", stream_mp3=not stream_mp3
+    )
+    if stream_mp3:
+        assert (data, mime) == (b"\x00\x00\x01\x00", "audio/mpeg")
+    else:
+        assert mime == "audio/wav" and data.startswith(b"RIFF")
     assert len(starts) == 2
