@@ -1393,15 +1393,15 @@ export default function QuizViewer({
         {ans.submitted &&
           isFillBlank &&
           judgedResult === "ungraded" &&
-          !currentJudgment?.isStreaming &&
-          !currentJudgment?.text &&
-          !currentJudgment?.error &&
-          !currentJudgment?.verdict &&
+          (currentJudgment?.isStreaming ||
+            (!currentJudgment?.text && !currentJudgment?.error && !currentJudgment?.verdict)) &&
           matchAnswer(q, ans) === null && (
             <div role="status" className="mt-3 rounded-lg bg-[var(--muted)] px-3 py-2 text-[12px]">
               <p className="font-semibold">{t("Not Graded")}</p>
               <p className="text-[var(--muted-foreground)]">
-                {t("Review your answer and retry, or use AI Judge.")}
+                {currentJudgment?.isStreaming
+                  ? t("Judging...")
+                  : t("Review your answer and retry, or use AI Judge.")}
               </p>
             </div>
           )}
