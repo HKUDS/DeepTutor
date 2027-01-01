@@ -115,7 +115,7 @@
       "sha256": "6cb78392e1d44eb9293e57b476d8247e4936647f70ec0854c555932f344ca1bc"
     },
     "settings.py": {
-      "sha256": "d37f1774d5d489553e23b657a09d6862ecbdd87e992d3044f3894fe0c4be1576"
+      "sha256": "b2a79dbc5de4db4471ba57cfccf4f51fc4cea5305e9a88344878df0baaa336f7"
     },
     "skills.py": {
       "sha256": "e77c9a0b48f83db2f0003ca45b4651ddb5a4a24f70f5d7aadefa828ea99559eb"
@@ -139,7 +139,7 @@
       "sha256": "f00daa8009ed310364715af4574275ab820e1aba9a316ca5c93a27b6a36e61a1"
     },
     "unified_ws.py": {
-      "sha256": "ab4b2b40db802ad6ed21b46abe62bc30e4c8d4cb68ee327ea334cc2c3025f0ab"
+      "sha256": "9a68aae255dde80c86288ee8903c3bd8edcbc0d80107c25ba321490560bb98a6"
     },
     "video_learning.py": {
       "sha256": "17b788db06433c9cc9c92efd3ba0e48114c9d0e32c97952ce09dc78ecfaf180e"
@@ -4076,6 +4076,46 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/providers/chatgpt-plan/status",
+        "name": "chatgpt_plan_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/providers/chatgpt-plan/models",
+        "name": "chatgpt_plan_models",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/providers/chatgpt-plan/web-search",
+        "name": "chatgpt_plan_web_search",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/providers/chatgpt-plan/search-preview",
+        "name": "chatgpt_plan_search_preview",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/providers/chatgpt-plan/{action}",
+        "name": "chatgpt_plan_action",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       },
       {

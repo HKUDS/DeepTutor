@@ -819,6 +819,7 @@ class ContextBuilder:
         language: str = "en",
         on_event: Callable[[StreamEvent], Awaitable[None]] | None = None,
         leaf_message_id: int | str | None = None,
+        through_message_id: int | str | None = None,
         current_message_id: int | str | None = None,
         request_guard: bool = False,
         _skip_summary: bool = False,
@@ -832,6 +833,18 @@ class ContextBuilder:
         ancestors = await self.store.get_messages_for_context(
             session_id, leaf_message_id=leaf_message_id
         )
+        if through_message_id is not None:
+            # A regeneration runs from the original user message. This also
+            # bounds history for stores without branch-aware context.
+            through = next(
+                (
+                    i
+                    for i, message in enumerate(ancestors)
+                    if message.get("id") == through_message_id
+                ),
+                -1,
+            )
+            ancestors = ancestors[: through + 1]
         if session is None:
             return ContextBuildResult([], "", "", [], 0, self._history_budget(llm_config))
         if (

@@ -470,6 +470,20 @@ class AgenticLoopPipeline:
         enabled_tools = self._compose_enabled_tools(context)
         use_native_tools = self._use_native_tools(context, enabled_tools)
         tool_schemas = self._turn_tool_schemas(enabled_tools, context) if use_native_tools else None
+        from deeptutor.services.chatgpt_plan_context import BINDING, request_allowed
+
+        if (
+            self.binding == BINDING
+            and request_allowed.get()
+            and context.active_capability in {None, "chat"}
+            and "web_search" in enabled_tools
+        ):
+            from deeptutor.services.chatgpt_plan import search_allowed
+
+            if search_allowed():
+                enabled_tools = ["web_search"]
+                tool_schemas = self._build_llm_tool_schemas(enabled_tools, context)
+                use_native_tools = bool(tool_schemas)
 
         if (
             os.getenv("DEEPTUTOR_CHAT_ENGINE") == "typescript-native"

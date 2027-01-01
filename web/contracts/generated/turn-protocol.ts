@@ -237,7 +237,8 @@ export type RejectionReason =
   | "research_outline_active"
   | "research_outline_restart_required"
   | "research_outline_unconfirmed"
-  | "research_outline_unsupported";
+  | "research_outline_unsupported"
+  | "chatgpt_plan_login_required";
 export type Retryable1 = boolean;
 export type SessionId6 = string;
 export type SubmissionId = string;

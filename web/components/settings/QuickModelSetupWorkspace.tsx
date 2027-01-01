@@ -8,6 +8,7 @@ import { useSettings } from '@/features/settings/store/SettingsStore'
 import { scrollToSettingsElement } from '@/features/settings/navigation/settings-scroll'
 import type { ServiceName } from '@/lib/model-catalog-types'
 import { formatConfiguredProviderName } from '@/lib/provider-branding'
+import { CHATGPT_PLAN_PROVIDER } from '@/lib/chatgpt-plan'
 import { providerCatalog, sourceOption } from '@/lib/provider-catalog'
 import {
   providerRegistry,
@@ -56,7 +57,7 @@ export function QuickModelSetupWorkspace() {
   const [mainId, setMainId] = useState<string | null>(null)
   const top = useRef<HTMLDivElement>(null)
   const restored = useRef(false)
-  const sources = providerRegistry(catalog)
+  const sources = providerRegistry(catalog).filter(item => item.provider !== CHATGPT_PLAN_PROVIDER)
   const findSource = (id: string) => sources.find(source => source.id === id)
   const vendors = providerCatalog(providers, connectionTargets, uiLanguage)
   const main = mainId ? findSource(mainId) : undefined

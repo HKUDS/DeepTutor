@@ -4,6 +4,7 @@ import { scrollToSettingsElement } from "@/features/settings/navigation/settings
 import Tooltip from "@/shared/ui/Tooltip";
 import { stageRegistryAction, type RegistryEdit } from "@/lib/provider-registry";
 import { useEffect, useRef, useState } from "react";
+import { CHATGPT_PLAN_PROVIDER, CHATGPT_PLAN_ACCOUNT_URL } from "@/lib/chatgpt-plan";
 import Link from "next/link";
 import { Check, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -449,6 +450,7 @@ function ModelEditor({
   const name = model
     ? model.name || model.model || t("New model")
     : profile.display_name || profile.name;
+  const plan = profile.binding === CHATGPT_PLAN_PROVIDER;
   const managed = Boolean(
     model?.managed_by || profile.read_only || profile.managed_by,
   );
@@ -603,7 +605,9 @@ function ModelEditor({
       </header>
       <div className="space-y-6 p-4 sm:p-6">
         {service === "embedding" && model && <EmbeddingModelUsage key={JSON.stringify([profile.id, model.id])} profileId={profile.id} modelId={model.id} />}
-        <ModelConnection key={JSON.stringify(["connection", profile.id, model?.id])} row={row} managed={managed} />
+        {plan ? (
+          <Link href={CHATGPT_PLAN_ACCOUNT_URL} className="text-sm underline">{t("Manage ChatGPT account")}</Link>
+        ) : <ModelConnection key={JSON.stringify(["connection", profile.id, model?.id])} row={row} managed={managed} />}
         <div className="grid gap-x-5 gap-y-4 lg:grid-cols-2">
           {model && (
             <div className="space-y-2">
@@ -611,10 +615,10 @@ function ModelEditor({
                 label={t(speechProvider === "volcengine_speech" && service === "tts" ? "Model / resource ID" : "Model ID")}
                 value={model.model}
                 options={[...new Set([...(speechOptions?.models.map(m => m.id) ?? []), ...list.map((item) => item.id)])]}
-                disabled={managed}
+                disabled={managed || plan}
                 onChange={(value) => update("model", value)}
                 placeholder={t("Choose a listed model or enter a model ID")}
-                required={!managed}
+                required={!managed && !plan}
                 invalid={modelIdMissing}
               />
             </div>
@@ -689,7 +693,7 @@ function ModelEditor({
             </p>
           )}
         </div>
-        {model && provider && !managed && service !== "search" && (
+        {model && provider && !managed && !plan && service !== "search" && (
           <details open={service === "llm" || service === "task" || service === "embedding"}>
           <summary className="mb-3 cursor-pointer text-[13px] text-[var(--muted-foreground)]">{t("settings.serviceConfig.discovery")}</summary>
           <RegistryProbe
@@ -709,7 +713,7 @@ function ModelEditor({
         {model && (service === "tts" || service === "stt") ? (
           <VoiceModelFields service={service} provider={speechProvider} model={model}
             options={speechOptions} preset={speechPreset} update={update} disabled={managed} />
-        ) : model && <ModelParameters service={service} model={model} update={update} managed={managed} />}
+        ) : model && !plan && <ModelParameters service={service} model={model} update={update} managed={managed} />}
         {service === "tts" && model ? <VoicePreviewPanel profileId={profile.id} modelId={model.id} maxChars={Math.min(500, speechPreset?.max_input_chars ?? 500)} /> : (service === "search" || service === "stt" || service === "imagegen" || service === "videogen") ? <ServicePreviewPanel service={service} profile={profile} model={model} /> : <ModelTestPanel service={service} profile={profile} model={model} />}
         {(service === "search" || service === "imagegen" || service === "videogen") && <p className="text-[13px] leading-relaxed text-[var(--muted-foreground)]">
           {t("settings.serviceConfig.tools")} {" "}

@@ -3,6 +3,7 @@
 import { stageRegistryAction, type RegistryEdit } from "@/lib/provider-registry";
 import { useTranslation } from "react-i18next";
 import { useSettings } from "@/features/settings/store/SettingsStore";
+import { CHATGPT_PLAN_PROVIDER } from "@/lib/chatgpt-plan";
 import { flattenModels } from "@/lib/provider-registry";
 import { DefaultModelRow, modelRowLabel } from "./DefaultModelRow";
 import { FoldedSection, SettingGroup, SettingRow, SettingSection, selectClass } from "./shared";
@@ -117,7 +118,7 @@ function choiceValue(
 
 export function TaskModelsWorkspace() {
   const { t } = useTranslation();
-  const { draft: catalog, taskKinds, catalogEditable, mutateCatalog, applying } =
+  const { draft: catalog, taskKinds, catalogEditable, mutateCatalog, applying, providers } =
     useSettings();
 
   if (!catalogEditable)
@@ -129,7 +130,7 @@ export function TaskModelsWorkspace() {
 
   const task = catalog.services.task;
   const rows = flattenModels(catalog, ["llm", "task"]).filter(
-    (row) => row.model?.model,
+    (row) => row.model?.model && row.profile.binding !== CHATGPT_PLAN_PROVIDER,
   );
   // Catalogs written before the task service had a `mode` say which model to use
   // by holding a task profile at all, so an absent mode means "profiles" there.
@@ -268,6 +269,11 @@ export function TaskModelsWorkspace() {
           title={t("quickSetup.service.llm")}
           description={t("quickSetup.service.llmHint")}
         />
+        {providers.llm.some((provider) => provider.value === CHATGPT_PLAN_PROVIDER) && (
+          <p className="pb-3 text-[13px] text-[var(--muted-foreground)]">
+            {t("ChatGPT Plan is available for chat and manual language-model tests. Choose a different model for background tasks.")}
+          </p>
+        )}
         <SettingRow
           title={t("Background task model")}
           description={t(

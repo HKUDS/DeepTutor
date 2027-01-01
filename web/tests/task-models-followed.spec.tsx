@@ -52,6 +52,7 @@ beforeEach(() => {
   };
   mocks.settings = {
     draft,
+    providers: { llm: [] },
     taskKinds: [{ id: "session_title", group: "chat" }],
     catalogEditable: true,
     applying: false,

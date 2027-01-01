@@ -22,6 +22,11 @@ vi.mock('react-i18next', () => ({
     i18n: { resolvedLanguage: 'zh', language: 'zh' },
   }),
 }))
+vi.mock('@/shared/api/client', async original => ({
+  ...(await original<object>()),
+  apiUrl: (s: string) => s,
+  apiFetch: (...args: unknown[]) => mocks.fetch(...args),
+}))
 vi.mock('@/lib/api', () => ({
   apiFetch: (...args: unknown[]) => mocks.fetch(...args),
   apiUrl: (path: string) => path,
@@ -73,6 +78,7 @@ const PROVIDERS = {
     option('deeptutor', 'DeepTutor'),
     option('minimax', 'MiniMax', { base_url: 'https://api.minimax.io/v1' }),
     option('openai_codex', 'OpenAI Codex', { auth_mode: 'oauth', requires_api_key: false }),
+    option('openai_chatgpt_plan', 'ChatGPT Plan', { auth_mode: 'oauth', requires_api_key: false }),
     { value: 'custom', label: 'Custom', base_url: '' },
   ],
   task: [],
@@ -427,4 +433,15 @@ it('signs in to Codex instead of asking for a key', async () => {
   expect(await screen.findByText('Codex sign-in')).toBeTruthy()
   expect(screen.queryByLabelText('API key')).toBeNull()
   expect(screen.queryByRole('button', { name: 'quickSetup.connect.checkAndContinue' })).toBeNull()
+})
+
+it('opens the ChatGPT account card from its quick setup link without an API key', async () => {
+  window.history.replaceState(null, '', '/settings/quick-setup?add=1&vendor=openai_chatgpt_plan')
+  answers({ connected: true, sharing: true, active_account_id: 'account', accounts: [] })
+  render(<Harness />)
+  expect(await screen.findByRole('link', { name: 'Choose language models' })).toHaveAttribute(
+    'href',
+    '/settings/llm?add=1&provider=openai_chatgpt_plan'
+  )
+  expect(screen.queryByLabelText('API key')).toBeNull()
 })

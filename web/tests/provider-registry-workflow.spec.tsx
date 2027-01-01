@@ -34,6 +34,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/features/settings/store/SettingsStore", () => ({
   useSettings: () => mocks.settings,
 }));
+vi.mock("@/shared/api/client", async (original) => ({
+  ...(await original<object>()),
+  apiUrl: (s: string) => s,
+  apiFetch: (...args: unknown[]) => mocks.fetch(...args),
+}));
 vi.mock("@/lib/api", () => ({
   apiUrl: (s: string) => s,
   apiFetch: (...args: unknown[]) => mocks.fetch(...args),
@@ -899,4 +904,28 @@ it("keeps small relays under Others, one click away", () => {
   expect(has(/OpenRouter/)).toBe(true);
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "side" } });
   expect([has(/OpenRouter/), has(/Sidehop/)]).toEqual([false, true]);
+});
+
+it("adds a ChatGPT Plan model from the account link without exposing API key fields", async () => {
+  window.history.replaceState(null, "", "/settings/llm?add=1&provider=openai_chatgpt_plan");
+  mocks.fetch.mockImplementation(async (path: string) => ({
+    ok: true,
+    json: async () => path.endsWith("/status")
+      ? { connected: true, sharing: true, active_account_id: "account", accounts: [] }
+      : [{ id: "plan-model", label: "Plan model" }],
+  }));
+  render(<Harness page="llm" providerOptions={{
+    llm: [{ value: "openai_chatgpt_plan", label: "ChatGPT Plan", base_url: "", requires_api_key: false }],
+  }} />);
+  await screen.findByRole("option", { name: "Plan model" });
+  const card = screen.getByRole("region", { name: "ChatGPT Plan" });
+  fireEvent.change(within(card).getByLabelText("Model ID"), { target: { value: "plan-model" } });
+  fireEvent.click(within(card).getByRole("button", { name: "Add model" }));
+  expect(mocks.settings.draft.services.llm.profiles.at(-1)).toMatchObject({
+    binding: "openai_chatgpt_plan", api_key: "", models: [{ model: "plan-model" }],
+  });
+  expect(screen.getByRole("link", { name: "Manage ChatGPT account" })).toHaveAttribute(
+    "href", "/settings/quick-setup?add=1&vendor=openai_chatgpt_plan",
+  );
+  expect(screen.queryByLabelText("API key")).toBeNull();
 });

@@ -34,6 +34,13 @@ import {
   type ProviderSource,
 } from '@/lib/provider-registry'
 import { randomUuid } from '@/lib/random-uuid'
+import {
+  CHATGPT_PLAN_LABEL,
+  CHATGPT_PLAN_PROVIDER,
+  requestChatGPTPlan,
+  type PlanModel,
+} from '@/lib/chatgpt-plan'
+import { ChatGPTPlanCard } from './ChatGPTPlanCard'
 import { ConnectionFields } from './ConnectionFields'
 import { ModelChoice, type ModelSelection } from './ModelChoice'
 import { ProviderPicker } from './ProviderPicker'
@@ -77,7 +84,12 @@ export function AddModelPanel({
   const { t, i18n } = useTranslation()
   const uiLanguage = i18n?.resolvedLanguage ?? i18n?.language ?? 'en'
   const { draft, providers, connectionTargets } = useSettings()
-  const [vendor, setVendor] = useState<ProviderCatalogOption | null>(null)
+  const [picked, setVendor] = useState<ProviderCatalogOption | null>(null)
+  const options = providerCatalog(providers, connectionTargets, uiLanguage, service)
+  const vendor =
+    sourceId === CHATGPT_PLAN_PROVIDER
+      ? options.find(option => option.value === CHATGPT_PLAN_PROVIDER)
+      : picked
   const sources = reusableSources(draft)
   const source = sources.find(item => item.id === sourceId)
   const search = service === 'search'
@@ -133,7 +145,11 @@ export function AddModelPanel({
               {t('settings.modelConnection.change')}
             </button>
           </div>
-          {source ? (
+          {vendor?.value === CHATGPT_PLAN_PROVIDER && service === 'llm' ? (
+            <ChatGPTPlanCard>
+              <PlanModels onAdded={onAdded} />
+            </ChatGPTPlanCard>
+          ) : source ? (
             <SavedAccount
               key={`${source.id}:${service}`}
               service={service}
@@ -153,7 +169,7 @@ export function AddModelPanel({
       ) : (
         <ProviderPicker
           key={service}
-          options={providerCatalog(providers, connectionTargets, uiLanguage, service)}
+          options={options}
           onPick={setVendor}
           saved={sources.filter(
             item => providerServiceSupport(item, service, connectionTargets, providers).enabled
@@ -162,6 +178,108 @@ export function AddModelPanel({
         />
       )}
     </section>
+  )
+}
+
+function PlanModels({ onAdded }: { onAdded: (added: Added) => void }) {
+  const { t } = useTranslation()
+  const { draft, mutateCatalog } = useSettings()
+  const [models, setModels] = useState<PlanModel[]>()
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [selected, setSelected] = useState('')
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    void requestChatGPTPlan<PlanModel[]>('models', 'GET', signal)
+      .then(rows => {
+        if (!signal.aborted) setModels(rows)
+      })
+      .catch(() => {
+        if (!signal.aborted) setFailed(true)
+      })
+    return () => controller.abort()
+  }, [attempt])
+
+  const profiles = draft.services.llm.profiles.filter(p => p.binding === CHATGPT_PLAN_PROVIDER)
+  const exists = (id: string) => profiles.some(p => p.models.some(m => m.model === id))
+  const chosen = models?.find(m => m.id === selected && !exists(m.id))
+  const add = () => {
+    if (!chosen) return
+    const profileId = profiles[0]?.id ?? `llm-profile-${randomUuid()}`
+    const modelId = `llm-model-${randomUuid()}`
+    mutateCatalog(next => {
+      const bucket = next.services.llm
+      let profile = bucket.profiles.find(p => p.id === profileId)
+      if (!profile) {
+        profile = {
+          id: profileId,
+          name: CHATGPT_PLAN_LABEL,
+          binding: CHATGPT_PLAN_PROVIDER,
+          base_url: '',
+          api_key: '',
+          api_version: '',
+          models: [],
+        }
+        bucket.profiles.push(profile)
+      }
+      profile.models.push({
+        id: modelId,
+        name: chosen.label,
+        model: chosen.id,
+        capabilities: { tools: false, vision: false, json_output: false },
+      })
+      if (!bucket.active_profile_id)
+        stageRegistryAction(next, {
+          kind: 'default',
+          service: 'llm',
+          profile_id: profileId,
+          model_id: modelId,
+        })
+    })
+    onAdded({ service: 'llm', profileId, modelId })
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <select
+        className={selectClass}
+        aria-label={t('Model ID')}
+        disabled={!models?.length}
+        value={selected}
+        onChange={event => setSelected(event.target.value)}
+      >
+        <option value="" disabled>
+          {t(
+            models?.length
+              ? 'Choose a model'
+              : failed || models
+                ? 'No models loaded'
+                : 'Loading models'
+          )}
+        </option>
+        {models?.map(model => (
+          <option key={model.id} value={model.id} disabled={exists(model.id)}>
+            {model.label}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        className={registryButton}
+        disabled={!failed && !models}
+        onClick={() => {
+          setFailed(false)
+          setModels(undefined)
+          setSelected('')
+          setAttempt(n => n + 1)
+        }}
+      >
+        {t('Refresh')}
+      </button>
+      <button type="button" className={registryPrimary} disabled={!chosen} onClick={add}>
+        {t('Add model')}
+      </button>
+    </div>
   )
 }
 
