@@ -4,7 +4,7 @@ description: Follow one topic until the path records that you have shown the ski
 quadrant: how-to
 ---
 
-Record one waypoint in [Follow a path](/docs/learn/follow-a-path/).
+For an illustrated step-by-step recipe, see [Mastering a unit](/manual/high-school/unit-study/) in the Cookbook.
 
 A Mastery Path turns one goal into a route and records whether you have shown the skill. Start with one topic. Modes, evidence types, and the review schedule are further down this page.
 
@@ -20,7 +20,11 @@ You are done with this pass when that waypoint shows a recorded result: an asses
 
 ## Where it is
 
-Open **Learning → Mastery Path** in the left sidebar, or visit `/learning/mastery`. The map shows this workspace’s topics, the next waypoint, and the overall progress. Resources holds materials you can reuse. Personalization belongs to the account.
+Open **Learning → Mastery Path** (the **Mastery Path** top tab under **Learning**, or visit `/learning/mastery`). The map shows this workspace's topics, the next waypoint, and the overall progress. **Resources** holds workspace materials you can reuse (Knowledge Center, Notebook, Favorites), while **Personalization** belongs to your Account Menu.
+
+To resume a topic, search for part of its name and select **In progress**. Sort by last update, creation time, name, or the share of knowledge points mastered. Use the pin on a card to keep it first in its folder, or in the grid if you have no folders. Pinned topics still follow your filters.
+
+A completed topic can have reviews due. Searching, sorting, and pinning leave the review count and order unchanged.
 
 ![Mastery Path library](/screenshots/dev/mastery.png)
 
@@ -30,9 +34,31 @@ The study screen keeps the current topic, waypoint, progress ring, outline, tran
 
 Questions arrive one at a time, or in groups of two to four. The card ends that turn. Each question is graded on its own, including an answer you submit in parts. A concept card and a design card are practice. Showing mastery on those still takes an explanation in your own words. The assessed **mastery gate** decides when you move on. You can also mark a point mastered yourself. That mark is stored apart from an assessment. A finished point comes back through **spaced review** when it is due.
 
+The objective report highlights an objective when at least two of your last five distinct, independently answered questions were wrong or partially correct. If you answer a follow-up without help and it is wrong or still incomplete, it counts as a second attempt. A correct follow-up counts as practice. In the review plan, **Suggested review order** optionally prioritizes due objectives with repeated failures among similarly risky items. Review deadlines, memory risk, and mastery records retain their existing calculations.
+
 ![Mastery Path topic and study workspace](/screenshots/dev/mastery-detail.png)
 
 After a turn settles, the configured **Task Model** can write a suggested next question from the waypoint and the recent transcript. With an empty composer, press **Tab** to accept the suggestion. It stays in the box until you send it.
+
+When original quiz cards are due, choose **Review due questions from this path** in the review plan or a Review conversation. You can do this even if no knowledge points are due. Check your answer or compare it with the reference, then rate your recall. [Practice](/docs/learning-workspace/questions/) counts the review and reschedules the same card. Your mastery evidence stays unchanged. You can still ask the tutor for a new question.
+
+## Review a folder
+
+Each folder shows completed topics, mastered knowledge points and items due for review. The totals at the top count each topic once, even when it belongs to several folders.
+
+Choose **Review this folder** to open the first topic with due items. Finish that topic’s reviews and choose **Next topic**. DeepTutor checks the current schedule and folder membership before switching. If the current topic still has work due, the tutor stays on it. When nothing is due, use the folder name to return to the atlas. Each topic keeps its own review history.
+
+## Check a prerequisite
+
+When the outline declares prerequisites for your current objective, open **Check prerequisites** in Study. The suggestions explain whether a prerequisite has recent assessment trouble, a review due, or insufficient evidence. After starting the study conversation, choose one to temporarily focus tutoring on that objective. The same question cards, source checks, and mastery requirements apply.
+
+Finish or skip a pending question before changing the check. Choose **Return to original objective** when ready. The check is saved with the path, so reopening its Study conversation restores the focus. In another Study conversation, choose **Continue here** to resume it. Switching to Review preserves the check and its progress. Return to Study to complete the check or return step. Ordinary review results remain in the learning history. You may cancel the check at any time after handling the pending question.
+
+## Check an entire module
+
+After every knowledge point in a module is passed or marked as known, open **Module application check** in the topic outline. Select the points you want to revisit. A new review conversation can present a shared application scenario with separate questions for the selected points, or ask for a qualitative explanation. Required visual tasks have their own checks.
+
+Each answer still uses its original assessment rules and updates the relevant knowledge point and review schedule. The module check shows the actual results, including independent correct answers, assisted answers and qualitative review. It does not introduce an extra mastery requirement. You can finish or pause the check after resolving pending questions, return to it later from the module's history, or continue studying other modules without starting a check. Once a check is finished, cancelled or outdated by a change to its module, its results stay in the history and its conversation becomes an ordinary review conversation whose mode you can change.
 
 ## Conversations stay with the topic
 
@@ -46,6 +72,6 @@ The path and its study conversations belong to the current workspace. Reopen the
 
 ## See also
 
-- [Resources](/docs/learning-workspace/resources/) — the library for reusable materials and personalization
+- [Resources](/docs/learning-workspace/resources/) — the library for reusable workspace materials
 - [Immersive Reading](/docs/learning-workspace/reading/) — turn an open collection into a new mastery path
-- [Home](/docs/learning-workspace/chat/) — the shared agent loop behind study conversations
+- [Chat](/docs/learning-workspace/chat/) — the shared agent loop behind study conversations

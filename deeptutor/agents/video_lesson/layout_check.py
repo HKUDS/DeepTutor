@@ -370,6 +370,8 @@ def check_layout(
             "--headless=new",
             "--disable-gpu",
             "--no-first-run",
+            # A throwaway profile needs no real keychain; macOS prompts if it is missing.
+            "--use-mock-keychain",
             "--allow-file-access-from-files",
             f"--user-data-dir={tmp}/profile",
             f"--virtual-time-budget={8000 + 400 * len(frames)}",

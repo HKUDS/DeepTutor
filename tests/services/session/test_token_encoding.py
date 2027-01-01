@@ -969,3 +969,38 @@ def test_real_warm_cache_parity(
     assert encoding.n_vocab == reference.n_vocab
     assert count_tokens("Hello, world!") == 4
     assert no_network == []
+
+
+def test_model_counter_prefers_resident_o200k_without_network(monkeypatch):
+    resident = object()
+    fallback = object()
+    state = token_encoding._Acquisition()
+    monkeypatch.setitem(token_encoding._states, "o200k_base", state)
+    monkeypatch.setattr(
+        token_encoding,
+        "_import_tiktoken",
+        lambda: type(
+            "TK", (), {"registry": type("Registry", (), {"ENCODINGS": {"o200k_base": resident}})}
+        )(),
+    )
+    monkeypatch.setattr(token_encoding, "get_local_encoding", lambda: fallback)
+    token_encoding._acquisition_worker("o200k_base", state, None)
+    for model in ("openai/gpt-4o-mini", "gpt-5.2", "o3-mini", "gpt-4.1"):
+        assert token_encoding.model_encoding(model) is resident
+    assert token_encoding.model_encoding("private-deployment") is fallback
+
+
+def test_unverified_o200k_ranks_fall_back_without_parsing(monkeypatch, tmp_path):
+    state = token_encoding._Acquisition()
+    monkeypatch.setitem(token_encoding._states, "o200k_base", state)
+    monkeypatch.setattr(token_encoding, "_import_tiktoken", lambda: _stub_tiktoken())
+    monkeypatch.setattr(token_encoding, "_cache_dir", lambda: str(tmp_path))
+    path = tmp_path / token_encoding._VOCABULARIES["o200k_base"].cache_key
+    path.write_bytes(b"untrusted")
+    monkeypatch.setattr(
+        token_encoding,
+        "_build_encoding",
+        lambda *a, **k: pytest.fail("untrusted ranks were parsed"),
+    )
+    token_encoding._acquisition_worker("o200k_base", state, None)
+    assert state.encoding is None

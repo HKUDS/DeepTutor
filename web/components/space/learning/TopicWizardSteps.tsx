@@ -27,6 +27,7 @@ import {
 import type { SourceChildren, SourceCandidate, SourceLibrary } from '@/hooks/useTopicSourceLibrary'
 
 import type { Translate } from './format'
+import { SourceTypePicker } from './SourceTypePicker'
 import { useTranslation } from 'react-i18next'
 
 /**
@@ -69,10 +70,7 @@ export function GoalStep({
   const { t } = useTranslation()
   return (
     <div className="mx-auto max-w-xl">
-      <h3 className="text-lg font-semibold text-[var(--foreground)]">
-        {t('What do you want to master?')}
-      </h3>
-      <p className="mt-1 text-sm leading-6 text-[var(--muted-foreground)]">
+      <p className="text-sm leading-6 text-[var(--muted-foreground)]">
         {t(
           'Say what you want to be able to do. The tutor reads your materials and designs the outline with you in the first session — you can change it there.'
         )}
@@ -156,6 +154,7 @@ export function SourcesStep({
     { key: 'partners', label: 'Partners', icon: Users },
   ] as const
   const [tab, setTab] = useState<string>('knowledgeBases')
+  const visibleGroups = groups.filter(item => item.key !== 'partners' || library.partners.length)
   const tabId = useId()
   const [search, setSearch] = useState('')
   const searchQuestions = library.questionPage?.search
@@ -165,14 +164,27 @@ export function SourcesStep({
     return () => window.clearTimeout(timer)
   }, [tab, search, searchQuestions])
   const group = groups.find(group => group.key === tab)!
-  const visible = tab === 'questionSets' && library.questionPage ? library.questionSets : library[group.key].filter(item =>
-    `${item.label} ${item.detail}`.toLowerCase().includes(search.toLowerCase())
+  const query = search.trim()
+  const page = tab === 'questionSets' ? library.questionPage : undefined
+  const tabFailed = library.failures.includes(FIELD_REQUEST_KIND[tab] ?? tab)
+  // The rows still answer an earlier search: a newer one is on its way, or failed.
+  const outdated = page !== undefined && page.query !== query
+  const unanswered = outdated && tabFailed
+  const visible = page ? library.questionSets : library[group.key].filter(item =>
+    `${item.label} ${item.detail}`.toLowerCase().includes(query.toLowerCase())
   )
   // Gate on the active tab's own request, not the whole library: a ready KB
   // renders while a large question bank is still loading. Falls back to the
   // aggregate for a library built without per-kind loading info.
-  const groupLoading = (tab === 'questionSets' && library.questionPage?.loading && !library.questionSets.length) || (library.loadingKinds?.includes(tab) ?? loading)
-  const tabFailed = library.failures.includes(FIELD_REQUEST_KIND[tab] ?? tab)
+  const groupLoading =
+    (page && (page.loading || (outdated && !tabFailed)) && (unanswered || !visible.length)) ||
+    (library.loadingKinds?.includes(tab) ?? loading)
+  // A tab always counts its whole library, so a search never changes it. The
+  // question bank only holds the pages loaded so far; its size comes from the server.
+  const totalOf = (key: (typeof groups)[number]['key']) =>
+    key === 'questionSets' && library.questionPage ? library.questionPage.total : library[key].length
+  const total = totalOf(group.key)
+  const showMatches = query !== '' && total !== undefined && !groupLoading && !outdated && !tabFailed
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -190,15 +202,29 @@ export function SourcesStep({
           onChange={event => setSearch(event.target.value)}
           className="h-9 min-w-40 flex-1 rounded-lg border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-primary/20"
         />
+        <span className="text-xs tabular-nums text-muted-foreground" aria-live="polite">
+          {showMatches &&
+            t('{{filtered}} of {{total}}', { filtered: page ? page.matches : visible.length, total })}
+        </span>
+      </div>
+      <div className="md:hidden">
+        <SourceTypePicker
+          value={tab}
+          onChange={setTab}
+          options={visibleGroups.map(item => ({
+            key: item.key,
+            label: item.label,
+            Icon: item.icon,
+            count: library[item.key].length,
+          }))}
+        />
       </div>
       <div
         role="tablist"
         aria-label={t('Knowledge sources')}
-        className="flex gap-1 overflow-x-auto border-b border-border"
+        className="hidden gap-1 overflow-x-auto border-b border-border md:flex"
       >
-        {groups
-          .filter(item => item.key !== 'partners' || library.partners.length)
-          .map(item => (
+        {visibleGroups.map(item => (
             <button
               type="button"
               role="tab"
@@ -232,7 +258,7 @@ export function SourcesStep({
               <item.icon size={14} />
               {t(item.label)}
               <span className="tabular-nums opacity-60">
-                {library[item.key].length}
+                {totalOf(item.key)}
               </span>
             </button>
           ))}
@@ -256,7 +282,7 @@ export function SourcesStep({
           <div className="flex justify-center py-14">
             <Loader2 className="animate-spin" size={20} />
           </div>
-        ) : (
+        ) : unanswered ? null : (
           <SourceSection
             icon={group.icon}
             title=""
@@ -269,8 +295,8 @@ export function SourcesStep({
             onToggleOpen={toggleOpen}
           />
         )}
-        {tab === 'questionSets' && library.questionPage && (library.questionPage.hasMore || library.questionPage.loading) && (
-          <button type="button" disabled={library.questionPage.loading} onClick={library.questionPage.more} className="mt-3 rounded-lg border px-3 py-2 text-sm">{t(library.questionPage.loading ? 'Loading...' : 'Load more')}</button>
+        {page && !unanswered && (page.hasMore || page.loading) && (
+          <button type="button" disabled={page.loading} onClick={page.more} className="mt-3 rounded-lg border px-3 py-2 text-sm">{t(page.loading ? 'Loading...' : 'Load more')}</button>
         )}
       </div>
     </div>

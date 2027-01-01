@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "LLM token sampling",
+  "name_zh": "大模型采样解码实验室",
+  "summary": "Tune temperature, top-k, and top-p nucleus sliders on realistic next-token logits and sample tokens live.",
+  "summary_zh": "基于真实感下词预测分布调节温度、Top-k 与 Top-p 核采样滑块，直观观察候选词截断并实时采样。",
+  "category": "stem",
+  "tags": ["llm", "sampling", "temperature", "top-p", "大模型", "采样解码", "核采样"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

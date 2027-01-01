@@ -333,7 +333,7 @@ async def test_list_antigravity_models_ignores_nonzero_exit(monkeypatch) -> None
         return _FailedProc()
 
     monkeypatch.setattr(models_mod.asyncio, "create_subprocess_exec", fake_exec)
-    monkeypatch.setattr(models_mod, "resolve_cli_command", lambda cmd: cmd)
+    monkeypatch.setattr(models_mod, "resolve_cli_command", lambda cmd, **_kwargs: cmd)
 
     assert await models_mod._list_antigravity_models("agy") == []
 
@@ -367,7 +367,7 @@ async def test_list_antigravity_models_terminates_subprocess_on_cancel(monkeypat
         return _HangingProc()
 
     monkeypatch.setattr(models_mod.asyncio, "create_subprocess_exec", fake_exec)
-    monkeypatch.setattr(models_mod, "resolve_cli_command", lambda cmd: cmd)
+    monkeypatch.setattr(models_mod, "resolve_cli_command", lambda cmd, **_kwargs: cmd)
 
     task = asyncio.create_task(models_mod._list_antigravity_models("agy"))
     await started.wait()

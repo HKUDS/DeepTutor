@@ -535,3 +535,15 @@ class TestSplitTexIntoChunks:
         chunker = _cl100k_chunker(monkeypatch)
         chunks = chunker.split_tex_into_chunks(SECTION_DOC, max_tokens=1, overlap=0)
         assert chunks  # produces something instead of failing
+
+
+def test_offline_overlap_never_splits_a_utf8_character(monkeypatch):
+    from deeptutor.tools.tex_chunker import TexChunker
+
+    monkeypatch.setattr("deeptutor.tools.tex_chunker.get_local_encoding", lambda *_: None)
+    chunker = TexChunker("unknown")
+    text = "甲乙。 丙丁。 🦊测试。"
+    chunks = chunker.split_tex_into_chunks(text, max_tokens=15, overlap=5)
+    assert len(chunks) > 1
+    assert all(chunk in text and len(chunk.encode("utf-8")) <= 15 for chunk in chunks)
+    assert "".join(chunker.split_tex_into_chunks(text, max_tokens=15, overlap=0)) == text

@@ -1,5 +1,6 @@
 "use client";
 
+import { isPageCovered } from "@/lib/page-cover";
 import { navigateTask } from "@/lib/workspace-scope";
 import Image from "next/image";
 import dynamic from "next/dynamic";
@@ -79,6 +80,9 @@ export interface SidebarShellProps {
   /** Conversations the caller is streaming right now; they sort to the top. */
   liveSessionIds?: ReadonlySet<string>;
   loadingSessions?: boolean;
+  /** The conversation list has never loaded, so an empty one says nothing. */
+  sessionsFailed?: boolean;
+  onRetrySessions?: () => void;
   showSessions?: boolean;
   /** Clicking the Chat nav item resets to a fresh session via this handler. */
   onNewChat?: () => void;
@@ -112,6 +116,8 @@ export function SidebarShell({
   activeSessionId = null,
   liveSessionIds,
   loadingSessions = false,
+  sessionsFailed = false,
+  onRetrySessions,
   showSessions = false,
   onNewChat,
   onSelectSession,
@@ -167,6 +173,7 @@ export function SidebarShell({
   // sees the current category list; the listener itself is installed once.
   const hotkeys = useRef<(event: KeyboardEvent) => void>(() => {});
   const handleHotkey = (event: KeyboardEvent) => {
+    if (isPageCovered()) return;
     if (matchesShortcut(event, SHORTCUTS.search)) {
       event.preventDefault();
       setPaletteOpen((open) => !open);
@@ -202,6 +209,9 @@ export function SidebarShell({
         categories={categoryNav.categories}
         allowedSurfaces={categoryNav.allowedSurfaces}
         sessions={sessions}
+        sessionsLoading={loadingSessions}
+        sessionsFailed={sessionsFailed}
+        onRetrySessions={onRetrySessions}
         onSelectSession={onSelectSession}
         onNewChat={startNewChat}
       />
@@ -388,13 +398,15 @@ export function SidebarShell({
           </Link>
           {/* The rail is a desktop affordance; in the drawer the scrim and the
               top-bar toggle already own "make this go away". */}
-          <button
-            onClick={() => setCollapsed(true)}
-            className="rounded-md p-1 text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)] max-md:hidden"
-            aria-label={t("Collapse sidebar")}
-          >
-            <PanelLeftClose size={15} />
-          </button>
+          {!isMobile && (
+            <button
+              onClick={() => setCollapsed(true)}
+              className="rounded-md p-1 text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)] max-md:!hidden"
+              aria-label={t("Collapse sidebar")}
+            >
+              <PanelLeftClose size={15} />
+            </button>
+          )}
         </div>
       ) : (
         <div className="dt-sidebar-header">
@@ -412,16 +424,18 @@ export function SidebarShell({
           </Tooltip>
           {/* The rail is a desktop affordance; in the drawer the scrim and the
               top-bar toggle already own "make this go away". */}
-          <Tooltip label={t("Collapse sidebar")} side="bottom">
-            <button
-              type="button"
-              onClick={() => setCollapsed(true)}
-              className="dt-nav-icon max-md:hidden"
-              aria-label={t("Collapse sidebar")}
-            >
-              <ChevronsLeft size={17} strokeWidth={1.6} />
-            </button>
-          </Tooltip>
+          {!isMobile && (
+            <Tooltip label={t("Collapse sidebar")} side="bottom">
+              <button
+                type="button"
+                onClick={() => setCollapsed(true)}
+                className="dt-nav-icon max-md:!hidden"
+                aria-label={t("Collapse sidebar")}
+              >
+                <ChevronsLeft size={17} strokeWidth={1.6} />
+              </button>
+            </Tooltip>
+          )}
         </div>
       )}
 

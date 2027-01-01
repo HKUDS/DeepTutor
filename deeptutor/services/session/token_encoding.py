@@ -291,4 +291,25 @@ def get_local_encoding(model: str | None = None) -> Any | None:
     return _available_encoding(ENCODING_NAME)
 
 
-__all__ = ["ENCODING_NAME", "get_local_encoding"]
+def estimate_text(text: str) -> int:
+    """Cold-cache estimate. ASCII averages four characters per token; CJK
+    and emoji can take several tokens per character. Count UTF-8 bytes beyond
+    the first at a higher rate without walking each character in Python.
+    """
+    if not text:
+        return 0
+    extra = 0 if text.isascii() else len(text.encode("utf-8", "replace")) - len(text)
+    return max(1, len(text) // 4 + (extra * 5 + 7) // 8)
+
+
+def model_encoding(model: str) -> Any | None:
+    """Prefer a verified local o200k for newer model families, then cl100k."""
+    name = model.lower().rsplit("/", 1)[-1]
+    if name.startswith(("gpt-4o", "gpt-4.1", "gpt-5", "o1", "o3", "o4")):
+        encoding = _available_encoding("o200k_base")
+        if encoding is not None:
+            return encoding
+    return get_local_encoding()
+
+
+__all__ = ["ENCODING_NAME", "get_local_encoding", "model_encoding", "estimate_text"]

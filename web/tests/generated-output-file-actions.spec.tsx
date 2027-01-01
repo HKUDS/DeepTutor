@@ -6,7 +6,10 @@ import {
   supportsGeneratedOutputActions,
 } from '@/components/chat/GeneratedOutputFileActions'
 
-const mocks = vi.hoisted(() => ({ fetch: vi.fn() }))
+const mocks = vi.hoisted(() => ({ fetch: vi.fn(), admin: true }))
+vi.mock('@/hooks/useAuthStatus', () => ({
+  useAuthStatus: () => ({ statusAvailable: true, enabled: true, isAdmin: mocks.admin }),
+}))
 vi.mock('@/lib/api', () => ({ apiFetch: (...args: unknown[]) => mocks.fetch(...args) }))
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -77,4 +80,15 @@ it('shows the path, confirms removal, and keeps the chat attachment', async () =
       body: JSON.stringify({ fingerprint: storage.fingerprint }),
     })
   )
+})
+
+it('does not offer server file paths to ordinary accounts', () => {
+  mocks.admin = false
+  try {
+    render(<GeneratedOutputFileActions url={url} />)
+    expect(screen.queryByRole('button', { name: 'Output files' })).toBeNull()
+    expect(mocks.fetch).not.toHaveBeenCalled()
+  } finally {
+    mocks.admin = true
+  }
 })

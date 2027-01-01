@@ -56,6 +56,20 @@ const FIXED_UNITS = new Set(
     'million millionen milliarde milliarden billion billionen'
   ).split(' ')
 )
+// Fold ordinary unit words but preserve case-sensitive symbols like mW and MW.
+const UNIT_WORDS = new Set([...FIXED_UNITS, 'unit', 'units', 'stk', 'stück'])
+const PLAIN_WORD = /^[A-Za-z][a-z]{3,}$/
+
+/** Match stripped text using the same conservative rule as same_answer_text. */
+export function sameAnswerText(user: string, expected: string): boolean {
+  if (user === expected) return true
+  if (user.toLowerCase() !== expected.toLowerCase() || /[0-9]/.test(user)) return false
+  const keys = expected.split(' ')
+  return user
+    .split(' ')
+    .every((word, i) => word === keys[i] || (PLAIN_WORD.test(word) && PLAIN_WORD.test(keys[i])))
+}
+
 const MAX_DIGITS = 30
 const OTHER: Record<Mark, Mark> = { '.': ',', ',': '.' }
 const isMark = (s: string | null | undefined): s is Mark => s === '.' || s === ','
@@ -110,11 +124,11 @@ function parseNumber(text: string): NumberToken | null {
     const space = post.indexOf(' ')
     post = post.startsWith('%') ? post.slice(1) : space < 0 ? '' : post.slice(space + 1)
   }
-  const words = post.toLowerCase().replace(/€/g, ' € ').split(/\s+/).filter(Boolean)
+  const words = post.replace(/€/g, ' € ').split(/\s+/).filter(Boolean)
   const currency = /[€$£]|eur|usd|gbp|chf/i.exec(pre)
-  const currencies = new Set(words.flatMap(w => CURRENCY.get(w) ?? []))
+  const currencies = new Set(words.flatMap(w => CURRENCY.get(w.toLowerCase()) ?? []))
   if (currency) currencies.add(CURRENCY.get(currency[0].toLowerCase())!)
-  const units = words.filter(w => !CURRENCY.has(w))
+  const units = words.filter(w => !CURRENCY.has(w.toLowerCase()))
   if (currencies.size > 1 || units.length > 1 || !units.every(w => UNIT.test(w))) {
     return null // prose such as "5 or six", or symbols such as "3²"
   }
@@ -124,6 +138,7 @@ function parseNumber(text: string): NumberToken | null {
   } catch {
     return null
   }
+  const unit = units.join('').replace(/\.$/, '')
   const [initial, implied] = parsed
   let step = (r: Reading): Reading => r
   if (den !== undefined) {
@@ -147,28 +162,31 @@ function parseNumber(text: string): NumberToken | null {
     implied,
     percent,
     currency: [...currencies].join(''),
-    unit: units.join('').replace(/\.$/, ''), // "Mio." is "Mio"
+    unit: UNIT_WORDS.has(unit.toLowerCase()) ? unit.toLowerCase() : unit,
     text: text.trim(),
   }
 }
 
-function numericParts(text: string): [string | null, NumberToken][] | null {
-  const parts: [string | null, NumberToken][] = []
+type LabelKind = 'item' | 'name' | null
+
+function numericParts(text: string): [string | null, LabelKind, NumberToken][] | null {
+  const parts: [string | null, LabelKind, NumberToken][] = []
   for (const chunk of String(text ?? '').split(/[;\n]+/)) {
     const labels = [...chunk.matchAll(LABEL)]
     if (labels.length && chunk.slice(0, labels[0].index).trim()) return null
-    const bodies: [string | null, string][] = labels.length
+    const bodies: [string | null, LabelKind, string][] = labels.length
       ? labels.map((m, i) => [
           (m[1] ?? m[2]).toLowerCase(),
+          m[1] ? 'item' : 'name',
           chunk.slice(m.index + m[0].length, labels[i + 1]?.index),
         ])
-      : [[null, chunk]]
-    for (const [label, raw] of bodies) {
+      : [[null, null, chunk]]
+    for (const [label, kind, raw] of bodies) {
       const body = raw.trim().replace(/,+$/, '').trim()
       if (!body && label === null) continue
       const number = parseNumber(body)
       if (!number) return null
-      parts.push([label, number])
+      parts.push([label, kind, number])
     }
   }
   return parts.length ? parts : null
@@ -290,16 +308,28 @@ export function numericEquivalent(userAnswer: string, expectedAnswer: string): N
   if (!keys || !given) return none
   if (keys.length !== given.length) return { ...none, comparable: true }
   const keyLabels = keys.map(([l]) => l)
-  const givenLabels = new Set(given.map(([l]) => l))
-  const labelled =
-    !keyLabels.includes(null) && !givenLabels.has(null) && new Set(keyLabels).size === keys.length
-  if (labelled && (givenLabels.size !== keys.length || !keyLabels.every(l => givenLabels.has(l)))) {
+  const keyKinds = new Set(
+    keys.map(([, kind]) => kind).filter((kind): kind is 'item' | 'name' => kind !== null)
+  )
+  // Part markers ("a) 3; 4") order a prompt's sub-questions rather than
+  // naming variables, so they stay positional against named keys ("b=3; a=4").
+  const namedKeyOnly = keyKinds.size === 1 && keyKinds.has('name')
+  const givenLabels = given.map(([label, kind]) => (kind === 'item' && namedKeyOnly ? null : label))
+  const uniqueKeyLabels = !keyLabels.includes(null) && new Set(keyLabels).size === keys.length
+  const labelled = uniqueKeyLabels && givenLabels.some(l => l !== null)
+  const givenLabelSet = new Set(givenLabels)
+  if (
+    labelled &&
+    (givenLabelSet.has(null) ||
+      givenLabelSet.size !== keys.length ||
+      !keyLabels.every(l => givenLabelSet.has(l)))
+  ) {
     return none
   }
-  const byLabel = new Map(given)
-  const pairs = keys.map(([label, key], i) => ({
-    label: label ?? given[i][0],
-    given: labelled ? byLabel.get(label)! : given[i][1],
+  const byLabel = new Map(givenLabels.map((label, i) => [label, given[i][2]] as const))
+  const pairs = keys.map(([label, , key], i) => ({
+    label: label ?? givenLabels[i],
+    given: labelled ? byLabel.get(label)! : given[i][2],
     key,
   }))
   const [decisive, marks] = conventions(
