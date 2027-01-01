@@ -350,6 +350,8 @@ class LLMProvider(ABC):
         meta: dict[str, Any] = {}
         if isinstance(status_code, int) and not isinstance(status_code, bool):
             meta["status_code"] = status_code
+        from deeptutor.services.llm.request_compat import is_transient_transport_error
+
         if isinstance(exc, LLMProviderTransportError):
             meta["error_category"] = "transport"
         elif isinstance(exc, LLMTimeoutError):
@@ -358,6 +360,8 @@ class LLMProvider(ABC):
             meta["error_category"] = "rate_limit"
         elif isinstance(exc, LLMAuthenticationError):
             meta["error_category"] = "auth"
+        elif is_transient_transport_error(exc):
+            meta["error_category"] = "transport"
         return meta
 
     async def _call_with_retry(
