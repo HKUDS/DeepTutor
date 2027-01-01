@@ -361,6 +361,51 @@ def test_pptx_slides_become_units_when_the_extractor_marks_them(tmp_path: Path) 
     assert "First slide body" in extraction.units[0]
 
 
+@pytest.mark.parametrize("raw_xml", [False, True], ids=["python-pptx", "raw-xml"])
+@pytest.mark.parametrize(
+    "contents",
+    [
+        ("Introduction", "", "Conclusion"),
+        ("", "Introduction\n--- Slide 9 ---\nBody", "", "", "Conclusion", ""),
+    ],
+    ids=["middle-blank", "edge-blanks-and-literal-separator"],
+)
+def test_pptx_text_fallback_preserves_reading_locators(
+    tmp_path: Path, monkeypatch, raw_xml: bool, contents: tuple[str, ...]
+) -> None:
+    pytest.importorskip("pptx")
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    from deeptutor.reading import extract
+    from deeptutor.utils import document_extractor
+
+    def fail_rich(*args, **kwargs):
+        raise RuntimeError("force the PowerPoint text fallback")
+
+    monkeypatch.setattr(extract, "extract_pptx_rich", fail_rich)
+    monkeypatch.setattr(document_extractor, "extract_pptx_rich", fail_rich)
+    if raw_xml:
+        monkeypatch.setattr(document_extractor, "PptxPresentation", None)
+
+    deck = Presentation()
+    for text in contents:
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        if text:
+            slide.shapes.add_textbox(Inches(1), Inches(1), Inches(5), Inches(1)).text = text
+    path = tmp_path / "fallback.pptx"
+    deck.save(path)
+
+    store = ReadingStore(tmp_path / "materials")
+    manifest = store.ingest(path)
+    assert manifest.unit == "slide"
+    assert tuple(text for _, text in store.iter_units(manifest.material_id)) == contents
+    locator = contents.index("Conclusion") + 1
+    citation = verify_quote(store, manifest.material_id, 1, "Conclusion")
+    assert citation.verified
+    assert citation.found_locator == locator
+
+
 def _large_noise_jpeg(size: tuple[int, int] = (2000, 1200)) -> bytes:
     """A noisy JPEG past the inline long-edge bound, well inside byte budgets."""
     import random
@@ -1143,6 +1188,28 @@ def test_search_tolerates_line_wrapped_quotes() -> None:
 
     assert result.mode == "normalised"
     assert result.hits[0].locator == 1
+
+
+@pytest.mark.parametrize(
+    ("passage", "query"),
+    [
+        # Wrapped mid-phrase in the document.
+        ("the powerhouse of the\ncell", "the powerhouse of the cell"),
+        # Quoted with curly quotes the document does not have.
+        ("the powerhouse of the cell", "“the powerhouse of the cell”"),
+        ("细胞的能量\n工厂，是线粒体", "细胞的能量 工厂是线粒体"),
+    ],
+)
+def test_a_tolerant_match_shows_the_passage_it_matched(passage: str, query: str) -> None:
+    # The query's first word also opens the page, far from the passage.
+    intro = "  The cell — “İ” — is the unit of life; 细胞很小。\n\n" + "Plants store starch. " * 30
+    text = f"{intro}{passage} and more follows. " + "Later chapters return to it. " * 30
+
+    result = search_units([(12, text)], query)
+
+    assert result.mode == "normalised"
+    assert result.hits[0].offset == text.index(passage)
+    assert " ".join(passage.split()) in result.hits[0].snippet
 
 
 def test_term_ranking_is_the_fallback_and_prefers_more_matches() -> None:

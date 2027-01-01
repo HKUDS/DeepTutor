@@ -592,6 +592,7 @@ def objective_report(
         None,
     )
     moment = time.time() if now is None else now
+    deferral = progress.deferred_objectives.get(kp_id)
     return {
         "id": kp.id,
         "name": kp.name,
@@ -608,6 +609,10 @@ def objective_report(
             if kp_id in progress.learner_mastery_overrides
             else ""
         ),
+        # The note stays out of ``map_summary``, which the tutor reads.
+        # ``deferred_at`` identifies this deferral when the learner resumes it.
+        "deferred_note": deferral.note if deferral else "",
+        "deferred_at": deferral.created_at if deferral else None,
         "mastery": round(display_mastery(progress, kp), 3),
         "threshold": round(gate_threshold(kp.type), 3),
         "attempts": attempts,

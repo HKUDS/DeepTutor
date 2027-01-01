@@ -1,0 +1,707 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sorting algorithms race · 排序算法对比沙盒</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --bar: #cfc9bc;
+  --cobalt: #185fa5;
+  --terracotta: #b0501e;
+  --teal: #0f6e56;
+  --teal-soft: rgba(15, 110, 86, 0.11);
+  --purple: #534ab7;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --bar: #4f4a44;
+    --cobalt: #85b7eb;
+    --terracotta: #d4734b;
+    --teal: #5dcaa5;
+    --teal-soft: rgba(93, 202, 165, 0.14);
+    --purple: #a59ee8;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(14px, 1.9vw, 20px) clamp(14px, 2.6vw, 30px) clamp(16px, 1.9vw, 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 3px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+  white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.arena-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+.algo-card {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 11px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+.algo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.algo-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.badge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.8px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--secondary);
+  color: var(--muted-ink);
+  font-weight: 550;
+}
+.badge.done {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+.metrics-inline {
+  display: flex;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+.metrics-inline strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+svg.bars {
+  display: block;
+  width: 100%;
+  height: 116px;
+  border-radius: 8px;
+  background: var(--secondary);
+}
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 12px;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.sliders-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 16px;
+}
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 8px;
+  align-items: center;
+}
+.ctrl label { font-size: 12px; font-weight: 500; }
+.ctrl output {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--cobalt);
+}
+input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--cobalt);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--cobalt);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.btn-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.btn-group {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.btn {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--ink);
+  font: 500 12px/1 inherit;
+  height: 29px;
+  padding: 0 11px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.btn:hover { background: var(--secondary); }
+.btn.primary {
+  background: var(--terracotta);
+  border-color: var(--terracotta);
+  color: #ffffff;
+}
+.legend-mini {
+  display: flex;
+  gap: 10px;
+  font-size: 11.2px;
+  color: var(--muted-ink);
+  flex-wrap: wrap;
+}
+.legend-mini span { display: inline-flex; align-items: center; gap: 4px; }
+.dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label { font-size: 11px; color: var(--muted-ink); }
+.kpi-val {
+  margin-top: 2px;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.insight {
+  margin-top: auto;
+  font-size: 12.2px;
+  line-height: 1.5;
+  color: var(--muted-ink);
+}
+@media (max-width: 780px) {
+  .arena-grid, .bottom-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 500px) {
+  .sliders-row, .kpi-strip { grid-template-columns: 1fr; gap: 8px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Sorting algorithms race</h1>
+      <p class="subtitle" data-i18n="subtitle">Step four classic sorting algorithms on identical data to compare comparisons, writes, and scaling.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Input order">
+        <button type="button" data-input="random" aria-pressed="true" data-i18n="inRand">Random</button>
+        <button type="button" data-input="nearly" aria-pressed="false" data-i18n="inNear">Nearly Sorted</button>
+        <button type="button" data-input="reversed" aria-pressed="false" data-i18n="inRev">Reversed</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="arena-grid" id="arena"></section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="sliders-row">
+        <div class="ctrl">
+          <label for="sizeRange" data-i18n="lblSize">Array size (n)</label>
+          <output id="outSize">24</output>
+          <input id="sizeRange" type="range" min="10" max="36" step="2" value="24">
+        </div>
+        <div class="ctrl">
+          <label for="speedRange" data-i18n="lblSpeed">Playback speed</label>
+          <output id="outSpeed">12 steps/s</output>
+          <input id="speedRange" type="range" min="2" max="40" step="2" value="12">
+        </div>
+      </div>
+      <div class="btn-row">
+        <div class="btn-group">
+          <button type="button" class="btn primary" id="playBtn">Play</button>
+          <button type="button" class="btn" id="stepBtn" data-i18n="bStep">Step +1</button>
+          <button type="button" class="btn" id="step10Btn">+10</button>
+          <button type="button" class="btn" id="resetBtn" data-i18n="bReset">Restart</button>
+        </div>
+        <div class="legend-mini">
+          <span><i class="dot" style="background:var(--terracotta)"></i><span data-i18n="lCmp">Compare</span></span>
+          <span><i class="dot" style="background:var(--purple)"></i><span data-i18n="lPivot">Write/Pivot</span></span>
+          <span><i class="dot" style="background:var(--teal)"></i><span data-i18n="lDone">Sorted</span></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label" data-i18n="kpiStep">Race Step</div>
+          <div class="kpi-val" id="valStep">62</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiFast">Fewest Ops (Total)</div>
+          <div class="kpi-val" style="color:var(--teal)" id="valFast">Mergesort</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiGap">Max / Min Ratio</div>
+          <div class="kpi-val" style="color:var(--terracotta)" id="valRatio">2.8×</div>
+        </div>
+      </div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const ALGOS = [
+    { id: "quick", en: "Quicksort", zh: "快速排序", bigO: "O(n log n)" },
+    { id: "merge", en: "Mergesort", zh: "归并排序", bigO: "O(n log n)" },
+    { id: "insert", en: "Insertion Sort", zh: "插入排序", bigO: "O(n²)" },
+    { id: "bubble", en: "Bubble Sort", zh: "冒泡排序", bigO: "O(n²)" }
+  ];
+
+  const I18N = {
+    en: {
+      title: "Sorting algorithms race",
+      subtitle: "Step four classic sorting algorithms on identical data to compare comparisons, writes, and scaling.",
+      inRand: "Random", inNear: "Nearly Sorted", inRev: "Reversed",
+      lblSize: "Array size (n)", lblSpeed: "Playback speed",
+      play: "Play", pause: "Pause", bStep: "Step +1", bReset: "Restart",
+      lCmp: "Compare", lPivot: "Pivot/Write", lDone: "Sorted",
+      kpiStep: "Current Step", kpiFast: "Leader (Total Steps)", kpiGap: "Slowest / Fastest",
+      cmp: "Cmp", swp: "Wr", done: "Done",
+      insRand: (n, qSteps, bSteps) => `On ${n} random items, O(n log n) divide-and-conquer finishes in ~${qSteps} steps while Bubble Sort takes ${bSteps} steps.`,
+      insNear: (n, iSteps, mSteps) => `On nearly sorted data (n = ${n}), Insertion Sort shines in ${iSteps} steps (O(n) best case) — outpacing Mergesort's ${mSteps} steps.`,
+      insRev: (n, mSteps, bSteps) => `Reversed input triggers worst-case O(n²) swaps for Insertion and Bubble (${bSteps} steps), whereas Mergesort stays steady at ${mSteps} steps.`
+    },
+    zh: {
+      title: "排序算法对比沙盒",
+      subtitle: "让四种经典排序算法在相同数组上同步推进，直观比较比较次数、写入次数与时间复杂度差异。",
+      inRand: "随机序列", inNear: "近乎有序", inRev: "完全逆序",
+      lblSize: "数组长度 (n)", lblSpeed: "播放速度",
+      play: "开始播放", pause: "暂停", bStep: "单步 +1", bReset: "重新开始",
+      lCmp: "比较中", lPivot: "枢轴/写入", lDone: "已就位",
+      kpiStep: "当前步数", kpiFast: "总步数领先", kpiGap: "最慢 / 最快倍数",
+      cmp: "比较", swp: "写/换", done: "完成",
+      insRand: (n, qSteps, bSteps) => `面对 ${n} 个随机元素，O(n log n) 分治排序仅需约 ${qSteps} 步，而冒泡排序需要 ${bSteps} 步。`,
+      insNear: (n, iSteps, mSteps) => `在近乎有序的数据（n = ${n}）上，插入排序接近 O(n) 最佳情形（仅 ${iSteps} 步），反而快于归并排序的 ${mSteps} 步。`,
+      insRev: (n, mSteps, bSteps) => `完全逆序会触发插入与冒泡的 O(n²) 最坏情形（高达 ${bSteps} 步），而归并排序稳定保持在 ${mSteps} 步。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let inputKind = "random";
+  let size = 24;
+  let speed = 12;
+  let stepIdx = 0;
+  let playing = false;
+  let traces = {};
+  let maxStep = 0;
+
+  const arena = document.getElementById("arena");
+  const sizeRange = document.getElementById("sizeRange");
+  const speedRange = document.getElementById("speedRange");
+  const outSize = document.getElementById("outSize");
+  const outSpeed = document.getElementById("outSpeed");
+  const playBtn = document.getElementById("playBtn");
+  const valStep = document.getElementById("valStep");
+  const valFast = document.getElementById("valFast");
+  const valRatio = document.getElementById("valRatio");
+  const insightEl = document.getElementById("insight");
+  const cssVar = (k) => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
+
+  function svgEl(tag, attrs = {}) {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    return el;
+  }
+
+  function makeArray(n, kind) {
+    let seed = 42019 + n * 31;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const arr = Array.from({ length: n }, (_, i) => i + 1);
+    if (kind === "reversed") return arr.reverse();
+    if (kind === "nearly") {
+      for (let i = 0; i < Math.max(2, Math.floor(n / 6)); i++) {
+        const a = Math.floor(rnd() * (n - 2));
+        [arr[a], arr[a + 2]] = [arr[a + 2], arr[a]];
+      }
+      return arr;
+    }
+    for (let i = n - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  function recordQuick(src) {
+    const a = [...src], frames = [];
+    let cmp = 0, swp = 0;
+    const snap = (hi = [], piv = -1, done = false) => frames.push({ a: [...a], hi, piv, cmp, swp, done });
+    snap();
+    function qs(lo, hi) {
+      if (lo >= hi) return;
+      const mid = (lo + hi) >> 1;
+      [a[mid], a[hi]] = [a[hi], a[mid]];
+      swp++;
+      const pivot = a[hi];
+      let i = lo;
+      for (let j = lo; j < hi; j++) {
+        cmp++;
+        snap([j, hi], hi);
+        if (a[j] < pivot) {
+          if (i !== j) { [a[i], a[j]] = [a[j], a[i]]; swp++; snap([i, j], hi); }
+          i++;
+        }
+      }
+      [a[i], a[hi]] = [a[hi], a[i]];
+      swp++;
+      snap([i], i);
+      qs(lo, i - 1);
+      qs(i + 1, hi);
+    }
+    qs(0, a.length - 1);
+    snap([], -1, true);
+    return frames;
+  }
+
+  function recordMerge(src) {
+    const a = [...src], frames = [];
+    let cmp = 0, swp = 0;
+    const snap = (hi = [], piv = -1, done = false) => frames.push({ a: [...a], hi, piv, cmp, swp, done });
+    snap();
+    function ms(lo, hi) {
+      if (lo >= hi) return;
+      const mid = (lo + hi) >> 1;
+      ms(lo, mid);
+      ms(mid + 1, hi);
+      const L = a.slice(lo, mid + 1), R = a.slice(mid + 1, hi + 1);
+      let i = 0, j = 0, k = lo;
+      while (i < L.length && j < R.length) {
+        cmp++;
+        snap([lo + i, mid + 1 + j], k);
+        if (L[i] <= R[j]) a[k++] = L[i++];
+        else a[k++] = R[j++];
+        swp++;
+      }
+      while (i < L.length) { a[k++] = L[i++]; swp++; snap([], k - 1); }
+      while (j < R.length) { a[k++] = R[j++]; swp++; snap([], k - 1); }
+    }
+    ms(0, a.length - 1);
+    snap([], -1, true);
+    return frames;
+  }
+
+  function recordInsert(src) {
+    const a = [...src], frames = [];
+    let cmp = 0, swp = 0;
+    const snap = (hi = [], piv = -1, done = false) => frames.push({ a: [...a], hi, piv, cmp, swp, done });
+    snap();
+    for (let i = 1; i < a.length; i++) {
+      const key = a[i];
+      let j = i - 1;
+      while (j >= 0) {
+        cmp++;
+        snap([j, j + 1], i);
+        if (a[j] > key) {
+          a[j + 1] = a[j];
+          swp++;
+          j--;
+        } else break;
+      }
+      a[j + 1] = key;
+      swp++;
+      snap([], j + 1);
+    }
+    snap([], -1, true);
+    return frames;
+  }
+
+  function recordBubble(src) {
+    const a = [...src], frames = [];
+    let cmp = 0, swp = 0;
+    const snap = (hi = [], piv = -1, done = false) => frames.push({ a: [...a], hi, piv, cmp, swp, done });
+    snap();
+    for (let i = 0; i < a.length - 1; i++) {
+      let swapped = false;
+      for (let j = 0; j < a.length - 1 - i; j++) {
+        cmp++;
+        snap([j, j + 1], -1);
+        if (a[j] > a[j + 1]) {
+          [a[j], a[j + 1]] = [a[j + 1], a[j]];
+          swp++;
+          swapped = true;
+          snap([j, j + 1], j + 1);
+        }
+      }
+      if (!swapped) break;
+    }
+    snap([], -1, true);
+    return frames;
+  }
+
+  function buildRace(initialSnap = true) {
+    const base = makeArray(size, inputKind);
+    traces = {
+      quick: recordQuick(base),
+      merge: recordMerge(base),
+      insert: recordInsert(base),
+      bubble: recordBubble(base)
+    };
+    maxStep = Math.max(...Object.values(traces).map(f => f.length - 1));
+    // Start at an iconic mid-race point where faster algorithms are nearly done/active while O(n^2) are mid-way
+    const minDone = Math.min(...Object.values(traces).map(f => f.length - 1));
+    stepIdx = initialSnap ? Math.min(maxStep, Math.round(minDone * 0.65)) : 0;
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const colBar = cssVar("--bar");
+    const colTerra = cssVar("--terracotta");
+    const colPurple = cssVar("--purple");
+    const colTeal = cssVar("--teal");
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    document.querySelectorAll("[data-input]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.input === inputKind)));
+
+    outSize.textContent = String(size);
+    outSpeed.textContent = `${speed} /s`;
+    playBtn.textContent = playing ? t.pause : t.play;
+    valStep.textContent = `${stepIdx} / ${maxStep}`;
+
+    const totals = ALGOS.map(al => ({ al, steps: traces[al.id].length - 1 }));
+    totals.sort((a, b) => a.steps - b.steps);
+    const fastest = totals[0];
+    const slowest = totals[totals.length - 1];
+    valFast.textContent = lang === "zh" ? fastest.al.zh : fastest.al.en;
+    valRatio.textContent = `${(slowest.steps / Math.max(1, fastest.steps)).toFixed(1)}×`;
+
+    if (inputKind === "random") insightEl.textContent = t.insRand(size, traces.quick.length - 1, traces.bubble.length - 1);
+    else if (inputKind === "nearly") insightEl.textContent = t.insNear(size, traces.insert.length - 1, traces.merge.length - 1);
+    else insightEl.textContent = t.insRev(size, traces.merge.length - 1, traces.bubble.length - 1);
+
+    arena.replaceChildren();
+    ALGOS.forEach(al => {
+      const frames = traces[al.id];
+      const f = frames[Math.min(stepIdx, frames.length - 1)];
+      const card = document.createElement("div");
+      card.className = "algo-card";
+
+      const head = document.createElement("div");
+      head.className = "algo-head";
+      const title = document.createElement("div");
+      title.className = "algo-title";
+      title.textContent = lang === "zh" ? al.zh : al.en;
+      const badge = document.createElement("span");
+      badge.className = f.done ? "badge done" : "badge";
+      badge.textContent = f.done ? `${t.done} · ${frames.length - 1}` : al.bigO;
+      title.append(badge);
+
+      const met = document.createElement("div");
+      met.className = "metrics-inline";
+      met.innerHTML = `<span>${t.cmp} <strong>${f.cmp}</strong></span><span>${t.swp} <strong>${f.swp}</strong></span>`;
+      head.append(title, met);
+
+      const svg = svgEl("svg", { class: "bars", viewBox: "0 0 480 116", role: "img", "aria-label": al.en });
+      const padX = 10, padY = 8;
+      const usableW = 480 - padX * 2;
+      const usableH = 116 - padY * 2;
+      const slot = usableW / size;
+      const bw = Math.max(3, slot - 2.4);
+
+      f.a.forEach((v, i) => {
+        const bh = Math.max(4, (v / size) * usableH);
+        let fill = colBar;
+        if (f.done) fill = colTeal;
+        else if (i === f.piv) fill = colPurple;
+        else if (f.hi.includes(i)) fill = colTerra;
+        svg.append(svgEl("rect", {
+          x: (padX + i * slot + (slot - bw) / 2).toFixed(1),
+          y: (116 - padY - bh).toFixed(1),
+          width: bw.toFixed(1),
+          height: bh.toFixed(1),
+          rx: 2,
+          fill
+        }));
+      });
+
+      card.append(head, svg);
+      arena.append(card);
+    });
+  }
+
+  sizeRange.oninput = () => { playing = false; size = Number(sizeRange.value); buildRace(true); render(); };
+  speedRange.oninput = () => { speed = Number(speedRange.value); render(); };
+  playBtn.onclick = () => {
+    if (stepIdx >= maxStep) stepIdx = 0;
+    playing = !playing;
+    render();
+  };
+  document.getElementById("stepBtn").onclick = () => { playing = false; stepIdx = Math.min(maxStep, stepIdx + 1); render(); };
+  document.getElementById("step10Btn").onclick = () => { playing = false; stepIdx = Math.min(maxStep, stepIdx + 10); render(); };
+  document.getElementById("resetBtn").onclick = () => { playing = false; stepIdx = 0; render(); };
+  document.querySelectorAll("[data-input]").forEach(btn => {
+    btn.onclick = () => { playing = false; inputKind = btn.dataset.input; buildRace(true); render(); };
+  });
+  document.querySelectorAll("[data-lang]").forEach(btn => {
+    btn.onclick = () => { lang = btn.dataset.lang; render(); };
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  buildRace(true);
+  render();
+
+  let acc = 0, lastTs = performance.now();
+  function tick(ts) {
+    const dt = Math.min(0.1, (ts - lastTs) / 1000);
+    lastTs = ts;
+    if (playing) {
+      acc += dt * speed;
+      if (acc >= 1) {
+        const inc = Math.floor(acc);
+        acc -= inc;
+        stepIdx = Math.min(maxStep, stepIdx + inc);
+        if (stepIdx >= maxStep) playing = false;
+        render();
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

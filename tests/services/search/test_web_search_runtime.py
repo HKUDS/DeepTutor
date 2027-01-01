@@ -105,8 +105,8 @@ def test_web_search_rejects_deprecated_provider(monkeypatch) -> None:
     _patch_runtime(
         monkeypatch,
         ResolvedSearchConfig(
-            provider="exa",
-            requested_provider="exa",
+            provider="baidu",
+            requested_provider="baidu",
             unsupported_provider=True,
             deprecated_provider=True,
         ),
@@ -1153,3 +1153,13 @@ def test_concurrent_web_risk_calls_share_inflight_lookup() -> None:
         assert first.result(timeout=2) == {url}
         assert second.result(timeout=2) == {url}
     assert calls == 1
+
+
+def test_custom_search_templates_preserve_escaping_by_default() -> None:
+    from deeptutor.services.search.consolidation import AnswerConsolidator
+
+    template = "{{ title }}"
+    renderer = AnswerConsolidator(custom_template=template)
+    assert renderer.jinja_env.from_string(template).render(title="<b>") == "&lt;b&gt;"
+    plain = AnswerConsolidator(custom_template=template, autoescape=False)
+    assert plain.jinja_env.from_string(template).render(title="<b>") == "<b>"

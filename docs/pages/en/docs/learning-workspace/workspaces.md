@@ -4,7 +4,7 @@ description: Organize conversations, learning records, resources, files, and ins
 quadrant: how-to
 ---
 
-A workspace is the container for a subject or project. Choose it **before** opening Home, Learning, or Resources: those areas show the selected workspace's work. A workspace is larger than a single conversation or a reading collection.
+A workspace is the container for a subject or project. Choose it **before** opening **Chat**, **Learning**, or **Resources**: those sidebar places show the selected workspace's work. A workspace is larger than a single conversation or a reading collection.
 
 ![Switch workspaces from the sidebar](/screenshots/dev/workspace-switcher.png)
 
@@ -12,13 +12,14 @@ A workspace is the container for a subject or project. Choose it **before** open
 
 | Level | What belongs here | Example |
 | --- | --- | --- |
-| Workspace | Conversations, learning activities, saved materials, working files, instructions and assigned resources | Probability exam preparation |
-| Home | Chat, Task Board, Learning notebook; Calendar is an account-level exception | Ask a question, plan revision, write notes |
-| Learning | Books, Mastery Path, Practice and Immersive Reading | Read chapter 3 and review conditional probability |
-| Resources | Chat History, Favorites, Learning journal, Question Bank and Knowledge Center | Reuse an explanation or find a source |
-| Account | Partners and Personalization, plus shared settings | Reuse your persona, connected agent or model configuration |
+| **Workspace** | Top-of-sidebar container for conversations, learning activities, resources, working files, instructions, and assigned resources | Probability exam preparation |
+| **Chat** | Conversations (`/chat`), Recent Chats in the sidebar, and Chat History (`/space/chat-history`) | Ask a question, solve a problem, draft an interactive lesson |
+| **Learning** | Overview, Mastery Path, Books, Immersive Reading, Practice, Question Bank, and Learning journal | Read chapter 3 and review conditional probability |
+| **Resources** | All resources, Knowledge Center, Learning Notebook (`/co-writer`), and Favorites (`/notebooks`) | Index slides, write synthesis notes, reuse saved explanations |
+| **Schedule** | Calendar (account-wide with workspace overlays) and Task Board (`/kanban`, workspace-scoped) | Reserve study blocks and track next actions |
+| **Account** | Partners (`/partners`), Account Menu (**Personalization** & **Apps and extensions**), and shared Settings | Reuse your persona, skills, HTML pages, subagents, or model configuration |
 
-Switching workspaces changes the first three areas. Partners and Personalization travel with your account. A persona can be reused in several workspaces; a book belongs to the workspace in which it was created. Resource assignments control which Skills, MCP services and knowledge bases a workspace can use.
+Switching workspaces changes **Chat**, **Learning**, **Resources**, and the **Task Board**. **Partners**, **Calendar**, and Account Menu assets (**Personas**, **HTML pages**, **Memory**, **Skills**, **MCP Services**, **CLI Apps**, **Subagents**) travel with your account. A persona or skill can be reused in several workspaces; a book or notebook page belongs to the workspace in which it was created. Resource assignments control which Skills, MCP services, and knowledge bases a workspace can use.
 
 ## Create your first workspace
 
@@ -48,4 +49,4 @@ Settings lets you rename a custom workspace, edit its instructions and resource 
 
 ## A practical study setup
 
-Create `Signals and systems`, add lecture files, and assign the relevant knowledge base. Ask in [Home](/docs/learning-workspace/chat/) for a short explanation, open the source in [Immersive Reading](/docs/learning-workspace/reading/), and create a [Mastery Path](/docs/learning-workspace/mastery/) for the skills you need. Save useful answers to [Favorites](/docs/learning-workspace/favorites/) and build your own synthesis in the [Learning notebook](/docs/learning-workspace/notebook/). Return to [Practice](/docs/learning-workspace/questions/) for daily recall. All of these remain organized under that workspace.
+Create `Signals and systems`, add lecture files, and assign the relevant knowledge base. Ask in [Chat](/docs/learning-workspace/chat/) for a short explanation, open the source in [Immersive Reading](/docs/learning-workspace/reading/), and create a [Mastery Path](/docs/learning-workspace/mastery/) for the skills you need. Save useful answers to [Favorites](/docs/learning-workspace/resources/#favorites) and build your own synthesis under **Resources → Notebook** ([Learning Notebook](/docs/learning-workspace/notebook/)). Return to **Learning → Practice** ([Questions & Practice](/docs/learning-workspace/questions/)) for daily recall. All of these remain organized under that workspace.
