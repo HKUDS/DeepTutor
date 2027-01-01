@@ -142,15 +142,19 @@ class TestStateAndHeaders:
     def test_save_and_load_state(self, state_dir):
         ch = _make_channel(token="", state_dir=str(state_dir))
         ch._token = "saved-token"
-        ch._get_updates_buf = "cursor"
+        # The file is read back as UTF-8, so it has to be written that way
+        # whatever the host's default encoding is (cp936 on a zh-CN Windows).
+        ch._get_updates_buf = "游标-cursor"
         ch._context_tokens = {"wx-user-1": "ctx"}
         ch._typing_tickets = {"wx-user-1": {"ticket": "typing"}}
         ch._save_state()
+        saved = (state_dir / "account.json").read_bytes().decode("utf-8")
+        assert "游标-cursor" in saved
 
         loaded = _make_channel(token="", state_dir=str(state_dir))
         assert loaded._load_state() is True
         assert loaded._token == "saved-token"
-        assert loaded._get_updates_buf == "cursor"
+        assert loaded._get_updates_buf == "游标-cursor"
         assert loaded._context_tokens == {"wx-user-1": "ctx"}
         assert loaded._typing_tickets["wx-user-1"]["ticket"] == "typing"
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { isPageCovered } from "@/lib/page-cover";
 import { ChevronDown, ChevronLeft, Pencil } from "lucide-react";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -1232,6 +1233,7 @@ const InteractiveAskUserCard = memo(function InteractiveAskUserCard({
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isPageCovered()) return;
       const target = event.target as HTMLElement | null;
       if (
         target &&
@@ -1270,7 +1272,7 @@ const InteractiveAskUserCard = memo(function InteractiveAskUserCard({
         : null;
 
   return (
-    <div className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-3 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_4px_14px_rgba(0,0,0,0.04)]">
+    <div className="dt-ask-user-card mt-3 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-3 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_4px_14px_rgba(0,0,0,0.04)]">
       {payload.intro || totalQuestions === 0 ? (
         <div className="text-[12.5px] leading-snug text-[var(--muted-foreground)]">
           {payload.intro ? (
@@ -1623,7 +1625,7 @@ const ResolvedAskUserCard = memo(function ResolvedAskUserCard({
   return (
     <div
       data-testid="ask-user-answers"
-      className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_4px_14px_rgba(0,0,0,0.04)]"
+      className="dt-ask-user-card mt-3 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_4px_14px_rgba(0,0,0,0.04)]"
     >
       {collapsible ? (
         <button
