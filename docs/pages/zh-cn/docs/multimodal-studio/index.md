@@ -31,7 +31,7 @@ quadrant: how-to
 1. 打开[聊天](/zh-cn/docs/learning-workspace/chat/)，在底部托盘点击**创建（Create）**，选择 **Skill（技能）** 或 **HTML（HTML 网页）**。
 2. 如需依据课程资料创作，先用 `+` / `@` 挂载知识库或文件，再描述目标（例如：“做一个交互式 HTML 网页，让学生拖动极零点并实时观察频率响应曲线变化。”）。
 3. DeepTutor 会在对话内渲染 **`CreationDraftCard`** 草稿卡片：你可以直接修改字段、检查参考文件，并对 HTML 网页进行**实时沙箱预览交互**。
-4. 在你点击**确认并保存（Approve and save）**之前，不会向账号写入任何文件。保存后可随时再次打开，也能点击**贡献到 EduHub（Contribute to EduHub）**将作品一键分享到社区目录。
+4. 在你点击**确认并保存（Approve and save）**之前，不会向账号写入任何文件。保存后可随时再次打开，也能带到社区目录：技能点击**分享到 EduHub**直接提交审核，HTML 网页点击**贡献到 EduHub**按步骤提交。
 
 <a id="可视化"></a>
 

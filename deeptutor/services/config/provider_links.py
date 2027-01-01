@@ -132,6 +132,25 @@ def _is_vendor_chat_url(url: str, binding: str) -> bool:
     return bool(default) and urlsplit(url).hostname == urlsplit(default).hostname
 
 
+def _legacy_api_format(binding: str, wire_api: Any) -> str | None:
+    """Keep the legacy format unless treating it as explicit would change it."""
+    from deeptutor.services.provider_registry import (
+        api_format_for_provider,
+        api_format_from_legacy,
+        canonical_provider_name,
+        find_by_name,
+    )
+
+    spec = find_by_name(canonical_provider_name(binding))
+    derived = api_format_from_legacy(spec, wire_api)
+    # Fixed-format providers such as Azure clamp explicit choices to their
+    # default. None keeps the key present and lets the runtime use wire_api
+    # exactly as it would for a directly selected legacy profile.
+    if api_format_for_provider(derived, spec) != derived:
+        return None
+    return derived
+
+
 def resolve_profile_provider(
     catalog: dict, service: str, profile: dict, model: dict | None = None
 ) -> dict:
@@ -241,7 +260,8 @@ def resolve_profile_provider(
         result["api_format"] = profile_fmt
         result["wire_api"] = profile_wire if profile_wire not in (None, "", "auto") else "auto"
     elif profile_fmt in (None, "") and profile_wire not in (None, "", "auto"):
-        result.pop("api_format", None)
+        # Keep the key available to callers even for wire_api-only profiles.
+        result["api_format"] = _legacy_api_format(binding, profile_wire)
         result["wire_api"] = profile_wire
     else:
         source_fmt = source.get("api_format")
@@ -249,10 +269,8 @@ def resolve_profile_provider(
             result["api_format"] = source_fmt
             result["wire_api"] = source.get("wire_api") or "auto"
         else:
-            # Keep ``api_format`` absent for legacy wire_api-only sources so
-            # ``resolve_llm_runtime_config`` translates ``wire_api`` without
-            # mistaking a user-selected ``api_format="auto"`` for unset.
-            result.pop("api_format", None)
+            # Apply the same legacy rule when inheriting the source protocol.
+            result["api_format"] = _legacy_api_format(binding, source.get("wire_api"))
             result["wire_api"] = source.get("wire_api") or "auto"
     if source.get("owner_bound"):
         result["owner_bound"] = True

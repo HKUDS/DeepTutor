@@ -31,7 +31,7 @@ From [Chat](/docs/learning-workspace/chat/), DeepTutor lets you build reusable l
 1. Open [Chat](/docs/learning-workspace/chat/), click **Create** in the bottom tray, and choose **Skill** or **HTML**.
 2. Attach a Knowledge Base or files if you want the creation grounded in your course materials, then describe what you want (for example: `"Build an interactive HTML page where students drag a pole-zero pair and watch the frequency response update in real time."`).
 3. DeepTutor proposes the draft inside an inline **`CreationDraftCard`** where you can edit metadata, inspect attached reference files, and interact with a **live sandboxed preview** of an HTML page.
-4. Nothing is saved until you click **Approve and save**. Once saved, open the Skill or HTML page anytime—or click **Contribute to EduHub** to submit your creation directly to the community catalog.
+4. Nothing is saved until you click **Approve and save**. Once saved, open the Skill or HTML page anytime—or bring it to the community catalog: **Share to EduHub** sends a Skill for review, and **Contribute to EduHub** helps you submit an HTML page.
 
 <a id="visualize"></a>
 

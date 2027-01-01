@@ -67,6 +67,7 @@ describe('provider branding', () => {
   it('marks partner and sponsor providers without labelling unrelated providers', () => {
     expect(providerBadge('siliconflow')).toBe('Partner')
     expect(providerBadge('modelgo')).toBe('Sponsor')
+    expect(providerBadge('modelflare')).toBe('Sponsor')
     expect(providerBadge('openai')).toBeUndefined()
     expect(providerBadge('__proto__')).toBeUndefined()
   })
