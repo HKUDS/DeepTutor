@@ -368,6 +368,7 @@
     "/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/defer",
     "/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/override",
     "/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/resume",
+    "/api/mastery-paths/topics/{path_id}/pin",
     "/api/mastery-paths/topics/{path_id}/prerequisite-candidates",
     "/api/mastery-paths/topics/{path_id}/prerequisite-check",
     "/api/mastery-paths/topics/{path_id}/review-settings",
