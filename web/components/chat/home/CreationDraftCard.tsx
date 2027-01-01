@@ -23,6 +23,7 @@ import {
   type CreationApproval,
 } from "@/lib/creations-api";
 import { CREATE_KINDS, notifyCreationSaved } from "@/lib/creations";
+import { formatBytes } from "@/lib/doc-attachments";
 import { invalidateSkillsCache } from "@/lib/skills-api";
 import { invalidatePersonasCache } from "@/lib/personas-api";
 import { invalidateHtmlPagesCache } from "@/lib/html-pages-api";
@@ -35,12 +36,6 @@ const DraftMarkdown = dynamic(
 );
 
 const CLAMP_CLASS = "max-h-40 overflow-hidden";
-
-function formatBytes(size: number): string {
-  if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 export const CreationDraftCard = memo(function CreationDraftCard({
   data,

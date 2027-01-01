@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import OrderedDict
 import hashlib
 import json
+import logging
 import math
 import time
 from typing import Any
@@ -18,10 +19,18 @@ from deeptutor.capabilities.mastery.history import (
     project_mastery_replay,
     reference_history_reads,
 )
+from deeptutor.services.config.loader import (
+    DEFAULT_CHAT_PARAMS,
+    get_chat_params,
+    resolve_chat_response_max_tokens,
+)
+from deeptutor.services.llm.context_window import coerce_positive_int
 from deeptutor.services.llm.image_replay import deduplicate_user_images
+from deeptutor.services.llm.output_limits import cap_output_tokens
 from deeptutor.services.llm.types import StreamOutcome
 from deeptutor.services.prompt.language import language_label
 from deeptutor.services.session.context_builder import (
+    MAX_SUMMARY_OUTPUT_TOKENS,
     ContextBuilder,
     _count_model_context_tokens,
     build_history_text,
@@ -37,6 +46,7 @@ from deeptutor.services.session.model_history import (
 from deeptutor.services.session.scope import store_scope
 
 _SECTIONS = ("learner_state", "preferences", "open_items", "teaching_history", "source_anchors")
+logger = logging.getLogger(__name__)
 MEMORY_NOTICE = (
     "\n\n[Tutoring memory and exact-history recall]\n"
     "A conversation summary is learner memory, NOT authoritative progress or source evidence. "
@@ -51,12 +61,16 @@ MEMORY_NOTICE = (
 )
 
 
-# A truncated reply is deterministic for a given model and output limit: the
-# next turn would pay the same wait (tens of seconds on a reasoning model) and
-# fail the same way. Remember it for a while instead of retrying every turn.
+# Keep retained notes small enough to leave room for recent dialogue.
+_RETAINED_MEMORY_LIMIT = 6144
+_DEFAULT_GENERATION_LIMIT = DEFAULT_CHAT_PARAMS["responding"]["max_tokens"]
+
+# Shrink the next fold after truncation. Cool down a failed single exchange.
 _TRUNCATION_BACKOFF_SECONDS = 15 * 60
 _TRUNCATION_BACKOFF_MAX = 256
-_truncation_backoff: OrderedDict[tuple[str, str, int], float] = OrderedDict()
+_TruncationKey = tuple[str, str, str, int]
+_truncation_retries: OrderedDict[_TruncationKey, int] = OrderedDict()
+_truncation_backoff: OrderedDict[tuple[_TruncationKey, str], float] = OrderedDict()
 
 # A malformed or invalid completed response can recover on an immediate retry.
 # After two rejections for the same request, leave a short interval before
@@ -78,21 +92,17 @@ class MemoryTruncated(ValueError):
     """The provider cut the tutoring memory off at its output limit."""
 
 
-def _backoff_active(key: tuple[str, str, int]) -> bool:
-    expires = _truncation_backoff.get(key)
-    if expires is None:
-        return False
-    if expires <= time.monotonic():
-        del _truncation_backoff[key]
-        return False
-    return True
-
-
-def _start_backoff(key: tuple[str, str, int]) -> None:
-    _truncation_backoff[key] = time.monotonic() + _TRUNCATION_BACKOFF_SECONDS
-    _truncation_backoff.move_to_end(key)
-    while len(_truncation_backoff) > _TRUNCATION_BACKOFF_MAX:
-        _truncation_backoff.popitem(last=False)
+def _record_truncation(key: _TruncationKey, first_archive: str, exchange_count: int) -> None:
+    _truncation_retries[key] = max(1, exchange_count // 2)
+    _truncation_retries.move_to_end(key)
+    while len(_truncation_retries) > _TRUNCATION_BACKOFF_MAX:
+        _truncation_retries.popitem(last=False)
+    if exchange_count == 1:
+        archive_key = (key, first_archive)
+        _truncation_backoff[archive_key] = time.monotonic() + _TRUNCATION_BACKOFF_SECONDS
+        _truncation_backoff.move_to_end(archive_key)
+        while len(_truncation_backoff) > _TRUNCATION_BACKOFF_MAX:
+            _truncation_backoff.popitem(last=False)
 
 
 def archive_id(group: list[dict[str, Any]]) -> str:
@@ -235,15 +245,19 @@ class MasteryContextBuilder(ContextBuilder):
         return min(general, _SNAPSHOT_HEADROOM * plan) / plan
 
     def _summary_budget(self, budget, llm_config=None):
-        return min(super()._summary_budget(budget, llm_config), 4096)
+        return min(
+            super()._summary_budget(budget),
+            _RETAINED_MEMORY_LIMIT,
+            getattr(self, "_generation_limit", _DEFAULT_GENERATION_LIMIT),
+        )
 
     def _finalize_summary(self, summary: str, summary_budget: int, outcome: StreamOutcome) -> str:
         # JSON is atomic: prose-tail trimming destroys a complete object.
         if outcome.truncated:
+            limit = getattr(self, "_generation_limit", _DEFAULT_GENERATION_LIMIT)
             raise MemoryTruncated(
-                "Tutoring memory: provider truncated the response at its "
-                f"{getattr(self, '_generation_limit', 8192)}-token output limit; "
-                "raise the model's max_tokens"
+                "Tutoring memory: provider truncated the response "
+                f"(requested output budget: {limit} tokens)"
             )
         return summary
 
@@ -282,15 +296,20 @@ class MasteryContextBuilder(ContextBuilder):
         # archived once, not once per probe.
         self._pair_over_budget = False
         start, end = 0, len(groups)
+        end = min(end, _truncation_retries.get(self._truncation_key, end))
+        capped_to_one = end == 1 and len(groups) > 1
         while start < end:
             middle = (start + end + 1) // 2
             if fits(middle, self._fold_prior):
                 start = middle
             else:
-                # A failed two-exchange probe distinguishes a budget bottleneck
-                # from a tail with only one exchange to archive.
+                # A failed two-exchange probe identifies an input-budget bottleneck.
                 self._pair_over_budget = middle == 2
                 end = middle - 1
+        # Preserve the extra fold for a genuine input-budget bottleneck, even
+        # when the truncation cap kept the binary search from probing a pair.
+        if capped_to_one and start == 1:
+            self._pair_over_budget = not fits(2, self._fold_prior)
         # If only the existing memory prevents the oldest exchange from fitting,
         # send that exchange whole and carry the old notes into the validated result.
         self._fold_without_prior = not start and bool(groups and self._fold_prior) and fits(1, "")
@@ -334,13 +353,18 @@ class MasteryContextBuilder(ContextBuilder):
         # Retained memory and generation are different budgets: reasoning
         # providers count hidden tokens in max_tokens too (#1926).
         llm_config = kwargs.get("llm_config")
-        configured_limit = getattr(llm_config, "max_tokens", None)
-        self._generation_limit = (
-            configured_limit if type(configured_limit) is int and configured_limit > 0 else 8192
+        try:
+            configured_limit = resolve_chat_response_max_tokens(get_chat_params().get("responding"))
+        except Exception as exc:
+            logger.warning(
+                "Could not read the tutoring memory output budget (%s)", type(exc).__name__
+            )
+            configured_limit = _DEFAULT_GENERATION_LIMIT
+        self._generation_limit = cap_output_tokens(
+            min(configured_limit, MAX_SUMMARY_OUTPUT_TOKENS),
+            model=getattr(llm_config, "model", None),
+            context_window=coerce_positive_int(getattr(llm_config, "context_window", None)),
         )
-        # Changing the model or its max_tokens changes the key, so a fix on the
-        # user's side takes effect on the next turn without waiting out the backoff.
-        self._backoff_model = str(getattr(llm_config, "model", "") or "")
         # Credentials/headers can put the same model name behind a different
         # provider account. Retain only a digest, never their values.
         self._invalid_response_route_digest = hashlib.sha256(
@@ -367,6 +391,12 @@ class MasteryContextBuilder(ContextBuilder):
                 sort_keys=True,
             ).encode("utf-8")
         ).hexdigest()
+        self._truncation_key = (
+            store_scope(self.store).cache_key,
+            str(session_id),
+            self._invalid_response_route_digest,
+            self._generation_limit,
+        )
         self._fold_budget = self._history_budget(llm_config)
         self._snapshot_headroom = self._headroom(llm_config)
         self._fold_skipped = False
@@ -454,6 +484,17 @@ class MasteryContextBuilder(ContextBuilder):
         groups = [g for g in history_groups(rows) if g and "id" in g[-1]]
         expected = {archive_id(g) for g in groups}
         previous = getattr(self, "_summary_prior", "")
+        truncation_key = getattr(self, "_truncation_key", None)
+        first_archive = archive_id(groups[0]) if groups else None
+        if truncation_key is not None and first_archive is not None:
+            # Sibling branches can have different oldest archives in the same session.
+            archive_key = (truncation_key, first_archive)
+            retry_at = _truncation_backoff.get(archive_key)
+            if retry_at is not None:
+                if time.monotonic() < retry_at:
+                    return "", []
+                _truncation_backoff.pop(archive_key, None)
+        generation_budget = getattr(self, "_generation_limit", _DEFAULT_GENERATION_LIMIT)
         without_prior = getattr(self, "_fold_without_prior", False)
         prior_in_request = "" if without_prior else previous
         material = (
@@ -461,15 +502,6 @@ class MasteryContextBuilder(ContextBuilder):
             if groups
             else source_text
         )
-        backoff_key = (
-            str(kwargs.get("session_id") or ""),
-            getattr(self, "_backoff_model", ""),
-            getattr(self, "_generation_limit", 8192),
-        )
-        if _backoff_active(backoff_key):
-            # The same call just came back truncated; skip it and let the
-            # turn run on the bounded history it already degrades to.
-            raise MemoryTruncated("Tutoring memory: skipped after a recent truncated response")
         # Key the retry to the actual archived material, prior summary, and
         # model route. Growing or editing the history, changing the language,
         # or changing the model can produce a different request immediately.
@@ -481,7 +513,7 @@ class MasteryContextBuilder(ContextBuilder):
                     kwargs.get("language"),
                     self._summary_instruction(kwargs.get("language", "en")),
                     summary_budget,
-                    getattr(self, "_generation_limit", 8192),
+                    generation_budget,
                     getattr(self, "_invalid_response_route_digest", ""),
                 ],
                 ensure_ascii=False,
@@ -502,14 +534,13 @@ class MasteryContextBuilder(ContextBuilder):
             summary, events = await super()._summarize(
                 source_text=material,
                 summary_budget=summary_budget,
-                generation_budget=min(
-                    summary_budget * 2, 8192, getattr(self, "_generation_limit", 8192)
-                ),
+                generation_budget=generation_budget,
                 replay_request=None,
                 **kwargs,
             )
         except MemoryTruncated:
-            _start_backoff(backoff_key)
+            if truncation_key is not None and first_archive is not None:
+                _record_truncation(truncation_key, first_archive, len(groups))
             _invalid_response_backoff.pop(response_key, None)
             raise
         try:
@@ -550,11 +581,8 @@ class MasteryContextBuilder(ContextBuilder):
             if without_prior:
                 _retain_prior_notes(data, previous)
             result = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-            # 4k is the generation target, not proof of truncation. Allow up
-            # to 6k of complete validated notes; the 12k recent-history
-            # allocation still fits the 20k history plan. OAuth providers may
-            # ignore max_tokens, so the compact payload has a hard ceiling.
-            if count_tokens(result) > min(int(summary_budget * 1.5), 6144):
+            # Providers may ignore max_tokens, so bound complete retained notes too.
+            if count_tokens(result) > min(int(summary_budget * 1.5), _RETAINED_MEMORY_LIMIT):
                 raise ValueError("Complete tutoring memory exceeded its retained budget")
             _invalid_response_backoff.pop(response_key, None)
             return result, events

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Any, Sequence
 
 from deeptutor.reading.catalog_store import ReadingCatalogStore
@@ -130,6 +131,7 @@ def mastery_source_records(
     catalog: ReadingCatalogStore | None = None,
     reading_store: ReadingStore | None = None,
     max_chars_per_material: int = 12_000,
+    max_total_chars: int | None = None,
 ) -> list[dict[str, str]]:
     """Build bounded, source-labelled inputs for Mastery Path generation."""
     catalog = catalog or ReadingCatalogStore()
@@ -148,25 +150,77 @@ def mastery_source_records(
 
     tabs = {tab.material.material_id: tab for tab in workspace.tabs}
     records: list[dict[str, str]] = []
+    budget = max_chars_per_material
+    if max_total_chars is not None and selected:
+        budget = max(1, min(budget, max_total_chars // len(selected)))
     for material_id in selected[:20]:
-        manifest = reading_store.manifest(material_id)
-        chunks: list[str] = []
-        remaining = max(500, max_chars_per_material)
-        for locator, text in reading_store.iter_units(material_id):
-            block = f"[{manifest.unit} {locator}] {text.strip()}"
-            chunks.append(block[:remaining])
-            remaining -= len(chunks[-1])
-            if remaining <= 0:
-                break
         records.append(
             {
                 "id": material_id,
                 "type": "reading",
                 "title": tabs[material_id].material.title,
-                "output": "\n\n".join(chunks),
+                "output": _planning_excerpt(reading_store, material_id, budget),
             }
         )
     return records
+
+
+_PLACEHOLDER = re.compile(
+    r"\[(?:图片|image)\s+\d+(?:\s*:\s*[^\]\n]+)?\]|（图版或空白页，见原书）|（本页 OCR 未识别出文字）",
+    re.I,
+)
+
+
+def _spread(items: Sequence[int], size: int) -> list[int]:
+    """``size`` evenly spaced members of ``items``, keeping both ends."""
+    if len(items) <= size:
+        return list(items)
+    if size == 1:
+        return [items[0]]
+    return [items[round(i * (len(items) - 1) / (size - 1))] for i in range(size)]
+
+
+def _planning_excerpt(store: ReadingStore, material_id: str, budget: int) -> str:
+    """Sample the whole material instead of only its opening units.
+
+    Reading a long book from unit 1 until the budget runs out returns its
+    cover and table of contents, never the chapters a route is supposed to
+    plan. Sample the document's own top-level outline (or evenly spaced units
+    when it has none), skipping OCR/image placeholders, within ``budget``.
+    """
+    manifest = store.manifest(material_id)
+    count = manifest.unit_count
+    if count < 1:
+        raise ReadingError(f"{manifest.title}: no readable units")
+
+    outline = [
+        entry.locator
+        for entry in store.outline(material_id)
+        if entry.level == 1 and not entry.synthesised and 1 <= entry.locator <= count
+    ]
+    chapters = sorted(set(outline))
+    slots = max(1, min(16, budget // 120, count))
+    starts = (
+        _spread(chapters, slots)
+        if len(chapters) >= 2
+        else _spread(list(range(1, count + 1)), slots)
+    )
+    targets = sorted(set(starts))
+    per_slot = max(1, (budget - 2 * (len(targets) - 1)) // len(targets))
+
+    sections: list[str] = []
+    for index, start in enumerate(targets):
+        stop = targets[index + 1] if index + 1 < len(targets) else count + 1
+        for locator in range(start, min(start + 3, stop)):
+            text = " ".join(_PLACEHOLDER.sub(" ", store.unit_text(material_id, locator)).split())
+            if not text:
+                continue
+            label = f"[{manifest.unit} {locator}] "
+            sections.append((label + text)[:per_slot])
+            break
+    if not sections:
+        raise ReadingError(f"{manifest.title}: no readable text to plan from")
+    return "\n\n".join(sections)[:budget]
 
 
 __all__ = [

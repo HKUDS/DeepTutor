@@ -1110,6 +1110,27 @@ class TurnExecutor:
                 )
                 source_manifest_text += task_context
 
+            # A regenerated reply gets a new execution ID but answers an existing
+            # learner submission. Trust only the original user row in this session.
+            mastery_answer_turn_id = ""
+            if (
+                workspace_mode == WORKSPACE_MODE_MASTERY
+                and is_regenerate
+                and not persist_user_message
+                and payload.get("regenerated_from_message_id") is not None
+            ):
+                original_id = str(payload["regenerated_from_message_id"])
+                original = next(
+                    (
+                        row
+                        for row in reversed(await self.store.get_messages(session_id))
+                        if str(row["id"]) == original_id and row.get("role") == "user"
+                    ),
+                    None,
+                )
+                if original and original.get("content") == raw_user_content:
+                    mastery_answer_turn_id = (original.get("metadata") or {}).get("turn_id") or ""
+
             context = UnifiedContext(
                 session_id=session_id,
                 user_message=effective_user_message,
@@ -1168,6 +1189,7 @@ class TurnExecutor:
                     "user_profile_prompt": user_profile_prompt(),
                     "mastery_path_id": _mastery_path_id(payload.get("mastery_path_id")),
                     "mastery_mode": workspace_mode == WORKSPACE_MODE_MASTERY,
+                    "mastery_answer_turn_id": mastery_answer_turn_id,
                     # What this conversation is doing. It picks the tutor's
                     # prompt block and decides which tools will run, so it has
                     # to reach the turn context, not just the payload. Raw:

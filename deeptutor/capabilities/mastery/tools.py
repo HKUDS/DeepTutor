@@ -448,6 +448,7 @@ async def _sync_mastery_attempt_to_question_bank(
     response_time: float | None = None,
     quality: float | None = None,
     result: str = "",
+    repair_revision: int = 0,
 ) -> None:
     if not session_id:
         return
@@ -485,6 +486,7 @@ async def _sync_mastery_attempt_to_question_bank(
         response_time=response_time,
         quality=quality,
         visual_context=pending.visual_context,
+        repair_revision=repair_revision,
     )
     try:
         await asyncio.wait_for(record_assessment(record), timeout=5.0)
@@ -1333,6 +1335,13 @@ class MasteryNoteExplainedTool(BaseTool):
             await asyncio.to_thread(service.store.mutate, path_id, note)
         except (ValueError, FileNotFoundError) as exc:
             return ToolResult(content=str(exc), success=False)
+        # A stored explanation that was delivered in the visible reply is real
+        # teaching, even when the quiz selected earlier in the turn failed. The
+        # loop uses this to end such a turn as delivered teaching instead of
+        # rejecting it as an incomplete interactive step (#2860).
+        mark_pivot = kwargs.get("_mark_teaching_pivot")
+        if callable(mark_pivot):
+            mark_pivot()
         return _json_result(
             {
                 "knowledge_point_id": kp_id,
@@ -2696,6 +2705,8 @@ class MasteryAssessTool(BaseTool):
                 success=False,
             )
         session_id, turn_id = _resolve_session_id(kwargs), _resolve_turn_id(kwargs)
+        # Keep streaming on the live turn while grading and syncing the same submission.
+        assessment_turn_id = str(kwargs.get("_assessment_turn_id") or "").strip() or turn_id
         card_question_id = str(kwargs.get("_mastery_answer_question_id") or "")
         from deeptutor.learning.prerequisite_check import prerequisite_binding
 
@@ -2784,7 +2795,7 @@ class MasteryAssessTool(BaseTool):
                 tutor_prompt=tutor_prompt() if callable(tutor_prompt) else "",
                 scheduler=scheduler,
                 session_id=session_id,
-                turn_id=turn_id,
+                turn_id=assessment_turn_id,
                 mastery_mode=_prerequisite_mode(kwargs),
                 prerequisite_binding=binding,
             )
@@ -2870,14 +2881,17 @@ class MasteryAssessTool(BaseTool):
             (
                 item.learner_answer
                 for item in reversed(progress.learning_evidence)
-                if item.knowledge_point_id == kp_id and item.assessment_type == "qualitative"
+                if item.knowledge_point_id == kp_id
+                and item.assessment_type == "qualitative"
+                and item.session_id == session_id
+                and item.turn_id == assessment_turn_id
             ),
             learner_answer,
         )
         await _sync_qualitative_to_question_bank(
             path_id=path_id,
             session_id=session_id,
-            turn_id=turn_id,
+            turn_id=assessment_turn_id,
             knowledge_point_id=kp_id,
             knowledge_point_name=kp.name,
             passed=passed,
@@ -3036,7 +3050,11 @@ class MasteryRepairQuestionTool(BaseTool):
                 ToolParameter(
                     name="expected_answer",
                     type="string",
-                    description="The corrected answer key. Required when action is correct. For choice questions, pass the exact full body text of the correct option, never its letter.",
+                    description=(
+                        "The corrected answer key. Required when action is correct. For choice "
+                        "questions, pass the full option body. If that body is itself an option "
+                        "label, enclose it in backticks, for example `A`."
+                    ),
                     required=False,
                 ),
             ],
@@ -3095,6 +3113,7 @@ class MasteryRepairQuestionTool(BaseTool):
                 result="voided" if details["action"] == "void" else details.get("result", ""),
                 choice_options=details["options"] or None,
                 correct_answer=details["expected_answer"],
+                repair_revision=details["repair_revision"],
                 section_title=section_title or (kp.name if kp is not None else ""),
             )
         payload = {
