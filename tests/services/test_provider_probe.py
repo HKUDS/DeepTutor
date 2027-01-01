@@ -658,6 +658,12 @@ def services(result):
             "https://api.modelgo.ai/v1/models",
         ),
         (
+            "modelflare",
+            "https://modelflare.dev",
+            "anthropic",
+            "https://modelflare.dev/v1/models",
+        ),
+        (
             "novita",
             "https://api.novita.ai/openai",
             "auto",
@@ -682,7 +688,9 @@ async def test_models_are_listed_where_the_vendor_documents_them(
     assert [request[0] for request in session.requests] == [url]
     if binding == "novita":
         assert session.requests[0][1]["headers"]["Content-Type"] == "application/json"
-    if binding == "modelgo":
+    if binding == "modelflare":
+        assert session.requests[0][1]["params"] == {"scope": "authorized"}
+    if binding in {"modelgo", "modelflare"}:
         assert session.requests[0][1]["headers"]["Authorization"] == "Bearer key"
 
 

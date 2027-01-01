@@ -216,7 +216,7 @@ it("offers one MiniMax vendor with protocol choices instead of legacy provider a
   expect(within(protocol).getByRole("option", { name: "Anthropic Messages" })).toBeTruthy();
 });
 
-it("places ModelGo beside SiliconFlow with relationship badges and tracked setup links", () => {
+it("places ModelGo and Modelflare before SiliconFlow with relationship badges and tracked setup links", () => {
   render(
     <Harness
       page="llm"
@@ -225,16 +225,19 @@ it("places ModelGo beside SiliconFlow with relationship badges and tracked setup
           { value: "another", label: "Another provider", base_url: "https://example.test/v1" },
           { value: "modelgo", label: "ModelGo", base_url: "https://api.modelgo.ai/v1", api_formats: ["auto", "openai_chat", "openai_responses", "anthropic"], default_api_format: "auto" },
           { value: "siliconflow", label: "SiliconFlow", base_url: "https://api.siliconflow.cn/v1" },
+          { value: "modelflare", label: "Modelflare", base_url: "https://modelflare.dev/v1", api_formats: ["auto", "openai_chat", "openai_responses", "anthropic"], default_api_format: "auto" },
         ],
       }}
     />,
   );
   press("Add model");
-  const [first, second] = within(vendors()).getAllByRole("button");
+  const [first, second, third] = within(vendors()).getAllByRole("button");
   expect(first.textContent).toContain("ModelGo");
   expect(within(first).getByText("Sponsor")).toBeTruthy();
-  expect(second.textContent).toContain("SiliconFlow");
-  expect(within(second).getByText("Partner")).toBeTruthy();
+  expect(second.textContent).toContain("Modelflare");
+  expect(within(second).getByText("Sponsor")).toBeTruthy();
+  expect(third.textContent).toContain("SiliconFlow");
+  expect(within(third).getByText("Partner")).toBeTruthy();
 
   fireEvent.click(first);
   expect(screen.getByLabelText("Provider URL")).toHaveAttribute("placeholder", "https://api.modelgo.ai/v1");
@@ -245,6 +248,28 @@ it("places ModelGo beside SiliconFlow with relationship badges and tracked setup
   expect(screen.getByRole("link", { name: "Configuration documentation" })).toHaveAttribute(
     "href",
     "https://modelgo.ai/docs/quickstart/quickstart/?utm_source=deeptutor&utm_medium=sponsorship&utm_content=app&campaign_id=deeptutor&ad_group_id=app02",
+  );
+});
+
+it("links Modelflare setup to its sponsor sign-up and documentation", () => {
+  render(
+    <Harness
+      page="llm"
+      providerOptions={{
+        llm: [{ value: "modelflare", label: "Modelflare", base_url: "https://modelflare.dev/v1" }],
+      }}
+    />,
+  );
+  press("Add model");
+  pickVendor(/Modelflare/);
+  expect(screen.getByLabelText("Provider URL")).toHaveAttribute("placeholder", "https://modelflare.dev/v1");
+  expect(screen.getByRole("link", { name: "Modelflare website" })).toHaveAttribute(
+    "href",
+    "https://modelflare.dev/sign-up?utm_source=github&utm_campaign=deeptutor",
+  );
+  expect(screen.getByRole("link", { name: "Configuration documentation" })).toHaveAttribute(
+    "href",
+    "https://docs.modelflare.dev/quickstart/?utm_source=github&utm_campaign=deeptutor",
   );
 });
 

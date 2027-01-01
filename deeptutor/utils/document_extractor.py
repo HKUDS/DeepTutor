@@ -3,11 +3,13 @@
 Bytes-in, text-out. Used by the chat turn runtime to inline the text of
 user-dropped files into the ``effective_user_message`` sent to the LLM.
 
-Three format families:
+Four format families:
   * **Binary Office** (.pdf / .docx / .xlsx / .pptx) — parsed with pymupdf /
     python-docx / openpyxl / python-pptx.
   * **EPUB** (.epub) — ZIP of XHTML documents; text is pulled in the OPF
     spine reading order using only the standard library.
+  * **ZIP** (.zip, chat attachments only) — a digest of what the archive holds;
+    see :mod:`deeptutor.utils.archive_digest`.
   * **Text-like** (plain text, Markdown, source code, JSON, XML, CSV, …) —
     the extension set is imported from ``FileTypeRouter.TEXT_EXTENSIONS`` so
     the chat composer accepts every format the knowledge-base pipeline
@@ -33,6 +35,7 @@ from typing import Any
 from urllib.parse import unquote
 import zipfile
 
+from deeptutor.utils.archive_digest import describe_zip
 from deeptutor.utils.document_images import (
     EmbeddedImage,
     build_marker,
@@ -307,6 +310,22 @@ def _extract_document(
     if not text.strip():
         raise EmptyDocumentError(f"{filename}: no extractable text", filename=filename)
     return (_truncate(text, max_chars) if max_chars is not None else text), images
+
+
+def _extract_zip(
+    filename: str, data: bytes, *, max_bytes: int, max_chars: int
+) -> tuple[str, tuple[EmbeddedImage, ...]]:
+    if len(data) > max_bytes:
+        raise DocumentTooLargeError(
+            f"{filename} exceeds the {max_bytes // (1024 * 1024)} MB per-file limit",
+            filename=filename,
+        )
+    try:
+        return describe_zip(data, max_chars=max_chars), ()
+    except zipfile.BadZipFile as exc:
+        raise CorruptDocumentError(
+            f"{filename} is not a readable ZIP archive ({exc})", filename=filename
+        ) from exc
 
 
 def extract_text_from_path(
@@ -1488,7 +1507,8 @@ def extract_documents_from_records(
         record = dict(raw)
         replay_text = record.pop("_replay_text", None)
         filename = str(record.get("filename") or "")
-        if not is_document_extension(filename):
+        is_archive = _ext(filename) == ".zip"
+        if not is_archive and not is_document_extension(filename):
             updated.append(record)
             continue
 
@@ -1543,12 +1563,17 @@ def extract_documents_from_records(
         retain_markdown = retain_native_pdf_markdown and _ext(filename) == ".pdf"
 
         try:
-            text, images = _extract_document(
-                filename,
-                data,
-                max_bytes=max_file_bytes,
-                max_chars=None if retain_markdown else max_chars_per_doc,
-            )
+            if is_archive:
+                text, images = _extract_zip(
+                    filename, data, max_bytes=max_file_bytes, max_chars=max_chars_per_doc
+                )
+            else:
+                text, images = _extract_document(
+                    filename,
+                    data,
+                    max_bytes=max_file_bytes,
+                    max_chars=None if retain_markdown else max_chars_per_doc,
+                )
         except DocumentExtractionError as exc:
             logger.info("Document extraction failed for %s: %s", filename, exc)
             doc_texts.append(f"[File: {filename} — could not be read: {exc}]")

@@ -889,7 +889,7 @@ class TestExtractDocumentsFromRecords:
 
     def test_unsupported_record_is_passthrough(self) -> None:
         records = [
-            {"type": "file", "filename": "foo.zip", "base64": "AAAA", "mime_type": "", "url": ""}
+            {"type": "file", "filename": "foo.exe", "base64": "AAAA", "mime_type": "", "url": ""}
         ]
         doc_texts, updated = extract_documents_from_records(records)
         assert doc_texts == []

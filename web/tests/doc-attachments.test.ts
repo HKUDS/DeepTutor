@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  ATTACHMENT_ACCEPT,
+  CHAT_ATTACHMENT_ACCEPT,
   classifyFile,
   docIconFor,
   formatBytes,
@@ -67,6 +69,11 @@ test("isSvgFilename: case-insensitive extension check", () => {
 test("docIconFor: SVG gets its own label", () => {
   assert.equal(docIconFor("logo.svg").label, "SVG");
   assert.ok(docIconFor("logo.svg").tint.includes("teal"));
+});
+
+test("only the chat composer offers ZIP archives", () => {
+  assert.ok(CHAT_ATTACHMENT_ACCEPT.split(",").includes(".zip"));
+  assert.ok(!ATTACHMENT_ACCEPT.split(",").includes(".zip"));
 });
 
 test("classifyFile: rejects unsupported", () => {
