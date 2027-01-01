@@ -8,7 +8,7 @@ import sys
 from typing import Any
 import uuid
 
-from deeptutor.services.cron.service import CronJob
+from deeptutor.services.cron.service import CHAT_TURN_BUSY, CronJob
 
 logger = logging.getLogger(__name__)
 
@@ -183,8 +183,9 @@ async def _run_chat_turn(job: CronJob, prompt: str) -> tuple[str, str | None]:
 
     messages = await store.get_messages(job.owner.session_id)
     metadata = {"cron_job_id": job.id}
-    if job.state.next_run_at_ms is not None:
-        metadata["cron_due_at_ms"] = job.state.next_run_at_ms
+    occurrence = job.state.pending_occurrence_at_ms or job.state.next_run_at_ms
+    if occurrence is not None:
+        metadata["cron_due_at_ms"] = occurrence
         if any(
             row["role"] == "assistant"
             and all((row.get("metadata") or {}).get(key) == value for key, value in metadata.items())
@@ -245,7 +246,7 @@ async def _run_chat_turn(job: CronJob, prompt: str) -> tuple[str, str | None]:
     if delivery == "missing":
         return "error", "session or reminder branch no longer exists"
     if delivery == "busy":
-        return ("undelivered" if can_rerun else "error"), "chat turn in progress"
+        return ("undelivered" if can_rerun else "error"), CHAT_TURN_BUSY
     if delivery == "saved":
         await _maybe_send_desktop_notification(job, final_text)
     return "ok", None

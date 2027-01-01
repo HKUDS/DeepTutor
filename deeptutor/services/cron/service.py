@@ -33,6 +33,8 @@ _MAX_RUN_HISTORY = 10
 # A one-shot job has no next occurrence to fall back on, so one that reached
 # nobody (model down, partner stopped) is tried again after these.
 _RETRY_DELAYS_MS = (60_000, 300_000, 900_000)
+_CHAT_BUSY_RETRY_MS = 30_000
+CHAT_TURN_BUSY = "chat turn in progress"
 
 
 def _now_ms() -> int:
@@ -88,6 +90,8 @@ class CronJobState:
     last_status: str | None = None
     last_error: str | None = None
     run_history: list[CronRunRecord] = field(default_factory=list)
+    # A retry changes the wake-up time without changing the delivery identity.
+    pending_occurrence_at_ms: int | None = None
 
 
 @dataclass
@@ -295,6 +299,7 @@ class CronService:
                 job.schedule = schedule
                 job.delete_after_run = schedule.kind == "at"
                 job.state.next_run_at_ms = compute_next_run(schedule, _now_ms())
+                job.state.pending_occurrence_at_ms = None
             return asdict(job)
 
         self.repository.change(job_id, edit)
@@ -350,7 +355,11 @@ class CronService:
 
         def expired(job: CronJob) -> bool:
             due = job.state.next_run_at_ms or job.schedule.at_ms or 0
-            return job.schedule.kind == "at" and due <= now
+            return (
+                job.schedule.kind == "at"
+                and job.state.pending_occurrence_at_ms is None
+                and due <= now
+            )
 
         def drop_if_expired(raw):
             # A worker may have rescheduled the job since _load(). Check
@@ -440,6 +449,14 @@ class CronService:
 
         def finish(raw):
             latest = CronJob.from_dict(raw)
+            if (
+                latest.schedule == job.schedule
+                and (
+                    latest.state.next_run_at_ms != job.state.next_run_at_ms
+                    or latest.state.pending_occurrence_at_ms != job.state.pending_occurrence_at_ms
+                )
+            ):
+                return raw
             latest.state.last_run_at_ms = started
             latest.state.last_status = status
             latest.state.last_error = error
@@ -449,29 +466,44 @@ class CronService:
                 )
             )
             latest.state.run_history = latest.state.run_history[-_MAX_RUN_HISTORY:]
-            if latest.schedule == job.schedule:
-                if latest.schedule.kind == "at" and status != "ok":
-                    # Earlier runs are all failures, or the job would be gone.
-                    # Runs from before a reschedule do not count against it.
-                    retries = sum(
-                        run.run_at_ms >= latest.schedule.at_ms
-                        for run in latest.state.run_history[:-1]
-                    )
-                    if status in ("skipped", "undelivered") and retries < len(_RETRY_DELAYS_MS):
-                        latest.state.next_run_at_ms = _now_ms() + _RETRY_DELAYS_MS[retries]
-                        return asdict(latest)
-                    logger.warning(
-                        "Dropping one-shot cron job %s (%s) after %d retries: %s",
-                        job.id,
-                        job.name,
-                        retries,
-                        error,
-                    )
-                if latest.delete_after_run or latest.schedule.kind == "at":
-                    return None
-                latest.state.next_run_at_ms = compute_next_run(latest.schedule, _now_ms())
-                if latest.state.next_run_at_ms is None:
-                    return None
+            if latest.schedule != job.schedule:
+                return asdict(latest)
+            occurrence = job.state.pending_occurrence_at_ms or job.state.next_run_at_ms
+            if latest.owner.kind == "chat" and status == "undelivered" and error == CHAT_TURN_BUSY:
+                latest.state.pending_occurrence_at_ms = occurrence
+                latest.state.next_run_at_ms = _now_ms() + _CHAT_BUSY_RETRY_MS
+                return asdict(latest)
+            if latest.schedule.kind == "at" and status != "ok":
+                # Earlier runs are all failures, or the job would be gone.
+                # Runs from before a reschedule do not count against it.
+                retries = sum(
+                    run.run_at_ms >= latest.schedule.at_ms and run.error != CHAT_TURN_BUSY
+                    for run in latest.state.run_history[:-1]
+                )
+                if status in ("skipped", "undelivered") and retries < len(_RETRY_DELAYS_MS):
+                    latest.state.pending_occurrence_at_ms = occurrence
+                    latest.state.next_run_at_ms = _now_ms() + _RETRY_DELAYS_MS[retries]
+                    return asdict(latest)
+                logger.warning(
+                    "Dropping one-shot cron job %s (%s) after %d retries: %s",
+                    job.id,
+                    job.name,
+                    retries,
+                    error,
+                )
+            if latest.delete_after_run or latest.schedule.kind == "at":
+                return None
+            now = _now_ms()
+            # Work deferred by a busy chat resumes on its original cadence,
+            # including any next occurrence that became due in the meantime.
+            anchor = job.state.pending_occurrence_at_ms
+            next_due = compute_next_run(latest.schedule, anchor if anchor is not None else now)
+            if next_due is None:
+                return None
+            latest.state.next_run_at_ms = next_due
+            latest.state.pending_occurrence_at_ms = (
+                next_due if anchor is not None and next_due <= now else None
+            )
             return asdict(latest)
 
         try:
