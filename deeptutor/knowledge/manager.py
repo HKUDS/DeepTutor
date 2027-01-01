@@ -1025,6 +1025,10 @@ class KnowledgeBaseManager:
             raise ValueError(f"A knowledge base named '{name}' already exists.")
 
         db_path = (db_path or "").strip()
+        if db_path:
+            from deeptutor.capabilities.marginnote4.store import assert_db_path_allowed
+
+            db_path = str(assert_db_path_allowed(db_path, kb_name=name))
         claimed_by = self._marginnote4_store_owner(name, db_path, knowledge_bases)
         if claimed_by:
             # Distinct names can still derive one store: the default path keeps

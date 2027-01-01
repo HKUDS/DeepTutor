@@ -24,11 +24,11 @@ import os
 from pathlib import Path
 from typing import Any, Optional
 
-# Optional ops-set allowlist of filesystem roots a linked folder must live
-# under, as an ``os.pathsep``-separated list. Unset (the default) means no
-# restriction, which is correct for the local/self-hosted single-trust-domain
-# deployments this feature targets. Shared multi-user servers should set it so a
-# non-admin cannot point a KB at another user's data or system paths.
+# Allowlist of filesystem roots a linked folder must live under, as an
+# ``os.pathsep``-separated list. Required for multi-user deployments: without
+# it a non-admin could point a knowledge base at another user's data or at
+# deployment secrets under ``data/``. Single-user/self-hosted deployments may
+# leave it unset to keep linking arbitrary local folders working.
 LINK_ROOTS_ENV = "DEEPTUTOR_LINKED_FOLDER_ROOTS"
 
 from deeptutor.services.rag.factory import (
@@ -105,8 +105,21 @@ def assert_path_allowed(folder_path: str) -> Path:
     resolved = folder.resolve()
 
     roots = allowed_link_roots()
-    if roots and not any(_is_within(resolved, root) for root in roots):
-        raise ValueError("This folder is outside the locations allowed for linking.")
+    if roots:
+        if not any(_is_within(resolved, root) for root in roots):
+            raise ValueError("This folder is outside the locations allowed for linking.")
+        return resolved
+
+    # In multi-user mode the deployment has an untrusted boundary between
+    # accounts. Require an explicit allowlist instead of exposing every server
+    # directory to a standard user.
+    from deeptutor.services import auth as auth_service
+
+    if bool(getattr(auth_service, "AUTH_ENABLED", False)):
+        raise ValueError(
+            "Linked folders are not available in multi-user mode without an allowlist. "
+            f"Set {LINK_ROOTS_ENV} to the folders users may link."
+        )
     return resolved
 
 

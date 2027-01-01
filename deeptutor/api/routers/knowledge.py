@@ -6065,8 +6065,13 @@ async def sync_folder(kb_name: str, folder_id: str, background_tasks: Background
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except WorkspaceError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except ValueError:
-        raise HTTPException(status_code=404, detail=f"Knowledge base '{kb_name}' not found")
+    except ValueError as exc:
+        message = str(exc)
+        if "Folder" in message or "folder" in message:
+            raise HTTPException(status_code=400, detail=message) from exc
+        raise HTTPException(
+            status_code=404, detail=f"Knowledge base '{kb_name}' not found"
+        ) from exc
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
     finally:

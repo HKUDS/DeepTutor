@@ -13,6 +13,7 @@ def test_cancelled_delete_preserves_marginnote_store(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, response: str
 ) -> None:
     database = tmp_path / "library.db"
+    monkeypatch.setenv("DEEPTUTOR_MARGINNOTE_DB_ROOTS", str(tmp_path))
     store = MarginNoteStore(database)
     device, _token = store.pair_device(device_name="iPad")
     manager = KnowledgeBaseManager(base_dir=str(tmp_path / "kbs"))

@@ -392,13 +392,26 @@ def test_resolve_db_path_prefers_a_pinned_entry(tmp_path, monkeypatch) -> None:
     derives it from the name.
     """
     monkeypatch.setenv("DEEPTUTOR_HOME", str(tmp_path))
+    monkeypatch.setenv("DEEPTUTOR_MARGINNOTE_DB_ROOTS", str(tmp_path / "elsewhere"))
     PathService.reset_instance()
     try:
         pinned = tmp_path / "elsewhere" / "lib.db"
-        assert resolve_db_path("Lib", metadata={"db_path": str(pinned)}) == pinned
+        assert resolve_db_path("Lib", metadata={"db_path": str(pinned)}) == pinned.resolve()
         assert resolve_db_path("Lib", metadata={}) == default_db_path("Lib")
         # A blank pin is not a pin.
         assert resolve_db_path("Lib", metadata={"db_path": "  "}) == default_db_path("Lib")
+    finally:
+        PathService.reset_instance()
+
+
+def test_resolve_db_path_rejects_an_unconfined_pin(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("DEEPTUTOR_HOME", str(tmp_path))
+    monkeypatch.delenv("DEEPTUTOR_MARGINNOTE_DB_ROOTS", raising=False)
+    PathService.reset_instance()
+    try:
+        pinned = tmp_path / "outside" / "lib.db"
+        with pytest.raises(ValueError, match="MarginNote database path"):
+            resolve_db_path("Lib", metadata={"db_path": str(pinned)})
     finally:
         PathService.reset_instance()
 
