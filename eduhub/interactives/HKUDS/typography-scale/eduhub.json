@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Typography scale & readability lab",
+  "name_zh": "排版比例与可读性工坊",
+  "summary": "Tune base font size, modular scale ratio, line-height, and measure on a live bilingual editorial specimen with real-time readability feedback.",
+  "summary_zh": "实时调节正文字号、模块化字阶比例、行高与行宽，在双语文章样张中直观感受视觉层级与阅读舒适度。",
+  "category": "arts-design",
+  "tags": ["typography", "graphic-design", "readability", "ui-design", "editorial", "排版", "字阶", "可读性"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

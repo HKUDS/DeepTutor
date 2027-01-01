@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import sys
 import time
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -377,6 +379,45 @@ class TestConversationRefs:
         ch._conversation_refs["c"].updated_at = time.time() - 600  # past interval
         ch._touch_conversation_ref("c")
         assert ch._conversation_refs["c"].updated_at > time.time() - 5
+
+    def test_refs_file_lock_uses_msvcrt_locking_on_windows(self, state_dir, monkeypatch):
+        """Saving refs merges them with the file under a lock that other processes honour."""
+        calls: list[tuple[int, int]] = []
+        fake_msvcrt = SimpleNamespace(
+            LK_LOCK=1,
+            LK_UNLCK=2,
+            locking=lambda _fileno, mode, length: calls.append((mode, length)),
+        )
+        monkeypatch.setattr(msteams_mod, "sys", SimpleNamespace(platform="win32"))
+        monkeypatch.setitem(sys.modules, "msvcrt", fake_msvcrt)
+        ch = _make_channel()
+
+        with ch._refs_file_lock():
+            assert calls == [(fake_msvcrt.LK_LOCK, 1)]
+
+        assert calls == [
+            (fake_msvcrt.LK_LOCK, 1),
+            (fake_msvcrt.LK_UNLCK, 1),
+        ]
+
+    def test_refs_file_lock_uses_fcntl_locking_on_posix(self, state_dir, monkeypatch):
+        calls: list[int] = []
+        fake_fcntl = SimpleNamespace(
+            LOCK_EX=1,
+            LOCK_UN=2,
+            flock=lambda _fileno, mode: calls.append(mode),
+        )
+        monkeypatch.setattr(msteams_mod, "sys", SimpleNamespace(platform="linux"))
+        monkeypatch.setitem(sys.modules, "fcntl", fake_fcntl)
+        ch = _make_channel()
+
+        with ch._refs_file_lock():
+            assert calls == [fake_fcntl.LOCK_EX]
+
+        assert calls == [
+            fake_fcntl.LOCK_EX,
+            fake_fcntl.LOCK_UN,
+        ]
 
 
 class TestSend:

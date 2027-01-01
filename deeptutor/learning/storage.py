@@ -214,11 +214,16 @@ class LearningTransaction:
         base: str,
         session_id: str,
         turn_id: str,
+        prerequisite_binding: tuple[str, str] | None = None,
+        base_binding: tuple[str, str] | None = None,
+        turns: list[str] | None = None,
     ) -> None:
         """Keep an explanation that needs clarification, without a new revision.
 
         ``base`` is the explanation that was already pending before this turn,
         so a retried turn can rebuild its answer instead of appending twice.
+        ``turns`` are the learner replies that make up ``explanation``, oldest
+        first; the last one belongs to this turn.
         """
         self._conn.execute(
             """INSERT INTO mastery_events
@@ -232,6 +237,9 @@ class LearningTransaction:
                         "knowledge_point_id": knowledge_point_id,
                         "explanation": explanation,
                         "base": base,
+                        **({"turns": list(turns)} if turns else {}),
+                        "prerequisite_binding": prerequisite_binding,
+                        "base_binding": base_binding,
                     },
                     ensure_ascii=False,
                     allow_nan=False,
@@ -243,6 +251,13 @@ class LearningTransaction:
         )
 
     def pending_explanation(self, knowledge_point_id: str, *, session_id: str, turn_id: str) -> str:
+        return self.pending_explanation_context(
+            knowledge_point_id, session_id=session_id, turn_id=turn_id
+        )[0]
+
+    def pending_explanation_context(
+        self, knowledge_point_id: str, *, session_id: str, turn_id: str
+    ) -> tuple[str, tuple[str, str] | None]:
         """The explanation still awaiting clarification in this session, if any.
 
         Nothing is pending once the request has expired, or once the path
@@ -251,6 +266,43 @@ class LearningTransaction:
         revision of the path. Ordering uses event ids rather than timestamps,
         so the final ``partial`` that recorded the request does not cancel it.
         """
+        found = self._pending_payload(knowledge_point_id, session_id=session_id, turn_id=turn_id)
+        if found is None:
+            return "", None
+        payload, retry = found
+        if retry:
+            explanation, binding = payload.get("base"), payload.get("base_binding")
+        else:
+            explanation, binding = payload.get("explanation"), payload.get("prerequisite_binding")
+        identity = (
+            (binding[0], binding[1])
+            if isinstance(binding, list)
+            and len(binding) == 2
+            and all(isinstance(value, str) for value in binding)
+            else None
+        )
+        return str(explanation or ""), identity
+
+    def pending_explanation_turns(
+        self, knowledge_point_id: str, *, session_id: str, turn_id: str
+    ) -> list[str]:
+        """The learner replies behind :meth:``pending_explanation``, oldest first.
+
+        A request recorded before turns were kept is one turn.
+        """
+        found = self._pending_payload(knowledge_point_id, session_id=session_id, turn_id=turn_id)
+        if found is None:
+            return []
+        payload, retry = found
+        turns = payload.get("turns")
+        if isinstance(turns, list) and turns and all(isinstance(t, str) for t in turns):
+            return turns[:-1] if retry else list(turns)
+        text = str(payload.get("base" if retry else "explanation") or "")
+        return [text] if text else []
+
+    def _pending_payload(
+        self, knowledge_point_id: str, *, session_id: str, turn_id: str
+    ) -> tuple[dict, bool] | None:
         row = self._conn.execute(
             """SELECT id, payload_json, turn_id, created_at FROM mastery_events
                WHERE path_id = ? AND session_id = ?
@@ -260,9 +312,9 @@ class LearningTransaction:
             (self.progress.book_id, session_id, knowledge_point_id),
         ).fetchone()
         if row is None:
-            return ""
+            return None
         if time.time() - float(row["created_at"]) > PENDING_EXPLANATION_TTL_SECONDS:
-            return ""
+            return None
         moved_on = self._conn.execute(
             """SELECT 1 FROM mastery_events
                WHERE path_id = ? AND id > ?
@@ -274,11 +326,9 @@ class LearningTransaction:
             (self.progress.book_id, int(row["id"]), knowledge_point_id),
         ).fetchone()
         if moved_on is not None:
-            return ""
+            return None
         payload = json.loads(row["payload_json"] or "{}")
-        if turn_id and (row["turn_id"] or "") == turn_id:
-            return str(payload.get("base") or "")
-        return str(payload.get("explanation") or "")
+        return payload, bool(turn_id and (row["turn_id"] or "") == turn_id)
 
     @staticmethod
     def _interaction_from_row(row: sqlite3.Row | None) -> MasteryInteraction | None:
@@ -656,6 +706,7 @@ class LearningStore:
                         map_seed INTEGER NOT NULL DEFAULT 0,
                         status TEXT NOT NULL DEFAULT 'active',
                         folder_id TEXT NOT NULL DEFAULT '',
+                        pinned INTEGER NOT NULL DEFAULT 0,
                         created_at REAL NOT NULL,
                         updated_at REAL NOT NULL
                     );
@@ -722,7 +773,7 @@ class LearningStore:
                     """
                 )
                 self._converge_single_membership(conn)
-                self._ensure_topic_folder_column(conn)
+                self._ensure_topic_organization_columns(conn)
                 # V2 metadata is a persisted part of every topic, not a
                 # runtime-only fallback. Existing V1 paths receive neutral,
                 # deterministic metadata during schema initialization; their
@@ -776,16 +827,16 @@ class LearningStore:
             _initialized_db_paths.add(db_path)
 
     @staticmethod
-    def _ensure_topic_folder_column(conn: sqlite3.Connection) -> None:
-        """Give databases created before topic folders their filing column.
-
-        Every existing path lands in Uncategorized (``''``); nothing else about
-        it changes.
-        """
+    def _ensure_topic_organization_columns(conn: sqlite3.Connection) -> None:
+        """Older paths start uncategorized and unpinned, preserving existing folders."""
 
         columns = {
             str(row["name"]) for row in conn.execute("PRAGMA table_info(mastery_topic_meta)")
         }
+        if "pinned" not in columns:
+            conn.execute(
+                "ALTER TABLE mastery_topic_meta ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0"
+            )
         if "folder_id" not in columns:
             conn.execute(
                 "ALTER TABLE mastery_topic_meta ADD COLUMN folder_id TEXT NOT NULL DEFAULT ''"
@@ -1666,6 +1717,16 @@ class LearningStore:
                 raise
         return cursor.rowcount == 1
 
+    def set_topic_pinned(self, path_id: str, pinned: bool) -> bool:
+        """Change atlas ordering without advancing the path revision or either timestamp."""
+        path_id = self._validate_id(path_id)
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE mastery_topic_meta SET pinned = ? WHERE path_id = ?",
+                (pinned, path_id),
+            )
+        return cursor.rowcount == 1
+
     def move_topic_to_folder(self, path_id: str, folder_id: str) -> bool:
         """File one path; an empty ``folder_id`` returns it to Uncategorized.
 
@@ -1947,6 +2008,7 @@ class LearningStore:
                 map_seed=int(meta_row["map_seed"] or self._default_map_seed(path_id)),
                 status=meta_row["status"] or "active",
                 folder_id=meta_row["folder_id"] or "",
+                pinned=bool(meta_row["pinned"]),
                 created_at=float(meta_row["created_at"]),
                 updated_at=float(meta_row["updated_at"]),
             )

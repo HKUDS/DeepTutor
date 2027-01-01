@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from copy import deepcopy
 import json
+import logging
 import os
 from pathlib import Path
 import sys
@@ -12,6 +13,7 @@ import threading
 from typing import Any
 from uuid import uuid4
 
+from deeptutor.core.errors import AccessError
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.provider_registry import (
     api_format_for_provider,
@@ -25,6 +27,9 @@ from .embedding_endpoint import (
     is_gemini_native_embedding_endpoint,
     normalize_embedding_endpoint_for_display,
 )
+from .runtime_settings import _warn_unreadable_document
+
+logger = logging.getLogger(__name__)
 
 # Fallback only — frozen at admin scope at import time. Production code should
 # enter through ``get_model_catalog_service()`` so the path is resolved from the
@@ -35,6 +40,10 @@ CATALOG_PATH = get_path_service().get_settings_file("model_catalog")
 # credentials. It is also accepted on write as "keep the stored value", so a
 # load/edit/save round trip never sends a real secret to the browser.
 CATALOG_SECRET_MASK = "***"
+
+# Set by a settings client on a profile that takes a copy of another provider's
+# credentials. Resolved with the placeholders and never stored.
+CREDENTIALS_FROM = "credentials_from"
 _SECRET_FIELD_HINTS = ("api_key", "apikey", "token", "secret", "password")
 
 
@@ -98,6 +107,27 @@ def _restore_profile_secrets(proposed: dict[str, Any], current: dict[str, Any]) 
             proposed[key] = _restore_secret_value(value, current.get(key))
 
 
+def _copy_source_secrets(profile: dict[str, Any], catalog: dict[str, Any]) -> bool:
+    """Fill placeholders from the provider this profile stops sharing.
+
+    The browser only holds the placeholder, so a profile that switches to its own
+    credentials names where they come from and the copy is made here. Returns
+    whether the profile still waits for a catalog that knows that provider.
+    """
+    ref = profile.get(CREDENTIALS_FROM)
+    if not isinstance(ref, dict):
+        return False
+    from .provider_links import provider_source
+
+    try:
+        source, _ = provider_source(catalog, ref)
+    except ValueError:
+        return True
+    _restore_profile_secrets(profile, source)
+    profile.pop(CREDENTIALS_FROM)
+    return False
+
+
 def restore_catalog_secrets(
     proposed_catalog: dict[str, Any], current_catalog: dict[str, Any]
 ) -> dict[str, Any]:
@@ -126,7 +156,7 @@ def restore_catalog_secrets(
             if isinstance(profile, dict) and profile.get("id")
         }
         for profile in proposed_service.get("profiles", []):
-            if not isinstance(profile, dict):
+            if not isinstance(profile, dict) or _copy_source_secrets(profile, current_catalog):
                 continue
             current_profile = current_profiles.get(profile.get("id"))
             if current_profile is not None:
@@ -346,7 +376,7 @@ class ModelCatalogService:
         # with settings updates so an older snapshot cannot overwrite a save
         # or hold the destination open during this instance's replace (#1984).
         with self._interprocess_lock():
-            loaded = self._read_existing_catalog()
+            loaded, problem = self._read_existing_catalog()
             if loaded:
                 catalog = _default_catalog()
                 catalog.update({k: v for k, v in loaded.items() if k != "services"})
@@ -355,27 +385,77 @@ class ModelCatalogService:
                 before = deepcopy(catalog)
                 self._normalize(catalog)
                 if merged_defaults or catalog != before:
-                    self.save(catalog)
+                    return self.save(catalog)
                 return catalog
 
             catalog = _default_catalog()
             self._normalize(catalog)
-            self.save(catalog)
+            if problem:
+                # Keep the bytes: this file is the only copy of the provider
+                # profiles and API keys. Serve the defaults rather than raise,
+                # because load() runs at startup and on request paths.
+                _warn_unreadable_document(self.path.stem, self.path, problem)
+            else:
+                self.save(catalog)
             return catalog
 
-    def _read_existing_catalog(self) -> dict[str, Any]:
-        if not self.path.exists() or self.path.stat().st_size == 0:
-            return {}
+    def _read_existing_catalog(self) -> tuple[dict[str, Any], str]:
+        """Read the stored catalog, reporting why it is not usable.
+
+        Returns ``(catalog, problem)``. ``problem`` is empty for a usable catalog
+        and for a file that has nothing to lose: absent, blank, ``{}``, ``null``
+        or ``[]``. Any other content that is not a JSON object is reported
+        instead of being flattened to ``{}``, so no caller replaces it with
+        defaults. A failed read still raises: a file that is locked for a moment
+        must not look empty.
+        """
         try:
-            loaded = json.loads(self.path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            return {}
-        return loaded if isinstance(loaded, dict) else {}
+            # Windows editors may add a byte order mark. The JSON is still valid.
+            text = self.path.read_text(encoding="utf-8-sig")
+            loaded = json.loads(text) if text.strip() else {}
+        except FileNotFoundError:
+            return {}, ""
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            return {}, f"{type(exc).__name__}: {exc}"
+        if loaded and not isinstance(loaded, dict):
+            return {}, f"expected a JSON object, found {type(loaded).__name__}"
+        return loaded or {}, ""
+
+    def require_readable(self) -> None:
+        """Refuse to continue when a write would replace an unreadable catalog."""
+        with self._interprocess_lock():
+            self._read_for_update()
+
+    def _read_for_update(self) -> dict[str, Any]:
+        """Read the previous catalog once while the caller holds the write lock."""
+        previous, problem = self._read_existing_catalog()
+        if not problem:
+            return previous
+        # The reason and the full path go to the log only. Accounts that are not
+        # administrators can reach the detail through their own Codex catalog.
+        logger.warning(
+            "Refusing to overwrite unreadable model catalog %s (%s); "
+            "fix or restore the file, then retry.",
+            self.path,
+            problem,
+        )
+        raise AccessError(
+            status_code=503,
+            detail=(
+                f"The model catalog {self.path.name} could not be read as a JSON object. "
+                "Refusing to overwrite it; fix or restore the file, or move it away to "
+                "start over, then reload the settings and retry."
+            ),
+        )
 
     def save(self, catalog: dict[str, Any]) -> dict[str, Any]:
+        from .catalog_windows import reconcile_catalog_windows
+
         with self._interprocess_lock():
+            previous = self._read_for_update()
             normalized = deepcopy(catalog)
             self._normalize(normalized)
+            reconcile_catalog_windows(previous, normalized)
             self.path.parent.mkdir(parents=True, exist_ok=True)
             fd, temp_name = tempfile.mkstemp(
                 prefix=f".{self.path.name}.",
@@ -396,6 +476,9 @@ class ModelCatalogService:
 
     def update(self, mutator: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
         with self._interprocess_lock():
+            # Checked before the mutator runs: on the defaults it would report a
+            # missing provider instead of the unreadable file.
+            self.require_readable()
             catalog = self.load()
             mutator(catalog)
             return self.save(catalog)
@@ -511,7 +594,15 @@ class ModelCatalogService:
             if profile.get(field) != value:
                 profile[field] = value
                 changed = True
+        # An explicit profile protocol is an override, not a mirrored
+        # credential (#3155): two profiles can share one connection while
+        # speaking different protocols, so mirroring must not stomp a
+        # non-auto profile value back to the connection's. This mirrors
+        # resolve_profile_provider, which already prefers the profile.
+        explicit_protocol = profile.get("api_format") not in (None, "", "auto")
         for field in ("api_format", "wire_api", "proxy"):
+            if explicit_protocol and field in ("api_format", "wire_api"):
+                continue
             if field in connection and profile.get(field) != connection[field]:
                 profile[field] = deepcopy(connection[field])
                 changed = True
@@ -560,6 +651,12 @@ class ModelCatalogService:
                 service["fallbacks"] = _normalized_fallbacks(service.get("fallbacks"))
             for profile in profiles:
                 profile.setdefault("id", f"{service_name}-profile-{uuid4().hex[:8]}")
+                if profile.pop(CREDENTIALS_FROM, None) is not None:
+                    # Its source is gone, so there is no key left to copy.
+                    for field, empty in (("api_key", ""), ("extra_headers", {})):
+                        if CATALOG_SECRET_MASK in json.dumps(profile.get(field)):
+                            profile[field] = empty
+                    changed = True
                 if service_name in CONNECTABLE_SERVICES and self._apply_connection(
                     profile, service_name, connections
                 ):
@@ -734,7 +831,7 @@ def get_model_catalog_service() -> ModelCatalogService:
         from deeptutor.multi_user.context import get_current_user
         from deeptutor.multi_user.paths import get_admin_path_service
 
-        if not get_current_user().is_admin:
+        if get_current_user().scope.kind == "user":
             return ModelCatalogService.get_instance(
                 get_admin_path_service().get_settings_file("model_catalog")
             )

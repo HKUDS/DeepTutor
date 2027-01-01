@@ -25,6 +25,7 @@ from deeptutor.agents.research.pipeline import (
     ResearchedBlock,
     ResearchPipeline,
     _BlockLoopHost,
+    _citation_ids_in_first_appearance,
 )
 from deeptutor.agents.research.utils.citation_manager import CitationManager
 from deeptutor.core.context import UnifiedContext
@@ -348,6 +349,45 @@ async def test_report_markdown_normalises_headings_and_prelinked_citations(
     assert cleaned.startswith("## Definition")
     assert "[CIT-9-01]" not in cleaned
     assert '[1](#ref-cit-1-01 "citation")' in linked
+
+
+@pytest.mark.asyncio
+async def test_report_citation_followed_by_parenthetical_is_linked_and_listed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    """A space then ``(`` after a marker is prose, not a Markdown link."""
+    pipeline = _make_pipeline(monkeypatch)
+    citations = CitationManager("test-research", cache_dir=tmp_path)
+    for citation_id, query in (("CIT-1-01", "growth"), ("CIT-1-02", "cost")):
+        trace = ToolTrace.create_with_size_limit(
+            tool_id=f"tool-{citation_id}",
+            citation_id=citation_id,
+            tool_type="web_search",
+            query=query,
+            raw_answer="raw",
+            summary=query,
+        )
+        await citations.add_citation_async(citation_id, "web_search", trace, "raw")
+
+    cleaned = pipeline._normalise_report_markdown(
+        "Growth was fast [CIT-1-01] (about 40% a year). "
+        "Costs fell [CIT-1-02]. An invented source [CIT-9-01] (2020) is dropped.",
+        citations,
+    )
+    used = _citation_ids_in_first_appearance(cleaned, citations)
+    numbers = {citation_id: index for index, citation_id in enumerate(used, start=1)}
+    linked = pipeline._linkify_report_citations(cleaned, citations, citation_numbers=numbers)
+    references = pipeline._render_reference_list(
+        citations, citation_ids=used, citation_numbers=numbers
+    )
+
+    assert used == ["CIT-1-01", "CIT-1-02"]
+    assert "[CIT-9-01]" not in cleaned
+    assert '[1](#ref-cit-1-01 "citation") (about 40% a year)' in linked
+    assert '[2](#ref-cit-1-02 "citation")' in linked
+    assert "[CIT-" not in linked
+    assert 'data-citation-id="CIT-1-01"' in references
 
 
 @pytest.mark.asyncio

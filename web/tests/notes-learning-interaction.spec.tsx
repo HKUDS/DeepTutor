@@ -4,7 +4,7 @@ import NoteLearningContent from '@/features/notes/components/NoteLearningContent
 import { upsertNotebookEntry } from '@/lib/notebook-api'
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('@/lib/notebook-api', () => ({ upsertNotebookEntry: vi.fn().mockResolvedValue({}) }))
-vi.mock('@/app/(workspace)/learning/books/components/blocks/QuizBlock', () => ({
+vi.mock('@/app/(shell)/(workspace)/learning/books/components/blocks/QuizBlock', () => ({
   default: ({ onAttempt }: { onAttempt: (id: string, args: unknown) => void }) => (
     <>
       <button onClick={() => onAttempt('q', { questionId: 'q:1', userAnswer: 'A', isCorrect: true })}>Answer quiz</button>
@@ -62,6 +62,32 @@ it('stores unresolved choices as ungraded in the notebook', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Unresolved quiz' }))
   expect(JSON.parse(onChange.mock.calls[0][0].data).attempts[0].is_correct).toBeNull()
   expect(upsertNotebookEntry).toHaveBeenCalledWith(expect.objectContaining({ result: 'ungraded' }))
+})
+
+it('preserves question_type when saving a multiple-select question to the notebook', async () => {
+  // Without question_type the entry is stored as '' and Practice renders it
+  // as single-choice, so a multiple-select question can never be answered
+  // correctly there.
+  const multi = {
+    ...base,
+    data: JSON.stringify({
+      questions: [
+        {
+          question: 'Which are prime?',
+          question_id: 'q:1',
+          question_type: 'multiple_select',
+          options: { A: '2', B: '4', C: '5', D: '9' },
+          correct_answer: 'A,C',
+        },
+      ],
+    }),
+  }
+  render(<NoteLearningContent {...multi} onChange={vi.fn()} />)
+  visible(true)
+  fireEvent.click(await screen.findByRole('button', { name: 'Answer quiz' }))
+  expect(upsertNotebookEntry).toHaveBeenCalledWith(
+    expect.objectContaining({ question_type: 'multiple_select', correct_answer: 'A,C' })
+  )
 })
 
 it('persists real quiz answers in the learning block', async () => {

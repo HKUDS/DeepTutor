@@ -17,13 +17,6 @@ import {
 } from "@/lib/llm-options";
 import type { LLMSelection } from "@/features/chat/model/protocol";
 
-function formatContext(tokens?: number): string {
-  if (!tokens || tokens <= 0) return "";
-  if (tokens >= 1_000_000) return `${Math.round(tokens / 100_000) / 10}M`;
-  if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}K`;
-  return String(tokens);
-}
-
 export default function PartnerModelSelect({
   options,
   activeDefault,
@@ -143,7 +136,6 @@ export default function PartnerModelSelect({
               key={llmSelectionKey(option)}
               title={option.model_name || option.model}
               subtitle={`${option.provider_label || option.provider} · ${option.profile_name}`}
-              trailing={formatContext(option.context_window)}
               selected={value !== null && sameLLMSelection(option, value)}
               onClick={() =>
                 select({
@@ -167,13 +159,11 @@ export default function PartnerModelSelect({
 function DropdownRow({
   title,
   subtitle,
-  trailing,
   selected,
   onClick,
 }: {
   title: string;
   subtitle?: string;
-  trailing?: string;
   selected: boolean;
   onClick: () => void;
 }) {
@@ -195,11 +185,6 @@ function DropdownRow({
           </span>
         )}
       </span>
-      {trailing && (
-        <span className="shrink-0 text-[11.5px] text-[var(--muted-foreground)]">
-          {trailing}
-        </span>
-      )}
       {selected && (
         <Check className="h-3.5 w-3.5 shrink-0 text-[var(--primary)]" />
       )}

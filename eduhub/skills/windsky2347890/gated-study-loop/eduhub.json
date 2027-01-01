@@ -1,0 +1,20 @@
+{
+  "owner": "windsky2347890",
+  "owner_id": 181545485,
+  "collaborators": [],
+  "name": "Gated Study Loop",
+  "name_zh": "过关式学习闭环",
+  "summary": "A produce-first study loop with hard pass gates, one-gap feedback, and spaced review scheduling for reading, understanding and problem-solving study.",
+  "summary_zh": "先产出后反馈、硬性过关闸门、一次只补一个缺口、并按间隔复习排期的学习闭环，适用于以阅读、理解和解题为主的学习。",
+  "category": "academics",
+  "tags": [
+    "study",
+    "mastery",
+    "spaced-repetition",
+    "retrieval-practice",
+    "self-study"
+  ],
+  "version": "1.0.0",
+  "license": "MIT-0",
+  "repo_url": "https://github.com/windsky2347890/DeepTutor"
+}

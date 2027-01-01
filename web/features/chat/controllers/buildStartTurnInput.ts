@@ -116,6 +116,10 @@ export function buildStartTurnInput(input: StartTurnInput): StartTurnCommand {
       ? { parent_message_id: input.parentMessageId }
       : {}),
     persist_user_message: input.persistUserMessage ?? true,
+    ...(input.researchOutlineMessageId != null
+      ? { research_outline_message_id: input.researchOutlineMessageId }
+      : {}),
+    ...(input.researchRestartOf ? { research_restart_of: input.researchRestartOf } : {}),
     regenerate: input.regenerate ?? false,
     regenerated_from_message_id: input.regeneratedFromMessageId ?? null,
     superseded_turn_id: input.supersededTurnId ?? null,
