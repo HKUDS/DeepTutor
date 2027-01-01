@@ -1580,6 +1580,16 @@ def test_missing_page_catalog_requires_explicit_reindex(material):
         lessons.scope_snapshot(material.store.get_topic("path"), material.store.load("path"), "kp")
 
 
+def test_legacy_whole_kb_lookup_ignores_pdf_extension_case(material):
+    from deeptutor.services.rag.source_pages import legacy_page_index
+
+    key = "notes/chapter.PdF"
+    (material.raw / "notes").mkdir()
+    material.path.rename(material.raw / key)
+    sidecar = legacy_page_index(material.raw.parent, material.storage, [key], build=True)
+    assert legacy_page_index(material.raw.parent, material.storage, None) == sidecar
+
+
 @pytest.mark.parametrize("without_stemming_adapter", [False, True])
 def test_legacy_sidecar_needs_no_ocr_no_embeddings_and_preserves_vector_index(
     material, monkeypatch, without_stemming_adapter

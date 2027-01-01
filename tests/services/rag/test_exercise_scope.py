@@ -257,6 +257,13 @@ class ExerciseScopeTests(unittest.IsolatedAsyncioTestCase):
         await self.search(["selected.pdf"])
         self.assertEqual(self.semantic.call_count, 1)
 
+    async def test_unscoped_lookup_ignores_pdf_extension_case(self):
+        self.add_pdf("workbook.PDF", "WORKBOOK")
+        result = await self.search(None)
+        self.assertEqual(result["exercise_status"][0]["matches"], 3)
+        self.assertIn("WORKBOOK FIRST", result["content"])
+        self.assertEqual(self.semantic.call_count, 0)
+
     async def test_unscoped_parse_only_behavior(self):
         (self.directory / "source_pages.json").unlink()
         result = await self.search(None)

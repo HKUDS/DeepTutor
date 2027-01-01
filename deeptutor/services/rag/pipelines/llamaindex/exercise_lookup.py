@@ -16,7 +16,7 @@ from typing import Any
 import unicodedata
 
 from deeptutor.services.parsing.cache import source_hash_from_path
-from deeptutor.services.rag.source_pages import _list_item_pieces
+from deeptutor.services.rag.source_pages import PDF_GLOB, _list_item_pieces
 
 MAX_QUESTIONS = 30
 MAX_CONTENT = 24000
@@ -454,7 +454,7 @@ def lookup_exercises(
     supported = False
     raw = kb_dir / "raw"
     sources_in_scope = (
-        [raw / key for key in sorted(set(document_keys))] if scoped else sorted(raw.glob("*.pdf"))
+        [raw / key for key in sorted(set(document_keys))] if scoped else sorted(raw.glob(PDF_GLOB))
     )
     for source in sources_in_scope:
         if source.suffix.lower() != ".pdf" or not source.is_file():
