@@ -344,9 +344,14 @@ async def test_geometry_probe_timeout_preserves_rendered_video(monkeypatch):
     manager = CodeRetryManager(
         renderer=Renderer(), repair_callback=repair, review_callback=review, max_retries=0
     )
-    # Keep the real production timeout ordering, at a faster test scale.
+    # Keep the real production timeout ordering, at a faster test scale: the
+    # probe keeps the fast scale, the review keeps a budget far above it. That
+    # budget also pays for the temporary directory, the scene file and the
+    # probe's teardown, and Windows timers tick only about every 16 ms, so the
+    # review takes 94 to 125 ms there. Scaled down together with the probe, its
+    # 120 ms budget lost that race on the Windows nightly as often as it won.
     assert layout_probe.PROBE_TIMEOUT_S < manager.review_timeout_seconds
-    manager.review_timeout_seconds /= 1000
+    manager.review_timeout_seconds /= 100
     monkeypatch.setattr(layout_probe, "PROBE_TIMEOUT_S", layout_probe.PROBE_TIMEOUT_S / 1000)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", create)
     _, result = await manager.render_with_retries(

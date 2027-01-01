@@ -29,6 +29,21 @@ def test_searches_full_visible_transcript_and_returns_latest_match(tmp_path) -> 
     assert len(match["match_excerpt"]) <= 320
 
 
+def test_excerpt_keeps_the_complete_match_at_the_end_of_a_long_message(tmp_path) -> None:
+    store = SQLiteSessionStore(tmp_path / "history.db")
+    session = run(store.create_session(title="Notes", session_id="long"))
+    phrase = "Gaussian elimination " * 8 + "with partial pivoting"
+    run(store.add_message(session["id"], "assistant", "context " * 60 + phrase))
+
+    result = run(store.search_sessions(phrase.lower()))
+
+    [match] = result["sessions"]
+    excerpt = match["match_excerpt"]
+    assert len(excerpt) <= 320
+    assert excerpt.startswith("…")
+    assert excerpt.endswith(phrase)
+
+
 def test_search_is_literal_paginated_and_preserves_history_visibility(tmp_path) -> None:
     store = SQLiteSessionStore(tmp_path / "history.db")
     first = run(store.create_session(title="100%_literal", session_id="first"))

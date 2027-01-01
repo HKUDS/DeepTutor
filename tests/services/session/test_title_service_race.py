@@ -92,3 +92,18 @@ async def test_placeholder_title_still_gets_generated_title(monkeypatch) -> None
 
     assert store.session["title"] == "Sourdough Baking Guide"
     assert len(service.published) == 1
+
+
+@pytest.mark.asyncio
+async def test_sqlite_generated_title_requires_visible_placeholder(tmp_path) -> None:
+    from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+
+    store = SQLiteSessionStore(tmp_path / "titles.db")
+    await store.create_session(session_id="s1")
+    assert await store.update_default_session_title("s1", "First")
+    assert await store.update_session_title("s1", "Manual")
+    assert not await store.update_default_session_title("s1", "Late")
+    assert (await store.get_session("s1"))["title"] == "Manual"
+    await store.create_session(session_id="s2")
+    await store.soft_delete_session("s2")
+    assert not await store.update_default_session_title("s2", "Late")
