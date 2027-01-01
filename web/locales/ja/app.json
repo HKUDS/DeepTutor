@@ -2149,6 +2149,7 @@
   "System tools": "システムツール",
   "Built-in tools": "組み込みツール",
   "Mounted automatically when the context calls for it — a knowledge base attached, memory available, the sandbox enabled. Deny any you don't want this partner to have.": "ナレッジベースの添付、メモリの利用、サンドボックスの有効化など、コンテキストが必要とするときに自動的にマウントされます。このパートナーに持たせたくないものは拒否してください。",
+  "Partners can use shared MCP tools. Personal OAuth connections are unavailable, even when all tools are selected.": "パートナーは共有の MCP ツールを使用できます。すべてを選択しても個人の OAuth 接続は使用できません。",
   "MCP tools": "MCP ツール",
   "Loading your library…": "ライブラリを読み込み中…",
   "No knowledge bases available.": "利用可能なナレッジベースがありません。",

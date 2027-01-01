@@ -1,4 +1,5 @@
 {
+  "Partners can use shared MCP tools. Personal OAuth connections are unavailable, even when all tools are selected.": "파트너는 공유 MCP 도구를 사용할 수 있습니다. 모든 도구를 선택해도 개인 OAuth 연결은 사용할 수 없습니다.",
   "contextBudget.title": "컨텍스트 창",
   "contextBudget.chipAria": "컨텍스트 창 {{percent}} 사용 중",
   "contextBudget.usage": "{{used}} / {{total}} ({{percent}})",

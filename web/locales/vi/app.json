@@ -1,4 +1,5 @@
 {
+  "Partners can use shared MCP tools. Personal OAuth connections are unavailable, even when all tools are selected.": "Đối tác có thể dùng các công cụ MCP dùng chung. Kết nối OAuth cá nhân không khả dụng ngay cả khi chọn tất cả công cụ.",
   "Mount as knowledge base": "Kết nối làm cơ sở kiến thức",
   "Removing this mount keeps the MCP server and its data.": "Khi ngắt kết nối, máy chủ MCP và dữ liệu vẫn được giữ lại.",
   "GitHub repository": "Kho GitHub",

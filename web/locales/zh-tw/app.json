@@ -2262,6 +2262,7 @@
   "System tools": "系統工具",
   "Built-in tools": "內建工具",
   "Mounted automatically when the context calls for it — a knowledge base attached, memory available, the sandbox enabled. Deny any you don't want this partner to have.": "在上下文需要時自動掛載——掛載了知識庫、有可用記憶、開啟了沙箱等。不想讓這個夥伴擁有的可以關閉。",
+  "Partners can use shared MCP tools. Personal OAuth connections are unavailable, even when all tools are selected.": "夥伴可使用共用的 MCP 工具。即使選擇全部工具，夥伴也無法使用個人 OAuth 連線。",
   "MCP tools": "MCP 工具",
   "Loading your library…": "正在載入你的資料庫…",
   "No knowledge bases available.": "暫無可用知識庫。",
