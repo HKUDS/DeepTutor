@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from deeptutor.api import main as api_main
 
 
-def test_cors_allows_remote_http_origins_when_auth_disabled(
+def test_cors_never_reflects_arbitrary_origins_when_auth_disabled(
     monkeypatch,
 ) -> None:
     monkeypatch.delenv("AUTH_ENABLED", raising=False)
@@ -17,9 +17,25 @@ def test_cors_allows_remote_http_origins_when_auth_disabled(
 
     settings = api_main._build_cors_settings()
 
-    assert settings["allow_origin_regex"] == r"https?://.*"
+    assert settings["allow_origin_regex"] is None
+    assert settings["mode"] == "explicit"
     assert "http://localhost:3782" in settings["allow_origins"]
     assert "http://127.0.0.1:3782" in settings["allow_origins"]
+    assert "http://localhost:3000" in settings["allow_origins"]
+    assert "http://evil.example" not in settings["allow_origins"]
+
+
+def test_cors_does_not_trust_dev_port_3000_when_auth_enabled(monkeypatch) -> None:
+    monkeypatch.setenv("AUTH_ENABLED", "true")
+    monkeypatch.delenv("CORS_ORIGIN", raising=False)
+    monkeypatch.delenv("CORS_ORIGINS", raising=False)
+    monkeypatch.setenv("FRONTEND_PORT", "3782")
+
+    settings = api_main._build_cors_settings()
+
+    assert settings["allow_origin_regex"] is None
+    assert "http://localhost:3000" not in settings["allow_origins"]
+    assert "http://127.0.0.1:3000" not in settings["allow_origins"]
 
 
 def test_cors_requires_explicit_origins_when_auth_enabled(monkeypatch) -> None:
@@ -73,3 +89,19 @@ def test_cors_preflight_allows_partner_patch_save() -> None:
         method.strip() for method in response.headers["access-control-allow-methods"].split(",")
     }
     assert "PATCH" in allowed_methods
+
+
+def test_cors_rejects_an_unlisted_origin_on_preflight() -> None:
+    client = TestClient(api_main.app)
+
+    response = client.options(
+        "/api/settings/ui",
+        headers={
+            "Origin": "http://127.0.0.1:8899",
+            "Access-Control-Request-Method": "PUT",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "access-control-allow-origin" not in response.headers

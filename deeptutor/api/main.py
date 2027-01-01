@@ -85,22 +85,22 @@ def _build_cors_settings() -> dict[str, object]:
     origins = [
         f"http://localhost:{frontend_port}",
         f"http://127.0.0.1:{frontend_port}",
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
     ]
+    if not auth_settings["enabled"]:
+        # Local Next.js dev server. In multi-user mode this is only trusted if
+        # the operator adds it explicitly through CORS_ORIGIN(S).
+        origins.extend(["http://localhost:3000", "http://127.0.0.1:3000"])
     for origin in extra_origins:
         if origin not in origins:
             origins.append(origin)
 
-    # Auth is disabled by default. In that local/single-user mode, mirror the
-    # pre-v1.3.8 behavior and allow remote Docker/LAN origins out of the box.
-    # When auth is enabled, require explicit CORS_ORIGIN(S) for credentialed
-    # cross-origin requests.
-    allow_origin_regex = None if auth_settings["enabled"] else r"https?://.*"
-    mode = "explicit" if auth_settings["enabled"] else "permissive"
+    # Never reflect arbitrary origins. Same-origin browser requests to the
+    # bundled frontend proxy do not need CORS; split deployments list their
+    # frontend origin explicitly via CORS_ORIGIN(S).
+    mode = "explicit"
     return {
         "allow_origins": origins,
-        "allow_origin_regex": allow_origin_regex,
+        "allow_origin_regex": None,
         "mode": mode,
     }
 
