@@ -9,7 +9,6 @@ on:
       - main
       - dev
       - preview
-      - sprint
     paths:
       - "deeptutor/**"
       - "deeptutor_cli/**"
@@ -30,7 +29,6 @@ on:
       - main
       - dev
       - preview
-      - sprint
     paths:
       - "deeptutor/**"
       - "deeptutor_cli/**"

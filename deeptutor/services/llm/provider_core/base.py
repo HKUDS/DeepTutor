@@ -87,7 +87,7 @@ class LLMProvider(ABC):
     # ``chat_stream`` uses for its own stall guard, which is as retryable as
     # the timeouts above. Matched as a whole word so that "not installed" is not.
     _STALLED_PATTERN = re.compile(r"\bstalled\b")
-    _RETRYABLE_HTTP_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504, 522, 524, 529})
+    _RETRYABLE_HTTP_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504, 520, 522, 524, 529})
     _HTTP_STATUS_PATTERNS = (
         re.compile(r"\bHTTP(?:/\d+(?:\.\d+)?)?\s+(?P<code>[1-5]\d{2})\b", re.IGNORECASE),
         re.compile(
@@ -235,7 +235,9 @@ class LLMProvider(ABC):
                 value = float(delay)
             except (TypeError, ValueError):
                 continue
-            if value > 0:
+            # Zero is a valid delay ("retry immediately"), not "skip this retry":
+            # an empty schedule means zero retries in `_call_with_retry`.
+            if value >= 0:
                 normalized.append(value)
         return tuple(normalized)
 

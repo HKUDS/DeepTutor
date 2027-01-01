@@ -72,8 +72,11 @@ def main() -> int:
     sys.stdout = sys.stderr
 
     try:
-        for raw_line in sys.stdin:
-            line = raw_line.strip()
+        # The parent writes each request as UTF-8. ``sys.stdin`` would decode it
+        # with the locale's encoding instead: on Windows the cross-encoder then
+        # scored mojibake for any non-ASCII text, and answered ``ok``.
+        for raw_bytes in sys.stdin.buffer:
+            line = raw_bytes.decode("utf-8", "replace").strip()
             if not line:
                 continue
             try:

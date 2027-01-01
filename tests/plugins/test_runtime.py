@@ -304,7 +304,15 @@ def test_typed_loader_only_describes_requested_worker(tmp_path, monkeypatch, kin
     assert operations == [f"describe_{kind}"]
 
 
-_WINDOWS_SYSTEM_ENV = ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE", "PATHEXT")
+_WINDOWS_SYSTEM_ENV = (
+    "SYSTEMDRIVE",
+    "SYSTEMROOT",
+    "WINDIR",
+    "TEMP",
+    "TMP",
+    "USERPROFILE",
+    "PATHEXT",
+)
 
 
 def test_worker_env_keeps_windows_system_variables_only(monkeypatch, tmp_path) -> None:
