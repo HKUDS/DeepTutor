@@ -594,7 +594,7 @@ def register(app: typer.Typer) -> None:
             console.print_json(data=diff.to_dict())
         else:
             for line in diff.summary_lines():
-                console.print(line)
+                console.print(Text(line))
 
         if diff.has_regression:
             raise typer.Exit(code=2)
