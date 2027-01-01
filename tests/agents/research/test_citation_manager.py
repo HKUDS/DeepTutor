@@ -17,6 +17,16 @@ def _trace() -> SimpleNamespace:
     return SimpleNamespace(query="What is RAG?", summary="Retrieved sources", timestamp="now")
 
 
+def test_reference_numbers_refresh_when_an_earlier_block_finishes_late(tmp_path):
+    manager = CitationManager("research-order", cache_dir=tmp_path)
+    assert manager.add_citation("CIT-2-01", "rag", _trace(), "Second block")
+    assert manager.get_ref_number("CIT-2-01") == 1
+
+    assert manager.add_citation("CIT-1-01", "rag", _trace(), "First block")
+    assert manager.get_ref_number("CIT-1-01") == 1
+    assert manager.get_ref_number_map() == {"CIT-1-01": 1, "CIT-2-01": 2}
+
+
 def test_rag_citation_accepts_top_level_source_list(tmp_path, capsys) -> None:
     manager = CitationManager("research-list", cache_dir=tmp_path)
     raw_answer = json.dumps(

@@ -1,0 +1,10 @@
+{
+  "name": "Example Study Client",
+  "repo": "example-owner/study-client",
+  "category": "clients",
+  "relation": "companion",
+  "summary": "Review study notes from a mobile device.",
+  "summaries": { "zh": "在手机上复习学习笔记。" },
+  "changes": "Connects to a running DeepTutor server to display notes.",
+  "tags": ["mobile", "notes"]
+}

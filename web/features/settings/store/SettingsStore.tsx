@@ -26,7 +26,7 @@ import {
 
 import type { CodeBlockThemeId } from "@/components/common/code-block-themes";
 import {
-  isResponseLanguage,
+  nextLanguagePatch,
   LANGUAGE_EVENT,
   normalizeCodeBlockTheme,
   writeStoredCodeBlockShowLineNumbers,
@@ -57,6 +57,7 @@ import {
   modelTestKey,
   reconcileProviderSave,
   modelTestFingerprint,
+  withTestedWindow,
   type IncompleteModel,
   type ModelTestState,
 } from "@/lib/model-settings";
@@ -76,7 +77,6 @@ import {
   type ModelCapabilityKey,
   type ApiFormat,
   type CatalogModel,
-  type LlmContextWindowDetection,
   type CatalogProfile,
   type CatalogService,
   type CatalogConnection,
@@ -96,7 +96,6 @@ export type {
   ModelCapabilityKey,
   ApiFormat,
   CatalogModel,
-  LlmContextWindowDetection,
   CatalogProfile,
   CatalogService,
   CatalogTaskOverride,
@@ -276,7 +275,7 @@ export const TOUR_STEPS: TourStep[] = [
     target: "tour-page-heading",
     route: "/settings/starters",
     titleKey: "settingsTour.chat.title",
-    descKey: "settingsTour.chat.desc",
+    descKey: "settings.starters.hint",
   },
   {
     target: "tour-page-heading",
@@ -421,17 +420,19 @@ export function servicePendingApply(
   );
 }
 
-export function nextLanguagePatch(
-  current: Pick<UiSettings, "language" | "response_language">,
-  nextLanguage: UiSettings["language"],
-): Partial<UiSettings> {
-  if (
-    current.response_language === current.language &&
-    isResponseLanguage(nextLanguage)
-  ) {
-    return { language: nextLanguage, response_language: nextLanguage };
-  }
-  return { language: nextLanguage };
+export { nextLanguagePatch };
+
+/** Whether a restored draft has the shape an interface-language change leaves. */
+function isLinkedLanguageDraft(
+  live: Pick<UiSettings, "language" | "response_language">,
+  draft: Partial<UiSettings>,
+): boolean {
+  return (
+    live.language === live.response_language &&
+    draft.language !== undefined &&
+    draft.language !== live.language &&
+    draft.response_language === draft.language
+  );
 }
 
 function nextModelName(
@@ -489,6 +490,8 @@ export type SettingsContextValue = {
   theme: UiSettings["theme"];
   language: UiSettings["language"];
   responseLanguage: UiSettings["response_language"];
+  /** Live output language that a drafted interface change is about to replace. */
+  linkedResponseLanguageFrom: UiSettings["response_language"] | null;
   codeBlockTheme: UiSettings["code_block_theme"];
   codeBlockShowLineNumbers: UiSettings["code_block_show_line_numbers"];
   codeBlockWrapLongLines: UiSettings["code_block_wrap_long_lines"];
@@ -549,11 +552,6 @@ export type SettingsContextValue = {
     profileId?: string,
     modelId?: string,
   ) => void;
-  updateContextWindowField: (
-    value: string,
-    profileId?: string,
-    modelId?: string,
-  ) => void;
   updateReasoningEffort: (
     value: string,
     profileId?: string,
@@ -593,8 +591,6 @@ export type SettingsContextValue = {
     >,
     requests: { service: ServiceName; model: string }[],
   ) => { created: ServiceName[]; activated: ServiceName[] };
-  llmContextDetection: LlmContextWindowDetection | null;
-  applyDetectedContextWindow: () => void;
 
   // Save / apply
   saving: boolean;
@@ -699,7 +695,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     async () => {},
   );
   const externalUiPatchRef = useRef<Partial<UiSettings> | null>(null);
+  // The ref answers event handlers immediately; the state renders the notice.
   const responseLanguageAutoSyncedRef = useRef(false);
+  const [responseLanguageAutoSynced, setResponseLanguageAutoSynced] =
+    useState(false);
+  const markResponseLanguageAutoSynced = useCallback((synced: boolean) => {
+    responseLanguageAutoSyncedRef.current = synced;
+    setResponseLanguageAutoSynced(synced);
+  }, []);
   const clearAutoSyncedResponseLanguageRef = useRef(false);
   const [externalUiRevision, setExternalUiRevision] = useState(0);
   const [language, setLanguage] = useState<UiSettings["language"]>("en");
@@ -745,8 +748,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [diagnosticsResults, setDiagnosticsResults] = useState<
     Partial<Record<ServiceName, DiagnosticsResult>>
   >(() => readStoredDiagnosticsResults());
-  const [llmContextDetection, setLlmContextDetection] =
-    useState<LlmContextWindowDetection | null>(null);
   const [embeddingCapabilities, setEmbeddingCapabilities] =
     useState<EmbeddingCapabilities | null>(null);
   const [tourStepIndex, setTourStepIndex] = useState(-1);
@@ -766,14 +767,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [pendingSignature, setPendingSignature] = useState("{}");
   const syncPendingKeys = useCallback(() => {
     if (!pendingRef.current.has("ui")) {
-      responseLanguageAutoSyncedRef.current = false;
+      markResponseLanguageAutoSynced(false);
     }
     const entries = Array.from(pendingRef.current.entries()).sort(([a], [b]) =>
       a < b ? -1 : a > b ? 1 : 0,
     );
     const next = JSON.stringify(Object.fromEntries(entries));
     setPendingSignature((current) => (current === next ? current : next));
-  }, []);
+  }, [markResponseLanguageAutoSynced]);
 
   const registerExtension = useCallback(
     (key: string, ext: SettingsExtension | null) => {
@@ -899,6 +900,19 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             )) {
               pendingRef.current.set(key, value);
             }
+            const restoredUi = stored.draft.extensions?.ui as
+              Partial<UiSettings> | undefined;
+            if (restoredUi) {
+              markResponseLanguageAutoSynced(
+                isLinkedLanguageDraft(
+                  {
+                    language: payload.ui.language,
+                    response_language: loadedResponseLanguage,
+                  },
+                  restoredUi,
+                ),
+              );
+            }
             syncPendingKeys();
             setSavedSignature(
               JSON.stringify({
@@ -977,7 +991,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         );
       }
     }
-  }, [captureSettingsOwnership, syncPendingKeys, t]);
+  }, [captureSettingsOwnership, markResponseLanguageAutoSynced, syncPendingKeys, t]);
   const loadSettingsRef = useRef(loadSettings);
   loadSettingsRef.current = loadSettings;
 
@@ -1129,10 +1143,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       const nextPatch = clearAutoResponse
         ? { ...patch, response_language: liveUi.response_language }
         : patch;
-      if (clearAutoResponse) responseLanguageAutoSyncedRef.current = false;
+      if (clearAutoResponse) markResponseLanguageAutoSynced(false);
       void stageUi(nextPatch);
     }
-  }, [externalUiRevision, liveUi.response_language, stageUi]);
+  }, [externalUiRevision, liveUi.response_language, markResponseLanguageAutoSynced, stageUi]);
   const updateTheme = useCallback(async (theme: UiSettings["theme"]) => stageUi({ theme }), [stageUi],
   );
   const updateLanguage = useCallback(
@@ -1141,20 +1155,26 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         ...liveUi,
         ...(pendingRef.current.get("ui") as Partial<UiSettings> | undefined),
       };
-      const patch = nextLanguagePatch(current, language);
-      if ("response_language" in patch) {
-        responseLanguageAutoSyncedRef.current = true;
-      }
+      // Follow only an output language nobody picked: the applied pair must
+      // match, and any drafted change must itself have come from this link.
+      const mayFollow =
+        liveUi.response_language === liveUi.language &&
+        (current.response_language === liveUi.response_language ||
+          responseLanguageAutoSyncedRef.current);
+      const patch = mayFollow
+        ? nextLanguagePatch(current, language)
+        : { language };
+      if ("response_language" in patch) markResponseLanguageAutoSynced(true);
       return stageUi(patch);
     },
-    [liveUi, stageUi],
+    [liveUi, markResponseLanguageAutoSynced, stageUi],
   );
   const updateResponseLanguage = useCallback(
     async (response_language: UiSettings["response_language"]) => {
-      responseLanguageAutoSyncedRef.current = false;
+      markResponseLanguageAutoSynced(false);
       return stageUi({ response_language });
     },
-    [stageUi],
+    [markResponseLanguageAutoSynced, stageUi],
   );
   const updateCodeBlockTheme = useCallback(async (code_block_theme: CodeBlockThemeId) => stageUi({ code_block_theme }), [stageUi],
   );
@@ -1677,26 +1697,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     [mutateCatalog, targetModel],
   );
 
-  const updateContextWindowField = useCallback(
-    (value: string, profileId?: string, modelId?: string) => {
-      const normalized = value.replace(/[^\d]/g, "");
-      mutateCatalog((next) => {
-        const model = targetModel(next, "llm", profileId, modelId);
-        if (!model) return;
-        if (normalized) {
-          model.context_window = normalized;
-          model.context_window_source = "manual";
-          delete model.context_window_detected_at;
-        } else {
-          delete model.context_window;
-          delete model.context_window_source;
-          delete model.context_window_detected_at;
-        }
-      });
-    },
-    [mutateCatalog, targetModel],
-  );
-
   const updateReasoningEffort = useCallback(
     (value: string, profileId?: string, modelId?: string) => {
       mutateCatalog((next) => {
@@ -1729,29 +1729,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     },
     [mutateCatalog, targetModel],
   );
-
-  const applyDetectedContextWindow = useCallback(() => {
-    if (!llmContextDetection || llmContextDetection.source === "default") return;
-    mutateCatalog((next) => {
-      const target = next.services.llm;
-      if (
-        target.active_profile_id !== llmContextDetection.profileId ||
-        target.active_model_id !== llmContextDetection.modelId
-      ) {
-        return;
-      }
-      const model = getActiveModel(next, "llm");
-      if (!model) return;
-      model.context_window = String(llmContextDetection.contextWindow);
-      model.context_window_source = llmContextDetection.source;
-      if (llmContextDetection.detectedAt) {
-        model.context_window_detected_at = llmContextDetection.detectedAt;
-      } else {
-        delete model.context_window_detected_at;
-      }
-    });
-    setToast(t("Detected context window written to draft"));
-  }, [llmContextDetection, mutateCatalog, t]);
 
   // ── Save / Apply ────────────────────────────────────────────────────────
   /** The envelope the draft endpoint stores: catalog plus every pending page. */
@@ -2109,6 +2086,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         else await applyExtensionPayload(key, payload);
         if (!isCurrent()) return;
         if (key === "ui") applyUi(payload as UiSettings);
+        if (key === "capabilities") invalidateLLMOptionsCache();
       }
 
       if (!isCurrent()) return;
@@ -2298,21 +2276,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     draft.services.embedding.active_model_id,
   ]);
 
-  const llmActiveProfileId = draft.services.llm.active_profile_id;
-  const llmActiveModelId = draft.services.llm.active_model_id;
-  useEffect(() => {
-    setLlmContextDetection((current) => {
-      if (!current) return null;
-      if (
-        current.profileId === llmActiveProfileId &&
-        current.modelId === llmActiveModelId
-      ) {
-        return current;
-      }
-      return null;
-    });
-  }, [llmActiveProfileId, llmActiveModelId]);
-
   const runDetailedTest = useCallback(
     async (
       service: ServiceName,
@@ -2346,6 +2309,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         runModelId,
       );
       let finished = false;
+      const isCurrent = captureSettingsOwnership();
+      let detected: ModelTestState["context"];
       testBusyRef.current = true;
       setTestRunning(service);
       setLogs("");
@@ -2422,22 +2387,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
               entry.type === "context_window" &&
               Number(entry.context_window) > 0
             ) {
-              const context = {
+              detected = {
                 value: Number(entry.context_window),
-                source: entry.source || "metadata",
+                source: entry.source || "default",
                 detail: entry.detail,
                 detectedAt: entry.detected_at,
               };
-              update({ context });
-              if (service === "llm")
-                setLlmContextDetection({
-                  profileId: profile.id,
-                  modelId: runModelId ?? null,
-                  contextWindow: context.value,
-                  source: context.source,
-                  detail: context.detail,
-                  detectedAt: context.detectedAt,
-                });
             }
             if (entry.type === "capabilities") {
               update({
@@ -2446,9 +2401,19 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
               });
               setEmbeddingCapabilities(entry);
             }
-            // A probe never replaces the catalog or the user's in-progress edits.
-            // Metadata is offered to the addressed model for explicit adoption.
-            if (entry.type === "completed") finish("success", entry.message);
+            if (entry.type === "completed") {
+              const result = detected;
+              if (isCurrent() && service === "llm" && result?.source === "metadata") {
+                const rebase = (current: Catalog) =>
+                  withTestedWindow(current, profile, runModelId, fingerprint, result);
+                if (entry.context_window_saved === true) {
+                  setCatalog(rebase);
+                  invalidateLLMOptionsCache();
+                }
+                setDraft(rebase);
+              }
+              finish("success", entry.message);
+            }
             if (entry.type === "failed") finish("failed", entry.message);
           } catch {
             finish("failed", t("Could not read the model test result."));
@@ -2465,7 +2430,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         );
       }
     },
-    [catalogEditable, draft, t],
+    [captureSettingsOwnership, catalogEditable, draft, t],
   );
 
   // ── Tour ────────────────────────────────────────────────────────────────
@@ -2559,6 +2524,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const editedUi = useMemo(() => ({ ...liveUi, ...(JSON.parse(pendingSignature).ui as Partial<UiSettings> | undefined),
     }), [liveUi, pendingSignature],
   );
+  const linkedResponseLanguageFrom =
+    responseLanguageAutoSynced &&
+    editedUi.response_language !== liveUi.response_language
+      ? liveUi.response_language
+      : null;
   const value = useMemo<SettingsContextValue>(
     () => ({
       catalog,
@@ -2573,6 +2543,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       theme: editedUi.theme,
       language: editedUi.language,
       responseLanguage: editedUi.response_language,
+      linkedResponseLanguageFrom,
       codeBlockTheme: editedUi.code_block_theme,
       codeBlockShowLineNumbers: editedUi.code_block_show_line_numbers,
       codeBlockWrapLongLines: editedUi.code_block_wrap_long_lines,
@@ -2599,7 +2570,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       updateProfileField,
       updateModelField,
       updateModelBoolField,
-      updateContextWindowField,
       updateReasoningEffort,
       updateModelCapability,
       connectionTargets,
@@ -2610,8 +2580,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       removeConnection,
       unlinkProfile,
       linkConnectionToServices,
-      llmContextDetection,
-      applyDetectedContextWindow,
       saving,
       applying,
       saveDraft,
@@ -2643,10 +2611,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     }),
     [
       editedUi,
+      linkedResponseLanguageFrom,
       activeSection,
       addModel,
       addProfile,
-      applyDetectedContextWindow,
       applyCatalog,
       saveProvider,
       saveRegistry,
@@ -2666,7 +2634,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       embeddingCapabilities,
       embeddingDefaultDim,
       hasUnsavedChanges,
-      llmContextDetection,
       logs,
       mutateCatalog,
       connectionTargets,
@@ -2701,7 +2668,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       updateCodeBlockShowLineNumbers,
       updateCodeBlockTheme,
       updateCodeBlockWrapLongLines,
-      updateContextWindowField,
       updateReasoningEffort,
       updateModelCapability,
       updateLanguage,

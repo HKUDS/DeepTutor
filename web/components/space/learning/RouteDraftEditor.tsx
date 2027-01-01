@@ -129,8 +129,9 @@ export function RouteDraftEditor({
         </label>
       )}
       {issues.some((issue) => issue.code === "no_regions") && (
-        <p role="alert" className="mt-4 text-xs font-medium text-red-600">
-          {t("Keep at least one module.")}
+        // The last module cannot be removed, so this is always a new outline.
+        <p className="mt-4 text-xs text-[var(--muted-foreground)]">
+          {t("No outline yet")}
         </p>
       )}
       <div className="mt-5 space-y-3">

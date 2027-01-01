@@ -234,9 +234,11 @@ def reset_llm_client() -> None:
     # The services-layer factory owns the actual SDK connection pools. Keep a
     # settings reload authoritative by retiring clients built from the old
     # credentials/base URL as well as this legacy facade.
+    from .failover import REGISTRY as FAILOVER_REGISTRY
     from .provider_factory import reset_runtime_provider_pool
 
     reset_runtime_provider_pool()
+    FAILOVER_REGISTRY.clear_disabled()
     try:
         from deeptutor.runtime.agentic.client import reset_agentic_client_pool
 
