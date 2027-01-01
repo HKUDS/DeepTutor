@@ -735,6 +735,8 @@
 }
 .dt-fav-home-count {
   margin-left: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--muted-foreground);
@@ -975,8 +977,8 @@
   gap: 8px;
 }
 .dt-fav-swatches button {
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   border-radius: 999px;
   transition:
     transform 120ms,

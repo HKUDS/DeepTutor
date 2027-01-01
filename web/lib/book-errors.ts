@@ -21,9 +21,13 @@ const CODE_MESSAGES: Record<string, string> = {
 
 /** The message to show for a failed book operation. */
 export function bookErrorMessage(error: unknown, t: Translate): string {
-  if (error instanceof BookApiError && error.code) {
-    const known = CODE_MESSAGES[error.code];
+  if (error instanceof BookApiError) {
+    const known = error.code ? CODE_MESSAGES[error.code] : undefined;
     if (known) return t(known);
+    // Keep transport-level prose ("book api /books/… → 404: Book not found")
+    // out of the interface; the status is the part a reader can act on.
+    if (error.status === 404) return t("This book could not be found.");
+    return t("Open failed.");
   }
   return error instanceof Error ? error.message : String(error);
 }

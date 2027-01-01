@@ -75,6 +75,7 @@ async function server(
     response: ServerResponse,
     count: number,
   ) => void | Promise<void>,
+  rejectFirstContext = false,
 ) {
   const requests: JsonRecord[] = [];
   const s = createServer(async (request, response) => {
@@ -83,6 +84,11 @@ async function server(
     const body = JSON.parse(Buffer.concat(chunks).toString());
     requests.push(body);
     assert.equal(request.headers.authorization, "Bearer fixture-secret");
+    if (rejectFirstContext && requests.length === 1) {
+      response.writeHead(400);
+      response.end(JSON.stringify({error:{code:"context_length_exceeded"}}));
+      return;
+    }
     response.writeHead(200, { "content-type": "text/event-stream" });
     try {
       await handler(body, response, requests.length);
@@ -1045,4 +1051,133 @@ test("forced tool choice preserves the accompanying explanation", async () => {
   } finally {
     await fixture.close();
   }
+});
+
+test("context pressure preserves the cached prefix, recent evidence and full checkpoint", () => {
+  const seed = input("http://fixture").seed;
+  seed.contextWindow = 4096;
+  seed.windowSource = "global";
+  seed.outputTokens = 1024;
+  seed.history = [
+    { role: "user", content: "stable" },
+    { role: "assistant", content: "reply" },
+  ];
+  const c = new Conversation(seed);
+  const prefix = c.project([]).messages;
+  for (const id of ["first", "last"]) {
+    c.messages.push(
+      {
+        role: "assistant",
+        content: "progress",
+        reasoning_content: "private",
+        tool_calls: [{ id, function: { name: "lookup" } }],
+      },
+      {
+        role: "tool",
+        tool_call_id: id,
+        content:
+          id === "first"
+            ? "a".repeat(6400) + " outputs/result.md " + "a".repeat(6400)
+            : "recent evidence",
+      },
+    );
+  }
+  const projected = c.project([]);
+  assert.equal(projected.snipped, true);
+  assert.deepEqual(projected.messages.slice(0, prefix.length), prefix);
+  assert.match(
+    String(projected.messages.at(-3)?.content),
+    /outputs\/result.md/,
+  );
+  assert.equal(projected.messages.at(-1)?.content, "recent evidence");
+  assert.deepEqual(c.project([]), projected);
+  assert.match(JSON.stringify(c.checkpoint()), /aaaaaa/);
+  assert.equal(c.budget().window_source, "global");
+});
+
+test("observed usage raises future estimates within a turn and constrains output", () => {
+  const seed = input("http://fixture").seed;
+  seed.contextWindow = 4096;
+  seed.outputTokens = 1500;
+  seed.user.content = "z".repeat(4200);
+  const c = new Conversation(seed);
+  c.project([]);
+  c.observe({ prompt_tokens: 2760 });
+  const result = c.project([]);
+  assert.ok(result.outputTokens < 1500 && result.outputTokens >= 256);
+  const b = c.budget();
+  assert.equal(
+    Number(b.input_tokens) +
+      Number(b.reserved_output_tokens) +
+      Number(b.safety_margin_tokens),
+    4096,
+  );
+  assert.equal(b.calibrated, true);
+});
+
+test("history eviction retains referenced image bytes and latest snapshot", () => {
+  const seed = input("http://fixture").seed;
+  seed.contextWindow = 6200;
+  const image = {
+    type: "image_url",
+    image_url: { url: "data:image/png;base64,aaa" },
+  };
+  seed.history = [
+    { role: "user", content: [image] },
+    { role: "assistant", content: "z".repeat(9000) },
+    { role: "user", content: "always retained", _context_snapshot: "fact" },
+  ];
+  seed.snapshots = { fact: "always retained" };
+  seed.user.content = [image];
+  const result = new Conversation(seed).project([]);
+  assert.deepEqual(result.messages.at(-1)?.content, [image]);
+  assert.equal(result.messages.at(-2)?.content, "always retained");
+});
+
+test("a confirmed rejection retries once with a smaller request and identical prefix", async () => {
+  const { modelRound } = await import("../src/native/model-round.js");
+  const fixture = await server((_body, response) => answer(response), true);
+  try {
+    const config = input(fixture.endpoint);
+    config.seed.user.content = "hello ".repeat(220);
+    config.seed.outputTokens = 1500;
+    config.provider.completion = { max_completion_tokens: 1500 };
+    const conversation = new Conversation(config.seed);
+    const result = await modelRound(
+      config,
+      conversation,
+      [],
+      async () => {},
+      new AbortController().signal,
+      false,
+      true,
+    );
+    assert.equal(result.text, "Fixture answer");
+    assert.equal(fixture.requests.length, 2);
+    const [first, second] = fixture.requests;
+    assert.deepEqual(second!.messages, first!.messages);
+    assert.ok(Number(second!.max_completion_tokens) < 1500);
+    assert.ok(!("max_tokens" in second!));
+    assert.equal(conversation.tightenWindow(), false);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("native checkpoints carry the calibration to matching native turns only", () => {
+  const seed = input("http://fixture").seed;
+  seed.user.content = "q".repeat(1200);
+  const c = new Conversation(seed);
+  c.project([]);
+  c.observe({ prompt_tokens: 800 });
+  const calibration = c.checkpoint().context_calibration as JsonRecord;
+  const next = new Conversation({ ...seed, calibration });
+  next.project([]);
+  assert.equal(next.budget().calibrated, true);
+  const other = new Conversation({
+    ...seed,
+    calibration: { ...calibration, counter: "cl100k_base" },
+  });
+  other.project([]);
+  assert.equal(other.budget().calibrated, false);
 });

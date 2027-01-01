@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Deep work & attention switching cost",
+  "name_zh": "专注节律与切换成本",
+  "summary": "Simulate an 8-hour workday comparing protected deep-focus blocks against frequent notifications and attention-residue recovery lag.",
+  "summary_zh": "模拟 8 小时工作日，对比受保护的深度专注时段与高频消息打断下的注意力残留损耗，量化有效深度产出占比。",
+  "category": "other",
+  "tags": ["focus", "productivity", "deep-work", "attention", "time-management", "专注力", "深度工作", "切换成本"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

@@ -308,8 +308,9 @@ def _offset_text(delta: timedelta) -> str:
     sign = "+" if total >= 0 else "-"
     total = abs(total)
     hours, rem = divmod(total, 3600)
-    minutes, _ = divmod(rem, 60)
-    return f"{sign}{hours:02d}{minutes:02d}"
+    minutes, seconds = divmod(rem, 60)
+    suffix = f"{seconds:02d}" if seconds else ""
+    return f"{sign}{hours:02d}{minutes:02d}{suffix}"
 
 
 def _tz_window(events: Sequence[CalendarEvent]) -> tuple[datetime, datetime]:

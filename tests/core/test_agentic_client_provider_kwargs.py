@@ -296,10 +296,11 @@ async def test_provider_stream_does_not_retry_a_permanent_error() -> None:
 
 
 @pytest.mark.parametrize("binding", ["moonshot", "openai", "custom"])
-def test_agentic_kwargs_drop_temperature_for_bare_kimi_k3(binding: str) -> None:
+@pytest.mark.parametrize("model", ["k3", "k3.1-pro", "k3.1-pro-highspeed"])
+def test_agentic_kwargs_drop_temperature_for_bare_kimi_k3(binding: str, model: str) -> None:
     kwargs = build_completion_kwargs(
         temperature=0.2,
-        model="k3",
+        model=model,
         max_tokens=256,
         binding=binding,
     )
@@ -641,8 +642,10 @@ def test_registered_cloud_openai_compat_providers_enable_native_tools() -> None:
         "y_api",
         "onomeo",
         "runcrate",
+        "fluence",
         "llmtr",
         "cloudgpu",
+        "sidehop",
         "standardcompute",
         "edenai",
         "novita",
