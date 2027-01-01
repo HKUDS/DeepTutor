@@ -73,6 +73,20 @@ const ACKNOWLEDGED_COMMAND_TYPES = new Set([
 ]);
 
 const ADMISSION_COMMANDS = new Set(["start_turn", "message", "regenerate"]);
+
+function coalesceKey(command: ClientCommand): string | null {
+  const type = command.type;
+  if (
+    type !== "resume_from" &&
+    type !== "subscribe_turn" &&
+    type !== "subscribe_session"
+  ) {
+    return null;
+  }
+  const record = command as unknown as Record<string, unknown>;
+  const target = record.turn_id || record.session_id;
+  return typeof target === "string" ? type + target : null;
+}
 const INVALID_COMMAND_ERRORS = new Set([
   "invalid_command",
   "invalid_json",
@@ -282,6 +296,14 @@ export class TurnRuntimeClient {
       this.setResumeCursor(null, 0);
     }
     const prepared = prepareCommand(command);
+    const key = coalesceKey(prepared.command);
+    if (key) {
+      // The newest cursor wins; an older probe for the same target cannot
+      // still be useful once this one is queued.
+      this.pending = this.pending.filter(
+        (item) => coalesceKey(item.command) !== key,
+      );
+    }
     const pending: PendingCommand = {
       ...prepared,
       acknowledgedAfter: this.lastSeq,

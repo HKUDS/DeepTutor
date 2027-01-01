@@ -320,7 +320,7 @@ def test_process_new_documents_returns_failures_without_marking_processed(
 
 
 def test_lightrag_hash_bookkeeping_failure_does_not_deny_published_success(
-    monkeypatch, tmp_path: Path
+    monkeypatch, tmp_path: Path, caplog
 ) -> None:
     kb_dir = tmp_path / "kb"
     raw_dir = kb_dir / "raw"
@@ -337,20 +337,25 @@ def test_lightrag_hash_bookkeeping_failure_does_not_deny_published_success(
             return True
 
     monkeypatch.setattr("deeptutor.knowledge.add_documents.RAGService", _SuccessfulRagService)
+    write_attempts: list[Path] = []
+
+    def _fail_write(path: Path, _payload: dict) -> None:
+        write_attempts.append(path)
+        raise OSError("metadata unavailable")
+
+    monkeypatch.setattr("deeptutor.knowledge.add_documents.atomic_write_json", _fail_write)
     adder = DocumentAdder(
         kb_name="kb",
         base_dir=str(tmp_path),
         rag_provider="lightrag",
         accepted_indexing_snapshot=object(),
     )
-    monkeypatch.setattr(
-        adder,
-        "_record_successful_hash",
-        lambda _path: (_ for _ in ()).throw(OSError("metadata unavailable")),
-    )
 
-    result = asyncio.run(adder.process_new_documents([doc]))
+    with caplog.at_level("WARNING", logger="deeptutor.knowledge.add_documents"):
+        result = asyncio.run(adder.process_new_documents([doc]))
 
+    assert write_attempts == [kb_dir / "metadata.json"]
+    assert any("could not be recorded" in record.message for record in caplog.records)
     assert result.processed_files == [doc]
     assert result.failures == []
 
