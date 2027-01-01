@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import {
   decideIdleTurnRecovery,
   loadedActiveTurnId,
+  reconcileLiveSessionIds,
+  remoteHasLiveTurn,
   resolveLoadedRunStatus,
 } from "../lib/chat-idle-recovery";
 
@@ -147,4 +149,36 @@ test("the loader vets the stored status and skips subscribing to a stale turn", 
   // And a row with nothing in it is not a message. One such row used to be
   // enough to hide a surface's empty state while rendering an empty bubble.
   assert.match(adapter, /\(message\.attachments\?\.length \?\? 0\) > 0/);
+});
+
+test("a running session is settled only when the server has no live or parked turn", () => {
+  assert.equal(remoteHasLiveTurn({ status: "running", active_turns: [] }), true);
+  assert.equal(
+    remoteHasLiveTurn({ status: "completed", active_turns: [{ status: "waiting_input" }] }),
+    true,
+  );
+  assert.equal(remoteHasLiveTurn({ status: "completed", active_turns: [] }), false);
+  assert.equal(
+    remoteHasLiveTurn({ status: "idle", active_turns: [{ status: "completed" }] }),
+    false,
+  );
+});
+
+test("sidebar live ids drop runtime running sessions the server already finished", () => {
+  const live = reconcileLiveSessionIds(
+    { stale: {}, live: {}, unknown: {} },
+    [
+      { session_id: "stale", status: "completed" },
+      { session_id: "live", status: "running" },
+    ],
+  );
+  assert.deepEqual([...live].sort(), ["live", "unknown"]);
+});
+
+test("the adapter reconciles stale running sessions against server truth", () => {
+  const adapter = readFileSync("features/chat/ChatStateAdapter.tsx", "utf8");
+  assert.match(adapter, /remoteHasLiveTurn\(remote\)/);
+  assert.match(adapter, /reconcileFrom: session/);
+  assert.match(adapter, /addEventListener\("focus", onVisible\)/);
+  assert.match(adapter, /visibilitychange/);
 });

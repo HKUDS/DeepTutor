@@ -809,6 +809,8 @@ class AgentLoop:
         Returns the new candidate, or ``None`` when this client has no chain or
         no candidate is left; the caller then retries the same provider.
         """
+        if getattr(exc, "partial_response", False):
+            return None
         record = getattr(self.client, "record_failure", None)
         advance = getattr(self.client, "advance", None)
         if not (callable(record) and callable(advance)):

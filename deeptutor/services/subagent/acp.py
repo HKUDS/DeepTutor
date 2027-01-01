@@ -90,6 +90,7 @@ from deeptutor.services.subagent.process import (
     compact_field as _compact,
 )
 from deeptutor.services.subagent.process import (
+    env_with_user_bins,
     resolve_cli_command,
     truncate_field,
 )
@@ -345,12 +346,14 @@ def _build_prompt(
 
 
 async def _spawn_host(command: list[str], *, cwd: str | None) -> asyncio.subprocess.Process:
-    env = {
-        **os.environ,
-        # Whatever the agent is, ask it to talk clean UTF-8 text on the pipes.
-        "PYTHONIOENCODING": "utf-8",
-        "PYTHONUNBUFFERED": "1",
-    }
+    env = env_with_user_bins(
+        {
+            **os.environ,
+            # Whatever the agent is, ask it to talk clean UTF-8 text on the pipes.
+            "PYTHONIOENCODING": "utf-8",
+            "PYTHONUNBUFFERED": "1",
+        }
+    )
     resolved = resolve_cli_command(command, path=env.get("PATH"))
     try:
         return await asyncio.create_subprocess_exec(
