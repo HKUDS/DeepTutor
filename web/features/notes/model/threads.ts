@@ -77,3 +77,15 @@ export function inlineText(content: unknown): string {
     })
     .join('')
 }
+
+/** What a table is named by: the text of its first cells, or "" when it has none. */
+export function tableText(content: unknown): string {
+  const rows = (content as { rows?: { cells?: unknown[] }[] } | undefined)?.rows
+  if (!Array.isArray(rows)) return ''
+  const cells = rows.flatMap(row => row.cells ?? []).map(cell =>
+    // A plain cell is its inline content; one with a style or a span wraps it.
+    inlineText(Array.isArray(cell) ? cell : (cell as { content?: unknown } | null)?.content).trim()
+  )
+  const text = cells.filter(Boolean).join(' · ')
+  return text.length > 200 ? `${text.slice(0, 200)}…` : text
+}

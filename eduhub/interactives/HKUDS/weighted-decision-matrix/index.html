@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Weighted decision matrix sandbox · 加权决策矩阵沙盒</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --c0: #b0501e;
+  --c1: #185fa5;
+  --c2: #0f6e56;
+  --c3: #534ab7;
+  --rose: #993556;
+  --win-bg: rgba(15, 110, 86, 0.09);
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --c0: #d4734b;
+    --c1: #85b7eb;
+    --c2: #5dcaa5;
+    --c3: #afa9ec;
+    --rose: #ed93b1;
+    --win-bg: rgba(93, 202, 165, 0.14);
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(16px, 2.1vw, 22px) clamp(16px, 2.8vw, 32px) clamp(18px, 2.1vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.2px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.layout {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 14px;
+  align-items: stretch;
+}
+.surface, .side-panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 15px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.winner-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 13px;
+  border-radius: 10px;
+  background: var(--win-bg);
+  border: 1px solid var(--border);
+}
+.win-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.win-pill {
+  background: var(--c2);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 650;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+.win-name {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.win-margin {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--c2);
+}
+svg#bars { display: block; width: 100%; height: auto; }
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.score-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.score-table th {
+  text-align: center;
+  font-weight: 600;
+  color: var(--muted-ink);
+  padding: 5px 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11.2px;
+}
+.score-table th:first-child { text-align: left; }
+.score-table td {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--border);
+  text-align: center;
+}
+.score-table tr:last-child td { border-bottom: none; }
+.opt-name {
+  text-align: left !important;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 2px 4px;
+}
+.stepper button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  cursor: pointer;
+  font: 650 12px/1 inherit;
+  padding: 0;
+}
+.stepper button:hover { background: var(--card); color: var(--ink); }
+.stepper span {
+  min-width: 16px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  font-size: 12px;
+}
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 10px;
+  align-items: center;
+}
+.ctrl label {
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.swatch-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.ctrl output {
+  font-size: 12.2px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.ctrl input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+.ctrl input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--c0));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--c0));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.sens-box {
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 14px;
+}
+.kpi-label { font-size: 11.2px; color: var(--muted-ink); }
+.kpi-val { margin-top: 2px; font-size: 15px; font-weight: 650; line-height: 1.25; }
+.insight {
+  margin-top: auto;
+  font-size: 12.4px;
+  line-height: 1.54;
+  color: var(--muted-ink);
+}
+@media (max-width: 840px) {
+  .layout { grid-template-columns: 1fr; }
+}
+@media (max-width: 540px) {
+  .surface, .side-panel { padding: 12px 13px; }
+  .score-table { font-size: 11px; }
+  .score-table th, .score-table td { padding: 5px 2px; }
+  .stepper { gap: 2px; padding: 1px 2px; }
+  .stepper button { width: 16px; height: 16px; font-size: 11px; }
+  .stepper span { min-width: 14px; font-size: 11px; }
+  .sens-box { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Weighted decision matrix sandbox</h1>
+      <p class="subtitle" data-i18n="subtitle">Tune criterion weights and option scores to see stacked contributions, winning choices, and sensitivity flips.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Decision scenarios">
+        <button type="button" data-scene="job" aria-pressed="true" data-i18n="sJob">Job Offer</button>
+        <button type="button" data-scene="uni" aria-pressed="false" data-i18n="sUni">University</button>
+        <button type="button" data-scene="research" aria-pressed="false" data-i18n="sRes">Research Topic</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="layout">
+    <div class="surface">
+      <div class="winner-bar">
+        <div class="win-left">
+          <span class="win-pill" data-i18n="winBadge">TOP CHOICE</span>
+          <span class="win-name" id="winName">AI Startup</span>
+        </div>
+        <span class="win-margin" id="winMargin">+0.38 ahead of #2</span>
+      </div>
+
+      <svg id="bars" viewBox="0 0 600 186" role="img" aria-label="Stacked weighted decision scores"></svg>
+
+      <div class="table-wrap">
+        <table class="score-table" id="scoreTable"></table>
+      </div>
+    </div>
+
+    <div class="side-panel">
+      <div id="weightSliders" style="display:flex;flex-direction:column;gap:11px"></div>
+
+      <div class="sens-box">
+        <div>
+          <div class="kpi-label" data-i18n="kDriver">Primary advantage</div>
+          <div class="kpi-val" id="valDriver" style="color:var(--c1)">Learning &amp; Growth</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kFlip">Sensitivity flip trigger</div>
+          <div class="kpi-val" id="valFlip" style="color:var(--rose)">Work-Life ≥ 36%</div>
+        </div>
+      </div>
+
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const SCENARIOS = {
+    job: {
+      criteria: [
+        { en: "Compensation", zh: "薪资回报" },
+        { en: "Growth & Learning", zh: "成长空间" },
+        { en: "Work-Life Balance", zh: "工作生活平衡" },
+        { en: "Impact & Autonomy", zh: "影响力与自主权" }
+      ],
+      weights: [7, 9, 5, 8],
+      options: [
+        { en: "Big Tech Corp", zh: "大型科技公司", scores: [9, 7, 8, 5] },
+        { en: "AI Startup",    zh: "AI 创业团队",  scores: [6, 9, 4, 9] },
+        { en: "Research Lab",  zh: "前沿研究院",   scores: [5, 8, 9, 8] }
+      ]
+    },
+    uni: {
+      criteria: [
+        { en: "Academic Strength", zh: "学科实力" },
+        { en: "City & Network",    zh: "城市与资源" },
+        { en: "Tuition & Aid",     zh: "学费与奖学金" },
+        { en: "Campus Culture",    zh: "校园氛围" }
+      ],
+      weights: [9, 6, 7, 5],
+      options: [
+        { en: "Metro Tech Univ", zh: "一线理工名校", scores: [9, 9, 5, 6] },
+        { en: "Liberal Arts",    zh: "精品文理学院", scores: [7, 5, 8, 9] },
+        { en: "State Flagship",  zh: "公立旗舰大学", scores: [8, 7, 9, 7] }
+      ]
+    },
+    research: {
+      criteria: [
+        { en: "Novelty & Impact", zh: "创新影响力" },
+        { en: "Feasibility",      zh: "落地可行性" },
+        { en: "Data & Compute",   zh: "数据与算力" },
+        { en: "Personal Passion", zh: "个人兴趣" }
+      ],
+      weights: [8, 7, 6, 9],
+      options: [
+        { en: "World Models",  zh: "世界模型方向", scores: [9, 5, 4, 9] },
+        { en: "AI for Tutor",  zh: "智能教育应用", scores: [8, 8, 8, 9] },
+        { en: "Benchmarks",    zh: "评测基准构建", scores: [6, 9, 9, 6] }
+      ]
+    }
+  };
+
+  const I18N = {
+    en: {
+      title: "Weighted decision matrix sandbox",
+      subtitle: "Tune criterion weights and option scores to see stacked contributions, winning choices, and sensitivity flips.",
+      sJob: "Job Offer", sUni: "University", sRes: "Research Topic",
+      winBadge: "TOP CHOICE", optCol: "Option (1–10)",
+      kDriver: "Key winning edge", kFlip: "Sensitivity flip",
+      ahead: (m) => `+${m} over #2`,
+      tied: "Dead heat (tie)",
+      robust: "Robust (no single flip)",
+      flipFmt: (c, p) => `Boost ${c} → ${p}%`,
+      insFlip: (w, ru, crit, pct) => `${w} leads mainly on your highest-weighted criteria, but raising ${crit} to ~${pct}% flips the winner to ${ru}.`,
+      insRobust: (w, edge) => `${w} stays in front across wide weight shifts, anchored by a decisive advantage in ${edge}.`
+    },
+    zh: {
+      title: "加权决策矩阵沙盒",
+      subtitle: "在选工作、选大学或选课题场景中调节权重与单项打分，实时观察堆叠总分、胜出方案与敏感度反转点。",
+      sJob: "工作 Offer", sUni: "大学志愿", sRes: "科研选题",
+      winBadge: "当前胜出", optCol: "备选方案（1–10 分）",
+      kDriver: "核心领先维度", kFlip: "敏感度反转条件",
+      ahead: (m) => `领先第二名 +${m}`,
+      tied: "并列第一",
+      robust: "稳健（单维度不反转）",
+      flipFmt: (c, p) => `${c} ≥ ${p}% 反转`,
+      insFlip: (w, ru, crit, pct) => `「${w}」目前综合得分最高，但这是一场势均力敌的选择——只要将「${crit}」权重提升至约 ${pct}%，「${ru}」就会反超。`,
+      insRobust: (w, edge) => `「${w}」在「${edge}」上优势突出，即便大幅微调单项权重，依然稳居首选位置。`
+    }
+  };
+
+  const COLORS = ["--c0", "--c1", "--c2", "--c3"];
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let sceneKey = "job";
+  let weights = [...SCENARIOS.job.weights];
+  let scores = SCENARIOS.job.options.map(o => [...o.scores]);
+
+  const barsSvg = document.getElementById("bars");
+  const scoreTable = document.getElementById("scoreTable");
+  const weightSliders = document.getElementById("weightSliders");
+  const winName = document.getElementById("winName");
+  const winMargin = document.getElementById("winMargin");
+  const valDriver = document.getElementById("valDriver");
+  const valFlip = document.getElementById("valFlip");
+  const insightEl = document.getElementById("insight");
+
+  const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function calcTotals(wArr) {
+    const sumW = wArr.reduce((a, b) => a + b, 0) || 1;
+    const norm = wArr.map(w => w / sumW);
+    return scores.map((row, oi) => {
+      const parts = row.map((s, ci) => s * norm[ci]);
+      const total = parts.reduce((a, b) => a + b, 0);
+      return { oi, total, parts };
+    });
+  }
+
+  function findFlip(curWinnerIdx) {
+    // Test boosting each single criterion weight up to 3x to find the lowest % share that flips the winner
+    let best = null;
+    for (let ci = 0; ci < 4; ci++) {
+      for (let wTest = weights[ci] + 1; wTest <= 35; wTest++) {
+        const testW = [...weights];
+        testW[ci] = wTest;
+        const res = calcTotals(testW).sort((a, b) => b.total - a.total);
+        if (res[0].oi !== curWinnerIdx) {
+          const pct = Math.round((wTest / testW.reduce((a, b) => a + b, 0)) * 100);
+          if (!best || pct < best.pct) best = { ci, pct, newWinner: res[0].oi };
+          break;
+        }
+      }
+    }
+    return best;
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const sc = SCENARIOS[sceneKey];
+    const cols = COLORS.map(cssVar);
+    const colInk = cssVar("--ink");
+    const colMuted = cssVar("--muted-ink");
+    const colTrack = cssVar("--secondary");
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    document.querySelectorAll("[data-scene]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.scene === sceneKey)));
+
+    const sumW = weights.reduce((a, b) => a + b, 0) || 1;
+    const totals = calcTotals(weights);
+    const ranked = [...totals].sort((a, b) => b.total - a.total);
+    const winner = ranked[0];
+    const runner = ranked[1];
+    const margin = winner.total - runner.total;
+
+    const wName = sc.options[winner.oi][lang];
+    const rName = sc.options[runner.oi][lang];
+    winName.textContent = `${wName} (${winner.total.toFixed(2)} / 10)`;
+    winMargin.textContent = margin < 0.02 ? t.tied : t.ahead(margin.toFixed(2));
+
+    // Find criterion where winner beats runner by the biggest weighted margin
+    let bestEdge = 0, bestDiff = -999;
+    for (let ci = 0; ci < 4; ci++) {
+      const diff = winner.parts[ci] - runner.parts[ci];
+      if (diff > bestDiff) { bestDiff = diff; bestEdge = ci; }
+    }
+    const edgeLabel = sc.criteria[bestEdge][lang];
+    valDriver.textContent = edgeLabel;
+    valDriver.style.color = cols[bestEdge];
+
+    const flip = findFlip(winner.oi);
+    if (flip) {
+      const flipCrit = sc.criteria[flip.ci][lang];
+      const flipWin = sc.options[flip.newWinner][lang];
+      valFlip.textContent = t.flipFmt(flipCrit, flip.pct);
+      insightEl.textContent = t.insFlip(wName, flipWin, flipCrit, flip.pct);
+    } else {
+      valFlip.textContent = t.robust;
+      insightEl.textContent = t.insRobust(wName, edgeLabel);
+    }
+
+    // Stacked Horizontal Bars SVG
+    barsSvg.replaceChildren();
+    const W = 600, H = 186, L = 122, R = 58, BW = W - L - R;
+    totals.forEach((item, idx) => {
+      const y = 18 + idx * 56;
+      const isWin = item.oi === winner.oi;
+      barsSvg.append(svgEl("text", {
+        x: L - 12, y: y + 21, "text-anchor": "end",
+        fill: isWin ? colInk : colMuted,
+        "font-size": 13, "font-weight": isWin ? 700 : 500
+      }, sc.options[item.oi][lang]));
+
+      // Track
+      barsSvg.append(svgEl("rect", { x: L, y, width: BW, height: 32, rx: 7, fill: colTrack }));
+
+      // Stacked colored slices
+      let curX = L;
+      item.parts.forEach((p, ci) => {
+        const segW = (p / 10) * BW;
+        if (segW > 1) {
+          barsSvg.append(svgEl("rect", {
+            x: curX.toFixed(1), y: y + 2, width: Math.max(1, segW - 1.5).toFixed(1), height: 28,
+            rx: 4, fill: cols[ci], opacity: isWin ? 0.94 : 0.68
+          }));
+          if (segW > 34) {
+            barsSvg.append(svgEl("text", {
+              x: (curX + segW / 2).toFixed(1), y: y + 20, "text-anchor": "middle",
+              fill: "#ffffff", "font-size": 10.5, "font-weight": 650
+            }, p.toFixed(1)));
+          }
+        }
+        curX += segW;
+      });
+
+      // Total score at right
+      barsSvg.append(svgEl("text", {
+        x: L + BW + 10, y: y + 21, "text-anchor": "start",
+        fill: isWin ? cols[2] : colMuted, "font-size": 14, "font-weight": isWin ? 700 : 600
+      }, item.total.toFixed(2)));
+    });
+
+    // Weight Sliders (right panel)
+    weightSliders.replaceChildren();
+    sc.criteria.forEach((cr, ci) => {
+      const pct = Math.round((weights[ci] / sumW) * 100);
+      const row = document.createElement("div");
+      row.className = "ctrl";
+      row.style.setProperty("--accent-col", cols[ci]);
+
+      const lbl = document.createElement("label");
+      const dot = document.createElement("span");
+      dot.className = "swatch-dot";
+      dot.style.background = cols[ci];
+      lbl.append(dot, document.createTextNode(cr[lang]));
+
+      const out = document.createElement("output");
+      out.style.color = cols[ci];
+      out.textContent = `${weights[ci]} (${pct}%)`;
+
+      const inp = document.createElement("input");
+      inp.type = "range"; inp.min = "1"; inp.max = "10"; inp.step = "1"; inp.value = String(weights[ci]);
+      inp.oninput = () => { weights[ci] = Number(inp.value); render(); };
+
+      row.append(lbl, out, inp);
+      weightSliders.append(row);
+    });
+
+    // Interactive Option × Criterion Score Table
+    scoreTable.replaceChildren();
+    const thead = document.createElement("thead");
+    const htr = document.createElement("tr");
+    const th0 = document.createElement("th");
+    th0.textContent = t.optCol;
+    htr.append(th0);
+    sc.criteria.forEach((cr, ci) => {
+      const th = document.createElement("th");
+      th.style.color = cols[ci];
+      th.textContent = cr[lang];
+      htr.append(th);
+    });
+    thead.append(htr);
+    scoreTable.append(thead);
+
+    const tbody = document.createElement("tbody");
+    sc.options.forEach((opt, oi) => {
+      const tr = document.createElement("tr");
+      const tdName = document.createElement("td");
+      tdName.className = "opt-name";
+      tdName.textContent = opt[lang];
+      tr.append(tdName);
+      for (let ci = 0; ci < 4; ci++) {
+        const td = document.createElement("td");
+        const wrap = document.createElement("div");
+        wrap.className = "stepper";
+        const bDec = document.createElement("button");
+        bDec.type = "button"; bDec.textContent = "−";
+        bDec.onclick = () => { scores[oi][ci] = Math.max(1, scores[oi][ci] - 1); render(); };
+        const val = document.createElement("span");
+        val.textContent = String(scores[oi][ci]);
+        const bInc = document.createElement("button");
+        bInc.type = "button"; bInc.textContent = "+";
+        bInc.onclick = () => { scores[oi][ci] = Math.min(10, scores[oi][ci] + 1); render(); };
+        wrap.append(bDec, val, bInc);
+        td.append(wrap);
+        tr.append(td);
+      }
+      tbody.append(tr);
+    });
+    scoreTable.append(tbody);
+  }
+
+  document.querySelectorAll("[data-scene]").forEach(btn => {
+    btn.onclick = () => {
+      sceneKey = btn.dataset.scene;
+      weights = [...SCENARIOS[sceneKey].weights];
+      scores = SCENARIOS[sceneKey].options.map(o => [...o.scores]);
+      render();
+    };
+  });
+  document.querySelectorAll("[data-lang]").forEach(b => { b.onclick = () => { lang = b.dataset.lang; render(); }; });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

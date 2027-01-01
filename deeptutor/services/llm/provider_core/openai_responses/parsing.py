@@ -193,6 +193,10 @@ class _ToolCallBuffers:
         call_id: str | None = None,
         item_id: str | None = None,
     ) -> None:
+        # A blank arguments.done carries no replacement for the deltas.
+        # An explicit "{}" still replaces them.
+        if isinstance(value, str) and not value.strip():
+            return
         if buffer := self.get(call_id=call_id, item_id=item_id):
             buffer.arguments = value
 
@@ -344,6 +348,21 @@ def _response_error_detail(event: Any) -> str:
             return f"{code}: {message}"
         return str(message or error)
     return str(_field(event, "message") or event)
+
+
+def _format_response_error(error: Any) -> str | None:
+    """Format a Responses API error without echoing raw objects."""
+    if error is None:
+        return None
+    if isinstance(error, str):
+        return error.strip() or None
+    raw_code = _response_field(error, "code")
+    raw_message = _response_field(error, "message")
+    code = raw_code.strip() if isinstance(raw_code, str) else ""
+    message = raw_message.strip() if isinstance(raw_message, str) else ""
+    if code and message:
+        return f"{code}: {message}"
+    return message or code or None
 
 
 async def iter_sse(response: httpx.Response) -> AsyncGenerator[dict[str, Any], None]:
@@ -565,8 +584,15 @@ def parse_response_output(response: Any) -> LLMResponse:
             "native_output_items": native_output_items,
             "citations": native_citations,
         }
+    content = "".join(content_parts) or None
+    status = str(response.get("status") or "").strip().lower()
+    if status == "failed" and content is None:
+        error_detail = _format_response_error(response.get("error"))
+        if error_detail:
+            content = f"Response failed: {error_detail[:500]}"
+
     return LLMResponse(
-        content="".join(content_parts) or None,
+        content=content,
         tool_calls=tool_calls,
         finish_reason=finish_reason,
         usage=usage,
@@ -591,6 +617,7 @@ async def consume_sdk_stream(
     usage: dict[str, int] = {}
     reasoning_content: str | None = None
     seen_web_search_items: set[str] = set()
+    seen_citations: set[tuple[str, str]] = set()
 
     async for event in stream:
         event_type = getattr(event, "type", None)
@@ -613,8 +640,10 @@ async def consume_sdk_stream(
                 await on_content_delta(delta_text)
         elif event_type == "response.output_text.annotation.added":
             citation = _citation_from_annotation(getattr(event, "annotation", None))
-            if citation and on_provider_event:
-                on_provider_event("citation", citation)
+            if citation:
+                seen_citations.add((citation["url"], citation["title"]))
+                if on_provider_event:
+                    on_provider_event("citation", citation)
         elif event_type == "response.function_call_arguments.delta":
             tool_call_buffers.append(
                 getattr(event, "delta", "") or "",
@@ -637,6 +666,27 @@ async def consume_sdk_stream(
         elif event_type == "response.output_item.done":
             item = getattr(event, "item", None)
             item_dict = _dump_model(item) if item is not None else None
+            call_id = getattr(item, "call_id", None)
+            if call_id and getattr(item, "type", None) == "function_call":
+                raw_item_id = getattr(item, "id", None)
+                buf = tool_call_buffers.get(call_id=call_id, item_id=raw_item_id)
+                done_arguments = getattr(item, "arguments", None)
+                arguments = _select_final_tool_arguments(
+                    buf.arguments if buf else "", done_arguments
+                )
+                # Reasoning turns replay the native item instead of the parsed tool call.
+                # Keep the replayed arguments aligned with the dispatched call on a copy.
+                if isinstance(item_dict, dict) and isinstance(arguments, str):
+                    item_dict = {**item_dict, "arguments": arguments}
+                tool_calls.append(
+                    _build_tool_call(
+                        call_id=call_id,
+                        item_id=(buf.item_id if buf else raw_item_id)
+                        or _ToolCallBuffers.PLACEHOLDER_ITEM_ID,
+                        name=(buf.name if buf else "") or getattr(item, "name", None) or "",
+                        arguments=arguments,
+                    )
+                )
             if (
                 isinstance(item_dict, dict)
                 and item_dict.get("type") in _REPLAYABLE_OUTPUT_ITEM_TYPES
@@ -648,24 +698,6 @@ async def consume_sdk_stream(
                 if item_id and item_id not in seen_web_search_items:
                     seen_web_search_items.add(item_id)
                 continue
-            if item and getattr(item, "type", None) == "function_call":
-                call_id = getattr(item, "call_id", None)
-                if not call_id:
-                    continue
-                raw_item_id = getattr(item, "id", None)
-                buf = tool_call_buffers.get(call_id=call_id, item_id=raw_item_id)
-                tool_calls.append(
-                    _build_tool_call(
-                        call_id=call_id,
-                        item_id=(buf.item_id if buf else raw_item_id)
-                        or _ToolCallBuffers.PLACEHOLDER_ITEM_ID,
-                        name=(buf.name if buf else "") or getattr(item, "name", None) or "",
-                        arguments=_select_final_tool_arguments(
-                            buf.arguments if buf else "",
-                            getattr(item, "arguments", None),
-                        ),
-                    )
-                )
         elif event_type in {
             "response.reasoning_summary_text.delta",
             "response.reasoning_text.delta",
@@ -721,6 +753,11 @@ async def consume_sdk_stream(
                             and payload.get("type") in _REPLAYABLE_OUTPUT_ITEM_TYPES
                         ):
                             on_provider_event("output_item", payload)
+                    for citation in recovered.provider_specific_fields.get("citations") or []:
+                        citation_key = (citation["url"], citation["title"])
+                        if citation_key not in seen_citations:
+                            seen_citations.add(citation_key)
+                            on_provider_event("citation", citation)
             terminal_received = True
             response = getattr(event, "response", None) or event
             status = _response_field(response, "status")

@@ -13,7 +13,7 @@ from deeptutor.modules.catalog import manifests, module_enabled
 from deeptutor.runtime.mode import RunMode, set_mode
 
 from .chat import register as register_chat
-from .common import build_turn_request, console, maybe_run
+from .common import OutputFormat, build_turn_request, console, maybe_run
 from .config_cmd import register as register_config
 from .doctor import register as register_doctor
 from .init_cmd import register as register_init
@@ -97,7 +97,9 @@ def run_capability(
     config_json: str | None = typer.Option(
         None, "--config-json", help="Capability config as JSON."
     ),
-    fmt: str = typer.Option("rich", "--format", "-f", help="Output format: rich | json."),
+    fmt: OutputFormat = typer.Option(
+        OutputFormat.rich, "--format", "-f", help="Output format: rich | json."
+    ),
 ) -> None:
     """Run any capability in a single turn (agent-first entry point)."""
     from deeptutor.app import DeepTutorApp
