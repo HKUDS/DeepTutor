@@ -31,7 +31,12 @@ from deeptutor.services.llm.capabilities import (
 )
 from deeptutor.services.llm.exceptions import LLMConfigError, LLMOperationPaused
 from deeptutor.services.llm.openai_http_client import openai_sdk_client_kwargs
-from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse, ToolCallRequest
+from deeptutor.services.llm.provider_core.base import (
+    LLMProvider,
+    LLMResponse,
+    ToolCallRequest,
+    last_cache_breakpoint,
+)
 from deeptutor.services.llm.provider_core.openai_responses import (
     ToolArgsDeltaHook,
     adapt_chat_kwargs_to_responses,
@@ -453,6 +458,11 @@ class OpenAICompatProvider(LLMProvider):
             budget -= 1
         if len(new_messages) >= 2:
             new_messages[-1] = _mark(new_messages[-1])
+            budget -= 1
+
+        breakpoint_at = last_cache_breakpoint(messages)
+        if breakpoint_at is not None and 0 < breakpoint_at < len(new_messages) - 1:
+            new_messages[breakpoint_at] = _mark(new_messages[breakpoint_at])
             budget -= 1
 
         if stable_history_end and budget > 0:

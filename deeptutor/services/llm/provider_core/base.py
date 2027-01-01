@@ -43,6 +43,24 @@ class ToolCallRequest:
         return tool_call
 
 
+# Private message key: everything up to and including this message is identical
+# in the caller's next related request, so a provider with explicit prompt
+# caching may place a breakpoint here. No provider sends the key itself.
+CACHE_BREAKPOINT_KEY = "_cache_breakpoint"
+
+
+def last_cache_breakpoint(messages: list[dict[str, Any]]) -> int | None:
+    """Index of the last message marked with :data:`CACHE_BREAKPOINT_KEY`.
+
+    Only one is honoured: providers cap explicit breakpoints at four, and the
+    system prompt, the last message and the tools already use the others.
+    """
+    for index in range(len(messages) - 1, -1, -1):
+        if messages[index].get(CACHE_BREAKPOINT_KEY):
+            return index
+    return None
+
+
 @dataclass
 class LLMResponse:
     """Response from an LLM provider."""
