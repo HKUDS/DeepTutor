@@ -66,6 +66,10 @@ const MarkdownPreview = dynamic(
   () => import("@/components/chat/preview/previewers/MarkdownPreview"),
   { loading: PreviewLoading, ssr: false },
 );
+const HtmlPreview = dynamic(
+  () => import("@/components/chat/preview/previewers/HtmlPreview"),
+  { loading: PreviewLoading, ssr: false },
+);
 const TextPreview = dynamic(
   () => import("@/components/chat/preview/previewers/TextPreview"),
   { loading: PreviewLoading, ssr: false },
@@ -350,6 +354,8 @@ export default function KbFilePreview({
           <VideoPreview url={previewUrl} filename={source.filename} />
         ) : kind === "svg" ? (
           <SvgPreview url={previewUrl} filename={source.filename} />
+        ) : kind === "html" ? (
+          <HtmlPreview url={previewUrl} filename={source.filename} />
         ) : kind === "markdown" ? (
           <div className="h-full overflow-y-auto">
             <MarkdownPreview url={previewUrl} />
