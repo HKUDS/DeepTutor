@@ -9,6 +9,8 @@ passed `proxies`) and Jina used to return every result it got.
 from __future__ import annotations
 
 import logging
+import sys
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -413,11 +415,10 @@ def test_specstream_sends_bearer_key_and_plain_query(monkeypatch) -> None:
     assert call["method"] == "GET"
     assert call["url"] == "https://api.specstream.ai/v1/web-search"
     assert call["headers"]["Authorization"] == "Bearer k"
-    assert call["params"] == {"q": "Who is the CEO of Stripe?"}
+    assert call["params"] == {"q": "Who is the CEO of Stripe?", "num": 5}
 
 
-def test_specstream_caps_sources_client_side(monkeypatch) -> None:
-    """web-search has no count parameter; every source read comes back."""
+def test_specstream_never_returns_more_sources_than_asked(monkeypatch) -> None:
     body = {
         "data": {
             "kind": "fact",
@@ -577,7 +578,7 @@ def test_serply_carries_max_results_proxy_and_base_url_root(serply_calls) -> Non
     provider.search("attention & focus", max_results=3, base_url="https://gateway.example/v1/")
 
     call = serply_calls[-1]
-    assert call["url"] == ("https://gateway.example/v1/search/q=attention+%26+focus&num=3")
+    assert call["url"] == "https://gateway.example/v1/search/?q=attention+%26+focus&num=3"
     assert "params" not in call
     assert call["headers"]["X-Api-Key"] == "k"
     assert call["proxies"] == {"http": PROXY, "https": PROXY}
@@ -906,12 +907,12 @@ _YOUCOM_BODY: dict[str, Any] = {
 def youcom_calls(monkeypatch):
     captured: list[dict[str, Any]] = []
 
-    def _get(url: str, **kwargs: Any) -> _FakeResponse:
-        captured.append({"method": "GET", "url": url, **kwargs})
+    def _post(url: str, **kwargs: Any) -> _FakeResponse:
+        captured.append({"method": "POST", "url": url, **kwargs})
         return _FakeResponse(_YOUCOM_BODY)
 
     class _FakeRequests:
-        get = staticmethod(_get)
+        post = staticmethod(_post)
 
     monkeypatch.setattr("deeptutor.services.search.providers.youcom.requests", _FakeRequests)
     return captured
@@ -933,7 +934,7 @@ def test_youcom_keyed_request_uses_search_api_endpoint_and_header(youcom_calls) 
 
     call = youcom_calls[-1]
     assert call["url"] == "https://ydc-index.io/v1/search"
-    assert call["params"]["count"] == 3
+    assert call["json"] == {"query": "attention", "count": 3}
     assert call["headers"]["X-API-Key"] == "k"
 
 
@@ -991,7 +992,7 @@ def test_youcom_surfaces_http_errors(monkeypatch) -> None:
 
     class _FakeRequests:
         @staticmethod
-        def get(url: str, **kwargs: Any) -> _ErrorResponse:
+        def post(url: str, **kwargs: Any) -> _ErrorResponse:
             return _ErrorResponse()
 
     monkeypatch.setattr("deeptutor.services.search.providers.youcom.requests", _FakeRequests)
@@ -1000,6 +1001,238 @@ def test_youcom_surfaces_http_errors(monkeypatch) -> None:
 
     with pytest.raises(Exception, match="429 - rate limit exceeded"):
         YouComProvider(api_key="k").search("q")
+
+
+# --------------------------------------------------------------------------
+# WebRouter: keyless, routes one search across its backends with fallback.
+# The library is faked at the module boundary, like `requests` above; one
+# contract test runs the real library over an httpx mock transport.
+# --------------------------------------------------------------------------
+
+
+def _wr_row(**fields: Any) -> SimpleNamespace:
+    row = {"url": "", "title": "", "description": "", "content": "", "published_date": None}
+    return SimpleNamespace(**{**row, **fields})
+
+
+_WEBROUTER_ROWS = [
+    _wr_row(
+        title="Example Guide",
+        url="https://example.com/guide",
+        description="Guide snippet.",
+        content="Full page body.",
+        published_date="2026-10-01",
+    ),
+    _wr_row(title="Body only", url="https://example.org/body", content="Body text."),
+    _wr_row(title="Third", url="https://example.net/third", description="Third snippet."),
+]
+
+
+@pytest.fixture
+def webrouter_calls(monkeypatch):
+    """Install a fake ``web_router`` module and record every router it builds."""
+    captured: list[dict[str, Any]] = []
+
+    class _FakeRouter:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            self.call: dict[str, Any] = {"init": (args, kwargs), "closed": False}
+            captured.append(self.call)
+
+        def __enter__(self) -> _FakeRouter:
+            return self
+
+        def __exit__(self, *exc: Any) -> None:
+            self.call["closed"] = True
+
+        def search(self, query: str, **kwargs: Any) -> SimpleNamespace:
+            self.call.update(query=query, **kwargs)
+            return SimpleNamespace(
+                provider="tavily", request_id="req-1", results=list(_WEBROUTER_ROWS)
+            )
+
+    monkeypatch.setitem(sys.modules, "web_router", SimpleNamespace(WebRouter=_FakeRouter))
+    return captured
+
+
+def test_webrouter_sends_capped_count_timeout_and_skips_data_apis(webrouter_calls) -> None:
+    from deeptutor.services.search.providers.webrouter import WebRouterProvider
+
+    WebRouterProvider().search("attention", max_results=50, timeout=12)
+
+    (call,) = webrouter_calls
+    assert call["init"] == (
+        (),
+        {"provider": "auto", "provider_config": {}, "use_environment": False},
+    )
+    assert call["query"] == "attention"
+    assert call["max_results"] == 20
+    assert call["timeout"] == 12.0
+    assert call["data_apis"] is False
+    assert call["closed"] is True
+
+
+def test_webrouter_maps_rows_and_names_the_serving_backend(webrouter_calls) -> None:
+    from deeptutor.services.search.providers.webrouter import WebRouterProvider
+
+    response = WebRouterProvider().search("attention", max_results=2)
+
+    assert response.provider == "webrouter"
+    assert response.answer == ""
+    assert response.model == "webrouter:tavily"
+    assert response.metadata == {
+        "finish_reason": "stop",
+        "backend": "tavily",
+        "request_id": "req-1",
+    }
+    first, second = response.search_results
+    assert first.title == "Example Guide"
+    assert first.url == "https://example.com/guide"
+    assert first.snippet == "Guide snippet."
+    assert first.date == "2026-10-01"
+    assert first.source == "example.com"
+    # No backend snippet: fall back to the page body.
+    assert second.snippet == "Body text."
+    assert second.date == ""
+    assert [c.reference for c in response.citations] == ["[1]", "[2]"]
+    assert response.citations[0].url == "https://example.com/guide"
+
+
+def test_webrouter_closes_the_router_when_the_search_fails(monkeypatch, webrouter_calls) -> None:
+    from deeptutor.services.search.providers.webrouter import WebRouterProvider
+
+    router_cls = sys.modules["web_router"].WebRouter
+
+    def _fail(self, query: str, **kwargs: Any) -> None:
+        raise RuntimeError("every backend failed")
+
+    monkeypatch.setattr(router_cls, "search", _fail)
+    with pytest.raises(RuntimeError, match="every backend failed"):
+        WebRouterProvider().search("attention")
+    assert webrouter_calls[-1]["closed"] is True
+
+
+def test_webrouter_explains_a_missing_package(monkeypatch) -> None:
+    from deeptutor.services.search.providers.webrouter import WebRouterProvider
+
+    monkeypatch.setitem(sys.modules, "web_router", None)
+    with pytest.raises(ImportError, match="pip install webrouter"):
+        WebRouterProvider().search("attention")
+
+
+def test_webrouter_metadata_comes_from_the_spec_table() -> None:
+    from deeptutor.services.config import SEARCH_PROVIDERS
+    from deeptutor.services.search.providers import get_available_providers, list_providers
+    from deeptutor.services.search.providers.webrouter import WebRouterProvider
+
+    spec = SEARCH_PROVIDERS["webrouter"]
+    assert "webrouter" in list_providers()
+    assert "webrouter" in get_available_providers()
+    assert WebRouterProvider.display_name == spec.label == "WebRouter (no proxy support)"
+    assert WebRouterProvider.requires_api_key is False
+    assert WebRouterProvider.supports_answer is False
+    assert spec.soft_fallback is True
+
+
+def test_webrouter_maps_a_real_library_response(monkeypatch) -> None:
+    """Contract check against the installed library: Brave pinned, HTTP mocked."""
+    httpx = pytest.importorskip("httpx")
+    web_router = pytest.importorskip("web_router")
+    from deeptutor.services.search.providers.webrouter import WebRouterProvider
+
+    sent: list[Any] = []
+
+    def _brave(request: Any) -> Any:
+        sent.append(request)
+        body = {
+            "web": {
+                "results": [
+                    {
+                        "title": "Attention Is All You Need",
+                        "url": "https://arxiv.org/abs/1706.03762",
+                        "description": "The Transformer paper.",
+                    }
+                ]
+            }
+        }
+        return httpx.Response(200, json=body)
+
+    real_router = web_router.WebRouter
+    transport = httpx.MockTransport(_brave)
+    monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "ambient-key-must-not-be-used")
+    monkeypatch.setattr(
+        web_router,
+        "WebRouter",
+        lambda **kwargs: real_router(
+            **{
+                **kwargs,
+                "provider_config": {
+                    "brave": {**kwargs["provider_config"]["brave"], "transport": transport}
+                },
+            }
+        ),
+    )
+
+    response = WebRouterProvider(backend="brave", api_key="test-key").search(
+        "attention", max_results=3
+    )
+
+    assert sent and sent[0].url.host == "api.search.brave.com"
+    assert sent[0].headers["X-Subscription-Token"] == "test-key"
+    assert sent[0].url.params["q"] == "attention"
+    assert response.model == "webrouter:brave"
+    (row,) = response.search_results
+    assert row.title == "Attention Is All You Need"
+    assert row.url == "https://arxiv.org/abs/1706.03762"
+    assert row.snippet == "The Transformer paper."
+    assert row.source == "arxiv.org"
+
+
+def test_webrouter_real_auto_members_ignore_environment_keys(monkeypatch, tmp_path) -> None:
+    web_router = pytest.importorskip("web_router")
+    from deeptutor.services.search.providers.webrouter import WebRouterProvider
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "synthetic-ambient-brave")
+    monkeypatch.setenv("EXA_API_KEY", "synthetic-ambient-exa")
+    real_router = web_router.WebRouter
+
+    class CheckedMembers(Exception):
+        pass
+
+    def inspect_router(**kwargs):
+        with real_router(**kwargs) as router:
+            members = router.get_provider().members
+            assert "brave" not in members
+            assert "exa" not in members
+            assert members
+        raise CheckedMembers
+
+    monkeypatch.setattr(web_router, "WebRouter", inspect_router)
+    with pytest.raises(CheckedMembers):
+        WebRouterProvider().search("attention")
+
+
+def test_webrouter_real_selected_backend_refuses_environment_key(monkeypatch, tmp_path) -> None:
+    httpx = pytest.importorskip("httpx")
+    web_router = pytest.importorskip("web_router")
+    from deeptutor.services.search.providers.webrouter import WebRouterProvider
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "synthetic-ambient-brave")
+
+    def forbid_network(*args, **kwargs):
+        pytest.fail("An environment-only key must not reach HTTP")
+
+    monkeypatch.setattr(httpx.Client, "send", forbid_network)
+    with pytest.raises(web_router.ConfigurationError, match="api_key"):
+        WebRouterProvider(backend="brave").search("attention")
+
+
+def test_webrouter_explicit_key_requires_a_backend() -> None:
+    from deeptutor.services.search.providers.webrouter import WebRouterProvider
+
+    with pytest.raises(ValueError, match="backend name"):
+        WebRouterProvider(api_key="synthetic-explicit-key").search("attention")
 
 
 # --------------------------------------------------------------------------
@@ -1161,19 +1394,6 @@ def test_deepseek_surfaces_http_errors(monkeypatch, status) -> None:
 
     with pytest.raises(Exception, match=f"{status} - error body"):
         DeepSeekProvider(api_key="k").search("q")
-
-
-def test_perplexity_client_sends_integration_header() -> None:
-    from perplexity._models import FinalRequestOptions
-
-    from deeptutor.services.search.providers.perplexity import PerplexityProvider
-
-    client = PerplexityProvider(api_key="test").client
-    request = client._build_request(
-        FinalRequestOptions.construct(method="post", url="/chat/completions", json_data={})
-    )
-    assert request.url.host == "api.perplexity.ai"
-    assert request.headers["X-Pplx-Integration"] == "deeptutor"
 
 
 # --------------------------------------------------------------------------

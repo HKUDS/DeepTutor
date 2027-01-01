@@ -12,6 +12,10 @@ import { useTranslation } from "react-i18next";
 import McpToolGroups from "@/components/common/McpToolGroups";
 import { toggleToolName as toggleName } from "@/lib/mcp-tool-groups";
 import { fetchAdminResources, fetchUserGrant, saveUserGrant } from "../api";
+import {
+  countSelectedLlmModels,
+  pruneStaleLlmModelGrants,
+} from "../model-grants";
 import type {
   GrantPayload,
   LearningPolicy,
@@ -225,12 +229,8 @@ export function GrantEditor({
   );
 
   const selectedModelCount = useMemo(
-    () =>
-      grant.models.llm.reduce((total, item) => {
-        if (Array.isArray(item.model_ids)) return total + item.model_ids.length;
-        return total + 1;
-      }, 0),
-    [grant.models.llm],
+    () => countSelectedLlmModels(grant.models.llm, resources?.models.llm),
+    [grant.models.llm, resources?.models.llm],
   );
 
   const saving = saveState === "saving";
@@ -385,7 +385,19 @@ export function GrantEditor({
     setSaveState("saving");
     setMessage("");
     try {
-      const saved = await saveUserGrant(userId, grant);
+      const payload: GrantPayload = resources
+        ? {
+            ...grant,
+            models: {
+              ...grant.models,
+              llm: pruneStaleLlmModelGrants(
+                grant.models.llm,
+                resources.models.llm,
+              ),
+            },
+          }
+        : grant;
+      const saved = await saveUserGrant(userId, payload);
       setGrant(saved);
       setSavedFingerprint(grantFingerprint(saved));
       setSaveState("saved");

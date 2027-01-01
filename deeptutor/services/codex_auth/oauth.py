@@ -42,6 +42,42 @@ _OAUTH_STATE_MAX_LENGTH = 128
 _BASE64URL_STATE_CHARS = frozenset(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 )
+_REFRESH_REJECTION_ERROR_CODES = frozenset(
+    {
+        "invalid_grant",
+        "invalid_token",
+        "refresh_token_expired",
+        "refresh_token_reused",
+        "refresh_token_invalidated",
+    }
+)
+
+
+def _is_refresh_rejection(payload: object) -> bool:
+    """Return True when a 400/401 token refresh payload permanently rejects the grant.
+
+    OpenAI's token endpoint may return either a standard OAuth2 flat string
+    (``{"error": "invalid_grant"}``) or a nested error object
+    (``{"error": {"code": "refresh_token_reused", "type": "invalid_request_error", ...}}``).
+    Non-string values must never be hashed against a set.
+    """
+    if not isinstance(payload, dict):
+        return False
+    candidates: list[str] = []
+    error = payload.get("error")
+    if isinstance(error, str):
+        candidates.append(error)
+    elif isinstance(error, dict):
+        for key in ("code", "type"):
+            value = error.get(key)
+            if isinstance(value, str):
+                candidates.append(value)
+    code = payload.get("code")
+    if isinstance(code, str):
+        candidates.append(code)
+    return any(
+        candidate.strip().lower() in _REFRESH_REJECTION_ERROR_CODES for candidate in candidates
+    )
 
 
 def oauth_state_matches(value: str | None, expected: str) -> bool:
@@ -347,10 +383,7 @@ class CodexOAuthClient:
                     rejection = response.json()
                 except ValueError:
                     rejection = None
-                if isinstance(rejection, dict) and rejection.get("error") in {
-                    "invalid_grant",
-                    "invalid_token",
-                }:
+                if _is_refresh_rejection(rejection):
                     raise CodexAuthError(
                         "token_refresh_rejected",
                         "Codex sign-in could not be renewed. Sign in to Codex again.",

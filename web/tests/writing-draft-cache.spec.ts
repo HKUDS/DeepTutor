@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from 'vitest'
 import type { SchemaAttempt } from '@/contracts/generated/api'
 import { browserStorage } from '@/shared/storage'
-import { cacheDraft, readCachedDraft } from '@/app/(workspace)/learning/language/writing/writing-draft-cache'
+import { cacheDraft, readCachedDraft } from '@/app/(shell)/(workspace)/learning/language/writing/writing-draft-cache'
 
 const id = 'writing-cache-test'
 const key = `deeptutor:writing-draft:${id}`

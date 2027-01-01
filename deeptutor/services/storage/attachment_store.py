@@ -29,10 +29,12 @@ uploaded twice in the same session.
 from __future__ import annotations
 
 import asyncio
+import errno
 import logging
 import os
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 from typing import BinaryIO, Protocol, runtime_checkable
 from urllib.parse import quote
@@ -65,6 +67,20 @@ def _coerce_filename(filename: str) -> str:
 
 # Most filesystems reject a single path component longer than 255 bytes.
 _NAME_MAX_BYTES = 255
+# Windows also limits the whole path while long paths are off for the machine.
+# MAX_PATH holds the drive, every separator and a final NUL.
+_WINDOWS_MAX_PATH = 260
+
+
+def _utf16_units(text: str) -> int:
+    """The length Windows counts for a path."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _path_too_long(exc: OSError) -> bool:
+    """Whether ``exc`` blames the length of a path rather than its access."""
+    # 3 is ERROR_PATH_NOT_FOUND, 206 ERROR_FILENAME_EXCED_RANGE.
+    return getattr(exc, "winerror", None) in (3, 206) or exc.errno == errno.ENAMETOOLONG
 
 
 def _fit_filename(name: str, max_bytes: int) -> str:
@@ -118,6 +134,9 @@ class AttachmentStore(Protocol):
         return ``None`` and the router will then fall back to a redirect.
         """
 
+    def find(self, session_id: str, attachment_id: str) -> tuple[Path, str] | None:
+        """Return ``(path, filename)`` of an attachment known only by its id."""
+
 
 class LocalDiskAttachmentStore:
     """Default :class:`AttachmentStore` backend writing to local disk.
@@ -137,10 +156,21 @@ class LocalDiskAttachmentStore:
     def root(self) -> Path:
         return self._root
 
-    def _stored_filename(self, attachment_id: str, filename: str) -> str:
+    def _stored_filename(self, session_id: str, attachment_id: str, filename: str) -> str:
         prefix = f"{attachment_id}_"
-        room = _NAME_MAX_BYTES - len(prefix.encode())
+        room = self._name_limit(session_id) - len(prefix.encode())
         return prefix + _fit_filename(_coerce_filename(filename), room)
+
+    def _name_limit(self, session_id: str) -> int:
+        """Bytes a stored name may take under the session directory."""
+        limit = _NAME_MAX_BYTES
+        if sys.platform == "win32":
+            # The directory and its separator share MAX_PATH with the name. A
+            # name is never longer in UTF-16 units than in UTF-8 bytes, so the
+            # byte count is a safe bound.
+            directory = str(self._session_dir(session_id))
+            limit = min(limit, _WINDOWS_MAX_PATH - 1 - _utf16_units(directory) - 1)
+        return limit
 
     def _session_dir(self, session_id: str) -> Path:
         sid = _coerce_filename(session_id)
@@ -183,7 +213,7 @@ class LocalDiskAttachmentStore:
     async def _put(
         self, session_id: str, attachment_id: str, filename: str, data: bytes | BinaryIO
     ) -> str:
-        stored = self._stored_filename(attachment_id, filename)
+        stored = self._stored_filename(session_id, attachment_id, filename)
         target = self._safe_join(session_id, stored)
         if target is None:
             raise ValueError(f"refusing to write attachment outside storage root: {stored!r}")
@@ -263,15 +293,32 @@ class LocalDiskAttachmentStore:
             logger.warning("failed to remove empty attachment dir %s: %s", session_dir, exc)
 
     def resolve_path(self, *, session_id: str, attachment_id: str, filename: str) -> Path | None:
-        stored = self._stored_filename(attachment_id, filename)
+        stored = self._stored_filename(session_id, attachment_id, filename)
         target = self._safe_join(session_id, stored)
         if target is not None and target.is_file():
             return target
         if self._legacy_root is None:
             return None
         legacy = LocalDiskAttachmentStore(self._legacy_root)
+        # The legacy location has its own room for the name.
+        stored = legacy._stored_filename(session_id, attachment_id, filename)
         target = legacy._safe_join(session_id, stored)
         return target if target is not None and target.is_file() else None
+
+    def find(self, session_id: str, attachment_id: str) -> tuple[Path, str] | None:
+        if not attachment_id:
+            return None
+        prefix = f"{attachment_id}_"
+        for root in filter(None, (self._root, self._legacy_root)):
+            store = LocalDiskAttachmentStore(root)
+            session_dir = store._session_dir(session_id)
+            if not session_dir.is_dir() or session_dir.is_symlink():
+                continue
+            for entry in sorted(session_dir.iterdir()):
+                if entry.name.startswith(prefix) and store._safe_join(session_id, entry.name):
+                    if entry.is_file():
+                        return entry, entry.name[len(prefix) :]
+        return None
 
     async def materialize_session(self, session_id: str) -> None:
         """Move earlier uploads into the selected workspace before tool discovery."""
@@ -293,7 +340,18 @@ class LocalDiskAttachmentStore:
             if destination is None or destination.exists():
                 continue
             destination_dir.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(source), str(destination))
+            try:
+                shutil.move(str(source), str(destination))
+            except OSError as exc:
+                if not _path_too_long(exc):
+                    raise
+                # A name that fitted the legacy location can be too long for a
+                # deeper workspace on Windows. The upload stays where it is,
+                # where ``resolve_path`` keeps finding it.
+                logger.warning(
+                    "attachment %s does not fit this workspace; left in the legacy location",
+                    source,
+                )
         try:
             source_dir.rmdir()
         except OSError:

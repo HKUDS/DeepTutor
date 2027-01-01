@@ -1,4 +1,5 @@
 import { apiFetch, apiUrl } from "@/lib/api";
+import type { QuizVerdict } from "@/lib/quiz-verdict";
 
 // ── Notebooks (file-backed under data/user/workspace/notebook) ──
 //
@@ -239,6 +240,8 @@ export interface NotebookEntry {
   followup_session_id: string;
   /** Latest AI-judge text for this entry; empty when never run. */
   ai_judgment?: string;
+  /** Structured AI-judge verdict; parse with ``parseQuizVerdict``. */
+  ai_verdict?: unknown;
   created_at: number;
   updated_at: number;
   categories?: NotebookCategory[];
@@ -264,14 +267,15 @@ export type AssessmentSource =
   | "immersive_reading"
   | "book"
   | "partner_chat"
+  | "manual"
   | "import";
 
 export type QuestionOriginType =
-  "conversation" | "external_import" | "document_analysis";
+  "conversation" | "external_import" | "document_analysis" | "manual";
 
 export type AssessmentType = "quiz" | "focus_check" | "qualitative" | "review";
 
-export type AssessmentResult = "correct" | "incorrect" | "partial" | "ungraded";
+export type AssessmentResult = "correct" | "incorrect" | "partial" | "ungraded" | "voided";
 
 export type ScoreTrend = "new" | "improved" | "declined" | "unchanged";
 
@@ -424,6 +428,9 @@ export async function updateNotebookEntry(
     bookmarked?: boolean;
     followup_session_id?: string;
     ai_judgment?: string;
+    ai_verdict?: QuizVerdict;
+    is_correct?: boolean;
+    result?: AssessmentResult;
     resolved?: boolean;
   },
 ): Promise<void> {

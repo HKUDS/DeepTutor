@@ -27,8 +27,14 @@ import {
   parseAttachmentHref,
   useInlineFileCardContext,
 } from "@/components/common/InlineFileCard";
+import MarkdownImage from "@/components/common/MarkdownImage";
+import {
+  getMarkdownMathPlugins,
+  preloadMarkdownMath,
+} from "@/components/common/markdown-math-loader";
 import type { MarkdownRendererProps } from "./markdown-renderer-types";
 import { rehypeDirAuto } from "@/lib/rehype-dir-auto";
+import { CHAT_INLINE_CODE_CLASS, rememberChatCode } from "@/lib/chat-math-clipboard";
 import {
   extractMarkdownText as extractText,
   hasRenderableDetailsBody,
@@ -51,10 +57,66 @@ const LazyMermaid = dynamic(() => import("@/components/Mermaid"), {
   loading: () => <MermaidLoading />,
 });
 
-const LazyCodeBlock = dynamic(() => import("./RichCodeBlock"), {
-  ssr: false,
-  loading: () => null,
-});
+const LazyCodeBlock = React.lazy(() => import("./RichCodeBlock"));
+
+/**
+ * The highlighter chunk arrives a frame or two after the prose. Match its
+ * box (padding, font, line height) with plain code text while it loads so the
+ * transcript does not grow when tokens arrive. Unknown languages keep this
+ * same fallback permanently (the highlighter catches them internally).
+ */
+function CodeBlockFallback({
+  raw,
+  lang,
+  className,
+}: {
+  raw: string;
+  lang: string;
+  className?: string;
+}) {
+  const plain = !lang || ["text", "txt", "plain", "plaintext", "none"].includes(lang);
+  return (
+    <div
+      ref={node => rememberChatCode(node, raw, lang || "text")}
+      data-chat-copy-code={lang || "text"}
+      className={`md-code-block overflow-hidden rounded-xl border border-[var(--border)] ${
+        className || ""
+      }`}
+      style={{ backgroundColor: "#1f2937", color: "#e5e7eb" }}
+    >
+      {plain ? null : (
+        <div
+          data-chat-copy-decoration
+          className="border-b border-[var(--border)] px-3 py-2 text-[11px] font-medium uppercase tracking-wider"
+          style={{ color: "#e5e7eb", opacity: 0.8 }}
+        >
+          {lang}
+        </div>
+      )}
+      <pre
+        style={{
+          margin: 0,
+          background: "#1f2937",
+          color: "#e5e7eb",
+          padding: "1rem",
+          fontSize: "0.875rem",
+          lineHeight: 1.7,
+          overflowX: "auto",
+          whiteSpace: "pre",
+        }}
+      >
+        <code
+          style={{
+            fontFamily:
+              'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
+          }}
+        >
+          {raw}
+        </code>
+      </pre>
+    </div>
+  );
+}
 
 const GeogebraOpenCTA = dynamic(
   () => import("@/components/common/GeogebraOpenCTA"),
@@ -129,7 +191,9 @@ export default function RichMarkdownRenderer({
         : normalizeMarkdownForDisplay(content),
     [content, trackSourceLines],
   );
-  const [plugins, setPlugins] = useState<PluginBundle>({});
+  const [plugins, setPlugins] = useState<PluginBundle>(
+    () => getMarkdownMathPlugins() ?? {},
+  );
   const isTrace = variant === "trace";
   const gap = isTrace ? "my-1" : variant === "compact" ? "my-2" : "my-4";
   const cellPad = isTrace
@@ -147,12 +211,19 @@ export default function RichMarkdownRenderer({
       const nextPlugins: PluginBundle = {};
 
       if (enableMath) {
-        const [remarkMathModule, rehypeKatexModule] = await Promise.all([
-          import("remark-math"),
-          import("rehype-katex"),
-        ]);
-        nextPlugins.remarkMath = remarkMathModule.default;
-        nextPlugins.rehypeKatex = rehypeKatexModule.default;
+        let math = getMarkdownMathPlugins();
+        if (!math) {
+          try {
+            await preloadMarkdownMath();
+            math = getMarkdownMathPlugins();
+          } catch {
+            // Leave the source readable if the math plugins are unavailable.
+          }
+        }
+        if (math) {
+          nextPlugins.remarkMath = math.remarkMath;
+          nextPlugins.rehypeKatex = math.rehypeKatex;
+        }
       }
 
       if (allowHtml) {
@@ -422,7 +493,7 @@ export default function RichMarkdownRenderer({
     tr: ({ node, ...props }: any) => (
       <tr className="transition-colors hover:bg-[var(--muted)]/60" {...props} />
     ),
-    pre: ({ children }: any) => <div dir="ltr">{children}</div>,
+    pre: ({ children }: any) => <div dir="ltr" data-chat-copy-code-shell>{children}</div>,
     code: ({ node, className: blockClassName, children, ...props }: any) => {
       const raw = String(children).replace(/\n$/, "");
       const langMatch = /language-([A-Za-z0-9_+#.-]+)/.exec(
@@ -488,14 +559,22 @@ export default function RichMarkdownRenderer({
       // theme instead of the washed-out fallback panel.
       if (isMultiline && enableCode) {
         return (
-          <div className="learning-text-excluded" {...lineProps}>
-            <LazyCodeBlock raw={raw} lang={lang || "text"} className={gap} />
+          <div className="learning-text-excluded" data-chat-copy-code-shell {...lineProps}>
+            <React.Suspense
+              fallback={<CodeBlockFallback raw={raw} lang={lang || "text"} className={gap} />}
+            >
+              <LazyCodeBlock raw={raw} lang={lang || "text"} className={gap} />
+            </React.Suspense>
           </div>
         );
       }
 
       if (lang && enableCode) {
-        return <LazyCodeBlock raw={raw} lang={lang} className={gap} />;
+        return (
+          <React.Suspense fallback={<CodeBlockFallback raw={raw} lang={lang} className={gap} />}>
+            <LazyCodeBlock raw={raw} lang={lang} className={gap} />
+          </React.Suspense>
+        );
       }
 
       if (isMultiline) {
@@ -519,7 +598,7 @@ export default function RichMarkdownRenderer({
       return (
         <code
           dir="ltr"
-          className="md-inline-code rounded bg-[var(--muted)] px-1.5 py-0.5 font-mono text-[0.875em] text-[var(--foreground)]"
+          className={CHAT_INLINE_CODE_CLASS}
           {...props}
         >
           {children}
@@ -619,10 +698,9 @@ export default function RichMarkdownRenderer({
         );
       }
       return (
-        <img
+        <MarkdownImage
           src={src}
           alt={alt || ""}
-          loading="lazy"
           className={className}
           {...lineAttr(node)}
           {...props}

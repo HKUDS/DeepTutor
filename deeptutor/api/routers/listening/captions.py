@@ -20,6 +20,7 @@ from deeptutor.services.listening.store import (
     MAX_CAPTION_TRACK_BYTES,
     clear_caption_track_raw,
     clear_speech_analyses,
+    clear_transcription_checkpoints,
     load_caption_track_raw,
     load_platform_captions,
     require_listening_session,
@@ -77,7 +78,10 @@ async def save_listening_caption_track(session_id: str, track: ListeningCaptionT
         raise HTTPException(413, detail="The subtitle track is too large")
     existing = await load_caption_track_raw(session_id)
     await write_caption_track_bytes(session_id, data)
-    if existing is not None and not same_caption_cues(existing, track):
+    if same_caption_cues(existing, track):
+        return
+    await clear_transcription_checkpoints(session_id)
+    if existing is not None:
         await clear_speech_analyses(session_id)
         await clear_caption_translations(session_id)
 
@@ -86,6 +90,7 @@ async def save_listening_caption_track(session_id: str, track: ListeningCaptionT
 async def remove_listening_caption_track(session_id: str) -> None:
     await require_listening_session(session_id)
     await cancel_transcription_job(session_id)
+    await clear_transcription_checkpoints(session_id)
     await clear_caption_track_raw(session_id)
     await clear_speech_analyses(session_id)
     await clear_caption_translations(session_id)

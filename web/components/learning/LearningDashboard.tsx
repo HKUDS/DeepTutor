@@ -5,13 +5,14 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { BookOpen, Route } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { LearningCreateMenu } from './LearningCreateMenu'
 import { useLearningIndex } from '@/hooks/useLearningIndex'
 import { scopedUrl } from '@/lib/workspace-scope'
 import { bookRoute } from '@/lib/learning-routes'
 import {
   masterySessionRoute,
   masteryOpeningMessage,
-  MASTERY_OPENING_SCOPE,
+  masteryOpeningScope,
 } from '@/lib/mastery-mode'
 import { setPendingPrompt } from '@/lib/pending-prompt'
 import {
@@ -45,12 +46,13 @@ export function LearningDashboard() {
       back={false}
       title={t('navigation.learning')}
       subtitle={t('navigation.learningDescription')}
+      action={<LearningCreateMenu />}
     >
       <div className="mb-6 flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap gap-1" role="group" aria-label={t('navigation.learningFilter')}>
           {[{ kind: 'all', title: 'navigation.allLearning' }, ...LEARNING_SURFACES, WRITING_RECORD_SURFACE].map(surface => <button key={surface.kind} type="button" aria-pressed={kind === surface.kind} onClick={() => { setKind(surface.kind as LearningKind | 'all'); setLimit(24) }} className={`rounded-full px-3 py-1.5 text-xs transition-colors ${kind === surface.kind ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/60'}`}>{t(surface.title)}</button>)}
         </div>
-        <input aria-label={t('navigation.searchLearning')} placeholder={t('navigation.searchLearning')} value={query} onChange={event => { setQuery(event.target.value); setLimit(24) }} className="ml-auto h-9 rounded-lg border border-border bg-transparent px-3 text-xs outline-none focus:border-ring" />
+        <input aria-label={t('navigation.searchLearning')} placeholder={t('navigation.searchLearning')} value={query} onChange={event => { setQuery(event.target.value); setLimit(24) }} className="h-9 w-full rounded-lg border border-border bg-transparent px-3 text-xs outline-none focus:border-ring sm:ml-auto sm:w-64 lg:w-72" />
       </div>
       {selectedSurface && <Link href={scopedUrl(selectedSurface.href)} prefetch={false} className="mb-5 inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground">{t('Open')} {t(selectedSurface.title)} <span aria-hidden>↗</span></Link>}
       {failed.length > 0 && (
@@ -90,7 +92,7 @@ export function LearningDashboard() {
                             .slice(0, 5)
                             .map(review => review.knowledge_point_name),
                         }),
-                        MASTERY_OPENING_SCOPE
+                        masteryOpeningScope(topic.path_id, "review", topic.content_workspace_id || "")
                       )
                     }
                   />

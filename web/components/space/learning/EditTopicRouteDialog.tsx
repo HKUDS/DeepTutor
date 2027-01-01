@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type RefObject } from "react";
+import { useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Check, Loader2, X } from "lucide-react";
 
@@ -12,7 +12,6 @@ import {
   updateMasteryTopicMap,
 } from "@/lib/learning-api";
 
-import type { Translate } from "./format";
 import { RouteDraftEditor } from "./RouteDraftEditor";
 import { isRouteDraftValid } from "./route-draft";
 
@@ -49,8 +48,8 @@ export function EditTopicRouteDialog({
   returnFocusRef: RefObject<HTMLElement | null>;
 }) {
   const { t } = useTranslation();
-  const original = useMemo(() => topicDraft(topic), [topic]);
-  const [draft, setDraft] = useState(original);
+  const [draft, setDraft] = useState(() => topicDraft(topic));
+  const [openingRevision] = useState(topic.path_revision);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useModalDialog(onClose, busy, returnFocusRef);
@@ -60,7 +59,9 @@ export function EditTopicRouteDialog({
     setBusy(true);
     setError(null);
     try {
-      onSaved(await updateMasteryTopicMap(topic.path_id, draft.modules));
+      onSaved(
+        await updateMasteryTopicMap(topic.path_id, draft.modules, openingRevision),
+      );
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : t("Save failed"));
     } finally {

@@ -192,25 +192,55 @@ def test_effort_based_families_map_real_effort_to_adaptive_thinking() -> None:
         assert kwargs["max_tokens"] == 1024, model  # no budget headroom inflation
 
 
-@pytest.mark.parametrize(
-    "model",
-    [
-        "claude-opus-4-7",
-        "claude-opus-4-8",
-        "claude-opus-5",
-        "claude-sonnet-5",
-        "claude-haiku-5",
-        "claude-fable-5",
-        "claude-mythos-5",
-    ],
-)
+# https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration
 @pytest.mark.parametrize("effort", ["none", "minimal", "minimum"])
-def test_effort_based_families_omit_thinking_for_off_sentinels(model: str, effort: str) -> None:
-    provider = _provider()
-    kwargs = _kwargs_with_effort(provider, model, effort)
-    assert "thinking" not in kwargs
+@pytest.mark.parametrize(
+    "model", ["claude-opus-4-8", "claude-opus-5", "claude-sonnet-5", "claude-haiku-5-5"]
+)
+def test_off_is_sent_to_models_that_can_stop_thinking(model: str, effort: str) -> None:
+    """Opus 5, Sonnet 5 and Haiku 5.5 think when the field is left out."""
+    kwargs = _kwargs_with_effort(_provider(), model, effort)
+    assert kwargs["thinking"] == {"type": "disabled"}
+    assert "output_config" not in kwargs
     assert "temperature" not in kwargs
     assert "temperature" not in kwargs.get("extra_body", {})
+
+
+@pytest.mark.parametrize("effort", ["none", "minimal", "minimum"])
+@pytest.mark.parametrize("model", ["claude-fable-5-1", "claude-opus-5-6", "claude-sonnet-5-5"])
+def test_off_becomes_the_lowest_level_on_models_that_always_think(model: str, effort: str) -> None:
+    kwargs = _kwargs_with_effort(_provider(), model, effort)
+    assert kwargs["thinking"] == {"type": "adaptive"}
+    assert kwargs["output_config"] == {"effort": "low"}
+
+
+@pytest.mark.parametrize("effort", ["low", "medium", "high", "xhigh", "max"])
+def test_the_chosen_level_reaches_claude(effort: str) -> None:
+    kwargs = _kwargs_with_effort(_provider(), "claude-opus-5-6", effort)
+    assert kwargs["output_config"] == {"effort": effort}
+
+
+@pytest.mark.parametrize("effort", [None, "", "adaptive"])
+def test_no_level_leaves_claude_on_its_default(effort: str | None) -> None:
+    assert "output_config" not in _kwargs_with_effort(_provider(), "claude-opus-5-6", effort)
+
+
+@pytest.mark.parametrize(
+    "model,expected",
+    [("claude-opus-5-6", {"type": "auto"}), ("claude-haiku-5-5", {"type": "any"})],
+)
+def test_forced_tools_are_only_sent_where_claude_takes_them(model: str, expected: dict) -> None:
+    """https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools"""
+    kwargs = _provider()._build_kwargs(
+        messages=[{"role": "user", "content": "hi"}],
+        tools=[{"function": {"name": "t", "description": "", "parameters": {}}}],
+        model=model,
+        max_tokens=1024,
+        temperature=0.7,
+        reasoning_effort=None,
+        tool_choice="required",
+    )
+    assert kwargs["tool_choice"] == expected
 
 
 def test_older_models_keep_budget_tokens_thinking() -> None:

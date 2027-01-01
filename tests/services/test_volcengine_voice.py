@@ -1,5 +1,6 @@
 """Native wire contracts: auth, resource selection, streaming termination and ASR."""
 
+import asyncio
 import base64
 from copy import deepcopy
 import io
@@ -39,6 +40,59 @@ def tts(**kwargs):
 
 def event(code=0, data=None):
     return "data: " + json.dumps({"code": code, "data": data}) + "\n\n"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop_early", [False, True])
+async def test_streams_aligned_pcm_before_completion_and_closes(monkeypatch, stop_early):
+    release = asyncio.Event()
+    closed = asyncio.Event()
+
+    class AudioStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield event(data=base64.b64encode(b"123").decode()).encode()
+            await release.wait()
+            yield event(20000000, base64.b64encode(b"456").decode()).encode()
+
+        async def aclose(self):
+            closed.set()
+
+    requests = []
+
+    def handle(request):
+        params = json.loads(request.content)["req_params"]
+        requests.append(params["text"])
+        assert params["speaker"] == "zh_female_vv_uranus_bigtts"
+        assert params["audio_params"] == {"format": "pcm", "sample_rate": 24000, "speech_rate": 25}
+        return httpx.Response(200, stream=AudioStream())
+
+    transport(monkeypatch, handle)
+    config = tts(response_format="mp3", sample_rate=16000, speed=1.25)
+    stream = VolcengineTTSAdapter().stream_pcm("hello", config)
+    try:
+        async with asyncio.timeout(3):
+            assert await anext(stream) == b"12"
+        if not stop_early:
+            release.set()
+            assert [chunk async for chunk in stream] == [b"3456"]
+    finally:
+        await stream.aclose()
+    assert closed.is_set()
+    assert requests == ["hello"]
+    assert (config.response_format, config.sample_rate) == ("mp3", 16000)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "ending", ["", event(45000000), event(20000000, base64.b64encode(b"x").decode())]
+)
+async def test_stream_reports_truncation_or_failure_after_first_sample(monkeypatch, ending):
+    body = event(data=base64.b64encode(b"12").decode()) + ending
+    transport(monkeypatch, lambda _: httpx.Response(200, text=body))
+    stream = VolcengineTTSAdapter().stream_pcm("hello", tts())
+    assert await anext(stream) == b"12"
+    with pytest.raises(VoiceProviderError):
+        await anext(stream)
 
 
 @pytest.mark.asyncio
@@ -258,13 +312,24 @@ def test_native_full_endpoint_is_preserved_and_shared_base_is_derived(suffix, se
 
 
 @pytest.mark.asyncio
-async def test_preview_enforces_model_text_limit_before_sending():
-    from deeptutor.services.voice.preview import synthesize_preview
+async def test_preview_splits_text_over_the_model_limit(monkeypatch):
+    from deeptutor.services.voice import preview
 
-    with pytest.raises(ValueError, match="at most 200"):
-        await synthesize_preview(
-            catalog("groq", "canopylabs/orpheus-v1-english"), "p", "m", "x" * 201
-        )
+    spoken = []
+
+    class Adapter:
+        async def synthesize(self, text, config):
+            spoken.append(text)
+            return b"\xff\xfb\x90\x00" + text.encode(), "audio/mpeg"
+
+    monkeypatch.setattr(preview, "get_tts_adapter", lambda name: Adapter())
+    text = "One short sentence. " * 15
+    audio, content_type = await preview.synthesize_preview(
+        catalog("groq", "canopylabs/orpheus-v1-english"), "p", "m", text
+    )
+    assert content_type == "audio/mpeg" and audio
+    assert len(spoken) == 2 and all(len(piece) <= 200 for piece in spoken)
+    assert " ".join(spoken) == text.strip()
 
 
 def test_native_speech_credentials_and_model_options_survive_catalog_save(tmp_path):

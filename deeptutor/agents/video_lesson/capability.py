@@ -16,6 +16,11 @@ from deeptutor.i18n import StatusI18n
 from deeptutor.runtime.agentic.usage import UsageTracker
 from deeptutor.runtime.bootstrap.builtin_capabilities import builtin_capability_manifest
 from deeptutor.runtime.stream_bus import StreamBus
+from deeptutor.services.llm.exceptions import (
+    LLMOperationPaused,
+    LLMProviderTransportError,
+    LLMTimeoutError,
+)
 
 MAX_ATTEMPTS = 4
 # Rounds of "your layout collides here" feedback after a lesson already builds.
@@ -40,7 +45,7 @@ class VideoLessonCapability(TurnCapability):
 
         llm_config = get_llm_config()
         usage = UsageTracker(model=getattr(llm_config, "model", None))
-        i18n = StatusI18n(self.name, context.language, module="video_lesson")
+        i18n = StatusI18n(self.name, context.status_language, module="video_lesson")
         paths = get_path_service()
         turn_id = str(context.metadata.get("turn_id", "") or context.session_id or "video-lesson")
         base_dir = paths.get_agent_dir("video_lesson") / turn_id
@@ -53,7 +58,9 @@ class VideoLessonCapability(TurnCapability):
             language=context.language,
         )
         writer.set_trace_callback(self._build_trace_bridge(stream, i18n))
-        writer.start(user_input=context.user_message, history=history)
+        writer.start(
+            user_input=context.user_message, history=history, attachments=context.attachments
+        )
         # Fixes edit a lesson that already exists; the fast task model does them in a
         # fraction of the main model's time. Without one, the main writer fixes too.
         fixer = (
@@ -84,10 +91,32 @@ class VideoLessonCapability(TurnCapability):
                         source=self.name,
                         stage="code_generation",
                     )
-                    draft = await (writer if attempt == 1 else fixer).write(attempt=attempt)
+                    try:
+                        draft = await (writer if attempt == 1 else fixer).write(attempt=attempt)
+                    except (LLMProviderTransportError, LLMTimeoutError, TimeoutError) as exc:
+                        if good is None or isinstance(exc, LLMOperationPaused):
+                            raise
+                        attempts.append(
+                            {
+                                "attempt": attempt,
+                                "stage": "repair_interrupted",
+                                "errors": [type(exc).__name__],
+                            }
+                        )
+                        await stream.progress(
+                            message=i18n.t(
+                                "repair_interrupted",
+                                "Layout repair interrupted. Keeping the last playable lesson; overlaps may remain.",
+                            ),
+                            source=self.name,
+                            stage="code_generation",
+                        )
+                        draft = None
                     # A new draft has no build yet, even when the preceding attempt succeeded.
                     build = None
                 timings["code_generation"] += round(time.perf_counter() - started, 3)
+                if draft is None:
+                    break
                 if not draft.code:
                     attempts.append(
                         {"attempt": attempt, "stage": "parse", "errors": ["no ```tsx block"]}

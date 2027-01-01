@@ -60,19 +60,45 @@ def _decode_first_json_object(text: str) -> dict[str, Any] | None:
     if not stripped:
         return None
 
-    starts = [0]
-    brace_index = stripped.find("{")
-    if brace_index > 0:
-        starts.append(brace_index)
-
-    for start in starts:
+    pos = 0
+    while (start := stripped.find("{", pos)) != -1:
         try:
             parsed, _end = decoder.raw_decode(stripped[start:])
         except json.JSONDecodeError:
+            # The brace group is prose, not JSON: anything object-shaped
+            # nested inside it is an example, not the answer, so resume
+            # after its matching brace instead of inside it.
+            pos = _after_brace_group(stripped, start)
             continue
         if isinstance(parsed, dict):
             return parsed
+        pos = start + 1
     return None
+
+
+def _after_brace_group(text: str, start: int) -> int:
+    """The index just past the brace matching the `{` at `start` (or len(text))."""
+    depth = 0
+    in_string = False
+    escaped = False
+    for index in range(start, len(text)):
+        char = text[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return index + 1
+    return len(text)
 
 
 __all__ = ["extract_json_object"]

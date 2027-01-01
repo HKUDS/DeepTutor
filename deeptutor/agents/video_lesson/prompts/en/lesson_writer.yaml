@@ -94,7 +94,6 @@ user_template: |
   Earlier conversation (may be empty):
   {history}
 
-  Lesson language: English.
 
 retry_template: |
   The host's check failed (stage: {stage}):

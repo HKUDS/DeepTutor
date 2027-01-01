@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { writingMarkBackground, writingMarkSpans, type LocatedWritingMark } from '@/app/(workspace)/learning/language/writing/writing-marks'
+import { writingMarkBackground, writingMarkSpans, type LocatedWritingMark } from '@/app/(shell)/(workspace)/learning/language/writing/writing-marks'
 
 const draft = 'abcdefghij'
 

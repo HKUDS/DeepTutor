@@ -1,4 +1,4 @@
-import { app, BrowserWindow, WebContentsView, Menu, ipcMain, shell, dialog, session, nativeTheme } from 'electron';
+import { app, BrowserWindow, WebContentsView, Menu, Tray, ipcMain, shell, dialog, session, nativeImage, nativeTheme, screen } from 'electron';
 import { fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { watch } from 'node:fs';
@@ -9,8 +9,10 @@ import { installBundle, bundleConfig, startupRuntime } from './bundles.mjs';
 import { externalURL } from './config.mjs';
 import { mountFileMenu } from './file-menu.mjs';
 import { resolveLanguage, translate } from './i18n.mjs';
-import { WINDOWS, agentMarker, edition, targetId } from './platform.mjs';
+import { WINDOWS, LINUX, agentMarker, edition, targetId } from './platform.mjs';
 import { createContentZoom } from './content-zoom.mjs';
+import { minWindowSize, restoreWindowBounds } from './window-bounds.mjs';
+import { createWindowTray } from './window-tray.mjs';
 import { killTree, withinTime } from './processes.mjs';
 
 app.setName('Open DeepTutor');
@@ -26,14 +28,16 @@ app.setPath('userData', userRoot);
 const runtimeHome = path.join(userRoot, 'workspace');
 const logPath = path.join(userRoot, 'logs/runtime.log');
 const activeFile = path.join(userRoot, 'active.json');
+const windowStateFile = path.join(userRoot, 'window-state.json');
 const zoomFile = path.join(userRoot, 'content-zoom.json');
+const trayFile = path.join(userRoot, 'window-tray.json');
 const transactionFile = path.join(userRoot, 'upgrade.json');
 // DeepTutor's own Settings page writes the interface language and theme here.
 const interfaceFile = path.join(runtimeHome, 'data/user/settings/interface.json');
 const seed = app.isPackaged ? path.join(process.resourcesPath, 'seed/runtime.json') : path.join(sourceDirectory, '../.local', targetId(), 'seed/runtime.json');
 const publicKey = await readFile(path.join(sourceDirectory, '../assets/runtime-public.pem'), 'utf8');
-// macOS draws its 44px bar under the traffic lights; Windows uses a 38px WCO bar matching the sidebar tone.
-const HEADER_HEIGHT = WINDOWS ? 38 : 44;
+// The native macOS and Linux frames already exclude the title bar from the content bounds.
+const HEADER_HEIGHT = WINDOWS ? 38 : 0;
 // Once loaded, solid themes use the sampled sidebar color. The glass gradient
 // keeps the fallback color for the window chrome.
 const PALETTE_BACKGROUND = WINDOWS
@@ -41,9 +45,12 @@ const PALETTE_BACKGROUND = WINDOWS
   : { snow: '#ffffff', light: '#faf8f5', dark: '#161618', glass: '#0e0d1a' };
 const OVERLAY_SYMBOL = { light: '#27272a', dark: '#e4e4e7', glass: '#e9e7f5' };
 const CONTENT_LOAD_TIMEOUT_MS = 60000;
+const INTERFACE_SYNC_TIMEOUT_MS = 2000;
 let contentZoom;
 let zoomWrite = Promise.resolve();
-
+let windowTray;
+let trayWrite = Promise.resolve();
+let closeToTray = false;
 let window;
 let view;
 let contentVisible = false;
@@ -55,6 +62,8 @@ const PRIMARY_LANGUAGES = [
 ];
 
 const MORE_LANGUAGES = [
+  { code: 'zh-tw', label: '繁體中文' },
+  { code: 'es', label: 'Español' },
   { code: 'fr', label: 'Français' },
   { code: 'de', label: 'Deutsch' },
   { code: 'ja', label: '日本語' },
@@ -66,6 +75,7 @@ const MORE_LANGUAGES = [
   { code: 'tr', label: 'Türkçe' },
   { code: 'it', label: 'Italiano' },
   { code: 'hu', label: 'Magyar' },
+  { code: 'ru', label: 'Русский' },
 ];
 
 const SUPPORTED_LANGUAGES = new Set([
@@ -84,10 +94,19 @@ let ui = {
   palette: 'snow',
   chromeBg: null,
   uiLayout: 'modern',
+  hasSavedLanguage: false,
+  hasSavedTheme: false,
 };
 let chromeSyncTimer;
+let chromeSyncGeneration = 0;
 let interfaceWatcher;
 let interfaceTimer;
+let windowStateTimer;
+let windowStateSnapshot;
+let windowStateWrite = Promise.resolve();
+let layoutTimer;
+let displaySyncTimer;
+let displayClampPending = false;
 let menuPopups;
 let busy = false;
 let quitting = false;
@@ -111,7 +130,52 @@ function coreVersion() {
   return active?.manifest.coreVersion ?? app.getVersion();
 }
 
+function defaultWindowBounds() {
+  const { workArea } = screen.getPrimaryDisplay();
+  const { minWidth, minHeight } = minWindowSize(workArea);
+  const width = Math.min(1360, Math.max(minWidth, Math.round(workArea.width * 0.86)), workArea.width);
+  const height = Math.min(900, Math.max(minHeight, Math.round(workArea.height * 0.86)), workArea.height);
+  return {
+    x: Math.round(workArea.x + (workArea.width - width) / 2),
+    y: Math.round(workArea.y + (workArea.height - height) / 2),
+    width,
+    height,
+    maximized: false,
+  };
+}
+
+function resolveWindowBounds(saved) {
+  if (!saved || ![saved.x, saved.y, saved.width, saved.height].every(Number.isFinite)) {
+    return defaultWindowBounds();
+  }
+  const restored = restoreWindowBounds(saved, screen.getAllDisplays()) ?? defaultWindowBounds();
+  return { ...restored, maximized: saved.maximized === true };
+}
+
+function persistWindowState(immediate = false) {
+  if (!WINDOWS || !window || window.isDestroyed() || (quitting && !immediate)) return windowStateWrite;
+  const minimized = window.isMinimized();
+  const fullscreen = window.isFullScreen();
+  if (!minimized && !fullscreen) {
+    windowStateSnapshot = { ...window.getNormalBounds(), maximized: window.isMaximized() };
+  } else if (immediate && minimized && !fullscreen) {
+    // Win32 clears isMaximized() on minimize, but still exposes the normal bounds.
+    windowStateSnapshot = { ...window.getNormalBounds(), maximized: windowStateSnapshot?.maximized === true };
+  }
+  if (!immediate && (minimized || fullscreen)) return windowStateWrite;
+  clearTimeout(windowStateTimer);
+  const payload = windowStateSnapshot;
+  if (!payload) return windowStateWrite;
+  const write = () => {
+    windowStateWrite = windowStateWrite.then(() => writeJSON(windowStateFile, payload)).catch(console.error);
+  };
+  if (immediate) write();
+  else windowStateTimer = setTimeout(write, 300);
+  return windowStateWrite;
+}
+
 function currentChromeBackground() {
+  if (process.platform === 'darwin') return ui.theme === 'dark' ? '#202023' : '#f5f5f7';
   if (!WINDOWS) return ui.theme === 'dark' ? '#161618' : '#ffffff';
   return ui.chromeBg || PALETTE_BACKGROUND[ui.palette] || PALETTE_BACKGROUND.snow;
 }
@@ -133,6 +197,7 @@ function snapshot() {
     message: failed ? t('errorBody') : state.step ? t(state.step) : '',
     detail: failed ? state.message ?? '' : '',
     tagline: t('tagline'), slowHint: t('slowHint'), retry: t('retry'), logs: t('logs'),
+    minimizeToTray: WINDOWS ? t('minimizeToTray') : undefined,
     edition: `${EDITION.full} v${coreVersion()}`,
     menus: [
       { id: 'app', label: 'Open DeepTutor' },
@@ -155,6 +220,14 @@ function status(next) {
 
 function normalizeAppLanguage(value) {
   const code = String(value ?? '').trim().toLowerCase().replaceAll('_', '-');
+  if (
+    code === 'zh-tw' ||
+    code === 'zh-hk' ||
+    code === 'zh-mo' ||
+    code.startsWith('zh-hant')
+  ) {
+    return 'zh-tw';
+  }
   const base = code.split('-', 1)[0];
   if (base === 'cn') return 'zh';
   if (base === 'ua') return 'uk';
@@ -176,15 +249,27 @@ function resolveChromeTheme(preference) {
   return palette === 'dark' || palette === 'glass' ? 'dark' : 'light';
 }
 
+function resolveMacTheme(preference) {
+  const source = preference === 'system' ? 'system' : resolveChromeTheme(preference);
+  if (nativeTheme.themeSource !== source) nativeTheme.themeSource = source;
+  return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+}
+
 async function readInterface() {
   let saved;
   try { saved = await readJSON(interfaceFile) ?? {}; }
   catch { return ui; } // A half-written or hand-edited file keeps the current choice.
+  if (process.platform === 'darwin') {
+    const themePreference = normalizeThemePreference(saved.theme);
+    return { ...ui, language: resolveLanguage(saved.language), themePreference, theme: resolveMacTheme(themePreference) };
+  }
   if (!WINDOWS) {
     const dark = saved.theme === 'dark' || (saved.theme === 'system' && nativeTheme.shouldUseDarkColors);
     return { ...ui, language: resolveLanguage(saved.language), theme: dark ? 'dark' : 'light' };
   }
-  const language = normalizeAppLanguage(saved.language);
+  const hasSavedLanguage = typeof saved.language === 'string' && saved.language.trim().length > 0;
+  const hasSavedTheme = VALID_THEME_SET.has(saved.theme);
+  const language = hasSavedLanguage ? normalizeAppLanguage(saved.language) : ui.language;
   const themePreference = normalizeThemePreference(saved.theme);
   const palette = resolvePalette(themePreference);
   return {
@@ -194,6 +279,8 @@ async function readInterface() {
     palette,
     theme: resolveChromeTheme(themePreference),
     chromeBg: palette === ui.palette ? ui.chromeBg : null,
+    hasSavedLanguage,
+    hasSavedTheme,
   };
 }
 
@@ -209,24 +296,98 @@ function applyThemeChrome() {
 }
 
 async function refreshInterface() {
-  const next = await readInterface();
+  updateInterface(await readInterface());
+}
+
+async function syncViewInterfaceStorage(
+  contents,
+  { forceLanguage = false, forceTheme = false, timeoutMs = INTERFACE_SYNC_TIMEOUT_MS } = {},
+) {
+  if (!WINDOWS || !contents || contents.isDestroyed()) return;
+  const language = ui.language;
+  const pref = ui.themePreference;
+  try {
+    await withinTime(contents.executeJavaScript(`(() => {
+    try {
+      const forceLang = ${JSON.stringify(Boolean(forceLanguage))};
+      const nextLang = ${JSON.stringify(language)};
+      if (forceLang || !localStorage.getItem('deeptutor-language')) {
+        if (localStorage.getItem('deeptutor-language') !== nextLang) {
+          localStorage.setItem('deeptutor-language', nextLang);
+          window.dispatchEvent(new CustomEvent('deeptutor:language', { detail: { language: nextLang, source: 'desktop' } }));
+        }
+      }
+      const forceTheme = ${JSON.stringify(Boolean(forceTheme))};
+      const nextPref = ${JSON.stringify(pref)};
+      if (forceTheme || !localStorage.getItem('deeptutor-theme')) {
+        const resolved = nextPref === 'system'
+          ? (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'snow')
+          : nextPref;
+        const html = document.documentElement;
+        html.classList.remove('dark', 'theme-glass', 'theme-snow');
+        if (resolved === 'dark') html.classList.add('dark');
+        else if (resolved === 'glass') html.classList.add('dark', 'theme-glass');
+        else if (resolved === 'snow') html.classList.add('theme-snow');
+        if (localStorage.getItem('deeptutor-theme') !== nextPref) {
+          localStorage.setItem('deeptutor-theme', nextPref);
+        }
+        window.dispatchEvent(new CustomEvent('deeptutor:theme', { detail: { theme: nextPref } }));
+      }
+    } catch {}
+  })()`), timeoutMs, `Interface preference sync did not finish within ${timeoutMs} ms.`);
+  } catch { /* Best-effort sync must not block view reveal or chrome color sampling. */ }
+}
+
+function updateInterface(next) {
+  const languageChanged = next.language !== ui.language;
+  const themePrefChanged = next.themePreference !== ui.themePreference;
   const paletteChanged = next.palette !== ui.palette;
   if (
-    next.language === ui.language
+    !languageChanged
     && next.theme === ui.theme
-    && next.themePreference === ui.themePreference
+    && !themePrefChanged
     && !paletteChanged
   ) return;
   ui = next;
+  chromeSyncGeneration += 1;
   buildMenu();
   applyThemeChrome();
   publish();
+  if (WINDOWS && webViewReady() && (languageChanged || themePrefChanged)) {
+    void syncViewInterfaceStorage(view.webContents, {
+      forceLanguage: languageChanged && next.hasSavedLanguage,
+      forceTheme: themePrefChanged && next.hasSavedTheme,
+    }).finally(() => {
+      if (paletteChanged || themePrefChanged) scheduleChromeColorSync(120);
+    });
+    return;
+  }
   if (paletteChanged) scheduleChromeColorSync(120);
 }
 
+function colorMatchesPalette(hex, palette, theme, attempt) {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  if (theme === 'dark') return luminance < 0.5;
+  if (luminance < 0.5) return false;
+  // Warm cream ('light', #f5f2ea) has r > b; keep retrying past a neutral #f7f7f8 snow flash.
+  if (palette === 'light' && attempt < 8) return r - b >= 5;
+  return true;
+}
+
 /** Sample the composited sidebar color below the title bar to avoid a seam. */
-async function syncChromeColorFromView() {
-  if (!WINDOWS || !webViewReady()) return;
+async function syncChromeColorFromView(attempt = 0, generation = chromeSyncGeneration) {
+  if (!WINDOWS || !webViewReady() || generation !== chromeSyncGeneration) return;
+  if (ui.palette === 'glass') {
+    if (ui.chromeBg !== null) {
+      ui = { ...ui, chromeBg: null };
+      applyThemeChrome();
+      publish();
+    }
+    return;
+  }
   try {
     const hex = await view.webContents.executeJavaScript(`(() => {
       const parse = value => {
@@ -258,7 +419,15 @@ async function syncChromeColorFromView() {
       if (!acc) return null;
       return '#' + acc.map(v => v.toString(16).padStart(2, '0')).join('');
     })()`);
-    const nextBg = typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex) ? hex : null;
+    if (generation !== chromeSyncGeneration || !webViewReady()) return;
+    if (ui.palette === 'glass') return;
+    const validHex = typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex) ? hex : null;
+    const matched = Boolean(validHex && colorMatchesPalette(validHex, ui.palette, ui.theme, attempt));
+    // Reject pre-hydration flashes whose polarity or palette mismatches, and retry once hydrated.
+    if (validHex && !matched && attempt < 8) {
+      scheduleChromeColorSync(180, attempt + 1, generation);
+    }
+    const nextBg = matched ? validHex : null;
     if (nextBg === ui.chromeBg) return;
     ui = { ...ui, chromeBg: nextBg };
     applyThemeChrome();
@@ -266,9 +435,10 @@ async function syncChromeColorFromView() {
   } catch { /* Ignore a sample interrupted by navigation. */ }
 }
 
-function scheduleChromeColorSync(delay = 80) {
+function scheduleChromeColorSync(delay = 80, attempt = 0, generation = undefined) {
   clearTimeout(chromeSyncTimer);
-  chromeSyncTimer = setTimeout(() => void syncChromeColorFromView(), delay);
+  const targetGeneration = attempt === 0 || generation === undefined ? ++chromeSyncGeneration : generation;
+  chromeSyncTimer = setTimeout(() => void syncChromeColorFromView(attempt, targetGeneration), delay);
 }
 
 function webViewReady() {
@@ -304,6 +474,7 @@ async function syncPreferencesFromView() {
 
     const prevTheme = ui.theme;
     ui = {
+      ...ui,
       language: nextLanguage,
       theme: nextTheme,
       themePreference: nextThemePref,
@@ -347,8 +518,8 @@ async function writeInterfacePreference(patch) {
 
 async function applyLanguagePreference(nextLanguage) {
   const language = normalizeAppLanguage(nextLanguage);
-  if (ui.language !== language) {
-    ui = { ...ui, language };
+  if (ui.language !== language || !ui.hasSavedLanguage) {
+    ui = { ...ui, language, hasSavedLanguage: true };
     buildMenu();
     publish();
   }
@@ -364,9 +535,10 @@ async function applyLanguagePreference(nextLanguage) {
 
 async function applyThemePreference(nextPreference) {
   const themePreference = normalizeThemePreference(nextPreference);
+  const theme = process.platform === 'darwin' ? resolveMacTheme(themePreference) : resolveChromeTheme(themePreference);
   const palette = resolvePalette(themePreference);
-  const theme = resolveChromeTheme(themePreference);
-  ui = { ...ui, themePreference, palette, theme, chromeBg: null };
+  chromeSyncGeneration += 1;
+  ui = { ...ui, themePreference, palette, theme, chromeBg: null, hasSavedTheme: true };
   buildMenu();
   applyThemeChrome();
   publish();
@@ -416,6 +588,14 @@ function openSettingsPage() {
   view.webContents.focus();
 }
 
+function showWindow() {
+  if (quitting || !window || window.isDestroyed()) return;
+  if (WINDOWS && window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+  if (WINDOWS) scheduleLayout();
+}
+
 function toggleAlwaysOnTop() {
   if (!window || window.isDestroyed()) return;
   window.setAlwaysOnTop(!window.isAlwaysOnTop());
@@ -436,6 +616,7 @@ function watchInterface() {
 
 function hideContent() {
   clearTimeout(chromeSyncTimer);
+  chromeSyncGeneration += 1;
   contentVisible = false;
   const current = view;
   view = undefined;
@@ -449,9 +630,51 @@ function hideContent() {
 }
 
 function layout() {
-  if (!view || !window) return;
+  if (!view || !window || window.isDestroyed() || window.isMinimized()) return;
   const bounds = window.getContentBounds();
-  view.setBounds({ x: 0, y: HEADER_HEIGHT, width: bounds.width, height: Math.max(1, bounds.height - HEADER_HEIGHT) });
+  if (bounds.width <= 0 || bounds.height <= HEADER_HEIGHT) return;
+  view.setBounds({
+    x: 0,
+    y: HEADER_HEIGHT,
+    width: bounds.width,
+    height: bounds.height - HEADER_HEIGHT,
+  });
+}
+
+function scheduleLayout() {
+  layout();
+  clearTimeout(layoutTimer);
+  // Catch post-animation / post-DPI-change final bounds on Windows.
+  layoutTimer = setTimeout(layout, 60);
+}
+
+function scheduleDisplayConstraints({ clampPosition = false } = {}) {
+  // A topology change must survive minimize/maximize/fullscreen until normal bounds are editable.
+  displayClampPending ||= clampPosition;
+  clearTimeout(displaySyncTimer);
+  // Win32 can ignore setBounds until the native restore transition has settled.
+  displaySyncTimer = setTimeout(() => { syncDisplayConstraints(); persistWindowState(); }, 60);
+}
+
+function syncDisplayConstraints() {
+  if (!window || window.isDestroyed() || window.isMinimized()) return;
+  const currentBounds = window.getBounds();
+  const display = screen.getDisplayMatching(currentBounds);
+  const { workArea } = display;
+  const { minWidth, minHeight } = minWindowSize(workArea);
+  window.setMinimumSize(minWidth, minHeight);
+
+  if (displayClampPending && !window.isMaximized() && !window.isFullScreen()) {
+    displayClampPending = false;
+    const width = Math.min(workArea.width, Math.max(minWidth, currentBounds.width));
+    const height = Math.min(workArea.height, Math.max(minHeight, currentBounds.height));
+    const x = Math.min(Math.max(currentBounds.x, workArea.x), workArea.x + workArea.width - width);
+    const y = Math.min(Math.max(currentBounds.y, workArea.y), workArea.y + workArea.height - height);
+    if (x !== currentBounds.x || y !== currentBounds.y || width !== currentBounds.width || height !== currentBounds.height) {
+      window.setBounds({ x, y, width, height });
+    }
+  }
+  scheduleLayout();
 }
 
 async function openContent(ready, installed) {
@@ -498,15 +721,26 @@ async function openContent(ready, installed) {
   // The splash waits for this load, so a load that never settles must still end in Retry.
   await withinTime(content.loadURL(new URL('/chat', ready.url).href), CONTENT_LOAD_TIMEOUT_MS,
     `The learning space did not finish loading within ${CONTENT_LOAD_TIMEOUT_MS / 1000} seconds.`);
-  if (WINDOWS && !content.isDestroyed()) void content.setVisualZoomLevelLimits(1, 1).catch(() => {});
-  if (view === nextView && !quitting) {
+  if (WINDOWS && !content.isDestroyed()) {
+    void content.setVisualZoomLevelLimits(1, 1).catch(() => {});
+    await syncViewInterfaceStorage(content, {
+      forceLanguage: ui.hasSavedLanguage,
+      forceTheme: ui.hasSavedTheme,
+    });
+  }
+  if (view === nextView && !quitting && !content.isDestroyed()) {
     layout();
     nextView.setVisible(true);
     contentVisible = true;
     status(ready);
     content.focus();
-    if (WINDOWS) buildMenu();
+    if (WINDOWS) {
+      buildMenu();
+      scheduleChromeColorSync(120);
+    }
+    return true;
   }
+  return false;
 }
 
 function trustedShell(event) {
@@ -573,6 +807,13 @@ async function recoverInterruptedUpgrade() {
   await writeJSON(transactionFile, { ...transaction, phase: 'recovered' });
 }
 
+async function openAndActivate(ready, installed, transaction) {
+  if (!await openContent(ready, installed) || quitting) return false;
+  await writeJSON(activeFile, installed.manifest);
+  if (transaction) await writeJSON(transactionFile, { ...transaction, phase: 'complete' });
+  return true;
+}
+
 async function logStartupFailure(error) {
   // Bundle extraction can fail before the supervisor creates the runtime log.
   console.error(error);
@@ -630,11 +871,9 @@ async function boot() {
     }
     const ready = await launchRuntime(active);
     if (quitting) return;
-    await writeJSON(activeFile, active.manifest);
-    if (transaction) await writeJSON(transactionFile, { ...transaction, phase: 'complete' });
     watchInterface();
     await refreshInterface();
-    await openContent(ready, active);
+    await openAndActivate(ready, active, transaction);
   } catch (error) {
     if (quitting) return;
     await logStartupFailure(error);
@@ -674,9 +913,7 @@ async function installUpdate() {
     transaction = { phase: 'testing', previous: active.manifest, candidate: next.manifest, backup };
     await writeJSON(transactionFile, transaction);
     const ready = await launchRuntime(next);
-    await openContent(ready, next);
-    await writeJSON(activeFile, next.manifest);
-    await writeJSON(transactionFile, { ...transaction, phase: 'complete' });
+    if (!await openAndActivate(ready, next, transaction)) return;
     active = next;
     buildMenu();
     publish();
@@ -714,13 +951,19 @@ function buildMenu() {
         { type: 'separator' },
         { role: 'quit', label: t('quit') },
       ]
-    : [
-        about,
-        { type: 'separator' },
-        { role: 'hide', label: t('hide') }, { role: 'hideOthers', label: t('hideOthers') }, { role: 'unhide', label: t('showAll') },
-        { type: 'separator' },
-        { role: 'quit', label: t('quit') },
-      ];
+    : LINUX
+      ? [
+          about,
+          { type: 'separator' },
+          { role: 'quit', label: t('quit') },
+        ]
+      : [
+          about,
+          { type: 'separator' },
+          { role: 'hide', label: t('hide') }, { role: 'hideOthers', label: t('hideOthers') }, { role: 'unhide', label: t('showAll') },
+          { type: 'separator' },
+          { role: 'quit', label: t('quit') },
+        ];
 
   const activeMoreLang = MORE_LANGUAGES.find(item => item.code === ui.language);
   const preferencesSubmenu = [
@@ -814,6 +1057,24 @@ function buildMenu() {
   ];
 
   if (WINDOWS) {
+    if (windowTray && !quitting) {
+      // Refresh a one-off tray's menu without opting in to close-to-tray.
+      windowTray.update(closeToTray || (windowTray.available() && !window.isVisible()), t);
+      if (!windowTray.available()) closeToTray = false;
+    }
+    preferencesSubmenu.push(
+      { type: 'separator' },
+      {
+        label: t('closeToTray'), type: 'checkbox', checked: closeToTray,
+        click: item => {
+          if (quitting) return;
+          closeToTray = item.checked;
+          buildMenu();
+          const preference = { closeToTray };
+          trayWrite = trayWrite.then(() => writeJSON(trayFile, preference)).catch(console.error);
+        },
+      },
+    );
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       { label: 'Open DeepTutor', submenu: appSubmenu },
       { label: t('preferences'), submenu: preferencesSubmenu },
@@ -839,10 +1100,12 @@ function buildMenu() {
       { role: 'cut', label: t('cut') }, { role: 'copy', label: t('copy') }, { role: 'paste', label: t('paste') },
       { role: 'selectAll', label: t('selectAll') },
     ];
-    const windowSubmenu = [
-      { role: 'minimize', label: t('minimize') }, { role: 'zoom', label: t('zoom') },
-      { type: 'separator' }, { role: 'front', label: t('front') },
-    ];
+    const windowSubmenu = LINUX
+      ? [{ role: 'minimize', label: t('minimize') }]
+      : [
+          { role: 'minimize', label: t('minimize') }, { role: 'zoom', label: t('zoom') },
+          { type: 'separator' }, { role: 'front', label: t('front') },
+        ];
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       { label: 'Open DeepTutor', submenu: appSubmenu },
       { label: t('edit'), submenu: editSubmenu },
@@ -855,27 +1118,42 @@ function buildMenu() {
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 else {
-  app.on('second-instance', () => { window?.show(); window?.focus(); });
+  let shellReady = process.platform !== 'darwin';
+  app.on('second-instance', () => {
+    if (shellReady) showWindow();
+  });
   app.on('before-quit', event => {
     if (exitAllowed) return;
     event.preventDefault();
     if (quitting) return;
     quitting = true;
+    windowTray?.destroy();
     status({ phase: 'stopping', step: 'stopping' });
-    void Promise.all([zoomWrite, stopWorker()]).finally(() => { exitAllowed = true; app.quit(); });
+    void Promise.all([persistWindowState(true), zoomWrite, trayWrite, stopWorker()]).finally(() => {
+      exitAllowed = true;
+      app.quit();
+    });
   });
   app.on('window-all-closed', () => app.quit());
   // Electron waits for ESM evaluation before emitting ready; do not await ready
   // at module scope or the packaged application deadlocks before its first window.
   app.whenReady().then(async () => {
   if (WINDOWS) {
+    closeToTray = (await readJSON(trayFile).catch(() => null))?.closeToTray === true;
     const saved = await readJSON(zoomFile).catch(() => null);
     contentZoom = createContentZoom(saved?.factor, factor => {
       zoomWrite = zoomWrite.then(() => writeJSON(zoomFile, { factor })).catch(console.error);
     });
   }
   ui = await readInterface();
-  nativeTheme.on('updated', () => void refreshInterface());
+  nativeTheme.on('updated', () => {
+    if (process.platform !== 'darwin') {
+      void refreshInterface();
+    } else if (ui.themePreference === 'system' && nativeTheme.themeSource === 'system') {
+      // An appearance event can also come from setting themeSource before the preference is saved.
+      updateInterface({ ...ui, theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light' });
+    }
+  });
   const coreSession = session.fromPartition('persist:deeptutor');
   // The web UI reads this marker to name the client, e.g. "Open DeepTutor for MacOS with Apple Silicon".
   coreSession.setUserAgent(`${coreSession.getUserAgent()} ${agentMarker(app.getVersion())}`);
@@ -886,22 +1164,97 @@ else {
     const result = await dialog.showMessageBox(window, { type: 'question', message: t('mediaPrompt'), buttons: [t('deny'), t('allow')], defaultId: 0, cancelId: 0 });
     callback(result.response === 1);
   });
+  const initialBounds = WINDOWS ? resolveWindowBounds(await readJSON(windowStateFile).catch(() => null)) : null;
+  const size = initialBounds
+    ? { x: initialBounds.x, y: initialBounds.y, width: initialBounds.width, height: initialBounds.height,
+        ...minWindowSize(screen.getDisplayMatching(initialBounds).workArea) }
+    : { width: 1360, height: 920, minWidth: 900, minHeight: 620 };
   window = new BrowserWindow({
-    title: 'Open DeepTutor', width: 1360, height: 920, minWidth: 900, minHeight: 620,
+    show: shellReady,
+    title: 'Open DeepTutor', ...size,
     backgroundColor: currentChromeBackground(),
     ...(WINDOWS
       ? { titleBarStyle: 'hidden', titleBarOverlay: titleBarOverlayOptions(ui.theme) }
-      : { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 16 } }),
+      : {}),
     webPreferences: { preload: path.join(sourceDirectory, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   if (WINDOWS) {
+    windowTray = createWindowTray({
+      window, showWindow, quit: () => app.quit(),
+      createTray() {
+        const image = nativeImage.createFromPath(path.join(sourceDirectory, '../assets/icon.ico'));
+        if (image.isEmpty()) throw new Error('Missing Windows tray icon');
+        return new Tray(image);
+      },
+      buildMenu: items => Menu.buildFromTemplate(items),
+    });
+    window.on('show', () => {
+      if (!closeToTray) windowTray.destroy();
+    });
     window.webContents.setZoomMode('disabled');
     window.webContents.setZoomFactor(1);
   }
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  window.on('resize', layout);
-  window.on('close', event => { if (!exitAllowed) { event.preventDefault(); app.quit(); } });
+  if (WINDOWS) {
+    // Apply outer bounds after creation: Win32 adjusts constructor dimensions
+    // for native frame metrics on fractional-DPI displays.
+    const bounds = { x: size.x, y: size.y, width: size.width, height: size.height };
+    window.setBounds(bounds);
+    const measured = window.getNormalBounds();
+    if (measured.width !== size.width || measured.height !== size.height) {
+      // Avoid accumulating a pixel of fractional-DPI rounding on every relaunch.
+      window.setBounds({ ...bounds,
+        width: Math.max(size.minWidth, size.width + size.width - measured.width),
+        height: Math.max(size.minHeight, size.height + size.height - measured.height),
+      });
+    }
+    windowStateSnapshot = { ...window.getNormalBounds(), maximized: initialBounds.maximized };
+    if (initialBounds.maximized) window.maximize();
+    const syncLayoutAndState = () => {
+      scheduleLayout();
+      persistWindowState();
+    };
+    window.on('resize', syncLayoutAndState);
+    window.on('move', () => persistWindowState());
+    window.on('moved', () => scheduleDisplayConstraints());
+    window.on('maximize', syncLayoutAndState);
+    window.on('unmaximize', () => scheduleDisplayConstraints());
+    window.on('restore', () => scheduleDisplayConstraints());
+    window.on('enter-full-screen', scheduleLayout);
+    window.on('leave-full-screen', () => scheduleDisplayConstraints());
+
+    const onDisplayChanged = () => scheduleDisplayConstraints({ clampPosition: true });
+    screen.on('display-metrics-changed', onDisplayChanged);
+    screen.on('display-removed', onDisplayChanged);
+    // A query can be cancelled. Only a confirmed session end bypasses normal
+    // close handling, and Windows may terminate us without emitting before-quit.
+    window.once('session-end', () => {
+      quitting = true;
+      exitAllowed = true;
+      windowTray.destroy();
+      void stopWorker();
+    });
+    window.once('closed', () => {
+      windowTray.destroy();
+      clearTimeout(layoutTimer);
+      clearTimeout(windowStateTimer);
+      clearTimeout(displaySyncTimer);
+      screen.off('display-metrics-changed', onDisplayChanged);
+      screen.off('display-removed', onDisplayChanged);
+    });
+  } else {
+    window.on('resize', layout);
+    if (process.platform === "darwin") {
+      window.on("enter-full-screen", layout);
+      window.on("leave-full-screen", layout);
+    }
+  }
+  window.on('close', event => {
+    if (exitAllowed) return;
+    event.preventDefault();
+    if (!quitting && (!closeToTray || !windowTray?.hide())) app.quit();
+  });
   ipcMain.on('desktop:status-sync', event => {
     trustedShell(event);
     event.returnValue = snapshot();
@@ -909,6 +1262,9 @@ else {
   for (const [channel, handler] of Object.entries({
     status: () => snapshot(),
     restart: () => { void boot(); },
+    minimizeToTray: () => {
+      if (WINDOWS && !quitting && !window.isDestroyed()) windowTray.minimize(t);
+    },
     logs: async () => { await mkdir(path.dirname(logPath), { recursive: true }); await shell.openPath(path.dirname(logPath)); },
     popupMenu: async (id, position) => {
       if (!WINDOWS || !menuPopups?.has(id)) return;
@@ -924,6 +1280,12 @@ else {
   })) ipcMain.handle(`desktop:${channel}`, (event, ...args) => { trustedShell(event); return handler(...args); });
   buildMenu();
   watchInterface();
+  if (!shellReady) {
+    window.once('ready-to-show', () => {
+      shellReady = true;
+      if (!quitting) window.show();
+    });
+  }
   await window.loadURL(shellURL);
   void boot();
   }).catch(async error => {

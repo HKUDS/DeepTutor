@@ -50,12 +50,18 @@ async def brainstorm(
     model: str | None = None,
     max_tokens: int | None = None,
     temperature: float | None = None,
+    *,
+    language: str | None = None,
 ) -> dict[str, Any]:
-    """Generate breadth-first ideas for a topic via one LLM call."""
+    """Generate ideas in ``language``, or the current account's reply language."""
     from deeptutor.services.config import get_agent_params
     from deeptutor.services.llm import StreamOutcome, get_token_limit_kwargs
     from deeptutor.services.llm import stream as llm_stream
     from deeptutor.services.llm.config import get_llm_config
+    from deeptutor.services.prompt.language import append_language_directive
+    from deeptutor.services.settings.interface_settings import get_response_language
+
+    language = language or get_response_language(default="en")
 
     try:
         llm_cfg = get_llm_config()
@@ -89,7 +95,7 @@ async def brainstorm(
     _chunks: list[str] = []
     async for _c in llm_stream(
         prompt=user_prompt,
-        system_prompt=_SYSTEM_PROMPT,
+        system_prompt=append_language_directive(_SYSTEM_PROMPT, language),
         model=model,
         api_key=api_key,
         base_url=base_url,

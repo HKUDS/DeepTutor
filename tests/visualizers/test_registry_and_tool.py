@@ -7,6 +7,7 @@ import zipfile
 import pytest
 
 from deeptutor.core.context import UnifiedContext
+from deeptutor.core.tool_protocol import ToolResult
 from deeptutor.visualizers.protocol import VISUALIZATION_RESULT_KEY
 from deeptutor.visualizers.registry import VisualizerRegistry
 from deeptutor.visualizers.store import VisualizerStore, VisualizerStoreError
@@ -146,6 +147,44 @@ def test_core_visualizer_quality_gates(tmp_path: Path) -> None:
     assert ok is True, error
     assert data.startswith("mindmap\n  Root((Learning))")
 
+    dirty_mindmap = (
+        "mindmap\n"
+        "  Root((Learning))\n"
+        "    Memory[Memory]:::focus\n"
+        "      Recall\n"
+        "classDef focus fill:#1f77b4,color:#fff\n"
+        "class Root focus;\n"
+    )
+    ok, cleaned_mindmap, error = mindmap.validate_payload(dirty_mindmap)
+    assert ok is True, error
+    assert "classDef" not in cleaned_mindmap
+    assert "class Root" not in cleaned_mindmap
+    assert ":::focus" not in cleaned_mindmap
+    assert "Memory[Memory]" in cleaned_mindmap
+
+    mermaid = registry.get("mermaid")
+    assert mermaid is not None
+    ok, cleaned_mermaid, error = mermaid.validate_payload(dirty_mindmap)
+    assert ok is True, error
+    assert cleaned_mermaid == cleaned_mindmap
+
+    keyword_label_mindmap = (
+        "mindmap\n  root((CSS Vocabulary))\n    classDef syntax\n    linkStyle syntax\n    Other"
+    )
+    ok, kept_mindmap, error = mindmap.validate_payload(keyword_label_mindmap)
+    assert ok is True, error
+    assert kept_mindmap == keyword_label_mindmap
+    ok, kept_mermaid_mindmap, error = mermaid.validate_payload(keyword_label_mindmap)
+    assert ok is True, error
+    assert kept_mermaid_mindmap == keyword_label_mindmap
+
+    styled_flowchart = (
+        "flowchart TD\n  A[Start]:::primary --> B[Done]\nclassDef primary fill:#1f77b4"
+    )
+    ok, kept_flowchart, error = mermaid.validate_payload(styled_flowchart)
+    assert ok is True, error
+    assert kept_flowchart == styled_flowchart
+
     html = registry.get("html")
     assert html is not None
     ok, _, error = html.validate_payload("<div>Not a complete lab</div>")
@@ -216,6 +255,9 @@ async def test_submit_tool_validates_and_commits_geogebra_envelope(tmp_path: Pat
         alt_text="A segment with two draggable endpoints.",
     )
     assert accepted.success is True
+    assert accepted.terminate_turn is True
+    assert invalid.terminate_turn is False
+    assert missing_view.terminate_turn is False
     envelope = context.metadata[VISUALIZATION_RESULT_KEY]
     assert envelope["renderer"]["native_renderer"] == "geogebra"
     # The validator canonicalizes English command calls to GeoGebra's bracket
@@ -250,3 +292,45 @@ def test_prompt_catalog_states_the_general_rules_once(tmp_path: Path) -> None:
 
     # A user plugin on its own never carried the built-in rules.
     assert GENERAL_VISUALIZER_RULES not in registry.prompt_catalog("number_line")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "handler",
+    [
+        "quiz.onsubmit = (event) => { event.preventDefault(); grade(); };",
+        "quiz.addEventListener('submit', grade);",
+        "const form = document.getElementById('quiz'); form.addEventListener('submit', grade);",
+        'let form = document.querySelector("#quiz"); form.onsubmit = grade;',
+    ],
+)
+async def test_html_quiz_retries_without_form_submission(tmp_path: Path, handler: str) -> None:
+    registry = _registry(tmp_path)
+    context = UnifiedContext(user_message="Make a quiz")
+    tool = SubmitVisualizationTool()
+
+    async def submit(button_type: str, script: str) -> ToolResult:
+        return await tool.execute(
+            _visualize_context=context,
+            _visualizer_registry=registry,
+            visualizer="html",
+            payload=(
+                '<!doctype html><html><head><meta name="viewport" content="width=device-width">'
+                '</head><body><form id="quiz"><label>Answer <input></label>'
+                f'<button id="check" type="{button_type}">Check</button>'
+                '<button type="reset">Reset</button></form><output id="score"></output>'
+                '<script>function grade() { score.textContent = "Graded"; }'
+                f"{script}</script></body></html>"
+            ),
+        )
+
+    rejected = await submit("submit", handler)
+    assert not rejected.success
+    assert 'type="button"' in rejected.content
+    assert VISUALIZATION_RESULT_KEY not in context.metadata
+
+    accepted = await submit(
+        "button", "quiz.onsubmit = e => e.preventDefault(); check.onclick = grade;"
+    )
+    assert accepted.success
+    assert VISUALIZATION_RESULT_KEY in context.metadata

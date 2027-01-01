@@ -68,9 +68,9 @@ export function formatRelative(epochSeconds: number, zh: boolean): string {
   }).format(past ? -value : value, unit);
 }
 
-// Callers pass `zh` down through props; every other language follows the active interface language.
-function dateLanguage(zh: boolean) {
-  return zh ? "zh" : normalizeLanguage(i18n.language);
+// Follow the active interface language (preserving zh-tw and every other locale).
+function dateLanguage(_zh: boolean) {
+  return normalizeLanguage(i18n.language);
 }
 
 /** Calendar form, for when "in 3 days" is not precise enough. */

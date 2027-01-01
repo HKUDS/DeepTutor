@@ -119,6 +119,8 @@ body {
 :root[data-phase="ready"] .titlebar { border-bottom-color: var(--line); }
 :root[data-phase="ready"] .titlebar-name { opacity: .88; }
 
+:root[data-platform="darwin"] .titlebar { display: none; }
+
 /* Windows inline menu bar merged into the WCO title bar. */
 :root[data-platform="win32"] .titlebar {
   height: 38px;
@@ -168,6 +170,16 @@ body {
 }
 .titlebar-menu-btn:active { transform: none; }
 .titlebar-menu-btn:focus-visible { outline: 1.5px solid var(--ink); outline-offset: -1px; }
+.titlebar-tray-btn {
+  margin-left: auto;
+  width: 32px;
+  height: 28px;
+  padding: 0;
+  justify-content: center;
+  color: var(--menu-fg-hover);
+}
+.titlebar-tray-btn:active { background: var(--line); }
+.titlebar-tray-btn:disabled { opacity: .5; }
 
 /* Stage: safe scrollable flex container with optical vertical centering */
 .stage {

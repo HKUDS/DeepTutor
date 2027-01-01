@@ -86,6 +86,8 @@ class TopicMaterials:
 
 
 def _clip(text: str, limit: int) -> str:
+    if limit <= 0:
+        return ""
     cleaned = (text or "").strip()
     if len(cleaned) <= limit:
         return cleaned
@@ -565,7 +567,7 @@ def build_topic_materials(sources: Iterable[Any]) -> TopicMaterials:
                 )
             ]
         for material in loaded:
-            budget -= len(material.full_text)
+            budget = max(0, budget - len(material.full_text))
             result.materials.append(material)
     return result
 

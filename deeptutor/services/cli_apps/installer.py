@@ -305,7 +305,28 @@ def _clean_env() -> dict[str, str]:
     Passing the app's whole environment would hand a third-party ``setup.py``
     every provider API key the process holds.
     """
-    keep = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR")
+    keep = (
+        "PATH",
+        "HOME",
+        "LANG",
+        "LC_ALL",
+        "TMPDIR",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        # Windows: without SYSTEMROOT a step cannot resolve a host name, so pip
+        # found no package at all; without TEMP, TMP and USERPROFILE its
+        # temporary files went to a system directory instead of the account's.
+        # SYSTEMROOT without SYSTEMDRIVE makes a Python installed from the
+        # Microsoft Store drop a "%SystemDrive%" folder into the working
+        # directory.
+        "SYSTEMDRIVE",
+        "SYSTEMROOT",
+        "WINDIR",
+        "TEMP",
+        "TMP",
+        "USERPROFILE",
+        "PATHEXT",
+    )
     env = {key: os.environ[key] for key in keep if key in os.environ}
     env.setdefault("PATH", "/usr/local/bin:/usr/bin:/bin")
     # Proxy settings are deployment infrastructure, not app state: an install

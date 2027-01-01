@@ -1,17 +1,17 @@
 import { createRef, useState } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest'
-import LanguageLearningPage from '@/app/(workspace)/learning/language/page'
-import ListeningPage from '@/app/(workspace)/learning/language/listening/page'
-import { ListeningWorkspace } from '@/app/(workspace)/learning/language/listening/ListeningWorkspace'
-import SpeakingPage from '@/app/(workspace)/learning/language/speaking/page'
-import ReadingPage from '@/app/(workspace)/learning/language/reading/page'
-import WritingPage from '@/app/(workspace)/learning/language/writing/page'
-import { WritingHistory } from '@/app/(workspace)/learning/language/writing/WritingHistory'
-import { WritingCoach } from '@/app/(workspace)/learning/language/writing/WritingCoach'
-import { WritingReferences } from '@/app/(workspace)/learning/language/writing/WritingReferences'
-import { DraftEditor } from '@/app/(workspace)/learning/language/writing/DraftEditor'
-import type { RequestGuidance } from '@/app/(workspace)/learning/language/writing/api'
+import LanguageLearningPage from '@/app/(shell)/(workspace)/learning/language/page'
+import ListeningPage from '@/app/(shell)/(workspace)/learning/language/listening/page'
+import { ListeningWorkspace } from '@/app/(shell)/(workspace)/learning/language/listening/ListeningWorkspace'
+import SpeakingPage from '@/app/(shell)/(workspace)/learning/language/speaking/page'
+import ReadingPage from '@/app/(shell)/(workspace)/learning/language/reading/page'
+import WritingPage from '@/app/(shell)/(workspace)/learning/language/writing/page'
+import { WritingHistory } from '@/app/(shell)/(workspace)/learning/language/writing/WritingHistory'
+import { WritingCoach } from '@/app/(shell)/(workspace)/learning/language/writing/WritingCoach'
+import { WritingReferences } from '@/app/(shell)/(workspace)/learning/language/writing/WritingReferences'
+import { DraftEditor } from '@/app/(shell)/(workspace)/learning/language/writing/DraftEditor'
+import type { RequestGuidance } from '@/app/(shell)/(workspace)/learning/language/writing/api'
 import { PageBar } from '@/components/sidebar/PageBar'
 import { ensureLanguage, initI18n } from '@/i18n/init'
 import { updateSessionTitle } from '@/lib/session-api'
@@ -25,6 +25,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
 }))
 vi.mock('@/hooks/useAuthStatus', () => ({ useAuthStatus: () => ({ learningPolicy: null }) }))
+vi.mock('@/hooks/useModules', () => ({ useModules: () => ({ modules: null }) }))
 vi.mock('@/hooks/useDevice', () => ({ useDevice: () => ({ isMobile: false }) }))
 vi.mock('@/lib/youtube-iframe-api', () => ({ loadYouTubeApi: vi.fn() }))
 vi.mock('@/features/capabilities/useCapabilityCatalog', () => ({
@@ -63,7 +64,7 @@ beforeEach(() => {
 it('links from language learning to all four modules without a new learning button', () => {
   render(<LanguageLearningPage />)
   expect(screen.getByRole('heading', { level: 1, name: '语言学习' })).toBeVisible()
-  expect(screen.queryByRole('link', { name: '新建学习' })).not.toBeInTheDocument()
+  expect(screen.getByRole('link', { name: '新建学习' })).toHaveAttribute('href', '/learning/new')
   for (const { slug, label } of routes) {
     expect(screen.getByRole('link', { name: label })).toHaveAttribute(
       'href',
@@ -76,7 +77,7 @@ it('shows Language Learning as the active feature in the page bar', () => {
   render(<PageBar />)
   fireEvent.click(screen.getByRole('button', { name: '语言学习' }))
   expect(screen.getByRole('menuitem', { name: '语言学习' })).toHaveAttribute('aria-current', 'page')
-  expect(screen.getByRole('menuitem', { name: '全部学习' })).toHaveAttribute('href', '/learning')
+  expect(screen.getByRole('menuitem', { name: '概览' })).toHaveAttribute('href', '/learning')
 })
 
 it('opens writing mode as an overlay on the language-learning page', () => {

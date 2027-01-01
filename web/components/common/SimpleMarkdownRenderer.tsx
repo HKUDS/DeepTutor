@@ -19,6 +19,7 @@ import {
   parseAttachmentHref,
   useInlineFileCardContext,
 } from "@/components/common/InlineFileCard";
+import MarkdownImage from "@/components/common/MarkdownImage";
 import type { MarkdownRendererProps } from "./markdown-renderer-types";
 import {
   extractMarkdownText as extractText,
@@ -395,10 +396,9 @@ export default function SimpleMarkdownRenderer({
         );
       }
       return (
-        <img
+        <MarkdownImage
           src={src}
           alt={alt || ""}
-          loading="lazy"
           className={className}
           {...props}
         />

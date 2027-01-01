@@ -4,18 +4,27 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from dataclasses import dataclass
 import math
+import os
 from pathlib import Path
+import random
 import shutil
-import subprocess
 import tempfile
 from urllib.parse import urljoin
+from weakref import WeakValueDictionary
 
 import httpx
 
 from deeptutor.partners.network import validate_url_target
-from deeptutor.services.voice import TranscriptCue, VoiceProviderError, transcribe_audio_cues
+from deeptutor.services.voice import (
+    STTConfig,
+    TranscriptCue,
+    VoiceProviderError,
+    transcribe_audio_cues,
+)
+from deeptutor.services.voice.base import VoiceProviderHTTPError, VoiceProviderTimeout
 
 # 5-minute chunks keep each 16 kHz mono MP3 well below provider upload limits
 # while giving timely per-chunk progress updates on long podcasts or lectures.
@@ -42,16 +51,16 @@ class RebasedCaptionCue:
     text: str
 
 
-ChunkTransriber = Callable[..., Awaitable[list[TranscriptCue]]]
+ChunkTranscriber = Callable[..., Awaitable[list[TranscriptCue]]]
 MediaChunker = Callable[[Path], Awaitable[list[tuple[float, float, bytes]]]]
 
 
-def probe_listening_stt_ready() -> None:
+def probe_listening_stt_ready() -> STTConfig:
     """Verify both an active STT configuration and ffmpeg before doing work."""
     from deeptutor.services.config.provider_runtime import resolve_stt_runtime_config
 
     try:
-        resolve_stt_runtime_config()
+        config = resolve_stt_runtime_config()
     except Exception as exc:
         raise ListeningTranscriptionError(
             "stt_not_configured",
@@ -63,6 +72,7 @@ def probe_listening_stt_ready() -> None:
             "ffmpeg_missing",
             "Speech-to-text caption generation requires ffmpeg on the server.",
         )
+    return config
 
 
 def _segment_list_spans(listing: Path) -> dict[str, tuple[float, float]]:
@@ -86,75 +96,102 @@ def _segment_list_spans(listing: Path) -> dict[str, tuple[float, float]]:
     return spans
 
 
-async def chunk_listening_media(
-    path: Path,
-    *,
-    chunk_seconds: int = LISTENING_CHUNK_SECONDS,
-) -> list[tuple[float, float, bytes]]:
-    """Extract mono 16 kHz MP3 chunks and their exact timeline spans via ffmpeg."""
-    if shutil.which("ffmpeg") is None:
+async def _extract_chunks(
+    path: Path, tmp_dir: Path, chunk_seconds: int
+) -> list[tuple[float, float, Path]]:
+    """Leave audio on disk until a worker has capacity to read it."""
+    pattern = tmp_dir / "chunk-%04d.mp3"
+    listing = tmp_dir / "segments.csv"
+    command = [
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-i",
+        str(path),
+        "-vn",
+        "-ac",
+        "1",
+        "-ar",
+        "16000",
+        "-f",
+        "segment",
+        "-segment_time",
+        str(chunk_seconds),
+        "-segment_list",
+        str(listing),
+        "-segment_list_type",
+        "csv",
+        "-c:a",
+        "libmp3lame",
+        str(pattern),
+    ]
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *command,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    except FileNotFoundError as exc:
         raise ListeningTranscriptionError(
             "ffmpeg_missing",
             "Speech-to-text caption generation requires ffmpeg on the server.",
+        ) from exc
+
+    try:
+        _, stderr = await asyncio.wait_for(process.communicate(), timeout=3600)
+    except (TimeoutError, asyncio.CancelledError) as exc:
+        if process.returncode is None:
+            with suppress(ProcessLookupError):
+                process.kill()
+        await process.communicate()
+        if isinstance(exc, TimeoutError):
+            raise ListeningTranscriptionError(
+                "audio_extract_failed", "Audio extraction timed out."
+            ) from exc
+        raise
+    if process.returncode:
+        detail = (
+            stderr.decode(errors="replace").strip()
+            or "ffmpeg could not extract audio from this media"
         )
+        raise ListeningTranscriptionError("audio_extract_failed", detail)
 
-    def run() -> list[tuple[float, float, bytes]]:
-        tmp_dir = Path(tempfile.mkdtemp(prefix="dt-listening-audio-"))
-        try:
-            pattern = tmp_dir / "chunk-%04d.mp3"
-            listing = tmp_dir / "segments.csv"
-            command = [
-                "ffmpeg",
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-y",
-                "-i",
-                str(path),
-                "-vn",
-                "-ac",
-                "1",
-                "-ar",
-                "16000",
-                "-f",
-                "segment",
-                "-segment_time",
-                str(chunk_seconds),
-                "-segment_list",
-                str(listing),
-                "-segment_list_type",
-                "csv",
-                "-c:a",
-                "libmp3lame",
-                str(pattern),
-            ]
-            completed = subprocess.run(
-                command,
-                capture_output=True,
-                text=True,
-                timeout=3600,
-                check=False,
+    def collect() -> list[tuple[float, float, Path]]:
+        spans = _segment_list_spans(listing)
+        chunks = []
+        for index, chunk in enumerate(sorted(tmp_dir.glob("chunk-*.mp3"))):
+            if not chunk.stat().st_size:
+                continue
+            start, end = spans.get(
+                chunk.name,
+                (float(index * chunk_seconds), float((index + 1) * chunk_seconds)),
             )
-            if completed.returncode != 0:
-                detail = (
-                    completed.stderr.strip() or "ffmpeg could not extract audio from this media"
-                )
-                raise ListeningTranscriptionError("audio_extract_failed", detail)
-            spans = _segment_list_spans(listing)
-            chunks: list[tuple[float, float, bytes]] = []
-            for index, chunk in enumerate(sorted(tmp_dir.glob("chunk-*.mp3"))):
-                if not chunk.stat().st_size:
-                    continue
-                start, end = spans.get(
-                    chunk.name,
-                    (float(index * chunk_seconds), float((index + 1) * chunk_seconds)),
-                )
-                chunks.append((start, end, chunk.read_bytes()))
-            return chunks
-        finally:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
+            chunks.append((start, end, chunk))
+        return chunks
 
-    return await asyncio.to_thread(run)
+    return await asyncio.to_thread(collect)
+
+
+async def chunk_listening_media(
+    path: Path, *, chunk_seconds: int = LISTENING_CHUNK_SECONDS
+) -> list[tuple[float, float, bytes]]:
+    """Compatibility helper for callers explicitly requesting in-memory audio."""
+    with tempfile.TemporaryDirectory(prefix="dt-listening-audio-") as directory:
+        chunks = await _extract_chunks(path, Path(directory), chunk_seconds)
+        return [(start, end, await _read_chunk(file)) for start, end, file in chunks]
+
+
+async def _read_chunk(path: Path) -> bytes:
+    # A cancelled to_thread call can still hold the file open on Windows.
+    read = asyncio.create_task(asyncio.to_thread(path.read_bytes))
+    try:
+        return await asyncio.shield(read)
+    except asyncio.CancelledError:
+        await read
+        raise
 
 
 async def download_remote_audio_to_temp(
@@ -211,7 +248,7 @@ async def download_remote_audio_to_temp(
             "audio_download_failed",
             "Too many redirects while downloading the audio link.",
         )
-    except ListeningTranscriptionError:
+    except (ListeningTranscriptionError, asyncio.CancelledError):
         tmp_path.unlink(missing_ok=True)
         raise
     except httpx.HTTPError as exc:
@@ -279,43 +316,114 @@ def generated_caption_filename(media_name: str) -> str:
     return f"{safe_stem or 'listening'}-asr.vtt"
 
 
+# The API runs one event loop per worker. Share slots across listening sessions
+# without keeping closed loops alive or binding a semaphore to another loop.
+_SLOTS: WeakValueDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = WeakValueDictionary()
+
+
+def _concurrency() -> int:
+    try:
+        return max(1, int(os.getenv("DEEPTUTOR_LISTENING_STT_CONCURRENCY", "3")))
+    except ValueError:
+        return 3
+
+
+def _retry_delay(error: VoiceProviderError, attempt: int) -> float | None:
+    """Only retry transient errors, at most twice per chunk."""
+    if attempt >= 2:
+        return None
+    if isinstance(error, VoiceProviderHTTPError):
+        if error.status_code not in {408, 429, 500, 502, 503, 504}:
+            return None
+        if error.status_code == 429 and any(
+            code in error.body.lower()
+            for code in ("insufficient_quota", "billing_hard_limit_reached", "insufficient_balance")
+        ):
+            return None
+        if error.retry_after:
+            from deeptutor.services.llm.error_mapping import parse_retry_after_seconds
+
+            seconds = parse_retry_after_seconds(error.retry_after)
+            if seconds is not None:
+                # Do not retry before a long provider deadline. Leave the
+                # checkpoint available for a later, user-initiated retry.
+                return seconds if seconds <= 60 else None
+    elif not isinstance(error, VoiceProviderTimeout) and not isinstance(
+        error.__cause__,
+        (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError, TimeoutError),
+    ):
+        return None
+    return 2**attempt + random.uniform(0, 0.5)
+
+
 async def transcribe_media_file(
     path: Path,
     *,
     stem: str = "listening",
     language: str | None = None,
-    chunker: MediaChunker = chunk_listening_media,
-    transcriber: ChunkTransriber = transcribe_audio_cues,
+    chunker: MediaChunker | None = None,
+    transcriber: ChunkTranscriber = transcribe_audio_cues,
     on_progress: Callable[[str, int, int], None] | None = None,
 ) -> list[RebasedCaptionCue]:
-    """Chunk ``path`` with ffmpeg and transcribe each chunk into timed cues."""
+    """Process chunks concurrently, publishing only a complete, ordered track."""
     if on_progress:
         on_progress("extracting", 0, 0)
 
-    chunks = await chunker(path)
-    total = len(chunks)
-    if on_progress:
-        on_progress("transcribing", 0, total)
+    with tempfile.TemporaryDirectory(prefix="dt-listening-audio-") as directory:
+        chunks: list[tuple[float, float, Path]] | list[tuple[float, float, bytes]]
+        if chunker is None:
+            chunks = await _extract_chunks(path, Path(directory), LISTENING_CHUNK_SECONDS)
+        else:
+            chunks = await chunker(path)
+        total = len(chunks)
+        if on_progress:
+            on_progress("transcribing", 0, total)
 
-    cues: list[RebasedCaptionCue] = []
-    for index, (start, end, audio) in enumerate(chunks, start=1):
+        limit = _concurrency()
+        slots = _SLOTS.setdefault(asyncio.get_running_loop(), asyncio.Semaphore(limit))
+        # All chunks are known. A shared iterator is a FIFO with no await between
+        # claiming an index and advancing it, and needs no sentinels on shutdown.
+        pending = iter(enumerate(chunks))
+        results: dict[int, list[RebasedCaptionCue]] = {}
+
+        async def worker() -> None:
+            for index, (start, end, source) in pending:
+                attempt = 0
+                while True:
+                    try:
+                        async with slots:
+                            spoken = await transcriber(
+                                await _read_chunk(source) if isinstance(source, Path) else source,
+                                filename=f"{stem}-{index + 1:04d}.mp3",
+                                content_type="audio/mpeg",
+                                language=language,
+                            )
+                        break
+                    except VoiceProviderError as exc:
+                        delay = _retry_delay(exc, attempt)
+                        if delay is None:
+                            raise
+                    # Release the shared slot and audio buffer during backoff.
+                    attempt += 1
+                    await asyncio.sleep(delay)
+                results[index] = rebase_transcript_cues(spoken, start, end)
+                if on_progress:
+                    on_progress("transcribing", len(results), total)
+
         try:
-            spoken = await transcriber(
-                audio,
-                filename=f"{stem}-{index:04d}.mp3",
-                content_type="audio/mpeg",
-                language=language,
-            )
-        except VoiceProviderError as exc:
+            async with asyncio.TaskGroup() as group:
+                for _ in range(min(limit, total)):
+                    group.create_task(worker())
+        except* VoiceProviderError as errors:
+            exc = errors.exceptions[0]
+            if not isinstance(exc, VoiceProviderError):
+                raise
             raise ListeningTranscriptionError(
                 "transcription_failed",
-                exc.public_message or str(exc) or "Speech-to-text transcription failed.",
+                exc.public_message or "Speech-to-text transcription failed.",
             ) from exc
-        cues.extend(rebase_transcript_cues(spoken, start, end))
-        if on_progress:
-            on_progress("transcribing", index, total)
 
-    return cues
+        return [cue for index in range(total) for cue in results[index]]
 
 
 __all__ = [

@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
+
+from deeptutor.core.reasoning_efforts import normalize_reasoning_effort
+from deeptutor.services.llm.thinking_levels import nearest_level, vendor_levels
 
 #: Reasoning level to ask for on a second attempt, after a first one spent its
 #: whole ``max_tokens`` budget thinking and returned no answer. ``"low"``
@@ -20,6 +24,7 @@ _THINKING_STYLE_MAP = {
 # provider-native thinking controls for backwards compatibility; OpenRouter
 # receives the canonical ``none`` value below.
 THINKING_OFF_EFFORTS = frozenset({"none", "minimal", "minimum"})
+
 _PROVIDER_THINKING_STYLES = {
     "deepseek": "thinking_type",
     "volcengine": "thinking_type",
@@ -27,11 +32,14 @@ _PROVIDER_THINKING_STYLES = {
     "byteplus": "thinking_type",
     "byteplus_coding_plan": "thinking_type",
     "dashscope": "enable_thinking",
+    "siliconflow": "enable_thinking",
+    "zhipu": "thinking_type",
+    "moonshot": "thinking_type",
     "minimax": "reasoning_split",
 }
 _PROVIDER_REASONING_PATTERNS = {
     "deepseek": ("deepseek-v4-pro", "deepseek-reasoner"),
-    "dashscope": ("qwen3", "qwen-3", "qwq", "qwen-plus"),
+    "dashscope": ("qwen4", "qwen3", "qwen-3", "qwq", "qwen-plus"),
 }
 # Models that ship with thinking enabled by default and burn the entire
 # `max_tokens` budget on reasoning unless we explicitly turn it off via the
@@ -47,8 +55,15 @@ _PROVIDER_DEFAULT_OFF_PATTERNS: dict[str, tuple[str, ...]] = {
 _MINIMAL_NOT_OFF_PATTERNS: dict[str, tuple[str, ...]] = {
     "gemini": ("gemini-3", "gemini-2.5-pro"),
 }
+# Exceptions to :data:`_MINIMAL_NOT_OFF_PATTERNS`: models that share a matched
+# prefix but invert its rule. They accept ``reasoning_effort="none"`` and
+# reject ``"minimal"`` with "Thinking level MINIMAL is not supported for this
+# model" (#2702), so "none" is their off value and "minimal" is never sent.
+_NONE_OFF_MINIMAL_REJECTED_PATTERNS: dict[str, tuple[str, ...]] = {
+    "gemini": ("gemini-3.8",),
+}
 _CUSTOM_MODEL_THINKING_STYLES: tuple[tuple[tuple[str, ...], str], ...] = (
-    (("qwen3", "qwen-3", "qwq", "qwen-plus"), "enable_thinking"),
+    (("qwen4", "qwen3", "qwen-3", "qwq", "qwen-plus"), "enable_thinking"),
     (("deepseek-v4-pro", "deepseek-reasoner", "deepseek-r1"), "thinking_type"),
 )
 # Models we send an explicit "thinking off" to, by model substring and by
@@ -68,6 +83,18 @@ _THINKING_DISABLED_BY_DEFAULT_MODELS: tuple[str, ...] = ()
 _THINKING_DISABLED_BY_DEFAULT: tuple[tuple[str, str], ...] = ()
 
 
+def retry_effort_for(configured: str | None) -> str | None:
+    """Lower thinking for a structured retry, preserving an explicit off setting."""
+    if normalize_reasoning_effort(configured) in THINKING_OFF_EFFORTS:
+        return None
+    return RETRY_REASONING_EFFORT
+
+
+def is_adaptive_minimax(model: str) -> bool:
+    """Whether *model* takes MiniMax's adaptive ``thinking`` field."""
+    return model.lower() == "minimax-m3" or bool(vendor_levels("minimax", model))
+
+
 def minimax_reasoning_kwargs(
     model: str, effort: str, *, anthropic: bool = False
 ) -> dict[str, Any] | None:
@@ -77,7 +104,7 @@ def minimax_reasoning_kwargs(
     https://platform.minimax.io/docs/api-reference/text-anthropic-api.
     """
     name = model.lower()
-    if name not in {"minimax-m3.1-flash", "minimax-m3"}:
+    if not is_adaptive_minimax(name):
         return None
     if name == "minimax-m3":
         if not effort and not anthropic:
@@ -87,7 +114,7 @@ def minimax_reasoning_kwargs(
         enabled = effort not in {"none", "minimal", "minimum"} if effort else not anthropic
         thinking = {"type": "adaptive" if enabled else "disabled"}
         return {"thinking": thinking} if anthropic else {"extra_body": {"thinking": thinking}}
-    # Flash always uses adaptive reasoning. Saved off/binary values fall back
+    # The others always use adaptive reasoning. Saved off/binary values fall back
     # to the vendor default effort rather than sending an unsupported mode.
     thinking = {"type": "adaptive"}
     result: dict[str, Any] = (
@@ -116,6 +143,10 @@ def _custom_thinking_style(model_name: str) -> tuple[str, tuple[str, ...]]:
     for patterns, style in _CUSTOM_MODEL_THINKING_STYLES:
         if _matches(model_name, patterns):
             return style, patterns
+    # Its default is off, so only an explicit choice may switch it on.
+    # https://cloud.baidu.com/doc/qianfan-api/s/5mwsodmx3
+    if "ernie-5.1" in model_name.lower():
+        return "enable_thinking", ()
     # A model listed as thinking-off needs a style to express that in, but it
     # must NOT inherit the high-effort patterns used by pro/reasoner.
     if any(pattern in model_name.lower() for pattern in _THINKING_DISABLED_BY_DEFAULT_MODELS):
@@ -133,6 +164,16 @@ def _disable_thinking_by_default(provider_name: str, model_name: str) -> bool:
     )
 
 
+def _rejects_minimal(provider_name: str, model: str | None) -> bool:
+    return _matches(model or "", _NONE_OFF_MINIMAL_REJECTED_PATTERNS.get(provider_name, ()))
+
+
+def _minimal_is_off(provider_name: str, model: str | None) -> bool:
+    if _rejects_minimal(provider_name, model):
+        return False
+    return _matches(model or "", _MINIMAL_NOT_OFF_PATTERNS.get(provider_name, ()))
+
+
 def default_reasoning_effort_for(provider: str | None, model: str | None) -> str | None:
     """Return the implicit ``reasoning_effort`` for ``provider``/``model``, if any.
 
@@ -146,7 +187,7 @@ def default_reasoning_effort_for(provider: str | None, model: str | None) -> str
     provider_name = (provider or "").strip().lower()
     off_patterns = _PROVIDER_DEFAULT_OFF_PATTERNS.get(provider_name)
     if off_patterns and _matches(model or "", off_patterns):
-        if _matches(model or "", _MINIMAL_NOT_OFF_PATTERNS.get(provider_name, ())):
+        if _minimal_is_off(provider_name, model):
             return "minimal"
         return "none"
     return None
@@ -165,7 +206,7 @@ def thinking_off_effort_for(provider: str | None, model: str | None) -> str:
     still an obvious prompt to check this one.
     """
     provider_name = (provider or "").strip().lower()
-    if _matches(model or "", _MINIMAL_NOT_OFF_PATTERNS.get(provider_name, ())):
+    if _minimal_is_off(provider_name, model):
         return "minimal"
     return "none"
 
@@ -190,6 +231,15 @@ def build_openai_compatible_reasoning_kwargs(
         minimax = minimax_reasoning_kwargs(model_name, (reasoning_effort or "").strip().lower())
         if minimax is not None:
             return minimax
+    levels = vendor_levels(provider_name, model_name)
+    if levels:
+        level = nearest_level(levels, reasoning_effort)
+        if level is None:
+            return {}
+        if provider_name != "openrouter":
+            return {"reasoning_effort": level}
+        hidden = {"exclude": True} if level == "none" else {}
+        return {"extra_body": {"reasoning": {"effort": level, **hidden}}}
     if (
         provider_name == "openrouter"
         and model_name.lower() == "minimax/minimax-m3.1-flash:free"
@@ -232,6 +282,12 @@ def build_openai_compatible_reasoning_kwargs(
         # An explicit "off" is subject to the same vendor limit as an inferred
         # one — see ``thinking_off_effort_for``.
         resolved_effort = thinking_off_effort_for(provider_name, model_name)
+    elif str(resolved_effort).strip().lower() in {"minimal", "minimum"} and _rejects_minimal(
+        provider_name, model_name
+    ):
+        # A saved "minimal" (offered before #2702) would 400 on these models;
+        # send their accepted off value instead.
+        resolved_effort = "none"
 
     semantic_effort: str | None = None
     if isinstance(resolved_effort, str):
@@ -275,9 +331,283 @@ def build_openai_compatible_reasoning_kwargs(
     return kwargs
 
 
+_REASONING_CONTROL_ALIASES = {
+    "azure": "azure_openai",
+    "azureopenai": "azure_openai",
+    "google": "gemini",
+    "google_genai": "gemini",
+    "claude": "anthropic",
+    "openai_compatible": "custom",
+    "anthropic_compatible": "custom_anthropic",
+}
+_OPENAI_MULTI_LEVEL_PROVIDERS = frozenset(
+    {"openai", "azure_openai", "openai_codex", "github_copilot"}
+)
+_TOGGLE_ONLY_PROVIDERS = frozenset(
+    {
+        "deepseek",
+        "dashscope",
+        "volcengine",
+        "volcengine_coding_plan",
+        "byteplus",
+        "byteplus_coding_plan",
+        "siliconflow",
+        "zhipu",
+        "moonshot",
+        "qianfan",
+        "custom",
+    }
+)
+_BINARY_MINIMAL_OFF_PROVIDERS = frozenset(
+    {
+        "deepseek",
+        "dashscope",
+        "volcengine",
+        "volcengine_coding_plan",
+        "byteplus",
+        "byteplus_coding_plan",
+        "siliconflow",
+        "zhipu",
+        "moonshot",
+        "qianfan",
+        "minimax",
+    }
+)
+_VALID_WIRE_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high", "xhigh", "max"})
+_R1_TOKEN_RE = re.compile(r"(?:^|[^a-z0-9])r1(?:$|[^a-z0-9])")
+
+
+def _is_qwen_instruct(model_name: str) -> bool:
+    """Whether *model_name* is a Qwen Instruct variant without thinking controls."""
+    if "qwen" not in model_name:
+        return False
+    tokens = re.split(r"[-_/]", model_name)
+    return "instruct" in tokens
+
+
+# Models whose upstream API enables thinking by default even when the request
+# omits ``thinking`` / ``reasoning_effort``. Kept separate from
+# ``_PROVIDER_REASONING_PATTERNS`` so requests without an explicit override
+# continue to omit wire parameters and rely on the API default, while the UI
+# toggle starts ON and disables thinking on the first click.
+_PROVIDER_IMPLICIT_THINKING_ON_PATTERNS: dict[str, tuple[str, ...]] = {
+    "deepseek": ("deepseek-flash", "deepseek-v4-flash", "deepseek-v4.1-flash"),
+    # https://docs.bigmodel.cn/cn/guide/capabilities/thinking-mode
+    "zhipu": ("glm-4.7", "glm-5"),
+    # https://platform.kimi.com/docs/api/chat
+    "moonshot": ("kimi-k2.6",),
+    # https://docs.volcengine.com/docs/ark/deep-thinking
+    "volcengine": ("doubao-seed-2",),
+    "volcengine_coding_plan": ("doubao-seed-2",),
+}
+
+
+def _default_toggle_on(
+    resolved_provider: str,
+    model_name: str,
+    configured_effort: str | None,
+) -> bool:
+    """Infer whether a binary-toggle model thinks by default when no turn override is set."""
+    configured = (configured_effort or "").strip().lower()
+    if configured:
+        return configured not in THINKING_OFF_EFFORTS
+    if _is_qwen_instruct(model_name):
+        return False
+    patterns = _PROVIDER_REASONING_PATTERNS.get(resolved_provider, ())
+    if patterns and _matches(model_name, patterns):
+        return True
+    implicit_on = _PROVIDER_IMPLICIT_THINKING_ON_PATTERNS.get(resolved_provider, ())
+    if implicit_on and _matches(model_name, implicit_on):
+        return True
+    if resolved_provider in {"custom", "siliconflow"}:
+        custom_style, custom_patterns = _custom_thinking_style(model_name)
+        if custom_style and custom_patterns and _matches(model_name, custom_patterns):
+            return True
+        if _matches(model_name, _PROVIDER_IMPLICIT_THINKING_ON_PATTERNS["deepseek"]):
+            return True
+    return False
+
+
+def resolve_reasoning_control(
+    provider: str | None,
+    model: str | None,
+    *,
+    supported_reasoning_efforts: list[str] | tuple[str, ...] | None = None,
+    declared_reasoning: bool | None = None,
+    configured_effort: str | None = None,
+) -> dict[str, Any]:
+    """Single source of truth for how the UI controls reasoning for a model.
+
+    Returns one of:
+      - ``{"mode": "none"}``
+      - ``{"mode": "toggle", "off_value": "minimal"|"none", "on_value": "high", "default_on": bool}``
+      - ``{"mode": "levels", "levels": [...]}``
+    """
+    if declared_reasoning is False:
+        return {"mode": "none"}
+
+    # 1. Live provider-advertised levels (e.g. OpenAI Codex OAuth) always win.
+    if supported_reasoning_efforts is not None:
+        levels: list[str] = []
+        for raw in supported_reasoning_efforts:
+            val = str(raw).strip().lower()
+            if val in _VALID_WIRE_EFFORTS and val not in levels:
+                levels.append(val)
+        if not levels:
+            return {"mode": "none"}
+        return {"mode": "levels", "levels": levels}
+
+    canonical = (provider or "").strip().lower().replace("-", "_")
+    resolved_provider = _REASONING_CONTROL_ALIASES.get(canonical, canonical)
+    model_name = (model or "").strip().lower()
+
+    # Qwen Instruct variants never emit thinking controls on OpenAI-compatible
+    # paths; hide the toggle unless the user explicitly declared reasoning=True.
+    if declared_reasoning is not True and _is_qwen_instruct(model_name):
+        return {"mode": "none"}
+
+    # 2. Known multi-level model families.
+    known_levels = vendor_levels(resolved_provider, model_name)
+    if known_levels:
+        return {"mode": "levels", "levels": list(known_levels)}
+
+    if resolved_provider in {"minimax", "minimax_anthropic"}:
+        if model_name == "minimax-m3":
+            # The vendor table is none/adaptive, but "adaptive" is not a legal
+            # turn wire value. Off is "none" (matching the table) and on is
+            # "high", which minimax_reasoning_kwargs maps to thinking=adaptive.
+            # Keep aligned with resolveReasoningControl in web/lib/reasoning-effort.ts.
+            return {
+                "mode": "toggle",
+                "off_value": "none",
+                "on_value": "high",
+                "default_on": _default_toggle_on(resolved_provider, model_name, configured_effort),
+            }
+
+    if resolved_provider == "gemini" or "gemini" in model_name:
+        if "gemini-3.8" in model_name:
+            # Accepts "none" and rejects "minimal" (#2702).
+            return {"mode": "levels", "levels": ["none", "low", "medium", "high"]}
+        if "gemini-3" in model_name or "gemini-2.5-pro" in model_name:
+            return {"mode": "levels", "levels": ["minimal", "low", "medium", "high"]}
+        if "gemini-2.5" in model_name:
+            return {"mode": "levels", "levels": ["none", "low", "medium", "high"]}
+        return {"mode": "levels", "levels": ["low", "medium", "high"]}
+
+    if resolved_provider in {"anthropic", "custom_anthropic"} or "claude" in model_name:
+        if any(
+            token in model_name
+            for token in (
+                "claude-3-7",
+                "claude-4",
+                "claude-sonnet-4",
+                "claude-opus-4",
+                "claude-haiku-4",
+            )
+        ):
+            return {"mode": "levels", "levels": ["none", "low", "medium", "high"]}
+        if declared_reasoning is True:
+            return {"mode": "levels", "levels": ["none", "low", "medium", "high"]}
+        return {"mode": "none"}
+
+    if resolved_provider in _OPENAI_MULTI_LEVEL_PROVIDERS:
+        if "gpt-5" in model_name or "codex" in model_name:
+            return {
+                "mode": "levels",
+                "levels": ["minimal", "low", "medium", "high", "xhigh"],
+            }
+        if any(token in model_name for token in ("o1", "o3", "o4")):
+            return {"mode": "levels", "levels": ["low", "medium", "high"]}
+        if declared_reasoning is True:
+            return {
+                "mode": "toggle",
+                "off_value": "none",
+                "on_value": "high",
+                "default_on": _default_toggle_on(resolved_provider, model_name, configured_effort),
+            }
+        return {"mode": "none"}
+
+    # 3. Binary thinking vendors and general/custom endpoints default to a simple toggle.
+    if (
+        resolved_provider in _TOGGLE_ONLY_PROVIDERS
+        or resolved_provider == "minimax"
+        or declared_reasoning is True
+    ):
+        is_binary_model = (
+            resolved_provider == "custom"
+            or declared_reasoning is True
+            or resolved_provider == "minimax"
+            or _R1_TOKEN_RE.search(model_name) is not None
+            or any(
+                token in model_name
+                for token in (
+                    "deepseek",
+                    "qwen4",
+                    "qwen3",
+                    "qwen-3",
+                    "qwq",
+                    "qwen-plus",
+                    "doubao",
+                    "thinking",
+                    "reasoner",
+                    "glm-4",
+                    "glm-5",
+                    "kimi",
+                    "ernie-5.1",
+                )
+            )
+        )
+        if is_binary_model:
+            off_value = "minimal" if resolved_provider in _BINARY_MINIMAL_OFF_PROVIDERS else "none"
+            return {
+                "mode": "toggle",
+                "off_value": off_value,
+                "on_value": "high",
+                "default_on": _default_toggle_on(resolved_provider, model_name, configured_effort),
+            }
+
+    return {"mode": "none"}
+
+
+_REASONING_EXTRA_BODY_KEYS = frozenset(
+    {"thinking", "enable_thinking", "reasoning_split", "reasoning"}
+)
+
+
+def has_reasoning_kwargs(request_kwargs: dict[str, Any]) -> bool:
+    """Whether *request_kwargs* carries any reasoning/thinking request parameter."""
+    if "reasoning_effort" in request_kwargs or "reasoning" in request_kwargs:
+        return True
+    extra_body = request_kwargs.get("extra_body")
+    if isinstance(extra_body, dict) and any(
+        key in extra_body for key in _REASONING_EXTRA_BODY_KEYS
+    ):
+        return True
+    return False
+
+
+def strip_reasoning_kwargs(request_kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Return a shallow copy of *request_kwargs* without reasoning parameters."""
+    cleaned = dict(request_kwargs)
+    cleaned.pop("reasoning_effort", None)
+    cleaned.pop("reasoning", None)
+    extra_body = cleaned.get("extra_body")
+    if isinstance(extra_body, dict):
+        next_extra = {k: v for k, v in extra_body.items() if k not in _REASONING_EXTRA_BODY_KEYS}
+        if next_extra:
+            cleaned["extra_body"] = next_extra
+        else:
+            cleaned.pop("extra_body", None)
+    return cleaned
+
+
 __all__ = [
     "RETRY_REASONING_EFFORT",
     "THINKING_OFF_EFFORTS",
     "build_openai_compatible_reasoning_kwargs",
     "default_reasoning_effort_for",
+    "has_reasoning_kwargs",
+    "is_adaptive_minimax",
+    "resolve_reasoning_control",
+    "strip_reasoning_kwargs",
 ]

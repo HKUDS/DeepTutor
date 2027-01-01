@@ -54,6 +54,11 @@ def test_backend_imports_launcher_installation_despite_stale_runtime_home(
     home = tmp_path / "old runtime home"
     _write_app(installed, "1.7.2")
     _write_app(home, "1.6.15")
+    shadow_logging = home / "logging"
+    shadow_logging.mkdir()
+    (shadow_logging / "__init__.py").write_text(
+        'raise RuntimeError("runtime home shadowed stdlib logging")\n'
+    )
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         backend_port = listener.getsockname()[1]
@@ -70,9 +75,8 @@ def test_backend_imports_launcher_installation_despite_stale_runtime_home(
 
     monkeypatch.setattr(launcher, "PACKAGE_ROOT", installed)
     monkeypatch.setenv(launcher.DEEPTUTOR_HOME_ENV, str(home))
-    # Match the detached launcher's existing protection. Uvicorn's default
-    # app-dir reintroduces cwd independently of Python's safe-path setting.
-    monkeypatch.setenv("PYTHONSAFEPATH", "1")
+    # The launcher must keep the runtime home off the backend's import path.
+    monkeypatch.delenv("PYTHONSAFEPATH", raising=False)
     monkeypatch.setenv("PYTHONPATH", str(installed))
     monkeypatch.delenv(launcher.DETACHED_WORKER_ENV, raising=False)
     monkeypatch.delenv(launcher.DETACHED_TOKEN_ENV, raising=False)

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import { remapDraftAnnotations } from '@/app/(workspace)/learning/language/writing/draft-annotations'
-import { excerptPreview } from '@/app/(workspace)/learning/language/writing/writing-ranges'
+import { remapDraftAnnotations } from '@/app/(shell)/(workspace)/learning/language/writing/draft-annotations'
+import { excerptPreview } from '@/app/(shell)/(workspace)/learning/language/writing/writing-ranges'
 
 it('removes a corrected grammar mark when reopening a draft with an added suffix', () => {
   const before = 'I eat apple. She go home.'

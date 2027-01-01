@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Ohm's law & series/parallel circuits",
+  "name_zh": "欧姆定律与串并联电路",
+  "summary": "Switch between series and parallel circuits, tune voltage and resistors, and watch current flow speed, bulb brightness, and voltage or current splits.",
+  "summary_zh": "在串联与并联电路间自由切换，调节电源电压与电阻 R1/R2，实时观察电流流速、灯泡亮度与分压分流规律。",
+  "category": "stem",
+  "tags": ["physics", "electricity", "ohms-law", "circuits", "欧姆定律", "串并联电路", "物理"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}
