@@ -229,6 +229,8 @@ class TurnRequest(BaseModel):
     timed_media_viewport: TimedMediaViewport | None = None
     # SQLite rowid (int) or PocketBase opaque record id (str).
     parent_message_id: int | str | None = None
+    # A successful edit chooses its new branch for later readers.
+    select_branch_on_success: bool = False
 
     # Runtime options are explicit and never passed to a capability schema.
     persist_user_message: bool = True
