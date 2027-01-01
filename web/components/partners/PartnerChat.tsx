@@ -1310,6 +1310,8 @@ export default function PartnerChat({
       }
     : undefined;
 
+  const avatarProps = { name: partnerName, emoji, color, image: avatar };
+
   return (
     <div className={`flex h-full min-h-0 flex-col ${embedded ? "px-4" : ""}`}>
       <div
@@ -1332,13 +1334,7 @@ export default function PartnerChat({
         ) : null}
         {messages.length === 0 && !draft ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
-            <PartnerAvatar
-              name={partnerName}
-              emoji={emoji}
-              color={color}
-              image={avatar}
-              size={56}
-            />
+            <PartnerAvatar {...avatarProps} size={56} />
             <div>
               <p className="text-[15px] font-medium text-[var(--foreground)]">
                 {partnerName}
@@ -1382,12 +1378,7 @@ export default function PartnerChat({
                 </div>
               ) : (
                 <div key={i} className="flex items-start gap-2.5">
-                  <PartnerAvatar
-                    name={partnerName}
-                    emoji={emoji}
-                    color={color}
-                    size={26}
-                  />
+                  <PartnerAvatar {...avatarProps} size={26} />
                   <div className="min-w-0 flex-1">
                     {msg.stopped ? (
                       <PartnerTurnEnded outcome="stopped" events={msg.events} />
@@ -1438,12 +1429,7 @@ export default function PartnerChat({
 
             {draft && (
               <div className="flex items-start gap-2.5">
-                <PartnerAvatar
-                  name={partnerName}
-                  emoji={emoji}
-                  color={color}
-                  size={26}
-                />
+                <PartnerAvatar {...avatarProps} size={26} />
                 <div className="min-w-0 flex-1">
                   <AssistantActivity
                     events={draft.events}
@@ -1476,12 +1462,7 @@ export default function PartnerChat({
                 key={externalDraft.activityId}
                 className="flex items-start gap-2.5"
               >
-                <PartnerAvatar
-                  name={partnerName}
-                  emoji={emoji}
-                  color={color}
-                  size={26}
-                />
+                <PartnerAvatar {...avatarProps} size={26} />
                 <div className="min-w-0 flex-1">
                   <AssistantActivity
                     events={externalDraft.events}

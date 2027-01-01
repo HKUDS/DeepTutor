@@ -9,7 +9,9 @@ to prove the streaming primitive surfaces stdout/stderr in order with an exit.
 
 from __future__ import annotations
 
+import os
 import sys
+from typing import Any
 
 import httpx
 import pytest
@@ -683,6 +685,135 @@ def test_resolve_cli_command_honors_caller_supplied_path(monkeypatch) -> None:
     monkeypatch.setattr(process_mod.shutil, "which", fake_which)
     resolve_cli_command(["claude"], path="/custom/bin")
     assert seen["path"] == "/custom/bin"
+
+
+# ---- command resolution (user-local bin dirs, issue #4200) --------------------
+
+
+def test_user_bin_search_path_lists_only_existing_dirs(monkeypatch) -> None:
+    monkeypatch.setattr(
+        process_mod.os.path,
+        "expanduser",
+        lambda p: p.replace("~", "/home/u", 1).replace("\\", "/"),
+    )
+    monkeypatch.setattr(
+        process_mod.os.path,
+        "isdir",
+        lambda p: p in {"/home/u/.local/bin", "/home/u/.cargo/bin"},
+    )
+    assert process_mod._user_bin_search_path() == os.pathsep.join(
+        ["/home/u/.local/bin", "/home/u/.cargo/bin"]
+    )
+
+
+def test_user_bin_search_path_none_when_no_dirs_exist(monkeypatch) -> None:
+    monkeypatch.setattr(process_mod.os.path, "isdir", lambda p: False)
+    assert process_mod._user_bin_search_path() is None
+
+
+def test_with_user_bin_path_appends_existing_dirs_without_duplicates(monkeypatch) -> None:
+    monkeypatch.setattr(
+        process_mod,
+        "_user_bin_search_path",
+        lambda: os.pathsep.join(["/home/u/.local/bin", "/home/u/.cargo/bin"]),
+    )
+    existing = os.pathsep.join(["/usr/bin", "/home/u/.local/bin"])
+    assert process_mod.with_user_bin_path(existing) == os.pathsep.join(
+        ["/usr/bin", "/home/u/.local/bin", "/home/u/.cargo/bin"]
+    )
+    assert process_mod.with_user_bin_path(None) is None
+
+
+def test_with_user_bin_path_unchanged_when_no_dirs_exist(monkeypatch) -> None:
+    monkeypatch.setattr(process_mod, "_user_bin_search_path", lambda: None)
+    assert process_mod.with_user_bin_path("/usr/bin") == "/usr/bin"
+
+
+def test_env_with_user_bins_extends_child_path(monkeypatch) -> None:
+    monkeypatch.setattr(process_mod, "_user_bin_search_path", lambda: "/home/u/.local/bin")
+    env = process_mod.env_with_user_bins({"PATH": "/usr/bin", "HOME": "/home/u"})
+    assert env["PATH"] == os.pathsep.join(["/usr/bin", "/home/u/.local/bin"])
+    assert env["HOME"] == "/home/u"
+
+
+def test_resolve_cli_command_searches_only_the_given_path(monkeypatch) -> None:
+    # Resolution must not silently search outside the caller's PATH: the spawn
+    # env's PATH is the same (user-bin-augmented) value (#4200).
+    calls: list[str | None] = []
+
+    def fake_which(name: str, path: str | None = None) -> None:
+        calls.append(path)
+        return None
+
+    monkeypatch.setattr(process_mod.shutil, "which", fake_which)
+    monkeypatch.setattr(process_mod, "_user_bin_search_path", lambda: "/home/u/.local/bin")
+
+    assert resolve_cli_command(["claude"], path="/custom/bin") == ["claude"]
+    assert calls == ["/custom/bin"]
+
+
+@pytest.mark.asyncio
+async def test_stream_process_lines_spawns_with_user_bins_in_path(monkeypatch) -> None:
+    captured: dict[str, Any] = {}
+
+    async def fake_exec(*cmd, **kwargs):
+        captured["env"] = kwargs["env"]
+        raise FileNotFoundError("stop")
+
+    monkeypatch.setattr(process_mod.asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(process_mod, "_user_bin_search_path", lambda: "/home/u/.local/bin")
+
+    with pytest.raises(FileNotFoundError):
+        async for _ in process_mod.stream_process_lines(["mycli"], env={"PATH": "/custom/bin"}):
+            pass
+
+    assert captured["env"]["PATH"] == os.pathsep.join(["/custom/bin", "/home/u/.local/bin"])
+
+
+@pytest.mark.asyncio
+async def test_probe_version_spawns_with_user_bins_in_path(monkeypatch) -> None:
+    captured: dict[str, Any] = {}
+
+    async def fake_exec(*cmd, **kwargs):
+        captured["env"] = kwargs["env"]
+        raise FileNotFoundError("stop")
+
+    monkeypatch.setattr(process_mod.asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(process_mod, "_user_bin_search_path", lambda: "/home/u/.local/bin")
+    monkeypatch.setattr(process_mod, "scrubbed_parent_env", lambda *a, **k: {"PATH": "/usr/bin"})
+
+    ok, text = await process_mod.probe_version(["mycli", "--version"])
+    assert ok is False
+    assert text == "not installed"
+    assert captured["env"]["PATH"] == os.pathsep.join(["/usr/bin", "/home/u/.local/bin"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="POSIX shebang interpreter lookup")
+async def test_cli_shim_runs_when_interpreter_only_lives_in_user_bin_dir(
+    tmp_path, monkeypatch
+) -> None:
+    # The shim resolves from the user-local bin dir and its
+    # ``#!/usr/bin/env <interpreter>`` interpreter lives only there too, so the
+    # child PATH must include that directory for the spawn to succeed (#4200).
+    bin_dir = tmp_path / "user-bin"
+    bin_dir.mkdir()
+    interpreter = bin_dir / "shim-interpreter"
+    interpreter.write_text("#!/bin/sh\necho interpreter-ok\n")
+    interpreter.chmod(0o755)
+    shim = bin_dir / "mycli"
+    shim.write_text("#!/usr/bin/env shim-interpreter\n")
+    shim.chmod(0o755)
+    monkeypatch.setattr(process_mod, "_user_bin_search_path", lambda: str(bin_dir))
+
+    seen = [
+        (channel, line)
+        async for channel, line in process_mod.stream_process_lines(
+            ["mycli"], env={"PATH": os.pathsep.join(["/usr/bin", "/bin"])}
+        )
+    ]
+    assert ("stdout", "interpreter-ok") in seen
+    assert seen[-1] == ("exit", "0")
 
 
 # ---- settings ----------------------------------------------------------------

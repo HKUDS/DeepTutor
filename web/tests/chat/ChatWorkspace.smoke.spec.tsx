@@ -9,6 +9,7 @@ import { initI18n } from '@/i18n/init'
 import type { ChatState, MessageItem } from '@/features/chat/ChatStateAdapter'
 import type { StreamEvent } from '@/features/chat/model/protocol'
 import { deleteSession, updateSessionOrganization } from '@/lib/session-api'
+import { downloadChatMarkdown } from '@/lib/chat-export'
 import type { SessionSummary } from '@/lib/session-api'
 
 initI18n('en')
@@ -459,6 +460,20 @@ describe('ChatWorkspace smoke', () => {
       view.unmount()
       HTMLElement.prototype.scrollTo = previousScroll
     }
+  })
+
+  it('downloads the older version of an edited question when it is the one on screen', async () => {
+    const messages: MessageItem[] = [
+      { id: 1, parentMessageId: null, role: 'user', content: 'First wording' },
+      { id: 2, parentMessageId: 1, role: 'assistant', content: 'First answer' },
+      { id: 3, parentMessageId: null, role: 'user', content: 'Edited wording' },
+      { id: 4, parentMessageId: 3, role: 'assistant', content: 'Edited answer' },
+    ]
+    applyState({ sessionId: 'A', sessionKey: 'A', messages, selectedBranches: { null: 1 } })
+    renderWorkspace()
+    fireEvent.click(await screen.findByRole('button', { name: 'Conversation actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Download Markdown' }))
+    expect(downloadChatMarkdown).toHaveBeenLastCalledWith(messages.slice(0, 2), { title: 'First wording' })
   })
 
   it('aborts the old cold load when the route remounts for another session', async () => {
