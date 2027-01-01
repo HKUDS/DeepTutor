@@ -610,9 +610,10 @@ def validate_evidence(
     that is about to report a failure name the selected materials which carry no
     PDF pages, without evaluating the scope rule a second time.
 
-    ``pinned_pages`` is for an already issued question: it is bound to the
-    exact pages it cites, so a re-index that leaves those pages unchanged
-    (e.g. another document added to the same KB) does not strand it (#2650).
+    A lesson and a question are both bound to the exact pages they cite, so a
+    re-index that leaves those pages unchanged (e.g. another document added to
+    the same KB) does not strand them (#2650). ``pinned_pages`` marks an already
+    issued question, whose failure needs a different recovery instruction.
 
     ``qualitative_assessment`` verifies the sources in an existing
     objective-scoped packet. The saved coverage still limits what can be graded.
@@ -732,10 +733,8 @@ def _validate_page_catalog(
     if not missing_legacy_ids.issubset(issued_legacy):
         raise LessonUnavailable("The original-page lookup needs preparation. Retry the lesson.")
     if missing_legacy_ids or scope_key != evidence.get("scope_fingerprint"):
-        if not (pinned_pages or cited_pages):
-            raise LessonUnavailable(
-                "The selected sources or their index changed. Prepare the lesson again."
-            )
+        # Another document added to the same KB changes the catalog, not the
+        # cited pages; only a change to those makes prepared work stale.
         published: set[tuple[tuple[str, str], str, int, str]] = set()
         for kb, snapshot in indices.items():
             identity = _kb_scope_identity(kb)
@@ -1437,32 +1436,33 @@ async def prepare_lesson(
                 pixels["content"][1:] if pixels else None,
             )
 
-        starts = range(0, len(sources), 2)
-        # Render in turn: only the model calls are worth overlapping.
-        rendered = []
+        # Limit both decoded images and model requests. Render pages serially.
+        batch_size = 2
+        max_in_flight = 2
+        starts = range(0, len(sources), batch_size)
+        results = {}
+        for offset in range(0, len(starts), max_in_flight):
+            pending = {}
+            try:
+                for start in starts[offset : offset + max_in_flight]:
+                    batch = sources[start : start + batch_size]
+                    if _fingerprint(batch) in inspected_batches:
+                        continue
+                    pages = pdf_sources(batch)
+                    if pages and not vision:
+                        raise LessonUnavailable(
+                            "The active model cannot inspect original pages. Choose a vision-capable model."
+                        )
+                    pixels = await asyncio.to_thread(image_message, pages) if pages else None
+                    pending[start] = asyncio.create_task(check_batch(batch, pages, pixels))
+                    del pixels
+                results.update(zip(pending, await asyncio.gather(*pending.values()), strict=True))
+            finally:
+                for task in pending.values():
+                    task.cancel()
+                await asyncio.gather(*pending.values(), return_exceptions=True)
         for start in starts:
-            batch = sources[start : start + 2]
-            if _fingerprint(batch) in inspected_batches:
-                continue
-            pages = pdf_sources(batch)
-            if pages and not vision:
-                raise LessonUnavailable(
-                    "The active model cannot inspect original pages. Choose a vision-capable model."
-                )
-            pixels = await asyncio.to_thread(image_message, pages) if pages else None
-            rendered.append((start, batch, pages, pixels))
-        # Batches are judged independently of each other, so ask in parallel.
-        pending = {
-            start: asyncio.create_task(check_batch(batch, pages, pixels))
-            for start, batch, pages, pixels in rendered
-        }
-        try:
-            await asyncio.gather(*pending.values())
-        finally:
-            for task in pending.values():
-                task.cancel()
-        for start in starts:
-            batch = sources[start : start + 2]
+            batch = sources[start : start + batch_size]
             batch_key = _fingerprint(batch)
             if batch_key in inspected_batches:
                 observations.append(
@@ -1472,7 +1472,7 @@ async def prepare_lesson(
                     }
                 )
                 continue
-            check = pending[start].result()
+            check = results[start]
             if check.get("usable") is not True:
                 if feedback is None:
                     feedback, failed_start = check, start

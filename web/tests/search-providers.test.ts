@@ -37,7 +37,6 @@ const OPTIONS: Record<string, ProviderOption> = {
     requires_api_key: true,
     soft_fallback: false,
   }),
-  exa: option("exa", "exa", { status: "deprecated" }),
   baidu: option("baidu", "baidu", { status: "deprecated" }),
   openrouter: option("openrouter", "openrouter", { status: "deprecated" }),
 };
@@ -73,7 +72,7 @@ test("zero-config providers show no connection fields", () => {
 });
 
 test("deprecated providers fall back to showing every field", () => {
-  for (const provider of ["exa", "baidu", "openrouter"]) {
+  for (const provider of ["baidu", "openrouter"]) {
     assert.deepEqual(
       searchProviderFields(provider, OPTIONS[provider]),
       ALL_FIELDS,

@@ -308,6 +308,7 @@ async def topic_sessions(
                 "last_message": last_message[:240],
                 "pinned": bool(preferences.get("pinned")),
                 "archived": bool(preferences.get("archived")),
+                **({"is_module_check": True} if preferences.get("mastery_module_check_id") else {}),
                 "has_pending_question": bool(
                     pending_session_id and pending_session_id == session_id
                 ),

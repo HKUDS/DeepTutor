@@ -35,6 +35,10 @@ CATALOG_PATH = get_path_service().get_settings_file("model_catalog")
 # credentials. It is also accepted on write as "keep the stored value", so a
 # load/edit/save round trip never sends a real secret to the browser.
 CATALOG_SECRET_MASK = "***"
+
+# Set by a settings client on a profile that takes a copy of another provider's
+# credentials. Resolved with the placeholders and never stored.
+CREDENTIALS_FROM = "credentials_from"
 _SECRET_FIELD_HINTS = ("api_key", "apikey", "token", "secret", "password")
 
 
@@ -98,6 +102,27 @@ def _restore_profile_secrets(proposed: dict[str, Any], current: dict[str, Any]) 
             proposed[key] = _restore_secret_value(value, current.get(key))
 
 
+def _copy_source_secrets(profile: dict[str, Any], catalog: dict[str, Any]) -> bool:
+    """Fill placeholders from the provider this profile stops sharing.
+
+    The browser only holds the placeholder, so a profile that switches to its own
+    credentials names where they come from and the copy is made here. Returns
+    whether the profile still waits for a catalog that knows that provider.
+    """
+    ref = profile.get(CREDENTIALS_FROM)
+    if not isinstance(ref, dict):
+        return False
+    from .provider_links import provider_source
+
+    try:
+        source, _ = provider_source(catalog, ref)
+    except ValueError:
+        return True
+    _restore_profile_secrets(profile, source)
+    profile.pop(CREDENTIALS_FROM)
+    return False
+
+
 def restore_catalog_secrets(
     proposed_catalog: dict[str, Any], current_catalog: dict[str, Any]
 ) -> dict[str, Any]:
@@ -126,7 +151,7 @@ def restore_catalog_secrets(
             if isinstance(profile, dict) and profile.get("id")
         }
         for profile in proposed_service.get("profiles", []):
-            if not isinstance(profile, dict):
+            if not isinstance(profile, dict) or _copy_source_secrets(profile, current_catalog):
                 continue
             current_profile = current_profiles.get(profile.get("id"))
             if current_profile is not None:
@@ -355,7 +380,7 @@ class ModelCatalogService:
                 before = deepcopy(catalog)
                 self._normalize(catalog)
                 if merged_defaults or catalog != before:
-                    self.save(catalog)
+                    return self.save(catalog)
                 return catalog
 
             catalog = _default_catalog()
@@ -373,9 +398,12 @@ class ModelCatalogService:
         return loaded if isinstance(loaded, dict) else {}
 
     def save(self, catalog: dict[str, Any]) -> dict[str, Any]:
+        from .catalog_windows import reconcile_catalog_windows
+
         with self._interprocess_lock():
             normalized = deepcopy(catalog)
             self._normalize(normalized)
+            reconcile_catalog_windows(self._read_existing_catalog(), normalized)
             self.path.parent.mkdir(parents=True, exist_ok=True)
             fd, temp_name = tempfile.mkstemp(
                 prefix=f".{self.path.name}.",
@@ -511,7 +539,15 @@ class ModelCatalogService:
             if profile.get(field) != value:
                 profile[field] = value
                 changed = True
+        # An explicit profile protocol is an override, not a mirrored
+        # credential (#3155): two profiles can share one connection while
+        # speaking different protocols, so mirroring must not stomp a
+        # non-auto profile value back to the connection's. This mirrors
+        # resolve_profile_provider, which already prefers the profile.
+        explicit_protocol = profile.get("api_format") not in (None, "", "auto")
         for field in ("api_format", "wire_api", "proxy"):
+            if explicit_protocol and field in ("api_format", "wire_api"):
+                continue
             if field in connection and profile.get(field) != connection[field]:
                 profile[field] = deepcopy(connection[field])
                 changed = True
@@ -560,6 +596,12 @@ class ModelCatalogService:
                 service["fallbacks"] = _normalized_fallbacks(service.get("fallbacks"))
             for profile in profiles:
                 profile.setdefault("id", f"{service_name}-profile-{uuid4().hex[:8]}")
+                if profile.pop(CREDENTIALS_FROM, None) is not None:
+                    # Its source is gone, so there is no key left to copy.
+                    for field, empty in (("api_key", ""), ("extra_headers", {})):
+                        if CATALOG_SECRET_MASK in json.dumps(profile.get(field)):
+                            profile[field] = empty
+                    changed = True
                 if service_name in CONNECTABLE_SERVICES and self._apply_connection(
                     profile, service_name, connections
                 ):
@@ -734,7 +776,7 @@ def get_model_catalog_service() -> ModelCatalogService:
         from deeptutor.multi_user.context import get_current_user
         from deeptutor.multi_user.paths import get_admin_path_service
 
-        if not get_current_user().is_admin:
+        if get_current_user().scope.kind == "user":
             return ModelCatalogService.get_instance(
                 get_admin_path_service().get_settings_file("model_catalog")
             )

@@ -10,7 +10,8 @@ const NEXT_OUTPUT_DIR = path.join(WEB_ROOT, ".next");
 const BUILD_MANIFEST_PATH = path.join(NEXT_OUTPUT_DIR, "build-manifest.json");
 const NEXT_BIN = path.join(WEB_ROOT, "node_modules", "next", "dist", "bin", "next");
 
-// Production JS on dev @ 4e506e8ed5 (Actions run 49318591968, 2026-12-14).
+// Production JS on dev @ e8f841a2a3 (Actions run 52450427458, 2026-12-29),
+// the 1.8.0 release with the new default layout.
 // Each ceiling is that size plus 4%, rounded up: the top of the 2–4%
 // headroom this gate keeps. The root shell is measured once and removed
 // from every route. Chat fell from 1125KB to 829KB after the transcript
@@ -26,23 +27,23 @@ function budgetFromMeasurement(measuredKb) {
 const ROUTE_TARGETS = [
   { route: "/chat", requestPath: "/chat", measuredKb: 829 },
   { route: "/chat/[sessionId]", requestPath: "/chat/perf-budget", measuredKb: 829 },
-  { route: "/settings", requestPath: "/settings", measuredKb: 133 },
-  { route: "/knowledge-bases", requestPath: "/knowledge-bases", measuredKb: 491 },
-  { route: "/co-writer", requestPath: "/co-writer", measuredKb: 452 },
-  { route: "/co-writer/[docId]", requestPath: "/co-writer/perf-budget", measuredKb: 489 },
+  { route: "/settings", requestPath: "/settings", measuredKb: 29 },
+  { route: "/knowledge-bases", requestPath: "/knowledge-bases", measuredKb: 496 },
+  { route: "/co-writer", requestPath: "/co-writer", measuredKb: 480 },
+  { route: "/co-writer/[docId]", requestPath: "/co-writer/perf-budget", measuredKb: 532 },
   {
     route: "/learning/reading/[workspaceId]/sessions/[sessionId]",
     requestPath: "/learning/reading/perf-budget/sessions/perf-session",
-    measuredKb: 1_078,
+    measuredKb: 1_027,
   },
   {
     route: "/learning/mastery/[pathId]/sessions/[sessionId]",
     requestPath: "/learning/mastery/perf-budget/sessions/perf-session",
-    measuredKb: 556,
+    measuredKb: 619,
   },
 ];
 
-const ROOT_SHELL_MEASURED_KB = 363;
+const ROOT_SHELL_MEASURED_KB = 392;
 const SERVER_TIMEOUT_MS = 20_000;
 
 function assertBuildPresent() {
