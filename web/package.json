@@ -44,6 +44,7 @@
     "docx-preview": "^0.3.7",
     "epubjs": "^0.3.93",
     "exceljs": "^4.4.0",
+    "fflate": "^0.8.2",
     "framer-motion": "^12.24.0",
     "html2canvas": "^1.4.1",
     "i18next": "^25.8.0",

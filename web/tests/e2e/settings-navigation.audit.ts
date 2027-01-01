@@ -193,8 +193,8 @@ test.describe("Independent settings", () => {
     await expect(page.getByLabel("Model ID", { exact: true })).toHaveValue(
       "existing-model",
     );
-    // Credentials now live on Providers; loading models must not expose them.
-    await expect(page.locator('input[type="password"]')).toHaveCount(0);
+    // A model page carries its own key, which stays masked until replaced.
+    await expect(page.getByLabel("API key", { exact: true })).toHaveAttribute("type", "password");
     await expect(page.locator("[data-settings-page]")).toHaveCount(1);
     await expect(
       page.getByRole("button", { name: "Apply changes", exact: true }),
@@ -221,6 +221,11 @@ test.describe("Independent settings", () => {
     const expected = structuredClone(state.original);
     expected.services.llm.profiles[1].models[0].model = "updated-model";
     expected.services.llm.profiles[1].models[0].name = "updated-model";
+    // The old model's window says nothing about the new one.
+    Reflect.deleteProperty(
+      expected.services.llm.profiles[1].models[0],
+      "context_window",
+    );
     expect(state.draft().catalog).toEqual(expected);
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: /updated-model/ }).click();
@@ -270,8 +275,8 @@ test.describe("Independent settings", () => {
     page,
   }) => {
     const state = await mockSettings(page, { savedDraft: true });
-    await page.goto("/settings/starters", { waitUntil: "domcontentloaded" });
-    const timeout = page.getByRole("spinbutton", { name: "Timeout (seconds)" });
+    await page.goto("/settings/model-config", { waitUntil: "domcontentloaded" });
+    const timeout = page.getByRole("spinbutton", { name: "Reconnect after (seconds)" });
     await expect(timeout).toHaveValue("678");
     await timeout.fill("789");
     await nav(page)
@@ -282,7 +287,7 @@ test.describe("Independent settings", () => {
       "parked-model",
     );
     await nav(page)
-      .getByRole("link", { name: "Conversation", exact: true })
+      .getByRole("link", { name: "Model configuration", exact: true })
       .click();
     await expect(timeout).toHaveValue("789");
     await nav(page)
@@ -300,7 +305,7 @@ test.describe("Independent settings", () => {
       )?.body,
     ).toEqual({ chat_response_timeout: 789 });
     await nav(page)
-      .getByRole("link", { name: "Conversation", exact: true })
+      .getByRole("link", { name: "Model configuration", exact: true })
       .click();
     await expect(timeout).toHaveValue("789");
   });
@@ -465,8 +470,8 @@ test("a failed section save never clears the pending edits", async ({
   await page.route("**/api/settings/chat-response-timeout*", (route) =>
     route.fulfill({ status: 500, json: { detail: "Save failed" } }),
   );
-  await page.goto("/settings/starters", { waitUntil: "domcontentloaded" });
-  const timeout = page.getByRole("spinbutton", { name: "Timeout (seconds)" });
+  await page.goto("/settings/model-config", { waitUntil: "domcontentloaded" });
+  const timeout = page.getByRole("spinbutton", { name: "Reconnect after (seconds)" });
   await expect(timeout).toHaveValue("321");
   await timeout.fill("888");
   await page
@@ -477,7 +482,7 @@ test("a failed section save never clears the pending edits", async ({
     .getByRole("link", { name: "Appearance", exact: true })
     .click();
   await nav(page)
-    .getByRole("link", { name: "Conversation", exact: true })
+    .getByRole("link", { name: "Model configuration", exact: true })
     .click();
   await expect(timeout).toHaveValue("888");
   expect(state.draft().extensions["chat-timeout"]).toEqual({
@@ -486,18 +491,13 @@ test("a failed section save never clears the pending edits", async ({
   expect(state.catalog()).toEqual(state.original);
 });
 
-test("setup links lead to providers, language models, and runtime status", async ({ page }) => {
+test("the chat setup link leads to quick setup", async ({ page }) => {
   await mockSettings(page);
-  for (const [label, destination] of [
-    ["1. Connect a provider", "/settings/connections"],
-    ["2. Choose a chat model", "/settings/llm"],
-    ["3. Apply and check", "/settings/status"],
-  ]) {
-    await page.goto("/settings/general", { waitUntil: "domcontentloaded" });
-    await page.getByRole("link", { name: new RegExp(label.replaceAll(".", "\\.")) }).click();
-    await expect(page).toHaveURL((url) => url.pathname === destination);
-    await expect(page.locator("[data-settings-page]")).toHaveCount(1);
-  }
+  await page.goto("/settings/general", { waitUntil: "domcontentloaded" });
+  // The description tells this row apart from the navigation link of the same name.
+  await page.getByRole("link", { name: /Quick setup.*Pick a provider/ }).click();
+  await expect(page).toHaveURL((url) => url.pathname === "/settings/quick-setup");
+  await expect(page.locator("[data-settings-page]")).toHaveCount(1);
 });
 
 test("provider discovery stays staged and model choices preserve existing models", async ({ page }) => {
@@ -507,15 +507,13 @@ test("provider discovery stays staged and model choices preserve existing models
     probes.push(route.request().postDataJSON());
     await route.fulfill({ json: { status: "connected", models: [{ id: "new-provider-model" }, { id: "existing-model" }] } });
   });
-  await page.goto("/settings/connections?provider=llm:legacy", { waitUntil: "domcontentloaded" });
+  await page.goto("/settings/llm?profile=legacy", { waitUntil: "domcontentloaded" });
   await page.getByLabel("API key", { exact: true }).fill("new-unsaved-key");
-  await page.getByRole("button", { name: "Test provider", exact: true }).click();
+  await page.getByRole("button", { name: "Get model list", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "2 models available" })).toBeVisible();
   expect(probes[0]).toMatchObject({ api_key: "new-unsaved-key", profile_id: "legacy", service: "llm", extra_headers: { "X-Custom-Header": "preserve-me" } });
   expect(probes[0]).not.toHaveProperty("model");
   expect(state.writes).toEqual([]);
-  await nav(page).getByRole("link", { name: "Language models", exact: true }).click();
-  await page.getByRole("button", { name: /existing-model/ }).click();
   const model = page.getByLabel("Model ID", { exact: true });
   await expect(model).toHaveValue("existing-model");
   await model.fill("new-provider");
@@ -527,7 +525,8 @@ test("provider discovery stays staged and model choices preserve existing models
   expect(updated.active_profile_id).toBe("legacy");
   expect(updated.active_model_id).toBe("legacy-model");
   expect(updated.profiles[1].models).toHaveLength(1);
-  expect(updated.profiles[1].models[0]).toEqual({ ...state.original.services.llm.profiles[1].models[0], model: "new-provider-model", name: "new-provider-model" });
+  const { context_window: _oldWindow, ...kept } = state.original.services.llm.profiles[1].models[0];
+  expect(updated.profiles[1].models[0]).toEqual({ ...kept, model: "new-provider-model", name: "new-provider-model" });
   expect(updated.profiles[0]).toEqual(state.original.services.llm.profiles[0]);
   expect(state.catalog()).toEqual(state.original);
 });
@@ -558,73 +557,64 @@ test("a delayed probe cannot attach results to changed credentials or another pr
     await new Promise<void>(resolve => { finish = resolve; });
     await route.fulfill({ json: { status: "connected", models: [{ id: "stale-model" }] } }).catch(() => {});
   });
-  await page.goto("/settings/connections?provider=llm:legacy", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Test provider", exact: true }).click();
+  await page.goto("/settings/llm?profile=legacy", { waitUntil: "domcontentloaded" });
+  const probe = page.getByRole("button", { name: "Get model list", exact: true });
+  await probe.click();
   await expect.poll(() => Boolean(finish)).toBe(true);
   await page.getByLabel("API key", { exact: true }).fill("changed-key");
-  await page.getByRole("button", { name: /Other provider.*models/ }).click();
-  await expect(page.getByRole("heading", { name: "Other provider", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /other-model/ }).click();
+  await expect(page.getByLabel("Model ID", { exact: true })).toHaveValue("other-model");
   finish!();
-  await expect(page.getByRole("button", { name: "Test provider", exact: true })).toBeEnabled();
-  await expect(page.getByText(/Provider connected/)).toHaveCount(0);
+  await expect(probe).toBeEnabled();
+  await expect(page.getByText(/models available/)).toHaveCount(0);
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page.getByText("Draft not applied yet", { exact: true })).toBeVisible();
   expect(state.draft().catalog.services.llm.profiles.every((profile: any) => !profile.discovery)).toBe(true);
 });
 
-test("dark tablet settings keep provider hierarchy and keyboard access", async ({ page }) => {
-  await mockSettings(page, { theme: "dark", language: "zh" });
+test("dark tablet quick setup lists providers and stays usable by keyboard", async ({ page }) => {
+  const state = await mockSettings(page, { theme: "dark", language: "zh" });
   await page.addInitScript(() => localStorage.setItem("deeptutor-theme", "dark"));
   await page.setViewportSize({ width: 900, height: 1100 });
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
+  // The former providers page leads here.
   await page.goto("/settings/connections", { waitUntil: "domcontentloaded" });
+  await expect(page).toHaveURL((url) => url.pathname === "/settings/quick-setup");
   await expect(page.locator("html")).toHaveClass(/dark/);
-  const provider = page.getByRole("button", { name: /My existing provider.*模型/ });
-  await expect(provider).toHaveAttribute("aria-pressed", "false");
-  await provider.focus();
+  const remove = page.getByRole("button", { name: "移除供应商 · My existing provider", exact: true });
+  await expect(remove).toHaveAttribute("aria-expanded", "false");
+  await remove.focus();
   await page.keyboard.press("Enter");
-  await expect(provider).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("heading", { name: "My existing provider", exact: true })).toBeVisible();
-  const other = page.getByRole("button", { name: /Other provider.*模型/ });
-  await other.focus();
+  const question = page.getByRole("alertdialog");
+  await expect(question).toContainText("existing-model");
+  await question.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(question).toHaveCount(0);
+  const edit = page.getByRole("button", { name: "编辑 · Other provider", exact: true });
+  await edit.focus();
   await page.keyboard.press("Enter");
-  await expect(other).toHaveAttribute("aria-pressed", "true");
-  await expect(provider).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("heading", { name: "Other provider", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(errors).toEqual([]);
+  expect(state.writes).toEqual([]);
 });
 
-test("a new provider can be tested with only a key and supplies discovered model choices", async ({ page }) => {
+test("a model page sets up its own provider from a key alone", async ({ page }) => {
   const state = await mockSettings(page);
   const probes: any[] = [];
   await page.route("**/api/settings/test-provider*", route => {
     probes.push(route.request().postDataJSON());
     return route.fulfill({ json: { status: "connected", models: [{ id: "chosen-model" }] } });
   });
-  await page.goto("/settings/connections", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Add provider", exact: true }).click();
-  const providerType = page.getByRole("radiogroup", { name: "Provider type", exact: true })
-    .getByRole("radio", { name: "OpenAI", exact: true });
-  await providerType.focus();
-  await page.keyboard.press("Space");
-  await expect(providerType).toBeChecked();
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect(page.getByLabel("Provider URL", { exact: true })).toHaveValue("");
-  await page.getByLabel("API key", { exact: true }).fill("new-key");
-  await page.getByRole("button", { name: "Test provider", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "1 models available" })).toBeVisible();
-  expect(probes[0]).toMatchObject({ api_key: "new-key", base_url: "https://api.openai.com/v1" });
-  await page.getByRole("region", { name: "Provider settings" }).getByRole("link", { name: "Language models", exact: true }).click();
+  await page.goto("/settings/llm", { waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: "Add model", exact: true }).click();
-  const model = page.getByLabel("Model ID", { exact: true });
-  const continueButton = page.getByRole("button", { name: "Continue", exact: true });
-  await expect(continueButton).toBeDisabled();
-  await model.fill("chosen");
-  await page.getByRole("option", { name: "chosen-model", exact: true }).click();
-  await expect(model).toHaveValue("chosen-model");
-  await continueButton.click();
-  await expect(page.getByRole("region", { name: "Model settings" })).toBeVisible();
+  await page.getByRole("button", { name: /^OpenAI/ }).click();
+  await page.getByLabel("API key", { exact: true }).fill("new-key");
+  await page.getByRole("button", { name: "Detect models", exact: true }).click();
+  await page.getByRole("checkbox", { name: "chosen-model" }).check();
+  expect(probes[0]).toMatchObject({ api_key: "new-key", base_url: "https://api.openai.com/v1" });
+  await page.getByRole("button", { name: "Add selected models", exact: true }).click();
+  await expect(page.getByLabel("Model ID", { exact: true })).toHaveValue("chosen-model");
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page.getByText("Draft not applied yet", { exact: true })).toBeVisible();
   const llm = state.draft().catalog.services.llm;

@@ -183,6 +183,7 @@ def submission_service(monkeypatch, tmp_path):
     class Orchestrator:
         async def handle(self, context):
             calls["count"] += 1
+            calls["context"] = context
             calls["knowledge_bases"] = context.knowledge_bases
             if calls["fail"]:
                 from deeptutor.services.llm.exceptions import LLMProviderTransportError
@@ -537,6 +538,77 @@ async def test_failed_first_submission_resends_in_its_original_conversation_with
     done = next(event for event in events if event["type"] == "done")
     assert done["metadata"]["user_message_id"] == original_user["id"]
     assert calls["count"] == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retry", ["regenerate", "resend", "submission"])
+@pytest.mark.parametrize("at_root", [True, False])
+async def test_retry_keeps_an_unanswered_edit_on_its_branch(
+    submission_service, monkeypatch, retry, at_root
+):
+    service, store, _, registry, calls = submission_service
+    monkeypatch.setattr("deeptutor.services.session.context_builder.ContextBuilder", ContextBuilder)
+    sid = (await store.create_session())["id"]
+    parent = None
+    if not at_root:
+        await store.add_message(
+            sid,
+            "user",
+            "Plan my revision",
+            attachments=[{"id": "plan", "filename": "plan.txt", "extracted_text": "One week"}],
+        )
+        parent = await store.add_message(sid, "assistant", "Which subject?")
+    await store.add_message(
+        sid,
+        "user",
+        "Chemistry",
+        attachments=[
+            {"id": "chart", "mime_type": "image/png", "url": "/chemistry.png"},
+            {"id": "notes", "filename": "notes.txt", "extracted_text": "Study sodium"},
+        ],
+    )
+    old_answer = await store.add_message(sid, "assistant", "Study sodium")
+    await store.update_summary(sid, "Chemistry summary", old_answer)
+
+    # The provider fails after the edited question is saved, before any answer.
+    payload = {
+        "session_id": sid,
+        "client_submission_id": "edit",
+        "parent_message_id": parent,
+        "content": "Algebra",
+    }
+    calls["fail"] = True
+    _, failed = await service.start_turn(payload)
+    await registry.close()
+    assert (await store.get_turn(failed["id"]))["status"] == "failed"
+    question = await store.get_last_message(sid)
+    assert question["role"] == "user" and question["content"] == "Algebra"
+    assert question["parent_message_id"] == parent
+
+    calls["fail"] = False
+    reopened = SQLiteSessionStore(store.db_path)
+    worker, _ = _service(reopened, MemoryCoordinator(lease_ttl_seconds=30), "worker-b")
+    if retry == "submission":
+        _, turn = await worker.start_turn(payload)
+    else:
+        _, turn = await worker.regenerate_last_turn(
+            sid, overrides={"replay_snapshot": retry == "resend"}
+        )
+    events = [event async for event in worker.subscribe_turn(turn["id"])]
+    done = next(event["metadata"] for event in events if event["type"] == "done")
+    assert done["status"] == "completed"
+    assert done["user_message_id"] == question["id"]
+    rows = await reopened.get_messages(sid)
+    replies = [row["id"] for row in rows if row["parent_message_id"] == question["id"]]
+    assert replies == [done["assistant_message_id"]]
+    context = calls["context"]
+    assert context.user_message == "Algebra"
+    assert context.metadata["conversation_summary"] == ""
+    assert [row["content"] for row in context.conversation_history] == (
+        [] if at_root else ["Plan my revision", "Which subject?"]
+    )
+    assert not context.attachments
+    assert context.metadata["source_index"] == ({} if at_root else {"at-plan": "One week"})
 
 
 @pytest.mark.asyncio
@@ -1071,3 +1143,61 @@ async def test_workspace_default_only_fills_an_absent_conversation_choice(
     _ = [event async for event in service.subscribe_turn(turn["id"])]
     assert (await store.get_session(session["id"]))["preferences"]["knowledge_bases"] == []
     assert defaults.call_count == (1 if choice is None else 0)
+
+
+@pytest.mark.asyncio
+async def test_root_edit_and_implicit_append_use_only_the_new_branch(
+    submission_service, monkeypatch
+):
+    service, store, _, registry, calls = submission_service
+    monkeypatch.setattr("deeptutor.services.session.context_builder.ContextBuilder", ContextBuilder)
+    monkeypatch.setattr(
+        "deeptutor.services.llm.config.get_llm_config",
+        lambda: SimpleNamespace(
+            binding="openai",
+            model="fixture",
+            context_window=8192,
+            max_tokens=512,
+        ),
+    )
+    seen = []
+    original = ContextBuilder.build
+
+    async def observe(builder, **kwargs):
+        result = await original(builder, **kwargs)
+        seen.append(result.model_history)
+        return result
+
+    monkeypatch.setattr(ContextBuilder, "build", observe)
+    sid = (await store.create_session())["id"]
+    await store.add_message(sid, "user", "old branch")
+    old = await store.add_message(sid, "assistant", "old answer")
+    await store.update_summary(sid, "old summary", old)
+    try:
+        for request in (
+            {"content": "new branch", "parent_message_id": None},
+            {"content": "follow-up"},
+        ):
+            _, turn = await service.start_turn({"session_id": sid, **request})
+            events = [event async for event in service.subscribe_turn(turn["id"])]
+            assert events[-1]["metadata"]["status"] == "completed"
+        assert calls["count"] == 2
+        assert seen == [
+            [
+                {"role": "user", "content": "new branch"},
+                {"role": "assistant", "content": "Recovered answer"},
+            ]
+        ]
+        rows = await store.get_messages(sid)
+        assert rows[2]["parent_message_id"] is None
+        assert rows[4]["parent_message_id"] == rows[3]["id"]
+        # Regeneration of a failed question has no previous assistant to
+        # replace. Its own user row is the tip, not the entire conversation.
+        retry = await store.add_message(sid, "user", "unfinished", parent_message_id=None)
+        _, turn = await service.regenerate_last_turn(sid)
+        events = [event async for event in service.subscribe_turn(turn["id"])]
+        assert events[-1]["metadata"]["status"] == "completed"
+        assert seen[-1] == []
+        assert (await store.get_last_message(sid))["parent_message_id"] == retry
+    finally:
+        await registry.get(store).close()

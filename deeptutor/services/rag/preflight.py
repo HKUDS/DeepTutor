@@ -19,6 +19,7 @@ from .factory import (
     KIWIX_PROVIDER,
     LIGHTRAG_PROVIDER,
     LIGHTRAG_SERVER_PROVIDER,
+    MCP_PROVIDER,
     PAGEINDEX_OSS_PROVIDER,
     PAGEINDEX_PROVIDER,
     WEKNORA_PROVIDER,
@@ -296,6 +297,7 @@ _PREFLIGHTS = {
     IMA_PROVIDER: _ima_preflight,
     WEKNORA_PROVIDER: _connected_preflight,
     KIWIX_PROVIDER: _connected_preflight,
+    MCP_PROVIDER: _connected_preflight,
 }
 
 

@@ -316,6 +316,7 @@ MODEL_OVERRIDES: dict[str, dict[str, object]] = {
     "deepseek/deepseek-v4.1-flash": {"supports_vision": True},
     "deepseek/deepseek-flash": {"supports_vision": True},
     "vanchin/deepseek-v4.1-flash": {"supports_vision": True},
+    "deepseek-ai/deepseek-v4.1-flash": {"supports_vision": True},
     # Qwen text models often share the same provider/gateway as Qwen-VL.
     # Keep thinking-tag handling broad, but only mark explicit VL/vision model
     # names as image-capable so RAG image indexing can fail closed.
@@ -324,6 +325,11 @@ MODEL_OVERRIDES: dict[str, dict[str, object]] = {
     # fail-closed.
     # https://help.aliyun.com/zh/model-studio/vision-model
     "qwen3.8-max": {"supports_vision": True},
+    "qwen3.8-flash": {"supports_vision": True},
+    "qwen3.7-plus": {"supports_vision": True},
+    "qwen4-max": {"supports_vision": True},
+    # https://www.siliconflow.cn/models/Qwen%2FQwen3.5-9B
+    "qwen/qwen3.5-9b": {"supports_vision": True},
     "qwen/qwen2.5-vl": {"has_thinking_tags": True, "supports_vision": True},
     "qwen/qwen3-vl": {"has_thinking_tags": True, "supports_vision": True},
     "qwen/qwen2-vl": {"has_thinking_tags": True, "supports_vision": True},
@@ -379,6 +385,9 @@ MODEL_OVERRIDES: dict[str, dict[str, object]] = {
     "moondream": {"supports_vision": True},
     "minicpm-v": {"supports_vision": True},
     "gpt-3.5": {"supports_vision": False},
+    # https://docs.bigmodel.cn/cn/guide/models/glm-5.4
+    "glm-5.4": {"supports_vision": True},
+    "glm-5.3-flash": {"supports_vision": True},
     # Moonshot / Kimi vision models
     # https://platform.kimi.com/docs/guide/use-kimi-vision-model
     "moonshot-v1-8k-vision": {"supports_vision": True},

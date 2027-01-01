@@ -116,7 +116,7 @@ async function measureChromeAndView(window, contentView) {
       const root = document.documentElement;
       const titlebar = document.querySelector('.titlebar');
       const nav = document.getElementById('titlebar-menus');
-      const buttons = [...document.querySelectorAll('.titlebar-menu-btn')];
+      const buttons = [...document.querySelectorAll('.titlebar-menus .titlebar-menu-btn')];
       const navRect = nav.getBoundingClientRect();
       const titleRect = titlebar.getBoundingClientRect();
       const btnRects = buttons.map(b => {
@@ -299,7 +299,7 @@ async function runAppScenario(mainURL) {
     }, 'WebContentsView mounted at /chat', 12_000);
 
     await until(
-      () => window.webContents.executeJavaScript("document.querySelectorAll('.titlebar-menu-btn').length === 4"),
+      () => window.webContents.executeJavaScript("document.querySelectorAll('.titlebar-menus .titlebar-menu-btn').length === 4"),
       '4 titlebar menu buttons rendered',
     );
 

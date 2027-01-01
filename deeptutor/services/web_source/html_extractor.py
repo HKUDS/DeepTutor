@@ -44,8 +44,11 @@ _CONTENT_XPATHS = [
     "//*[@role='main']",
     "//main",
     "//*[@id='main-content']",
-    "//div[contains(@class, 'content')]",
 ]
+# Also matches layout classes (``justify-content-center``) and small boxes in the
+# article (AsciiDoc puts a ``content`` div in every block), so a match only counts
+# as the root when it holds most of the page's text.
+_LOOSE_CONTENT_XPATH = "//div[contains(@class, 'content')]"
 
 # Exact class/id components that normally identify navigation or page chrome.
 # Splitting names on punctuation is deliberate: a raw substring check for
@@ -296,19 +299,26 @@ def _content_score(el) -> tuple[int, int, int]:
 
 def _select_content_element(tree):
     """Choose the strongest semantic/content candidate from the document."""
-    candidates = []
-    seen: set[int] = set()
-    for xpath in _CONTENT_XPATHS:
-        for el in tree.xpath(xpath):
-            identity = id(el)
-            if identity in seen:
-                continue
-            seen.add(identity)
-            candidates.append(el)
-    if candidates:
-        return max(candidates, key=_content_score)
+    semantic = [el for xpath in _CONTENT_XPATHS for el in tree.xpath(xpath)]
+    best = max([*semantic, *tree.xpath(_LOOSE_CONTENT_XPATH)], key=_content_score, default=None)
+    if best is not None and best in semantic:
+        return best
     body = tree.xpath("//body")
-    return body[0] if body else tree
+    root = body[0] if body else tree
+    if best is not None and _readable_length(best) * 2 >= _readable_length(root):
+        return best
+    return root
+
+
+def _readable_length(el) -> int:
+    """Length of the text left after dropping stripped tags and page chrome."""
+    total = len((el.text or "").strip())
+    for child in el:
+        tag = _tag_name(child)
+        if tag and tag not in _STRIP_TAGS and not _looks_like_chrome(child):
+            total += _readable_length(child)
+        total += len((child.tail or "").strip())
+    return total
 
 
 def _looks_like_chrome(el) -> bool:

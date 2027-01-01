@@ -1,0 +1,738 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Matrix transform &amp; eigenvectors · 线性变换与特征向量</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --cobalt: #185fa5;
+  --terracotta: #b0501e;
+  --teal: #0f6e56;
+  --teal-fill: rgba(15, 110, 86, 0.14);
+  --rose: #993556;
+  --rose-fill: rgba(153, 53, 86, 0.15);
+  --purple: #534ab7;
+  --grid: #f1efe9;
+  --tgrid: rgba(24, 95, 165, 0.14);
+  --axis: #cfc9bc;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --cobalt: #85b7eb;
+    --terracotta: #d4734b;
+    --teal: #5dcaa5;
+    --teal-fill: rgba(93, 202, 165, 0.18);
+    --rose: #ed93b1;
+    --rose-fill: rgba(237, 147, 177, 0.20);
+    --purple: #a59ee8;
+    --grid: #2b2825;
+    --tgrid: rgba(133, 183, 235, 0.17);
+    --axis: #4a453f;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(14px, 2vw, 22px) clamp(14px, 2.6vw, 30px) clamp(16px, 2vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+  white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.layout {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 14px;
+  align-items: stretch;
+}
+.surface, .side-panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 14px 17px;
+  min-width: 0;
+}
+.chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink);
+}
+.swatch {
+  width: 12px;
+  height: 3px;
+  border-radius: 99px;
+  display: inline-block;
+}
+.chart-wrap {
+  touch-action: none;
+  user-select: none;
+}
+svg#plane {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  background: var(--secondary);
+}
+.vec-handle { cursor: grab; }
+.vec-handle:active { cursor: grabbing; }
+.side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.matrix-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: var(--secondary);
+}
+.matrix-eq {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  font-weight: 600;
+}
+.mat-box {
+  display: grid;
+  grid-template-columns: repeat(2, 48px);
+  gap: 4px 10px;
+  padding: 4px 10px;
+  border-left: 2px solid var(--ink);
+  border-right: 2px solid var(--ink);
+  border-radius: 5px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.col-i { color: var(--cobalt); }
+.col-j { color: var(--terracotta); }
+.sliders-2x2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px 14px;
+}
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 8px;
+  align-items: center;
+}
+.ctrl label { font-size: 12px; font-weight: 500; }
+.ctrl output {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent, var(--cobalt));
+}
+input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent, var(--cobalt));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent, var(--cobalt));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px 14px;
+  padding: 11px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.stat-label { font-size: 11.2px; color: var(--muted-ink); }
+.stat-val {
+  margin-top: 2px;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.side-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.insight {
+  font-size: 12.4px;
+  line-height: 1.52;
+  color: var(--muted-ink);
+}
+.reset-row { display: flex; justify-content: flex-end; }
+.reset-btn {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--muted-ink);
+  font: 500 12px/1 inherit;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.reset-btn:hover { background: var(--secondary); color: var(--ink); }
+@media (max-width: 820px) {
+  .layout { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  .sliders-2x2 { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Matrix transform &amp; eigenvectors</h1>
+      <p class="subtitle" data-i18n="subtitle">Drag basis vectors î and ĵ to deform 2D space, track area scaling |det A|, and reveal invariant eigen-axes.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Matrix presets">
+        <button type="button" data-preset="shear" aria-pressed="true" data-i18n="pShear">Shear</button>
+        <button type="button" data-preset="rotate" aria-pressed="false" data-i18n="pRotate">Rotate</button>
+        <button type="button" data-preset="scale" aria-pressed="false" data-i18n="pScale">Scale</button>
+        <button type="button" data-preset="singular" aria-pressed="false" data-i18n="pSing">Singular</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="layout">
+    <div class="surface">
+      <div class="chart-head">
+        <div class="legend">
+          <span><i class="swatch" style="background:var(--cobalt)"></i><span data-i18n="legI">î basis</span></span>
+          <span><i class="swatch" style="background:var(--terracotta)"></i><span data-i18n="legJ">ĵ basis</span></span>
+          <span><i class="swatch" style="background:var(--purple)"></i><span data-i18n="legEig">Eigenvector axes</span></span>
+        </div>
+        <span data-i18n="dragHint">Drag arrow tips on grid</span>
+      </div>
+      <div class="chart-wrap">
+        <svg id="plane" viewBox="0 0 600 410" role="img" aria-label="2D linear transformation plane"></svg>
+      </div>
+    </div>
+
+    <div class="side-panel">
+      <div class="matrix-card">
+        <div class="matrix-eq">
+          <span>A =</span>
+          <div class="mat-box">
+            <span class="col-i" id="mA">1.40</span><span class="col-j" id="mB">0.70</span>
+            <span class="col-i" id="mC">0.20</span><span class="col-j" id="mD">1.10</span>
+          </div>
+        </div>
+        <div style="font-size:11.5px;color:var(--muted-ink);text-align:right">
+          <div class="col-i" style="font-weight:600" id="vecIText">î = (1.4, 0.2)</div>
+          <div class="col-j" style="font-weight:600" id="vecJText">ĵ = (0.7, 1.1)</div>
+        </div>
+      </div>
+
+      <div class="sliders-2x2">
+        <div class="ctrl" style="--accent:var(--cobalt)">
+          <label for="sA">a (îₓ)</label>
+          <output id="oA">1.4</output>
+          <input id="sA" type="range" min="-2.2" max="2.2" step="0.1" value="1.4">
+        </div>
+        <div class="ctrl" style="--accent:var(--terracotta)">
+          <label for="sB">b (ĵₓ)</label>
+          <output id="oB">0.7</output>
+          <input id="sB" type="range" min="-2.2" max="2.2" step="0.1" value="0.7">
+        </div>
+        <div class="ctrl" style="--accent:var(--cobalt)">
+          <label for="sC">c (îᵧ)</label>
+          <output id="oC">0.2</output>
+          <input id="sC" type="range" min="-2.2" max="2.2" step="0.1" value="0.2">
+        </div>
+        <div class="ctrl" style="--accent:var(--terracotta)">
+          <label for="sD">d (ĵᵧ)</label>
+          <output id="oD">1.1</output>
+          <input id="sD" type="range" min="-2.2" max="2.2" step="0.1" value="1.1">
+        </div>
+      </div>
+
+      <div class="stats-grid">
+        <div>
+          <div class="stat-label" data-i18n="lblDet">Determinant det(A)</div>
+          <div class="stat-val" id="valDet" style="color:var(--teal)">+1.40</div>
+        </div>
+        <div>
+          <div class="stat-label" data-i18n="lblEig">Eigenvalues (λ₁, λ₂)</div>
+          <div class="stat-val" id="valEig" style="color:var(--purple);font-size:15.5px">1.65, 0.85</div>
+        </div>
+        <div>
+          <div class="stat-label" data-i18n="lblOrient">Orientation</div>
+          <div class="stat-val" id="valOrient" style="font-size:15px">Preserved</div>
+        </div>
+        <div>
+          <div class="stat-label" data-i18n="lblTrace">Trace · Rank</div>
+          <div class="stat-val" id="valTrace" style="font-size:15.5px">2.50 · 2</div>
+        </div>
+      </div>
+
+      <div class="side-foot">
+        <div class="insight" id="insight"></div>
+        <div class="reset-row">
+          <button type="button" class="reset-btn" id="resetBtn" data-i18n="btnReset">Identity I</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const W = 600, H = 410;
+  const CX = W / 2, CY = H / 2;
+  const SCALE = 66;
+
+  const PRESETS = {
+    shear: { a: 1.4, b: 0.7, c: 0.2, d: 1.1 },
+    rotate: { a: 0.7, b: -0.7, c: 0.7, d: 0.7 },
+    scale: { a: 1.6, b: 0.0, c: 0.0, d: -0.9 },
+    singular: { a: 1.4, b: 0.7, c: 0.8, d: 0.4 }
+  };
+
+  const I18N = {
+    en: {
+      title: "Matrix transform & eigenvectors",
+      subtitle: "Drag basis vectors î and ĵ to deform 2D space, track area scaling |det A|, and reveal invariant eigen-axes.",
+      pShear: "Shear", pRotate: "Rotate", pScale: "Flip/Scale", pSing: "Singular",
+      legI: "î column", legJ: "ĵ column", legEig: "Real eigen-axes",
+      dragHint: "Drag arrow tips directly",
+      lblDet: "Determinant · Area ratio", lblEig: "Eigenvalues (λ₁, λ₂)",
+      lblOrient: "Orientation", lblTrace: "Trace · Rank", btnReset: "Identity I",
+      orientPos: "Preserved", orientNeg: "Flipped", orientZero: "Collapsed (0 area)",
+      insSing: "det(A) ≈ 0 collapses the 2D plane onto a 1D line (rank 1), so the matrix has no inverse.",
+      insComplex: (re, im, det) => `Complex eigenvalues (${re} ± ${im}i) mean pure rotation+scaling — no real vector stays on its own span (area ×${det}).`,
+      insReal: (l1, l2, det, flip) => `Vectors along the purple axes only scale by λ₁ = ${l1} and λ₂ = ${l2}; unit area scales by ${det}×${flip ? " with flipped orientation" : ""}.`
+    },
+    zh: {
+      title: "线性变换与特征向量",
+      subtitle: "在坐标平面拖动基向量 î 与 ĵ，直观观察网格与单位圆变形、行列式面积比及特征向量轴。",
+      pShear: "错切拉伸", pRotate: "旋转", pScale: "翻转缩放", pSing: "奇异降维",
+      legI: "基向量 î", legJ: "基向量 ĵ", legEig: "实特征轴",
+      dragHint: "可直接拖拽箭头端点",
+      lblDet: "行列式 det(A) · 面积比", lblEig: "特征值 (λ₁, λ₂)",
+      lblOrient: "空间定向", lblTrace: "迹 · 秩", btnReset: "单位矩阵 I",
+      orientPos: "保持正向", orientNeg: "镜像翻转", orientZero: "降维压缩 (零面积)",
+      insSing: "det(A) ≈ 0 将整个二维平面压扁到一条直线上（秩为 1），变换不可逆。",
+      insComplex: (re, im, det) => `特征值为共轭复数（${re} ± ${im}i），包含纯旋转分量，因此不存在保持方向不变的实特征轴（面积缩放 ${det}×）。`,
+      insReal: (l1, l2, det, flip) => `紫色实特征轴上的向量只发生缩放（λ₁ = ${l1}，λ₂ = ${l2}）；单位面积变为原来的 ${det} 倍${flip ? "且定向翻转" : ""}。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let mat = { ...PRESETS.shear };
+  let activePreset = "shear";
+  let dragging = null;
+
+  const svg = document.getElementById("plane");
+  const sA = document.getElementById("sA"), sB = document.getElementById("sB");
+  const sC = document.getElementById("sC"), sD = document.getElementById("sD");
+  const oA = document.getElementById("oA"), oB = document.getElementById("oB");
+  const oC = document.getElementById("oC"), oD = document.getElementById("oD");
+  const mA = document.getElementById("mA"), mB = document.getElementById("mB");
+  const mC = document.getElementById("mC"), mD = document.getElementById("mD");
+  const vecIText = document.getElementById("vecIText"), vecJText = document.getElementById("vecJText");
+  const valDet = document.getElementById("valDet"), valEig = document.getElementById("valEig");
+  const valOrient = document.getElementById("valOrient"), valTrace = document.getElementById("valTrace");
+  const insightEl = document.getElementById("insight");
+
+  const px = (x) => CX + x * SCALE;
+  const py = (y) => CY - y * SCALE;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const cssVar = (k) => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function transform(x, y) {
+    return [mat.a * x + mat.b * y, mat.c * x + mat.d * y];
+  }
+
+  function computeEigen() {
+    const tr = mat.a + mat.d;
+    const det = mat.a * mat.d - mat.b * mat.c;
+    const disc = tr * tr - 4 * det;
+    if (disc < -1e-6) {
+      return { real: false, re: tr / 2, im: Math.sqrt(-disc) / 2, vecs: [] };
+    }
+    const sq = Math.sqrt(Math.max(0, disc));
+    const l1 = (tr + sq) / 2;
+    const l2 = (tr - sq) / 2;
+    const getVec = (lam) => {
+      const m11 = mat.a - lam, m12 = mat.b, m21 = mat.c, m22 = mat.d - lam;
+      let vx, vy;
+      if (Math.hypot(m11, m12) >= Math.hypot(m21, m22) && Math.hypot(m11, m12) > 1e-6) {
+        vx = -m12; vy = m11;
+      } else if (Math.hypot(m21, m22) > 1e-6) {
+        vx = -m22; vy = m21;
+      } else {
+        return null;
+      }
+      const len = Math.hypot(vx, vy) || 1;
+      return { lam, vx: vx / len, vy: vy / len };
+    };
+    const vecs = [];
+    const v1 = getVec(l1);
+    if (v1) vecs.push(v1);
+    if (Math.abs(l1 - l2) > 0.03) {
+      const v2 = getVec(l2);
+      if (v2) vecs.push(v2);
+    } else if (!v1) {
+      vecs.push({ lam: l1, vx: 1, vy: 0 }, { lam: l2, vx: 0, vy: 1 });
+    }
+    return { real: true, l1, l2, vecs };
+  }
+
+  function drawArrow(parent, x1, y1, x2, y2, color, width, label, tag) {
+    const g = svgEl("g", tag ? { class: "vec-handle" } : {});
+    const dx = x2 - x1, dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    if (len > 2) {
+      const ux = dx / len, uy = dy / len;
+      const head = Math.min(11, len * 0.35);
+      const bx = x2 - ux * head, by = y2 - uy * head;
+      const perpX = -uy * (head * 0.48), perpY = ux * (head * 0.48);
+      g.append(svgEl("line", { x1, y1, x2: bx, y2: by, stroke: color, "stroke-width": width, "stroke-linecap": "round" }));
+      g.append(svgEl("polygon", { points: `${x2},${y2} ${bx + perpX},${by + perpY} ${bx - perpX},${by - perpY}`, fill: color }));
+    }
+    if (tag) {
+      g.append(svgEl("circle", { cx: x2, cy: y2, r: 16, fill: "transparent" }));
+      g.append(svgEl("circle", { cx: x2, cy: y2, r: 5.5, fill: color, stroke: cssVar("--card"), "stroke-width": 2 }));
+      g.addEventListener("pointerdown", (e) => {
+        e.stopPropagation();
+        dragging = tag;
+        svg.setPointerCapture(e.pointerId);
+      });
+    }
+    if (label) {
+      const offX = dx >= 0 ? 11 : -11;
+      const offY = dy >= 0 ? 14 : -10;
+      g.append(svgEl("text", {
+        x: clamp(x2 + offX, 24, W - 24), y: clamp(y2 + offY, 18, H - 12),
+        "text-anchor": "middle", fill: color,
+        stroke: cssVar("--secondary"), "stroke-width": 3.5, "paint-order": "stroke",
+        "font-size": 13, "font-weight": 700
+      }, label));
+    }
+    parent.append(g);
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const colCobalt = cssVar("--cobalt");
+    const colTerra = cssVar("--terracotta");
+    const colTeal = cssVar("--teal");
+    const colTealFill = cssVar("--teal-fill");
+    const colRose = cssVar("--rose");
+    const colRoseFill = cssVar("--rose-fill");
+    const colPurple = cssVar("--purple");
+    const colGrid = cssVar("--grid");
+    const colTGrid = cssVar("--tgrid");
+    const colAxis = cssVar("--axis");
+    const colMuted = cssVar("--muted-ink");
+    const colCard = cssVar("--card");
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    document.querySelectorAll("[data-preset]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.preset === activePreset)));
+
+    sA.value = String(mat.a); sB.value = String(mat.b); sC.value = String(mat.c); sD.value = String(mat.d);
+    oA.textContent = mat.a.toFixed(1); oB.textContent = mat.b.toFixed(1);
+    oC.textContent = mat.c.toFixed(1); oD.textContent = mat.d.toFixed(1);
+    mA.textContent = mat.a.toFixed(2); mB.textContent = mat.b.toFixed(2);
+    mC.textContent = mat.c.toFixed(2); mD.textContent = mat.d.toFixed(2);
+    vecIText.textContent = `î = (${mat.a.toFixed(1)}, ${mat.c.toFixed(1)})`;
+    vecJText.textContent = `ĵ = (${mat.b.toFixed(1)}, ${mat.d.toFixed(1)})`;
+
+    const det = mat.a * mat.d - mat.b * mat.c;
+    const tr = mat.a + mat.d;
+    const isSing = Math.abs(det) < 0.04;
+    const rank = isSing ? (Math.hypot(mat.a, mat.b, mat.c, mat.d) < 0.05 ? 0 : 1) : 2;
+    const eig = computeEigen();
+
+    valDet.textContent = `${det >= 0 ? "+" : ""}${det.toFixed(2)}`;
+    valDet.style.color = isSing ? colMuted : (det > 0 ? colTeal : colRose);
+    valOrient.textContent = isSing ? t.orientZero : (det > 0 ? t.orientPos : t.orientNeg);
+    valOrient.style.color = isSing ? colMuted : (det > 0 ? colTeal : colRose);
+    valTrace.textContent = `${tr.toFixed(2)} · ${rank}`;
+
+    if (eig.real) {
+      valEig.textContent = `${eig.l1.toFixed(2)}, ${eig.l2.toFixed(2)}`;
+    } else {
+      valEig.textContent = `${eig.re.toFixed(2)} ± ${eig.im.toFixed(2)}i`;
+    }
+
+    if (isSing) insightEl.textContent = t.insSing;
+    else if (!eig.real) insightEl.textContent = t.insComplex(eig.re.toFixed(2), eig.im.toFixed(2), Math.abs(det).toFixed(2));
+    else insightEl.textContent = t.insReal(eig.l1.toFixed(2), eig.l2.toFixed(2), Math.abs(det).toFixed(2), det < 0);
+
+    svg.replaceChildren();
+
+    // Base static grid
+    for (let k = -5; k <= 5; k++) {
+      svg.append(svgEl("line", { x1: px(k), y1: 0, x2: px(k), y2: H, stroke: k === 0 ? colAxis : colGrid, "stroke-width": k === 0 ? 1.4 : 1 }));
+      svg.append(svgEl("line", { x1: 0, y1: py(k), x2: W, y2: py(k), stroke: k === 0 ? colAxis : colGrid, "stroke-width": k === 0 ? 1.4 : 1 }));
+    }
+
+    // Transformed grid
+    for (let k = -4; k <= 4; k++) {
+      const [x1, y1] = transform(k, -5), [x2, y2] = transform(k, 5);
+      svg.append(svgEl("line", { x1: px(x1), y1: py(y1), x2: px(x2), y2: py(y2), stroke: colTGrid, "stroke-width": k === 0 ? 1.4 : 1 }));
+      const [u1, v1] = transform(-5, k), [u2, v2] = transform(5, k);
+      svg.append(svgEl("line", { x1: px(u1), y1: py(v1), x2: px(u2), y2: py(v2), stroke: colTGrid, "stroke-width": k === 0 ? 1.4 : 1 }));
+    }
+
+    // Reference unit circle
+    svg.append(svgEl("circle", {
+      cx: CX, cy: CY, r: SCALE,
+      fill: "none", stroke: colMuted, "stroke-opacity": 0.35, "stroke-width": 1.2, "stroke-dasharray": "4 4"
+    }));
+
+    // Transformed unit square (determinant parallelogram)
+    const [ix, iy] = [mat.a, mat.c];
+    const [jx, jy] = [mat.b, mat.d];
+    const pPts = [
+      [0, 0], [ix, iy], [ix + jx, iy + jy], [jx, jy]
+    ].map(([x, y]) => `${px(x).toFixed(1)},${py(y).toFixed(1)}`).join(" ");
+    svg.append(svgEl("polygon", {
+      points: pPts,
+      fill: isSing ? "transparent" : (det > 0 ? colTealFill : colRoseFill),
+      stroke: isSing ? colMuted : (det > 0 ? colTeal : colRose),
+      "stroke-width": 1.4, "stroke-opacity": 0.6
+    }));
+
+    // Transformed unit circle -> ellipse
+    let ellD = "";
+    for (let i = 0; i <= 72; i++) {
+      const ang = (i / 72) * Math.PI * 2;
+      const [tx, ty] = transform(Math.cos(ang), Math.sin(ang));
+      ellD += `${i ? "L" : "M"}${px(tx).toFixed(1)} ${py(ty).toFixed(1)} `;
+    }
+    svg.append(svgEl("path", { d: ellD + "Z", fill: "none", stroke: colCobalt, "stroke-opacity": 0.42, "stroke-width": 1.6 }));
+
+    // Real eigenvector axes
+    if (eig.real) {
+      eig.vecs.forEach((v, idx) => {
+        const reach = 4.6;
+        svg.append(svgEl("line", {
+          x1: px(-v.vx * reach), y1: py(-v.vy * reach),
+          x2: px(v.vx * reach), y2: py(v.vy * reach),
+          stroke: colPurple, "stroke-width": 1.6, "stroke-dasharray": "6 4", "stroke-opacity": 0.78
+        }));
+        const lx = clamp(px(v.vx * 2.15), 48, W - 48);
+        const ly = clamp(py(v.vy * 2.15) - 6, 18, H - 12);
+        svg.append(svgEl("text", {
+          x: lx, y: ly, "text-anchor": "middle",
+          fill: colPurple, stroke: cssVar("--secondary"), "stroke-width": 3.5, "paint-order": "stroke",
+          "font-size": 11.2, "font-weight": 650
+        }, `λ${idx + 1}=${v.lam.toFixed(2)}`));
+      });
+    }
+
+    // Area badge near parallelogram center
+    if (!isSing) {
+      const cxP = px((ix + jx) * 0.5);
+      const cyP = py((iy + jy) * 0.5);
+      svg.append(svgEl("text", {
+        x: clamp(cxP, 42, W - 42), y: clamp(cyP + 4, 20, H - 14),
+        "text-anchor": "middle", fill: det > 0 ? colTeal : colRose,
+        stroke: cssVar("--secondary"), "stroke-width": 3, "paint-order": "stroke",
+        "font-size": 11.5, "font-weight": 650
+      }, `|det|=${Math.abs(det).toFixed(2)}`));
+    }
+
+    // Origin dot + Draggable basis vectors
+    drawArrow(svg, CX, CY, px(ix), py(iy), colCobalt, 2.7, "î", "i");
+    drawArrow(svg, CX, CY, px(jx), py(jy), colTerra, 2.7, "ĵ", "j");
+    svg.append(svgEl("circle", { cx: CX, cy: CY, r: 3.5, fill: cssVar("--ink"), stroke: colCard, "stroke-width": 1.4 }));
+  }
+
+  svg.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const rect = svg.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * W;
+    const y = ((e.clientY - rect.top) / rect.height) * H;
+    const gx = Math.round(clamp((x - CX) / SCALE, -2.2, 2.2) * 10) / 10;
+    const gy = Math.round(clamp((CY - y) / SCALE, -2.2, 2.2) * 10) / 10;
+    if (dragging === "i") { mat.a = gx; mat.c = gy; }
+    else { mat.b = gx; mat.d = gy; }
+    activePreset = "";
+    render();
+  });
+  svg.addEventListener("pointerup", () => { dragging = null; });
+
+  [sA, sB, sC, sD].forEach((el, idx) => {
+    el.oninput = () => {
+      const v = Number(el.value);
+      if (idx === 0) mat.a = v;
+      if (idx === 1) mat.b = v;
+      if (idx === 2) mat.c = v;
+      if (idx === 3) mat.d = v;
+      activePreset = "";
+      render();
+    };
+  });
+
+  document.querySelectorAll("[data-preset]").forEach(btn => {
+    btn.onclick = () => {
+      activePreset = btn.dataset.preset;
+      mat = { ...PRESETS[activePreset] };
+      render();
+    };
+  });
+  document.getElementById("resetBtn").onclick = () => {
+    activePreset = "";
+    mat = { a: 1, b: 0, c: 0, d: 1 };
+    render();
+  };
+  document.querySelectorAll("[data-lang]").forEach(btn => {
+    btn.onclick = () => { lang = btn.dataset.lang; render(); };
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

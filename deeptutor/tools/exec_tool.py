@@ -280,7 +280,7 @@ class ExecTool(BaseTool):
             )
             and len(tempfile.gettempdir()) + 24 < len(str(call_dir))
         ):
-            temp_call_dir = Path(tempfile.mkdtemp(prefix="dt_exec_"))
+            temp_call_dir = Path(tempfile.mkdtemp(prefix="dt_exec_")).resolve()
             call_dir = temp_call_dir
             command_dir = str(temp_call_dir)
 

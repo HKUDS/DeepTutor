@@ -73,7 +73,8 @@ def test_omitted_index_is_not_inferred_when_ambiguous(rows):
 
 
 @pytest.mark.asyncio
-async def test_client_preserves_text_vector_association_across_batches(monkeypatch):
+@pytest.mark.parametrize("binding", ["custom", "jina"])
+async def test_client_preserves_text_vector_association_across_batches(monkeypatch, binding):
     original = httpx.AsyncClient
     batches = []
 
@@ -83,6 +84,7 @@ async def test_client_preserves_text_vector_association_across_batches(monkeypat
         return httpx.Response(
             200,
             json={
+                "model": "synthetic",
                 "data": list(
                     reversed(
                         [
@@ -90,7 +92,7 @@ async def test_client_preserves_text_vector_association_across_batches(monkeypat
                             for i, text in enumerate(texts)
                         ]
                     )
-                )
+                ),
             },
         )
 
@@ -101,7 +103,7 @@ async def test_client_preserves_text_vector_association_across_batches(monkeypat
     )
     client = EmbeddingClient(
         EmbeddingConfig(
-            binding="custom",
+            binding=binding,
             model="synthetic",
             api_key="test",
             base_url="https://fixture.invalid/v1/embeddings",
@@ -149,3 +151,48 @@ async def test_invalid_indexed_http_success_is_not_retried(monkeypatch):
     with pytest.raises(ValueError, match="indices"):
         await client.embed(["first", "second"])
     assert len(attempts) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("first", "second", "expected"),
+    [
+        ({}, {}, [[1.0], [2.0]]),
+        ({"index": 0}, {"index": 1}, [[1.0], [2.0]]),
+        ({"index": 1}, {"index": 0}, [[2.0], [1.0]]),
+        ({"index": 0}, {"index": 0}, None),
+        ({"index": -1}, {"index": 0}, None),
+        ({"index": 0}, {"index": 2}, None),
+        ({"index": True}, {"index": 0}, None),
+        ({"index": "1"}, {"index": 0}, None),
+        ({"index": None}, {"index": 0}, None),
+        ({"index": 1}, {}, None),
+    ],
+)
+async def test_jina_multimodal_response_indices(monkeypatch, first, second, expected):
+    original = httpx.AsyncClient
+    rows = [{**first, "embedding": [1.0]}, {**second, "embedding": [2.0]}]
+
+    def handle(request):
+        assert json.loads(request.content)["input"] == ["note", "https://fixture.invalid/p.png"]
+        return httpx.Response(200, json={"model": "jina-embeddings-v4", "data": rows})
+
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kwargs: original(transport=httpx.MockTransport(handle), **kwargs),
+    )
+    client = EmbeddingClient(
+        EmbeddingConfig(
+            binding="jina",
+            model="jina-embeddings-v4",
+            api_key="test",
+            base_url="https://fixture.invalid/v1/embeddings",
+        )
+    )
+    contents = [{"text": "note"}, {"image": "https://fixture.invalid/p.png"}]
+    if expected is None:
+        with pytest.raises(ValueError, match="indices"):
+            await client.embed_contents(contents)
+    else:
+        assert await client.embed_contents(contents) == expected

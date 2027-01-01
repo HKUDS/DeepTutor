@@ -9,12 +9,12 @@ import logging
 import re
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Path, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
 from deeptutor.core.assessment import AssessmentResult
-from deeptutor.core.turn_request import TurnRequest
+from deeptutor.core.turn_request import LLMSelection, TurnRequest
 from deeptutor.modules.catalog import module_enabled
 from deeptutor.response_languages import validate_reply_language_override
 from deeptutor.services.session import (
@@ -26,6 +26,7 @@ from deeptutor.services.session.organization import (
     list_all_sessions_snapshot,
     validate_parent_assignment,
 )
+from deeptutor.services.session.protocol import SubmissionNotFound
 from deeptutor.services.session.provider_response_state import (
     redact_private_message_metadata as _redact_provider_state_metadata,
 )
@@ -59,14 +60,113 @@ def _turn_application_service():
 
 class SessionStoreCapabilities(BaseModel):
     submission_replacement: bool
+    submission_recovery: bool = False
+    research_outline_guard: bool = False
 
 
 @router.get("/capabilities", response_model=SessionStoreCapabilities)
 async def session_store_capabilities():
     """Expose operations the configured store can perform atomically."""
+    store = get_session_store()
     return SessionStoreCapabilities(
-        submission_replacement=callable(getattr(get_session_store(), "replace_submission", None))
+        submission_replacement=callable(getattr(store, "replace_submission", None)),
+        submission_recovery=callable(getattr(store, "submission_status", None))
+        and callable(getattr(store, "retire_submission", None)),
+        research_outline_guard=callable(getattr(store, "outline_attempts", None)),
     )
+
+
+class SubmissionTurn(BaseModel):
+    id: str
+    status: str
+    failure_code: str = ""
+    # Null when the turn ended before writing any answer row.
+    assistant_message_id: int | str | None = None
+
+
+class SubmissionStatusResponse(BaseModel):
+    """What the server knows about one request that writes no user row.
+
+    ``unknown`` and ``reserved`` do not mean that it will not start: it can
+    still arrive. ``retired`` can no longer start. ``turn_deleted`` did run, and
+    its record was deleted afterwards.
+    """
+
+    state: Literal["unknown", "reserved", "bound", "retired", "turn_deleted"]
+    turn: SubmissionTurn | None = None
+    # True once the execution recorded its own end. False while it runs, and
+    # after its worker was lost: it may still be running. Null if never admitted.
+    execution_ended: bool | None = None
+
+
+class OutlineAttempt(SubmissionStatusResponse):
+    submission_id: str
+
+
+class OutlineAttemptsResponse(BaseModel):
+    """Admitted runs of one outline, newest first.
+
+    An empty list is not proof that none ran. Requests still on their way and
+    clients that do not name an outline are not in it.
+    """
+
+    attempts: list[OutlineAttempt]
+
+
+async def _submission_recovery(operation) -> Any:
+    try:
+        return await operation
+    except NotImplementedError as exc:
+        raise HTTPException(status_code=501, detail=str(exc)) from exc
+    except SubmissionNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+def _submission_fields(result: dict[str, Any]) -> dict[str, Any]:
+    turn = result["turn"]
+    return {
+        **result,
+        "turn": {key: turn.get(key) for key in SubmissionTurn.model_fields} if turn else None,
+    }
+
+
+@router.get("/{session_id}/submissions", response_model=OutlineAttemptsResponse)
+async def outline_attempts(session_id: str, outline_message_id: int = Query(ge=1)):
+    """Read-only: lets a device without a local record find an outline's runs."""
+    rows = await _submission_recovery(
+        _turn_application_service().outline_attempts(session_id, outline_message_id)
+    )
+    return OutlineAttemptsResponse(
+        attempts=[OutlineAttempt.model_validate(_submission_fields(row)) for row in rows]
+    )
+
+
+@router.get(
+    "/{session_id}/submissions/{submission_id}",
+    response_model=SubmissionStatusResponse,
+)
+async def submission_status(
+    session_id: str, submission_id: str = Path(min_length=1, max_length=100)
+):
+    """Read-only: never starts, fences or cancels the request."""
+    result = await _submission_recovery(
+        _turn_application_service().submission_status(session_id, submission_id)
+    )
+    return SubmissionStatusResponse.model_validate(_submission_fields(result))
+
+
+@router.post(
+    "/{session_id}/submissions/{submission_id}/retire",
+    response_model=SubmissionStatusResponse,
+)
+async def retire_submission(
+    session_id: str, submission_id: str = Path(min_length=1, max_length=100)
+):
+    """Fence a request that has no turn. One that has a turn is left running."""
+    result = await _submission_recovery(
+        _turn_application_service().retire_submission(session_id, submission_id)
+    )
+    return SubmissionStatusResponse.model_validate(_submission_fields(result))
 
 
 class SubmissionReplacementRequest(BaseModel):
@@ -107,6 +207,22 @@ class BranchSelectionRequest(BaseModel):
 
     # SQLite message ids are integers; PocketBase record ids are strings.
     selected_branches: dict[str, int | str] = Field(default_factory=dict)
+
+
+class CompactHistoryRequest(BaseModel):
+    leaf_message_id: int | str | None = None
+    language: str | None = Field(default=None, max_length=32)
+    llm_selection: LLMSelection | None = None
+
+
+class ContextSummaryResponse(BaseModel):
+    summary: str
+    summary_up_to_msg_id: int | str | None
+    compacted: bool
+    retained_messages: int
+    summarized_messages: int
+    previous_history_tokens: int
+    history_tokens: int
 
 
 class SessionOrganizationRequest(BaseModel):
@@ -671,6 +787,51 @@ async def get_session(session_id: str):
     return session
 
 
+async def _history_response(operation):
+    from deeptutor.services.session.compaction import HistoryChanged, SummaryUnavailable
+    from deeptutor.services.session.protocol import NoLlmAccess
+
+    try:
+        return await operation
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Conversation or branch not found") from exc
+    except HistoryChanged as exc:
+        raise HTTPException(status_code=409, detail="Conversation busy or changed") from exc
+    except SummaryUnavailable as exc:
+        raise HTTPException(status_code=502, detail="Could not generate a summary") from exc
+    except (NoLlmAccess, PermissionError) as exc:
+        raise HTTPException(status_code=403, detail="Model access denied") from exc
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail="Cannot use the selected model") from exc
+
+
+@router.get("/{session_id}/context-summary", response_model=ContextSummaryResponse)
+async def get_context_summary(session_id: str, leaf_message_id: str | None = None):
+    """Inspect the selected branch without running a model or modifying history."""
+    from deeptutor.services.session.compaction import inspect_summary
+
+    return await _history_response(
+        inspect_summary(get_session_store(), session_id, leaf_message_id)
+    )
+
+
+@router.post("/{session_id}/compact", response_model=ContextSummaryResponse)
+async def compact_session_history(session_id: str, payload: CompactHistoryRequest):
+    """Summarize older turns, leaving the newest exchange and all source rows intact."""
+    from deeptutor.services.session.compaction import compact_history
+
+    return await _history_response(
+        compact_history(
+            get_session_store(),
+            session_id,
+            payload.leaf_message_id,
+            _turn_application_service().coordinator,
+            language=payload.language,
+            llm_selection=payload.llm_selection.model_dump() if payload.llm_selection else None,
+        )
+    )
+
+
 @router.get("/{session_id}/organization")
 async def get_session_organization(session_id: str):
     """Title, status and preferences without the transcript.
@@ -1019,6 +1180,73 @@ async def delete_turn_by_message(session_id: str, message_id: str):
         except Exception:
             logger.exception("failed to delete attachment %s for session %s", aid, session_id)
     return result
+
+
+class InstallAttachedSkillRequest(BaseModel):
+    """One card shown by ``propose_skill_install``, confirmed by the user."""
+
+    folder: str = Field(default="", max_length=1024)
+    rename_to: str = Field(default="", max_length=64)
+    fallback_description: str = Field(default="", max_length=1024)
+    replace: bool = False
+
+
+class InstalledAttachedSkill(BaseModel):
+    name: str
+    description: str
+    skipped: list[str]
+    #: The workspace only offered chosen skills, so this one was added to them.
+    added_to_workspace: bool
+
+
+@router.post(
+    "/{session_id}/attachments/{attachment_id}/skill", response_model=InstalledAttachedSkill
+)
+async def install_skill_from_attachment(
+    session_id: str, attachment_id: str, payload: InstallAttachedSkillRequest
+) -> InstalledAttachedSkill:
+    """Install a skill the user attached to this conversation into their library.
+
+    The bytes come from the stored attachment, never from the request, and an
+    existing skill of the same name is only replaced when ``replace`` is set.
+    """
+    from deeptutor.multi_user.learning_access import current_learning_policy
+    from deeptutor.services.skill import get_skill_service
+    from deeptutor.services.skill.attachment import install_attached_skill
+    from deeptutor.services.skill.service import (
+        InvalidSkillNameError,
+        InvalidTagError,
+        SkillExistsError,
+        SkillImportError,
+    )
+    from deeptutor.services.workspace.resources import allow_skill_here
+
+    # A learning account reaches this router for chat, but not ``/api/skills``.
+    if current_learning_policy() is not None:
+        raise HTTPException(status_code=403, detail="This account cannot install skills.")
+    if await get_session_store().get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    try:
+        result = await asyncio.to_thread(
+            install_attached_skill,
+            get_skill_service(),
+            session_id,
+            attachment_id,
+            folder=payload.folder,
+            name=payload.rename_to or None,
+            description=payload.fallback_description or None,
+            replace=payload.replace,
+        )
+    except SkillExistsError as exc:
+        raise HTTPException(status_code=409, detail=f"Skill already exists: {exc}") from exc
+    except (SkillImportError, InvalidSkillNameError, InvalidTagError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return InstalledAttachedSkill(
+        name=result.info.name,
+        description=result.info.description,
+        skipped=[path for path, _reason in result.skipped],
+        added_to_workspace=await asyncio.to_thread(allow_skill_here, result.info.name),
+    )
 
 
 @router.post("/{session_id}/quiz-results")

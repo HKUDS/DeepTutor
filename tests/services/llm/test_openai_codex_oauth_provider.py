@@ -11,6 +11,8 @@ import pytest
 
 from deeptutor.services.codex_auth.constants import CODEX_RESPONSES_URL
 from deeptutor.services.codex_auth.contracts import CodexAuthError, CodexToken
+from deeptutor.services.config.runtime_settings import RuntimeSettingsService
+from deeptutor.services.llm import stream_timeout
 from deeptutor.services.llm.exceptions import LLMProviderTransportError
 from deeptutor.services.llm.provider_core import openai_codex_provider as module
 from deeptutor.services.llm.provider_core.openai_codex_provider import (
@@ -55,6 +57,42 @@ class FakeCodexService:
     async def inference_guard(self) -> AsyncIterator[None]:
         self.guard_entries += 1
         yield
+
+
+@pytest.mark.asyncio
+async def test_stream_uses_current_idle_setting_for_http_reads(monkeypatch, tmp_path) -> None:
+    settings = RuntimeSettingsService(tmp_path / "settings", process_env={})
+    monkeypatch.setattr(stream_timeout, "get_runtime_settings_service", lambda: settings)
+    monkeypatch.setattr(module, "get_codex_oauth_service", FakeCodexService)
+    async_client = httpx.AsyncClient
+    timeouts = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        timeouts.append(request.extensions["timeout"])
+        return httpx.Response(
+            200,
+            text=(
+                'data: {"type":"response.output_text.delta","delta":"ok"}\n\n'
+                'data: {"type":"response.completed","response":{"status":"completed"}}\n\n'
+            ),
+        )
+
+    monkeypatch.setattr(
+        module.httpx,
+        "AsyncClient",
+        lambda **kwargs: async_client(transport=httpx.MockTransport(respond), **kwargs),
+    )
+
+    provider = OpenAICodexProvider()
+    for idle_seconds in (300, 30):
+        settings.save_system({"llm_stream_idle_timeout_seconds": idle_seconds})
+        response = await provider.chat_stream([{"role": "user", "content": "hello"}])
+        assert response.content == "ok"
+
+    assert timeouts == [
+        {"connect": 60.0, "read": 300.0, "write": 60.0, "pool": 60.0},
+        {"connect": 60.0, "read": 30.0, "write": 60.0, "pool": 60.0},
+    ]
 
 
 @pytest.mark.asyncio
