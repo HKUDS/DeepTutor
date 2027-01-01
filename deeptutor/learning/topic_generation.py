@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 import json
 import logging
 from typing import Any
@@ -307,6 +308,7 @@ def materialize_modules(
     existing_objective_counts: dict[str, int] | None = None,
     discarded_modules: list[dict[str, Any]] | None = None,
     module_limit: int = DEFAULT_MODULE_LIMIT,
+    objective_cap: int | None = _MAX_OBJECTIVES_PER_MODULE,
 ) -> list[LearningModule]:
     """Validate and normalize a route while keeping existing entity identity.
 
@@ -326,6 +328,13 @@ def materialize_modules(
 
     An existing region may retain its stored waypoint count when that exceeds
     the generation limit. This edit budget does not apply to new regions.
+
+    ``objective_cap=None`` lifts the per-region waypoint cap entirely. Confirm
+    callers pass it: a confirm payload is caller-authored — the model's draft
+    happened at the draft step, and the user confirms the shape they see — so
+    the navigability limit that constrains model output would otherwise reject
+    externally-authored curricula (#2636). Strictness itself is unchanged:
+    with the cap lifted nothing is dropped, silently or otherwise.
     """
     cap = max(1, min(int(module_limit or DEFAULT_MODULE_LIMIT), MAX_MODULE_LIMIT))
     if strict and len(raw_modules) > cap:
@@ -380,15 +389,20 @@ def materialize_modules(
             raise TopicGenerationError(
                 f"Route region {module_index + 1} needs at least one waypoint"
             )
-        objective_limit = _MAX_OBJECTIVES_PER_MODULE
-        if module_id in allowed_modules and existing_objective_counts is not None:
+        objective_limit = objective_cap
+        if (
+            objective_limit is not None
+            and module_id in allowed_modules
+            and existing_objective_counts is not None
+        ):
             objective_limit = max(objective_limit, existing_objective_counts.get(module_id, 0))
-        if strict and len(raw_kps) > objective_limit:
+        if strict and objective_limit is not None and len(raw_kps) > objective_limit:
             raise TopicGenerationError(
                 f"Route region {module_index + 1} may have at most "
                 f"{objective_limit} waypoints; it has {len(raw_kps)}"
             )
-        for kp_index, raw_kp in enumerate(raw_kps[:objective_limit]):
+        bounded_kps = raw_kps if objective_limit is None else raw_kps[:objective_limit]
+        for kp_index, raw_kp in enumerate(bounded_kps):
             if not isinstance(raw_kp, dict):
                 if strict:
                     raise TopicGenerationError(
@@ -497,25 +511,32 @@ def _coverage_report(
 ) -> dict[str, Any]:
     """What the route left out, per selected source.
 
-    Matching is on the document names the model was handed, in both
-    directions: a model that answers with ``"lecture03.pdf"`` for a document
-    listed as ``"slides/lecture03.pdf"`` has covered it, and saying otherwise
-    would send the learner regenerating a route that is already complete.
+    Prefer a full path. A bare filename can stand in for a path only when
+    it identifies a single selected document, even across sources.
     """
-    covered = _covered_documents(raw_modules)
-    folded = [name.casefold() for name in covered]
+
+    def path_key(name: str) -> str:
+        return name.replace("\\", "/").casefold()
+
+    covered = {path_key(name) for name in _covered_documents(raw_modules)}
+    documents = [
+        (source.label, name, path_key(name))
+        for source in sorted(sources, key=lambda item: item.position)
+        for name in source_documents(source)
+    ]
+    path_counts = Counter(path for _, _, path in documents)
+    basename_counts = Counter(path.rsplit("/", 1)[-1] for _, _, path in documents)
     missing: list[dict[str, str]] = []
-    total = 0
-    for source in sorted(sources, key=lambda item: item.position):
-        for name in source_documents(source):
-            total += 1
-            needle = name.casefold()
-            if any(needle in item or item in needle for item in folded):
-                continue
-            missing.append({"label": source.label, "document": name})
+    for label, name, path in documents:
+        basename = path.rsplit("/", 1)[-1]
+        if (path in covered and path_counts[path] == 1) or (
+            basename in covered and basename_counts[basename] == 1
+        ):
+            continue
+        missing.append({"label": label, "document": name})
     return {
-        "documents": total,
-        "covered": max(0, total - len(missing)),
+        "documents": len(documents),
+        "covered": len(documents) - len(missing),
         # Empty when the model named nothing at all: claiming every document
         # was missed is worse than admitting the route did not say.
         "missing": missing if covered else [],
@@ -570,6 +591,14 @@ async def generate_topic_draft(
                     f"region {item['index']}: {item['reason']}" for item in discarded_modules
                 ),
             )
+    # Only raw regions retain materials. Discards use one-based positions,
+    # including regions past the cap.
+    discarded_indices = {item["index"] for item in discarded_modules}
+    retained = [
+        region
+        for index, region in enumerate(raw_modules, start=1)
+        if index not in discarded_indices
+    ]
     return {
         "description": str(data.get("description") or "").strip()[:500],
         "modules": [module.model_dump(mode="json") for module in modules],
@@ -577,7 +606,7 @@ async def generate_topic_draft(
         "discarded_module_count": len(discarded_modules),
         "discarded_modules": discarded_modules,
         "module_limit": module_limit,
-        "coverage": _coverage_report(grounded_sources, raw_modules),
+        "coverage": _coverage_report(grounded_sources, retained),
     }
 
 

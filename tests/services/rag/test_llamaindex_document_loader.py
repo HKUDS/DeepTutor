@@ -360,6 +360,58 @@ def test_loader_falls_back_to_installed_liteparse_for_scanned_pdf(
     assert [document.text for document in documents] == ["Recovered scanned text"]
 
 
+@pytest.mark.parametrize("case", ["scan", "unavailable", "mixed"])
+def test_text_only_pdf_markers_do_not_prevent_ocr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, case: str
+) -> None:
+    pytest.importorskip("llama_index.core")
+    pymupdf = pytest.importorskip("pymupdf")
+    from deeptutor.services.parsing.types import ParsedDocument, ParserError
+    from deeptutor.services.rag.pipelines.llamaindex.document_loader import LlamaIndexDocumentLoader
+    from deeptutor.utils.document_extractor import extract_text_from_path
+
+    path = tmp_path / "raw" / "scan.pdf"
+    path.parent.mkdir()
+    with pymupdf.open() as source, pymupdf.open() as pdf:
+        original = source.new_page(width=250, height=200)
+        original.insert_text((24, 48), "Scanned text")
+        page = pdf.new_page(width=250, height=200)
+        page.insert_image(page.rect, pixmap=original.get_pixmap())
+        if case == "mixed":
+            pdf.new_page().insert_text((24, 48), "Native text")
+        pdf.save(path)
+
+    # The built-in extractor emits page headers even without a text layer.
+    markdown = extract_text_from_path(path)
+    assert markdown.strip() and "Scanned text" not in markdown
+    fallback = ParsedDocument(
+        engine="liteparse",
+        markdown="Scanned text",
+        blocks=[{"type": "text", "text": "Scanned text", "page_idx": 0}],
+    )
+    calls = _install_sequential_parse_service(
+        monkeypatch,
+        [
+            ParsedDocument(markdown=markdown, engine="text_only"),
+            ParserError("LiteParse not installed") if case == "unavailable" else fallback,
+        ],
+    )
+    documents = asyncio.run(LlamaIndexDocumentLoader().load([str(path)], kb_dir=tmp_path))
+
+    if case == "mixed":
+        assert calls == [("scan.pdf", None)]
+        assert documents[1].text == "Native text"
+        return
+    assert calls == [("scan.pdf", None), ("scan.pdf", "liteparse")]
+    if case == "unavailable":
+        assert documents == []
+        assert "Install LiteParse" in caplog.text
+    else:
+        assert [doc.text for doc in documents] == ["Scanned text"]
+        assert documents[0].metadata["page_index"] == 0
+        assert documents[0].metadata["page_status"] == "searchable"
+
+
 def test_loader_reports_scanned_pdf_when_ocr_fallback_is_unavailable(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

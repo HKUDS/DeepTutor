@@ -1,4 +1,4 @@
-"""Create mode: author a Skill or Persona through the chat loop."""
+"""Create mode: author a Skill, Persona or HTML page through the chat loop."""
 
 from deeptutor.capabilities.creator.capability import CreatorCapability
 from deeptutor.capabilities.creator.tools import CREATOR_TOOL_NAMES, ProposeCreationTool

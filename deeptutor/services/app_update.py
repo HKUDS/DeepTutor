@@ -34,7 +34,7 @@ SYSTEMD_UPDATE_REASON = (
     "the same Python environment, then start the service with systemctl."
 )
 
-InstallMode = Literal["pypi", "source", "docker", "unknown"]
+InstallMode = Literal["pypi", "source", "docker", "desktop", "unknown"]
 JobStatus = Literal["pending", "handoff", "running", "restarting", "succeeded", "failed"]
 
 _STABLE_VERSION = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
@@ -226,6 +226,15 @@ def detect_installation() -> Installation:
             automatic_update=False,
             command="docker pull ghcr.io/hkuds/deeptutor:latest",
             reason="Container images are updated and recreated by the Docker host.",
+        )
+
+    if os.getenv("DEEPTUTOR_DESKTOP_MODE") == "bundled":
+        return Installation(
+            mode="desktop",
+            current_version=__version__,
+            automatic_update=False,
+            command="",
+            reason="To update, install the latest Open DeepTutor desktop package from GitHub Releases.",
         )
 
     if _running_from_source_checkout():

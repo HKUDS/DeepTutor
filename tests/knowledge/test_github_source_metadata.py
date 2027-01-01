@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from deeptutor.knowledge.manager import KnowledgeBaseManager
 
 
@@ -59,3 +61,37 @@ def test_get_all_github_sources_across_kbs(tmp_path: Path) -> None:
     all_sources = manager.get_all_github_sources()
     kb_names = {kb for kb, _s in all_sources}
     assert kb_names == {"kb-a", "kb-b"}
+
+
+@pytest.mark.parametrize(
+    "repo",
+    [
+        "owner/name",
+        "owner/name/",
+        "https://github.com/owner/name",
+        "https://github.com/owner/name.git",
+        "github.com/owner/name/",
+    ],
+)
+def test_add_github_source_normalizes_repository_forms(tmp_path: Path, repo: str) -> None:
+    manager, _, kb = _make_manager_with_kb(tmp_path)
+    assert manager.add_github_source(kb, repo)["repo"] == "owner/name"
+
+
+@pytest.mark.parametrize(
+    "repo",
+    [
+        "",
+        "not-a-repo",
+        "owner/",
+        "owner/..",
+        "owner/name/tree/main",
+        "https://gitlab.com/owner/name",
+        "owner/name?tab=readme",
+    ],
+)
+def test_add_github_source_rejects_malformed_repositories(tmp_path: Path, repo: str) -> None:
+    manager, _, kb = _make_manager_with_kb(tmp_path)
+    with pytest.raises(ValueError, match="owner/name"):
+        manager.add_github_source(kb, repo)
+    assert manager.get_github_sources(kb) == []

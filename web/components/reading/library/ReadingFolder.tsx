@@ -71,10 +71,8 @@ export function ReadingFolderPage({ folderId }: { folderId: string }) {
         [...result.sessions].sort((a, b) => b.updated_at - a.updated_at),
       );
       setError("");
-    } catch (caught) {
-      setError(
-        caught instanceof Error ? caught.message : t("Could not open this collection."),
-      );
+    } catch {
+      setError(t("This collection could not be opened."));
     } finally {
       setLoading(false);
     }
@@ -152,7 +150,11 @@ export function ReadingFolderPage({ folderId }: { folderId: string }) {
 
   return (
     <FolderFrame>
-      <ReadingFolderCrumb id={folderId} label={folder.title} onRename={() => setDialog("edit")} />
+      {/* The page bar is desktop-only; without it the crumb would render
+          inline above the breadcrumb as a stray "／ title" line. */}
+      <span className="hidden md:contents">
+        <ReadingFolderCrumb id={folderId} label={folder.title} onRename={() => setDialog("edit")} />
+      </span>
       <nav
         aria-label={t("Breadcrumb")}
         className="dt-section-back flex min-w-0 items-center gap-1 text-[12px] text-[var(--muted-foreground)]"

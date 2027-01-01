@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Convex lens ray optics lab · 凸透镜成像光路</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --ray1: #b0501e;
+  --ray2: #185fa5;
+  --ray3: #0f6e56;
+  --purple: #534ab7;
+  --rose: #993556;
+  --lens-fill: rgba(24, 95, 165, 0.10);
+  --axis: #cfc9bd;
+  --grid: #f1efe9;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --ray1: #d4734b;
+    --ray2: #85b7eb;
+    --ray3: #5dcaa5;
+    --purple: #a79ff0;
+    --rose: #ed93b1;
+    --lens-fill: rgba(133, 183, 235, 0.16);
+    --axis: #4a4640;
+    --grid: #2d2a27;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(14px, 2vw, 22px) clamp(14px, 2.6vw, 30px) clamp(16px, 2vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12px/1 inherit;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px 12px;
+}
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-weight: 450;
+}
+.swatch {
+  width: 15px;
+  height: 2.5px;
+  border-radius: 99px;
+  display: inline-block;
+}
+svg#stage {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: none;
+  user-select: none;
+}
+.candle-handle { cursor: ew-resize; }
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.18fr 1fr;
+  gap: 13px;
+  align-items: stretch;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 10px;
+  align-items: center;
+}
+.ctrl label { font-size: 12.2px; font-weight: 500; color: var(--ink); }
+.ctrl output {
+  font-size: 12.2px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.ctrl input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+.ctrl input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--ray1));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent-col, var(--ray1));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.cu { --accent-col: var(--ray1); color: var(--ray1); }
+.cf { --accent-col: var(--ray2); color: var(--ray2); }
+.formula {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--secondary);
+  border-radius: 8px;
+  padding: 7px 11px;
+  color: var(--ink);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label { font-size: 11.2px; color: var(--muted-ink); }
+.kpi-val {
+  margin-top: 2px;
+  font-size: clamp(17px, 1.9vw, 21px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.18;
+}
+.insight {
+  margin-top: auto;
+  font-size: 12.4px;
+  line-height: 1.52;
+  color: var(--muted-ink);
+}
+@media (max-width: 780px) {
+  .bottom-grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Convex lens ray optics lab</h1>
+      <p class="subtitle" data-i18n="subtitle">Drag the candle across 2f and f to trace three principal rays and observe real, virtual, and magnified images.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Object distance presets">
+        <button type="button" data-zone="far" aria-pressed="false">u &gt; 2f</button>
+        <button type="button" data-zone="twof" aria-pressed="false">u = 2f</button>
+        <button type="button" data-zone="mid" aria-pressed="true">f &lt; u &lt; 2f</button>
+        <button type="button" data-zone="near" aria-pressed="false">u &lt; f</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="surface">
+    <div class="stage-head">
+      <div class="legend">
+        <span><i class="swatch" style="background:var(--ray1)"></i><span data-i18n="legR1">Parallel → F'</span></span>
+        <span><i class="swatch" style="background:var(--ray2)"></i><span data-i18n="legR2">Center O</span></span>
+        <span><i class="swatch" style="background:var(--ray3)"></i><span data-i18n="legR3">Through F → Parallel</span></span>
+      </div>
+      <span data-i18n="dragHint">Drag candle horizontally along optical axis</span>
+    </div>
+    <svg id="stage" viewBox="0 0 1000 310" role="img" aria-label="Convex lens optical ray diagram"></svg>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="ctrl cu">
+        <label for="uSlider" data-i18n="lblU">Object distance (u)</label>
+        <output id="outU">120 cm</output>
+        <input id="uSlider" type="range" min="36" max="280" step="2" value="120">
+      </div>
+      <div class="ctrl cf">
+        <label for="fSlider" data-i18n="lblF">Focal length (f)</label>
+        <output id="outF">80 cm</output>
+        <input id="fSlider" type="range" min="55" max="115" step="5" value="80">
+      </div>
+      <div class="formula" id="formula">1/u + 1/v = 1/f  →  1/120 + 1/240 = 1/80</div>
+    </div>
+
+    <div class="panel">
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label" data-i18n="kpiType">Image nature</div>
+          <div class="kpi-val" style="color:var(--purple)" id="valType">Real · Inverted</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiV">Image dist (v)</div>
+          <div class="kpi-val" style="color:var(--ray2)" id="valV">+240 cm</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiM">Magnification</div>
+          <div class="kpi-val" style="color:var(--ray3)" id="valM">2.00×</div>
+        </div>
+      </div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const W = 1000, H = 310;
+  const LX = 500, AY = 155;
+  const SCALE = 1.25; // px per cm
+  const OBJ_H = 44;
+
+  const I18N = {
+    en: {
+      title: "Convex lens ray optics lab",
+      subtitle: "Drag the candle across 2f and f to trace three principal rays and observe real, virtual, and magnified images.",
+      legR1: "Parallel → F'", legR2: "Center O", legR3: "Through F → Parallel",
+      dragHint: "Drag candle left/right along axis",
+      lblU: "Object distance (u)", lblF: "Focal length (f)",
+      kpiType: "Image nature", kpiV: "Image distance (v)", kpiM: "Magnification (|m|)",
+      objLbl: "Object", imgReal: "Real image", imgVirt: "Virtual image",
+      realInv: "Real · Inverted", virtUp: "Virtual · Upright", atInf: "No image (∞)",
+      insFar: (m) => `With u > 2f, rays converge between F' and 2F' to form a diminished (${m}×), inverted real image — just like a camera lens.`,
+      insTwoF: () => `At u = 2f, the image forms symmetrically at v = 2f with exact 1.00× size, inverted and real.`,
+      insMid: (m) => `Between f and 2f, refracted rays converge beyond 2F' to produce an enlarged (${m}×), inverted real image — like a projector.`,
+      insFocus: () => `At the focal point (u = f), refracted rays emerge parallel and never converge — forming a collimated beam.`,
+      insNear: (m) => `Inside the focal length (u < f), refracted rays diverge; tracing them backward forms an enlarged (${m}×), upright virtual image — a magnifying glass.`
+    },
+    zh: {
+      title: "凸透镜成像光路",
+      subtitle: "沿主光轴拖动蜡烛跨越 2f 与 f，实时追踪三条特殊光线，观察实像、虚像与放大率规律。",
+      legR1: "平行主光轴 → 过 F'", legR2: "过光心 O 直线传播", legR3: "过焦点 F → 平行出射",
+      dragHint: "左右拖动蜡烛改变物距 u",
+      lblU: "物距 (u)", lblF: "焦距 (f)",
+      kpiType: "成像性质", kpiV: "像距 (v)", kpiM: "放大倍数 (|m|)",
+      objLbl: "物体", imgReal: "实像", imgVirt: "虚像",
+      realInv: "倒立 · 实像", virtUp: "正立 · 虚像", atInf: "平行光（不成像）",
+      insFar: (m) => `当 u > 2f 时，折射光线汇聚于 F' 与 2F' 之间，成倒立缩小的实像（${m}×），对应照相机成像原理。`,
+      insTwoF: () => `当 u = 2f 时，像距恰好 v = 2f，成倒立等大实像（1.00×），常用于测焦距。`,
+      insMid: (m) => `当 f < u < 2f 时，光线汇聚于 2F' 之外，成倒立放大的实像（${m}×），对应投影仪原理。`,
+      insFocus: () => `当物体位于焦点（u = f）时，折射光线互相平行永不相交，出射为平行光束。`,
+      insNear: (m) => `当 u < f 时，出射光发散，其反向延长线汇聚于物同侧，成正立放大的虚像（${m}×），即放大镜原理。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let u = 120, f = 80;
+  let dragging = false;
+
+  const svg = document.getElementById("stage");
+  const uSlider = document.getElementById("uSlider");
+  const fSlider = document.getElementById("fSlider");
+  const outU = document.getElementById("outU"), outF = document.getElementById("outF");
+  const valType = document.getElementById("valType"), valV = document.getElementById("valV"), valM = document.getElementById("valM");
+  const formulaEl = document.getElementById("formula"), insightEl = document.getElementById("insight");
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function drawCandle(x, baseY, height, isVirtual, label, accentCol, draggable) {
+    const g = svgEl("g", draggable ? { class: "candle-handle" } : {});
+    const tipY = baseY - height; // height > 0 upright, < 0 inverted
+    const dir = height >= 0 ? 1 : -1;
+    const bodyH = Math.max(8, Math.abs(height) - 14);
+    const bodyTop = height >= 0 ? baseY - bodyH : baseY;
+    const opacity = isVirtual ? 0.58 : 1;
+
+    if (draggable) {
+      g.append(svgEl("rect", { x: x - 20, y: Math.min(baseY, tipY) - 12, width: 40, height: Math.abs(height) + 28, fill: "transparent" }));
+    }
+    // Candle wax body
+    g.append(svgEl("rect", {
+      x: x - 5, y: bodyTop, width: 10, height: bodyH, rx: 2.5,
+      fill: accentCol, "fill-opacity": isVirtual ? 0.28 : 0.85,
+      stroke: accentCol, "stroke-width": 1.4, "stroke-dasharray": isVirtual ? "3 2" : "none"
+    }));
+    // Flame teardrop at tip
+    const fy = tipY;
+    const fBase = fy + dir * 13;
+    const flameD = `M ${x} ${fy} C ${x + 6} ${fy + dir * 6}, ${x + 5} ${fBase}, ${x} ${fBase} C ${x - 5} ${fBase}, ${x - 6} ${fy + dir * 6}, ${x} ${fy} Z`;
+    g.append(svgEl("path", { d: flameD, fill: "#e89b2d", stroke: "#b0501e", "stroke-width": 1, opacity }));
+
+    g.append(svgEl("text", {
+      x, y: height >= 0 ? baseY + 18 : baseY - 12, "text-anchor": "middle",
+      fill: accentCol, stroke: cssVar("--card"), "stroke-width": 3.5, "paint-order": "stroke",
+      "font-size": 11.5, "font-weight": 650
+    }, label));
+
+    if (draggable) {
+      g.addEventListener("pointerdown", (e) => {
+        e.stopPropagation();
+        dragging = true;
+        svg.setPointerCapture(e.pointerId);
+      });
+    }
+    svg.append(g);
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const col1 = cssVar("--ray1"), col2 = cssVar("--ray2"), col3 = cssVar("--ray3");
+    const colPurp = cssVar("--purple"), colRose = cssVar("--rose"), colLens = cssVar("--lens-fill");
+    const colAxis = cssVar("--axis"), colGrid = cssVar("--grid"), colMuted = cssVar("--muted-ink"), colInk = cssVar("--ink"), colCard = cssVar("--card");
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+
+    const zone = Math.abs(u - 2 * f) <= 3 ? "twof" : u > 2 * f ? "far" : u > f ? "mid" : "near";
+    document.querySelectorAll("[data-zone]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.zone === zone)));
+
+    outU.textContent = `${u} cm`;
+    outF.textContent = `${f} cm`;
+
+    const atFocus = Math.abs(u - f) < 2.5;
+    const v = atFocus ? Infinity : (u * f) / (u - f);
+    const mag = atFocus ? Infinity : -v / u; // negative = inverted real, positive = upright virtual
+
+    if (atFocus) {
+      valType.textContent = t.atInf;
+      valV.textContent = "∞";
+      valM.textContent = "∞";
+      formulaEl.textContent = `1/${u} + 1/∞ = 1/${f}  (u = f)`;
+      insightEl.textContent = t.insFocus();
+    } else if (v > 0) {
+      valType.textContent = t.realInv;
+      valV.textContent = `+${v.toFixed(0)} cm`;
+      valM.textContent = `${Math.abs(mag).toFixed(2)}×`;
+      formulaEl.textContent = `1/${u} + 1/${v.toFixed(0)} = 1/${f}   |   m = −v/u = −${Math.abs(mag).toFixed(2)}`;
+      if (Math.abs(u - 2 * f) <= 3) insightEl.textContent = t.insTwoF();
+      else if (u > 2 * f) insightEl.textContent = t.insFar(Math.abs(mag).toFixed(2));
+      else insightEl.textContent = t.insMid(Math.abs(mag).toFixed(2));
+    } else {
+      valType.textContent = t.virtUp;
+      valV.textContent = `−${Math.abs(v).toFixed(0)} cm`;
+      valM.textContent = `${Math.abs(mag).toFixed(2)}×`;
+      formulaEl.textContent = `1/${u} − 1/${Math.abs(v).toFixed(0)} = 1/${f}   |   m = −v/u = +${Math.abs(mag).toFixed(2)}`;
+      insightEl.textContent = t.insNear(Math.abs(mag).toFixed(2));
+    }
+
+    svg.replaceChildren();
+    const defs = svgEl("defs");
+    const clip = svgEl("clipPath", { id: "optClip" });
+    clip.append(svgEl("rect", { x: 12, y: 12, width: W - 24, height: H - 24 }));
+    defs.append(clip);
+    svg.append(defs);
+
+    // Optical axis
+    svg.append(svgEl("line", { x1: 20, y1: AY, x2: W - 20, y2: AY, stroke: colAxis, "stroke-width": 1.5 }));
+
+    // Focal markers F, 2F, F', 2F'
+    const fPx = f * SCALE;
+    [
+      { x: LX - 2 * fPx, lbl: "2F" },
+      { x: LX - fPx, lbl: "F" },
+      { x: LX + fPx, lbl: "F'" },
+      { x: LX + 2 * fPx, lbl: "2F'" }
+    ].forEach(pt => {
+      if (pt.x < 24 || pt.x > W - 24) return;
+      svg.append(svgEl("line", { x1: pt.x, y1: AY - 5, x2: pt.x, y2: AY + 5, stroke: colAxis, "stroke-width": 1.6 }));
+      svg.append(svgEl("circle", { cx: pt.x, cy: AY, r: 3.2, fill: col2 }));
+      svg.append(svgEl("text", { x: pt.x, y: AY + 19, "text-anchor": "middle", fill: colMuted, "font-size": 11, "font-weight": 600 }, pt.lbl));
+    });
+
+    // Convex lens shape at x = LX
+    const lensH = 122;
+    const lensD = `M ${LX} ${AY - lensH} Q ${LX + 24} ${AY} ${LX} ${AY + lensH} Q ${LX - 24} ${AY} ${LX} ${AY - lensH} Z`;
+    svg.append(svgEl("path", { d: lensD, fill: colLens, stroke: col2, "stroke-width": 1.8 }));
+    svg.append(svgEl("line", { x1: LX, y1: AY - lensH - 6, x2: LX, y2: AY + lensH + 6, stroke: col2, "stroke-opacity": 0.3, "stroke-width": 1, "stroke-dasharray": "4 3" }));
+    svg.append(svgEl("text", { x: LX + 10, y: AY + 19, fill: col2, stroke: colCard, "stroke-width": 3.5, "paint-order": "stroke", "font-size": 11, "font-weight": 700 }, "O"));
+
+    const objX = LX - u * SCALE;
+    const objTipY = AY - OBJ_H;
+    const imgX = atFocus ? W + 200 : LX + v * SCALE;
+    const imgH = atFocus ? 0 : OBJ_H * mag;
+    const imgTipY = AY - imgH;
+
+    const rayG = svgEl("g", { "clip-path": "url(#optClip)" });
+
+    // Helper: extend ray from (x1,y1) through (x2,y2) to target x
+    const yAt = (x1, y1, x2, y2, xt) => y1 + ((y2 - y1) / (x2 - x1)) * (xt - x1);
+
+    // Ray 1 (terracotta): Parallel to axis from object tip to lens, then through F'
+    rayG.append(svgEl("line", { x1: objX, y1: objTipY, x2: LX, y2: objTipY, stroke: col1, "stroke-width": 2 }));
+    const r1EndX = W - 14;
+    const r1EndY = yAt(LX, objTipY, LX + fPx, AY, r1EndX);
+    rayG.append(svgEl("line", { x1: LX, y1: objTipY, x2: r1EndX, y2: r1EndY, stroke: col1, "stroke-width": 2 }));
+    if (!atFocus && v < 0) {
+      // Backward dashed extension to virtual image
+      rayG.append(svgEl("line", { x1: LX, y1: objTipY, x2: imgX, y2: imgTipY, stroke: col1, "stroke-width": 1.5, "stroke-dasharray": "5 4", "stroke-opacity": 0.7 }));
+    }
+
+    // Ray 2 (cobalt): Straight through optical center O
+    const r2EndX = W - 14;
+    const r2EndY = yAt(objX, objTipY, LX, AY, r2EndX);
+    rayG.append(svgEl("line", { x1: objX, y1: objTipY, x2: r2EndX, y2: r2EndY, stroke: col2, "stroke-width": 2 }));
+    if (!atFocus && v < 0) {
+      rayG.append(svgEl("line", { x1: objX, y1: objTipY, x2: imgX, y2: imgTipY, stroke: col2, "stroke-width": 1.5, "stroke-dasharray": "5 4", "stroke-opacity": 0.7 }));
+    }
+
+    // Ray 3 (teal): Through left focus F to lens, then refracts parallel to axis
+    const lensY3 = Math.abs(objX - (LX - fPx)) > 1 ? yAt(objX, objTipY, LX - fPx, AY, LX) : AY;
+    if (Math.abs(lensY3 - AY) <= lensH + 35) {
+      rayG.append(svgEl("line", { x1: objX, y1: objTipY, x2: LX, y2: lensY3, stroke: col3, "stroke-width": 2 }));
+      rayG.append(svgEl("line", { x1: LX, y1: lensY3, x2: W - 14, y2: lensY3, stroke: col3, "stroke-width": 2 }));
+      if (!atFocus && v < 0) {
+        rayG.append(svgEl("line", { x1: LX, y1: lensY3, x2: imgX, y2: lensY3, stroke: col3, "stroke-width": 1.5, "stroke-dasharray": "5 4", "stroke-opacity": 0.7 }));
+      }
+    }
+
+    svg.append(rayG);
+
+    // Draw image candle if inside visible canvas
+    if (!atFocus && imgX > 26 && imgX < W - 26 && Math.abs(imgH) < 138) {
+      drawCandle(imgX, AY, imgH, v < 0, v < 0 ? t.imgVirt : t.imgReal, v < 0 ? colRose : colPurp, false);
+    }
+
+    // Draw draggable object candle on top
+    drawCandle(objX, AY, OBJ_H, false, t.objLbl, col1, true);
+  }
+
+  svg.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const rect = svg.getBoundingClientRect();
+    const sx = ((e.clientX - rect.left) / rect.width) * W;
+    const newU = Math.round(Math.max(36, Math.min(280, (LX - sx) / SCALE)) / 2) * 2;
+    u = newU;
+    uSlider.value = String(u);
+    render();
+  });
+  svg.addEventListener("pointerup", () => { dragging = false; });
+
+  uSlider.oninput = () => { u = Number(uSlider.value); render(); };
+  fSlider.oninput = () => { f = Number(fSlider.value); render(); };
+
+  document.querySelectorAll("[data-zone]").forEach(btn => {
+    btn.onclick = () => {
+      const z = btn.dataset.zone;
+      if (z === "far") u = Math.min(280, Math.round(f * 2.6 / 2) * 2);
+      else if (z === "twof") u = Math.min(280, Math.round(f * 2 / 2) * 2);
+      else if (z === "mid") u = Math.round(f * 1.5 / 2) * 2;
+      else u = Math.max(36, Math.round(f * 0.65 / 2) * 2);
+      uSlider.value = String(u);
+      render();
+    };
+  });
+  document.querySelectorAll("[data-lang]").forEach(btn => {
+    btn.onclick = () => { lang = btn.dataset.lang; render(); };
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

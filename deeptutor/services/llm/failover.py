@@ -18,7 +18,9 @@ a dispatched tool call, or share cooldowns across processes.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+import hashlib
 import threading
 import time
 from typing import Any, Awaitable, Callable, Sequence
@@ -75,18 +77,73 @@ class SwitchReport:
     error: str
 
 
+def _freeze(value: Any) -> Any:
+    """Turn a config field into a deterministic, hashable representation."""
+    if isinstance(value, Mapping):
+        return tuple(sorted((str(key), _freeze(item)) for key, item in value.items()))
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze(item) for item in value)
+    if isinstance(value, set):
+        return tuple(sorted(repr(item) for item in value))
+    try:
+        hash(value)
+    except TypeError:
+        return repr(value)
+    return value
+
+
+def _config_fingerprint(config: Any) -> str:
+    """Digest of the fields that decide whether a candidate can authenticate.
+
+    Never keep raw credentials in the health table: a short SHA-256 digest is
+    enough to notice that an operator replaced a key, endpoint, protocol or
+    model while the profile/model IDs stayed the same. Fields are canonicalized
+    across ``LLMConfig`` (services) and ``LLMClientConfig`` (chat) so both paths
+    share one entry without resetting each other's cooldowns.
+    """
+    if config is None:
+        return ""
+    raw_headers = getattr(config, "extra_headers", None)
+    headers = dict(raw_headers) if isinstance(raw_headers, Mapping) else raw_headers or {}
+    values = (
+        ("model", _freeze(getattr(config, "model", None) or "")),
+        ("api_key", _freeze(getattr(config, "api_key", None) or "")),
+        (
+            "endpoint",
+            _freeze(
+                getattr(config, "effective_url", None) or getattr(config, "base_url", None) or ""
+            ),
+        ),
+        (
+            "provider",
+            _freeze(
+                getattr(config, "provider_name", None) or getattr(config, "binding", None) or ""
+            ),
+        ),
+        ("api_version", _freeze(getattr(config, "api_version", None) or "")),
+        ("extra_headers", _freeze(headers)),
+        ("wire_api", _freeze(getattr(config, "wire_api", None) or "auto")),
+        ("api_format", _freeze(getattr(config, "api_format", None) or "auto")),
+    )
+    return hashlib.sha256(repr(values).encode("utf-8")).hexdigest()[:16]
+
+
 @dataclass(slots=True)
 class _Health:
     state: str = "closed"  # closed | cooling | disabled
     until: float = 0.0
     failures: int = 0
+    fingerprint: str = ""
 
 
 class ProviderHealthRegistry:
     """Process-local cooldown table, keyed by owner and candidate.
 
     Keyed by owner because a per-user API key that runs out of quota must not
-    cool the same profile down for everybody else.
+    cool the same profile down for everybody else. Entries are also bound to a
+    fingerprint of the candidate's resolved config, so editing credentials or
+    endpoints in Settings clears the old auth-disable/cooldown for every owner
+    without needing a server restart.
     """
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
@@ -97,9 +154,22 @@ class ProviderHealthRegistry:
     def _key(self, owner: str, candidate: Candidate) -> tuple[str, str, str]:
         return (owner, candidate.profile_id, candidate.model_id)
 
+    def _entry(self, key: tuple[str, str, str], fingerprint: str) -> _Health | None:
+        """Return the health entry only when it belongs to *this* config.
+
+        A read must not evict another config's entry: an in-flight request may
+        still be using the old credentials. ``record_failure`` replaces the
+        entry when a new config actually fails, so the table stays bounded by
+        (owner, profile, model).
+        """
+        health = self._health.get(key)
+        if health is None or health.fingerprint != fingerprint:
+            return None
+        return health
+
     def is_available(self, owner: str, candidate: Candidate) -> bool:
         with self._lock:
-            health = self._health.get(self._key(owner, candidate))
+            health = self._entry(self._key(owner, candidate), _config_fingerprint(candidate.config))
             if health is None:
                 return True
             if health.state == "closed":
@@ -113,8 +183,13 @@ class ProviderHealthRegistry:
     def record_failure(self, owner: str, candidate: Candidate, exc: Exception) -> str:
         """Record a failure and return the reason used for the switch notice."""
         reason = classify_error(exc)
+        fingerprint = _config_fingerprint(candidate.config)
         with self._lock:
-            health = self._health.setdefault(self._key(owner, candidate), _Health())
+            key = self._key(owner, candidate)
+            health = self._entry(key, fingerprint)
+            if health is None:
+                health = _Health(fingerprint=fingerprint)
+                self._health[key] = health
             health.failures += 1
             if reason in {"auth", "model_missing"}:
                 # Retrying cannot help until the operator edits the profile.
@@ -133,16 +208,30 @@ class ProviderHealthRegistry:
 
     def record_success(self, owner: str, candidate: Candidate) -> None:
         with self._lock:
-            self._health.pop(self._key(owner, candidate), None)
+            key = self._key(owner, candidate)
+            if self._entry(key, _config_fingerprint(candidate.config)) is not None:
+                self._health.pop(key, None)
 
     def state_for(self, owner: str, candidate: Candidate) -> str:
         with self._lock:
-            health = self._health.get(self._key(owner, candidate))
+            health = self._entry(self._key(owner, candidate), _config_fingerprint(candidate.config))
             if health is None:
                 return "closed"
             if health.state == "cooling" and health.until <= self._clock():
                 return "closed"
             return health.state
+
+    def clear_disabled(self, *, owner_id: str | None = None) -> None:
+        """Drop auth/model-missing disables after a credential or catalog update.
+
+        Rate-limit and transport cooldowns stay intact: only a ``disabled``
+        entry means "waiting for an operator edit", and an applied catalog or
+        completed OAuth sign-in is the signal that such an edit happened.
+        """
+        with self._lock:
+            for key, health in list(self._health.items()):
+                if health.state == "disabled" and (owner_id is None or key[0] == owner_id):
+                    del self._health[key]
 
     def reset(self) -> None:
         with self._lock:
