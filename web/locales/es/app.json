@@ -7479,6 +7479,12 @@
   "Current objective: {{pct}}% of the {{target}}% needed": "Objetivo actual: {{pct}} % del {{target}} % necesario",
   "One year of DeepTutor. Thank you for learning with us.": "Un año de DeepTutor. Gracias por aprender con nosotros.",
   "Hide the anniversary effect": "Ocultar el efecto de aniversario",
+  "Search topics": "Buscar temas",
+  "mastery.status.learning": "En aprendizaje",
+  "No matching topics": "No hay temas que coincidan",
+  "Clear filters": "Borrar filtros",
+  "Pin {{name}}": "Fijar {{name}}",
+  "Unpin {{name}}": "Desfijar {{name}}",
   "Repeated independent failures: {{count}}": "Fallos repetidos al responder sin ayuda: {{count}}",
   "Possible recurring difficulty": "Posible dificultad recurrente",
   "Suggested review order": "Orden de repaso sugerido"
