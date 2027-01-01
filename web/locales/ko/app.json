@@ -697,6 +697,8 @@
   "(No chapters yet)": "(아직 장이 없습니다)",
   "Theory": "이론",
   "Derivation": "유도 과정",
+  "Install in a Python 3.10–3.13 environment: uv pip install -U \"mineru[all]>=3.4.5,<4\" — then set the CLI path below.": "Python 3.10~3.13 환경에서 uv pip install -U \"mineru[all]>=3.4.5,<4\" 명령으로 설치한 후 아래에서 CLI 경로를 설정하세요.",
+  "Supported local versions are MinerU >=3.4.5,<4. MinerU 4.x is not yet supported.": "지원하는 로컬 버전은 MinerU 3.4.5 이상 4 미만입니다. MinerU 4.x는 아직 지원하지 않습니다.",
   "Practice": "연습",
   "Concept": "개념",
   "Text": "텍스트",

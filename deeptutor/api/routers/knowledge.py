@@ -5480,7 +5480,7 @@ async def get_indexing_readiness(kb_name: str):
     engine = override_engine or get_parse_service().active_engine()
     parser = get_parser(engine)
     config = parser.resolve_config()
-    report = parser.is_ready(config)
+    report = await asyncio.to_thread(parser.is_ready, config)
     embedding = get_embedding_config()
     return {
         "parser": engine,

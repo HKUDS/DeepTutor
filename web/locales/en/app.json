@@ -531,6 +531,8 @@
   "Sign in": "Sign in",
   "Sign in to your account": "Sign in to your account",
   "Signing in…": "Signing in…",
+  "Supported local versions are MinerU >=3.4.5,<4. MinerU 4.x is not yet supported.": "Supported local versions are MinerU >=3.4.5,<4. MinerU 4.x is not yet supported.",
+  "Install in a Python 3.10–3.13 environment: uv pip install -U \"mineru[all]>=3.4.5,<4\" — then set the CLI path below.": "Install in a Python 3.10–3.13 environment: uv pip install -U \"mineru[all]>=3.4.5,<4\" — then set the CLI path below.",
   "Login failed": "Login failed",
   "Email or username": "Email or username",
   "Password": "Password",

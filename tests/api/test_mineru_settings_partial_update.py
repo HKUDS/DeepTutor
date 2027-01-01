@@ -83,3 +83,21 @@ async def test_explicit_fields_still_override_including_false_and_empty(
     assert saved["mode"] == "local"
     assert saved["enable_formula"] is False
     assert saved["api_token"] == ""
+
+
+@pytest.mark.asyncio
+async def test_backend_only_update_uses_the_persisted_mode(monkeypatch, tmp_path) -> None:
+    service = _service(monkeypatch, tmp_path)
+    service.save_mineru({"mode": "cloud", "model_version": "pipeline"})
+
+    await settings_router.update_mineru_settings(
+        settings_router.MinerUSettingsUpdate(model_version="vlm")
+    )
+    assert service.load_mineru()["model_version"] == "vlm"
+
+    with pytest.raises(settings_router.HTTPException) as error:
+        await settings_router.update_mineru_settings(
+            settings_router.MinerUSettingsUpdate(model_version="hybrid-engine")
+        )
+    assert error.value.status_code == 422
+    assert service.load_mineru()["model_version"] == "vlm"

@@ -531,6 +531,8 @@
   "Delete knowledge base \"{{name}}\"?": "ナレッジベース「{{name}}」を削除しますか？",
   "This knowledge base is in legacy index format and needs reindex before upload.": "このナレッジベースは旧形式のインデックスのため、アップロード前に再インデックスが必要です。",
   "This knowledge base is currently {{status}} and cannot accept uploads yet.": "このナレッジベースは現在 {{status}} のため、まだアップロードできません。",
+  "Supported local versions are MinerU >=3.4.5,<4. MinerU 4.x is not yet supported.": "ローカルでサポートされるバージョンは MinerU >=3.4.5,<4 です。MinerU 4.x にはまだ対応していません。",
+  "Install in a Python 3.10–3.13 environment: uv pip install -U \"mineru[all]>=3.4.5,<4\" — then set the CLI path below.": "Python 3.10–3.13 の環境で uv pip install -U \"mineru[all]>=3.4.5,<4\" を実行し、下の欄に CLI のパスを設定してください。",
   "Skip tour": "ツアーをスキップ",
   "Got it": "了解",
   "Passed": "合格",

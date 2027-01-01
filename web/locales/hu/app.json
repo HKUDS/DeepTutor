@@ -532,6 +532,8 @@
   "session": "munkamenet",
   "sessions": "munkamenet",
   "Chat": "Csevegés",
+  "Supported local versions are MinerU >=3.4.5,<4. MinerU 4.x is not yet supported.": "Támogatott helyi MinerU-verziók: >=3.4.5,<4. A MinerU 4.x még nem támogatott.",
+  "Install in a Python 3.10–3.13 environment: uv pip install -U \"mineru[all]>=3.4.5,<4\" — then set the CLI path below.": "Telepítse Python 3.10–3.13 környezetbe: uv pip install -U \"mineru[all]>=3.4.5,<4\". Ezután adja meg alább a CLI elérési útját.",
   "Continue": "Folytatás",
   "View": "Megtekintés",
   "Close": "Bezárás",

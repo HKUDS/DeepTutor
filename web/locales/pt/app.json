@@ -531,6 +531,8 @@
   "This knowledge base is in legacy index format and needs reindex before upload.": "Esta base de conhecimento usa um formato de índice antigo e precisa ser reindexada antes do envio.",
   "This knowledge base is currently {{status}} and cannot accept uploads yet.": "Esta base de conhecimento está atualmente com o status {{status}} e ainda não pode receber arquivos.",
   "Skip tour": "Pular apresentação",
+  "Supported local versions are MinerU >=3.4.5,<4. MinerU 4.x is not yet supported.": "Versões locais compatíveis: MinerU >=3.4.5,<4. O MinerU 4.x ainda não é compatível.",
+  "Install in a Python 3.10–3.13 environment: uv pip install -U \"mineru[all]>=3.4.5,<4\" — then set the CLI path below.": "Instale em um ambiente Python 3.10–3.13: uv pip install -U \"mineru[all]>=3.4.5,<4\". Depois, defina abaixo o caminho da CLI.",
   "Got it": "Entendi",
   "Passed": "Aprovado",
   "Failed": "Falhou",

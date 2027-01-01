@@ -918,7 +918,7 @@ async def build_settings_readiness() -> dict[str, Any]:
             # with its effective mode before classifying it.
             if engine_id == selected_engine and bool(getattr(config, "is_remote", False)):
                 entry["available"] = True
-            report = parser.is_ready(config)
+            report = await asyncio.to_thread(parser.is_ready, config)
             parser_readiness[engine_id] = {
                 "ready": bool(report.ready),
                 "reason": str(report.reason or ""),

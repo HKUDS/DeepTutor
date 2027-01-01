@@ -6,6 +6,7 @@ import json
 from types import SimpleNamespace
 from typing import Any
 
+from pydantic import ValidationError
 import pytest
 
 from deeptutor.api.routers import settings as settings_router
@@ -523,28 +524,36 @@ async def test_chat_starter_settings_keep_ask_hint_when_omitted(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("mode", "model_version"), [("cloud", "vlm"), ("local", "hybrid-engine")])
 async def test_mineru_settings_roundtrip_redacts_token(
-    monkeypatch: pytest.MonkeyPatch, tmp_path
+    monkeypatch: pytest.MonkeyPatch, tmp_path, mode: str, model_version: str
 ) -> None:
     service = RuntimeSettingsService(tmp_path / "settings", process_env={})
     monkeypatch.setattr(settings_router, "get_runtime_settings_service", lambda: service)
 
     payload = settings_router.MinerUSettingsUpdate(
-        mode="cloud",
+        mode=mode,
         api_base_url="https://mineru.net/",
         api_token="secret-token",
-        model_version="vlm",
+        model_version=model_version,
     )
     response = await settings_router.update_mineru_settings(payload)
 
     # The raw token never leaves the backend; only a boolean flag does.
     assert response["api_token_set"] is True
     assert "api_token" not in response["settings"]
-    assert response["settings"]["mode"] == "cloud"
+    assert response["settings"]["mode"] == mode
     assert response["settings"]["api_base_url"] == "https://mineru.net"
-    assert response["settings"]["model_version"] == "vlm"
+    assert response["settings"]["model_version"] == model_version
+    assert response["backend_options"]["local"] == ["pipeline", "vlm-engine", "hybrid-engine"]
     # Persisted on disk under the canonical key.
     assert service.load_mineru()["api_token"] == "secret-token"
+    assert service.load_mineru()["model_version"] == model_version
+
+
+def test_mineru_cloud_rejects_hybrid_backend() -> None:
+    with pytest.raises(ValidationError, match="cloud mode supports: pipeline, vlm"):
+        settings_router.MinerUSettingsUpdate(mode="cloud", model_version="hybrid")
 
 
 @pytest.mark.asyncio
@@ -629,12 +638,14 @@ async def test_mineru_test_connection_local_mode(monkeypatch: pytest.MonkeyPatch
 
     service = RuntimeSettingsService(tmp_path / "settings", process_env={})
     monkeypatch.setattr(settings_router, "get_runtime_settings_service", lambda: service)
+    cli = tmp_path / "mineru"
+    cli.touch(mode=0o700)
 
     # CLI present → ok with version detail.
     monkeypatch.setattr(
         mineru_backend,
         "local_cli_probe",
-        lambda *a: {"found": True, "command": "mineru", "path": "/env/bin/mineru"},
+        lambda *a: {"found": True, "command": "mineru", "path": str(cli)},
     )
     monkeypatch.setattr(mineru_backend, "local_cli_version", lambda cmd: "mineru, version 3.4.5")
     result = await settings_router.test_mineru_connection(
@@ -642,14 +653,37 @@ async def test_mineru_test_connection_local_mode(monkeypatch: pytest.MonkeyPatch
     )
     assert result["ok"] is True
     assert "3.4.5" in result["message"]
+    assert result["supported_backends"] == ["pipeline", "vlm-engine", "hybrid-engine"]
 
-    # An old CLI is present but cannot provide the current format/API surface.
-    monkeypatch.setattr(mineru_backend, "local_cli_version", lambda cmd: "mineru, version 2.5.0")
-    result = await settings_router.test_mineru_connection(
-        settings_router.MinerUSettingsUpdate(mode="local")
+    for version in ("2.5.0", "4.0.0"):
+        mineru_backend._cached_cli_version.cache_clear()
+        monkeypatch.setattr(
+            mineru_backend, "local_cli_version", lambda cmd, v=version: f"mineru, version {v}"
+        )
+        result = await settings_router.test_mineru_connection(
+            settings_router.MinerUSettingsUpdate(mode="local")
+        )
+        assert result["ok"] is True
+        assert 'uv pip install -U "mineru[all]>=3.4.5,<4"' in result["message"]
+        assert result["supported_backends"] == ["hybrid-engine"]
+        incompatible = await settings_router.test_mineru_connection(
+            settings_router.MinerUSettingsUpdate(mode="local", model_version="vlm-engine")
+        )
+        assert incompatible["ok"] is False
+        assert incompatible["supported_backends"] == ["hybrid-engine"]
+        unsupported_options = await settings_router.test_mineru_connection(
+            settings_router.MinerUSettingsUpdate(mode="local", is_ocr=True)
+        )
+        assert unsupported_options["ok"] is False
+        assert "cannot apply the selected parsing options" in unsupported_options["message"]
+
+    mineru_backend._cached_cli_version.cache_clear()
+    monkeypatch.setattr(mineru_backend, "local_cli_version", lambda _cmd: "mineru, version 3.4.4")
+    previous_pipeline = await settings_router.test_mineru_connection(
+        settings_router.MinerUSettingsUpdate(mode="local", model_version="pipeline")
     )
-    assert result["ok"] is False
-    assert "3.4.5" in result["message"]
+    assert previous_pipeline["ok"] is True
+    assert previous_pipeline["supported_backends"] == ["pipeline", "hybrid-engine"]
 
     # CLI absent → actionable failure message.
     monkeypatch.setattr(

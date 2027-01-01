@@ -531,6 +531,8 @@
   "Connection lost while generating. Please retry your message.": "Conexión perdida durante la generación. Vuelve a intentar enviar tu mensaje.",
   "Couldn't reach the server. Please check your connection and retry.": "No se pudo comunicar con el servidor. Por favor verifique tu conexión y vuelve a intentarlo.",
   "Message text was saved, but its attachments or settings could not be restored. Copy it and send again.": "Se ha guardado el texto del mensaje, pero no se han podido restaurar sus archivos adjuntos ni sus ajustes. Cópialo y vuelve a enviarlo.",
+  "Supported local versions are MinerU >=3.4.5,<4. MinerU 4.x is not yet supported.": "Las versiones locales compatibles son MinerU >=3.4.5,<4. MinerU 4.x todavía no es compatible.",
+  "Install in a Python 3.10–3.13 environment: uv pip install -U \"mineru[all]>=3.4.5,<4\" — then set the CLI path below.": "Instálalo en un entorno con Python 3.10–3.13: uv pip install -U \"mineru[all]>=3.4.5,<4\". Después, indica abajo la ruta de la CLI.",
   "Today": "Hoy",
   "Within a week": "En el plazo de una semana",
   "Earlier": "Más temprano",

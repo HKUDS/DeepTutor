@@ -532,6 +532,8 @@
   "Open chat session": "Sohbet oturumunu aç",
   "Query:": "Sorgu:",
   "Delete knowledge base \"{{name}}\"?": "\"{{name}}\" adlı bilgi bankası silinsin mi?",
+  "Supported local versions are MinerU >=3.4.5,<4. MinerU 4.x is not yet supported.": "Desteklenen yerel sürümler: MinerU >=3.4.5,<4. MinerU 4.x henüz desteklenmiyor.",
+  "Install in a Python 3.10–3.13 environment: uv pip install -U \"mineru[all]>=3.4.5,<4\" — then set the CLI path below.": "Python 3.10-3.13 ortamına kurun: uv pip install -U \"mineru[all]>=3.4.5,<4\". Ardından aşağıda CLI yolunu ayarlayın.",
   "This knowledge base is in legacy index format and needs reindex before upload.": "Bu bilgi bankası eski dizin biçiminde; yüklemeden önce yeniden dizinlenmesi gerekir.",
   "This knowledge base is currently {{status}} and cannot accept uploads yet.": "Bu bilgi bankası şu anda {{status}} durumunda ve henüz yükleme kabul edemiyor.",
   "Skip tour": "Turu atla",

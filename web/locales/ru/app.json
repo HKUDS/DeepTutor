@@ -532,6 +532,8 @@
   "Sign in": "Войти",
   "Sign in to your account": "Войдите в свою учётную запись",
   "Signing in…": "Вход…",
+  "Supported local versions are MinerU >=3.4.5,<4. MinerU 4.x is not yet supported.": "Поддерживаемые версии для локального режима: MinerU >=3.4.5,<4. Версии MinerU 4.x пока не поддерживаются.",
+  "Install in a Python 3.10–3.13 environment: uv pip install -U \"mineru[all]>=3.4.5,<4\" — then set the CLI path below.": "Установите MinerU в окружении Python 3.10–3.13: uv pip install -U \"mineru[all]>=3.4.5,<4\". Затем укажите путь к CLI ниже.",
   "Login failed": "Не удалось войти",
   "Email or username": "Электронная почта или имя пользователя",
   "Password": "Пароль",

@@ -40,6 +40,13 @@ from deeptutor.services.config import (
     restore_catalog_secrets,
 )
 from deeptutor.services.config.image_description import ImageDescriptionModelSelection
+from deeptutor.services.config.mineru_backends import (
+    MINERU_CLOUD_BACKENDS,
+    MINERU_LOCAL_BACKENDS,
+    MINERU_UNSUPPORTED_LOCAL_BACKENDS,
+    canonical_mineru_backend,
+    default_mineru_backend,
+)
 from deeptutor.services.config.origins import normalize_origins
 from deeptutor.services.config.runtime_settings import (
     CHAT_ATTACHMENT_CHARS_RANGE,
@@ -532,7 +539,7 @@ class MinerUSettingsUpdate(BaseModel):
     local_cli_path: str = ""
     model_download_source: Literal["huggingface", "modelscope"] = "huggingface"
     model_download_endpoint: str = ""
-    model_version: Literal["pipeline", "vlm"] = "pipeline"
+    model_version: str = ""
     language: str = "auto"
     enable_formula: bool = True
     enable_table: bool = True
@@ -540,6 +547,17 @@ class MinerUSettingsUpdate(BaseModel):
     # Off by default → a local parse fails fast rather than silently pulling
     # multi-GB model weights on first run.
     allow_local_model_download: bool = False
+
+    @model_validator(mode="after")
+    def validate_model_version(self) -> MinerUSettingsUpdate:
+        # Assigning a default here would mark an omitted field as explicitly
+        # supplied and overwrite the saved backend on unrelated partial PUTs.
+        if "mode" in self.model_fields_set and self.model_version:
+            self.resolve_backend(self.mode)
+        return self
+
+    def resolve_backend(self, mode: str) -> str:
+        return canonical_mineru_backend(mode, self.model_version or default_mineru_backend(mode))
 
 
 class MinerUModelDownloadPayload(BaseModel):
@@ -1593,6 +1611,11 @@ def _mineru_settings_payload() -> dict[str, Any]:
         "settings": public,
         "api_token_set": bool(settings.get("api_token")),
         "local_cli": local_cli_probe(str(settings.get("local_cli_path") or "")),
+        "backend_options": {
+            "local": list(MINERU_LOCAL_BACKENDS),
+            "cloud": list(MINERU_CLOUD_BACKENDS),
+            "unsupported_local": list(MINERU_UNSUPPORTED_LOCAL_BACKENDS),
+        },
     }
 
 
@@ -1679,6 +1702,11 @@ async def update_mineru_settings(payload: MinerUSettingsUpdate):
         if name == "api_token" or not hasattr(payload, name):
             continue
         merged[name] = getattr(payload, name)
+    if "model_version" in payload.model_fields_set:
+        try:
+            merged["model_version"] = payload.resolve_backend(merged["mode"])
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     # Tri-state token: omitted or None keeps the stored value, "" clears it,
     # and a non-empty string or string array replaces it.
     token = current.get("api_token", "")
@@ -1696,7 +1724,7 @@ async def update_mineru_settings(payload: MinerUSettingsUpdate):
 @router.get("/document-parsing")
 async def get_document_parsing_settings():
     _require_settings_admin()
-    return _document_parsing_payload()
+    return await asyncio.to_thread(_document_parsing_payload)
 
 
 @router.get("/readiness")
@@ -1841,7 +1869,7 @@ async def update_document_parsing_settings(payload: DocumentParsingUpdate):
             "engines": engines,
         }
     )
-    return _document_parsing_payload()
+    return await asyncio.to_thread(_document_parsing_payload)
 
 
 @router.post("/document-parsing/test")
@@ -1859,7 +1887,7 @@ async def test_document_parsing(payload: DocumentParsingTest):
     try:
         parser = get_parser(engine)
         config = parser.resolve_config()
-        report = parser.is_ready(config)
+        report = await asyncio.to_thread(parser.is_ready, config)
         # Remote engines get a live connectivity check (e.g. Docling Serve
         # /health) rather than a config-only readiness gate.
         verify = getattr(parser, "verify", None)
@@ -1994,6 +2022,10 @@ async def start_mineru_models_download(payload: MinerUModelDownloadPayload):
     endpoint. Only one download runs at a time (process-wide singleton).
     """
     _require_settings_admin()
+    from deeptutor.services.parsing.engines.mineru.formats import (
+        MINERU_INSTALL_COMMAND,
+        MINERU_VERSION_RANGE,
+    )
     from deeptutor.services.parsing.engines.mineru.models import (
         get_model_download_manager,
         resolve_models_downloader,
@@ -2005,13 +2037,12 @@ async def start_mineru_models_download(payload: MinerUModelDownloadPayload):
             message = (
                 f"mineru-models-download not found next to the configured CLI "
                 f"(expected {resolved['path']}). The configured install may be "
-                "legacy magic-pdf — upgrade to MinerU >= 3.4.5 for one-click downloads."
+                f"legacy magic-pdf — install MinerU {MINERU_VERSION_RANGE} for one-click downloads."
             )
         else:
             message = (
                 "mineru-models-download not found on the server PATH. Install "
-                'current MinerU first (uv pip install -U "mineru[all]>=3.4.5") or set '
-                "the CLI path."
+                f"a supported MinerU version (`{MINERU_INSTALL_COMMAND}`) or set the CLI path."
             )
         return {"ok": False, "message": message}
 
@@ -2050,14 +2081,18 @@ async def test_mineru_connection(payload: MinerUSettingsUpdate):
     from deeptutor.services.parsing.engines.mineru.cloud import verify_credentials
     from deeptutor.services.parsing.engines.mineru.config import MinerUConfig, MinerUError
 
+    try:
+        model_version = payload.resolve_backend(payload.mode)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if payload.mode == "local":
         from deeptutor.services.parsing.engines.mineru.backend import (
+            _local_parse_options,
+            local_cli_compatibility,
             local_cli_probe,
-            local_cli_version,
         )
         from deeptutor.services.parsing.engines.mineru.formats import (
-            MIN_MINERU_VERSION,
-            mineru_version_is_current,
+            MINERU_INSTALL_COMMAND,
         )
 
         probe = local_cli_probe(payload.local_cli_path)
@@ -2069,34 +2104,49 @@ async def test_mineru_connection(payload: MinerUSettingsUpdate):
                         f"Configured CLI path is not an executable file: {probe['path']}. "
                         "Fix the path or clear it to auto-detect from PATH."
                     ),
+                    "supported_backends": [],
                 }
             return {
                 "ok": False,
                 "message": (
                     "MinerU CLI not found on the server PATH. Install it "
-                    '(uv pip install -U "mineru[all]>=3.4.5"), set an explicit CLI path, '
+                    f"(`{MINERU_INSTALL_COMMAND}`), set an explicit CLI path, "
                     "or switch to cloud mode."
                 ),
+                "supported_backends": [],
             }
-        # For a configured path, run --version against the path itself (the
-        # bare command name may not be on this process's PATH).
-        version_target = (
-            probe["path"] if probe.get("source") == "configured" else str(probe["command"])
+        # Use the resolved executable for the same compatibility decision as
+        # readiness and parsing, including isolated installs.
+        version_target = str(probe["path"])
+        version, supported, warning = await asyncio.to_thread(
+            local_cli_compatibility, version_target
         )
-        version = await asyncio.to_thread(local_cli_version, version_target)
-        if not mineru_version_is_current(version):
-            detail = version or "an unknown version"
+        try:
+            await asyncio.to_thread(
+                _local_parse_options,
+                version_target,
+                MinerUConfig(
+                    mode="local",
+                    model_version=model_version,
+                    language=payload.language,
+                    enable_formula=payload.enable_formula,
+                    enable_table=payload.enable_table,
+                    is_ocr=payload.is_ocr,
+                ),
+            )
+        except MinerUError as exc:
             return {
                 "ok": False,
-                "message": (
-                    f"Local MinerU CLI reported {detail}. DeepTutor needs MinerU >= "
-                    f"{MIN_MINERU_VERSION}; upgrade with "
-                    f"`pip install -U 'mineru[all]>={MIN_MINERU_VERSION}'`."
-                ),
+                "message": str(exc),
+                "supported_backends": list(supported),
+                "version": version,
             }
         return {
             "ok": True,
-            "message": f"Local MinerU CLI detected: {probe['command']} ({version})",
+            "message": f"Local MinerU CLI detected: {probe['command']} ({version or 'unknown'})."
+            + (f" {warning}" if warning else ""),
+            "supported_backends": list(supported),
+            "version": version,
         }
 
     service = get_runtime_settings_service()
@@ -2112,7 +2162,7 @@ async def test_mineru_connection(payload: MinerUSettingsUpdate):
         mode="cloud",
         api_base_url=(payload.api_base_url or "").strip().rstrip("/") or "https://mineru.net",
         api_token=token,
-        model_version=payload.model_version,
+        model_version=model_version,
         language=payload.language or "auto",
         enable_formula=payload.enable_formula,
         enable_table=payload.enable_table,
@@ -2121,11 +2171,19 @@ async def test_mineru_connection(payload: MinerUSettingsUpdate):
     try:
         await asyncio.to_thread(verify_credentials, config)
     except MinerUError as exc:
-        return {"ok": False, "message": str(exc)}
+        return {"ok": False, "message": str(exc), "supported_backends": list(MINERU_CLOUD_BACKENDS)}
     except Exception as exc:  # noqa: BLE001 — report any provider error to the UI
         logger.exception("MinerU connectivity test failed")
-        return {"ok": False, "message": f"Unexpected error: {exc}"}
-    return {"ok": True, "message": "MinerU API token is valid."}
+        return {
+            "ok": False,
+            "message": f"Unexpected error: {exc}",
+            "supported_backends": list(MINERU_CLOUD_BACKENDS),
+        }
+    return {
+        "ok": True,
+        "message": "MinerU API token is valid.",
+        "supported_backends": list(MINERU_CLOUD_BACKENDS),
+    }
 
 
 @router.get("/llm-options")

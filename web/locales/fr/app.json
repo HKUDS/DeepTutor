@@ -531,6 +531,8 @@
   "Start writing in Markdown...": "Commencez à écrire en Markdown…",
   "Expand editor": "Développer l'éditeur",
   "Expand preview": "Développer l'aperçu",
+  "Supported local versions are MinerU >=3.4.5,<4. MinerU 4.x is not yet supported.": "Versions locales prises en charge : MinerU >=3.4.5,<4. MinerU 4.x n’est pas encore pris en charge.",
+  "Install in a Python 3.10–3.13 environment: uv pip install -U \"mineru[all]>=3.4.5,<4\" — then set the CLI path below.": "Installez dans un environnement Python 3.10–3.13 : uv pip install -U \"mineru[all]>=3.4.5,<4\". Indiquez ensuite le chemin de la CLI ci-dessous.",
   "Collapse preview": "Réduire l'aperçu",
   "Resize editor and preview": "Redimensionner l'éditeur et l'aperçu",
   "Drag to resize, double-click to reset": "Glissez pour redimensionner, double-cliquez pour réinitialiser",

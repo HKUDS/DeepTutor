@@ -17,6 +17,13 @@ from deeptutor.services.path_service import get_path_service
 
 from .catalog_lock import catalog_lock
 from .image_description import normalize_image_description_model
+from .mineru_backends import (
+    MINERU_DEFAULT_LOCAL_BACKEND,
+    MINERU_MODE_CLOUD,
+    MINERU_MODE_LOCAL,
+    canonical_mineru_backend,
+    default_mineru_backend,
+)
 from .origins import normalize_origins
 
 logger = logging.getLogger(__name__)
@@ -201,14 +208,11 @@ DEFAULT_INTEGRATIONS_SETTINGS: dict[str, Any] = {
 DOCUMENT_PARSING_SETTINGS_NAME = "document_parsing"
 _LEGACY_DOCUMENT_PARSING_SETTINGS_NAME = "mineru"
 
-MINERU_MODE_LOCAL = "local"
-MINERU_MODE_CLOUD = "cloud"
 _MINERU_MODES = frozenset({MINERU_MODE_LOCAL, MINERU_MODE_CLOUD})
 
 DOCLING_MODE_LOCAL = "local"
 DOCLING_MODE_REMOTE = "remote"
 _DOCLING_MODES = frozenset({DOCLING_MODE_LOCAL, DOCLING_MODE_REMOTE})
-_MINERU_MODEL_VERSIONS = frozenset({"pipeline", "vlm"})
 _MINERU_DOWNLOAD_SOURCES = frozenset({"huggingface", "modelscope"})
 
 DOCUMENT_PARSING_ENGINE_TEXT_ONLY = "text_only"
@@ -258,7 +262,7 @@ _DEFAULT_MINERU_ENGINE: dict[str, Any] = {
     # empty = the source's official address.
     "model_download_source": "huggingface",
     "model_download_endpoint": "",
-    "model_version": "pipeline",
+    "model_version": MINERU_DEFAULT_LOCAL_BACKEND,
     # "auto" lets MinerU auto-detect; any other value is forwarded verbatim
     # as the API ``language`` hint (e.g. "ch", "en").
     "language": "auto",
@@ -1582,9 +1586,10 @@ class RuntimeSettingsService:
         mode = _string(settings.get("mode")).lower()
         if mode not in _MINERU_MODES:
             mode = MINERU_MODE_LOCAL
-        model_version = _string(settings.get("model_version")).lower()
-        if model_version not in _MINERU_MODEL_VERSIONS:
-            model_version = "pipeline"
+        try:
+            model_version = canonical_mineru_backend(mode, settings.get("model_version", ""))
+        except ValueError:
+            model_version = default_mineru_backend(mode)
         download_source = _string(settings.get("model_download_source")).lower()
         if download_source not in _MINERU_DOWNLOAD_SOURCES:
             download_source = "huggingface"

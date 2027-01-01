@@ -532,6 +532,8 @@
   "Query:": "Запит:",
   "Delete knowledge base \"{{name}}\"?": "Видалити базу знань \"{{name}}\"?",
   "This knowledge base is in legacy index format and needs reindex before upload.": "Ця база знань має застарілий формат індексу та потребує переіндексації перед завантаженням.",
+  "Supported local versions are MinerU >=3.4.5,<4. MinerU 4.x is not yet supported.": "Підтримувані локальні версії: MinerU >=3.4.5,<4. MinerU 4.x ще не підтримується.",
+  "Install in a Python 3.10–3.13 environment: uv pip install -U \"mineru[all]>=3.4.5,<4\" — then set the CLI path below.": "Встановіть у середовищі Python 3.10–3.13: uv pip install -U \"mineru[all]>=3.4.5,<4\". Потім вкажіть нижче шлях до CLI.",
   "This knowledge base is currently {{status}} and cannot accept uploads yet.": "Ця база знань наразі має статус {{status}} і поки не може приймати завантаження.",
   "Skip tour": "Пропустити тур",
   "Got it": "Зрозуміло",

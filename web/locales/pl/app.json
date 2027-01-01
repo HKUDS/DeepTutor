@@ -532,6 +532,8 @@
   "A conversation you have already had shows the tutor where you actually stand.": "Dotychczasowa rozmowa pokazuje tutorowi, na jakim etapie naprawdę jesteś.",
   "Question bank": "Bank pytań",
   "No question sets yet": "Brak zestawów pytań",
+  "Supported local versions are MinerU >=3.4.5,<4. MinerU 4.x is not yet supported.": "Obsługiwane wersje lokalne: MinerU >=3.4.5,<4. MinerU 4.x nie jest jeszcze obsługiwany.",
+  "Install in a Python 3.10–3.13 environment: uv pip install -U \"mineru[all]>=3.4.5,<4\" — then set the CLI path below.": "Zainstaluj w środowisku Python 3.10–3.13: uv pip install -U \"mineru[all]>=3.4.5,<4\". Następnie ustaw poniżej ścieżkę do CLI.",
   "Open a set and pick the questions you want the outline built around.": "Otwórz zestaw i wybierz pytania, wokół których chcesz zbudować strukturę.",
   "Co-Writer drafts": "Szkice Notatnik",
   "Partners and groups": "Partnerzy i grupy",

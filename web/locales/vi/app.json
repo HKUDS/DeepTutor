@@ -532,6 +532,8 @@
   "This knowledge base is in legacy index format and needs reindex before upload.": "Cơ sở tri thức này ở định dạng chỉ mục cũ và cần lập chỉ mục lại trước khi tải lên.",
   "This knowledge base is currently {{status}} and cannot accept uploads yet.": "Cơ sở tri thức này hiện đang {{status}} và chưa thể nhận tệp tải lên.",
   "Skip tour": "Bỏ qua hướng dẫn",
+  "Supported local versions are MinerU >=3.4.5,<4. MinerU 4.x is not yet supported.": "Các phiên bản cục bộ được hỗ trợ: MinerU >=3.4.5,<4. MinerU 4.x chưa được hỗ trợ.",
+  "Install in a Python 3.10–3.13 environment: uv pip install -U \"mineru[all]>=3.4.5,<4\" — then set the CLI path below.": "Cài trong môi trường Python 3.10–3.13: uv pip install -U \"mineru[all]>=3.4.5,<4\". Sau đó đặt đường dẫn CLI ở bên dưới.",
   "Got it": "Đã hiểu",
   "Passed": "Đạt",
   "Failed": "Thất bại",

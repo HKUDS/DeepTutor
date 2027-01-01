@@ -531,6 +531,8 @@
   "Chat": "聊天",
   "Continue": "繼續",
   "View": "檢視",
+  "Supported local versions are MinerU >=3.4.5,<4. MinerU 4.x is not yet supported.": "本機支援 MinerU >=3.4.5,<4，暫不支援 MinerU 4.x。",
+  "Install in a Python 3.10–3.13 environment: uv pip install -U \"mineru[all]>=3.4.5,<4\" — then set the CLI path below.": "在 Python 3.10–3.13 環境中執行 uv pip install -U \"mineru[all]>=3.4.5,<4\"，然後在下方填寫 CLI 路徑。",
   "Close": "關閉",
   "No speech voice is available in this browser.": "此瀏覽器沒有可用的語音。",
   "Listen": "聽讀",
