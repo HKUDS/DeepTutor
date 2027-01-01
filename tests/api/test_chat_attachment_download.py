@@ -41,3 +41,29 @@ def test_uploaded_attachment_head_probes_contents_without_exposing_a_local_path(
         .startswith("text/plain")
     )
     assert client.head(path.replace("/upload/", "/missing/")).status_code == 404
+
+
+def test_uploaded_html_and_svg_previews_are_sandboxed(tmp_path, monkeypatch):
+    store = LocalDiskAttachmentStore(root=tmp_path)
+    monkeypatch.setattr(attachments, "get_attachment_store", lambda: store)
+    app = FastAPI()
+    app.include_router(attachments.router, prefix="/files/attachments")
+    client = TestClient(app)
+
+    for filename, body in [
+        ("pwn.html", b"<script>alert(document.domain)</script>"),
+        ("vector.svg", b"<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'/>"),
+    ]:
+        url = asyncio.run(
+            store.put(
+                session_id="session",
+                attachment_id=filename.replace(".", "-"),
+                filename=filename,
+                data=body,
+            )
+        )
+        response = client.get(urlsplit(url).path)
+        assert response.status_code == 200
+        assert response.content == body
+        assert response.headers["content-security-policy"] == "sandbox"
+        assert response.headers["x-content-type-options"] == "nosniff"
