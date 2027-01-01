@@ -43,6 +43,7 @@ import {
   type Translate,
 } from "@/components/space/learning/format";
 import { PathTitle } from "@/components/space/learning/PathTitle";
+import { MasteryQuestionReview } from "@/components/space/learning/MasteryQuestionReview";
 import { MasteryPathCrumb } from "@/components/layout/instance-crumbs";
 import { ReviewTrail } from "@/components/space/learning/ReviewTrail";
 import { SessionCamp } from "@/components/space/learning/SessionCamp";
@@ -821,6 +822,7 @@ export default function MasteryTopicPage() {
               )}
               </div>
               <ReviewTrail
+                questionReview={<MasteryQuestionReview pathId={pathId} />}
                 key={pathId}
                 reviews={topic.reviews}
                 desiredRetention={
