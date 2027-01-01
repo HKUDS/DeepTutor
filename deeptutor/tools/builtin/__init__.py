@@ -1116,6 +1116,11 @@ class ZoteroSearchToolWrapper(_PromptHintsMixin, BaseTool):
             lines.append(f"**{item['title']}** ({year})")
             if item.get("authors"):
                 lines.append(f"Authors: {', '.join(item['authors'])}")
+            if item.get("other_creators"):
+                creators = ", ".join(
+                    f"{creator['name']} ({creator['role']})" for creator in item["other_creators"]
+                )
+                lines.append(f"Other creators: {creators}")
             if item.get("doi"):
                 lines.append(f"DOI: {item['doi']}")
             if item.get("url"):

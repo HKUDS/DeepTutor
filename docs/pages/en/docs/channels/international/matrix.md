@@ -72,6 +72,19 @@ Card fields for this channel are in the [channel schema](/docs/channels/schema/#
 
 Markdown in replies is rendered as Matrix HTML, so tables and code blocks display correctly in Element and other clients.
 
+## Give each topic its own thread
+
+By default everyone in a room shares one conversation. To keep parallel topics apart, add the room id to **Auto Thread Rooms** (or `*` for every group room):
+
+- Mentioning the bot in the main timeline starts a thread on that message, and the answer goes there. If you set an **Auto Thread Prefix** such as `!tutor`, starting a message with it works too.
+- Each thread has its own history, shared by everyone who writes in it.
+- Follow-ups in that thread need no mention, even after a restart. To bring the bot into an existing thread, mention it there once.
+- Matrix does not allow threads on replies or edits, so the bot answers those with a plain reply in the main timeline.
+
+**Allow From** and **Group Policy** still apply. With the `open` policy, messages that do not address the bot are still answered in the main timeline; choose `mention` if it should stay quiet there. Direct chats never use automatic threads.
+
+The bot remembers the 2,000 most recently used threads. Mention it again to resume an older one.
+
 ## Verify it is healthy
 
 A healthy Matrix channel has three signs:

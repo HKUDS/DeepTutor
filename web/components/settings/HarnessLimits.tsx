@@ -16,6 +16,9 @@ type Limit =
   | 'llm_chat_max_retries'
   | 'llm_task_max_retries'
   | 'llm_stream_idle_timeout_seconds'
+  | 'llm_connect_timeout_seconds'
+  | 'llm_write_timeout_seconds'
+  | 'llm_pool_timeout_seconds'
   | 'web_search_max_results'
   | 'imagegen_timeout_seconds'
   | 'videogen_timeout_seconds'
@@ -37,6 +40,25 @@ const RELIABILITY: LimitRow[] = [
     name: 'llm_stream_idle_timeout_seconds',
     label: 'settings.harness.silence',
     help: 'settings.harness.silenceHint',
+  },
+]
+
+/** The three waits of one HTTP request, for the provider that makes its own. */
+const CONNECTION: LimitRow[] = [
+  {
+    name: 'llm_connect_timeout_seconds',
+    label: 'settings.harness.connect',
+    help: 'settings.harness.connectHint',
+  },
+  {
+    name: 'llm_write_timeout_seconds',
+    label: 'settings.harness.send',
+    help: 'settings.harness.sendHint',
+  },
+  {
+    name: 'llm_pool_timeout_seconds',
+    label: 'settings.harness.connectionWait',
+    help: 'settings.harness.connectionWaitHint',
   },
 ]
 
@@ -145,7 +167,15 @@ export function HarnessLimits() {
         <ChatResponseTimeoutRow />
       </SettingSection>
       {payload && (
-        <SettingSection title={t('settings.harness.tools')}>{rows(TOOLS)}</SettingSection>
+        <>
+          <SettingSection
+            title={t('settings.harness.connection')}
+            description={t('settings.harness.connectionHint')}
+          >
+            {rows(CONNECTION)}
+          </SettingSection>
+          <SettingSection title={t('settings.harness.tools')}>{rows(TOOLS)}</SettingSection>
+        </>
       )}
     </>
   )

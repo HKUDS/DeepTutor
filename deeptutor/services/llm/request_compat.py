@@ -509,17 +509,19 @@ def is_tool_schema_unsupported(exc: Exception) -> bool:
     )
 
 
-def is_reasoning_effort_tools_incompatible(exc: Exception) -> bool:
-    """Whether a provider rejected combining ``reasoning_effort`` with tools.
-
-    Some models/endpoints (e.g. ``gpt-6-luna`` on ``/v1/chat/completions``)
-    reject requests that send both ``tools`` and ``reasoning_effort`` even
-    though native tool calling works without ``reasoning_effort``. Callers
-    should drop ``reasoning_effort`` and keep ``tools`` intact rather than
-    degrading the turn to plain prose (#2439).
-    """
+def reasoning_effort_tools_retry_mode(exc: Exception) -> Literal["omit", "none"] | None:
+    """Choose the provider's compatible effort mode without removing native tools."""
+    status = getattr(exc, "status_code", None)
+    if status is None:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+    if status is not None and status not in {400, 422}:
+        return None
     text = error_text(exc)
-    return "reasoning_effort" in text and any(
+    if re.search(
+        r"""function tools conflict with the default ['"]?reasoning_effort""", text
+    ) and re.search(r"""set ['"]?reasoning_effort['"]? to ['"]none['"]""", text):
+        return "none"
+    if "reasoning_effort" in text and any(
         marker in text
         for marker in (
             "function tools with reasoning_effort are not supported",
@@ -530,7 +532,14 @@ def is_reasoning_effort_tools_incompatible(exc: Exception) -> bool:
             "reasoning_effort cannot be used with tools",
             "reasoning_effort is not supported with tools",
         )
-    )
+    ):
+        return "omit"
+    return None
+
+
+def is_reasoning_effort_tools_incompatible(exc: Exception) -> bool:
+    """Whether the provider requires changing reasoning effort to keep native tools."""
+    return reasoning_effort_tools_retry_mode(exc) is not None
 
 
 def without_reasoning_effort(kwargs: dict[str, Any]) -> dict[str, Any] | None:
@@ -549,6 +558,26 @@ def without_reasoning_effort(kwargs: dict[str, Any]) -> dict[str, Any] | None:
         else:
             retry_kwargs.pop("extra_body", None)
     return retry_kwargs
+
+
+def apply_reasoning_effort_tools_retry(
+    kwargs: dict[str, Any], mode: Literal["omit", "none"]
+) -> dict[str, Any] | None:
+    """Return changed request kwargs, or None when they already use the requested mode."""
+    if mode == "omit":
+        return without_reasoning_effort(kwargs)
+    extra = kwargs.get("extra_body")
+    effort = (
+        extra.get("reasoning_effort", kwargs.get("reasoning_effort"))
+        if isinstance(extra, dict)
+        else kwargs.get("reasoning_effort")
+    )
+    if effort == "none":
+        return None
+    trimmed = without_reasoning_effort(kwargs)
+    retry = trimmed if trimmed is not None else dict(kwargs)
+    retry["reasoning_effort"] = "none"
+    return retry
 
 
 _IMAGE_INPUT_REJECT_RE = re.compile(
@@ -640,6 +669,7 @@ def is_transient_transport_error(exc: Exception) -> bool:
 
 
 __all__ = [
+    "apply_reasoning_effort_tools_retry",
     "classify_reasoning_param_error",
     "error_text",
     "is_image_input_unsupported",
@@ -651,5 +681,6 @@ __all__ = [
     "is_transient_transport_error",
     "is_forced_tool_choice_unsupported",
     "is_tool_schema_unsupported",
+    "reasoning_effort_tools_retry_mode",
     "without_reasoning_effort",
 ]
