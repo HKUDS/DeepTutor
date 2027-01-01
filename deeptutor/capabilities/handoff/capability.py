@@ -448,14 +448,15 @@ class HandoffCapability(TurnCapability):
 class _AgentRelay:
     """Turns subagent channel events into rounds and tool rows.
 
-    Text and reasoning arrive as the running full text of one block (keyed by
-    ``merge_id``); only what is new is written. Tool lines are rows; a result
+    Text and reasoning can be snapshots keyed by ``merge_id`` or incremental
+    chunks of a step or message. Tool lines are rows; a result
     belongs to the oldest call still waiting for one.
     """
 
     def __init__(self, writer: _Writer) -> None:
         self.writer = writer
         self.seen: dict[str, str] = {}
+        self.partial_blocks: dict[str, int | str | None] = {}
         self.open_tools: list[tuple[str, str]] = []
         self.tool_names: dict[str, str] = {}
         self.blocks = 0
@@ -471,9 +472,19 @@ class _AgentRelay:
 
         text = str(getattr(event, "text", "") or "")
         kind = getattr(event, "kind", "")
-        merge = str((getattr(event, "meta", None) or {}).get("merge_id") or "")
+        meta = getattr(event, "meta", None) or {}
+        merge = str(meta.get("merge_id") or "")
         if kind in {EVENT_TEXT, EVENT_REASONING}:
-            delta = self._delta(f"{kind}:{merge}" if merge else "", text)
+            if meta.get("partial"):
+                if not text:
+                    return
+                block = meta.get("step", meta.get("message_id"))
+                continued = kind in self.partial_blocks and self.partial_blocks[kind] == block
+                self.partial_blocks[kind] = block
+                delta = text if continued else self._delta("", text)
+            else:
+                self.partial_blocks.pop(kind, None)
+                delta = self._delta(f"{kind}:{merge}" if merge else "", text)
             if kind == EVENT_TEXT:
                 await self.writer.text(delta)
             else:
@@ -481,6 +492,7 @@ class _AgentRelay:
         elif kind == EVENT_TOOL and text.strip():
             if merge and any(key == merge for key, _ in self.open_tools):
                 return  # a start/finish pair of one call: the row exists
+            self.partial_blocks.clear()
             name, _, rest = text.strip().partition(" ")
             name = name.rstrip(":") or "tool"
             call_id = f"{SOURCE}-tool-{uuid.uuid4().hex[:10]}"

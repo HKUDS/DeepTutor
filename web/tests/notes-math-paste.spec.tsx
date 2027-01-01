@@ -55,6 +55,7 @@ async function mountNote(blocks: NoteBlock[] = []) {
     icon: '',
     cover: '',
     pinned: false,
+    archived: false,
     created_at: 1,
     updated_at: 1,
   }

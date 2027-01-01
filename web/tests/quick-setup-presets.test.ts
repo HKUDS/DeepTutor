@@ -31,6 +31,19 @@ test("MiniMax preset keeps API key console and base URL aligned per region and r
   assert.equal(explicitGlobal?.baseUrl, "https://api.minimax.io/v1");
 });
 
+test("OpenAI quick setup defaults are not retired models", () => {
+  // https://developers.openai.com/api/docs/deprecations: the gpt-4o and gpt-4.1
+  // families shut down on 2027-01-14.
+  for (const id of ["openai", "openrouter"]) {
+    const preset = findQuickPreset(id);
+    assert.ok(preset);
+    const retired = preset.recommendedModels.filter((model) =>
+      /^(openai\/)?gpt-4(o|\.1)/.test(model),
+    );
+    assert.deepEqual(retired, []);
+  }
+});
+
 test("SiliconFlow preset keeps key console, endpoint and embedding path on one region", () => {
   const siliconflow = findQuickPreset("siliconflow")!;
 
