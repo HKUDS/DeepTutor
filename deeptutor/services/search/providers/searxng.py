@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any
 from urllib.parse import urlparse
 
 import requests
 
-from ..base import BaseSearchProvider
-from ..types import Citation, SearchResult, WebSearchResponse
+from ..base import BaseSearchProvider, clamp, text
+from ..types import SearchResult, WebSearchResponse
 from . import register_provider
 
 
@@ -52,10 +51,7 @@ class SearxngProvider(BaseSearchProvider):
             "q": query,
             "format": "json",
         }
-        request_kwargs: dict[str, Any] = {"params": params}
-        if self.proxy:
-            request_kwargs["proxies"] = {"http": self.proxy, "https": self.proxy}
-        resp = requests.get(endpoint, timeout=timeout, **request_kwargs)
+        resp = requests.get(endpoint, params=params, timeout=timeout, **self._transport())
         if resp.status_code != 200:
             # Keep the status for diagnostics, without echoing upstream bodies or keys.
             raise requests.HTTPError(
@@ -68,37 +64,15 @@ class SearxngProvider(BaseSearchProvider):
         rows = payload.get("results") if isinstance(payload, dict) else None
         if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
             raise SearxngResponseError("SearXNG JSON response is missing a valid results list.")
-        citations: list[Citation] = []
-        search_results: list[SearchResult] = []
-        for idx, row in enumerate(rows[: max(1, min(int(max_results), 10))], 1):
-            title = str(row.get("title", ""))
-            url = str(row.get("url", ""))
-            snippet = str(row.get("content", ""))
-            search_results.append(
-                SearchResult(
-                    title=title,
-                    url=url,
-                    snippet=snippet,
-                    source=str(row.get("engine", "SearXNG")),
-                )
+        results = [
+            SearchResult(
+                title=text(row.get("title")),
+                url=text(row.get("url")),
+                snippet=text(row.get("content")),
+                date=text(row.get("publishedDate")),
+                source=text(row.get("engine")) or "SearXNG",
+                score=float(row.get("score") or 0.0),
             )
-            citations.append(
-                Citation(
-                    id=idx,
-                    reference=f"[{idx}]",
-                    url=url,
-                    title=title,
-                    snippet=snippet,
-                    source=str(row.get("engine", "SearXNG")),
-                )
-            )
-        return WebSearchResponse(
-            query=query,
-            answer="",
-            provider="searxng",
-            timestamp=datetime.now().isoformat(),
-            model="searxng",
-            citations=citations,
-            search_results=search_results,
-            metadata={"finish_reason": "stop"},
-        )
+            for row in rows[: clamp(max_results, 10)]
+        ]
+        return self._respond(query, results, model="searxng")

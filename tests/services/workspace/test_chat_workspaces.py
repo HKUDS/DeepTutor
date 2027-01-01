@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import shutil
 
 import pytest
 
@@ -376,3 +377,55 @@ def test_skill_service_follows_system_workspace_migration(service, tmp_path):
     assert current is not old_service
     assert current.get_detail("workspace-test").name == "workspace-test"
     assert (skill / "SKILL.md").is_file()
+
+
+def _move_install(monkeypatch, old: Path, new: Path, *, copy: bool = False):
+    """Move (or copy) the whole data directory, as reinstalling elsewhere does."""
+    from deeptutor.services.workspace import service as module
+
+    shutil.copytree(old, new) if copy else old.rename(new)
+    paths = PathService(workspace_root=new)
+    monkeypatch.setattr(module, "get_path_service", lambda: paths)
+    return ContentWorkspaceService()
+
+
+@pytest.mark.parametrize("copy", [False, True])
+def test_managed_folders_follow_a_moved_installation(service, tmp_path, monkeypatch, copy):
+    picked = tmp_path / "picked"
+    picked.mkdir()
+    own = service.create_workspace("Algebra")
+    external = service.create_workspace("Picked", str(picked))
+    general = service.general_binding()
+    (Path(own["path"]) / "notes.txt").write_text("kept", encoding="utf-8")
+
+    moved = _move_install(monkeypatch, tmp_path / "runtime", tmp_path / "elsewhere", copy=copy)
+
+    context = moved.create_runtime_context(
+        capability="chat", session_id="s", turn_id="t", workspace_id=""
+    )
+    assert context.workspace_id == general.workspace_id
+    assert Path(context.root).is_relative_to(tmp_path / "elsewhere")
+    binding = moved.validate_chat_binding(own["workspace_id"])
+    assert binding.root.is_relative_to(tmp_path / "elsewhere")
+    assert (binding.root / "notes.txt").read_text(encoding="utf-8") == "kept"
+    assert moved.binding_by_id(external["workspace_id"]).root == picked
+    assert {row["status"] for row in moved.list_workspaces()} == {"ready"}
+    # The stored row still names the old place; moving it on must work anyway.
+    moved.migrate_workspace(own["workspace_id"], str(tmp_path / "final"))
+    assert moved.binding_by_id(own["workspace_id"]).root == tmp_path / "final"
+
+
+def test_a_lost_general_folder_is_recreated_but_a_picked_folder_is_not(service, tmp_path):
+    picked = tmp_path / "picked"
+    picked.mkdir()
+    external = service.create_workspace("Picked", str(picked))
+    shutil.rmtree(service.general_binding().root)
+    shutil.rmtree(picked)
+
+    context = service.create_runtime_context(
+        capability="chat", session_id="s", turn_id="t", workspace_id=""
+    )
+    assert Path(context.output_dir).is_dir()
+    with pytest.raises(WorkspaceError, match="does not exist"):
+        service.validate_chat_binding(external["workspace_id"])
+    assert not picked.exists()

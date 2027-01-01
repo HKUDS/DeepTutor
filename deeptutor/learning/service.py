@@ -395,6 +395,10 @@ class NoPendingInteractionError(MasteryInteractionError):
     """Raised when grading or resuming without an outstanding question."""
 
 
+class DeferralChangedError(MasteryInteractionError):
+    """Raised when a caller tries to clear a deferral that has been replaced."""
+
+
 class StaleInteractionError(MasteryInteractionError):
     """Raised when a caller submits an answer for a superseded question."""
 
@@ -933,6 +937,9 @@ class LearningService:
         Retrying within the same session returns the existing interaction.
         A validated question from a different session archives the old pending
         interaction. Previously committed answers must be assessed first.
+        An unanswered single card for a different objective is also archived
+        when a new single question for the current objective validates, so a
+        stale card cannot block the learner's next objective.
         """
 
         if pending_action not in {"retain", "replace", "resume"}:
@@ -1031,7 +1038,24 @@ class LearningService:
                     raise MasteryInteractionError(
                         "Assess the previous session's committed answers before starting a new question."
                     )
-            if active is not None and pending_action == "retain" and not new_session:
+            supersedes_objective = bool(
+                active is not None
+                and pending_action == "retain"
+                and not new_session
+                and not pending.questions
+                and not active.question.questions
+                and active.status
+                in {InteractionStatus.REGISTERED, InteractionStatus.AWAITING_INPUT}
+                and not active.user_answer
+                and not active.answers
+                and pending.knowledge_point_id != active.question.knowledge_point_id
+            )
+            if (
+                active is not None
+                and pending_action == "retain"
+                and not new_session
+                and not supersedes_objective
+            ):
                 if bool(pending.questions) != bool(active.question.questions):
                     raise MasteryInteractionError(
                         "An incompatible question is already pending; retain it or explicitly "
@@ -1127,7 +1151,13 @@ class LearningService:
                     "interaction.abandoned",
                     {
                         "interaction_id": active.interaction_id,
-                        "reason": "new_session" if new_session else "explicit_replacement",
+                        "reason": (
+                            "new_session"
+                            if new_session
+                            else (
+                                "new_objective" if supersedes_objective else "explicit_replacement"
+                            )
+                        ),
                         "replacement_id": pending.question_id,
                     },
                     session_id=session_id,
@@ -3317,6 +3347,31 @@ class LearningService:
 
         return self._store.mutate(book_id, defer)
 
+    def resume_objective(self, book_id: str, kp_id: str, *, deferred_at: float) -> LearningProgress:
+        """Clear the deferral created at *deferred_at*, and nothing else.
+
+        A deferral that is already gone is a no-op without a revision or event.
+        A newer one raises ``DeferralChangedError``: the caller never saw it.
+        """
+
+        def resume(tx):
+            from deeptutor.learning.policy import find_knowledge_point
+
+            if find_knowledge_point(tx.progress, kp_id)[0] is None:
+                raise MasteryInteractionError(f"Unknown objective {kp_id!r}")
+            deferral = tx.progress.deferred_objectives.get(kp_id)
+            if deferral is None:
+                return
+            if deferral.created_at != deferred_at:
+                raise DeferralChangedError(
+                    "This knowledge point was skipped again. Check its latest status and try again."
+                )
+            del tx.progress.deferred_objectives[kp_id]
+            tx.emit("objective.deferral_cleared", {"knowledge_point_id": kp_id})
+
+        progress, _ = self._store.mutate(book_id, resume)
+        return progress
+
     def record_qualitative(
         self,
         progress: LearningProgress,
@@ -3633,6 +3688,7 @@ class LearningService:
         kp_id,
         *,
         learner_answer,
+        tutor_prompt="",
         config=None,
         prerequisite_binding: tuple[str, str, str] | None = None,
         **kwargs,
@@ -3647,6 +3703,7 @@ class LearningService:
             validate_qualitative_evidence,
         )
         from deeptutor.learning.policy import find_knowledge_point
+        from deeptutor.learning.prerequisite_check import lesson_objective_id
 
         answer = str(learner_answer or "").strip()
         if not answer or len(answer) > 10000:
@@ -3708,6 +3765,18 @@ class LearningService:
                 ),
             )
             pending, pending_binding = pending_context
+        task_context = {}
+        mode = kwargs.get("mastery_mode", "")
+        if (
+            tutor_prompt
+            and session_id
+            and turn_id
+            and not pending
+            and progress.pending_question is None
+            and lesson_objective_id(progress, mode() if callable(mode) else mode, session_id)
+            == kp_id
+        ):
+            task_context["tutor_prompt"] = tutor_prompt
         turns = [answer]
         if pending and len(pending) + len(answer) + 2 <= 10000:
             turns = [*pending_turns, answer]
@@ -3719,7 +3788,7 @@ class LearningService:
             pending_binding = None
         # Ordered turns let a later correction supersede an earlier claim; a
         # flat string made a withdrawn claim an open contradiction (#3539).
-        learner_answer_field = (
+        learner_answer_field: dict[str, object] = (
             {"learner_turns": [{"turn": i, "text": text} for i, text in enumerate(turns, 1)]}
             if len(turns) > 1
             else {"answer": answer}
@@ -3783,6 +3852,7 @@ class LearningService:
                         "question_id": kp_id,
                         "assessment_type": "qualitative",
                         "prompt": "Explain this objective in your own words: " + kp.name,
+                        **task_context,
                         "expected_answer": expected
                         + " Require only what this objective itself states.",
                         "out_of_scope": out_of_scope,
