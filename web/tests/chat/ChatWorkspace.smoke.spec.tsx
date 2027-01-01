@@ -3,7 +3,6 @@ import type { ComponentProps, ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { notify } from '@/lib/notifications'
-import { downloadChatMarkdown } from '@/lib/chat-export'
 import { MAX_QUOTE_LENGTH, quoteText } from '@/lib/quote-attachments'
 import { updateRecoveryPrincipal } from '@/lib/recovery-principal'
 import { initI18n } from '@/i18n/init'

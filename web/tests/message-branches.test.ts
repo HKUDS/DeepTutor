@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   buildVisiblePath,
+  pruneHiddenLeaves,
   spliceRemovedRows,
   latestChildId,
   normalizeBranchSelections,
@@ -176,4 +177,19 @@ test("branch selection normalization keeps PocketBase ids and drops optimistic r
     }),
     { null: 'right' },
   )
+})
+
+
+test('deleting the last visible descendants restores the same parent as reloading', () => {
+  const rows = [
+    { id: 1, role: 'user', content: 'Q1', parentMessageId: null },
+    { id: 2, role: 'assistant', content: 'A1', parentMessageId: 1 },
+    { id: 3, role: 'assistant', content: '', parentMessageId: 1, hiddenFromTranscript: true },
+    { id: 4, role: 'user', content: 'Q2', parentMessageId: 3 },
+    { id: 5, role: 'assistant', content: 'A2', parentMessageId: 4 },
+  ]
+  const remaining = pruneHiddenLeaves(spliceRemovedRows(rows, [4, 5]))
+  assert.deepEqual(remaining.map(row => row.id), [1, 2])
+  assert.equal(tipMessageId(buildVisiblePath(remaining, { '1': 3 }).messages), 2)
+  assert.deepEqual(pruneHiddenLeaves([rows[2]]), [])
 })

@@ -361,3 +361,42 @@ export function latestChildId(
   }
   return best
 }
+
+
+export function pruneHiddenLeaves<T extends BranchMessage & { role: string }>(rows: T[]): T[] {
+  // An interrupted reply can be empty and still link later questions to
+  // the root. Keep such ancestors for branch traversal, while dropping
+  // hidden rows that cannot lead to any content so empty sessions stay empty.
+  const hiddenById = new Map<string, T>();
+  for (const row of rows) {
+    if (!isTranscriptMessage(row) && row.id != null) {
+      hiddenById.set(String(row.id), row);
+    }
+  }
+  const ancestors = new Set<T>();
+  for (const row of rows) {
+    if (!isTranscriptMessage(row)) continue;
+    let parent = row.parentMessageId;
+    while (parent != null) {
+      const hidden = hiddenById.get(String(parent));
+      if (!hidden || ancestors.has(hidden)) break;
+      ancestors.add(hidden);
+      parent = hidden.parentMessageId;
+    }
+  }
+  const prunedReplyParents = new Set<string>();
+  const retained = rows.filter((row) => {
+    if (isTranscriptMessage(row) || ancestors.has(row)) return true;
+    if (row.role === "assistant" && row.parentMessageId != null) {
+      prunedReplyParents.add(String(row.parentMessageId));
+    }
+    return false;
+  });
+  // The delete endpoint still sees pruned replies when it pairs a user row
+  // with its first direct assistant child.
+  return retained.map((row) =>
+    row.role === "user" && row.id != null && prunedReplyParents.has(String(row.id))
+      ? { ...row, hasPrunedAssistantReply: true }
+      : row,
+  );
+}
