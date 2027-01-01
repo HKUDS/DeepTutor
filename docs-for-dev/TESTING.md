@@ -28,6 +28,7 @@ python -m pytest tests/app tests/runtime/coordination
 python -m pytest tests/plugins tests/api/test_plugins_router.py
 python -m ruff check .
 python -m ruff format --check .
+pre-commit run mypy --all-files
 lint-imports
 python scripts/check_architecture.py
 python scripts/sync_module_requirements.py --check

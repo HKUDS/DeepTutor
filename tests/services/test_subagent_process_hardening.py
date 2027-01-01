@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 import sys
 import time
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -91,6 +93,33 @@ async def test_stream_process_lines_scrubs_parent_env_for_child(monkeypatch) -> 
         if channel == "stdout"
     ]
     assert lines == ["ABSENT", "ABSENT", "present"]
+
+
+def test_signal_process_tree_without_killpg_terminates_child(monkeypatch) -> None:
+    from deeptutor.services.subagent import process
+
+    child = Mock(pid=123)
+    monkeypatch.setattr(process, "os", SimpleNamespace(name="posix"))
+
+    process._signal_process_tree(child, process.signal.SIGTERM)
+
+    child.terminate.assert_called_once_with()
+
+
+@pytest.mark.asyncio
+async def test_model_probe_without_sigkill_still_reaps_child(monkeypatch) -> None:
+    from deeptutor.services.subagent import models
+
+    child = Mock(pid=123, returncode=None, wait=AsyncMock(return_value=0))
+    killpg = Mock()
+    monkeypatch.setattr(models, "os", SimpleNamespace(name="posix", killpg=killpg))
+    monkeypatch.setattr(models, "signal", SimpleNamespace())
+
+    await models._terminate_subprocess(child)
+
+    killpg.assert_not_called()
+    child.kill.assert_called_once_with()
+    child.wait.assert_awaited_once()
 
 
 @pytest.mark.asyncio

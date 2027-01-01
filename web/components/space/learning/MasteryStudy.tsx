@@ -61,6 +61,7 @@ import { workspaceActionNeedsConfiguration } from "@/lib/workspace-mode";
 import { ActivityHeader } from "@/components/activity";
 
 import { ModeSwitch } from "./ModeSwitch";
+import { MasteryQuestionReview } from "@/components/space/learning/MasteryQuestionReview";
 import { MasteryPathCrumb } from "@/components/layout/instance-crumbs";
 import { PageBarSlot, usePageBarOffers } from "@/components/layout/PageChrome";
 import { topicDisplayName } from "./format";
@@ -68,7 +69,6 @@ import { topicDisplayName } from "./format";
 
 import { ProgressRing } from "./ProgressRing";
 import { StudyOutline } from "./StudyOutline";
-import { PrerequisiteCheckPanel } from "./PrerequisiteCheckPanel";
 
 const OUTLINE_STORAGE_KEY = "dt.mastery.outline";
 
@@ -131,8 +131,17 @@ const SaveToNotebookModal = dynamic(
   () => import("@/components/notebook/SaveToNotebookModal"),
   { ssr: false },
 );
+// Loaded after the page: the line waits for the topic anyway.
+const WaypointGate = dynamic(
+  () => import("./WaypointGate").then((module) => module.WaypointGate),
+  { ssr: false },
+);
 const ModuleCheckSession = dynamic(
   () => import("./ModuleCheckPanel").then(module => module.ModuleCheckSession),
+  { ssr: false },
+);
+const PrerequisiteCheckPanel = dynamic(
+  () => import("./PrerequisiteCheckPanel").then(module => module.PrerequisiteCheckPanel),
   { ssr: false },
 );
 
@@ -818,6 +827,9 @@ export function MasteryStudy({
                     question "have we started learning yet?" is asked by
                     someone scrolled halfway down, not by someone looking at a
                     blank screen. */}
+                {sessionMode === "review" && !sessionLoading && !sessionError && (
+                  <MasteryQuestionReview key={pathId} pathId={pathId} />
+                )}
                 {MODE_PRESENTATION[sessionMode].noteKey && (
                   <p className="mb-6 rounded-xl bg-[rgb(var(--dt-ink,55_53_47)/0.035)] px-3.5 py-2.5 text-[12px] leading-5 text-[var(--muted-foreground)]">
                     {t(MODE_PRESENTATION[sessionMode].noteKey)}
@@ -974,6 +986,7 @@ export function MasteryStudy({
               ref={composerBoxRef}
               className="shrink-0 bg-[var(--background)]"
             >
+              {sessionMode !== "outline" && <WaypointGate step={topic.next} />}
               <MasteryComposer
                 placeholder={t("Ask your tutor about “{{waypoint}}”…", {
                   waypoint: waypoint.name,

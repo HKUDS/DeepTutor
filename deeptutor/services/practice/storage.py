@@ -183,7 +183,7 @@ class PracticeStore:
                     COALESCE(SUM({_DUE_AT_SQL} <= ?), 0) AS overdue,
                     MIN({_DUE_AT_SQL}) AS next_due_at
                 FROM notebook_entries n LEFT JOIN sessions s ON s.id = n.session_id
-                LEFT JOIN practice_review_state r ON r.entry_id = n.id WHERE (n.session_id IS NULL OR s.deleted_at IS NULL)
+                LEFT JOIN practice_review_state r ON r.entry_id = n.id WHERE n.duplicate_archived_at IS NULL AND (n.session_id IS NULL OR s.deleted_at IS NULL)
             """,  # nosec B608 - fixed scope SQL; values bound
                 [now, start],
             ).fetchone()  # nosec B608 - bound scope values
@@ -214,11 +214,20 @@ class PracticeStore:
         category_id: int | None = None,
         limit: int = 20,
         now: float | None = None,
+        *,
+        mastery_path_id: str | None = None,
     ) -> list[int]:
         now = time.time() if now is None else now
         day_bounds(timezone, now)
-        scope = "(n.session_id IS NULL OR s.deleted_at IS NULL)"
-        params: list[int] = []
+        scope = "n.duplicate_archived_at IS NULL AND (n.session_id IS NULL OR s.deleted_at IS NULL)"
+        params: list[int | str] = []
+        if mastery_path_id is not None:
+            # Qualitative evidence records a topic name rather than a quiz prompt.
+            scope += (
+                " AND n.mastery_path_id=? AND n.source='mastery_path'"
+                " AND n.assessment_type='quiz' AND n.result!='voided'"
+            )
+            params.append(mastery_path_id)
         if category_id is not None:
             scope += " AND EXISTS(SELECT 1 FROM notebook_entry_categories c WHERE c.entry_id=n.id AND c.category_id=?)"
             params.append(category_id)
@@ -257,7 +266,7 @@ class PracticeStore:
             return (
                 conn.execute(
                     """SELECT 1 FROM notebook_entries n LEFT JOIN sessions s ON s.id=n.session_id
-                WHERE n.id=? AND (n.session_id IS NULL OR s.deleted_at IS NULL)""",
+                WHERE n.id=? AND n.duplicate_archived_at IS NULL AND (n.session_id IS NULL OR s.deleted_at IS NULL)""",
                     (entry_id,),
                 ).fetchone()
                 is not None
@@ -273,6 +282,7 @@ class PracticeStore:
         now: float | None = None,
         *,
         self_report: bool = False,
+        question_bank: bool = False,
     ) -> dict:
         now = time.time() if now is None else now
         with self.connect() as conn:
@@ -281,19 +291,21 @@ class PracticeStore:
                 "SELECT * FROM practice_review_events WHERE request_id=?", (request_id,)
             ).fetchone()
             if previous:
+                outcome = json.loads(previous["outcome_json"])
                 if (
                     previous["entry_id"] != entry_id
                     or previous["rating"] != rating
                     or previous["answer"] != answer
-                    or bool(json.loads(previous["outcome_json"]).get("self_report")) != self_report
+                    or bool(outcome.get("self_report")) != self_report
+                    or outcome.pop("question_bank", False) != question_bank
                 ):
                     raise ReviewConflict(
                         "This submission ID was already used for a different answer"
                     )
-                return json.loads(previous["outcome_json"])
+                return outcome
             entry = conn.execute(
                 """SELECT n.* FROM notebook_entries n LEFT JOIN sessions s ON s.id=n.session_id
-                WHERE n.id=? AND (n.session_id IS NULL OR s.deleted_at IS NULL)""",
+                WHERE n.id=? AND n.duplicate_archived_at IS NULL AND (n.session_id IS NULL OR s.deleted_at IS NULL)""",
                 (entry_id,),
             ).fetchone()
             if not entry:
@@ -308,8 +320,10 @@ class PracticeStore:
                 )
             # Objective answers are checked again at the transaction boundary.
             from .answers import check_answer
+            from .bank_answers import check_bank_answer
 
-            correct = None if self_report else check_answer(dict(entry), answer)
+            grade = check_bank_answer if question_bank else check_answer
+            correct = None if self_report else grade(dict(entry), answer)
             if correct is False and rating != "again":
                 raise ValueError("An incorrect answer must be reviewed again")
             next_state = schedule(state, rating, now)
@@ -358,7 +372,14 @@ class PracticeStore:
             }
             conn.execute(
                 "INSERT INTO practice_review_events VALUES(?, ?, ?, ?, ?, ?)",
-                (request_id, entry_id, rating, answer, now, json.dumps(outcome)),
+                (
+                    request_id,
+                    entry_id,
+                    rating,
+                    answer,
+                    now,
+                    json.dumps({**outcome, "question_bank": True} if question_bank else outcome),
+                ),
             )
         return outcome
 
@@ -385,7 +406,9 @@ class PracticeStore:
                     raise ReviewConflict("This question has changed. Reload it before editing.")
 
             item = normalize_question(
-                raw, allow_missing_answer=previous is not None and not previous["correct_answer"]
+                raw,
+                allow_missing_answer=previous is not None and not previous["correct_answer"],
+                prefer_multi_labels=True,
             )
             # Producers have their own type names and, for concept checks,
             # a boolean answer without option keys. Keep their representation.

@@ -164,10 +164,9 @@ def _literal_hits(
         position = haystack.find(target)
         if position < 0:
             continue
-        # Snippet always comes from the ORIGINAL text: a normalised offset does
-        # not index the original, so for that layer we anchor on the first term
-        # instead of trusting the position.
-        anchor = position if mode == "exact" else _first_term_offset(text, needle)
+        # Snippet always comes from the ORIGINAL text, which a normalised offset
+        # does not index, so that layer maps the position back first.
+        anchor = position if mode == "exact" else _source_offset(text, position)
         hits.append(
             SearchHit(
                 locator=locator,
@@ -215,12 +214,22 @@ def _term_hits(
     return [hit for _, _, hit in scored[:limit]]
 
 
-def _first_term_offset(text: str, needle: str) -> int:
-    lowered = text.lower()
-    for term in terms_of(needle):
-        found = lowered.find(term)
-        if found >= 0:
-            return found
+def _source_offset(text: str, position: int) -> int:
+    """Offset in *text* of the character at *position* in ``normalise(text)``."""
+    length = 0
+    pending_space = False
+    for offset, char in enumerate(text):
+        if _SOFT_PUNCT.match(char):
+            continue
+        if char.isspace():
+            # A whitespace run becomes one space, and a leading run disappears.
+            pending_space = length > 0
+            continue
+        # Lowercasing can lengthen a character ("İ" becomes two).
+        length += pending_space + len(char.lower())
+        pending_space = False
+        if length > position:
+            return offset
     return 0
 
 

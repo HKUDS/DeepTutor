@@ -365,7 +365,14 @@ def _format_response_error(error: Any) -> str | None:
     return message or code or None
 
 
-async def iter_sse(response: httpx.Response) -> AsyncGenerator[dict[str, Any], None]:
+#: Sees every parsed SSE event before it is consumed. Called with the event
+#: object; purely a side channel for a caller that only observes progress.
+SseEventObserver = Callable[[dict[str, Any]], None]
+
+
+async def iter_sse(
+    response: httpx.Response, on_event: SseEventObserver | None = None
+) -> AsyncGenerator[dict[str, Any], None]:
     """Yield parsed JSON events from a Responses API SSE stream."""
     buffer: list[str] = []
 
@@ -388,6 +395,8 @@ async def iter_sse(response: httpx.Response) -> AsyncGenerator[dict[str, Any], N
             if buffer:
                 event = _flush()
                 if event is not None:
+                    if on_event is not None:
+                        on_event(event)
                     yield event
             continue
         buffer.append(line)
@@ -395,6 +404,8 @@ async def iter_sse(response: httpx.Response) -> AsyncGenerator[dict[str, Any], N
     if buffer:
         event = _flush()
         if event is not None:
+            if on_event is not None:
+                on_event(event)
             yield event
 
 
@@ -403,6 +414,7 @@ async def consume_sse(
     on_content_delta: Callable[[str], Awaitable[None]] | None = None,
     on_provider_event: Callable[[str, dict[str, Any]], None] | None = None,
     on_tool_args_delta: ToolArgsDeltaHook | None = None,
+    on_event: SseEventObserver | None = None,
 ) -> tuple[str, list[ToolCallRequest], str]:
     """Consume a Responses API SSE stream."""
     content = ""
@@ -412,7 +424,7 @@ async def consume_sse(
     terminal_received = False
     seen_web_search_items: set[str] = set()
 
-    async for event in iter_sse(response):
+    async for event in iter_sse(response, on_event):
         event_type = event.get("type")
         if event_type == "response.output_item.added":
             item = event.get("item") or {}

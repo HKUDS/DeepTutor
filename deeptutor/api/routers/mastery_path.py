@@ -1250,11 +1250,15 @@ async def defer_learner_objective(path_id: str, kp_id: str, body: DeferObjective
             )
         except MasteryInteractionError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return {
+    deferral = progress.deferred_objectives.get(kp_id)
+    payload: dict[str, object] = {
         "status": "ok",
         "path_revision": progress.version,
         "map": learning_policy.map_summary(progress),
     }
+    if deferral is not None:
+        payload["deferred_at"] = deferral.created_at
+    return payload
 
 
 @router.post("/topics/{path_id}/objectives/{kp_id}/resume")
@@ -1942,6 +1946,10 @@ async def generate_from_notebook(book_id: str, body: GenerateFromNotebookRequest
         }
         for r in body.records[:20]
     ]
+    return await _generate_modules(book_id, records_data)
+
+
+async def _generate_modules(book_id: str, records_data: list[dict[str, str]]) -> dict:
     records_json = json.dumps(records_data, ensure_ascii=False)
     from deeptutor.services.llm import complete
 
@@ -2008,13 +2016,18 @@ async def generate_from_notebook(book_id: str, body: GenerateFromNotebookRequest
 @router.post("/progress/{book_id}/generate-from-reading")
 async def generate_from_reading(book_id: str, body: GenerateFromReadingRequest):
     """Create a mastery curriculum from a private reading workspace."""
+    from deeptutor.config.settings import limits
     from deeptutor.reading.knowledge_capture import mastery_source_records
 
+    _validate_book_id(book_id)
+    caps = limits.topic_generation
     try:
         records = await asyncio.to_thread(
             mastery_source_records,
             body.workspace_id,
             material_ids=body.material_ids,
+            max_chars_per_material=caps.max_source_excerpt,
+            max_total_chars=caps.max_source_total,
         )
     except Exception as exc:
         from deeptutor.reading import ReadingError
@@ -2022,10 +2035,12 @@ async def generate_from_reading(book_id: str, body: GenerateFromReadingRequest):
         if isinstance(exc, ReadingError):
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         raise
-    return await generate_from_notebook(
-        book_id,
-        GenerateFromNotebookRequest(
-            notebook_id=f"reading:{body.workspace_id}",
-            records=[NotebookRecordInput(**record) for record in records],
-        ),
-    )
+    records_data = [
+        {
+            "type": html.escape(record["type"][:50], quote=False),
+            "title": html.escape(record["title"][:200], quote=False),
+            "output": html.escape(record["output"][: caps.max_source_excerpt], quote=False),
+        }
+        for record in records
+    ]
+    return await _generate_modules(book_id, records_data)
