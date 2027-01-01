@@ -45,6 +45,7 @@ export const PROVIDER_ICONS: Readonly<Record<string, ProviderIconSpec>> = {
   minimax: { file: "minimax-color.svg" },
   minimax_anthropic: { file: "minimax-color.svg" },
   mistral: { file: "mistral-color.svg" },
+  modelflare: { file: "modelflare.svg" },
   modelgo: { file: "modelgo.svg" },
   moonshot: { file: "moonshot.svg", mono: true },
   novita: { file: "novita-official.svg", mono: true },
@@ -140,6 +141,7 @@ const CHINESE_NAMES: Readonly<Record<string, { name: string; labels: string[] }>
 const PROVIDER_BADGES: Readonly<Record<string, "Partner" | "Sponsor">> = {
   siliconflow: "Partner",
   modelgo: "Sponsor",
+  modelflare: "Sponsor",
 };
 
 export function canonicalProviderBrand(provider?: string | null): string {

@@ -32,6 +32,12 @@
       "sha256": "829f2a100963899732031b1193efa9770f3475031454c97286591c5bf54e2043",
       "source": "Official DeepTutor mark, resized from public/brand/color-logo.png"
     },
+    "modelflare.svg": {
+      "url": "https://modelflare.dev/favicon.svg",
+      "sha256": "f8a6c2486cb1fa49c21d9e74346325d0944898e248d2a8cc1c92c22620edfc2e",
+      "source": "Official website asset",
+      "note": "Background-blur wrappers removed; brand artwork unchanged."
+    },
     "modelgo.svg": {
       "url": "https://modelgo.ai/",
       "sha256": "fa3debe106d589ff24d6da9f8b86e0a9fc4e5edea1ef927bd358538e9ba5466d",
