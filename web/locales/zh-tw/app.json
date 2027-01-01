@@ -64,6 +64,8 @@
   "Data migration": "資料遷移",
   "Copying": "複製中",
   "Transferring": "遷移中",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "作答記錄（{{correct}}/{{effective}} 條有效，{{voided}} 條已作廢）",
+  "voided": "已作廢",
   "Finishing": "收尾中",
   "Exported": "已匯出",
   "Recovered": "已恢復",

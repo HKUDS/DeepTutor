@@ -65,6 +65,8 @@
   "Drop files here": "Thả tệp vào đây",
   "Images, Office docs, code & text": "Hình ảnh, tài liệu Office, mã và văn bản",
   "Unsupported file type: {{name}}": "Loại tệp không được hỗ trợ: {{name}}",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "Lần trả lời ({{correct}}/{{effective}} hiệu quả, {{voided}} đã vô hiệu)",
+  "voided": "Đã vô hiệu",
   "File too large: {{name}}": "Tệp quá lớn: {{name}}",
   "Too many files, skipped some": "Quá nhiều tệp, đã bỏ qua một số",
   "Attachment preview": "Xem trước tệp đính kèm",

@@ -65,6 +65,8 @@
   "Reply to this answer": "이 답변에 답장",
   "Only the first {{limit}} characters of this answer are quoted.": "이 답변의 처음 {{limit}}자만 인용했습니다.",
   "You don't have access to partners": "파트너를 볼 권한이 없습니다",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "시도 ({{correct}}/{{effective}} 유효, {{voided}} 무효)",
+  "voided": "무효",
   "You don't have access to groups": "그룹을 볼 권한이 없습니다",
   "Could not load groups": "그룹을 불러오지 못했습니다",
   "Could not load partners": "파트너를 불러오지 못했습니다",

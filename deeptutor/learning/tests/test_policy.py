@@ -403,15 +403,15 @@ def test_objective_report_gathers_the_whole_evidence_trail():
     assert [e["id"] for e in report["errors"]] == ["e1"]
 
 
-def test_objective_report_excludes_voided_attempts_and_preserves_partial_results():
+def test_objective_report_counts_active_attempts_and_preserves_partial_results():
     kp = _kp("kp1", KnowledgeType.MEMORY)
     progress = _progress(kp)
     progress.quiz_attempts.append(
         QuizAttempt(question_id="void", knowledge_point_id=kp.id, is_correct=True, voided=True)
     )
     report = policy.objective_report(progress, kp.id)
-    assert report["attempts"] == []
-    assert report["correct_count"] == 0
+    assert report["attempts"][0]["voided"]
+    assert report["attempt_count"] == report["correct_count"] == 0
     assert report["status"] == "new"
 
     progress.quiz_attempts.append(
@@ -420,7 +420,9 @@ def test_objective_report_excludes_voided_attempts_and_preserves_partial_results
         )
     )
     report = policy.objective_report(progress, kp.id)
-    assert [attempt["result"] for attempt in report["attempts"]] == ["partial"]
+    assert [attempt["result"] for attempt in report["attempts"] if not attempt["voided"]] == [
+        "partial"
+    ]
     assert report["correct_count"] == 0
     assert report["status"] == "learning"
 
@@ -438,6 +440,86 @@ def test_objective_report_carries_qualitative_evidence():
     assert report["mastered"] is True
     assert report["explanation"] == "It routes by intent."
     assert report["review"] is None
+
+
+def test_legacy_result_and_correct_count_agree():
+    kp = _kp("kp1", KnowledgeType.MEMORY)
+    progress = _progress(kp)
+    attempt = QuizAttempt(question_id="legacy", knowledge_point_id=kp.id, is_correct=True)
+    attempt.result = ""
+    progress.quiz_attempts.append(attempt)
+    report = policy.objective_report(progress, kp.id)
+    assert report["attempts"][0]["result"] == "correct"
+    assert report["correct_count"] == report["attempt_count"] == 1
+
+
+def test_objective_report_excludes_voided_and_keeps_partial_distinct():
+    kp = _kp("kp1", KnowledgeType.MEMORY)
+    progress = _progress(kp)
+    progress.mastery_levels["kp1"] = 0.5
+    progress.quiz_attempts = [
+        QuizAttempt(
+            question_id="q1",
+            knowledge_point_id="kp1",
+            module_id="m1",
+            is_correct=True,
+            result="correct",
+            user_answer="4",
+            voided=True,
+            void_reason="wrong answer key",
+        ),
+        QuizAttempt(
+            question_id="q2",
+            knowledge_point_id="kp1",
+            module_id="m1",
+            is_correct=False,
+            result="partial",
+            user_answer="half of it",
+        ),
+        QuizAttempt(
+            question_id="q3",
+            knowledge_point_id="kp1",
+            module_id="m1",
+            is_correct=True,
+            result="correct",
+            user_answer="4",
+        ),
+    ]
+
+    report = policy.objective_report(progress, "kp1")
+    assert report is not None
+    # Voided attempts stay in the audit trail but count for nothing.
+    assert [a["question_id"] for a in report["attempts"]] == ["q1", "q2", "q3"]
+    assert report["attempts"][0]["voided"] is True
+    assert report["attempts"][0]["void_reason"] == "wrong answer key"
+    assert report["correct_count"] == 1
+    assert report["attempt_count"] == 2
+    # A partial answer carries its own verdict, not a binary red flag.
+    assert report["attempts"][1]["result"] == "partial"
+    assert report["attempts"][1]["is_correct"] is False
+
+
+def test_objective_report_all_voided_leaves_zero_effective_attempts():
+    kp = _kp("kp1", KnowledgeType.MEMORY)
+    progress = _progress(kp)
+    progress.quiz_attempts = [
+        QuizAttempt(
+            question_id="q1",
+            knowledge_point_id="kp1",
+            module_id="m1",
+            is_correct=True,
+            result="correct",
+            user_answer="4",
+            voided=True,
+            void_reason="invalid question",
+        ),
+    ]
+
+    report = policy.objective_report(progress, "kp1")
+    assert report is not None
+    assert report["attempts"][0]["voided"] is True
+    assert report["correct_count"] == 0
+    assert report["attempt_count"] == 0
 
 
 def test_objective_report_is_none_for_an_unknown_objective():

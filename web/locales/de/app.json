@@ -64,6 +64,8 @@
   "Math Animator": "Mathe-Animator",
   "Guided Learning": "Geführtes Lernen",
   "Flexible conversation with any tool": "Flexible Unterhaltung mit jedem Tool",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "Versuche ({{correct}}/{{effective}} wirksam, {{voided}} ungültig)",
+  "voided": "Ungültig",
   "Multi-step reasoning & problem solving": "Mehrschrittiges Schlussfolgern und Problemlösen",
   "Auto-validated question generation": "Automatisch validierte Fragenerstellung",
   "Comprehensive multi-agent research": "Umfassende Multi-Agent-Recherche",

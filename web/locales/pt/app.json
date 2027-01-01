@@ -64,6 +64,8 @@
   "Drop files here": "Solte os arquivos aqui",
   "Images, Office docs, code & text": "Imagens, documentos do Office, código e texto",
   "Unsupported file type: {{name}}": "Tipo de arquivo não compatível: {{name}}",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "Tentativas ({{correct}}/{{effective}} efetivas, {{voided}} anuladas)",
+  "voided": "Anulada",
   "File too large: {{name}}": "Arquivo muito grande: {{name}}",
   "Too many files, skipped some": "Arquivos demais; alguns foram ignorados",
   "Attachment preview": "Prévia do anexo",

@@ -65,6 +65,8 @@
   "Theme and code blocks": "Тема и блоки кода",
   "Search results": "Результаты поиска",
   "Theme, learning text, and code blocks": "Тема, учебный текст и блоки кода",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "Попытки (верных {{correct}} из {{effective}} зачтённых, отменено {{voided}})",
+  "voided": "отменено",
   "Ports, browser API base, and CORS": "Порты, базовый адрес API для браузера и CORS",
   "System, general and custom workspaces, root folder and storage migration": "Системное, общее и пользовательские рабочие пространства, корневая папка и перенос хранилища",
   "Language, embedding, search, voice, and generation models": "Модели языка, эмбеддингов, поиска, голоса и генерации",

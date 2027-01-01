@@ -64,6 +64,8 @@
   "Theme and code blocks": "视觉主题与代码块",
   "Search results": "搜索结果",
   "Theme, learning text, and code blocks": "视觉主题、学习文字与代码块",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "作答记录（{{correct}}/{{effective}} 条有效，{{voided}} 条已作废）",
+  "voided": "已作废",
   "Ports, browser API base, and CORS": "端口、浏览器 API 地址与 CORS",
   "System, general and custom workspaces, root folder and storage migration": "系统、通用与自建工作区，根目录与存储迁移",
   "Language, embedding, search, voice, and generation models": "语言、向量、搜索、语音与生成模型",

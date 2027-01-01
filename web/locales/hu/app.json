@@ -65,6 +65,8 @@
   "Features & integrations": "Funkciók és integrációk",
   "Reading progress and recent learning actions": "Olvasási előrehaladás és legutóbbi tanulási műveletek",
   "Data migration": "Adatmigrálás",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "Kísérletek ({{correct}}/{{effective}} érvényes, {{voided}} érvénytelen)",
+  "voided": "Érvénytelen",
   "Copying": "Másolás",
   "Transferring": "Átvitel folyamatban",
   "Finishing": "Befejezés",

@@ -65,6 +65,8 @@
   "Auto-validated question generation": "Автоматично перевірена генерація питань",
   "Comprehensive multi-agent research": "Комплексне мультиагентне дослідження",
   "No KB": "Без бази знань",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "Спроби ({{correct}}/{{effective}} дієвих, {{voided}} анульово)",
+  "voided": "Анульово",
   "Tools": "Інструменти",
   "Loading models": "Завантаження моделей",
   "Models unavailable": "Моделі недоступні",

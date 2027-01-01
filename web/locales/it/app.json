@@ -64,6 +64,8 @@
   "Search results": "Risultati della ricerca",
   "Theme, learning text, and code blocks": "Tema, testo didattico e blocchi di codice",
   "Ports, browser API base, and CORS": "Porte, base API del browser e CORS",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "Tentativi ({{correct}}/{{effective}} validi, {{voided}} annullati)",
+  "voided": "Annullato",
   "System, general and custom workspaces, root folder and storage migration": "Sistema, aree di lavoro generali e personalizzate, cartella principale e migrazione dello spazio di archiviazione",
   "Language, embedding, search, voice, and generation models": "Modelli di linguaggio, incorporamento, ricerca, voce e generazione",
   "Document parsing engine": "Motore di analisi dei documenti",

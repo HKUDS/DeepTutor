@@ -64,6 +64,8 @@
   "Flexible conversation with any tool": "Conversation libre avec n'importe quel outil",
   "Multi-step reasoning & problem solving": "Raisonnement multi-étapes et résolution de problèmes",
   "Auto-validated question generation": "Génération de questions avec validation automatique",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "Tentatives ({{correct}}/{{effective}} efficaces, {{voided}} annulées)",
+  "voided": "Annulée",
   "Comprehensive multi-agent research": "Recherche multi-agents complète",
   "No KB": "Aucune base",
   "Tools": "Outils",

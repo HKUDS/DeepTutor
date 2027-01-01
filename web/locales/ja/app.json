@@ -64,6 +64,8 @@
   "Send": "送信",
   "Drop files here": "ここにファイルをドロップ",
   "Images, Office docs, code & text": "画像、Office 文書、コード、テキスト",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "解答 ({{correct}}/{{effective}} 件有効、{{voided}} 件無効)",
+  "voided": "無効",
   "Unsupported file type: {{name}}": "サポートされていないファイル形式: {{name}}",
   "File too large: {{name}}": "ファイルが大きすぎます: {{name}}",
   "Too many files, skipped some": "ファイルが多すぎるため、一部をスキップしました",

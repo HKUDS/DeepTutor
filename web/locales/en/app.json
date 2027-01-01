@@ -64,6 +64,8 @@
   "Theme and code blocks": "Theme and code blocks",
   "Search results": "Search results",
   "Theme, learning text, and code blocks": "Theme, learning text, and code blocks",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)",
+  "voided": "Voided",
   "Ports, browser API base, and CORS": "Ports, browser API base, and CORS",
   "System, general and custom workspaces, root folder and storage migration": "System, general and custom workspaces, root folder and storage migration",
   "Language, embedding, search, voice, and generation models": "Language, embedding, search, voice, and generation models",

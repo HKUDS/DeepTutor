@@ -252,6 +252,9 @@ export interface ObjectiveAttempt {
   is_correct: boolean;
   error_type: string;
   at: number;
+  /** Kept for the audit trail but excluded from every effective count. */
+  voided?: boolean;
+  void_reason?: string;
 }
 
 export interface ObjectiveReview {
@@ -311,6 +314,8 @@ export interface ObjectiveReport {
   threshold: number;
   attempts: ObjectiveAttempt[];
   correct_count: number;
+  /** Attempts still carrying live evidence (voided ones excluded). */
+  attempt_count?: number;
   explanation: string;
   review: ObjectiveReview | null;
   // These fields were added after the initial objective report contract.

@@ -65,6 +65,8 @@
   "System default": "Sistem varsayılanı",
   "Use the active default model from Settings": "Ayarlar'daki etkin varsayılan modeli kullan",
   "Send": "Gönder",
+  "Attempts ({{correct}}/{{effective}} effective, {{voided}} voided)": "Denemeler ({{correct}}/{{effective}} geçerli, {{voided}} geçersiz)",
+  "voided": "Geçersiz",
   "Drop files here": "Dosyaları buraya bırakın",
   "Images, Office docs, code & text": "Görseller, Office belgeleri, kod ve metin",
   "Unsupported file type: {{name}}": "Desteklenmeyen dosya türü: {{name}}",
