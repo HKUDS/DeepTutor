@@ -203,7 +203,8 @@ function resolveObjectiveChoiceKey(question: QuizQuestion): string {
   return resolveChoiceAnswerKey(question.correct_answer, question.options);
 }
 
-function isAnswerCorrect(question: QuizQuestion, answer: AnswerState): boolean {
+/** Null means the numeric labels could not be paired. */
+function matchAnswer(question: QuizQuestion, answer: AnswerState): boolean | null {
   const userAnswer = getUserAnswer(question, answer);
   if (!userAnswer) return false;
   const correct = question.correct_answer.trim();
@@ -225,10 +226,9 @@ function isAnswerCorrect(question: QuizQuestion, answer: AnswerState): boolean {
     return userAnswer.toLowerCase() === correctTF;
   }
   // Numeric keys also accept other notations ("1.250,50" for "1250.50").
-  return (
-    sameAnswerText(userAnswer, correct) ||
-    numericEquivalent(userAnswer, correct).correct
-  );
+  if (sameAnswerText(userAnswer, correct)) return true;
+  const numeric = numericEquivalent(userAnswer, correct);
+  return numeric.unresolvedLabels ? null : numeric.correct;
 }
 
 /**
@@ -265,8 +265,12 @@ function getAssessment(
   if ((isMultipleChoice(question) || isMultipleSelect(question)) && !objective && !verdict?.final) {
     return { is_correct: false, result: "ungraded" as const };
   }
+  const match = matchAnswer(question, answer);
+  if (isFillInBlankQuizQuestion(question.question_type) && match === null && !verdict?.final) {
+    return { is_correct: false, result: "ungraded" as const };
+  }
   return resolveQuizAssessment({
-    exactCorrect: isAnswerCorrect(question, answer),
+    exactCorrect: match === true,
     objective,
     hasImages: answer.images.length > 0,
     verdict,
@@ -1370,6 +1374,18 @@ export default function QuizViewer({
           </div>
         )}
 
+        {ans.submitted &&
+          isFillBlank &&
+          canShowCorrectness &&
+          judgedResult === "ungraded" &&
+          !judgments[idx]?.verdict?.final && (
+            <div role="status" className="mt-3 rounded-lg bg-[var(--muted)] px-3 py-2 text-[12px]">
+              <p className="font-semibold">{t("Not Graded")}</p>
+              <p className="text-[var(--muted-foreground)]">
+                {t("Review your answer and retry, or use AI Judge.")}
+              </p>
+            </div>
+          )}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {!ans.submitted ? (
             <button

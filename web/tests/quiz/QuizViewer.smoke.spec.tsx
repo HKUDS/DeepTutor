@@ -681,6 +681,63 @@ describe("QuizViewer smoke", () => {
     expect(screen.getByRole("button", { name: "1" }).className).not.toContain("bg-red-100");
   });
 
+  it("keeps an unresolved numeric binding neutral until retry or manual review", async () => {
+    const user = userEvent.setup();
+    renderViewer([{
+      ...shortAnswerQuestion,
+      question: "Find x and y.",
+      question_type: "fill_in_blank",
+      correct_answer: "x=3; y=4",
+    }], { sessionId: "session-1", turnId: "turn-1" });
+
+    await user.type(screen.getByPlaceholderText("Type your answer..."), "y=3; 4");
+    await user.click(screen.getByRole("button", { name: "Check Answer" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Not Graded");
+    expect(screen.getByRole("status")).toHaveTextContent("Review your answer and retry, or use AI Judge.");
+    expect(screen.queryByText("Incorrect")).toBeNull();
+    expect(mocks.startQuizJudge).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(mocks.upsertNotebookEntry).toHaveBeenCalledWith(
+        expect.objectContaining({ is_correct: false, result: "ungraded" }),
+      );
+      expect(mocks.recordQuizResults).toHaveBeenCalledWith(
+        "session-1",
+        [expect.objectContaining({ is_correct: false, result: "ungraded" })],
+        "turn-1",
+      );
+    });
+
+    await user.click(screen.getByRole("button", { name: "AI Judge" }));
+    expect(mocks.startQuizJudge).toHaveBeenCalledTimes(1);
+    act(() => {
+      mocks.judgeHandlers!.onVerdict!({
+        result: "incorrect", is_correct: false, final: true, confidence: 0.9, steps: [],
+      });
+      mocks.judgeHandlers!.onDone("Check the value of y.");
+    });
+    expect(screen.getByTestId("quiz-verdict")).toHaveTextContent("Incorrect");
+    expect(screen.queryByText("Not Graded")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(screen.getByPlaceholderText("Type your answer...")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Check Answer" })).toBeDisabled();
+  });
+
+  it.each([
+    ["x=3; y=4", "y=3; x=4"],
+    ["Paris", "Berlin"],
+  ])("keeps a definite miss on %s as Incorrect", async (key, answer) => {
+    const user = userEvent.setup();
+    renderViewer([{
+      ...shortAnswerQuestion, question_type: "fill_in_blank", correct_answer: key,
+    }]);
+    await user.type(screen.getByPlaceholderText("Type your answer..."), answer);
+    await user.click(screen.getByRole("button", { name: "Check Answer" }));
+    expect(screen.getByText("Incorrect")).toBeInTheDocument();
+    expect(screen.queryByText("Not Graded")).toBeNull();
+    expect(mocks.startQuizJudge).not.toHaveBeenCalled();
+  });
+
   it("uses the judge verdict for the unresolved choice chip and follow-up", async () => {
     const user = userEvent.setup();
     renderViewer([{ ...choiceQuestion, correct_answer: "Capital of France" }, conceptQuestion]);
