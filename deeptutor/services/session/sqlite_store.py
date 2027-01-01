@@ -2454,21 +2454,33 @@ class SQLiteSessionStore:
             limit,
         )
 
-    def _update_session_title_sync(self, session_id: str, title: str) -> bool:
+    def _update_session_title_sync(
+        self, session_id: str, title: str, only_default: bool = False
+    ) -> bool:
         with self._connect() as conn:
             cur = conn.execute(
                 """
                 UPDATE sessions
                 SET title = ?, updated_at = ?
-                WHERE id = ?
+                WHERE id = ? AND (? = 0 OR (
+                    deleted_at IS NULL AND TRIM(COALESCE(title, '')) IN ('', 'New conversation')
+                ))
                 """,
-                ((title.strip() or "New conversation")[:100], time.time(), session_id),
+                (
+                    (title.strip() or "New conversation")[:100],
+                    time.time(),
+                    session_id,
+                    only_default,
+                ),
             )
             conn.commit()
         return cur.rowcount > 0
 
     async def update_session_title(self, session_id: str, title: str) -> bool:
         return await self._run(self._update_session_title_sync, session_id, title)
+
+    async def update_default_session_title(self, session_id: str, title: str) -> bool:
+        return await self._run(self._update_session_title_sync, session_id, title, True)
 
     def _delete_session_sync(self, session_id: str) -> bool:
         with self._connect() as conn:
