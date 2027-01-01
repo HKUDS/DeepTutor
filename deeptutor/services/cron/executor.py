@@ -174,13 +174,15 @@ async def _run_chat_turn(job: CronJob, prompt: str) -> tuple[str, str | None]:
     from deeptutor.core.stream import StreamEventType
     from deeptutor.runtime.turn_engine import get_turn_engine
     from deeptutor.services.session import get_sqlite_session_store
+    from deeptutor.services.session.message_branches import visible_branch
 
     store = get_sqlite_session_store()
     session = await store.get_session(job.owner.session_id)
     if session is None:
         return "error", "session no longer exists"
 
-    history = await store.get_messages_for_context(job.owner.session_id)
+    messages = await store.get_messages(job.owner.session_id)
+    history = visible_branch(messages, session.get("preferences") or {})
     context = UnifiedContext(
         session_id=job.owner.session_id,
         user_message=prompt,
@@ -223,12 +225,13 @@ async def _run_chat_turn(job: CronJob, prompt: str) -> tuple[str, str | None]:
         reason = errors[-1] if errors else "turn produced no answer"
         return ("undelivered" if can_rerun else "error"), reason
 
-    await store.add_message(
+    reminder_id = await store.add_message(
         session_id=job.owner.session_id,
         role="user",
         content=prompt,
         capability="chat",
         metadata={"cron_job_id": job.id},
+        parent_message_id=history[-1]["id"] if history else None,
     )
     await store.add_message(
         session_id=job.owner.session_id,
@@ -236,6 +239,7 @@ async def _run_chat_turn(job: CronJob, prompt: str) -> tuple[str, str | None]:
         content=final_text,
         capability="chat",
         metadata={"cron_job_id": job.id},
+        parent_message_id=reminder_id,
     )
     await _maybe_send_desktop_notification(job, final_text)
     return "ok", None

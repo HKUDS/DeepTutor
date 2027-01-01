@@ -275,7 +275,7 @@ class TestExecutorRouting:
             async def get_session(self, _session_id):
                 return {"id": "s1"}
 
-            async def get_messages_for_context(self, _session_id):
+            async def get_messages(self, _session_id):
                 return []
 
             async def add_message(self, **message):
@@ -333,7 +333,7 @@ class TestExecutorRouting:
             async def get_session(self, _session_id):
                 return {"id": "s1"}
 
-            async def get_messages_for_context(self, _session_id):
+            async def get_messages(self, _session_id):
                 return []
 
             async def add_message(self, **message):

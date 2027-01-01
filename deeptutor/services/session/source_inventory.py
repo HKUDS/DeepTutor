@@ -1048,7 +1048,10 @@ async def _load_history_session(
     if not meta:
         return "", ""
     try:
-        messages_in_hs = await store.get_messages_for_context(history_session_id)
+        from deeptutor.services.session.message_branches import visible_branch
+
+        messages = await store.get_messages(history_session_id)
+        messages_in_hs = visible_branch(messages, meta.get("preferences") or {})
     except Exception:
         messages_in_hs = []
     transcript = serialize_referenced_transcript(meta, messages_in_hs, language=language)
