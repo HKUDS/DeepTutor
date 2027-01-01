@@ -48,14 +48,10 @@ def test_playbook_points_assessment_at_objective_preparation(language: str) -> N
 
 def test_assess_refusal_instruction_names_the_gradeable_preparation() -> None:
     """The coverage_gap instruction is the tutor's last mile to recovery."""
-    from deeptutor.capabilities.mastery import tools
-
     tool = MasteryAssessTool()
-    instruction = None
     # Execute is driven elsewhere; the contract lives in the schema wording.
     text = _schema_text(tool)
     assert "mastery_prepare_lesson" in text
-    del instruction
 
 
 def test_prepare_lesson_schema_describes_the_two_packet_kinds() -> None:

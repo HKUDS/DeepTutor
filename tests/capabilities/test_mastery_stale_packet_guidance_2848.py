@@ -76,7 +76,7 @@ async def test_stale_packet_recovery_points_assessment_at_objective_preparation(
     assert "specific focus" in notice
     # …but assessment guidance is unified with the no-cache branch: a
     # focus-free reprepare is required before mastery_assess.
-    assert "mastery_assess without a focus" in notice
+    assert "Before mastery_assess, call mastery_prepare_lesson without a focus" in notice
     assert "objective-scoped" in notice
     assert "refused as assessment evidence" in notice
     preparation.paid.assert_not_awaited()
