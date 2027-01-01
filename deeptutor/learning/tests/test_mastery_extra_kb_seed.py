@@ -9,6 +9,7 @@ is outside that scope — it must not be silently dropped from retrieval.
 from __future__ import annotations
 
 import json
+from unittest.mock import patch
 
 import pytest
 
@@ -106,8 +107,8 @@ async def _seeded_kbs(context: UnifiedContext) -> list[str]:
     token = set_scoped_llm_config(LLMConfig(model="test-model", api_key="sk-test"))
     try:
         pipeline = MasteryLoopPipeline()
-        pipeline._seed_search_one_kb = fake_seed
-        await pipeline._retrieve_kb_seed_block(context, None)
+        with patch.object(pipeline, "_seed_search_one_kb", fake_seed):
+            await pipeline._retrieve_kb_seed_block(context, None)
     finally:
         reset_scoped_llm_config(token)
     return seeded
@@ -130,8 +131,8 @@ async def test_mastery_seeds_only_the_extra_kb_outside_the_topic_scope(account):
     token = set_scoped_llm_config(LLMConfig(model="test-model", api_key="sk-test"))
     try:
         pipeline = MasteryLoopPipeline()
-        pipeline._seed_search_one_kb = fake_seed
-        block = await pipeline._retrieve_kb_seed_block(context, None)
+        with patch.object(pipeline, "_seed_search_one_kb", fake_seed):
+            block = await pipeline._retrieve_kb_seed_block(context, None)
     finally:
         reset_scoped_llm_config(token)
 
