@@ -1154,7 +1154,7 @@ class QuestionPipeline:
         )
         payload = self._parse_quiz_payload(outcome.final_text)
         normalized = self._normalize_quiz_payload(template, payload)
-        issues = self._collect_quiz_issues(template, normalized)
+        issues = await self._check_quiz(template, normalized, stream, client)
         if issues:
             await stream.progress(
                 self._t("notices.repair_attempted"),
@@ -1171,7 +1171,7 @@ class QuestionPipeline:
             )
             if repaired:
                 normalized = self._normalize_quiz_payload(template, repaired)
-                issues = self._collect_quiz_issues(template, normalized)
+                issues = await self._check_quiz(template, normalized, stream, client)
             if issues:
                 await stream.progress(
                     self._t("notices.repair_failed"),
@@ -1180,6 +1180,66 @@ class QuestionPipeline:
                     metadata={"trace_kind": "warning"},
                 )
         return self._payload_to_qa_pair(template, normalized, issues=issues)
+
+    async def _check_quiz(
+        self, template: QuizTemplate, payload: dict[str, Any], stream: StreamBus, client: Any
+    ) -> list[str]:
+        """Spend a separate solve only on well-formed, objectively gradable questions."""
+        issues = self._collect_quiz_issues(template, payload)
+        if issues or self.runtime_config.get("verify_answer_keys") is not True:
+            return issues
+        if template.question_type not in (
+            *_TYPES_WITH_OPTIONS,
+            QuestionType.FILL_IN_BLANK.value,
+            QuestionType.CONCEPT.value,
+        ):
+            return []
+
+        # No solution, explanation, generator history or reviewer tools.
+        item = {k: payload[k] for k in ("question_type", "question", "options") if k in payload}
+        messages = self._build_system_user_messages(
+            self._t("verify.system"), json.dumps(item, ensure_ascii=False)
+        )
+        meta = self._build_simple_trace_meta(
+            call_id_root=f"quiz-verify-{template.question_id}",
+            label=self._t("labels.verify"),
+            stage=STAGE_QUIZZING,
+            call_kind="llm_reasoning",
+            trace_role="thought",
+            trace_group=TRACE_GROUP_QUIZ,
+            question_id=template.question_id,
+        )
+        try:
+            step = await self._run_labeled_step(
+                client=client,
+                messages=messages,
+                tool_schemas=None,
+                protocol=_PROTOCOL_REPAIR,
+                stream=stream,
+                stage=STAGE_QUIZZING,
+                iter_meta=meta,
+                max_tokens=self._budgets["repair"]["max_tokens"],
+            )
+        except Exception:
+            logger.warning(
+                "Independent quiz solve failed for %s", template.question_id, exc_info=True
+            )
+            return ["answer_key_unconfirmed"]
+        reply = self._parse_quiz_payload(step.text)
+        answer = reply.get("correct_answer")
+        if (
+            not isinstance(answer, str)
+            or not answer.strip()
+            or reply.get(_DUPLICATE_JSON_KEYS_FIELD)
+        ):
+            return ["answer_key_unconfirmed"]
+        expected = payload["correct_answer"].strip()
+        actual = answer.strip()
+        if template.question_type == QuestionType.MULTIPLE_SELECT.value:
+            actual = ",".join(_parse_option_keys(actual))
+        if template.question_type != QuestionType.FILL_IN_BLANK.value:
+            actual, expected = actual.upper(), expected.upper()
+        return [] if actual == expected else ["answer_key_unconfirmed"]
 
     async def _repair_quiz_payload(
         self,
