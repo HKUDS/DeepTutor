@@ -204,7 +204,9 @@ def parse_rows(
     return result
 
 
-def normalize_question(raw: dict, *, allow_missing_answer: bool = False) -> dict:
+def normalize_question(
+    raw: dict, *, allow_missing_answer: bool = False, prefer_multi_labels: bool = False
+) -> dict:
     row = {str(key).strip().lower(): value for key, value in raw.items()}
     fields = {key: next((row[a] for a in names if a in row), "") for key, names in ALIASES.items()}
     question, answer = _cell(fields["question"]), _cell(fields["correct_answer"])
@@ -253,7 +255,18 @@ def normalize_question(raw: dict, *, allow_missing_answer: bool = False) -> dict
     if kind in {"single_choice", "multi_choice"}:
         if len(options) < 2:
             raise ValueError("Choice questions need at least two options")
-        if answer.upper() not in options:
+        labels = set()
+        if (
+            prefer_multi_labels
+            and raw_type in {"multi_choice", "multiple_select"}
+            and answer.upper() not in options
+        ):
+            from .bank_answers import multi_select_labels
+
+            labels = multi_select_labels(answer, {key: key for key in options})
+        if labels:
+            answer = ",".join(sorted(labels))
+        elif answer.upper() not in options:
             # Generated entries may store the literal option or a labelled
             # answer. Never discard conflicting text just because a key exists.
             matches = [key for key, text in options.items() if text == answer] or [

@@ -18,6 +18,7 @@ from starlette.background import BackgroundTask
 
 from deeptutor.core.assessment import AssessmentSource
 from deeptutor.services.practice.answers import check_answer
+from deeptutor.services.practice.bank_answers import check_bank_answer
 from deeptutor.services.practice.exporting import EXPORT_TYPES, ExportFormat, export_questions
 from deeptutor.services.practice.importing import MAX_BYTES, MAX_CELL, preview
 from deeptutor.services.practice.scheduler import Rating, day_bounds
@@ -220,13 +221,14 @@ async def practice_question(entry_id: int):
 
 
 @router.post("/questions/{entry_id}/check")
-async def check(entry_id: int, payload: AnswerRequest):
+async def check(entry_id: int, payload: AnswerRequest, question_bank: bool = False):
     entry = await _entry(entry_id)
-    return {"correct": check_answer(entry, payload.answer)}
+    grade = check_bank_answer if question_bank else check_answer
+    return {"correct": grade(entry, payload.answer)}
 
 
 @router.post("/questions/{entry_id}/review")
-async def review(entry_id: int, payload: ReviewRequest):
+async def review(entry_id: int, payload: ReviewRequest, question_bank: bool = False):
     try:
         return await asyncio.to_thread(
             PracticeStore(get_sqlite_session_store().db_path).review,
@@ -236,6 +238,7 @@ async def review(entry_id: int, payload: ReviewRequest):
             payload.rating,
             payload.answer,
             self_report=payload.self_report,
+            question_bank=question_bank,
         )
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
