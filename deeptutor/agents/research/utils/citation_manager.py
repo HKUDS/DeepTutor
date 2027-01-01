@@ -344,6 +344,8 @@ class CitationManager:
 
             if citation_info:
                 self._citations[citation_id] = citation_info
+                # A late block can change the numbers of earlier results too.
+                self._ref_number_map = {}
                 self._save_citations()
                 return True
             return False

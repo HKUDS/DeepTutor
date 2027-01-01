@@ -12,6 +12,12 @@ if TYPE_CHECKING:
     from deeptutor.learning.models import ErrorType
 
 
+def _signed_digits(text: str) -> list[str]:
+    # Keep unary signs before numbers (including -.5 and -$10), but skip
+    # hyphens inside identifiers such as COVID-19.
+    return re.findall(r"\d|(?<!\w)-(?=\s*(?:[$€£]\s*)?[.,]?\d)", text.translate(_TEXT_FOLD))
+
+
 def grade_answer(user_answer: str, expected_answer: str, question_type: str = "short") -> bool:
     """Grade user answer against expected answer.
 
@@ -41,8 +47,8 @@ def grade_answer(user_answer: str, expected_answer: str, question_type: str = "s
         # Without a verdict, ambiguous readings fail closed like every miss.
         if _numeric_parts(expected) is not None:
             return numeric_equivalent(user, expected).correct
-        # A changed digit is never a typo: "1.240,-" is not "1.250,-".
-        if re.sub(r"\D", "", user) != re.sub(r"\D", "", expected):
+        # A changed digit or minus sign is never a typo, even with complex units.
+        if _signed_digits(user) != _signed_digits(expected):
             return False
         if len(expected) <= 30:
             return SequenceMatcher(None, user, expected).ratio() >= 0.85

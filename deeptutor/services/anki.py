@@ -114,7 +114,9 @@ def markdown_to_anki_html(text: str) -> str:
         if match.lastgroup == "code":
             return stash(f"<code>{html.escape(raw[1:-1])}</code>")
         if match.lastgroup == "block_math":
-            return stash(rf"\[{html.escape(raw[2:-2].strip())}\]")
+            # Keep TeX commands separate from the next line when flattening the field.
+            math = raw[2:-2].strip().replace("\n", " ")
+            return stash(rf"\[{html.escape(math)}\]")
         return stash(rf"\({html.escape(raw[1:-1].strip())}\)")
 
     # Match spans once: code inside math (or math inside code) is literal,
