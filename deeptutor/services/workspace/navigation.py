@@ -53,9 +53,14 @@ async def read_workspace_indexes(
     return rows, unavailable
 
 
-async def session_index(limit: int, offset: int) -> dict[str, Any]:
+async def session_index(
+    limit: int,
+    offset: int,
+    *,
+    project_sessions: Callable[[list[dict[str, Any]]], Awaitable[list[dict[str, Any]]]]
+    | None = None,
+) -> dict[str, Any]:
     from deeptutor.services.session import get_session_store
-    from deeptutor.services.session.mastery_history import resolve_mastery_history
 
     async def read():
         store = get_session_store()
@@ -68,7 +73,8 @@ async def session_index(limit: int, offset: int) -> dict[str, Any]:
             rows.extend(page)
             if len(page) < size:
                 break
-        return await resolve_mastery_history(rows)
+        # Resolve any domain metadata before leaving its source workspace.
+        return await project_sessions(rows) if project_sessions else rows
 
     rows, unavailable = await read_workspace_indexes(read)
     rows.sort(key=lambda row: (-row["updated_at"], row["content_workspace_id"], row["session_id"]))

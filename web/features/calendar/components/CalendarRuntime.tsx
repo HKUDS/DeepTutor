@@ -10,7 +10,7 @@ import { startCalendarSync, useCalendarRevision } from '../store/calendar-store'
 import { listOccurrences } from '../transport/api'
 import { browserTimeZone, formatTime } from '../model/dates'
 
-/** Reminders work anywhere in the signed-in app while a tab is open. */
+/** Reminders and task starts work anywhere in the signed-in app while a tab is open. */
 export default function CalendarRuntime({ children }: { children: ReactNode }) {
   const { t, i18n } = useTranslation()
   const { loading, learningPolicy, enabled: authEnabled, authenticated } = useAuthStatus()
@@ -83,6 +83,15 @@ export default function CalendarRuntime({ children }: { children: ReactNode }) {
               await navigator.locks.request('deeptutor-calendar-reminder', deliver)
             else deliver()
           }
+        }
+        const autostarts = result.occurrences.filter(occurrence => occurrence.task_autostart)
+        if (!autostarts.length) return
+        // Every page mounts this runtime, so load task starts only when one is opted in.
+        const { startLinkedTask, startsTaskNow } = await import('../model/task-start')
+        for (const occurrence of autostarts) {
+          if (!startsTaskNow(occurrence, now)) continue
+          // One card's failure must not hold back the others; it retries next tick.
+          await startLinkedTask(occurrence, now, controller.signal).catch(() => {})
         }
       } catch {
         /* Network failures retry on focus or the next tick. */

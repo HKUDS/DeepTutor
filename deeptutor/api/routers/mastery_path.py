@@ -193,7 +193,7 @@ async def _exclusive_path_mutation(
             ),
         ) from exc
     try:
-        yield
+        yield operation_id
     finally:
         await asyncio.to_thread(
             store.release_path_lease,
@@ -1332,7 +1332,7 @@ class ModuleCheckActionRequest(BaseModel):
     action: Literal["resume", "pause", "finish", "cancel"]
 
 
-async def _ensure_module_check_session(store, path_id: str, run) -> None:
+async def _ensure_module_check_session(store, path_id: str, run, *, lease_turn_id: str) -> None:
     from deeptutor.services.session import get_session_store
 
     sessions = get_session_store()
@@ -1354,7 +1354,9 @@ async def _ensure_module_check_session(store, path_id: str, run) -> None:
         },
     ):
         raise HTTPException(status_code=409, detail="The module check session could not be opened")
-    await asyncio.to_thread(store.bind_session, path_id, run.session_id)
+    await asyncio.to_thread(
+        store.bind_session, path_id, run.session_id, lease_turn_id=lease_turn_id
+    )
 
 
 @router.post("/topics/{path_id}/modules/{module_id}/checks")
@@ -1368,13 +1370,15 @@ async def create_module_check(path_id: str, module_id: str, body: ModuleCheckSta
 
     _validate_book_id(path_id)
     store = LearningStore()
-    async with _exclusive_path_mutation(path_id, create_unbound_path=False, cancel_turn=False):
+    async with _exclusive_path_mutation(
+        path_id, create_unbound_path=False, cancel_turn=False
+    ) as lease_turn_id:
         try:
             progress, run = await asyncio.to_thread(
                 start_check, store, path_id, module_id, body.request_id, body.objective_ids
             )
             if current_status(progress, run) == "in_progress":
-                await _ensure_module_check_session(store, path_id, run)
+                await _ensure_module_check_session(store, path_id, run, lease_turn_id=lease_turn_id)
         except ModuleCheckError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
     return project_check(progress, run)
@@ -1423,13 +1427,15 @@ async def update_module_check(path_id: str, run_id: str, body: ModuleCheckAction
 
     _validate_book_id(path_id)
     store = LearningStore()
-    async with _exclusive_path_mutation(path_id, create_unbound_path=False, cancel_turn=False):
+    async with _exclusive_path_mutation(
+        path_id, create_unbound_path=False, cancel_turn=False
+    ) as lease_turn_id:
         try:
             progress, run = await asyncio.to_thread(
                 change_check, store, path_id, run_id, body.action
             )
             if body.action == "resume":
-                await _ensure_module_check_session(store, path_id, run)
+                await _ensure_module_check_session(store, path_id, run, lease_turn_id=lease_turn_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="Module check not found") from exc
         except ModuleCheckError as exc:

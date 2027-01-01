@@ -63,6 +63,7 @@ from deeptutor.services.cli_apps.state import (
     now_stamp,
     record_install,
 )
+from deeptutor.utils.process import no_window_kwargs
 
 logger = logging.getLogger(__name__)
 
@@ -349,6 +350,7 @@ def _run(argv: list[str], *, env: dict[str, str]) -> tuple[int, str]:
             text=True,
             timeout=INSTALL_TIMEOUT_S,
             check=False,
+            **no_window_kwargs(),
         )
     except FileNotFoundError:
         return 127, f"{argv[0]}: not found in this image"

@@ -445,6 +445,7 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `DELETE` | `/api/calendar/events/{id}` |
 | `POST` | `/api/calendar/events/{id}/task` |
 | `DELETE` | `/api/calendar/events/{id}/task` |
+| `PUT` | `/api/calendar/events/{id}/task/autostart` |
 | `POST` | `/api/calendar/undo/{token}` |
 | `GET` | `/api/calendar/search` |
 | `GET` | `/api/calendar/layers` |
@@ -801,7 +802,11 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `GET` | `/api/partners/{partner_id}/links` |
 | `DELETE` | `/api/partners/{partner_id}/links/{key:path}` |
 | `GET` | `/api/partners/{partner_id}/history` |
+| `GET` | `/api/partners/{partner_id}/scheduled-tasks` |
+| `POST` | `/api/partners/{partner_id}/scheduled-tasks/validate` |
 | `GET` | `/api/partners/{partner_id}/scheduled-tasks/{job_id}` |
+| `DELETE` | `/api/partners/{partner_id}/scheduled-tasks/{job_id}` |
+| `POST` | `/api/partners/{partner_id}/scheduled-tasks/{job_id}/trigger` |
 | `PUT` | `/api/partners/{partner_id}/scheduled-tasks/{job_id}` |
 | `POST` | `/api/partners/{partner_id}/scheduled-tasks` |
 | `GET` | `/api/partners/{partner_id}/history/page` |
@@ -933,6 +938,7 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `POST` | `/api/reading/materials/{material_id}/bookmarks` |
 | `DELETE` | `/api/reading/materials/{material_id}/bookmarks/{bookmark_id}` |
 | `PUT` | `/api/reading/materials/{material_id}/annotations` |
+| `PUT` | `/api/reading/materials/{material_id}/annotations/pdf-highlights` |
 | `DELETE` | `/api/reading/materials/{material_id}/annotations/{annotation_id}` |
 | `GET` | `/api/reading/materials/{material_id}/export` |
 
@@ -1280,6 +1286,7 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `PUT` | `/api/settings/language` |
 | `PUT` | `/api/settings/voice-autoplay` |
 | `PUT` | `/api/settings/voice-math-speak` |
+| `PUT` | `/api/settings/default-persona` |
 | `PUT` | `/api/settings/chat-response-timeout` |
 | `GET` | `/api/settings/page-customization` |
 | `PUT` | `/api/settings/page-customization/chat` |
@@ -1329,6 +1336,8 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `GET` | `/api/settings/workspace/data/operations` |
 | `POST` | `/api/settings/workspace/data/operations/{operation_id}/recover` |
 | `GET` | `/api/settings/workspace/data/exports/{operation_id}` |
+| `POST` | `/api/settings/workspace/data/import/preview` |
+| `POST` | `/api/settings/workspace/data/import` |
 | `GET` | `/api/settings/workspace/registrations` |
 | `POST` | `/api/settings/workspace/registrations/migrate-root` |
 | `POST` | `/api/settings/workspace/registrations/{workspace_id}/migrate` |
@@ -1484,6 +1493,15 @@ openapi-python-client generate --path deeptutor.openapi.json
 | 方法 | 路径 |
 | --- | --- |
 | `WS` | `/ws/questions/judge` |
+
+### video-lesson
+
+#### `video_lessons:router` — `/api/video-lessons` · learning
+
+| 方法 | 路径 |
+| --- | --- |
+| `GET` | `/api/video-lessons/{lesson_id}/narration` |
+| `POST` | `/api/video-lessons/{lesson_id}/narration` |
 
 ### visualize
 

@@ -63,6 +63,14 @@ def normalize_sync_interval(value: Any) -> int:
     return max(WEB_SYNC_MIN_INTERVAL_HOURS, min(WEB_SYNC_MAX_INTERVAL_HOURS, interval))
 
 
+def _poll_seconds() -> int:
+    try:
+        seconds = int(os.getenv("DEEPTUTOR_WEB_SYNC_CHECK_SECONDS", ""))
+    except ValueError:
+        return WEB_SYNC_CHECK_SECONDS
+    return seconds if 1 <= seconds <= 3600 else WEB_SYNC_CHECK_SECONDS
+
+
 class WebSourceSyncScheduler:
     """Run due web-source jobs while preserving state across restarts."""
 
@@ -71,12 +79,12 @@ class WebSourceSyncScheduler:
         *,
         repository: SQLiteWebSourceSyncRepository | None = None,
         manager_factory: Callable[[], Any] | None = None,
-        check_interval_s: float = WEB_SYNC_CHECK_SECONDS,
+        check_interval_s: float | None = None,
         max_concurrency: int = WEB_SYNC_MAX_CONCURRENCY,
     ) -> None:
         self._repository = repository
         self._manager_factory = manager_factory
-        self._check_interval_s = check_interval_s
+        self._check_interval_s = _poll_seconds() if check_interval_s is None else check_interval_s
         self._max_concurrency = max_concurrency
         self._runner_id = f"web-sync-{uuid.uuid4().hex}"
         self._task: asyncio.Task[None] | None = None

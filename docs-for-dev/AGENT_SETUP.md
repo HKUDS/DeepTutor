@@ -242,6 +242,13 @@ a change. Larger inputs can increase memory use and model costs.
 | `TOPIC_GENERATION` | `MAX_SOURCES=16`, `MAX_SOURCE_EXCERPT=4000`, `MAX_SOURCE_TOTAL=24000`, `MAX_KB_DOCUMENTS=60` |
 | `TOPIC_MATERIALS` | `MAX_CHAPTER_CHARS=24000`, `MAX_CHAPTERS_PER_BOOK=40`, `MAX_NOTEBOOK_CHARS=120000`, `MAX_TOTAL_CHARS=600000`, optional `MAX_BOOK_CHARS` within that total |
 | `BOOK_INPUTS` | `MAX_SOURCE_REFS=32`, `MAX_SOURCE_CHARS=80000` for each of the material and file excerpt groups |
+| `BOOK_EVIDENCE` | `RECORD_CHUNK_CHARS=3000`, `KB_CHUNK_CHARS=1200`, `MAX_REPORT_CHUNKS=96` |
+| `BOOK_EVIDENCE` | `SUMMARY_CHUNKS=24`, `SUMMARY_CHUNK_CHARS=320`, `SPINE_CHUNKS=18`, `SPINE_CHUNK_CHARS=280` |
+| `BOOK_EVIDENCE` | `SECTION_OUTLINE_CHARS=1800`, `SECTION_CHUNKS=8`, `SUBSECTION_CHUNKS=3`, `SUBSECTION_CHUNK_CHARS=320` |
+
+Each stage reads from the evidence retained upstream. Raising a later limit
+cannot restore discarded text. The retrieval concurrency and call caps stay
+fixed when these limits change.
 
 ## 5. Verify and start
 
@@ -367,6 +374,15 @@ For mixed-language legacy collections, convert files to UTF-8 before uploading;
 Python callers may pass a strict `encoding="cp1254"` or `encoding="gbk"` to
 `FileTypeRouter.decode_bytes` / `read_text_file`. No decoding step rewrites the
 original uploaded file.
+
+### Verify generated quiz answers
+
+Set `capabilities.deep_question.verify_answer_keys` to `true` in
+`data/user/settings/main.yaml` to ask the configured model to solve each
+well-formed choice, multiple-select, true/false or fill-in question in a fresh
+context. The default is off. Each check costs an extra inference. A mismatch
+triggers the existing single repair attempt and a second check. An unconfirmed
+item is excluded from grading. A second inference can still repeat a mistake.
 
 ### Side chats and independent questions
 

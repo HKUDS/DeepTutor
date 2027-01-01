@@ -4,6 +4,8 @@ import { useChatAutoScroll } from "@/hooks/useChatAutoScroll";
 import { useLayoutEffect } from "react";
 
 let height: number;
+let viewport: number;
+let bottomRounding: number;
 let top: number;
 let following: { current: boolean };
 let frames: Map<number, FrameRequestCallback>;
@@ -23,14 +25,10 @@ function flushLayout() {
 }
 
 function Harness({
-  streaming = true,
-  composerHeight = 0,
-}: {
-  streaming?: boolean;
-  composerHeight?: number;
-}) {
+  streaming = true, composerHeight = 0, onScrollAwayChange,
+}: { streaming?: boolean; composerHeight?: number; onScrollAwayChange?: (away: boolean) => void }) {
   const { containerRef, endRef, handleScroll, shouldAutoScrollRef } = useChatAutoScroll({ hasMessages: true, isStreaming: streaming,
-    composerHeight, messageCount: 2, lastMessageContent: "Reply" });
+    composerHeight, messageCount: 2, lastMessageContent: "Reply", onScrollAwayChange });
   useLayoutEffect(() => { following = shouldAutoScrollRef; }, [shouldAutoScrollRef]);
   return <div data-testid="scroll" onScroll={handleScroll} ref={containerRef}>
     <div><p>Question</p><p>Reply</p><button>Open working notes</button><div ref={endRef} /></div>
@@ -38,16 +36,17 @@ function Harness({
 }
 
 beforeEach(() => {
-  height = 1000; top = 0; nextFrame = 0; scrollHeightReads = 0;
+  height = 1000; viewport = 200; bottomRounding = 0; top = 0; nextFrame = 0;
+  scrollHeightReads = 0;
   frames = new Map(); mutations = []; resizes = [];
-  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(200);
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(() => viewport);
   vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(() => {
     scrollHeightReads += 1;
     return height;
   });
   vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(() => top);
   vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(value => {
-    top = Math.max(0, Math.min(value, height - 200));
+    top = Math.max(0, Math.min(value, height - viewport - bottomRounding));
   });
   vi.useFakeTimers();
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
@@ -81,11 +80,112 @@ it("does not mistake automatic scroll clamping on a collapsing trace for user sc
   expect(top).toBe(1200);
 });
 
+it.each(["content", "viewport"])("keeps following when %s geometry clamps to a fractional bottom", (change) => {
+  bottomRounding = 0.4;
+  const onScrollAwayChange = vi.fn();
+  render(<Harness onScrollAwayChange={onScrollAwayChange} />); flushLayout();
+  expect(top).toBe(799.6);
+  if (change === "content") height -= 150;
+  else viewport += 150;
+  bottomRounding = 0.8;
+  top = 649.2;
+  fireEvent.scroll(screen.getByTestId("scroll"));
+  expect(following.current).toBe(true);
+  height += 150;
+  flushLayout();
+  expect(top).toBe(799.2);
+  expect(onScrollAwayChange).not.toHaveBeenCalled();
+});
+
+it("keeps a one-pixel drag distinct from rounding at the end", () => {
+  const onScrollAwayChange = vi.fn();
+  render(<Harness onScrollAwayChange={onScrollAwayChange} />); flushLayout();
+  const transcript = screen.getByTestId("scroll");
+  top = 799;
+  fireEvent.scroll(transcript);
+  expect(following.current).toBe(false);
+  expect(onScrollAwayChange.mock.calls).toEqual([[true]]);
+  top = 800;
+  fireEvent.scroll(transcript);
+  height = 950;
+  top = 749;
+  fireEvent.scroll(transcript);
+  expect(following.current).toBe(false);
+  expect(onScrollAwayChange.mock.calls).toEqual([[true], [false], [true]]);
+});
+
 it("keeps the latest messages in view when late content grows after stream settlement", () => {
   render(<Harness streaming={false} />); flushLayout();
   act(() => vi.advanceTimersByTime(15000));
-  height = 1800; flushLayout();
+  height = 1800;
+  act(() => resizes.forEach(callback => callback()));
   expect(top).toBe(1600);
+  expect(frames.size).toBe(0);
+});
+
+it("coalesces streaming layout changes into the next frame", () => {
+  render(<Harness />); flushLayout();
+  height = 1400;
+  act(() => resizes.forEach(callback => { callback(); callback(); }));
+  expect(top).toBe(800);
+  expect(frames.size).toBe(1);
+  flushLayout();
+  expect(top).toBe(1200);
+});
+
+it("pauses on a four-pixel drag and keeps the position until the true bottom", () => {
+  const onScrollAwayChange = vi.fn();
+  render(<Harness onScrollAwayChange={onScrollAwayChange} />); flushLayout();
+  const transcript = screen.getByTestId("scroll");
+  top = 796; fireEvent.scroll(transcript);
+  expect(following.current).toBe(false);
+  height = 1100; flushLayout();
+  expect(top).toBe(796);
+  top = 835; fireEvent.scroll(transcript);
+  expect(following.current).toBe(false);
+  expect(onScrollAwayChange.mock.calls).toEqual([[true]]);
+  for (const distance of [4, 3, 2, 1]) {
+    top = 900 - distance; fireEvent.scroll(transcript);
+    expect(following.current).toBe(false);
+  }
+  top = 900; fireEvent.scroll(transcript);
+  expect(following.current).toBe(true);
+  expect(onScrollAwayChange.mock.calls).toEqual([[true], [false]]);
+});
+
+it("hides the action when layout clamps to the end without resuming a paused transcript", () => {
+  const onScrollAwayChange = vi.fn();
+  render(<Harness streaming={false} onScrollAwayChange={onScrollAwayChange} />); flushLayout();
+  const transcript = screen.getByTestId("scroll");
+  top = 400; fireEvent.scroll(transcript);
+  height = 500; top = 300; flushLayout();
+  fireEvent.scroll(transcript);
+  expect(following.current).toBe(false);
+  expect(onScrollAwayChange.mock.calls).toEqual([[true], [false]]);
+  height = 700; flushLayout();
+  expect(top).toBe(300);
+  expect(onScrollAwayChange).toHaveBeenLastCalledWith(true);
+  height = 200; top = 0; flushLayout();
+  expect(following.current).toBe(true);
+  expect(onScrollAwayChange).toHaveBeenLastCalledWith(false);
+});
+
+it.each([649.2, 650.4])("keeps a paused transcript paused after a fractional clamp to %s", (clampedTop) => {
+  const onScrollAwayChange = vi.fn();
+  render(<Harness streaming={false} onScrollAwayChange={onScrollAwayChange} />); flushLayout();
+  const transcript = screen.getByTestId("scroll");
+  top = 700;
+  fireEvent.scroll(transcript);
+  height = 850;
+  top = clampedTop;
+  flushLayout();
+  fireEvent.scroll(transcript);
+  expect(following.current).toBe(false);
+  expect(onScrollAwayChange.mock.calls).toEqual([[true], [false]]);
+  height = 1000;
+  flushLayout();
+  expect(top).toBe(clampedTop);
+  expect(onScrollAwayChange).toHaveBeenLastCalledWith(true);
 });
 
 it("does not pull a reader back down after an upward wheel gesture", () => {
@@ -135,7 +235,7 @@ it("lets the reader drag the scrollbar up while the reply is still growing (#207
   height = 1400; flushLayout();
   expect(top).toBe(300);
   // Dragging back to the live end follows again, even as it grows.
-  top = 1180; height = 1420;
+  top = 1220; height = 1420;
   fireEvent.scroll(screen.getByTestId("scroll")); flushLayout();
   expect(following.current).toBe(true);
   height = 1600; flushLayout();
@@ -149,8 +249,6 @@ it("does not pin the transcript when only the composer height changes (#2743)", 
   expect(following.current).toBe(true);
   scrollHeightReads = 0;
 
-  // Keep follow mode armed: the regression was a composer-only rerender
-  // synchronously reading the expensive transcript layout while typing.
   rerender(<Harness composerHeight={160} />);
   expect(scrollHeightReads).toBe(0);
   expect(top).toBe(800);

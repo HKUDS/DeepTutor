@@ -401,7 +401,7 @@ async def list_sessions(
         # surface lists the request's own workspace.
         from deeptutor.services.workspace.navigation import session_index
 
-        return await session_index(limit, offset)
+        return await session_index(limit, offset, project_sessions=resolve_mastery_history)
     store = get_session_store()
     sessions = await store.list_sessions(
         limit=limit,

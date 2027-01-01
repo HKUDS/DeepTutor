@@ -2,7 +2,7 @@ import pytest
 
 from deeptutor.learning import history as mastery_history
 from deeptutor.learning.models import LearningProgress
-from deeptutor.learning.storage import LearningStore
+from deeptutor.learning.storage import LearningStore, PathLeaseConflictError
 from deeptutor.services.session.turns.request_preparer import _restore_ordinary_chat
 
 
@@ -60,3 +60,14 @@ async def test_deleted_mastery_history_uses_normal_chat_after_reopening(tmp_path
     assert request["capability"] == "chat"
     assert request["workspace_mode"] == request["mastery_path_id"] == ""
     assert "mastery_answer" not in request
+
+
+def test_api_lease_only_allows_its_own_session_binding(tmp_path):
+    store = LearningStore(tmp_path)
+    store.acquire_path_lease("path", "__path_api__", "owner", bind_session=False)
+    with pytest.raises(PathLeaseConflictError):
+        store.bind_session("path", "other")
+    with pytest.raises(PathLeaseConflictError):
+        store.bind_session("path", "other", lease_turn_id="another")
+    store.bind_session("path", "review", lease_turn_id="owner")
+    assert store.list_session_ids("path") == ["review"]

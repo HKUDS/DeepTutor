@@ -46,6 +46,7 @@ const occurrence = (fields: Partial<Occurrence> = {}): Occurrence => ({
   calendar_id: 'default',
   task_id: null,
   task_workspace_id: null,
+  task_autostart: false,
   ...fields,
 })
 

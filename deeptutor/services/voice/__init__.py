@@ -97,6 +97,7 @@ async def synthesize_for_playback(
     *,
     voice: str | None = None,
     replay_for_user: str | None = None,
+    stream_mp3: bool = False,
 ) -> AsyncGenerator[bytes, None] | tuple[bytes, str]:
     """Stream first playback, caching only complete audio for the same listener."""
     from contextlib import aclosing
@@ -111,7 +112,7 @@ async def synthesize_for_playback(
         if (cached := read_aloud_cache.get(key)) is not None:
             return cached
     pieces = split_for_speech(prepared, config)
-    stream = stream_segments(adapter, pieces, config)
+    stream = stream_segments(adapter, pieces, config, stream_mp3=stream_mp3)
     if stream is None:
         result = await synthesize_segments(adapter, pieces, config)
         if key is not None:
@@ -121,18 +122,22 @@ async def synthesize_for_playback(
         return stream
 
     async def capture() -> AsyncGenerator[bytes, None]:
-        pcm: bytearray | None = bytearray()
+        audio: bytearray | None = bytearray()
+        max_bytes = read_aloud_cache.max_bytes - (0 if stream_mp3 else 44)
         async with aclosing(stream):
             async for chunk in stream:
-                if pcm is not None:
-                    if len(pcm) + len(chunk) + 44 <= read_aloud_cache.max_bytes:
-                        pcm.extend(chunk)
+                if audio is not None:
+                    if len(audio) + len(chunk) <= max_bytes:
+                        audio.extend(chunk)
                     else:
-                        pcm = None
+                        audio = None
                 yield chunk
-        if pcm:
-            wav = _pcm16_to_wav(bytes(pcm), sample_rate=PLAYBACK_SAMPLE_RATE, channels=1)
-            read_aloud_cache.put(key, (wav, "audio/wav"))
+        if audio:
+            if stream_mp3:
+                read_aloud_cache.put(key, (bytes(audio), "audio/mpeg"))
+            else:
+                wav = _pcm16_to_wav(bytes(audio), sample_rate=PLAYBACK_SAMPLE_RATE, channels=1)
+                read_aloud_cache.put(key, (wav, "audio/wav"))
 
     return capture()
 

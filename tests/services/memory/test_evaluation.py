@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import FrozenInstanceError
+import hashlib
 from io import StringIO
 import json
 from pathlib import Path
@@ -11,6 +12,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+import tiktoken
 
 from deeptutor.services.memory import paths
 from deeptutor.services.memory.evaluation import (
@@ -283,6 +285,31 @@ def test_cli_reports_missing_model_without_stop_iteration(tmp_path, monkeypatch,
     assert exc.value.code == 2
     assert "is not installed" in capsys.readouterr().err
     assert not (tmp_path / "report.json").exists()
+
+
+def test_cli_fingerprints_the_cases_it_evaluated(tmp_path, monkeypatch):
+    script = Path(__file__).parents[3] / "examples/memory_evaluation/run.py"
+    dataset = tmp_path / "cases.jsonl"
+    output = tmp_path / "report.json"
+    case = _case()
+    original = (json.dumps(case) + "\r\n").encode("utf-8")
+    dataset.write_bytes(original)
+    monkeypatch.setattr(
+        sys, "argv", [str(script), "--cases", str(dataset), "--output", str(output)]
+    )
+
+    def get_encoding(_name):
+        edited = {**case, "case_id": "edited-after-load"}
+        dataset.write_text(json.dumps(edited) + "\n", encoding="utf-8")
+        return SimpleNamespace(encode=lambda text, **_: text.split())
+
+    monkeypatch.setattr(tiktoken, "get_encoding", get_encoding)
+
+    runpy.run_path(str(script), run_name="__main__")
+
+    report = json.loads(output.read_text(encoding="utf-8"))
+    assert {row["case_id"] for row in report["rows"]} == {case["case_id"]}
+    assert report["cases_sha256"] == hashlib.sha256(original).hexdigest()
 
 
 def test_unanswerable_aliases_cannot_turn_hallucination_into_correct_answer(tmp_path):

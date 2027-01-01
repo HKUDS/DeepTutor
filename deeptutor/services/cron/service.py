@@ -248,6 +248,7 @@ class CronService:
         schedule: CronSchedule,
         owner: CronOwner,
         delete_after_run: bool | None = None,
+        enabled: bool = True,
     ) -> CronJob:
         self._load()
         validate_schedule(schedule)
@@ -259,6 +260,7 @@ class CronService:
             message=message.strip(),
             schedule=schedule,
             owner=owner,
+            enabled=enabled,
             # One-shot jobs clean up after themselves unless told otherwise.
             delete_after_run=(
                 delete_after_run if delete_after_run is not None else schedule.kind == "at"
@@ -271,6 +273,31 @@ class CronService:
         self._changed()
         return job
 
+    def _change_web_job(
+        self,
+        job_id: str,
+        owner_key: str,
+        session_key: str,
+        change: Callable[[CronJob], None] | None,
+    ) -> None:
+        # Check the session on the same revision that will be changed or removed.
+        def apply(raw):
+            job = CronJob.from_dict(raw)
+            if (
+                job.owner.key != owner_key
+                or job.owner.session_key != session_key
+                or job.owner.channel != "web"
+            ):
+                raise KeyError(job_id)
+            if change is None:
+                return None
+            change(job)
+            return asdict(job)
+
+        self.repository.change(job_id, apply)
+        self.reload()
+        self._changed()
+
     def edit_job(
         self,
         job_id: str,
@@ -280,19 +307,15 @@ class CronService:
         schedule: CronSchedule,
         owner_key: str,
         session_key: str,
+        enabled: bool | None = None,
     ) -> None:
         if not name.strip() or not message.strip():
             raise ValueError("Task name and description are required.")
 
-        def edit(raw):
-            job = CronJob.from_dict(raw)
-            if (
-                job.owner.key != owner_key
-                or job.owner.session_key != session_key
-                or job.owner.channel != "web"
-            ):
-                raise KeyError(job_id)
+        def edit(job: CronJob) -> None:
             job.name, job.message = name.strip(), message.strip()
+            if enabled is not None:
+                job.enabled = enabled
             # An unchanged time may be past already: the job awaits a retry.
             if job.schedule != schedule:
                 validate_schedule(schedule)
@@ -300,11 +323,23 @@ class CronService:
                 job.delete_after_run = schedule.kind == "at"
                 job.state.next_run_at_ms = compute_next_run(schedule, _now_ms())
                 job.state.pending_occurrence_at_ms = None
-            return asdict(job)
 
-        self.repository.change(job_id, edit)
-        self.reload()
-        self._changed()
+        self._change_web_job(job_id, owner_key, session_key, edit)
+
+    def remove_web_job(self, job_id: str, *, owner_key: str, session_key: str) -> None:
+        self._change_web_job(job_id, owner_key, session_key, None)
+
+    def trigger_web_job(self, job_id: str, *, owner_key: str, session_key: str) -> None:
+        """Bring the next occurrence forward. Only the leader executes it."""
+
+        def trigger(job: CronJob) -> None:
+            if not job.enabled:
+                raise ValueError("Resume the scheduled task before triggering it.")
+            now = _now_ms()
+            if not job.state.next_run_at_ms or job.state.next_run_at_ms > now:
+                job.state.next_run_at_ms = now
+
+        self._change_web_job(job_id, owner_key, session_key, trigger)
 
     def list_jobs(self, owner_key: str | None = None) -> list[CronJob]:
         self._load()

@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import time
+from typing import TypedDict
 
 
 def kill_process_tree(pid: int) -> None:
@@ -41,3 +42,27 @@ def kill_process_tree(pid: int) -> None:
     )
     if result.returncode not in (0, 128):
         raise RuntimeError(f"Could not terminate process tree {pid}: {result.returncode}")
+
+
+class _WindowOptions(TypedDict, total=False):
+    creationflags: int
+
+
+def no_window_kwargs() -> _WindowOptions:
+    """Return ``Popen`` keywords that keep a Windows console child windowless.
+
+    The launcher starts the backend and frontend with ``CREATE_NO_WINDOW``, so
+    they own no console. Every console program they spawn (PowerShell, ffmpeg,
+    Manim, a CLI agent, ...) allocates a new visible console window unless the
+    child is also created with ``CREATE_NO_WINDOW``. Spread these keywords into
+    ``subprocess.Popen``/``run`` and ``asyncio.create_subprocess_exec`` calls
+    to keep those helper processes off the desktop.
+
+    Empty on non-Windows platforms, where there is no console window to
+    suppress.
+    """
+
+    if sys.platform != "win32":
+        return {}
+    flag = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    return {"creationflags": flag} if flag else {}
