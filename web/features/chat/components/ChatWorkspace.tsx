@@ -58,7 +58,7 @@ import { QuotedPassage } from "@/components/chat/home/QuotedPassage";
 import ChatMessageListSkeleton from "@/features/chat/messages/ChatMessageListSkeleton";
 import { RoughActionButton } from "@/features/chat/messages/RoughActionButton";
 import { preloadRichMarkdownRenderer } from "@/components/common/rich-markdown-loader";
-import { preloadMarkdownMath } from "@/components/common/markdown-math-loader";
+import { getMarkdownMathPlugins, preloadMarkdownMath } from "@/components/common/markdown-math-loader";
 import SessionLoadingView from "@/components/chat/home/SessionLoadingView";
 import {
   SESSION_LOAD_TIMEOUT_MS,
@@ -192,6 +192,10 @@ import {
   selectedReadingsToPayload,
   type SelectedReadingReference,
 } from "@/lib/reading-references";
+import {
+  CHAT_MATH_CLIPBOARD_TYPE,
+  encodeChatMathSelection,
+} from "@/lib/chat-math-clipboard";
 import { normalizeSelectedText, textFromDomSelection } from "@/lib/selection-text";
 import {
   isQuoteAttachment,
@@ -720,8 +724,7 @@ export default function ChatWorkspace() {
   // Fonts change line metrics. Wait for them before the transcript's first
   // mount so the initial paint and the first auto-scroll pin happen together.
   const [transcriptSettled, setTranscriptSettled] = useState(!sessionIdParam);
-  // KaTeX is a separate chunk too. A transcript containing maths must wait
-  // for it, or the raw `$...$` line boxes are replaced after the first paint.
+  // Give KaTeX a brief head start to avoid a layout shift on fast loads.
   const [mathReady, setMathReady] = useState(false);
   // A load that ended without a session: terminal, and retryable. Kept
   // separate from `sessionLoading` so the overlay can tell "still
@@ -1606,17 +1609,21 @@ export default function ChatWorkspace() {
       setMathReady(true);
       return;
     }
-    let alive = true;
     setMathReady(false);
-    void preloadMarkdownMath()
-      .then(() => {
-        if (alive) setMathReady(true);
-      })
-      .catch(() => {
-        if (alive) setMathReady(true);
-      });
+    let alive = true;
+    const reveal = () => {
+      if (alive) setMathReady(true);
+    };
+    // RichMarkdownRenderer can show the source while KaTeX keeps loading.
+    const deadline = window.setTimeout(reveal, 250);
+    const mathSettled = () => {
+      window.clearTimeout(deadline);
+      reveal();
+    };
+    void preloadMarkdownMath().then(mathSettled, mathSettled);
     return () => {
       alive = false;
+      window.clearTimeout(deadline);
     };
   }, [hasMathContent]);
 
@@ -2280,6 +2287,18 @@ export default function ChatWorkspace() {
         !selection.rangeCount ||
         !container.contains(selection.getRangeAt(0).commonAncestorContainer)
       ) {
+        return;
+      }
+      // Clipboard data must be written synchronously. The Markdown loader
+      // already has KaTeX available once the transcript displays formulas.
+      const math = encodeChatMathSelection(
+        selection.getRangeAt(0),
+        getMarkdownMathPlugins()?.renderToString,
+      );
+      if (math) {
+        event.clipboardData.setData("text/plain", math.plain);
+        event.clipboardData.setData(CHAT_MATH_CLIPBOARD_TYPE, math.custom);
+        event.preventDefault();
         return;
       }
       const remapped = textFromDomSelection(selection);
