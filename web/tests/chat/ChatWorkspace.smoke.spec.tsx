@@ -408,7 +408,7 @@ describe('ChatWorkspace smoke', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Conversation actions' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Download Markdown' }))
-    expect(downloadChatMarkdown).toHaveBeenCalledWith(messages, { title: 'Visible question' })
+    expect(downloadChatMarkdown).toHaveBeenCalledWith(messages.slice(1), { title: 'Visible question' })
   })
 
   it('waits for the URL session load before reporting a missing resource message', async () => {
