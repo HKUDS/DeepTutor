@@ -379,7 +379,7 @@ def test_gemini_3_8_selector_offers_none_not_minimal() -> None:
     }
     assert resolve_reasoning_control("anthropic", "claude-haiku-5") == {
         "mode": "levels",
-        "levels": ["none"],
+        "levels": ["none", "low", "medium", "high", "xhigh", "max"],
     }
 
 

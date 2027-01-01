@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Central limit theorem sampler",
+  "name_zh": "中心极限定理抽样器",
+  "summary": "Draw repeated samples from uniform, skewed, or bimodal populations and watch sample means converge to a Normal bell curve.",
+  "summary_zh": "从均匀、偏态或双峰总体反复抽样，直观观察样本均值分布如何收敛至正态钟形曲线。",
+  "category": "stem",
+  "tags": ["statistics", "central-limit-theorem", "normal-distribution", "sampling", "统计学", "中心极限定理", "正态分布"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

@@ -1,20 +1,19 @@
-"""google-browser-scraper search provider.
+"""SERP Maven search provider, known as google-browser-scraper until 2026.
 
-Talks to a self-hosted ``google-browser-scraper serve`` endpoint, which runs each
+Talks to a self-hosted ``serve`` endpoint, which runs each
 Google query in a real browser through the user's own proxy and answers with
 SerpApi-shaped JSON (``organic_results`` plus ``search_metadata``).
 """
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any
 from urllib.parse import urlparse
 
 import requests
 
-from ..base import BaseSearchProvider
-from ..types import Citation, SearchResult, WebSearchResponse
+from ..base import BaseSearchProvider, clamp, rows_of, text
+from ..types import SearchResult, WebSearchResponse
 from . import register_provider
 
 # A query is a page load in a real browser: typically 10-25 s, more when the
@@ -41,11 +40,15 @@ def _validate_base_url(base_url: str) -> str:
     return parsed.geturl().rstrip("/")
 
 
+def _metadata(page: dict[str, Any]) -> dict[str, Any]:
+    return page.get("search_metadata") or {}
+
+
 @register_provider("google_browser_scraper")
 class GoogleBrowserScraperProvider(BaseSearchProvider):
-    """Google results from a self-hosted google-browser-scraper server."""
+    """Google results from a self-hosted SERP Maven server."""
 
-    description = "Self-hosted Google search in a real browser (google-browser-scraper serve)"
+    description = "Self-hosted Google search in a real browser (SERP Maven)"
     API_KEY_ENV_VARS = ()
 
     def search(
@@ -61,12 +64,11 @@ class GoogleBrowserScraperProvider(BaseSearchProvider):
         endpoint = f"{_validate_base_url(base_url)}/search.json"
         headers = {"Accept": "application/json"}
         if self.api_key:
-            # The server's optional GBS_API_KEY; a header keeps it out of logged URLs.
+            # The server's optional SERPMAVEN_API_KEY; a header keeps it out of logged URLs.
             headers["Authorization"] = f"Bearer {self.api_key}"
-        request_kwargs: dict[str, Any] = {"params": {"q": query}, "headers": headers}
-        if self.proxy:
-            request_kwargs["proxies"] = {"http": self.proxy, "https": self.proxy}
-        resp = requests.get(endpoint, timeout=timeout, **request_kwargs)
+        resp = requests.get(
+            endpoint, params={"q": query}, headers=headers, timeout=timeout, **self._transport()
+        )
         if resp.status_code != 200:
             # Keep the status for diagnostics, without echoing upstream bodies or keys.
             raise requests.HTTPError(
@@ -78,12 +80,13 @@ class GoogleBrowserScraperProvider(BaseSearchProvider):
             raise GoogleBrowserScraperError(
                 "google-browser-scraper did not return valid JSON."
             ) from exc
-        if isinstance(payload, list):  # several pages come back as a list of records
-            payload = payload[0] if payload else {}
-        if not isinstance(payload, dict):
+        # Several pages come back as a list of records.
+        pages = rows_of(payload if isinstance(payload, list) else [payload])
+        if not pages:
             raise GoogleBrowserScraperError("google-browser-scraper returned an unexpected body.")
-        meta = payload.get("search_metadata") or {}
-        if meta.get("status") != "Success":
+        read = [page for page in pages if _metadata(page).get("status") == "Success"]
+        meta = _metadata(pages[0])
+        if not read:
             # A captcha or a blocked exit is reported, not passed off as "no results",
             # so web_search can fall through to the next provider.
             verdict = meta.get("page_verdict") or "error"
@@ -91,42 +94,19 @@ class GoogleBrowserScraperProvider(BaseSearchProvider):
                 f"google-browser-scraper got no results page ({verdict})."
             )
 
-        citations: list[Citation] = []
-        search_results: list[SearchResult] = []
-        limit = max(1, min(int(max_results), 10))
-        for row in payload.get("organic_results") or []:
-            if len(search_results) >= limit:
-                break
-            if not isinstance(row, dict):
-                continue
-            url = row.get("link")
-            if not isinstance(url, str) or not url.startswith(("http://", "https://")):
-                continue
-            title = str(row.get("title") or url)
-            snippet = str(row.get("snippet") or "")
-            date = str(row.get("date") or "")
-            idx = len(search_results) + 1
-            search_results.append(
-                SearchResult(title=title, url=url, snippet=snippet, date=date, source="Google")
-            )
-            citations.append(
-                Citation(
-                    id=idx,
-                    reference=f"[{idx}]",
-                    url=url,
-                    title=title,
-                    snippet=snippet,
-                    date=date,
-                    source="Google",
+        found: dict[str, SearchResult] = {}
+        for row in (row for page in read for row in rows_of(page.get("organic_results"))):
+            url = text(row.get("link"))
+            if url.startswith(("http://", "https://")):
+                found.setdefault(
+                    url,
+                    SearchResult(
+                        title=text(row.get("title")) or url,
+                        url=url,
+                        snippet=text(row.get("snippet")),
+                        date=text(row.get("date")),
+                        source="Google",
+                    ),
                 )
-            )
-        return WebSearchResponse(
-            query=query,
-            answer="",
-            provider="google_browser_scraper",
-            timestamp=datetime.now().isoformat(),
-            model="google",
-            citations=citations,
-            search_results=search_results,
-            metadata={"finish_reason": "stop"},
-        )
+        results = list(found.values())[: clamp(max_results, 10)]
+        return self._respond(query, results, model="google")

@@ -1,6 +1,6 @@
 """Bocha (博查) search provider.
 
-API: https://api.bochaai.com/v1/web-search
+API: https://docs.bocha.cn/api-reference/web-search
 
 Bocha is a China-hosted search engine built for AI applications. Unlike the
 ``/v1/ai-search`` sibling endpoint, ``/v1/web-search`` returns plain SERP rows
@@ -9,17 +9,27 @@ with no model-written answer, so consolidation still supplies the answer.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date
 from typing import Any
 
 import requests
 
-from ..base import BaseSearchProvider
-from ..types import Citation, SearchResult, WebSearchResponse
+from ..base import BaseSearchProvider, SearchProviderError, clamp, rows_of, text
+from ..types import SearchResult, WebSearchResponse
 from . import register_provider
 
-# Accepted by the API; anything else is rejected rather than ignored.
-_FRESHNESS = {"noLimit", "oneDay", "oneWeek", "oneMonth", "oneYear"}
+_FRESHNESS = ("noLimit", "oneDay", "oneWeek", "oneMonth", "oneYear")
+
+
+def _valid_freshness(value: str) -> bool:
+    """A named window, a day, or two days in order."""
+    if value in _FRESHNESS:
+        return True
+    try:
+        days = [date.fromisoformat(day) for day in value.split("..")]
+    except ValueError:
+        return False
+    return len(days) <= 2 and days == sorted(days)
 
 
 @register_provider("bocha")
@@ -27,7 +37,7 @@ class BochaProvider(BaseSearchProvider):
     """Bocha web search provider."""
 
     description = "China-hosted SERP for AI apps (博查)"
-    BASE_URL = "https://api.bochaai.com/v1/web-search"
+    BASE_URL = "https://api.bocha.cn/v1/web-search"
     API_KEY_ENV_VARS = ("BOCHA_API_KEY", "SEARCH_API_KEY")
 
     def search(
@@ -45,8 +55,8 @@ class BochaProvider(BaseSearchProvider):
             query: Search query.
             max_results: Result cap. Bocha's own ``count`` accepts 1-50.
             freshness: Time window. One of ``noLimit``/``oneDay``/``oneWeek``/
-                ``oneMonth``/``oneYear``, or a ``YYYY-MM-DD`` (optionally
-                ``YYYY-MM-DD..YYYY-MM-DD``) range, which is passed through.
+                ``oneMonth``/``oneYear``, a ``YYYY-MM-DD`` day or a
+                ``YYYY-MM-DD..YYYY-MM-DD`` range.
             summary: Ask for the long-form ``summary`` field per result. Left on
                 because the short ``snippet`` alone is thin context for a model.
             timeout: Request timeout in seconds.
@@ -55,78 +65,43 @@ class BochaProvider(BaseSearchProvider):
         Returns:
             WebSearchResponse: Standardized search response.
         """
-        # A dated range is legal too, so only bare words are validated.
-        if freshness not in _FRESHNESS and not freshness[:1].isdigit():
+        if not _valid_freshness(freshness):
             raise ValueError(
-                f"Bocha freshness must be a date range or one of {sorted(_FRESHNESS)}, got {freshness!r}."
+                f"Bocha freshness must be a date range or one of {list(_FRESHNESS)}, "
+                f"got {freshness!r}."
             )
-        endpoint = str(kwargs.get("base_url") or self.BASE_URL)
-        payload = {
-            "query": query,
-            "summary": summary,
-            "freshness": freshness,
-            "count": max(1, min(int(max_results), 50)),
-        }
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json",
-        }
-        request_kwargs: dict[str, Any] = {"headers": headers, "json": payload}
-        if self.proxy:
-            request_kwargs["proxies"] = {"http": self.proxy, "https": self.proxy}
-        resp = requests.post(endpoint, timeout=timeout, **request_kwargs)
-        if resp.status_code != 200:
-            raise Exception(f"Bocha API error: {resp.status_code} - {resp.text}")
-
-        payload_json = resp.json()
-        # Bocha wraps failures in a 200 with a non-zero code.
-        if payload_json.get("code") not in (200, 0, None):
-            raise Exception(f"Bocha API error: {payload_json.get('msg') or payload_json}")
-        data = payload_json.get("data") or {}
-        rows = ((data.get("webPages") or {}).get("value")) or []
-
-        citations: list[Citation] = []
-        search_results: list[SearchResult] = []
-        for idx, row in enumerate(rows, 1):
-            title = str(row.get("name", ""))
-            url = str(row.get("url", ""))
-            # `snippet` is the SERP blurb; `summary` is the longer extract.
-            snippet = str(row.get("snippet", ""))
-            content = str(row.get("summary", "") or "")
-            site_name = str(row.get("siteName", "") or "")
-            date = str(row.get("datePublished", "") or "")
-            search_results.append(
-                SearchResult(
-                    title=title,
-                    url=url,
-                    snippet=snippet,
-                    date=date,
-                    source=site_name or "Bocha",
-                    content=content,
-                )
+        count = clamp(max_results, 50)
+        response = requests.post(
+            str(kwargs.get("base_url") or self.BASE_URL),
+            headers={"Authorization": f"Bearer {self.api_key}"},
+            json={"query": query, "summary": summary, "freshness": freshness, "count": count},
+            timeout=timeout,
+            **self._transport(),
+        )
+        data = self._read(response)
+        if str(data.get("code")) != "200":
+            raise SearchProviderError(
+                f"Bocha API error: {data.get('code')} - {self._failure(data)}"
             )
-            citations.append(
-                Citation(
-                    id=idx,
-                    reference=f"[{idx}]",
-                    url=url,
-                    title=title,
-                    snippet=snippet,
-                    date=date,
-                    source=site_name or "Bocha",
-                    content=content,
-                    icon=str(row.get("siteIcon", "") or ""),
-                    website=site_name,
-                )
+        rows = rows_of(((data.get("data") or {}).get("webPages") or {}).get("value"))[:count]
+        results = [
+            SearchResult(
+                title=text(row.get("name")),
+                url=text(row.get("url")),
+                snippet=text(row.get("snippet")),
+                date=text(row.get("datePublished")),
+                source=text(row.get("siteName")) or "Bocha",
+                # The longer extract, not the whole page.
+                content=text(row.get("summary")),
             )
-
-        return WebSearchResponse(
-            query=query,
-            answer="",
-            provider="bocha",
-            timestamp=datetime.now().isoformat(),
+            for row in rows
+        ]
+        return self._respond(
+            query,
+            results,
             model="bocha-web-search",
-            citations=citations,
-            search_results=search_results,
-            metadata={"finish_reason": "stop"},
+            extras=[
+                {"icon": text(row.get("siteIcon")), "website": text(row.get("siteName"))}
+                for row in rows
+            ],
         )
