@@ -198,6 +198,8 @@
   "Refresh models": "Refresh models",
   "Select model": "Select model",
   "Choose a model": "Choose a model",
+  "Books surface": "Books surface",
+  "Learner can open books shared with them": "Learner can open books shared with them",
   "System default": "System default",
   "Use the active default model from Settings": "Use the active default model from Settings",
   "Send": "Send",

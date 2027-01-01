@@ -198,6 +198,8 @@
   "Refresh models": "重新加载模型",
   "Select model": "选择模型",
   "Choose a model": "请选择模型",
+  "Books surface": "图书界面",
+  "Learner can open books shared with them": "学习者可打开分享给他们的图书",
   "System default": "系统默认",
   "Use the active default model from Settings": "使用设置中的当前默认模型",
   "Send": "发送",

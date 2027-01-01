@@ -198,6 +198,8 @@
   "View reports": "レポートを表示",
   "Reset credentials": "認証情報をリセット",
   "Loading learner details…": "学習者の詳細を読み込み中…",
+  "Books surface": "Book画面",
+  "Learner can open books shared with them": "学習者は共有された本を開けます",
   "Loading the full trace…": "完全なトレースを読み込み中…",
   "Revoke access": "アクセスを取り消す",
   "Revoke guardian access": "保護者のアクセスを取り消す",

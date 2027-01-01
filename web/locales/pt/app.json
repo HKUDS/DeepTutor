@@ -198,6 +198,8 @@
   "Reset credentials": "Redefinir credenciais",
   "Loading learner details…": "Carregando detalhes do aluno…",
   "Loading the full trace…": "Carregando o rastreamento completo…",
+  "Books surface": "Espaço de Livros",
+  "Learner can open books shared with them": "O aluno pode abrir os livros partilhados consigo",
   "Revoke access": "Revogar acesso",
   "Revoke guardian access": "Revogar acesso do responsável",
   "Guardian access revoked.": "Acesso do responsável revogado.",

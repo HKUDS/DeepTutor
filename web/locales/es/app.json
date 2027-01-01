@@ -198,6 +198,8 @@
   "Refresh models": "Actualizar modelos",
   "Select model": "Seleccionar modelo",
   "Choose a model": "Elige un modelo",
+  "Books surface": "Sección de libros",
+  "Learner can open books shared with them": "El estudiante puede abrir los libros que se han compartido con él",
   "System default": "Valor predeterminado del sistema",
   "Use the active default model from Settings": "Usa el modelo predeterminado activo desde Configuración",
   "Send": "Enviar",

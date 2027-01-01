@@ -199,6 +199,8 @@
   "Reset credentials": "Đặt lại thông tin đăng nhập",
   "Loading learner details…": "Đang tải chi tiết người học…",
   "Loading the full trace…": "Đang tải toàn bộ truy vết…",
+  "Books surface": "Không gian Sách",
+  "Learner can open books shared with them": "Học sinh có thể mở những sách được chia sẻ cho mình",
   "Revoke access": "Thu hồi quyền truy cập",
   "Revoke guardian access": "Thu hồi quyền giám hộ",
   "Guardian access revoked.": "Đã thu hồi quyền giám hộ.",

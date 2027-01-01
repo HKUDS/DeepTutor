@@ -198,6 +198,8 @@
   "Retrieving parsed result": "正在取得解析結果",
   "Ready for this answer": "已可用於本次回答",
   "Using local PDF text": "正在使用本地 PDF 文字",
+  "Books surface": "圖書介面",
+  "Learner can open books shared with them": "學習者可開啟與他們分享的圖書",
   "Document parsing failed": "文件解析失敗",
   "Failure details": "失敗詳情",
   "Smart Solver": "智慧解題",

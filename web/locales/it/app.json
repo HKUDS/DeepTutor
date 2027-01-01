@@ -198,6 +198,8 @@
   "System default": "Predefinito del sistema",
   "Use the active default model from Settings": "Utilizza il modello predefinito attivo da Impostazioni",
   "Send": "Invia",
+  "Books surface": "Sezione Libri",
+  "Learner can open books shared with them": "L'allievo può aprire i libri condivisi con lui",
   "Drop files here": "Rilascia i file qui",
   "Images, Office docs, code & text": "Immagini, documenti Office, codice e testo",
   "Unsupported file type: {{name}}": "Tipo di file non supportato: {{name}}",

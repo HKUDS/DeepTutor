@@ -198,6 +198,8 @@
   "Provider": "Fournisseur",
   "Port Configuration": "Configuration des ports",
   "Backend Port": "Port du backend",
+  "Books surface": "Espace Livres",
+  "Learner can open books shared with them": "L'apprenant peut ouvrir les livres partagés avec lui",
   "Frontend Port": "Port du frontend",
   "LLM Configuration": "Configuration LLM",
   "Configure web search providers": "Configurer les fournisseurs de recherche web",

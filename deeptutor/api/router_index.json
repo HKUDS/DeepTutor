@@ -13,7 +13,7 @@
       "sha256": "ccf9d4db44b19a2899e38bf6452f47fc115910c75053c167c3db36ef767ae29e"
     },
     "auth.py": {
-      "sha256": "26e056545c9a0a210e1ccc9c45d4e87dd73f3c4748037e2407001c3ca4d7be4a"
+      "sha256": "8324fd5fc6acbd17d1643f18b7048cee42ab593e2be90f8a88a5e163bbdeb703"
     },
     "book.py": {
       "sha256": "c36b9f352f37a23c4d6f04c8381479ac98e18eca87cd9f4a3d9e7f9b030019ea"
@@ -70,7 +70,7 @@
       "sha256": "83770b4c55edb92293a8a3e85067906b32cb0f999546fbc8d0c61f7e77b531ae"
     },
     "multi_user.py": {
-      "sha256": "64865ff232927e2e9a027dbd62d95c460857a943f3cbd8303a8d320238932637"
+      "sha256": "5ed4b35fe41df61e9265399340b4fd41a4d13c758f08e17ff2f721b4aae36983"
     },
     "notebook.py": {
       "sha256": "ecfcfcea554f48da3be220d4031d46b4d257ba3bffd384fc236ce241eacd1848"

@@ -199,6 +199,8 @@
   "Refresh models": "Обновить модели",
   "Select model": "Выберите модель",
   "Choose a model": "Выберите модель",
+  "Books surface": "Раздел «Книги»",
+  "Learner can open books shared with them": "Учащийся может открывать книги, доступные ему",
   "System default": "По умолчанию в системе",
   "Use the active default model from Settings": "Использовать активную модель по умолчанию из настроек",
   "Send": "Отправить",

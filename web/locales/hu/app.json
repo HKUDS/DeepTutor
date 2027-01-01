@@ -199,6 +199,8 @@
   "Sending to document parser": "Küldés a dokumentumfeldolgozónak",
   "Document parser is processing": "A dokumentumfeldolgozó dolgozik",
   "Retrieving parsed result": "Az elemzett eredmény lekérése",
+  "Books surface": "Könyvfelület",
+  "Learner can open books shared with them": "A tanuló megnyithatja megosztott könyveit",
   "Ready for this answer": "Kész erre a válaszra",
   "Using local PDF text": "Helyi PDF-szöveg használata",
   "Document parsing failed": "A dokumentumfeldolgozás nem sikerült",
