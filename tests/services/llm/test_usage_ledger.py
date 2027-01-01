@@ -136,21 +136,19 @@ async def test_interrupted_provider_call_is_recorded_and_propagates():
 
 
 def test_perplexity_search_records_its_separate_llm_transport(monkeypatch):
-    from deeptutor.services.search.providers.perplexity import PerplexityProvider
+    from deeptutor.services.search.providers import perplexity
 
-    provider = PerplexityProvider(api_key="test")
-    provider._client = NS(
-        chat=NS(
-            completions=NS(
-                create=lambda **kwargs: NS(
-                    model="sonar",
-                    choices=[NS(message=NS(content="answer"), finish_reason="stop")],
-                    usage=NS(prompt_tokens=80, completion_tokens=10, total_tokens=90),
-                )
-            )
-        )
+    answer = {
+        "status": "completed",
+        "output": [{"type": "message", "content": [{"type": "output_text", "text": "answer"}]}],
+        "usage": {"input_tokens": 80, "output_tokens": 10, "total_tokens": 90},
+    }
+    monkeypatch.setattr(
+        perplexity.requests,
+        "post",
+        lambda *args, **kwargs: NS(status_code=200, ok=True, json=lambda: answer),
     )
-    provider.search("test question")
+    perplexity.PerplexityProvider(api_key="test").search("test question")
     records = usage_ledger.usage_records(0, 9999999999)
     assert records[0]["summaries"][0]["total_tokens"] == 90
     assert records[0]["summaries"][0]["call_details"][0]["provider"] == "perplexity"

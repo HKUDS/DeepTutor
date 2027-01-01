@@ -1,10 +1,10 @@
-"""Create mode review API: read and approve a Skill/Persona draft.
+"""Create mode review API: read and approve a draft, and keep the saved HTML pages.
 
 Drafts are produced by the chat loop's ``propose_creation`` tool
 (:mod:`deeptutor.capabilities.creator`); this router is the only place a
-draft is turned into a real Skill or Persona, through the owning
-``CreationKind.publish`` (``SkillService`` / ``PersonaService``), exactly
-like one authored on the Skills/Personas pages. Modelled on the Partner
+draft is turned into a real Skill, Persona or HTML page, through the owning
+``CreationKind.publish``. Skills and personas are then managed by their own
+routers; HTML pages are listed, read and deleted here. Modelled on the Partner
 draft routes in ``deeptutor/api/routers/partners.py``.
 
 Mounted at ``/api/creations`` via ``deeptutor/modules/manifests/server.json``,
@@ -22,6 +22,7 @@ from pydantic import BaseModel
 from deeptutor.multi_user.context import get_current_user
 from deeptutor.services.creations import CreationDraftStore, get_creation_kind
 from deeptutor.services.creations.kinds import CreationKind
+from deeptutor.services.creations.pages import HtmlPageService, PageNotFoundError
 
 router = APIRouter()
 
@@ -148,6 +149,29 @@ async def _approve_creation_draft(
         "already_created": False,
         "href": kind.href,
     }
+
+
+@router.get("/pages")
+def list_html_pages() -> dict[str, Any]:
+    return {"pages": [page.to_dict() for page in HtmlPageService().list_pages()]}
+
+
+@router.get("/pages/{name}")
+def get_html_page(name: str) -> dict[str, Any]:
+    try:
+        page, html = HtmlPageService().get(name)
+    except PageNotFoundError:
+        raise HTTPException(status_code=404, detail="Page not found") from None
+    return {**page.to_dict(), "html": html}
+
+
+@router.delete("/pages/{name}")
+def delete_html_page(name: str) -> dict[str, str]:
+    try:
+        HtmlPageService().delete(name)
+    except PageNotFoundError:
+        raise HTTPException(status_code=404, detail="Page not found") from None
+    return {"status": "deleted", "name": name}
 
 
 def _map_publish_error(exc: Exception) -> HTTPException | None:

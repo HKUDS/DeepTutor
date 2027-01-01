@@ -12,6 +12,7 @@ run fully offline; the production default is a plain
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 import json
 import os
 from typing import TYPE_CHECKING, Any
@@ -49,7 +50,7 @@ def _declared_content_length(headers: Any) -> int | None:
         raw = str(headers.get("content-length") or "").strip()
     except Exception:  # noqa: BLE001 - header access must never break fetch
         return None
-    return int(raw) if raw.isdigit() else None
+    return int(raw) if raw.isdecimal() else None
 
 
 def _content_encoding(headers: Any) -> str:
@@ -61,28 +62,56 @@ def _content_encoding(headers: Any) -> str:
 
 
 def _catalog_deepseek_api_key() -> str:
-    """The DeepSeek key already stored for chat, if any LLM profile holds one.
+    """The DeepSeek key already stored for chat, if the catalog holds one.
 
     The issue asks for "the same key as chat", so the model catalog is the
-    last credential source after explicit argument and env vars. Best
-    effort only: a catalog that cannot be read simply means no key.
+    last credential source after explicit argument and env vars. LLM profiles
+    and models usually reference a provider connection rather than carry a key,
+    so references are resolved first; a DeepSeek connection no chat model uses
+    yet is the final candidate. Best effort only: a catalog that cannot be read
+    simply means no key.
     """
     try:
-        from deeptutor.services.config import CATALOG_SECRET_MASK, get_model_catalog_service
+        from deeptutor.services.config import get_model_catalog_service
 
         catalog = get_model_catalog_service().load()
-        profiles = catalog.get("services", {}).get("llm", {}).get("profiles", [])
-        for profile in profiles:
-            if not isinstance(profile, dict):
-                continue
-            binding = str(profile.get("binding") or profile.get("provider") or "")
-            if binding.strip().lower() != "deepseek":
-                continue
-            key = str(profile.get("api_key") or "").strip()
-            if key and key != CATALOG_SECRET_MASK:
+        for source in _deepseek_sources(catalog):
+            if key := _usable_key(source.get("api_key")):
                 return key
     except Exception:  # noqa: BLE001 - credential lookup must never break fetch
         return ""
+    return ""
+
+
+def _deepseek_sources(catalog: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    from deeptutor.services.config.provider_links import resolve_profile_provider
+
+    profiles = catalog.get("services", {}).get("llm", {}).get("profiles", [])
+    candidates: list[dict[str, Any]] = []
+    for profile in profiles:
+        if not isinstance(profile, dict):
+            continue
+        for model in profile.get("models") or [None]:
+            try:
+                candidates.append(resolve_profile_provider(catalog, "llm", profile, model))
+            except ValueError:
+                # A reference to a deleted connection must not hide the others.
+                continue
+    candidates.extend(c for c in catalog.get("connections") or [] if isinstance(c, dict))
+    for source in candidates:
+        binding = str(source.get("binding") or source.get("provider") or "")
+        if binding.strip().lower() == "deepseek":
+            yield source
+
+
+def _usable_key(value: Any) -> str:
+    """First real key in *value*, which may be one key or a rotation list."""
+    from deeptutor.services.config import CATALOG_SECRET_MASK
+
+    for item in value if isinstance(value, list) else [value]:
+        key = str(item or "").strip()
+        if key and key != CATALOG_SECRET_MASK:
+            return key
     return ""
 
 
@@ -125,7 +154,7 @@ class DeepSeekFetchProvider(BaseFetchProvider):
         if not self.api_key:
             raise FetchProviderError(
                 "DeepSeek Fetch selected but no API key is configured "
-                "(DEEPSEEK_FETCH_API_KEY / DEEPSEEK_API_KEY or a DeepSeek chat profile).",
+                "(DEEPSEEK_FETCH_API_KEY / DEEPSEEK_API_KEY or a DeepSeek provider connection).",
                 retryable=True,
             )
         endpoint = f"{self.base_url}{FETCH_PATH}"

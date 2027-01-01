@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "PCA dimensionality reduction",
+  "name_zh": "主成分分析降维投影",
+  "summary": "Rotate a 1D projection axis directly on a 2D scatter plot to see orthogonal residuals, captured variance, and PC1 optimality.",
+  "summary_zh": "在二维散点图上直接旋转投影轴角度，实时观察正交投影误差、保留方差占比与主成分 PC1 极值曲线。",
+  "category": "stem",
+  "tags": ["pca", "dimensionality-reduction", "linear-algebra", "statistics", "主成分分析", "降维", "线性代数"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

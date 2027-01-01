@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 router = APIRouter()
 
@@ -33,6 +33,12 @@ async def get_capabilities_settings_endpoint() -> dict[str, Any]:
 
 @router.put("/settings")
 async def put_capabilities_settings(payload: dict[str, Any]) -> dict[str, Any]:
-    from deeptutor.services.config.capabilities_settings import save_capabilities_settings
+    from deeptutor.services.config.capabilities_settings import (
+        InvalidContextWindow,
+        save_capabilities_settings,
+    )
 
-    return save_capabilities_settings(payload)
+    try:
+        return save_capabilities_settings(payload)
+    except InvalidContextWindow as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
