@@ -50,9 +50,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import {
-  ATTACHMENT_ACCEPT,
-} from "@/lib/doc-attachments";
+import { CHAT_ATTACHMENT_ACCEPT } from "@/lib/doc-attachments";
 import { useTranslation } from "react-i18next";
 
 import type { SelectedHistorySession } from "@/components/chat/HistorySessionPicker";
@@ -1641,7 +1639,7 @@ export default memo(function ChatComposer({
             ref={fileInputRef}
             type="file"
             multiple
-            accept={ATTACHMENT_ACCEPT}
+            accept={CHAT_ATTACHMENT_ACCEPT}
             onChange={handleFileInputChange}
             className="hidden"
             aria-hidden="true"
