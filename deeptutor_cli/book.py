@@ -42,6 +42,9 @@ def register(app: typer.Typer) -> None:
         from deeptutor.book import get_book_engine
 
         engine = get_book_engine()
+        if engine.load_book(book_id) is None:
+            typer.echo(f"Book {book_id} not found.", err=True)
+            raise typer.Exit(code=1)
         drift = engine.kb_drift_report(book_id)
         log = engine.log_health(book_id)
         console.print_json(json.dumps({"kb_drift": drift, "log_health": log}))
