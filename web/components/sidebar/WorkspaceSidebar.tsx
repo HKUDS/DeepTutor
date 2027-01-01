@@ -2,6 +2,7 @@
 
 import { activeWorkspaceId, navigateTask } from "@/lib/workspace-scope";
 import { sessionWorkspaceId } from "@/lib/session-api";
+import { browserStorage } from "@/shared/storage";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
@@ -15,9 +16,11 @@ import { ProfileLink } from "@/components/auth/ProfileLink";
 import { useChatStateAdapter } from "@/features/chat/ChatStateAdapter";
 import {
   deleteSession,
+  getBackgroundTasks,
   listAllSessions,
   updateSessionOrganization,
   updateSessionTitle,
+  type ParallelTaskOverview,
   type SessionOrganizationPatch,
   type SessionSummary,
 } from "@/lib/session-api";
@@ -64,8 +67,15 @@ export default function WorkspaceSidebar() {
     selectedSessionId,
     sessionStatuses,
     sidebarRefreshToken,
+    backgroundTasksBySession,
+    cancelBackgroundTask,
+    retryBackgroundTask,
+    referenceBackgroundResult,
   } = useChatStateAdapter();
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [hydratedTasksBySession, setHydratedTasksBySession] = useState<
+    Record<string, ParallelTaskOverview>
+  >({});
   const [masteryTopics, setMasteryTopics] = useState<MasteryTopicLabel[]>([]);
   const [readingCollections, setReadingCollections] = useState<
     ReadingCollectionLabel[]
@@ -74,6 +84,10 @@ export default function WorkspaceSidebar() {
   const [sessionsFailed, setSessionsFailed] = useState(false);
   const hasLoadedSessionsRef = useRef(false);
   const refreshRequestRef = useRef(0);
+  const selectedSessionIdRef = useRef(selectedSessionId);
+  useEffect(() => {
+    selectedSessionIdRef.current = selectedSessionId;
+  }, [selectedSessionId]);
 
   const refreshSessions = useCallback(async () => {
     const request = ++refreshRequestRef.current;
@@ -96,6 +110,17 @@ export default function WorkspaceSidebar() {
       setReadingCollections(nextCollections);
       hasLoadedSessionsRef.current = true;
       setSessionsFailed(false);
+      void import("./sidebar-background-tasks").then(
+        ({ hydrateParentBackgroundTasks }) =>
+          hydrateParentBackgroundTasks(
+            nextSessions,
+            () => request !== refreshRequestRef.current,
+          ).then((nextMap) => {
+            if (nextMap) {
+              setHydratedTasksBySession((prev) => ({ ...prev, ...nextMap }));
+            }
+          }),
+      );
     } catch (error) {
       console.error("Failed to load sessions", error);
       if (request === refreshRequestRef.current)
@@ -121,6 +146,25 @@ export default function WorkspaceSidebar() {
     () => subscribeSessionChanges(() => void refreshSessions()),
     [refreshSessions],
   );
+
+  useEffect(() => {
+    const onTasksChanged = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          parentSessionId?: string;
+          overview?: ParallelTaskOverview;
+        }>
+      ).detail;
+      if (!detail?.parentSessionId || !detail.overview) return;
+      setHydratedTasksBySession((prev) => ({
+        ...prev,
+        [detail.parentSessionId!]: detail.overview!,
+      }));
+    };
+    window.addEventListener("deeptutor:background-tasks-changed", onTasksChanged);
+    return () =>
+      window.removeEventListener("deeptutor:background-tasks-changed", onTasksChanged);
+  }, []);
 
   // What the runtime knows about turns in flight, folded onto the server's
   // list so a row's avatar spins for the turn it is actually running.
@@ -263,6 +307,66 @@ export default function WorkspaceSidebar() {
     [configureSession, forgetSession, sessions, router],
   );
 
+  const mergedBackgroundTasks = useMemo(() => {
+    const merged: Record<string, ParallelTaskOverview> = {
+      ...hydratedTasksBySession,
+    };
+    for (const [parentId, overview] of Object.entries(backgroundTasksBySession ?? {})) {
+      if (overview) merged[parentId] = overview;
+    }
+    return merged;
+  }, [backgroundTasksBySession, hydratedTasksBySession]);
+
+  const handleExpandParentSubtasks = useCallback(async (parentSessionId: string) => {
+    try {
+      const overview = await getBackgroundTasks(parentSessionId);
+      setHydratedTasksBySession((prev) => ({ ...prev, [parentSessionId]: overview }));
+    } catch {
+      /* best-effort sidebar refresh */
+    }
+  }, []);
+
+  const handleCancelBackgroundTask = useCallback(
+    async (parentSessionId: string, childSessionId: string) => {
+      await cancelBackgroundTask(childSessionId, parentSessionId);
+    },
+    [cancelBackgroundTask],
+  );
+
+  const handleRetryBackgroundTask = useCallback(
+    async (parentSessionId: string, childSessionId: string) => {
+      await retryBackgroundTask(childSessionId, parentSessionId);
+    },
+    [retryBackgroundTask],
+  );
+
+  const handleOpenBackgroundTasks = useCallback(
+    async (parentSessionId: string) => {
+      browserStorage.writeRaw(
+        "local",
+        `deeptutor.parallelDrawer.collapsed.${parentSessionId}`,
+        "0",
+      );
+      await handleSelectSession(parentSessionId);
+      window.dispatchEvent(
+        new CustomEvent("deeptutor:expand-parallel-drawer", {
+          detail: { parentSessionId },
+        }),
+      );
+    },
+    [handleSelectSession],
+  );
+
+  const handleReferenceBackgroundTask = useCallback(
+    async (parentSessionId: string, summary: string) => {
+      if (selectedSessionIdRef.current !== parentSessionId) {
+        await handleSelectSession(parentSessionId);
+      }
+      referenceBackgroundResult(summary);
+    },
+    [handleSelectSession, referenceBackgroundResult],
+  );
+
   return (
     <LayoutSidebarShell
       showSessions
@@ -279,6 +383,12 @@ export default function WorkspaceSidebar() {
       onRenameSession={handleRenameSession}
       onDeleteSession={handleDeleteSession}
       onOrganizeSession={handleOrganizeSession}
+      backgroundTasksBySession={mergedBackgroundTasks}
+      onCancelBackgroundTask={handleCancelBackgroundTask}
+      onRetryBackgroundTask={handleRetryBackgroundTask}
+      onReferenceBackgroundTask={handleReferenceBackgroundTask}
+      onOpenBackgroundTasks={handleOpenBackgroundTasks}
+      onExpandParentSubtasks={handleExpandParentSubtasks}
       footerSlot={(collapsed) => (
         <>
           <ProfileLink collapsed={collapsed} />

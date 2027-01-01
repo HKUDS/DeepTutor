@@ -28,7 +28,7 @@ const EASE_OUT = [0.16, 1, 0.3, 1] as const;
 const GAP = 8;
 const MARGIN = 12;
 /** Below this, the preferred side is too cramped and the other one is tried. */
-const ROOMY = 240;
+const ROOMY = 400;
 
 interface Room {
   side: TrayPlacement;
@@ -234,6 +234,7 @@ export function TrayMenu({
       <button
         id={triggerId}
         type="button"
+        aria-label={value ? `${label}: ${value}` : label}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? id : undefined}

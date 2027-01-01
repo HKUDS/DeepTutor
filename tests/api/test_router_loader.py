@@ -56,17 +56,23 @@ def test_lazy_routes_keep_validation_methods_redirects_url_generation_and_websoc
     app = FastAPI()
     loader = module.RouterLoader(app, lazy=True)
     loader.include(ref, prefix="/api", tags=["fixture"])
+    eager = FastAPI()
+    module.RouterLoader(eager).include(ref, prefix="/api", tags=["fixture"])
     deferred = app.routes[-1]
     assert deferred.loaded is None
     assert str(app.url_path_for("fixture_item", item_id=7)) == "/api/items/7"
-    with TestClient(app) as client:
+    with TestClient(app) as client, TestClient(eager) as eager_client:
         assert client.get("/missing").status_code == 404
         assert deferred.loaded is None
         assert client.post("/api/items/7").status_code == 405
-        # FastAPI 0.169+ answers HEAD on GET routes; older versions return 405.
-        assert client.head("/api/items/7").status_code in {200, 405}
-        loaded = deferred.loaded
+        # FastAPI/Starlette releases differ on implicit HEAD for GET routes
+        # (405 vs 200); assert the deferred router matches eager FastAPI.
+        assert (
+            client.head("/api/items/7").status_code == eager_client.head("/api/items/7").status_code
+        )
         assert client.get("/api/items/7?q=value").json() == {"id": 7, "q": "value"}
+        loaded = deferred.loaded
+        assert loaded is not None
         assert client.get("/api/items/bad").status_code == 422
         assert client.get("/api/items/7/", follow_redirects=False).status_code == 307
         with client.websocket_connect("/api/socket") as ws:

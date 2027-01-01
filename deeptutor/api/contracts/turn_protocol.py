@@ -129,13 +129,14 @@ class SubmitUserReplyCommand(WireModel):
     turn_id: str = Field(min_length=1)
     text: str | None = None
     answers: list[UserAnswer] | None = None
+    execution_hint: str | None = None
     command_id: str = Field(min_length=1)
     protocol_version: Literal["2.0"]
 
     @model_validator(mode="after")
     def _has_reply(self) -> "SubmitUserReplyCommand":
-        if self.text is None and not self.answers:
-            raise ValueError("submit_user_reply requires text or answers")
+        if self.text is None and not self.answers and not self.execution_hint:
+            raise ValueError("submit_user_reply requires text, answers, or execution_hint")
         return self
 
 

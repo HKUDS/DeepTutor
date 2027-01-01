@@ -252,13 +252,16 @@ async def unified_websocket(ws: WebSocket) -> None:
 
             if msg_type in {"message", "start_turn"}:
                 try:
-                    _, turn = await turns.start_turn(
-                        {
-                            key: value
-                            for key, value in msg.items()
-                            if key not in {"type", "protocol_version"}
-                        }
-                    )
+                    ws_payload = {
+                        key: value
+                        for key, value in msg.items()
+                        if key not in {"type", "protocol_version"}
+                    }
+                    # WebSocket clients are always interactive web callers; never
+                    # trust client-spoofed entry_kind or confirmation bypass flags.
+                    ws_payload["entry_kind"] = "web"
+                    ws_payload["allow_auto_route_confirm"] = False
+                    _, turn = await turns.start_turn(ws_payload)
                 except NoLlmAccess as exc:
                     await send_protocol_error(
                         str(exc),
@@ -353,10 +356,12 @@ async def unified_websocket(ws: WebSocket) -> None:
                     await send_error("Missing turn_id.", error_code="missing_turn_id")
                     continue
                 text = msg.get("text")
+                hint = msg.get("execution_hint")
                 accepted = await turns.submit_user_reply(
                     turn_id,
                     text=str(text) if text is not None else None,
                     answers=_clean_answers(msg.get("answers")),
+                    execution_hint=str(hint).strip() if hint is not None else None,
                     command_id=str(msg["command_id"]),
                 )
                 if not accepted:

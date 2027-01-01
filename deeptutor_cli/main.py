@@ -100,6 +100,16 @@ def run_capability(
     fmt: OutputFormat = typer.Option(
         OutputFormat.rich, "--format", "-f", help="Output format: rich | json."
     ),
+    auto_route: bool = typer.Option(
+        False,
+        "--auto-route",
+        help="Enable Auto routing for this invocation. Omitted Auto stays off.",
+    ),
+    yes: bool = typer.Option(
+        False,
+        "--yes",
+        help="Allow a confirmation-gated Auto mode such as Deep Research to start.",
+    ),
 ) -> None:
     """Run any capability in a single turn (agent-first entry point)."""
     from deeptutor.app import DeepTutorApp
@@ -117,6 +127,8 @@ def run_capability(
         config_json=config_json,
         notebook_refs=notebook_ref,
         history_refs=history_ref,
+        auto_route=True if auto_route else None,
+        allow_auto_route_confirm=yes,
     )
     client = DeepTutorApp(workspace_id=workspace) if workspace is not None else DeepTutorApp()
     result = maybe_run(run_turn_and_render(app=client, request=request, fmt=fmt))

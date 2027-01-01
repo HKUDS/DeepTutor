@@ -8,6 +8,8 @@ import { UsageFooter } from "./UsageFooter";
 import { cumulativeMessageUsage, messageUsage } from "./usage-summary";
 import {
   Component,
+  Suspense,
+  lazy,
   memo,
   useCallback,
   useEffect,
@@ -95,10 +97,14 @@ import type { StreamEvent } from "@/features/chat/model/protocol";
 import { hasVisibleMarkdownContent } from "@/lib/markdown-display";
 import type { SelectedBookReference } from "@/lib/book-references";
 import type { SessionSummary } from "@/lib/session-api";
-import MessageThreadMarker from "./MessageThreadMarker";
+const MessageThreadMarker = lazy(() => import("./MessageThreadMarker"));
 import { buildVisiblePath, type BranchSelections, type MessageId, type SiblingInfo } from "@/lib/message-branches";
 import { hasMessageId, isPersistedMessageId } from "@/lib/optimistic-id";
 import { getModeBadgeLabel } from "./mode-badge";
+import {
+  readCapabilityRouteFromEvents,
+  type CapabilityRouteDecision,
+} from "@/features/chat/routing/capability-route";
 import { RoughActionButton } from "./RoughActionButton";
 export { RoughActionButton } from "./RoughActionButton";
 import { turnAnchorKey } from "@/lib/chat-outline";
@@ -113,6 +119,12 @@ import {
   leadingTraceEvents,
   type MessageSegment,
 } from "@/components/chat/home/AskUserOptions";
+import {
+  mergeBackgroundTask,
+  readBackgroundTasks,
+  readResearchConfirmation,
+} from "@/components/chat/home/background-task-labels";
+import type { ParallelTaskOverview } from "@/lib/session-api";
 import {
   collectMasteryAnswerRejections,
   collectMasteryGrades,
@@ -253,6 +265,12 @@ const VideoLessonViewer = dynamic(
   () => import("@/components/video-lesson/VideoLessonViewer"),
   { ssr: false },
 );
+const BackgroundTaskCard = lazy(
+  () => import("@/components/chat/home/BackgroundTaskCard"),
+);
+const ResearchConfirmCard = lazy(
+  () => import("@/components/chat/home/ResearchConfirmCard"),
+);
 
 
 interface ChatMessageItem {
@@ -260,8 +278,10 @@ interface ChatMessageItem {
   role: "user" | "assistant" | "system";
   content: string;
   capability?: string;
+  capabilityRoute?: CapabilityRouteDecision;
   events?: StreamEvent[];
   trace?: MessageTraceMetadata;
+  metadata?: Record<string, unknown>;
   attachments?: MessageAttachment[];
   requestSnapshot?: MessageRequestSnapshot;
   parentMessageId?: MessageId | null;
@@ -649,13 +669,18 @@ export const AssistantMessage = memo(function AssistantMessage({
   masteryTurnRunning,
   masterySkips,
   masteryAnswerRejections,
+  backgroundOverview,
+  onCancelBackgroundTask,
+  onRetryBackgroundTask,
 }: {
   msg: {
     id?: MessageId;
+    role?: string;
     content: string;
     capability?: string;
     events?: StreamEvent[];
     trace?: MessageTraceMetadata;
+    metadata?: Record<string, unknown>;
   };
   isStreaming?: boolean;
   /**
@@ -671,6 +696,9 @@ export const AssistantMessage = memo(function AssistantMessage({
    *  for the same reason: the skip lands on a later turn than the card. */
   masterySkips?: Set<string>;
   masteryAnswerRejections?: Map<string, MasteryAnswerRejection>;
+  backgroundOverview?: ParallelTaskOverview | null;
+  onCancelBackgroundTask?: (sessionId: string) => void;
+  onRetryBackgroundTask?: (sessionId: string) => void;
   outlineStatus?: DeepResearchOutlineStatus;
   sessionId?: string | null;
   language?: string;
@@ -805,6 +833,10 @@ export const AssistantMessage = memo(function AssistantMessage({
     () => extractAskUserPayload(msg.events, { streaming: isStreaming }),
     [msg.events, isStreaming],
   );
+  const researchConfirmation = useMemo(
+    () => readResearchConfirmation(msg.events),
+    [msg.events],
+  );
   // A graded mastery question travels on the same pause channel as a
   // clarifying one: the study card that renders it shows the objective, the
   // attempt and the verdict, none of which the generic card has anywhere to
@@ -927,7 +959,12 @@ export const AssistantMessage = memo(function AssistantMessage({
     [msg.events],
   );
 
-  const body = msg.content;
+  const LEGACY_MOVED_TO_BG =
+    "Moved to background. You can keep chatting while this task runs.";
+  const body =
+    msg.content.trim() === LEGACY_MOVED_TO_BG
+      ? t(LEGACY_MOVED_TO_BG)
+      : msg.content;
 
   // Interleaved segments for the default chat surface: the message is laid
   // out in the order it was written — what DeepTutor said it was about to do,
@@ -1096,7 +1133,7 @@ export const AssistantMessage = memo(function AssistantMessage({
         events={events}
         answerer={answerer}
         traceEvents={headerTraceEvents}
-        isStreaming={isStreaming}
+        isStreaming={Boolean(isStreaming) && !researchConfirmation}
         content={msg.content}
         // ``events`` is a preview of a persisted turn — the events marking
         // where it began are not in it — so the header times the turn from
@@ -1227,44 +1264,73 @@ export const AssistantMessage = memo(function AssistantMessage({
         // steps it introduced) is one layer, folded once the turn settles; the
         // closing answer is the other and always stands plain. Pending cards
         // stay outside the process until the user answers them.
-        bodyBlocks.map((block) =>
-          block.kind === "process" ? (
-            <ProcessFold
-              key={block.key}
-              segments={block.segments}
-              settled={settledIntoAnswer}
-            >
-              {renderSegments(block.segments)}
-            </ProcessFold>
-          ) : block.kind === "card" ? (
-            block.segment.kind === "mastery_question" ? (
-              <div key={block.key}>
-                {renderMasteryCard(block.segment.question)}
-              </div>
-            ) : block.segment.kind === "source_view" ? (
-              <MasterySourcePages key={block.key} pages={block.segment.pages} />
-            ) : block.segment.kind === "ask_user" ? (
-              <AskUserOptions
+        <>
+          {bodyBlocks.map((block) =>
+            block.kind === "process" ? (
+              <ProcessFold
                 key={block.key}
-                data={block.segment.data}
-                onSubmit={submitReply}
+                segments={block.segments}
+                settled={settledIntoAnswer}
+              >
+                {renderSegments(block.segments)}
+              </ProcessFold>
+            ) : block.kind === "card" ? (
+              block.segment.kind === "mastery_question" ? (
+                <div key={block.key}>
+                  {renderMasteryCard(block.segment.question)}
+                </div>
+              ) : block.segment.kind === "source_view" ? (
+                <MasterySourcePages key={block.key} pages={block.segment.pages} />
+              ) : block.segment.kind === "ask_user" ? (
+                <AskUserOptions
+                  key={block.key}
+                  data={block.segment.data}
+                  onSubmit={submitReply}
+                />
+              ) : block.segment.kind === "user_input" ? (
+                <SentMidTurn key={block.key} messages={block.segment.messages} />
+              ) : null
+            ) : block.segment.kind === "text" ? (
+              <AssistantResponse
+                key={block.key}
+                content={
+                  block.segment.text.trim() === LEGACY_MOVED_TO_BG
+                    ? t(LEGACY_MOVED_TO_BG)
+                    : block.segment.text
+                }
+                language={turnLanguage}
+                messageId={msg.id}
+                isStreaming={isStreaming}
+                readingMaterialId={readingMaterialId}
+                readingMaterialRevision={readingMaterialRevision}
+                events={events}
               />
-            ) : block.segment.kind === "user_input" ? (
-              <SentMidTurn key={block.key} messages={block.segment.messages} />
-            ) : null
-          ) : block.segment.kind === "text" ? (
+            ) : null,
+          )}
+          {!isStreaming &&
+          !researchConfirmation &&
+          body.trim().length > 0 &&
+          !messageBlocks.some(
+            (b) =>
+              (b.kind === "answer" &&
+                b.segment.kind === "text" &&
+                b.segment.text.trim().length > 0) ||
+              (b.kind === "process" &&
+                b.segments.some(
+                  (s) => s.kind === "text" && s.text.trim().length > 0,
+                )),
+          ) ? (
             <AssistantResponse
-              key={block.key}
-              content={block.segment.text}
+              content={body}
               language={turnLanguage}
               messageId={msg.id}
-              isStreaming={isStreaming}
+              isStreaming={false}
               readingMaterialId={readingMaterialId}
               readingMaterialRevision={readingMaterialRevision}
               events={events}
             />
-          ) : null,
-        )
+          ) : null}
+        </>
       ) : (
         <AssistantResponse
           content={body}
@@ -1294,6 +1360,61 @@ export const AssistantMessage = memo(function AssistantMessage({
       askUserPayload ? (
         <AskUserOptions data={askUserPayload} onSubmit={submitReply} />
       ) : null}
+      {researchConfirmation ? (
+        <Suspense fallback={null}>
+          <ResearchConfirmCard
+            confirmation={researchConfirmation}
+            backgroundDisabled={
+              (backgroundOverview?.active_count ?? 0) >=
+              (backgroundOverview?.limit ?? 3)
+            }
+            backgroundLimit={backgroundOverview?.limit ?? 3}
+            onChoose={(choice) => {
+              void onSubmitUserReply?.({ text: choice });
+            }}
+          />
+        </Suspense>
+      ) : null}
+      {(() => {
+        const tasks = readBackgroundTasks([
+          { role: msg.role, metadata: msg.metadata },
+          ...(msg.events ?? []).map((event) => ({
+            role: "assistant",
+            metadata: event.metadata,
+          })),
+        ]).map((task) => mergeBackgroundTask(task, backgroundOverview?.tasks));
+        const runningCount =
+          backgroundOverview?.active_count ??
+          tasks.filter((task) =>
+            ["queued", "running", "waiting_input"].includes(task.status),
+          ).length;
+        return tasks.map((task) => (
+          <Suspense key={task.session_id} fallback={null}>
+            <BackgroundTaskCard
+              task={task}
+              runningCount={Math.max(runningCount, 1)}
+              limit={backgroundOverview?.limit ?? 3}
+              onViewProgress={() => {
+                window.location.assign(`/chat/${task.session_id}`);
+              }}
+              onOpenArtifact={() => {
+                window.location.assign(`/chat/${task.session_id}`);
+              }}
+              onCancel={() => onCancelBackgroundTask?.(task.session_id)}
+              onRetry={() => onRetryBackgroundTask?.(task.session_id)}
+              onAskFollowUp={() => {
+                if (task.summary) {
+                  window.dispatchEvent(
+                    new CustomEvent("deeptutor:reference-background", {
+                      detail: task.summary,
+                    }),
+                  );
+                }
+              }}
+            />
+          </Suspense>
+        ));
+      })()}
       {/* Credential hand-off sits below whichever body branch rendered: it
           supplements the answer ("here's where to paste the key") rather than
           replacing it, and applies to every branch. */}
@@ -1470,6 +1591,7 @@ function DeleteTurnButton({ onDelete }: { onDelete: () => void }) {
 
 export const UserMessage = memo(function UserMessage({
   msg,
+  replyRoute,
   index,
   onPreviewAttachment,
   onCopy,
@@ -1485,6 +1607,7 @@ export const UserMessage = memo(function UserMessage({
   onOpenConsultation,
 }: {
   msg: ChatMessageItem;
+  replyRoute?: CapabilityRouteDecision | null;
   index: number;
   onPreviewAttachment?: (attachment: MessageAttachment) => void;
   onCopy?: CopyHandler;
@@ -1719,7 +1842,19 @@ export const UserMessage = memo(function UserMessage({
         ) : showModeBadge ? (
           <div className="flex justify-end pr-1">
             <span className="text-[10px] tracking-wide text-[var(--muted-foreground)]">
-              {t(getModeBadgeLabel(msg.capability))}
+              {t(
+                getModeBadgeLabel(
+                  (() => {
+                    const route =
+                      msg.capabilityRoute ??
+                      msg.requestSnapshot?.capabilityRoute ??
+                      replyRoute;
+                    return route?.auto_routed && route.outcome === "route"
+                      ? route.capability
+                      : msg.capability;
+                  })(),
+                ),
+              )}
             </span>
           </div>
         ) : null}
@@ -1990,6 +2125,9 @@ export const ChatMessageList = memo(function ChatMessageList({
   onOpenThread,
   onDeleteThread,
   onDetachThread,
+  backgroundOverview,
+  onCancelBackgroundTask,
+  onRetryBackgroundTask,
 }: {
   masteryTopic?: MasterySnapshot;
   onMasteryWithdrawal?: () => void;
@@ -2078,6 +2216,9 @@ export const ChatMessageList = memo(function ChatMessageList({
   onDeleteThread?: (thread: SessionSummary) => Promise<void>;
   /** Detach a thread from this message without deleting its conversation. */
   onDetachThread?: (thread: SessionSummary) => Promise<void>;
+  backgroundOverview?: ParallelTaskOverview | null;
+  onCancelBackgroundTask?: (sessionId: string) => void;
+  onRetryBackgroundTask?: (sessionId: string) => void;
 }) {
   const { t } = useTranslation();
   // One lookup for both bubbles; the map is memoized by the chat page, so a
@@ -2291,6 +2432,12 @@ export const ChatMessageList = memo(function ChatMessageList({
             >
               <UserMessage
                 msg={msg}
+                replyRoute={
+                  reply?.role === "assistant"
+                    ? (reply.capabilityRoute ??
+                      readCapabilityRouteFromEvents(reply.events))
+                    : null
+                }
                 index={i}
                 onPreviewAttachment={onPreviewAttachment}
                 onCopy={onCopyAssistantMessage}
@@ -2333,13 +2480,15 @@ export const ChatMessageList = memo(function ChatMessageList({
               {(() => {
                 const threads = threadsForMessage(msg.id);
                 return threads?.length && onOpenThread && onDeleteThread ? (
-                  <MessageThreadMarker
-                    threads={threads}
-                    align="right"
-                    onOpen={onOpenThread}
-                    onDelete={onDeleteThread}
-                    onDetach={onDetachThread}
-                  />
+                  <Suspense fallback={null}>
+                    <MessageThreadMarker
+                      threads={threads}
+                      align="right"
+                      onOpen={onOpenThread}
+                      onDelete={onDeleteThread}
+                      onDetach={onDetachThread}
+                    />
+                  </Suspense>
                 ) : null;
               })()}
             </div>
@@ -2443,6 +2592,9 @@ export const ChatMessageList = memo(function ChatMessageList({
                 masteryGrades={masteryGrades}
                 masterySkips={masterySkips}
                 masteryAnswerRejections={masteryAnswerRejections}
+                backgroundOverview={backgroundOverview}
+                onCancelBackgroundTask={onCancelBackgroundTask}
+                onRetryBackgroundTask={onRetryBackgroundTask}
               />
             </InlineFileCardProvider>
             {msg.events?.some((event) => event.type === "sources") && (
@@ -2470,7 +2622,7 @@ export const ChatMessageList = memo(function ChatMessageList({
                 <div role="alert" className="mt-3 flex w-full max-w-[min(520px,90%)] items-center gap-2 rounded-xl border border-[var(--destructive)]/30 bg-[var(--destructive)]/5 px-3 py-2">
                   <AlertCircle className="h-4 w-4 shrink-0 text-[var(--destructive)]" />
                   <TurnErrorText
-                    content={terminalError?.content}
+                    content={terminalError?.content ? t(terminalError.content) : terminalError?.content}
                     fallback={terminalError
                       ? t("The turn was interrupted.")
                       : t("No response was generated. Please try again.")}
@@ -2587,13 +2739,15 @@ export const ChatMessageList = memo(function ChatMessageList({
             {(() => {
               const threads = threadsForMessage(msg.id);
               return threads?.length && onOpenThread && onDeleteThread ? (
-                <MessageThreadMarker
-                  threads={threads}
-                  align="left"
-                  onOpen={onOpenThread}
-                  onDelete={onDeleteThread}
-                  onDetach={onDetachThread}
-                />
+                <Suspense fallback={null}>
+                  <MessageThreadMarker
+                    threads={threads}
+                    align="left"
+                    onOpen={onOpenThread}
+                    onDelete={onDeleteThread}
+                    onDetach={onDetachThread}
+                  />
+                </Suspense>
               ) : null;
             })()}
           </div>

@@ -152,18 +152,23 @@ export function allLearningActivity(sources: LearningSources): LearningActivity[
     })),
     ...sources.mastery
       .filter(topic => topic.metadata.status === 'active')
-      .map(topic => ({
-        key: `topic:${topic.content_workspace_id || ''}:${topic.path_id}`,
-        kind: 'mastery' as const,
-        title: topic.name || topic.metadata.goal,
-        href: scopedUrl(masteryTopicRoute(topic.path_id, ''), topic.content_workspace_id || ''),
-        updatedAt: topic.updated_at,
-        createdAt: topic.metadata.created_at || topic.updated_at,
-        progress: topic.map.counts.total ? topic.map.counts.mastered / topic.map.counts.total : 0,
-        ...(topic.metadata.folder_id && topic.folder_name
-          ? { folder: { id: topic.metadata.folder_id, name: topic.folder_name } }
-          : {}),
-      })),
+      .map(topic => {
+        const name = (topic.name || '').trim()
+        const goal = (topic.metadata.goal || '').trim()
+        const raw = /^unified_\d+_[0-9a-f]+$/i.test(name) ? goal : name || goal
+        return {
+          key: `topic:${topic.content_workspace_id || ''}:${topic.path_id}`,
+          kind: 'mastery' as const,
+          title: !raw || /^unified_\d+_[0-9a-f]+$/i.test(raw) ? 'Mastery Path' : raw,
+          href: scopedUrl(masteryTopicRoute(topic.path_id, ''), topic.content_workspace_id || ''),
+          updatedAt: topic.updated_at,
+          createdAt: topic.metadata.created_at || topic.updated_at,
+          progress: topic.map.counts.total ? topic.map.counts.mastered / topic.map.counts.total : 0,
+          ...(topic.metadata.folder_id && topic.folder_name
+            ? { folder: { id: topic.metadata.folder_id, name: topic.folder_name } }
+            : {}),
+        }
+      }),
     ...sources.reading.map(workspace => ({
       key: `reading:${workspace.content_workspace_id || ''}:${workspace.workspace_id}`,
       kind: 'reading' as const,

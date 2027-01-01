@@ -50,6 +50,13 @@ def current_workspace_id() -> str:
     return scope.workspace_id if scope else ""
 
 
+def get_current_user():
+    """Return the active account context for workspace helpers."""
+    from deeptutor.multi_user.context import get_current_user as _get_current_user
+
+    return _get_current_user()
+
+
 def workspace_url(url: str) -> str:
     """Pin a local resource URL to its originating data scope."""
     from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit

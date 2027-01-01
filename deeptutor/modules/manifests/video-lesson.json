@@ -22,7 +22,8 @@
         "tools_used": [],
         "cli_aliases": [
           "lesson"
-        ]
+        ],
+        "routable": true
       },
       "order": 6
     }

@@ -1,9 +1,13 @@
 "use client";
 
 import { createElement, type ReactNode } from "react";
-import { PencilRuler, Shapes } from "lucide-react";
+import { MessageSquare, PencilRuler, Shapes, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { CapabilityDef } from "@/features/capabilities/presentation";
+import {
+  ROUTING_MODE_ORDER,
+  supportsBackgroundCapability,
+  type CapabilityDef,
+} from "@/features/capabilities/presentation";
 import { useCapabilityLabel } from "@/features/ui-layout/tokens";
 import { TrayList, TrayMenu, TrayOption, type TrayPlacement } from "./ComposerTrayMenu";
 import AnswerModeMenu, { type AnswerModeProps } from "./AnswerModeMenu";
@@ -16,6 +20,8 @@ export interface TrayMode {
   capabilities: CapabilityDef[];
   value: string;
   onChange: (value: string) => void;
+  autoRouteEnabled?: boolean;
+  onAutoRouteChange?: (enabled: boolean) => void;
 }
 
 /** What this conversation is creating, if anything. */
@@ -63,15 +69,34 @@ export function ComposerTray({
   );
 }
 
-function ModeMenu({ capabilities, value, onChange, placement }: TrayMode & { placement: TrayPlacement }) {
+function ModeMenu({
+  capabilities,
+  value,
+  onChange,
+  autoRouteEnabled = false,
+  onAutoRouteChange,
+  placement,
+}: TrayMode & { placement: TrayPlacement }) {
   const { t } = useTranslation();
   const capabilityLabel = useCapabilityLabel();
   const modes = capabilities.filter((cap) => cap.value !== "" && !cap.legacy);
   const chosen = modes.find((cap) => cap.value === value);
   const ChosenIcon = chosen && modeIcon(chosen);
+  const merged = Boolean(onAutoRouteChange);
+  const displayValue = chosen
+    ? capabilityLabel(chosen)
+    : merged
+      ? autoRouteEnabled
+        ? t("Auto")
+        : t("Chat-only")
+      : undefined;
   const row = (cap: CapabilityDef, close: () => void) => {
     const selected = cap.value === chosen?.value;
     const Icon = modeIcon(cap);
+    const supportsBg = merged && supportsBackgroundCapability(cap.value);
+    const meta = supportsBg
+      ? `${t(cap.description)} · ${t("Supports background")}`
+      : t(cap.description);
     return (
       <TrayOption
         key={cap.value}
@@ -83,7 +108,7 @@ function ModeMenu({ capabilities, value, onChange, placement }: TrayMode & { pla
         }}
         leading={<Icon size={22} strokeWidth={1.5} />}
         title={capabilityLabel(cap)}
-        meta={t(cap.description)}
+        meta={meta}
       />
     );
   };
@@ -91,14 +116,52 @@ function ModeMenu({ capabilities, value, onChange, placement }: TrayMode & { pla
     <TrayMenu
       icon={<Shapes size={14} strokeWidth={1.7} className="shrink-0" />}
       label={t("Mode")}
-      value={chosen ? capabilityLabel(chosen) : undefined}
+      value={displayValue}
       valueIcon={ChosenIcon && createElement(ChosenIcon, { size: 15, strokeWidth: 1.7, className: "shrink-0" })}
-      active={Boolean(chosen)}
+      active={Boolean(chosen) || merged}
       fold={Boolean(chosen)}
       placement={placement}
     >
       {(close) => (
-        <TrayList label={t("Mode")} bare>{modes.map((cap) => row(cap, close))}</TrayList>
+        <TrayList label={t("Mode")} bare>
+          {merged ? (
+            <>
+              <TrayOption
+                selected={!chosen && autoRouteEnabled}
+                onSelect={() => {
+                  onChange("");
+                  onAutoRouteChange?.(true);
+                  close();
+                }}
+                leading={<Sparkles size={22} strokeWidth={1.5} />}
+                title={t("Auto (smart routing)")}
+                meta={t("Switches automatically when needed. The conversation stays Chat.")}
+              />
+              <div className="mx-1 my-1.5 border-t border-[color-mix(in_srgb,var(--border)_65%,transparent)]" />
+              <div className="px-2.5 pb-1 text-[11px] text-[var(--muted-foreground)]">
+                {t("Manual fixed modes")}
+              </div>
+              <TrayOption
+                selected={!chosen && !autoRouteEnabled}
+                onSelect={() => {
+                  onChange("");
+                  onAutoRouteChange?.(false);
+                  close();
+                }}
+                leading={<MessageSquare size={22} strokeWidth={1.5} />}
+                title={t("Chat-only")}
+                meta={t("Locks this conversation to Chat.")}
+              />
+            </>
+          ) : null}
+          {[...modes]
+            .sort(
+              (a, b) =>
+                (ROUTING_MODE_ORDER[a.value] ?? 99) -
+                (ROUTING_MODE_ORDER[b.value] ?? 99),
+            )
+            .map((cap) => row(cap, close))}
+        </TrayList>
       )}
     </TrayMenu>
   );
