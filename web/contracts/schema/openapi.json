@@ -1,6 +1,65 @@
 {
   "components": {
     "schemas": {
+      "AccountStatus": {
+        "description": "What the page may know about the connection; never the credential.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "interval": {
+            "default": 0,
+            "title": "Interval",
+            "type": "integer"
+          },
+          "login": {
+            "default": "",
+            "title": "Login",
+            "type": "string"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "expired",
+                  "denied"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "state": {
+            "default": "disconnected",
+            "enum": [
+              "disconnected",
+              "waiting",
+              "connected"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "user_code": {
+            "default": "",
+            "title": "User Code",
+            "type": "string"
+          },
+          "verification_uri": {
+            "default": "",
+            "title": "Verification Uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "title": "AccountStatus",
+        "type": "object"
+      },
       "ActionPayload": {
         "properties": {
           "help_request_id": {
@@ -239,6 +298,36 @@
           "url"
         ],
         "title": "AddWebSourceRequest",
+        "type": "object"
+      },
+      "AddZoteroSourceRequest": {
+        "properties": {
+          "collection_key": {
+            "default": "",
+            "title": "Collection Key",
+            "type": "string"
+          },
+          "collection_name": {
+            "default": "",
+            "title": "Collection Name",
+            "type": "string"
+          },
+          "library_id": {
+            "default": "",
+            "title": "Library Id",
+            "type": "string"
+          },
+          "library_type": {
+            "default": "user",
+            "enum": [
+              "user",
+              "group"
+            ],
+            "title": "Library Type",
+            "type": "string"
+          }
+        },
+        "title": "AddZoteroSourceRequest",
         "type": "object"
       },
       "AdminBatchDeleteRequest": {
@@ -670,6 +759,37 @@
         "title": "ApproveCreationRequest",
         "type": "object"
       },
+      "ArchiveDuplicates": {
+        "properties": {
+          "entry_ids": {
+            "items": {
+              "exclusiveMinimum": 0.0,
+              "maximum": 9.223372036854776e+18,
+              "type": "integer"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Entry Ids",
+            "type": "array",
+            "uniqueItems": true
+          },
+          "scope": {
+            "$ref": "#/components/schemas/DuplicateScope"
+          },
+          "token": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "token",
+          "entry_ids"
+        ],
+        "title": "ArchiveDuplicates",
+        "type": "object"
+      },
       "AssetAddRequest": {
         "properties": {
           "knowledge_bases": {
@@ -969,6 +1089,229 @@
         "title": "AutomationRun",
         "type": "object"
       },
+      "BankExportRequest": {
+        "additionalProperties": false,
+        "description": "The visible bank filters, without page/offset. A selection only narrows the result.",
+        "properties": {
+          "bookmarked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bookmarked"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "entry_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "exclusiveMinimum": 0.0,
+                  "type": "integer"
+                },
+                "maxItems": 500,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Ids"
+          },
+          "format": {
+            "enum": [
+              "csv",
+              "json",
+              "anki"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "is_correct": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Correct"
+          },
+          "material_id": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Material Id",
+            "type": "string"
+          },
+          "mistakes_only": {
+            "default": false,
+            "title": "Mistakes Only",
+            "type": "boolean"
+          },
+          "resolved": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved"
+          },
+          "score_trend": {
+            "anyOf": [
+              {
+                "enum": [
+                  "new",
+                  "improved",
+                  "declined",
+                  "unchanged"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "",
+                "type": "string"
+              }
+            ],
+            "default": "",
+            "title": "Score Trend"
+          },
+          "search": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Search",
+            "type": "string"
+          },
+          "sort": {
+            "default": "recent",
+            "enum": [
+              "recent",
+              "oldest"
+            ],
+            "title": "Sort",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "deep_question",
+                  "mastery_path",
+                  "immersive_reading",
+                  "book",
+                  "partner_chat",
+                  "import",
+                  "manual"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "",
+                "type": "string"
+              }
+            ],
+            "default": "",
+            "title": "Source"
+          },
+          "uncategorized": {
+            "default": false,
+            "title": "Uncategorized",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "format"
+        ],
+        "title": "BankExportRequest",
+        "type": "object"
+      },
+      "BankQuestionInput": {
+        "additionalProperties": false,
+        "description": "Editable content only. Attempt data and origin belong to the source.",
+        "properties": {
+          "correct_answer": {
+            "maxLength": 20000,
+            "title": "Correct Answer",
+            "type": "string"
+          },
+          "difficulty": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Difficulty",
+            "type": "string"
+          },
+          "explanation": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Explanation",
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 10,
+            "title": "Options",
+            "type": "object"
+          },
+          "question": {
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "question_type": {
+            "default": "short_answer",
+            "maxLength": 100,
+            "title": "Question Type",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Tags",
+            "type": "array"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "question",
+          "correct_answer"
+        ],
+        "title": "BankQuestionInput",
+        "type": "object"
+      },
       "BilingualPairingInfo": {
         "properties": {
           "pairing_id": {
@@ -1026,7 +1369,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1048,7 +1390,6 @@
             "default": [],
             "items": {
               "contentMediaType": "application/octet-stream",
-              "format": "binary",
               "type": "string"
             },
             "title": "Files",
@@ -1057,6 +1398,12 @@
           "indexing_llm": {
             "default": "",
             "title": "Indexing Llm",
+            "type": "string"
+          },
+          "indexing_overrides": {
+            "default": "",
+            "description": "Optional JSON object of LlamaIndex per-KB overrides: {\"chunk_size\", \"chunk_overlap\", \"parse_engine\"}.",
+            "title": "Indexing Overrides",
             "type": "string"
           },
           "name": {
@@ -1118,7 +1465,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1133,9 +1479,13 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
+          },
+          "skip_invalid": {
+            "default": false,
+            "title": "Skip Invalid",
+            "type": "boolean"
           },
           "target": {
             "default": "bank",
@@ -1157,7 +1507,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1173,7 +1522,6 @@
           "file": {
             "contentMediaType": "application/octet-stream",
             "description": "Raw file bytes",
-            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -1201,7 +1549,6 @@
             "anyOf": [
               {
                 "contentMediaType": "application/octet-stream",
-                "format": "binary",
                 "type": "string"
               },
               {
@@ -1218,7 +1565,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1254,7 +1600,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -1280,7 +1625,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1300,7 +1644,6 @@
           "files": {
             "items": {
               "contentMediaType": "application/octet-stream",
-              "format": "binary",
               "type": "string"
             },
             "title": "Files",
@@ -1351,7 +1694,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1366,7 +1708,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -2851,6 +3192,48 @@
         "title": "CommitRequest",
         "type": "object"
       },
+      "CompactHistoryRequest": {
+        "properties": {
+          "language": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "leaf_message_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leaf Message Id"
+          },
+          "llm_selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LLMSelection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "CompactHistoryRequest",
+        "type": "object"
+      },
       "CompilePageRequest": {
         "properties": {
           "book_id": {
@@ -3278,6 +3661,32 @@
         "title": "ConnectMarginNote4Request",
         "type": "object"
       },
+      "ConnectMcpRequest": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "repository": {
+            "default": "",
+            "maxLength": 2048,
+            "title": "Repository",
+            "type": "string"
+          },
+          "source": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "name"
+        ],
+        "title": "ConnectMcpRequest",
+        "type": "object"
+      },
       "ConnectObsidianRequest": {
         "properties": {
           "name": {
@@ -3345,6 +3754,59 @@
           "knowledge_base_id"
         ],
         "title": "ConnectWeKnoraRequest",
+        "type": "object"
+      },
+      "ContextSummaryResponse": {
+        "properties": {
+          "compacted": {
+            "title": "Compacted",
+            "type": "boolean"
+          },
+          "history_tokens": {
+            "title": "History Tokens",
+            "type": "integer"
+          },
+          "previous_history_tokens": {
+            "title": "Previous History Tokens",
+            "type": "integer"
+          },
+          "retained_messages": {
+            "title": "Retained Messages",
+            "type": "integer"
+          },
+          "summarized_messages": {
+            "title": "Summarized Messages",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "summary_up_to_msg_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary Up To Msg Id"
+          }
+        },
+        "required": [
+          "summary",
+          "summary_up_to_msg_id",
+          "compacted",
+          "retained_messages",
+          "summarized_messages",
+          "previous_history_tokens",
+          "history_tokens"
+        ],
+        "title": "ContextSummaryResponse",
         "type": "object"
       },
       "CreateBookRequest": {
@@ -4564,6 +5026,11 @@
             "title": "Applied Suggestion Ids",
             "type": "array"
           },
+          "archived": {
+            "default": false,
+            "title": "Archived",
+            "type": "boolean"
+          },
           "blocks": {
             "anyOf": [
               {
@@ -4646,6 +5113,11 @@
       },
       "DocumentSummaryResponse": {
         "properties": {
+          "archived": {
+            "default": false,
+            "title": "Archived",
+            "type": "boolean"
+          },
           "cover": {
             "default": "",
             "title": "Cover",
@@ -4769,6 +5241,121 @@
           }
         },
         "title": "DuplicateReviewStrategyRequest",
+        "type": "object"
+      },
+      "DuplicateScope": {
+        "additionalProperties": false,
+        "properties": {
+          "bookmarked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bookmarked"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "is_correct": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Correct"
+          },
+          "material_id": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Material Id",
+            "type": "string"
+          },
+          "mistakes_only": {
+            "default": false,
+            "title": "Mistakes Only",
+            "type": "boolean"
+          },
+          "resolved": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved"
+          },
+          "score_trend": {
+            "anyOf": [
+              {
+                "enum": [
+                  "new",
+                  "improved",
+                  "declined",
+                  "unchanged"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "",
+                "type": "string"
+              }
+            ],
+            "default": "",
+            "title": "Score Trend"
+          },
+          "search": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Search",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "deep_question",
+                  "mastery_path",
+                  "immersive_reading",
+                  "book",
+                  "partner_chat",
+                  "import"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "",
+                "type": "string"
+              }
+            ],
+            "default": "",
+            "title": "Source"
+          },
+          "uncategorized": {
+            "default": false,
+            "title": "Uncategorized",
+            "type": "boolean"
+          }
+        },
+        "title": "DuplicateScope",
         "type": "object"
       },
       "EditRequest": {
@@ -5476,6 +6063,81 @@
         "title": "ExportDocxRequest",
         "type": "object"
       },
+      "FeedbackDraft": {
+        "properties": {
+          "content": {
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "bug",
+              "idea",
+              "question",
+              "docs"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "language": {
+            "default": "",
+            "maxLength": 20,
+            "pattern": "^[A-Za-z-]*$",
+            "title": "Language",
+            "type": "string"
+          },
+          "page": {
+            "default": "",
+            "maxLength": 120,
+            "pattern": "^(?:/[a-z0-9/_-]*)?$",
+            "title": "Page",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "content"
+        ],
+        "title": "FeedbackDraft",
+        "type": "object"
+      },
+      "FeedbackPreview": {
+        "description": "Exactly what becomes public, plus the same report as a GitHub form.",
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "web_url": {
+            "title": "Web Url",
+            "type": "string"
+          },
+          "web_url_filled": {
+            "title": "Web Url Filled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title",
+          "body",
+          "web_url",
+          "web_url_filled"
+        ],
+        "title": "FeedbackPreview",
+        "type": "object"
+      },
       "FetchModelsPayload": {
         "properties": {
           "api_format": {
@@ -5532,6 +6194,24 @@
           }
         },
         "title": "FetchModelsPayload",
+        "type": "object"
+      },
+      "FiledIssue": {
+        "properties": {
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "url"
+        ],
+        "title": "FiledIssue",
         "type": "object"
       },
       "FootprintDay": {
@@ -5820,6 +6500,22 @@
             "title": "Last Sync Status",
             "type": "string"
           },
+          "last_sync_truncated": {
+            "default": false,
+            "title": "Last Sync Truncated",
+            "type": "boolean"
+          },
+          "last_sync_warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync Warning"
+          },
           "last_synced_at": {
             "default": "",
             "title": "Last Synced At",
@@ -6029,6 +6725,131 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HarnessSettingsUpdate": {
+        "additionalProperties": false,
+        "description": "Waits, retries and result counts that hold for every vendor.\n\nOne field per ``HARNESS_LIMIT_RANGES`` entry; one left out keeps its value.",
+        "properties": {
+          "imagegen_timeout_seconds": {
+            "anyOf": [
+              {
+                "maximum": 3600.0,
+                "minimum": 30.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imagegen Timeout Seconds"
+          },
+          "llm_chat_max_retries": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Chat Max Retries"
+          },
+          "llm_connect_timeout_seconds": {
+            "anyOf": [
+              {
+                "maximum": 300.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Connect Timeout Seconds"
+          },
+          "llm_pool_timeout_seconds": {
+            "anyOf": [
+              {
+                "maximum": 300.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Pool Timeout Seconds"
+          },
+          "llm_stream_idle_timeout_seconds": {
+            "anyOf": [
+              {
+                "maximum": 1800.0,
+                "minimum": 30.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Stream Idle Timeout Seconds"
+          },
+          "llm_task_max_retries": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Task Max Retries"
+          },
+          "llm_write_timeout_seconds": {
+            "anyOf": [
+              {
+                "maximum": 300.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Write Timeout Seconds"
+          },
+          "videogen_timeout_seconds": {
+            "anyOf": [
+              {
+                "maximum": 7200.0,
+                "minimum": 60.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Videogen Timeout Seconds"
+          },
+          "web_search_max_results": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Web Search Max Results"
+          }
+        },
+        "title": "HarnessSettingsUpdate",
+        "type": "object"
+      },
       "ImaConfigUpdate": {
         "properties": {
           "api_key": {
@@ -6233,6 +7054,47 @@
         "title": "IndexingLLMSelectionRequest",
         "type": "object"
       },
+      "IndexingParamsUpdate": {
+        "additionalProperties": false,
+        "description": "Full replacement of a KB's overrides; ``null`` fields inherit globals.",
+        "properties": {
+          "chunk_overlap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Overlap"
+          },
+          "chunk_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Size"
+          },
+          "parse_engine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parse Engine"
+          }
+        },
+        "title": "IndexingParamsUpdate",
+        "type": "object"
+      },
       "InitModulesRequest": {
         "properties": {
           "modules": {
@@ -6312,6 +7174,36 @@
         "title": "InsertBlockRequest",
         "type": "object"
       },
+      "InstallAttachedSkillRequest": {
+        "description": "One card shown by ``propose_skill_install``, confirmed by the user.",
+        "properties": {
+          "fallback_description": {
+            "default": "",
+            "maxLength": 1024,
+            "title": "Fallback Description",
+            "type": "string"
+          },
+          "folder": {
+            "default": "",
+            "maxLength": 1024,
+            "title": "Folder",
+            "type": "string"
+          },
+          "rename_to": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Rename To",
+            "type": "string"
+          },
+          "replace": {
+            "default": false,
+            "title": "Replace",
+            "type": "boolean"
+          }
+        },
+        "title": "InstallAttachedSkillRequest",
+        "type": "object"
+      },
       "InstallPayload": {
         "description": "Install a catalog entry, optionally under a different local name.",
         "properties": {
@@ -6383,6 +7275,37 @@
           "ref"
         ],
         "title": "InstallSkillRequest",
+        "type": "object"
+      },
+      "InstalledAttachedSkill": {
+        "properties": {
+          "added_to_workspace": {
+            "title": "Added To Workspace",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "skipped": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "skipped",
+          "added_to_workspace"
+        ],
+        "title": "InstalledAttachedSkill",
         "type": "object"
       },
       "InvidiousSettings": {
@@ -8953,7 +9876,8 @@
             "enum": [
               "conversation",
               "external_import",
-              "document_analysis"
+              "document_analysis",
+              "manual"
             ],
             "title": "Origin Type",
             "type": "string"
@@ -9069,7 +9993,8 @@
               "immersive_reading",
               "book",
               "partner_chat",
-              "import"
+              "import",
+              "manual"
             ],
             "title": "Source",
             "type": "string"
@@ -9437,6 +10362,69 @@
           "type"
         ],
         "title": "OutgoingAttachment",
+        "type": "object"
+      },
+      "OutlineAttempt": {
+        "properties": {
+          "execution_ended": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Ended"
+          },
+          "state": {
+            "enum": [
+              "unknown",
+              "reserved",
+              "bound",
+              "retired",
+              "turn_deleted"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "submission_id": {
+            "title": "Submission Id",
+            "type": "string"
+          },
+          "turn": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubmissionTurn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "state",
+          "submission_id"
+        ],
+        "title": "OutlineAttempt",
+        "type": "object"
+      },
+      "OutlineAttemptsResponse": {
+        "description": "Admitted runs of one outline, newest first.\n\nAn empty list is not proof that none ran. Requests still on their way and\nclients that do not name an outline are not in it.",
+        "properties": {
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/OutlineAttempt"
+            },
+            "title": "Attempts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "attempts"
+        ],
+        "title": "OutlineAttemptsResponse",
         "type": "object"
       },
       "PageChatSessionRequest": {
@@ -10095,6 +11083,27 @@
         "title": "ProbeLightRagServerRequest",
         "type": "object"
       },
+      "ProbeMcpRequest": {
+        "properties": {
+          "repository": {
+            "default": "",
+            "maxLength": 2048,
+            "title": "Repository",
+            "type": "string"
+          },
+          "source": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "ProbeMcpRequest",
+        "type": "object"
+      },
       "ProbeWeKnoraRequest": {
         "properties": {
           "api_key": {
@@ -10238,6 +11247,18 @@
               }
             ],
             "title": "Connection Id"
+          },
+          "credentials_from": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credentials From"
           },
           "extra_headers": {
             "anyOf": [
@@ -11037,6 +12058,11 @@
       },
       "RegistryEditPayload": {
         "properties": {
+          "cascade": {
+            "default": false,
+            "title": "Cascade",
+            "type": "boolean"
+          },
           "config": {
             "anyOf": [
               {
@@ -11048,6 +12074,17 @@
               }
             ],
             "title": "Config"
+          },
+          "default_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Id"
           },
           "delete": {
             "default": false,
@@ -11098,6 +12135,21 @@
               }
             ],
             "title": "Model Id"
+          },
+          "models": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Models"
           },
           "profile_id": {
             "anyOf": [
@@ -11287,6 +12339,27 @@
         "title": "RestoreBody",
         "type": "object"
       },
+      "RestoreDuplicate": {
+        "properties": {
+          "duplicate_archived_at": {
+            "exclusiveMinimum": 0.0,
+            "title": "Duplicate Archived At",
+            "type": "number"
+          },
+          "entry_id": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9.223372036854776e+18,
+            "title": "Entry Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entry_id",
+          "duplicate_archived_at"
+        ],
+        "title": "RestoreDuplicate",
+        "type": "object"
+      },
       "ResumeBookRequest": {
         "properties": {
           "book_id": {
@@ -11310,6 +12383,20 @@
           "book_id"
         ],
         "title": "ResumeBookRequest",
+        "type": "object"
+      },
+      "ResumeObjectiveRequest": {
+        "description": "``deferred_at`` from the objective report names the deferral to clear.",
+        "properties": {
+          "deferred_at": {
+            "title": "Deferred At",
+            "type": "number"
+          }
+        },
+        "required": [
+          "deferred_at"
+        ],
+        "title": "ResumeObjectiveRequest",
         "type": "object"
       },
       "ReviewCardRequest": {
@@ -12054,6 +13141,16 @@
       },
       "SessionStoreCapabilities": {
         "properties": {
+          "research_outline_guard": {
+            "default": false,
+            "title": "Research Outline Guard",
+            "type": "boolean"
+          },
+          "submission_recovery": {
+            "default": false,
+            "title": "Submission Recovery",
+            "type": "boolean"
+          },
           "submission_replacement": {
             "title": "Submission Replacement",
             "type": "boolean"
@@ -12245,6 +13342,169 @@
         "title": "SettingsProfileImportPayload",
         "type": "object"
       },
+      "ShareCard": {
+        "description": "The catalog entry as its author approved it.",
+        "properties": {
+          "category": {
+            "enum": [
+              "academics",
+              "skills-interests",
+              "educators",
+              "companions"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "license": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "License",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "name_zh": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Name Zh",
+            "type": "string"
+          },
+          "summaries": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Summaries",
+            "type": "object"
+          },
+          "summary": {
+            "maxLength": 600,
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "summary",
+          "category",
+          "license"
+        ],
+        "title": "ShareCard",
+        "type": "object"
+      },
+      "ShareReview": {
+        "description": "What sharing would publish, and what stands in the way.",
+        "properties": {
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "fits": {
+            "title": "Fits",
+            "type": "boolean"
+          },
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "left_out": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Left Out",
+            "type": "array"
+          },
+          "license": {
+            "title": "License",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "files",
+          "left_out",
+          "keys",
+          "origin",
+          "license",
+          "fits"
+        ],
+        "title": "ShareReview",
+        "type": "object"
+      },
+      "ShareSuggestion": {
+        "description": "A first version of the entry, for its author to check and change.",
+        "properties": {
+          "category": {
+            "default": "",
+            "title": "Category",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          },
+          "name_zh": {
+            "default": "",
+            "title": "Name Zh",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "summaries": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Summaries",
+            "type": "object"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "title": "ShareSuggestion",
+        "type": "object"
+      },
       "SidebarDescriptionUpdate": {
         "properties": {
           "description": {
@@ -12432,6 +13692,36 @@
         "title": "SoulUpdateBody",
         "type": "object"
       },
+      "SourceSyncResponse": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "source_count": {
+            "title": "Source Count",
+            "type": "integer"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          }
+        },
+        "required": [
+          "task_id",
+          "source_count",
+          "message"
+        ],
+        "title": "SourceSyncResponse",
+        "type": "object"
+      },
       "StarterPrompt": {
         "additionalProperties": false,
         "properties": {
@@ -12579,6 +13869,98 @@
         "title": "SubmissionReplacementResponse",
         "type": "object"
       },
+      "SubmissionStatusResponse": {
+        "description": "What the server knows about one request that writes no user row.\n\n``unknown`` and ``reserved`` do not mean that it will not start: it can\nstill arrive. ``retired`` can no longer start. ``turn_deleted`` did run, and\nits record was deleted afterwards.",
+        "properties": {
+          "execution_ended": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Ended"
+          },
+          "state": {
+            "enum": [
+              "unknown",
+              "reserved",
+              "bound",
+              "retired",
+              "turn_deleted"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "turn": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubmissionTurn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "SubmissionStatusResponse",
+        "type": "object"
+      },
+      "SubmissionTurn": {
+        "properties": {
+          "assistant_message_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assistant Message Id"
+          },
+          "failure_code": {
+            "default": "",
+            "title": "Failure Code",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "SubmissionTurn",
+        "type": "object"
+      },
+      "SuggestCardRequest": {
+        "properties": {
+          "language": {
+            "default": "en",
+            "maxLength": 20,
+            "pattern": "^[A-Za-z-]*$",
+            "title": "Language",
+            "type": "string"
+          }
+        },
+        "title": "SuggestCardRequest",
+        "type": "object"
+      },
       "SupplementRequest": {
         "properties": {
           "book_id": {
@@ -12643,6 +14025,17 @@
           "max_file_size_bytes": {
             "title": "Max File Size Bytes",
             "type": "integer"
+          },
+          "parse_engine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parse Engine"
           }
         },
         "required": [
@@ -13907,6 +15300,33 @@
             "default": null,
             "title": "Reply Language Override"
           },
+          "research_outline_message_id": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Research Outline Message Id"
+          },
+          "research_restart_of": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Research Restart Of"
+          },
           "selection_tutor_context": {
             "anyOf": [
               {
@@ -14578,6 +15998,11 @@
       },
       "UpdateDocumentRequest": {
         "properties": {
+          "archived": {
+            "default": false,
+            "title": "Archived",
+            "type": "boolean"
+          },
           "blocks": {
             "anyOf": [
               {
@@ -15361,7 +16786,8 @@
             "enum": [
               "conversation",
               "external_import",
-              "document_analysis"
+              "document_analysis",
+              "manual"
             ],
             "title": "Origin Type",
             "type": "string"
@@ -15429,7 +16855,8 @@
               "immersive_reading",
               "book",
               "partner_chat",
-              "import"
+              "import",
+              "manual"
             ],
             "title": "Source",
             "type": "string"
@@ -15703,6 +17130,41 @@
           "created_at"
         ],
         "title": "UserInfo",
+        "type": "object"
+      },
+      "UserProfile": {
+        "description": "What the reader says about themselves; reaches the system prompt.",
+        "properties": {
+          "bio": {
+            "default": "",
+            "maxLength": 160,
+            "title": "Bio",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "maxLength": 32,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "title": "UserProfile",
+        "type": "object"
+      },
+      "UserProfileResponse": {
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "UserProfileResponse",
         "type": "object"
       },
       "ValidationError": {
@@ -16319,6 +17781,169 @@
           "article_path"
         ],
         "title": "ZimArticleImportRequest",
+        "type": "object"
+      },
+      "ZoteroCollectionInfo": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parent_key": {
+            "default": "",
+            "title": "Parent Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name"
+        ],
+        "title": "ZoteroCollectionInfo",
+        "type": "object"
+      },
+      "ZoteroConfigInfo": {
+        "properties": {
+          "api_key_set": {
+            "default": false,
+            "title": "Api Key Set",
+            "type": "boolean"
+          },
+          "configured": {
+            "default": false,
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "user_id": {
+            "default": "",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "title": "ZoteroConfigInfo",
+        "type": "object"
+      },
+      "ZoteroConfigUpdate": {
+        "description": "Account-level Zotero credentials (omitted fields stay unchanged).",
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "title": "ZoteroConfigUpdate",
+        "type": "object"
+      },
+      "ZoteroSourceInfo": {
+        "properties": {
+          "added_at": {
+            "default": "",
+            "title": "Added At",
+            "type": "string"
+          },
+          "collection_key": {
+            "default": "",
+            "title": "Collection Key",
+            "type": "string"
+          },
+          "collection_name": {
+            "default": "",
+            "title": "Collection Name",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "files_synced": {
+            "default": 0,
+            "title": "Files Synced",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_sync_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync Error"
+          },
+          "last_sync_status": {
+            "default": "pending",
+            "title": "Last Sync Status",
+            "type": "string"
+          },
+          "last_sync_truncated": {
+            "default": false,
+            "title": "Last Sync Truncated",
+            "type": "boolean"
+          },
+          "last_sync_warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync Warning"
+          },
+          "last_synced_at": {
+            "default": "",
+            "title": "Last Synced At",
+            "type": "string"
+          },
+          "last_synced_version": {
+            "default": 0,
+            "title": "Last Synced Version",
+            "type": "integer"
+          },
+          "library_id": {
+            "title": "Library Id",
+            "type": "string"
+          },
+          "library_type": {
+            "default": "user",
+            "title": "Library Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "library_id"
+        ],
+        "title": "ZoteroSourceInfo",
         "type": "object"
       },
       "deeptutor__api__routers__book__ProgressRequest": {
@@ -24331,9 +25956,20 @@
     },
     "/api/documents": {
       "get": {
-        "description": "List all Co-Writer documents (summary view, sorted by recency).",
+        "description": "List Co-Writer documents (summary view, sorted by recency).\n\n``q`` keeps the pages whose title or full text contains it.",
         "operationId": "list_documents_api_documents_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
+          },
           {
             "in": "header",
             "name": "Authorization",
@@ -26449,6 +28085,414 @@
         ]
       }
     },
+    "/api/feedback/github": {
+      "delete": {
+        "operationId": "disconnect_github_api_feedback_github_delete",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disconnect Github",
+        "tags": [
+          "feedback"
+        ]
+      },
+      "get": {
+        "operationId": "github_status_api_feedback_github_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Github Status",
+        "tags": [
+          "feedback"
+        ]
+      }
+    },
+    "/api/feedback/github/connect": {
+      "post": {
+        "operationId": "connect_github_api_feedback_github_connect_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Connect Github",
+        "tags": [
+          "feedback"
+        ]
+      }
+    },
+    "/api/feedback/github/poll": {
+      "post": {
+        "operationId": "poll_github_api_feedback_github_poll_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Poll Github",
+        "tags": [
+          "feedback"
+        ]
+      }
+    },
+    "/api/feedback/issues": {
+      "post": {
+        "operationId": "file_feedback_api_feedback_issues_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiledIssue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "File Feedback",
+        "tags": [
+          "feedback"
+        ]
+      }
+    },
+    "/api/feedback/preview": {
+      "post": {
+        "operationId": "preview_feedback_api_feedback_preview_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Feedback",
+        "tags": [
+          "feedback"
+        ]
+      }
+    },
     "/api/file-preview/pdf": {
       "get": {
         "description": "Render a file URL that this same authenticated user could open.",
@@ -26902,7 +28946,7 @@
     },
     "/api/knowledge-bases/configs": {
       "get": {
-        "description": "Get all knowledge base configurations from centralized config file.",
+        "description": "Get public configuration for the current workspace.",
         "operationId": "get_all_kb_configs_api_knowledge_bases_configs_get",
         "parameters": [
           {
@@ -27397,6 +29441,79 @@
           }
         },
         "summary": "Connect Marginnote4",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/api/knowledge-bases/connect-mcp": {
+      "post": {
+        "operationId": "connect_mcp_route_api_knowledge_bases_connect_mcp_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectMcpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Connect Mcp Route",
         "tags": [
           "knowledge-bases"
         ]
@@ -28145,6 +30262,69 @@
         ]
       }
     },
+    "/api/knowledge-bases/mcp-sources": {
+      "get": {
+        "operationId": "list_mcp_sources_api_knowledge_bases_mcp_sources_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Mcp Sources",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
     "/api/knowledge-bases/probe-folder": {
       "post": {
         "description": "Inspect a local folder for a ready engine index before linking it.\n\nReturns the probe verdict (ready index? embedding compatible? warnings?) so\nthe UI can present and confirm before any registration happens. Does not\ncreate a knowledge base.",
@@ -28440,6 +30620,79 @@
           }
         },
         "summary": "Probe Lightrag Server Route",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/api/knowledge-bases/probe-mcp": {
+      "post": {
+        "operationId": "probe_mcp_route_api_knowledge_bases_probe_mcp_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProbeMcpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Probe Mcp Route",
         "tags": [
           "knowledge-bases"
         ]
@@ -29843,9 +32096,41 @@
     },
     "/api/knowledge-bases/supported-file-types": {
       "get": {
-        "description": "Return the current upload policy so the web client stays in sync.",
+        "description": "Return the upload policy so the web client stays in sync.\n\n``parse_engine`` asks about a KB about to be created with that parser;\n``kb_name`` asks about adding files to an existing one.",
         "operationId": "get_supported_file_types_api_knowledge_bases_supported_file_types_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "parse_engine",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Parse Engine"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kb_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kb Name"
+            }
+          },
           {
             "in": "header",
             "name": "Authorization",
@@ -29975,6 +32260,240 @@
           }
         },
         "summary": "Stream Task Logs",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/api/knowledge-bases/zotero/collections": {
+      "get": {
+        "description": "Fetch available collections for the configured Zotero user or group library.",
+        "operationId": "list_zotero_collections_api_knowledge_bases_zotero_collections_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "library_type",
+            "required": false,
+            "schema": {
+              "default": "user",
+              "enum": [
+                "user",
+                "group"
+              ],
+              "title": "Library Type",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "library_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Library Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ZoteroCollectionInfo"
+                  },
+                  "title": "Response List Zotero Collections Api Knowledge Bases Zotero Collections Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Zotero Collections",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/api/knowledge-bases/zotero/config": {
+      "get": {
+        "description": "Read account-level Zotero credentials (API key redacted to a boolean).",
+        "operationId": "get_zotero_config_api_knowledge_bases_zotero_config_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZoteroConfigInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Zotero Config",
+        "tags": [
+          "knowledge-bases"
+        ]
+      },
+      "put": {
+        "description": "Persist account-level Zotero User ID and API key in runtime settings.",
+        "operationId": "update_zotero_config_api_knowledge_bases_zotero_config_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZoteroConfigUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZoteroConfigInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Zotero Config",
         "tags": [
           "knowledge-bases"
         ]
@@ -30126,7 +32645,7 @@
     },
     "/api/knowledge-bases/{kb_name}/config": {
       "get": {
-        "description": "Get configuration for a specific knowledge base.",
+        "description": "Read the resolved library, including explicitly shared knowledge bases.",
         "operationId": "get_kb_config_api_knowledge_bases__kb_name__config_get",
         "parameters": [
           {
@@ -30197,7 +32716,7 @@
         ]
       },
       "put": {
-        "description": "Update configuration for a specific knowledge base.",
+        "description": "Accept partial edits and unchanged fields echoed by legacy clients.",
         "operationId": "update_kb_config_api_knowledge_bases__kb_name__config_put",
         "parameters": [
           {
@@ -31096,6 +33615,160 @@
           }
         },
         "summary": "List Ima Kb Files",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/api/knowledge-bases/{kb_name}/indexing-params": {
+      "get": {
+        "description": "Per-KB chunking/parsing overrides plus effective and published values.",
+        "operationId": "get_kb_indexing_params_api_knowledge_bases__kb_name__indexing_params_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kb_name",
+            "required": true,
+            "schema": {
+              "title": "Kb Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Kb Indexing Params",
+        "tags": [
+          "knowledge-bases"
+        ]
+      },
+      "put": {
+        "description": "Save overrides. Existing indexes keep their parameters until re-indexed;\n``reindex_recommended`` tells the client to offer a rebuild.",
+        "operationId": "update_kb_indexing_params_api_knowledge_bases__kb_name__indexing_params_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kb_name",
+            "required": true,
+            "schema": {
+              "title": "Kb Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndexingParamsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Kb Indexing Params",
         "tags": [
           "knowledge-bases"
         ]
@@ -32261,6 +34934,7 @@
     },
     "/api/knowledge-bases/{kb_name}/sync-github": {
       "post": {
+        "description": "Queue enabled GitHub sources. Follow task_id via progress or the task stream.",
         "operationId": "sync_github_sources_api_knowledge_bases__kb_name__sync_github_post",
         "parameters": [
           {
@@ -32309,7 +34983,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SourceSyncResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -32333,7 +35009,7 @@
     },
     "/api/knowledge-bases/{kb_name}/sync-web": {
       "post": {
-        "description": "Run one bounded crawl-and-sync pass for every enabled web source.",
+        "description": "Queue enabled web sources. Follow task_id via progress or the task stream.",
         "operationId": "sync_web_sources_api_knowledge_bases__kb_name__sync_web_post",
         "parameters": [
           {
@@ -32382,7 +35058,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SourceSyncResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -32399,6 +35077,81 @@
           }
         },
         "summary": "Sync Web Sources",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/api/knowledge-bases/{kb_name}/sync-zotero": {
+      "post": {
+        "description": "Queue enabled Zotero sources. Follow task_id via progress or the task stream.",
+        "operationId": "sync_zotero_sources_api_knowledge_bases__kb_name__sync_zotero_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kb_name",
+            "required": true,
+            "schema": {
+              "title": "Kb Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceSyncResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync Zotero Sources",
         "tags": [
           "knowledge-bases"
         ]
@@ -33332,6 +36085,249 @@
           }
         },
         "summary": "Get Web Sources",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/api/knowledge-bases/{kb_name}/zotero-source": {
+      "post": {
+        "operationId": "add_zotero_source_api_knowledge_bases__kb_name__zotero_source_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kb_name",
+            "required": true,
+            "schema": {
+              "title": "Kb Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddZoteroSourceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZoteroSourceInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Zotero Source",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/api/knowledge-bases/{kb_name}/zotero-source/{source_id}": {
+      "delete": {
+        "operationId": "remove_zotero_source_api_knowledge_bases__kb_name__zotero_source__source_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kb_name",
+            "required": true,
+            "schema": {
+              "title": "Kb Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Zotero Source",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/api/knowledge-bases/{kb_name}/zotero-sources": {
+      "get": {
+        "operationId": "get_zotero_sources_api_knowledge_bases__kb_name__zotero_sources_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kb_name",
+            "required": true,
+            "schema": {
+              "title": "Kb Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ZoteroSourceInfo"
+                  },
+                  "title": "Response Get Zotero Sources Api Knowledge Bases  Kb Name  Zotero Sources Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Zotero Sources",
         "tags": [
           "knowledge-bases"
         ]
@@ -36510,6 +39506,98 @@
           }
         },
         "summary": "Set Learner Override",
+        "tags": [
+          "mastery-path"
+        ]
+      }
+    },
+    "/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/resume": {
+      "post": {
+        "description": "Clear one deferral so the objective returns to the normal order.",
+        "operationId": "resume_learner_objective_api_mastery_paths_topics__path_id__objectives__kp_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "path_id",
+            "required": true,
+            "schema": {
+              "title": "Path Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kp_id",
+            "required": true,
+            "schema": {
+              "title": "Kp Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeObjectiveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume Learner Objective",
         "tags": [
           "mastery-path"
         ]
@@ -48831,7 +51919,8 @@
                     "immersive_reading",
                     "book",
                     "partner_chat",
-                    "import"
+                    "import",
+                    "manual"
                   ],
                   "type": "string"
                 },
@@ -49139,7 +52228,8 @@
               "enum": [
                 "conversation",
                 "external_import",
-                "document_analysis"
+                "document_analysis",
+                "manual"
               ],
               "title": "Origin Type",
               "type": "string"
@@ -49866,6 +52956,356 @@
         ]
       }
     },
+    "/api/question-notebook/practice/duplicates/archive": {
+      "post": {
+        "operationId": "archive_duplicates_api_question_notebook_practice_duplicates_archive_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveDuplicates"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Duplicates",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/duplicates/archived": {
+      "get": {
+        "operationId": "archived_duplicates_api_question_notebook_practice_duplicates_archived_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archived Duplicates",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/duplicates/preview": {
+      "post": {
+        "operationId": "preview_duplicates_api_question_notebook_practice_duplicates_preview_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuplicateScope"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Duplicates",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/duplicates/restore": {
+      "post": {
+        "operationId": "restore_duplicate_api_question_notebook_practice_duplicates_restore_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreDuplicate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Duplicate",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/export": {
+      "post": {
+        "operationId": "export_bank_api_question_notebook_practice_export_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Bank",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
     "/api/question-notebook/practice/import/commit": {
       "post": {
         "operationId": "import_commit_api_question_notebook_practice_import_commit_post",
@@ -50089,6 +53529,81 @@
         ]
       }
     },
+    "/api/question-notebook/practice/questions": {
+      "post": {
+        "operationId": "create_question_api_question_notebook_practice_questions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankQuestionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookEntryItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Question",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
     "/api/question-notebook/practice/questions/{entry_id}": {
       "get": {
         "operationId": "practice_question_api_question_notebook_practice_questions__entry_id__get",
@@ -50161,6 +53676,88 @@
         "tags": [
           "practice"
         ]
+      },
+      "put": {
+        "operationId": "edit_question_api_question_notebook_practice_questions__entry_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "title": "Entry Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankQuestionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookEntryItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Question",
+        "tags": [
+          "practice"
+        ]
       }
     },
     "/api/question-notebook/practice/questions/{entry_id}/check": {
@@ -50174,6 +53771,16 @@
             "schema": {
               "title": "Entry Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "question_bank",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Question Bank",
+              "type": "boolean"
             }
           },
           {
@@ -50256,6 +53863,16 @@
             "schema": {
               "title": "Entry Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "question_bank",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Question Bank",
+              "type": "boolean"
             }
           },
           {
@@ -50367,6 +53984,23 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mastery_path_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mastery Path Id"
             }
           },
           {
@@ -55894,6 +59528,100 @@
         ]
       }
     },
+    "/api/sessions/{session_id}/attachments/{attachment_id}/skill": {
+      "post": {
+        "description": "Install a skill the user attached to this conversation into their library.\n\nThe bytes come from the stored attachment, never from the request, and an\nexisting skill of the same name is only replaced when ``replace`` is set.",
+        "operationId": "install_skill_from_attachment_api_sessions__session_id__attachments__attachment_id__skill_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attachment_id",
+            "required": true,
+            "schema": {
+              "title": "Attachment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallAttachedSkillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstalledAttachedSkill"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Install Skill From Attachment",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
     "/api/sessions/{session_id}/branch-selection": {
       "put": {
         "operationId": "update_branch_selection_api_sessions__session_id__branch_selection_put",
@@ -55971,6 +59699,182 @@
           }
         },
         "summary": "Update Branch Selection",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/api/sessions/{session_id}/compact": {
+      "post": {
+        "description": "Summarize older turns, leaving the newest exchange and all source rows intact.",
+        "operationId": "compact_session_history_api_sessions__session_id__compact_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompactHistoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContextSummaryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compact Session History",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/api/sessions/{session_id}/context-summary": {
+      "get": {
+        "description": "Inspect the selected branch without running a model or modifying history.",
+        "operationId": "get_context_summary_api_sessions__session_id__context_summary_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "leaf_message_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Leaf Message Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContextSummaryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Context Summary",
         "tags": [
           "sessions"
         ]
@@ -56690,6 +60594,263 @@
           }
         },
         "summary": "Restore Session",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/api/sessions/{session_id}/submissions": {
+      "get": {
+        "description": "Read-only: lets a device without a local record find an outline's runs.",
+        "operationId": "outline_attempts_api_sessions__session_id__submissions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "outline_message_id",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Outline Message Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutlineAttemptsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Outline Attempts",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/api/sessions/{session_id}/submissions/{submission_id}": {
+      "get": {
+        "description": "Read-only: never starts, fences or cancels the request.",
+        "operationId": "submission_status_api_sessions__session_id__submissions__submission_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Submission Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmissionStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submission Status",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/api/sessions/{session_id}/submissions/{submission_id}/retire": {
+      "post": {
+        "description": "Fence a request that has no turn. One that has a turn is left running.",
+        "operationId": "retire_submission_api_sessions__session_id__submissions__submission_id__retire_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Submission Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmissionStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retire Submission",
         "tags": [
           "sessions"
         ]
@@ -58791,6 +62952,140 @@
           }
         },
         "summary": "Fetch Models From Provider",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/harness": {
+      "get": {
+        "operationId": "get_harness_settings_api_settings_harness_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Harness Settings",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "operationId": "update_harness_settings_api_settings_harness_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HarnessSettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Harness Settings",
         "tags": [
           "settings"
         ]
@@ -62719,6 +67014,144 @@
         ]
       }
     },
+    "/api/settings/user-profile": {
+      "get": {
+        "operationId": "read_user_profile_api_settings_user_profile_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserProfileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read User Profile",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "operationId": "update_user_profile_api_settings_user_profile_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserProfile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserProfileResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update User Profile",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
     "/api/settings/video-learning": {
       "get": {
         "operationId": "get_video_learning_settings_api_settings_video_learning_get",
@@ -66266,6 +70699,94 @@
         ]
       }
     },
+    "/api/skills/hub/lesson": {
+      "get": {
+        "description": "HTML of one EduHub interactive lesson.\n\nCommunity code: the web app must only run it in a sandboxed frame, so it is\nreturned as JSON and never served as a document on this origin.",
+        "operationId": "hub_lesson_api_skills_hub_lesson_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "title": "Owner",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Hub Lesson Api Skills Hub Lesson Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Hub Lesson",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
     "/api/skills/install": {
       "post": {
         "description": "Import a hub skill (e.g. from EduHub) into the caller's own skill layer.\n\nLands the package in the same per-user dir that ``/create`` writes to, so\nthe imported skill shows up in this user's Skills list. The install gate\n(``suspicious`` verdict abort, safe extraction, ``always`` stripping)\nlives in :func:`deeptutor.services.skill.hub.install_from_hub`.",
@@ -66963,6 +71484,249 @@
           }
         },
         "summary": "Update Skill",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/api/skills/{name}/share": {
+      "get": {
+        "description": "What sharing would publish. Nothing leaves this installation.",
+        "operationId": "review_skill_share_api_skills__name__share_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareReview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Skill Share",
+        "tags": [
+          "skills"
+        ]
+      },
+      "post": {
+        "description": "Publish the skill for review, under the connected GitHub name.",
+        "operationId": "share_skill_to_eduhub_api_skills__name__share_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareCard"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiledIssue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Share Skill To Eduhub",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/api/skills/{name}/share/suggest": {
+      "post": {
+        "description": "Let the user's model write a first version of the catalog entry.",
+        "operationId": "suggest_skill_card_api_skills__name__share_suggest_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestCardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareSuggestion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Suggest Skill Card",
         "tags": [
           "skills"
         ]

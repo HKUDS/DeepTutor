@@ -23,6 +23,7 @@ from deeptutor.services.voice.adapters.openai_compat import (
     OpenAICompatTTSAdapter,
     OpenRouterTTSAdapter,
 )
+from deeptutor.services.voice.adapters.openai_realtime import OpenAITTSAdapter
 from deeptutor.services.voice.adapters.volcengine import VolcengineSTTAdapter, VolcengineTTSAdapter
 from deeptutor.services.voice.adapters.xai import XaiSTTAdapter, XaiTTSAdapter
 from deeptutor.services.voice.base import BaseSTTAdapter, BaseTTSAdapter, VoiceProviderError
@@ -31,6 +32,7 @@ TTS_ADAPTERS: dict[str, BaseTTSAdapter] = {
     "mimo_tts": MiMoTTSAdapter(),
     "minimax": MiniMaxTTSAdapter(),
     "volcengine": VolcengineTTSAdapter(),
+    "openai_tts": OpenAITTSAdapter(),
     "openai_compat": OpenAICompatTTSAdapter(),
     "openrouter_tts": OpenRouterTTSAdapter(),
     "dashscope": DashScopeTTSAdapter(),

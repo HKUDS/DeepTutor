@@ -6,6 +6,12 @@ import sqlite3
 import pytest
 
 from deeptutor.services.session import get_sqlite_session_store
+from deeptutor.services.session.protocol import (
+    HIDDEN_SUBMISSION_PREFIX,
+    ResearchAttempt,
+    ResearchOutlineRejected,
+    SubmissionNotFound,
+)
 from deeptutor.services.workspace.context import workspace_context
 from deeptutor.services.workspace.data_migration import migrate_data
 from deeptutor.services.workspace.session_transfer import _conflicts
@@ -60,3 +66,42 @@ def test_conflict_check_quotes_legacy_unique_column_names():
         assert _conflicts(conn, "SELECT id FROM selected_sessions") == [
             "Destination conflict in sessions: legacy\"key='shared'."
         ]
+
+
+@pytest.mark.asyncio
+async def test_move_keeps_admitted_and_fenced_submissions(account):
+    """A moved conversation still knows which requests ran and which may not."""
+    target = account.create_workspace("Destination")["workspace_id"]
+    digest = f"{HIDDEN_SUBMISSION_PREFIX}digest"
+    with workspace_context():
+        store = get_sqlite_session_store()
+        session = await store.create_session("Research")
+        await store.reserve_submission("ran", digest, session["id"])
+        outline = await store.add_message(session["id"], "assistant", "Outline")
+        turn = await store.begin_turn(
+            session["id"], submission_id="ran", research_attempt=ResearchAttempt(outline)
+        )
+        await store.update_turn_status(turn["id"], "completed")
+        await store.reserve_submission("waiting", digest, session["id"])
+        await store.retire_submission(session["id"], "withdrawn")
+
+    migrate_data("", target, ["chat"])
+
+    with workspace_context(target):
+        moved = get_sqlite_session_store()
+        bound = await moved.submission_status(session["id"], "ran")
+        assert (bound["state"], bound["turn"]["id"]) == ("bound", turn["id"])
+        assert (await moved.submission_status(session["id"], "waiting"))["state"] == "reserved"
+        assert (await moved.submission_status(session["id"], "withdrawn"))["state"] == "retired"
+        with pytest.raises(RuntimeError, match="withdrawn"):
+            await moved.reserve_submission("withdrawn", digest, session["id"])
+        assert await moved.reserve_submission("ran", digest, session["id"]) == session["id"]
+        attempts = await moved.outline_attempts(session["id"], outline)
+        assert [row["submission_id"] for row in attempts] == ["ran"]
+        with pytest.raises(ResearchOutlineRejected):
+            await moved.begin_turn(
+                session["id"], submission_id="waiting", research_attempt=ResearchAttempt(outline)
+            )
+    with workspace_context():
+        with pytest.raises(SubmissionNotFound):
+            await get_sqlite_session_store().submission_status(session["id"], "ran")

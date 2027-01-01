@@ -101,6 +101,30 @@ def test_schedule_rejects_out_of_range_interval(client) -> None:
     assert response.status_code == 422
 
 
+@pytest.mark.parametrize("max_depth", [0, 6, 10])
+def test_add_web_source_reports_an_out_of_range_depth(client, max_depth: int) -> None:
+    test_client, manager = client
+    response = test_client.post(
+        "/api/knowledge-bases/kb/web-source",
+        json={"url": "https://example.invalid/", "max_depth": max_depth},
+    )
+    assert response.status_code == 422
+    # A list, not a string: clients have to unpack it to show a message.
+    assert [error["loc"] for error in response.json()["detail"]] == [["body", "max_depth"]]
+    assert manager.get_web_sources("kb") == []
+
+
+@pytest.mark.parametrize("max_depth", [1, 5])
+def test_add_web_source_accepts_the_depth_bounds(client, max_depth: int) -> None:
+    test_client, _manager = client
+    response = test_client.post(
+        "/api/knowledge-bases/kb/web-source",
+        json={"url": "https://example.invalid/", "max_depth": max_depth},
+    )
+    assert response.status_code == 200
+    assert response.json()["max_depth"] == max_depth
+
+
 def test_web_source_pairings_api(client) -> None:
     test_client, manager = client
     source = manager.add_web_source("kb", "https://example.com/docs/")

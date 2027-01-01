@@ -44,10 +44,13 @@ export function useWorkspaceMenuHost(): {
 export function WorkspaceMenu({
   collection,
   sections,
+  mobileItems,
 }: {
   /** What acts on the whole collection; always first. */
   collection: WorkspaceMenuItem[];
   sections: WorkspaceMenuSections;
+  /** Toolbar actions that only live in the menu below `md`. */
+  mobileItems?: WorkspaceMenuItem[];
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -74,7 +77,7 @@ export function WorkspaceMenu({
         <button
           type="button"
           onClick={() => setOpen((current) => !current)}
-          className="flex size-7 items-center justify-center rounded-md text-[var(--muted-foreground)] transition hover:bg-[var(--muted)]"
+          className="flex size-10 items-center justify-center rounded-md text-[var(--muted-foreground)] transition hover:bg-[var(--muted)] md:size-7"
           aria-label={t("More")}
           aria-haspopup="menu"
           aria-expanded={open}
@@ -123,6 +126,34 @@ export function WorkspaceMenu({
                 </div>
               );
             })}
+            {mobileItems?.length ? (
+              <div className="md:hidden">
+                {groups.some(([, , items]) => items?.length) && (
+                  <div
+                    className="mx-1.5 my-1 h-px bg-[var(--border)]"
+                    aria-hidden
+                  />
+                )}
+                <p className="px-2.5 pb-0.5 pt-1.5 text-[10.5px] font-medium text-[var(--muted-foreground)]">
+                  {t("Tools")}
+                </p>
+                {mobileItems.map((item) => (
+                  <MenuItem
+                    key={item.key}
+                    icon={item.icon}
+                    label={item.label}
+                    hint={item.hint}
+                    active={item.active}
+                    spinning={item.spinning}
+                    disabled={item.disabled}
+                    onClick={() => {
+                      if (item.active === undefined) setOpen(false);
+                      item.onSelect();
+                    }}
+                  />
+                ))}
+              </div>
+            ) : null}
           </div>
         </>
       )}

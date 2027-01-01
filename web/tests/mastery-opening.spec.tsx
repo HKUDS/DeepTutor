@@ -81,15 +81,18 @@ const topic = (pathId: string) => ({
 function Harness({
   pathId,
   sessionId,
+  reviewFolder,
 }: {
   pathId: string;
   sessionId?: string;
+  reviewFolder?: string;
 }) {
   const { state, sendMessage } = useChatStateAdapter();
   const session = useMasteryStudySession(
     pathId,
     sessionId,
-    "outline",
+    reviewFolder ? "review" : "outline",
+    reviewFolder,
   );
   const submit = useCallback(
     (content: string) => {
@@ -116,7 +119,7 @@ function Harness({
     sessionLoading: session.sessionLoading,
     sessionError: session.sessionError,
     sessionMode: session.sessionMode,
-    openingMode: sessionId ? null : "outline",
+    openingMode: sessionId ? null : reviewFolder ? "review" : "outline",
     isStreaming: state.isStreaming,
     submit,
   });
@@ -126,6 +129,7 @@ function Harness({
         {String(session.sessionLoading)}
       </span>
       <span data-testid="error">{session.sessionError}</span>
+      <span data-testid="module-check">{String(session.isModuleCheckSession)}</span>
       <span data-testid="server-id">{state.sessionId ?? "none"}</span>
     </>
   );
@@ -181,6 +185,21 @@ describe("mastery opening binding", () => {
       ),
     );
     expect(starts()).toHaveLength(1);
+  });
+
+  it("retains the review folder when the draft binds to its session", async () => {
+    mocks.topic.mockResolvedValue(topic("p1"));
+    render(
+      <ChatStateAdapterProvider>
+        <Harness pathId="p1" reviewFolder="f-math" />
+      </ChatStateAdapterProvider>,
+    );
+    await waitFor(() => expect(starts()).toHaveLength(1));
+    expect(starts()[0]).toMatchObject({ mastery_session_mode: "review", mastery_path_id: "p1" });
+    await act(async () => mocks.emit?.({ type: "session", metadata: { session_id: "s1" } }));
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith(
+      "/learning/mastery/p1/sessions/s1?review_folder=f-math", { scroll: false },
+    ));
   });
 
   it("ignores a delayed topic after switching paths", async () => {
@@ -251,6 +270,39 @@ describe("mastery opening binding", () => {
       "session_saved",
     );
     expect(starts()).toHaveLength(0);
+  });
+
+  it("identifies a historical module check from its session after a newer check starts", async () => {
+    const pathId = "topic_created";
+    mocks.topic.mockResolvedValue({
+      ...topic(pathId),
+      module_checks: [{ session_id: "latest_check" }],
+    });
+    mocks.sessions.mockResolvedValue([
+      { session_id: "previous_check", is_module_check: true },
+      { session_id: "latest_check", is_module_check: true },
+      { session_id: "ordinary_review" },
+    ]);
+    mocks.getSession.mockImplementation(async (sessionId: string) => ({
+      session_id: sessionId,
+      messages: [],
+      preferences: {
+        workspace_mode: "mastery_path",
+        mastery_path_id: pathId,
+        mastery_session_mode: "review",
+      },
+    }));
+    const rendered = render(view(pathId, "previous_check"));
+    await waitFor(() =>
+      expect(screen.getByTestId("module-check")).toHaveTextContent("true"),
+    );
+
+    rendered.rerender(view(pathId, "ordinary_review"));
+    await waitFor(() =>
+      expect(screen.getByTestId("loading")).toHaveTextContent("false"),
+    );
+    expect(screen.getByTestId("server-id")).toHaveTextContent("ordinary_review");
+    expect(screen.getByTestId("module-check")).toHaveTextContent("false");
   });
 
   it("refreshes the learning map without reloading an existing conversation", async () => {
