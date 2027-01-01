@@ -233,6 +233,17 @@ End $z$.`} />)
   expect(textFromDomSelection(document.getSelection(), true)).toContain('oot\t$\\sqrt{x}$\nEmpty')
 })
 
+it('keeps the empty first and last cells in a partial table plain-text selection', () => {
+  const { container } = render(<RichMarkdownRenderer enableMath content={`| A | B | C |
+| --- | --- | --- |
+| | $x^2$ | tail |
+| | Last | |`} />)
+  const range = document.createRange()
+  range.selectNodeContents(container.querySelector('tbody')!)
+  expect(encode(range).custom).toBeNull()
+  expect(textFromDomSelection(document.getSelection(), true)).toBe('\t$x^2$\ttail\n\tLast\t')
+})
+
 it('keeps a selected multiline display formula whole', () => {
   const root = renderMath(display)
   const range = document.createRange()

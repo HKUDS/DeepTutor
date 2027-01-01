@@ -888,7 +888,13 @@ export default function NoteEditor({
                 content: {
                   type: 'tableContent',
                   headerRows: 1,
-                  rows: block.rows.map(row => ({ cells: row.map(inline) })),
+                  rows: block.rows.map(row => ({
+                    cells: block.alignments ? row.map((parts, column) => ({
+                      type: 'tableCell' as const,
+                      props: { textAlignment: block.alignments?.[column] ?? 'left' },
+                      content: inline(parts),
+                    })) : row.map(inline),
+                  })),
                 },
               }
           }

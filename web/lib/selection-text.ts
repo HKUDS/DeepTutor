@@ -16,9 +16,10 @@ export function normalizeSelectedText(value: string, preserveTabs = false): stri
     .replace(/\r\n?/g, "\n")
     .replace(preserveTabs ? /[\f\v ]+/g : /[\t\f\v ]+/g, " ")
     .replace(/ *\n */g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-  return truncateAtCodePointBoundary(normalized, MAX_SELECTED_TEXT_LENGTH);
+    .replace(/\n{3,}/g, "\n\n");
+  // Leading and trailing tabs can represent empty cells at the selection edges.
+  const trimmed = preserveTabs ? normalized.replace(/^[^\S\t]+|[^\S\t]+$/g, "") : normalized.trim();
+  return truncateAtCodePointBoundary(trimmed, MAX_SELECTED_TEXT_LENGTH);
 }
 
 /** Wrap KaTeX's raw TeX annotation in the Markdown math delimiters we store. */

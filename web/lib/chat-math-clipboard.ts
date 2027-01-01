@@ -18,9 +18,11 @@ const MAX_FORMULAS = 64;
 const MAX_FORMULA_LENGTH = 2_048;
 
 type ClipboardPart = { kind: "text" | "code" | "inlineMath"; value: string };
+const TABLE_ALIGNMENTS = ["left", "center", "right"] as const;
+type TableAlignment = (typeof TABLE_ALIGNMENTS)[number];
 type ClipboardBlock =
   | { kind: "paragraph"; parts: ClipboardPart[] }
-  | { kind: "table"; rows: ClipboardPart[][][] }
+  | { kind: "table"; rows: ClipboardPart[][][]; alignments?: (TableAlignment | null)[] }
   | { kind: "displayMath"; value: string }
   | { kind: "codeBlock"; value: string; language: string };
 
@@ -191,6 +193,7 @@ function readTable(wrapper: Element, renderMath: typeof renderToString): Clipboa
   if (headers?.length !== 1 || !bodyRows) return null;
 
   const rows: ClipboardPart[][][] = [];
+  const alignments: (TableAlignment | null)[] = [];
   for (const row of [...headers, ...bodyRows]) {
     if (!row.matches("tr") || !hasOnlyAttributes(row, {
       class: "transition-colors hover:bg-[var(--muted)]/60",
@@ -198,21 +201,27 @@ function readTable(wrapper: Element, renderMath: typeof renderToString): Clipboa
     const cells = tableChildren(row);
     if (!cells?.length || (rows.length && cells.length !== rows[0].length)) return null;
     const parts: ClipboardPart[][] = [];
-    for (const cell of cells) {
+    for (const [column, cell] of cells.entries()) {
       const header = rows.length === 0;
+      const style = cell.getAttribute("style");
+      const alignment = TABLE_ALIGNMENTS.find(value => style === `text-align: ${value};`) ?? null;
+      if (style !== null && !alignment) return null;
       if (!cell.matches(header ? "th" : "td") || !hasOnlyAttributes(cell, {
         dir: "auto",
+        ...(style !== null ? { style } : {}),
         class: header
           ? /^border-b border-\[var\(--border\)\] text-start font-semibold text-\[var\(--foreground\)\] (px-1\.5 py-1|px-2 py-1\.5|px-3 py-2)$/
           : /^border-b border-\[var\(--border\)\] text-\[var\(--muted-foreground\)\] (px-1\.5 py-1|px-2 py-1\.5|px-3 py-2)$/,
       })) return null;
+      if (header) alignments.push(alignment);
+      else if (alignment !== alignments[column]) return null;
       const content = readInline(cell, renderMath);
       if (!content) return null;
       parts.push(content);
     }
     rows.push(parts);
   }
-  return { kind: "table", rows };
+  return alignments.some(Boolean) ? { kind: "table", rows, alignments } : { kind: "table", rows };
 }
 
 function readBlock(node: ChildNode, renderMath: typeof renderToString): ClipboardBlock | null {
@@ -305,7 +314,9 @@ function projectClipboardBlocks(value: unknown): { plain: string; blocks: Clipbo
 
   let cellCount = 0;
   for (const block of value) {
-    if (!isRecord(block) || Object.keys(block).length !== (block.kind === "codeBlock" ? 3 : 2)) return null;
+    if (!isRecord(block)) return null;
+    const hasAlignments = block.kind === "table" && Object.hasOwn(block, "alignments");
+    if (Object.keys(block).length !== (block.kind === "codeBlock" || hasAlignments ? 3 : 2)) return null;
     if (projected.length) projected.push("\n\n");
     switch (block.kind) {
       case "displayMath":
@@ -322,6 +333,8 @@ function projectClipboardBlocks(value: unknown): { plain: string; blocks: Clipbo
         if (!Array.isArray(block.rows) || !block.rows.length) return null;
         const width = Array.isArray(block.rows[0]) ? block.rows[0].length : 0;
         if (!width || (cellCount += width * block.rows.length) > MAX_PARTS) return null;
+        if (hasAlignments && (!Array.isArray(block.alignments) || block.alignments.length !== width ||
+            !block.alignments.every(value => value === null || TABLE_ALIGNMENTS.some(alignment => alignment === value)))) return null;
         for (const [rowIndex, row] of block.rows.entries()) {
           if (!Array.isArray(row) || row.length !== width) return null;
           if (rowIndex) projected.push("\n");
