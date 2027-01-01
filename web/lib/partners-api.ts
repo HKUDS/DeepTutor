@@ -1,6 +1,7 @@
 /** Typed client for the /api/partners backend. */
 
 import { apiFetch, apiUrl } from "@/lib/api";
+import { requestJson } from "@/shared/api/client";
 import type { LLMSelection } from "@/features/chat/model/protocol";
 import type { ChatWorkspaceRegistration } from "@/lib/workspaces-api";
 
@@ -98,6 +99,8 @@ export interface PartnerSessionInfo {
   message_count: number;
   updated_at: string;
   last_message: string;
+  /** Present when the newest reply is a turn that failed. */
+  last_failure?: { kind: string; retryable: boolean };
   archived?: boolean;
   /** The platform conversation this session belongs to, when the channel said. */
   chat_id?: string;
@@ -192,7 +195,7 @@ async function json<T>(res: Response): Promise<T> {
 }
 
 export async function listPartners(): Promise<PartnerInfo[]> {
-  return json(await apiFetch(apiUrl("/api/partners"), { cache: "no-store" }));
+  return requestJson("/api/partners", { cache: "no-store" });
 }
 
 export async function getPartner(

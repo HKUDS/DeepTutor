@@ -12,6 +12,8 @@ callers (`LearningService.calculate_mastery`) need not change.
 
 from __future__ import annotations
 
+import math
+
 # Recency weights for the most recent attempts (oldest -> newest). Newer
 # attempts count more, so recovery after early mistakes is rewarded.
 _RECENCY_WEIGHTS: tuple[float, ...] = (0.5, 0.7, 0.85, 0.95, 1.0)
@@ -19,6 +21,13 @@ _RECENCY_WEIGHTS: tuple[float, ...] = (0.5, 0.7, 0.85, 0.95, 1.0)
 # Mastery cannot exceed this until enough attempts accumulate, so one or two
 # correct answers cannot declare a point "mastered".
 _CONFIDENCE_CAP: dict[int, float] = {1: 0.5, 2: 0.8}
+
+
+def _clamp_outcome(value: bool | float) -> float:
+    outcome = float(value)
+    if math.isnan(outcome):
+        return 0.0
+    return max(0.0, min(1.0, outcome))
 
 
 def compute_mastery(correctness: list[bool | float]) -> float:
@@ -31,9 +40,7 @@ def compute_mastery(correctness: list[bool | float]) -> float:
         return 0.0
     recent = correctness[-len(_RECENCY_WEIGHTS) :]
     weights = _RECENCY_WEIGHTS[-len(recent) :]
-    score = sum(
-        w * max(0.0, min(1.0, float(c))) for c, w in zip(recent, weights, strict=True)
-    ) / sum(weights)
+    score = sum(_clamp_outcome(c) * w for c, w in zip(recent, weights, strict=True)) / sum(weights)
     return min(score, _CONFIDENCE_CAP.get(len(recent), 1.0))
 
 

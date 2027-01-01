@@ -215,7 +215,7 @@ export function SourceNavigator({
           : "hidden"
       }`}
     >
-      <div className="flex h-11 shrink-0 items-center gap-1 px-2">
+      <div className="flex h-12 shrink-0 items-center gap-1 px-2">
         {notesAvailable ? (
           <div role="tablist" className="flex min-w-0 flex-1 items-center gap-0.5">
             <NavigatorTab
@@ -241,14 +241,14 @@ export function SourceNavigator({
         <button
           type="button"
           onClick={onClose}
-          className="flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
+          className="flex size-9 shrink-0 items-center justify-center rounded-md text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
           aria-label={t("Close contents")}
         >
           <X size={13} />
         </button>
       </div>
 
-      {showNotes && material ? (
+      {showNotes ? (
         <div className="min-h-0 flex-1">
           <AnnotationList
             annotations={reading.annotations}
@@ -504,19 +504,25 @@ export function SourceNavigator({
             )}
           </div>
 
-          <div className="shrink-0 px-3 py-2 text-[11px] text-[var(--muted-foreground)]">
-            {material && material.status === "ready"
-              ? mediaSource
-                ? t("{{count}} passages available to the companion", {
-                    count: rows.length,
-                  })
-                : pageFallback
-                  ? t("{{count}} pages", { count: documentOutline.length })
-                  : t("{{count}} outline entries", {
-                      count: documentOutline.length,
+          {material && (
+            <div className="shrink-0 px-3 py-2 text-[11px] text-[var(--muted-foreground)]">
+              {material.status === "ready"
+                ? mediaSource
+                  ? t("{{count}} passages available to the companion", {
+                      count: rows.length,
                     })
-              : t(material?.status || "queued")}
-          </div>
+                  : pageFallback
+                    ? t("{{count}} pages", { count: documentOutline.length })
+                    : t("{{count}} outline entries", {
+                        count: documentOutline.length,
+                      })
+                : material.status === "queued"
+                  ? t("Queued")
+                  : material.status === "processing"
+                    ? t("Processing")
+                    : t("Failed")}
+            </div>
+          )}
         </>
       )}
     </aside>
@@ -551,7 +557,7 @@ function NavigatorTab({
       role="tab"
       aria-selected={active}
       onClick={onClick}
-      className={`inline-flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-[12px] font-medium transition ${
+      className={`inline-flex h-9 min-w-0 items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium transition ${
         active
           ? "bg-[var(--muted)] text-[var(--foreground)]"
           : "text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
@@ -624,7 +630,9 @@ export function WorkspaceOutlineBranch({
               </span>
             )}
             <span className="line-clamp-3 min-w-0 text-[12px] leading-[1.5]">
-              {node.row.title}
+              {node.row.title.trim()
+                ? node.row.title
+                : t("Page {{page}}", { page: node.row.locator })}
             </span>
           </button>
         );

@@ -10,15 +10,21 @@ Mounted at ``/api/skills``.
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from deeptutor.api.utils.explained_errors import explained
 from deeptutor.multi_user.context import get_current_user
 from deeptutor.multi_user.skill_access import (
     assigned_skill_detail,
     assigned_skill_ids,
     assigned_skill_infos,
 )
+from deeptutor.services.feedback import FiledIssue, get_feedback_account
 from deeptutor.services.skill import get_skill_service as get_account_skill_service
 from deeptutor.services.skill.service import (
     InvalidSkillNameError,
@@ -29,6 +35,14 @@ from deeptutor.services.skill.service import (
     SkillReadOnlyError,
     TagExistsError,
     TagNotFoundError,
+)
+from deeptutor.services.skill.share import (
+    ShareCard,
+    ShareReview,
+    ShareSuggestion,
+    review_skill,
+    share_skill,
+    suggest_card,
 )
 
 
@@ -69,6 +83,10 @@ class InstallSkillRequest(BaseModel):
     name: str | None = None
     force: bool = False
     allow_unverified: bool = False
+
+
+class SuggestCardRequest(BaseModel):
+    language: str = Field(default="en", max_length=20, pattern=r"^[A-Za-z-]*$")
 
 
 class CreateTagRequest(BaseModel):
@@ -159,8 +177,6 @@ async def hub_catalog(hub: str = "eduhub", q: str = "", limit: int = 50) -> dict
     one-click download skills. Returns ``web_url`` (the hub's site origin) so
     the panel can offer a "view on EduHub" link out.
     """
-    import asyncio
-
     from deeptutor.services.skill.hub import ClawHubProvider, HubError, get_hub_provider
 
     try:
@@ -179,8 +195,6 @@ async def hub_catalog(hub: str = "eduhub", q: str = "", limit: int = 50) -> dict
 @router.get("/hub/detail")
 async def hub_detail(slug: str, hub: str = "eduhub") -> dict[str, object]:
     """Full metadata + SKILL.md body for one hub skill (browser detail view)."""
-    import asyncio
-
     from deeptutor.services.skill.hub import ClawHubProvider, HubError, get_hub_provider
 
     try:
@@ -195,6 +209,22 @@ async def hub_detail(slug: str, hub: str = "eduhub") -> dict[str, object]:
         raise HTTPException(status_code=502, detail=str(exc))
     detail["web_url"] = f"{provider.web_origin}/skills/{slug}"
     return detail
+
+
+@router.get("/hub/lesson")
+async def hub_lesson(owner: str, slug: str) -> dict[str, str]:
+    """HTML of one EduHub interactive lesson.
+
+    Community code: the web app must only run it in a sandboxed frame, so it is
+    returned as JSON and never served as a document on this origin.
+    """
+    from deeptutor.services.skill.eduhub_catalog import fetch_lesson_html
+    from deeptutor.services.skill.hub import HubError
+
+    try:
+        return {"html": await asyncio.to_thread(fetch_lesson_html, owner, slug)}
+    except HubError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
 
 
 @router.get("/{name}")
@@ -249,8 +279,6 @@ async def install_skill(payload: InstallSkillRequest) -> dict[str, object]:
     (``suspicious`` verdict abort, safe extraction, ``always`` stripping)
     lives in :func:`deeptutor.services.skill.hub.install_from_hub`.
     """
-    import asyncio
-
     from deeptutor.services.skill.hub import HubError, install_from_hub
 
     service = get_skill_service()
@@ -275,6 +303,42 @@ async def install_skill(payload: InstallSkillRequest) -> dict[str, object]:
         "verdict": {"status": outcome.verdict.status, "detail": outcome.verdict.detail},
         "version": outcome.ref.version,
     }
+
+
+# ── share one of the user's own skills to EduHub ───────────────────
+
+
+@contextmanager
+def _own_skill(name: str) -> Iterator[None]:
+    with explained():
+        try:
+            yield
+        except SkillNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=f"Skill not found: {name}") from exc
+        except InvalidSkillNameError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/{name}/share", response_model=ShareReview)
+async def review_skill_share(name: str) -> ShareReview:
+    """What sharing would publish. Nothing leaves this installation."""
+    with _own_skill(name):
+        login = (await get_feedback_account().named_status()).login
+        return await asyncio.to_thread(review_skill, get_skill_service(), name, login)
+
+
+@router.post("/{name}/share/suggest", response_model=ShareSuggestion)
+async def suggest_skill_card(name: str, payload: SuggestCardRequest) -> ShareSuggestion:
+    """Let the user's model write a first version of the catalog entry."""
+    with _own_skill(name):
+        return await suggest_card(get_skill_service(), name, payload.language)
+
+
+@router.post("/{name}/share", response_model=FiledIssue, status_code=201)
+async def share_skill_to_eduhub(name: str, card: ShareCard) -> FiledIssue:
+    """Publish the skill for review, under the connected GitHub name."""
+    with _own_skill(name):
+        return await share_skill(get_skill_service(), name, card, get_feedback_account())
 
 
 @router.put("/{name}")

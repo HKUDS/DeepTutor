@@ -103,6 +103,85 @@ def test_cjk_text_is_compared_character_by_character() -> None:
     assert matcher.match(f"{gold}，这是核心思想。").indices == (0,)
 
 
+def test_cyrillic_overlap_and_truncated_citations_match() -> None:
+    gold = "Механизм внимания масштабирует скалярное произведение на корень из размерности ключей."
+    matcher = RelevanceMatcher([gold])
+
+    # Truncated citation relies on chunk_count >= min_tokens for reverse containment.
+    truncated = "Механизм внимания масштабирует скалярное произведение"
+    assert len(tokenize(truncated)) == 5
+    assert matcher.match(truncated).indices == (0,)
+
+    # Paraphrased citation relies on non-ASCII word overlap.
+    paraphrase = "В трансформере механизм внимания масштабирует скалярное произведение."
+    result = matcher.match(paraphrase)
+    assert result.indices == (0,)
+    assert result.ratio >= 0.5
+
+
+def test_accented_latin_words_stay_intact_and_normalize_across_nfc_and_nfd() -> None:
+    gold_nfc = "La atención escalada evita gradientes pequeños en recepción."
+    gold_nfd = "La atencio\u0301n escalada evita gradientes pequen\u0303os en recepcio\u0301n."
+
+    assert tokenize(gold_nfc) == [
+        "la",
+        "atención",
+        "escalada",
+        "evita",
+        "gradientes",
+        "pequeños",
+        "en",
+        "recepción",
+    ]
+    assert tokenize(gold_nfd) == tokenize(gold_nfc)
+    assert normalize_text(gold_nfd) == normalize_text(gold_nfc)
+    assert RelevanceMatcher([gold_nfc]).match(gold_nfd).ratio == 1.0
+
+
+def test_german_casefold_and_greek_math_tokens_are_preserved() -> None:
+    assert normalize_text("Große Maßstäbe") == normalize_text("GROSSE MASSSTÄBE")
+    assert tokenize("Ο μετασχηματιστής χρησιμοποιεί α, β, γ και δ.") == [
+        "ο",
+        "μετασχηματιστήσ",
+        "χρησιμοποιεί",
+        "α",
+        "β",
+        "γ",
+        "και",
+        "δ",
+    ]
+    matcher = RelevanceMatcher(["α β γ δ ε ζ"])
+    assert matcher.match("α β γ δ η").indices == (0,)
+
+
+def test_arabic_and_devanagari_words_preserve_combining_marks() -> None:
+    ar_gold = "آلية الانتباه تسمح للنموذج بترجيح كل كلمة"
+    ar_paraphrase = "تسمح آلية الانتباه للنموذج بترجيح الكلمات المهمة"
+    assert RelevanceMatcher([ar_gold]).match(ar_paraphrase).indices == (0,)
+
+    hi_gold = "ध्यान तंत्र मॉडल को हर शब्द पर वजन देने देता है।"
+    assert tokenize("ध्यान तंत्र मॉडल") == ["ध्यान", "तंत्र", "मॉडल"]
+    hi_paraphrase = "यह ध्यान तंत्र मॉडल को शब्द वजन देता है।"
+    assert RelevanceMatcher([hi_gold]).match(hi_paraphrase).indices == (0,)
+
+
+def test_thai_unspaced_script_supports_truncated_and_overlap_matching() -> None:
+    gold = "กลไกความสนใจช่วยให้โมเดลให้น้ำหนักกับแต่ละคำ"
+    tokens = tokenize(gold)
+    assert len(tokens) > 10
+    assert "น้" in tokens
+
+    truncated = "กลไกความสนใจช่วยให้โมเดล"
+    assert RelevanceMatcher([gold]).match(truncated).indices == (0,)
+
+    paraphrase = "กลไกความสนใจช่วยให้โมเดลปรับน้ำหนักคำ"
+    assert RelevanceMatcher([gold]).match(paraphrase).indices == (0,)
+
+
+def test_underscores_still_split_and_stray_combining_marks_are_ignored() -> None:
+    assert tokenize("foo_bar_2026 \u0301 !!\u0308") == ["foo", "bar", "2026"]
+
+
 def test_blank_input_never_matches() -> None:
     matcher = RelevanceMatcher([GOLD])
 

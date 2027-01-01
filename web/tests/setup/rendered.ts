@@ -19,44 +19,107 @@ Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
   writable: true,
 });
 
+const storageMaps = new WeakMap<Storage, Map<string, string>>();
+
+function storageMap(instance: Storage): Map<string, string> {
+  let map = storageMaps.get(instance);
+  if (!map) {
+    map = new Map<string, string>();
+    storageMaps.set(instance, map);
+  }
+  return map;
+}
+
 class MemoryStorage implements Storage {
-  private values = new Map<string, string>();
+  [name: string]: unknown;
 
   get length(): number {
-    return this.values.size;
+    return storageMap(this).size;
   }
 
   clear(): void {
-    this.values.clear();
+    storageMap(this).clear();
   }
 
   getItem(key: string): string | null {
-    return this.values.get(key) ?? null;
+    return storageMap(this).get(String(key)) ?? null;
   }
 
   key(index: number): string | null {
-    return [...this.values.keys()][index] ?? null;
+    return [...storageMap(this).keys()][index] ?? null;
   }
 
   removeItem(key: string): void {
-    this.values.delete(key);
+    storageMap(this).delete(String(key));
   }
 
   setItem(key: string, value: string): void {
-    this.values.set(key, String(value));
+    storageMap(this).set(String(key), String(value));
   }
 }
 
+function createMemoryStorage(): Storage {
+  const target = new MemoryStorage();
+  const values = new Map<string, string>();
+  const proxy = new Proxy(target, {
+    get(current, prop, receiver) {
+      if (typeof prop === "symbol" || prop in current) {
+        return Reflect.get(current, prop, receiver);
+      }
+      return values.get(prop);
+    },
+    set(current, prop, value, receiver) {
+      if (typeof prop === "string" && !(prop in current)) {
+        (receiver as Storage).setItem(prop, String(value));
+        return true;
+      }
+      return Reflect.set(current, prop, value, receiver);
+    },
+    deleteProperty(current, prop) {
+      if (typeof prop === "string" && !(prop in current)) {
+        (proxy as Storage).removeItem(prop);
+        return true;
+      }
+      return Reflect.deleteProperty(current, prop);
+    },
+    has(current, prop) {
+      return (typeof prop === "string" && values.has(prop)) || Reflect.has(current, prop);
+    },
+    ownKeys() {
+      return [...values.keys()];
+    },
+    getOwnPropertyDescriptor(current, prop) {
+      if (typeof prop === "string" && values.has(prop)) {
+        return {
+          configurable: true,
+          enumerable: true,
+          value: values.get(prop),
+          writable: true,
+        };
+      }
+      return Reflect.getOwnPropertyDescriptor(current, prop);
+    },
+  });
+  storageMaps.set(target, values);
+  storageMaps.set(proxy, values);
+  return proxy;
+}
+
 // Node 25 exposes an incomplete experimental localStorage object unless a
-// backing file is configured. Install deterministic in-memory storage so the
-// rendered harness behaves the same on supported CI Node 22 and local Node.
+// backing file is configured. Install deterministic in-memory storage that
+// shares Storage.prototype and enumerable keys so spies and Object.keys match
+// browser Web Storage on supported CI Node 22 and local Node.
+Object.defineProperty(globalThis, "Storage", {
+  configurable: true,
+  value: MemoryStorage,
+});
 Object.defineProperty(globalThis, "localStorage", {
   configurable: true,
-  value: new MemoryStorage(),
+  value: createMemoryStorage(),
 });
 Object.defineProperty(globalThis, "sessionStorage", {
   configurable: true,
-  value: new MemoryStorage(),
+  value: createMemoryStorage(),
 });
 
 Object.defineProperty(window, "matchMedia", {

@@ -233,3 +233,94 @@ async def test_a_truncated_round_with_no_parsed_calls_falls_through_to_protocol_
         m.get("role") == "user" and str(m.get("content", "")).startswith("repair:") for m in second
     )
     assert not any(m.get("role") == "assistant" and m.get("tool_calls") == [] for m in second)
+
+
+@pytest.mark.asyncio
+async def test_native_provider_adapter_refuses_truncated_batch_and_dispatches_complete_batch() -> (
+    None
+):
+    """End-to-end check through ``_ProviderOpenAIAdapter`` into ``run_agentic_loop``."""
+    from deeptutor.runtime.agentic.client import _ProviderOpenAIAdapter
+    from deeptutor.services.llm.provider_core.base import LLMResponse, ToolCallRequest
+
+    class _ScriptedProvider:
+        def __init__(self, responses: list[LLMResponse]) -> None:
+            self._responses = list(responses)
+            self.calls: list[list[dict[str, Any]]] = []
+
+        async def chat_stream(self, **kwargs: Any) -> LLMResponse:
+            self.calls.append(list(kwargs.get("messages") or []))
+            return self._responses.pop(0)
+
+    async def _run_with_provider(responses: list[LLMResponse]) -> tuple[_ScriptedProvider, _Host]:
+        provider = _ScriptedProvider(responses)
+        client = _ProviderOpenAIAdapter(provider)
+        host = _Host()
+        bus = StreamBus()
+
+        async def _consume() -> None:
+            async for _ in bus.subscribe():
+                pass
+
+        consumer = asyncio.create_task(_consume())
+        await asyncio.sleep(0)
+        try:
+            await run_agentic_loop(
+                initial_messages=[{"role": "user", "content": "hi"}],
+                protocol=_PROTOCOL,
+                client=client,
+                model="claude-sonnet-4-6",
+                completion_kwargs={},
+                binding="anthropic",
+                tool_schemas=None,
+                stream=bus,
+                source="test",
+                stage="test",
+                max_iterations=4,
+                host=host,
+            )
+        finally:
+            await bus.close()
+            await consumer
+        return provider, host
+
+    truncated_provider, truncated_host = await _run_with_provider(
+        [
+            LLMResponse(
+                content="``TOOL``\n",
+                tool_calls=[
+                    ToolCallRequest(
+                        id=_CALL_ID,
+                        name="obsidian_append",
+                        arguments={"note": "Calculus/Week 7", "content": "## Integration"},
+                    )
+                ],
+                finish_reason="length",
+            ),
+            LLMResponse(content="``FINISH``\ndone", finish_reason="stop"),
+        ]
+    )
+    assert truncated_host.dispatched == []
+    tool_messages = [m for m in truncated_provider.calls[1] if m.get("role") == "tool"]
+    assert [m["tool_call_id"] for m in tool_messages] == [_CALL_ID]
+    assert tool_messages[0]["content"] == TRUNCATED_TOOL_CALL_NOTICE
+
+    complete_provider, complete_host = await _run_with_provider(
+        [
+            LLMResponse(
+                content="``TOOL``\n",
+                tool_calls=[
+                    ToolCallRequest(
+                        id="call_ok",
+                        name="obsidian_append",
+                        arguments={"note": "n"},
+                    )
+                ],
+                finish_reason="stop",
+            ),
+            LLMResponse(content="``FINISH``\ndone", finish_reason="stop"),
+        ]
+    )
+    assert len(complete_host.dispatched) == 1
+    assert complete_host.dispatched[0][0]["id"] == "call_ok"
+    assert len(complete_provider.calls) == 2
