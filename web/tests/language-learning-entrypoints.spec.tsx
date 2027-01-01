@@ -39,7 +39,11 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
 }))
 vi.mock('@/hooks/useAuthStatus', () => ({ useAuthStatus: () => ({ learningPolicy: null }) }))
-vi.mock('@/hooks/useModules', () => ({ useModules: () => ({ modules: null }) }))
+const inventory = vi.hoisted(() => ({ modules: null as null | { navigation: string[], installed: boolean, enabled: boolean }[] }))
+vi.mock('@/hooks/useModules', async original => ({
+  ...(await original<typeof import('@/hooks/useModules')>()),
+  useModules: () => inventory,
+}))
 vi.mock('@/hooks/useDevice', () => ({ useDevice: () => ({ isMobile: false }) }))
 vi.mock('@/lib/youtube-iframe-api', () => ({ loadYouTubeApi: vi.fn() }))
 vi.mock('@/features/capabilities/useCapabilityCatalog', () => ({
@@ -63,6 +67,7 @@ beforeAll(async () => {
 })
 
 beforeEach(() => {
+  inventory.modules = null
   navigation.pathname.mockReturnValue('/learning/language')
   navigation.push.mockClear()
   navigation.back.mockClear()
@@ -85,6 +90,20 @@ it('links from language learning to all four modules without a new learning butt
       `/learning/language/${slug}`
     )
   }
+})
+
+it('keeps listening and reading available when writing is disabled', async () => {
+  inventory.modules = [{ navigation: ['/learning/language/writing'], installed: true, enabled: false }]
+  const view = render(<LanguageLearningPage />)
+  expect(screen.getByRole('link', { name: '听力' })).toBeVisible()
+  expect(screen.getByRole('link', { name: '阅读' })).toBeVisible()
+  expect(screen.queryByRole('link', { name: '写作' })).toBeNull()
+  view.unmount()
+  navigation.pathname.mockReturnValue('/learning/language/listening')
+  render(<PageBar />)
+  fireEvent.click(screen.getByRole('button', { name: '听力' }))
+  expect(await screen.findByRole('menuitem', { name: '阅读' })).toBeVisible()
+  expect(screen.queryByRole('menuitem', { name: '写作' })).toBeNull()
 })
 
 it('shows Language Learning as the active feature in the page bar', () => {

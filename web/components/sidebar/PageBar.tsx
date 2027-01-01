@@ -54,7 +54,7 @@ export function FeatureCrumb({ section, page }: { section: PageSection; page: Pa
   )
 }
 
-export function useShelves() {
+function useShelfInventory() {
   const { t, i18n } = useTranslation()
   const { learningPolicy } = useAuthStatus()
   const isAvailable = useCapabilityFilter()
@@ -67,14 +67,19 @@ export function useShelves() {
     isAvailable,
     arrangement,
   })
-  if (!modules) return sections
+  if (!modules) return { sections, modules }
   // A disabled module's pages only say so when opened; do not link to them.
-  return sections
+  const visible = sections
     .map(section => ({
       ...section,
       pages: section.pages.filter(page => moduleRouteAvailable(page.href, modules)),
     }))
     .filter(section => section.pages.length > 0)
+  return { sections: visible, modules }
+}
+
+export function useShelves() {
+  return useShelfInventory().sections
 }
 
 /**
@@ -107,7 +112,8 @@ export function PageBar() {
   const instanceRef = usePageSlotRef('instance')
   const metaRef = usePageSlotRef('meta')
   const actionsRef = usePageSlotRef('actions')
-  const located = locatePage(pathname, useShelves())
+  const { sections, modules } = useShelfInventory()
+  const located = locatePage(pathname, sections)
   // Phones have their own top row; without the bar, headers keep everything.
   if (!located || isMobile) return null
   // On the feature page itself the bar is the header; under a detail page
@@ -128,7 +134,8 @@ export function PageBar() {
             menuLabel={t(LANGUAGE_LEARNING.title)}
             currentId={languageModule.href}
             load={async () =>
-              LANGUAGE_MODULES.map(({ href, title, icon }) => ({ id: href, href, label: t(title), icon }))
+              LANGUAGE_MODULES.filter(({ href }) => !modules || moduleRouteAvailable(href, modules))
+                .map(({ href, title, icon }) => ({ id: href, href, label: t(title), icon }))
             }
           />
         )}

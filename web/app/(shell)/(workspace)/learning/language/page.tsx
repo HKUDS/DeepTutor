@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SchemaTaskInput } from '@/contracts/generated/api'
+import { moduleRouteAvailable, useModules } from '@/hooks/useModules'
 import { useActiveWorkspaceId } from '@/hooks/useActiveWorkspaceId'
 import { createWritingTask } from '@/lib/writing-tasks-api'
 import { scopedUrl } from '@/lib/workspace-scope'
@@ -28,6 +29,8 @@ const cefrItems = [
 export default function LanguageLearningPage() {
   const { t } = useTranslation()
   const router = useRouter()
+  const { modules } = useModules()
+  const options = LANGUAGE_MODULES.filter(({ href }) => !modules || moduleRouteAvailable(href, modules))
   const workspaceId = useActiveWorkspaceId()
   const [writingOpen, setWritingOpen] = useState(false)
   const [writingStep, setWritingStep] = useState<'mode' | 'prompt'>('mode')
@@ -84,7 +87,7 @@ export default function LanguageLearningPage() {
       }
     >
       <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {LANGUAGE_MODULES.map(({ href, title, icon: Icon, accent }) => (
+        {options.map(({ href, title, icon: Icon, accent }) => (
           <li key={href}>
             <Link
               href={href}

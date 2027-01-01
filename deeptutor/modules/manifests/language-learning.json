@@ -21,7 +21,7 @@
   ],
   "http_paths": ["/api/language-learning"],
   "commands": [],
-  "navigation": ["/learning/language"],
+  "navigation": ["/learning/language/writing"],
   "services": [],
   "requirements": [],
   "executables": []
