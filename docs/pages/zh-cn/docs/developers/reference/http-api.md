@@ -802,7 +802,11 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `GET` | `/api/partners/{partner_id}/links` |
 | `DELETE` | `/api/partners/{partner_id}/links/{key:path}` |
 | `GET` | `/api/partners/{partner_id}/history` |
+| `GET` | `/api/partners/{partner_id}/scheduled-tasks` |
+| `POST` | `/api/partners/{partner_id}/scheduled-tasks/validate` |
 | `GET` | `/api/partners/{partner_id}/scheduled-tasks/{job_id}` |
+| `DELETE` | `/api/partners/{partner_id}/scheduled-tasks/{job_id}` |
+| `POST` | `/api/partners/{partner_id}/scheduled-tasks/{job_id}/trigger` |
 | `PUT` | `/api/partners/{partner_id}/scheduled-tasks/{job_id}` |
 | `POST` | `/api/partners/{partner_id}/scheduled-tasks` |
 | `GET` | `/api/partners/{partner_id}/history/page` |

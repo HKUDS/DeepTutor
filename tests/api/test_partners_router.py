@@ -632,6 +632,11 @@ def test_partner_scheduled_task_edit_round_trip(client, isolated_root, monkeypat
         "message": "One question",
         "schedule": {"kind": "every", "every_seconds": 60},
     }
+    blank = {**task, "message": "  "}
+    assert client.post(path, params=query, json=blank).status_code == 422
+    assert client.post(f"{path}/validate", params=query, json=blank).status_code == 422
+    assert client.post(f"{path}/validate", params=query, json=task).json() == {"valid": True}
+    assert service.list_jobs() == []
     created = client.post(path, params=query, json=task)
     assert created.status_code == 201, created.text
     job_id = created.json()["id"]
@@ -644,8 +649,27 @@ def test_partner_scheduled_task_edit_round_trip(client, isolated_root, monkeypat
     assert saved["message"] == "Two questions"
     assert saved["schedule"]["every_seconds"] == 120
     assert len(cron.CronService(store_path=isolated_root / "cron.sqlite3").list_jobs()) == 1
+    other = {"session_key": "web-other"}
+    assert client.get(path, params=other).json() == []
+    assert client.get(path, params=query).json() == [saved]
+    assert client.delete(item, params=other).status_code == 404
+    assert client.post(f"{item}/trigger", params=other).status_code == 404
+    assert client.put(item, params=query, json={**task, "enabled": False}).status_code == 200
+    assert client.put(item, params=query, json=task).status_code == 200
+    assert client.get(item, params=query).json()["enabled"] is False
+    assert client.post(f"{item}/trigger", params=query).status_code == 409
+    assert client.put(item, params=query, json={**task, "enabled": True}).status_code == 200
+    assert client.post(f"{item}/trigger", params=query).status_code == 202
+    due = client.get(item, params=query).json()["next_run_at_ms"]
+    assert due < saved["next_run_at_ms"]
+    assert client.post(f"{item}/trigger", params=query).status_code == 202
+    assert client.get(item, params=query).json()["next_run_at_ms"] == due
     task["schedule"]["every_seconds"] = 1
     assert client.put(item, params=query, json=task).status_code == 422
+    assert client.post(f"{path}/validate", params=query, json=task).status_code == 422
+    assert client.delete(item, params=query).status_code == 200
+    assert client.delete(item, params=query).status_code == 404
+    assert service.list_jobs() == []
 
 
 class TestHistory:
