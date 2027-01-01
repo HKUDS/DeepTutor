@@ -260,6 +260,126 @@ class TestExecutorRouting:
         assert status == "skipped"
         assert "not running" in (error or "")
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("crash", [False, True])
+    async def test_chat_job_without_an_answer_reached_nobody(self, monkeypatch, crash):
+        from deeptutor.core.stream import StreamEvent, StreamEventType
+        import deeptutor.runtime.turn_engine as engine_mod
+        from deeptutor.services.cron import executor
+        from deeptutor.services.cron.service import CronJob, CronOwner, CronSchedule
+        import deeptutor.services.session as session_mod
+
+        stored = []
+
+        class FakeStore:
+            async def get_session(self, _session_id):
+                return {"id": "s1"}
+
+            async def get_messages_for_context(self, _session_id):
+                return []
+
+            async def add_message(self, **message):
+                stored.append(message)
+
+        class FakeEngine:
+            async def execute(self, _context):
+                if crash:
+                    raise RuntimeError("model unavailable")
+                yield StreamEvent(type=StreamEventType.ERROR, content="model unavailable")
+
+        monkeypatch.setattr(session_mod, "get_sqlite_session_store", lambda: FakeStore())
+        monkeypatch.setattr(engine_mod, "get_turn_engine", lambda: FakeEngine())
+        job = CronJob(
+            id="j3",
+            name="Call",
+            message="Call the dentist",
+            schedule=CronSchedule(kind="at", at_ms=1),
+            owner=CronOwner(kind="chat", session_id="s1"),
+        )
+        status, error = await executor._run_chat_turn(job, "prompt")
+        assert status == "undelivered"
+        assert "model unavailable" in (error or "")
+        assert stored == []
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("failure", "runs_at_s"),
+        [
+            ("transport", [0, 60, 360, 1260]),
+            # What a tool did is done: a second run would do it again.
+            ("tool_call", [0]),
+            ("tool_result", [0]),
+            # The provider may still be working on it.
+            ("paused_event", [0]),
+            ("paused_exception", [0]),
+        ],
+    )
+    async def test_a_failed_chat_reminder_is_only_run_again_when_that_is_safe(
+        self, tmp_path, monkeypatch, caplog, failure, runs_at_s
+    ):
+        from deeptutor.core.stream import StreamEvent, StreamEventType
+        import deeptutor.runtime.turn_engine as engine_mod
+        from deeptutor.services.cron import executor
+        from deeptutor.services.cron import service as service_mod
+        from deeptutor.services.cron.service import CronOwner, CronSchedule
+        from deeptutor.services.llm.exceptions import LLMOperationPaused
+        import deeptutor.services.session as session_mod
+
+        due = 1_000_000
+        clock = [due - 1_000]
+        runs, stored = [], []
+
+        class FakeStore:
+            async def get_session(self, _session_id):
+                return {"id": "s1"}
+
+            async def get_messages_for_context(self, _session_id):
+                return []
+
+            async def add_message(self, **message):
+                stored.append(message)
+
+        class FakeEngine:
+            async def execute(self, _context):
+                runs.append((clock[0] - due) // 1000)
+                if failure == "paused_exception":
+                    raise LLMOperationPaused("model unavailable")
+                if failure in ("tool_call", "tool_result"):
+                    yield StreamEvent(type=StreamEventType(failure), content="write_file")
+                yield StreamEvent(
+                    type=StreamEventType.ERROR,
+                    content="model unavailable",
+                    metadata={"retryable": failure != "paused_event"},
+                )
+
+        monkeypatch.setattr(session_mod, "get_sqlite_session_store", lambda: FakeStore())
+        monkeypatch.setattr(engine_mod, "get_turn_engine", lambda: FakeEngine())
+        monkeypatch.setattr(service_mod, "_now_ms", lambda: clock[0])
+
+        async def on_job(job):
+            return await executor._run_chat_turn(job, "prompt")
+
+        service = CronService(store_path=tmp_path / "jobs.sqlite3", on_job=on_job)
+        job = service.add_job(
+            name="Call",
+            message="Call the dentist",
+            schedule=CronSchedule(kind="at", at_ms=due),
+            owner=CronOwner(kind="chat", session_id="s1"),
+        )
+        clock[0] = due
+        for _ in range(10):
+            await service._tick()
+            waiting = service.get_job(job.id)
+            if waiting is None:
+                break
+            clock[0] = waiting.state.next_run_at_ms
+
+        assert runs == runs_at_s
+        assert service.get_job(job.id) is None
+        assert stored == []
+        dropped = [r.getMessage() for r in caplog.records if "Dropping one-shot" in r.getMessage()]
+        assert len(dropped) == 1 and "model unavailable" in dropped[0]
+
 
 async def _noop_notify(*_args, **_kwargs):
     return None

@@ -13,7 +13,7 @@
  */
 
 import type { MessageItem } from "@/features/chat/ChatStateAdapter";
-import { buildVisiblePath } from "@/lib/message-branches";
+import { buildVisiblePath, type BranchSelections, type MessageId } from "@/lib/message-branches";
 
 /**
  * Backend grounding the user never typed (quiz scoring hand-off). It is
@@ -25,7 +25,7 @@ const SYNTHETIC_USER_PREFIX = "[Quiz Performance]";
 export interface ChatOutlineEntry {
   /** Matches the ``data-turn-key`` attribute on the rendered bubble. */
   key: string;
-  messageId?: number;
+  messageId?: MessageId;
   /** Position in the visible path (the ``index`` prop of ``UserMessage``). */
   index: number;
   /** 1-based question number, as counted by the user. */
@@ -104,9 +104,13 @@ export function plainTextPreview(markdown: string, maxLength = 160): string {
  */
 export function buildChatOutline(
   messages: MessageItem[],
-  selectedBranches?: Record<string, number>,
+  selectedBranches?: BranchSelections,
 ): ChatOutlineEntry[] {
-  const { messages: visible } = buildVisiblePath(messages, selectedBranches);
+  return buildVisibleChatOutline(buildVisiblePath(messages, selectedBranches).messages);
+}
+
+/** Reuse the composer's branch walk on every streaming update. */
+export function buildVisibleChatOutline(visible: readonly MessageItem[]): ChatOutlineEntry[] {
   const entries: ChatOutlineEntry[] = [];
 
   for (let index = 0; index < visible.length; index += 1) {

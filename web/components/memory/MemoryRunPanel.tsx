@@ -263,9 +263,9 @@ export default function MemoryRunPanel({
   const turns = useMemo(() => groupByTurn(events), [events]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+    <div className="flex min-h-[260px] flex-col rounded-2xl border border-[var(--border)] bg-[var(--card)] md:h-full md:min-h-0">
       {/* Header */}
-      <header className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2">
         <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--foreground)]">
           <Bot className="h-3.5 w-3.5 text-[var(--muted-foreground)]" />
           {t("LLM workspace")}
@@ -315,7 +315,7 @@ export default function MemoryRunPanel({
 
       {/* Composer — two evenly-distributed rows pinned at the top */}
       <div className="space-y-2 border-b border-[var(--border)] bg-[var(--background)]/40 px-3 py-2.5">
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
           {MODE_META.map(({ key, icon: Icon, tKey }) => (
             <button
               key={key}

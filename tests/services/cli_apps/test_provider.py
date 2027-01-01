@@ -476,7 +476,10 @@ def test_the_apps_own_bin_comes_first_and_the_host_path_is_not_discarded(
     """
     from deeptutor.services.cli_apps.runner import _env_for
 
-    monkeypatch.setenv("PATH", "/opt/homebrew/bin:/usr/bin")
+    host_entries = ["/opt/homebrew/bin", "/usr/bin"]
+    # Build the value with the host separator: a literal ":" is one entry on
+    # Windows, where the separator is ";".
+    monkeypatch.setenv("PATH", os.pathsep.join(host_entries))
     app = _install()
 
     entries = _env_for(app)["PATH"].split(os.pathsep)

@@ -105,6 +105,7 @@ class ZoteroSearchClient:
     def _normalize(item: dict[str, Any]) -> dict[str, Any]:
         data = item["data"]
         authors: list[str] = []
+        other_creators: list[dict[str, str]] = []
         for creator in data.get("creators") or []:
             if not isinstance(creator, dict):
                 continue
@@ -113,17 +114,25 @@ class ZoteroSearchClient:
                 first = str(creator.get("firstName") or "").strip()
                 last = str(creator.get("lastName") or "").strip()
                 name = f"{first} {last}".strip()
-            if name:
+            if not name:
+                continue
+            role = str(creator.get("creatorType") or "").strip()
+            if not role or role == "author":
                 authors.append(name)
+            else:
+                other_creators.append({"name": name, "role": role})
 
         date = str(data.get("date") or "").strip()
-        year_match = re.match(r"\d{4}", date)
+        meta = item.get("meta") if isinstance(item.get("meta"), dict) else {}
+        parsed_date = str(meta.get("parsedDate") or "")
+        year_match = re.match(r"\d{4}", parsed_date) or re.match(r"\d{4}", date)
         links = item.get("links") if isinstance(item.get("links"), dict) else {}
         alternate = links.get("alternate") if isinstance(links.get("alternate"), dict) else {}
         return {
             "title": str(data.get("title") or "Untitled").strip() or "Untitled",
             "item_type": str(data.get("itemType") or "").strip(),
             "authors": authors,
+            "other_creators": other_creators,
             "year": year_match.group(0) if year_match else date,
             "doi": str(data.get("DOI") or "").strip(),
             "url": str(data.get("url") or "").strip(),

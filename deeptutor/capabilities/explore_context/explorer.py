@@ -62,7 +62,9 @@ from deeptutor.services.llm import stream as llm_stream
 from deeptutor.services.llm.capabilities import threads_session_id
 from deeptutor.services.llm.exceptions import LLMProviderTransportError
 from deeptutor.services.llm.request_compat import is_stream_options_unsupported
+from deeptutor.services.llm.stream_timeout import get_stream_idle_timeout_seconds
 from deeptutor.services.llm.usage_frame import usage_breakdown
+from deeptutor.services.prompt.language import append_language_directive, normalize_language
 from deeptutor.services.session.provider_response_state import normalize_provider_response_state
 
 logger = logging.getLogger(__name__)
@@ -126,15 +128,15 @@ _KIND_BY_PREFIX: dict[str, tuple[str, str]] = {
 # loop, as a ``pre_loop`` hook, so without its own bound a stalled CLI parks
 # the whole turn in ``running`` — the lease keeps renewing, recovery sees a
 # live owner, and only an explicit cancel frees it.
-_STREAM_IDLE_TIMEOUT_SECONDS = 90.0
 
 
 async def _bounded_stream_chunks(stream: Any):
     """Yield stream chunks, raising once the provider goes idle for too long."""
     iterator = stream.__aiter__()
+    idle_timeout_s = get_stream_idle_timeout_seconds()
     while True:
         try:
-            yield await asyncio.wait_for(iterator.__anext__(), _STREAM_IDLE_TIMEOUT_SECONDS)
+            yield await asyncio.wait_for(iterator.__anext__(), idle_timeout_s)
         except StopAsyncIteration:
             return
         except TimeoutError:
@@ -165,7 +167,7 @@ class ContextExplorer:
     """Investigate the turn's attached sources and return an objective briefing."""
 
     def __init__(self, *, language: str, prompts: dict[str, Any]) -> None:
-        self.language = "zh" if str(language or "en").lower().startswith("zh") else "en"
+        self.language = normalize_language(language)
         self._prompts = prompts or {}
         cfg = get_llm_config()
         self._llm_config = cfg
@@ -274,6 +276,7 @@ class ContextExplorer:
             logger.warning("explore_context loop prompts missing; using single pass")
             return ""
 
+        system_prompt = append_language_directive(system_prompt, self.language)
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt},
         ]
@@ -480,7 +483,7 @@ class ContextExplorer:
         # Bound connection setup as well as the idle reads below, the same way
         # the answer loop does: a provider that hangs while opening the stream
         # parks the turn just as effectively as one that stalls mid-stream.
-        async with asyncio.timeout(_STREAM_IDLE_TIMEOUT_SECONDS):
+        async with asyncio.timeout(get_stream_idle_timeout_seconds()):
             try:
                 response_stream = await client.chat.completions.create(**kwargs)
             except Exception as exc:
@@ -600,6 +603,7 @@ class ContextExplorer:
         if not system_prompt or not user_template:
             logger.warning("explore_context single-pass prompts missing; skipping pre-pass")
             return ""
+        system_prompt = append_language_directive(system_prompt, self.language)
         user_prompt = user_template.format(
             question=(context.user_message or "").strip() or "(empty)",
             mode=str(context.active_capability or "chat"),

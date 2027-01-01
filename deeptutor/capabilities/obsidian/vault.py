@@ -29,7 +29,15 @@ IGNORED_DIRS: frozenset[str] = frozenset({".obsidian", ".trash", ".git"})
 _WIKILINK_RE = re.compile(r"!?\[\[([^\]\n|#^]+)")
 # Inline ``#tag`` (allowing nested ``#a/b``), not a Markdown heading (``# h``):
 # requires a non-space immediately after ``#`` and not at line start after space.
-_INLINE_TAG_RE = re.compile(r"(?:^|(?<=\s))#([A-Za-z0-9_][A-Za-z0-9_/-]*)")
+# A tag runs to the next whitespace or punctuation mark, so Unicode letters and
+# emoji stay in it while a closing ``*``, ``~~``, ``|`` or ``。`` does not. Only
+# ``_``, ``-`` and ``/`` are kept from ASCII punctuation. The end set covers ASCII,
+# general (dashes, curly quotes), CJK and full-width punctuation. A tag needs one
+# non-numeric character (``#123`` is not a tag) and cannot start with ``/`` or ``-``.
+_TAG_END = r"""\s!-,.:-@\[-^`{-~\u2010-\u2027\u3000-\u303f\uff01-\uff0f\uff1a-\uff20"""
+_INLINE_TAG_RE = re.compile(
+    rf"(?:^|(?<=\s))#((?=[^{_TAG_END}]*[^{_TAG_END}\d/-])[^{_TAG_END}/-][^{_TAG_END}]*)"
+)
 _FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?", re.DOTALL)
 
 
@@ -142,6 +150,32 @@ def _compose_note(frontmatter: dict[str, Any], body: str) -> str:
         return body
     fm = yaml.safe_dump(frontmatter, allow_unicode=True, sort_keys=False).strip()
     return f"---\n{fm}\n---\n{body}"
+
+
+def _set_frontmatter_key(text: str, key: str, value: Any) -> str:
+    """Set one top-level property and leave the rest of the note as it is.
+
+    Loading and dumping the whole block would rewrite the user's other
+    properties (``12:30`` becomes ``750``) and drop comments, and it cannot
+    work at all when another property is not valid YAML.
+    """
+    entry = yaml.safe_dump({key: value}, allow_unicode=True, sort_keys=False).strip()
+    match = _FRONTMATTER_RE.match(text)
+    if not match:
+        return f"---\n{entry}\n---\n{text}"
+    block = match.group(1)
+    name = re.escape(key)
+    # A property owns its line and the indented or "- " lines below it, with any
+    # blank lines between them.
+    current = re.compile(
+        rf"""^(?:{name}|"{name}"|'{name}')[ \t]*:(?=\s|$).*"""
+        r"(?:(?:\n[ \t]*)*\n(?:[ \t]+\S.*|-(?:[ \t].*)?$))*",
+        re.MULTILINE,
+    )
+    block, replaced = current.subn(lambda _: entry, block, count=1)
+    if not replaced:
+        block = f"{block}\n{entry}" if block.strip() else entry
+    return text[: match.start(1)] + block + text[match.end(1) :]
 
 
 def _rel(root: Path, path: Path) -> str:
@@ -268,7 +302,9 @@ def collect_tags(root: Path, limit: int = 200) -> list[dict[str, Any]]:
         frontmatter, body = split_frontmatter(text)
         fm_tags = frontmatter.get("tags")
         if isinstance(fm_tags, str):
-            fm_tags = [fm_tags]
+            fm_tags = re.split(
+                r"[,\s]+", fm_tags
+            )  # a plain-string value: comma- or space-separated
         if isinstance(fm_tags, list):
             for tag in fm_tags:
                 bump(str(tag))
@@ -318,9 +354,13 @@ def set_property(root: Path, ref: str, key: str, value: Any) -> str:
     path = resolve_note(root, ref)
     if path is None:
         raise VaultError(f"Note {ref!r} not found; create it first.")
-    frontmatter, body = split_frontmatter(_read_text_exact(path))
-    frontmatter[key] = value
-    path.write_text(_compose_note(frontmatter, body), encoding="utf-8")
+    text = _read_text_exact(path)
+    updated = _set_frontmatter_key(text, key, value)
+    frontmatter, body = split_frontmatter(text)
+    if frontmatter and split_frontmatter(updated)[0] != {**frontmatter, key: value}:
+        # An unusual layout, such as a comment inside a list: rewrite the block.
+        updated = _compose_note({**frontmatter, key: value}, body)
+    path.write_text(updated, encoding="utf-8")
     return _rel(root, path)
 
 

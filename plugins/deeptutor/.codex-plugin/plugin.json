@@ -1,7 +1,7 @@
 {
   "name": "deeptutor",
   "version": "1.0.0",
-  "description": "Agent skills for DeepTutor: the existing deeptutor-cli skill plus guided setup and troubleshooting, and building and evaluating knowledge bases for RAG.",
+  "description": "Official all-in-one DeepTutor skill: daily usage & Cookbook study workflows, guided setup and bug diagnosis, RAG knowledge bases, EduHub skills & IM Partners, secondary development, and open-source contribution.",
   "author": {
     "name": "HKUDS",
     "url": "https://deeptutor.info"
@@ -22,7 +22,7 @@
   "interface": {
     "displayName": "DeepTutor",
     "shortDescription": "Personalized AI tutoring from the CLI",
-    "longDescription": "Skills for DeepTutor, the agent-native personalized tutoring platform. Reuses the repository's deeptutor-cli skill for capabilities, sessions, partners, notebooks and the Web app, and adds a setup skill (install, DEEPTUTOR_HOME, non-interactive init, config apply with credential env references, doctor checks, startup, upgrades and troubleshooting, following AGENT_SETUP.md) and a knowledge-base skill (embedding configuration, creating and extending KBs, hybrid search, retrieval evaluation and using KBs with deep_solve and deep_research).",
+    "longDescription": "Official unified skill for DeepTutor, the agent-native personalized learning platform. Installs a single `deeptutor` skill with on-demand reference guides covering effective study workflows and Cookbook guides (deeptutor.info), setup, upgrades and bug triage (following AGENT_SETUP.md), RAG knowledge bases, EduHub skill discovery and IM Partners, plus Python SDK, plugins, core extension, and open-source contribution.",
     "developerName": "HKUDS",
     "category": "Education",
     "capabilities": [

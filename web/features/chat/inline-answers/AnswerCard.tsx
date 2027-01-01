@@ -1,5 +1,6 @@
 'use client'
 
+import type { MessageId } from '@/lib/message-branches'
 import { useEffect, useRef, useState } from 'react'
 import { Link2, MessageSquare } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -24,7 +25,7 @@ export function AnswerCard({
   question = '',
   disabled = false,
 }: {
-  messageId?: number
+  messageId?: MessageId
   questionId: string
   question?: string
   disabled?: boolean
@@ -57,7 +58,7 @@ export function AnswerCard({
       >
         <button
           type="button"
-          onClick={() => scrollToAnchor(answerAnchorId(attached.messageId, questionId))}
+          onClick={() => scrollToAnchor(answerAnchorId(attached.messageId, questionId, messageId))}
           className="group flex w-full items-start gap-2 rounded-lg border border-[var(--border)]/70 bg-[var(--card)] px-2.5 py-1.5 text-left text-[12.5px] text-[var(--foreground)] shadow-sm transition-colors hover:border-[var(--foreground)]/25 hover:bg-[var(--secondary)]"
         >
           <Link2
