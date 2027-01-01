@@ -322,6 +322,29 @@ class TestExtractDocx:
 
 
 class TestExtractXlsx:
+    def test_stale_sheet_dimensions_do_not_hide_cells(self) -> None:
+        data = _make_xlsx({"Grades": [["Name", None, "Score"], ["Marta", None, 98]]})
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(buffer, "w") as target:
+            for name in source.namelist():
+                content = source.read(name)
+                if name == "xl/worksheets/sheet1.xml":
+                    content = content.replace(b'<dimension ref="A1:C2"', b'<dimension ref="A1:A1"')
+                target.writestr(name, content)
+
+        assert extract_text_from_bytes("grades.xlsx", buffer.getvalue()) == (
+            "--- Sheet: Grades ---\nName\t\tScore\nMarta\t\t98"
+        )
+
+    def test_wide_row_does_not_spend_the_text_budget_on_earlier_rows(self) -> None:
+        data = _make_xlsx(
+            {"Grades": [["Name", None, "Score"], ["Marta", None, 98], [None] * 100 + ["Note"]]}
+        )
+
+        text = extract_text_from_bytes("grades.xlsx", data, max_chars=80)
+
+        assert text.startswith("--- Sheet: Grades ---\nName\t\tScore\nMarta\t\t98\n")
+
     def test_ooxml_fallback_distinguishes_booleans_from_numbers(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -889,7 +912,7 @@ class TestExtractDocumentsFromRecords:
 
     def test_unsupported_record_is_passthrough(self) -> None:
         records = [
-            {"type": "file", "filename": "foo.zip", "base64": "AAAA", "mime_type": "", "url": ""}
+            {"type": "file", "filename": "foo.exe", "base64": "AAAA", "mime_type": "", "url": ""}
         ]
         doc_texts, updated = extract_documents_from_records(records)
         assert doc_texts == []

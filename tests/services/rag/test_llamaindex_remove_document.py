@@ -769,3 +769,64 @@ async def test_remove_document_preserves_source_indexing_params_across_delete_th
     legacy_v2 = resolve_storage_dir_for_read(legacy_dir, _SIG)
     assert legacy_v2 is not None and legacy_v2.name == "version-2"
     assert not (legacy_v2 / PARAMS_FILENAME).exists()
+
+
+def test_upload_and_delete_share_ownership_through_index_publication(monkeypatch, tmp_path):
+    app, kb_dir = _seed_api_kb(
+        monkeypatch,
+        tmp_path,
+        {
+            "keep.md": ("n-keep", "alpha surviving theorem"),
+            "drop.md": ("n-drop", "beta deleted postulate"),
+        },
+    )
+
+    async def offline(*_args, **_kwargs):
+        pass
+
+    monkeypatch.setattr(knowledge_router, "_assert_provider_ready", lambda *_: None)
+    monkeypatch.setattr(LlamaIndexPipeline, "_configure_settings_async", offline)
+    monkeypatch.setattr(LlamaIndexPipeline, "_verify_embedding_connectivity", offline)
+    for module in ("embedding_adapter", "ingestion"):
+        monkeypatch.setattr(
+            f"deeptutor.services.rag.pipelines.llamaindex.{module}.current_embedding",
+            _DeterministicEmbed,
+        )
+    original = storage_module.insert_documents
+    conflicts = []
+    url = "/api/knowledge-bases/kb/files/drop.md"
+
+    def delete_during_insert(*args, **kwargs):
+        # The upload worker has chosen its source version but has not published yet.
+        with TestClient(app) as other:
+            conflicts.append(other.delete(url).status_code)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(storage_module, "insert_documents", delete_during_insert)
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/knowledge-bases/kb/upload",
+            files={"files": ("new.md", b"gamma new lemma", "text/markdown")},
+        )
+        assert response.status_code == 200, response.text
+        assert conflicts == [409]
+        assert (kb_dir / "raw/drop.md").is_file()
+        retried = client.delete(url)
+        assert retried.status_code == 200 and not retried.json()["was_indexed"]
+
+    storage_module.clear_index_cache()
+    active = resolve_storage_dir_for_read(kb_dir, _SIG)
+    assert active is not None
+    index = vector_store.load_index(active, embed_model=_DeterministicEmbed())
+    assert "n-drop" not in index.docstore.docs
+    assert "n-keep" in index.docstore.docs
+    assert any("new lemma" in node.get_content() for node in index.docstore.docs.values())
+    profiles = [VECTOR_PROFILE] + ([HYBRID_PROFILE] if retrievers.bm25_available() else [])
+    for profile in profiles:
+        retriever = retrievers.build_retriever(
+            index, active, top_k=5, config=RetrievalConfig(profile=profile)
+        )
+        assert all(
+            "deleted postulate" not in hit.node.get_content()
+            for hit in retriever.retrieve("beta deleted postulate")
+        )

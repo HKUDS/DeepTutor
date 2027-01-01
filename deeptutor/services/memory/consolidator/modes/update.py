@@ -219,6 +219,8 @@ async def _run_update_l2(
     facts_added = 0
     refs_dropped = 0
     new_entry_ids: list[str] = []
+    failed_chunks: list[int] = []
+    unprocessed_refs: set[str] = set()
 
     for chunk in chunks:
         await emit(
@@ -263,7 +265,16 @@ async def _run_update_l2(
             chunk_index=chunk.index,
             label="update",
         )
-        facts = _parse_facts(raw)
+        facts = _parse_facts_or_none(raw)
+        if facts is None:
+            failed_chunks.append(chunk.index + 1)
+            unprocessed_refs.update(allowed)
+            logger.warning(
+                "memory update L2/%s chunk %d failed (empty response or invalid JSON)",
+                surface,
+                chunk.index + 1,
+            )
+            continue
 
         kept_in_chunk: list[ExtractedFact] = []
         for fact in facts:
@@ -313,7 +324,15 @@ async def _run_update_l2(
             },
         )
 
-    save_l2_meta(surface, seen_entity_refs=seen_now)
+    # Commit seen ids for successfully extracted chunks only; failed chunks
+    # stay new so the next update retries them instead of dropping them forever.
+    save_l2_meta(surface, seen_entity_refs=seen_now - unprocessed_refs)
+    if failed_chunks:
+        raise RuntimeError(
+            f"Memory update failed for {len(failed_chunks)}/{len(chunks)} chunk(s) "
+            f"of L2 {surface} (chunks {failed_chunks}): empty response or invalid JSON. "
+            "Unprocessed inputs were not marked as seen and can be retried."
+        )
 
     await emit(
         on_event,
@@ -447,6 +466,7 @@ async def _run_update_l3(
     facts_added = 0
     refs_dropped = 0
     new_entry_ids: list[str] = []
+    failed_chunks: list[int] = []
 
     for chunk in chunks:
         await emit(
@@ -494,7 +514,15 @@ async def _run_update_l3(
             chunk_index=chunk.index,
             label="update",
         )
-        facts = _parse_facts(raw)
+        facts = _parse_facts_or_none(raw)
+        if facts is None:
+            failed_chunks.append(chunk.index + 1)
+            logger.warning(
+                "memory update L3/%s chunk %d failed (empty response or invalid JSON)",
+                slot,
+                chunk.index + 1,
+            )
+            continue
 
         kept_in_chunk: list[ExtractedFact] = []
         for fact in facts:
@@ -544,6 +572,14 @@ async def _run_update_l3(
             },
         )
 
+    # Only advance L3 meta when every chunk was parsed successfully; otherwise
+    # the failed chunks' L2 entries would never be offered again.
+    if failed_chunks:
+        raise RuntimeError(
+            f"Memory update failed for {len(failed_chunks)}/{len(chunks)} chunk(s) "
+            f"of L3 {slot} (chunks {failed_chunks}): empty response or invalid JSON. "
+            "L2 entries were not marked as seen and can be retried."
+        )
     save_l3_meta(slot, seen_l2_entry_ids=seen_now)
     await emit(
         on_event,
@@ -595,18 +631,28 @@ async def _run_update_l3(
 
 def _parse_facts(raw: str) -> list[ExtractedFact]:
     """Tolerant JSON parse → list[ExtractedFact]. Empty on any failure."""
+    return _parse_facts_or_none(raw) or []
+
+
+def _parse_facts_or_none(raw: str) -> list[ExtractedFact] | None:
+    """Parse extracted facts, or return ``None`` on failure.
+
+    ``[]`` means the model returned a valid JSON object with no facts; ``None``
+    means the LLM call failed or its output had no usable JSON payload, which
+    must not be treated as "nothing new to learn" for seen-id tracking.
+    """
     if not raw:
-        return []
+        return None
     snippet = _extract_json_object(raw)
     if snippet is None:
-        return []
+        return None
     try:
         data = json.loads(snippet)
     except json.JSONDecodeError:
-        return []
+        return None
     items = data.get("facts") if isinstance(data, dict) else None
     if not isinstance(items, list):
-        return []
+        return None
     out: list[ExtractedFact] = []
     for item in items:
         if not isinstance(item, dict):

@@ -190,7 +190,9 @@ JSON output:
 deeptutor kb info physics
 ```
 
-Returns the KB's metadata, document list, statistics, and indexing state.
+Prints the knowledge base's metadata, statistics, and indexing state as JSON.
+If the name is missing from `kb list`, the command writes an error to stderr
+and exits with code `1`.
 
 ### `kb create <name>`
 
