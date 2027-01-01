@@ -311,6 +311,8 @@ async def judge_answers(config, items):
             "answer depends on missing premises, use ungraded instead of guessing them. "
         )
     verdict_format = (
+        "Keep feedback to two sentences and missing to one. Aim for a reference answer "
+        "under 80 words, but include all required steps and terms. "
         'Return JSON {"verdicts":[{"question_id":"...","result":"correct|partial|incorrect|ungraded",'
         '"confidence":0.0,"feedback":"specific concise explanation in the learner answer language",'
         '"reference_answer":"required for a final qualitative assessment; otherwise optional",'
