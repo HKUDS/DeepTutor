@@ -87,8 +87,10 @@ async def build_native_history(
     ):
         raise ValueError("Invalid native history watermark")
     if summarized:
-        watermark = int(groups[summarized - 1][-1].get("id", 0) or 0)
-        await builder.store.update_summary(session_id, result["summary"], watermark)
+        # PocketBase IDs are opaque strings, even when they contain only digits.
+        watermark = groups[summarized - 1][-1].get("id")
+        if watermark:
+            await builder.store.update_summary(session_id, result["summary"], watermark)
     retained = [row for group in groups[retained_start:] for row in group]
     history = builder._build_history(result["summary"], retained)
     return ContextBuildResult(

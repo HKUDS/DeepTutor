@@ -10,6 +10,9 @@ _ENV_KEYS = (
     "TMPDIR",
     "SSL_CERT_FILE",
     "SSL_CERT_DIR",
+    # SYSTEMROOT without SYSTEMDRIVE makes a Python installed from the
+    # Microsoft Store drop a "%SystemDrive%" folder into the working directory.
+    "SYSTEMDRIVE",
     "SYSTEMROOT",
     "WINDIR",
     "TEMP",

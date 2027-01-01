@@ -8,6 +8,7 @@ import {
   type CatalogModel,
   type CatalogProfile,
 } from '@/features/settings/store/SettingsStore'
+import SimpleMarkdownRenderer from '@/components/common/SimpleMarkdownRenderer'
 import { apiFetch, apiUrl } from '@/lib/api'
 import { modelTestFingerprint } from '@/lib/model-settings'
 import { inputClass, subPanelClass } from './shared'
@@ -36,6 +37,17 @@ function safeLink(value: string) {
   } catch {
     return undefined
   }
+}
+
+/**
+ * Keep "[1]" as text. The renderer links it to a reference list, and the preview
+ * response does not say which source each number belongs to. Text with code is
+ * left alone, because entities inside code would show literally.
+ */
+function plainReferences(text: string) {
+  return text.includes('`')
+    ? text
+    : text.replace(/\[(\d+(?:\s*,\s*\d+)*)\](?![(:])/g, '&#91;$1&#93;')
 }
 
 /** Replacing the edited connection/model aborts its request and releases media. */
@@ -297,9 +309,18 @@ function Preview({ service, profile, model }: Props) {
       )}
       {result && !empty && (
         <div className="space-y-3 rounded-lg bg-[var(--background)] p-3">
-          {result.text && (
-            <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{result.text}</p>
-          )}
+          {result.text &&
+            (result.kind === 'search' ? (
+              <SimpleMarkdownRenderer
+                content={plainReferences(result.text)}
+                variant="compact"
+                className="break-words !font-sans"
+              />
+            ) : (
+              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
+                {result.text}
+              </p>
+            ))}
           {result.results?.map((row, index) => (
             <div key={index} className="space-y-1 text-xs">
               {safeLink(row.url) ? (
@@ -314,9 +335,14 @@ function Preview({ service, profile, model }: Props) {
               ) : (
                 <p className="font-medium">{row.title}</p>
               )}
-              <p className="break-words leading-relaxed text-[var(--muted-foreground)]">
-                {row.snippet}
-              </p>
+              {/* `trace` keeps page excerpts small: no large headings, images or links. */}
+              {row.snippet && (
+                <SimpleMarkdownRenderer
+                  content={plainReferences(row.snippet)}
+                  variant="trace"
+                  className="break-words"
+                />
+              )}
             </div>
           ))}
           {/* Provider-generated images are temporary blob URLs, never optimized. */}

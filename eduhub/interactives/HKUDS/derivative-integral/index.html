@@ -1,0 +1,703 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Derivatives &amp; Riemann sums · 导数切线与黎曼积分</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --cobalt: #185fa5;
+  --cobalt-fill: rgba(24, 95, 165, 0.16);
+  --terracotta: #b0501e;
+  --purple: #534ab7;
+  --teal: #0f6e56;
+  --teal-fill: rgba(15, 110, 86, 0.09);
+  --grid: #f1efe9;
+  --axis: #d8d4ca;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --cobalt: #85b7eb;
+    --cobalt-fill: rgba(133, 183, 235, 0.20);
+    --terracotta: #d4734b;
+    --purple: #a59ee8;
+    --teal: #5dcaa5;
+    --teal-fill: rgba(93, 202, 165, 0.12);
+    --grid: #2d2a27;
+    --axis: #46423d;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(14px, 2vw, 22px) clamp(14px, 2.6vw, 30px) clamp(16px, 2vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12.2px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+  white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px 11px;
+}
+.stage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-weight: 450;
+}
+.swatch {
+  width: 15px;
+  height: 2.5px;
+  border-radius: 99px;
+  display: inline-block;
+}
+.swatch.box {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+}
+.swatch.dashed {
+  background: repeating-linear-gradient(90deg, var(--purple) 0 4px, transparent 4px 7px);
+}
+.chart-wrap {
+  width: 100%;
+  touch-action: none;
+  user-select: none;
+}
+svg#graph {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.drag-pt { cursor: grab; }
+.drag-pt:active { cursor: grabbing; }
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.28fr 1fr;
+  gap: 13px;
+  align-items: stretch;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 17px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.sliders-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px 14px;
+}
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 8px;
+  align-items: center;
+  min-width: 0;
+}
+.ctrl label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ctrl output {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent, var(--cobalt));
+}
+input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent, var(--cobalt));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--accent, var(--cobalt));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.rule-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.rule-row strong {
+  color: var(--ink);
+  font-weight: 550;
+}
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label {
+  font-size: 11.2px;
+  color: var(--muted-ink);
+}
+.kpi-val {
+  margin-top: 2px;
+  font-size: clamp(18px, 2vw, 22px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.kpi-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+.insight {
+  margin-top: auto;
+  font-size: 12.5px;
+  line-height: 1.52;
+  color: var(--muted-ink);
+}
+@media (max-width: 820px) {
+  .bottom-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .sliders-grid { grid-template-columns: 1fr; }
+  .kpi-strip { grid-template-columns: 1fr; gap: 8px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Derivatives &amp; Riemann sums</h1>
+      <p class="subtitle" data-i18n="subtitle">Drag the tangent point x₀ to shrink secant error, and add rectangles to converge on the definite integral.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Function">
+        <button type="button" data-fn="wave" aria-pressed="true">sin(x)+1.6</button>
+        <button type="button" data-fn="quad" aria-pressed="false">0.14x²+0.5</button>
+        <button type="button" data-fn="cubic" aria-pressed="false" data-i18n="fnCubic">Cubic</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="surface">
+    <div class="stage-head">
+      <div class="legend">
+        <span class="legend-item"><span class="swatch" style="background:var(--ink)"></span><span data-i18n="legCurve">f(x) curve</span></span>
+        <span class="legend-item"><span class="swatch" style="background:var(--terracotta)"></span><span data-i18n="legTan">Tangent f′(x₀)</span></span>
+        <span class="legend-item"><span class="swatch dashed"></span><span data-i18n="legSec">Secant Δy/Δx</span></span>
+        <span class="legend-item"><span class="swatch box" style="background:var(--cobalt-fill);border:1.2px solid var(--cobalt)"></span><span data-i18n="legRiem">Riemann sum</span></span>
+      </div>
+      <span data-i18n="hint">Drag x₀ dot directly on curve</span>
+    </div>
+    <div class="chart-wrap">
+      <svg id="graph" viewBox="0 0 1000 315" role="img" aria-label="Derivative tangent and Riemann integral visualization"></svg>
+    </div>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="sliders-grid">
+        <div class="ctrl" style="--accent:var(--terracotta)">
+          <label for="x0Range" data-i18n="lblX0">Tangent point x₀</label>
+          <output id="outX0">2.40</output>
+          <input id="x0Range" type="range" min="0.8" max="4.8" step="0.05" value="2.4">
+        </div>
+        <div class="ctrl" style="--accent:var(--purple)">
+          <label for="hRange" data-i18n="lblH">Secant step h</label>
+          <output id="outH">1.10</output>
+          <input id="hRange" type="range" min="0.05" max="1.6" step="0.05" value="1.1">
+        </div>
+        <div class="ctrl" style="--accent:var(--cobalt)">
+          <label for="nRange" data-i18n="lblN">Rectangles n</label>
+          <output id="outN">10</output>
+          <input id="nRange" type="range" min="2" max="40" step="1" value="10">
+        </div>
+      </div>
+      <div class="rule-row">
+        <span><strong data-i18n="ruleLabel">Riemann rule</strong> · <span id="intervalNote">[0.5, 5.5]</span></span>
+        <div class="seg" role="group" aria-label="Riemann rule">
+          <button type="button" data-rule="left" aria-pressed="false" data-i18n="ruleLeft">Left</button>
+          <button type="button" data-rule="mid" aria-pressed="true" data-i18n="ruleMid">Midpoint</button>
+          <button type="button" data-rule="right" aria-pressed="false" data-i18n="ruleRight">Right</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label" data-i18n="kpiTan">Tangent f′(x₀)</div>
+          <div class="kpi-val" style="color:var(--terracotta)" id="valTan">-0.74</div>
+          <div class="kpi-sub" id="subSec">Secant: -0.92</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiRiem">Riemann Sum (Rₙ)</div>
+          <div class="kpi-val" style="color:var(--cobalt)" id="valRiem">8.18</div>
+          <div class="kpi-sub" id="subExact">Exact ∫: 8.17</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiErr">Area Error</div>
+          <div class="kpi-val" style="color:var(--teal)" id="valErr">0.12%</div>
+          <div class="kpi-sub" id="subDx">Δx = 0.50</div>
+        </div>
+      </div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const XMIN = 0, XMAX = 6, YMIN = 0, YMAX = 3.8;
+  const A = 0.5, B = 5.5;
+  const PAD = { l: 48, r: 22, t: 18, b: 34 };
+  const W = 1000, H = 315;
+  const PW = W - PAD.l - PAD.r;
+  const PH = H - PAD.t - PAD.b;
+
+  const FUNCS = {
+    wave: {
+      f: (x) => Math.sin(x) + 1.65 + 0.14 * x,
+      df: (x) => Math.cos(x) + 0.14,
+      F: (x) => -Math.cos(x) + 1.65 * x + 0.07 * x * x,
+      label: "f(x) = sin(x) + 0.14x + 1.65"
+    },
+    quad: {
+      f: (x) => 0.11 * x * x + 0.55,
+      df: (x) => 0.22 * x,
+      F: (x) => (0.11 / 3) * x * x * x + 0.55 * x,
+      label: "f(x) = 0.11x² + 0.55"
+    },
+    cubic: {
+      f: (x) => 0.09 * Math.pow(x - 3, 3) - 0.35 * (x - 3) + 1.9,
+      df: (x) => 0.27 * Math.pow(x - 3, 2) - 0.35,
+      F: (x) => 0.0225 * Math.pow(x - 3, 4) - 0.175 * Math.pow(x - 3, 2) + 1.9 * x,
+      label: "f(x) = 0.09(x−3)³ − 0.35(x−3) + 1.9"
+    }
+  };
+
+  const I18N = {
+    en: {
+      title: "Derivatives & Riemann sums",
+      subtitle: "Drag x₀ to watch the secant slope converge to the tangent, and refine Riemann rectangles toward the exact integral.",
+      fnCubic: "Cubic",
+      legCurve: "f(x)", legTan: "Tangent f′(x₀)", legSec: "Secant Δy/Δx", legRiem: "Riemann rectangles",
+      hint: "Drag x₀ dot directly on curve",
+      lblX0: "Tangent point x₀", lblH: "Secant step h", lblN: "Rectangles n",
+      ruleLabel: "Riemann rule", ruleLeft: "Left", ruleMid: "Midpoint", ruleRight: "Right",
+      kpiTan: "Tangent f′(x₀)", kpiRiem: "Riemann Sum", kpiErr: "Integral Error",
+      secPrefix: "Secant", exactPrefix: "Exact ∫",
+      insClose: (h, dSlope, n, err) => `With tiny step h = ${h}, secant and tangent slopes differ by only ${dSlope}; ${n} rectangles match the exact area within ${err}%.`,
+      insNormal: (h, sec, tan, n, rule, err) => `At h = ${h}, secant slope (${sec}) approximates tangent (${tan}); ${n} ${rule} rectangles yield ${err}% area error.`
+    },
+    zh: {
+      title: "导数切线与黎曼积分",
+      subtitle: "拖动曲线上的切点 x₀ 观察割线斜率逼近导数，并调节矩形数量 n 看黎曼和收敛到定积分面积。",
+      fnCubic: "三次函数",
+      legCurve: "函数曲线 f(x)", legTan: "切线斜率 f′(x₀)", legSec: "割线 Δy/Δx", legRiem: "黎曼矩形",
+      hint: "可直接拖动曲线上的 x₀ 圆点",
+      lblX0: "切点位置 x₀", lblH: "割线步长 h", lblN: "矩形数量 n",
+      ruleLabel: "矩形取点规则", ruleLeft: "左端点", ruleMid: "中点法", ruleRight: "右端点",
+      kpiTan: "切线导数 f′(x₀)", kpiRiem: "黎曼和 Rₙ", kpiErr: "积分误差",
+      secPrefix: "割线", exactPrefix: "精确 ∫",
+      insClose: (h, dSlope, n, err) => `当步长缩小至 h = ${h} 时，割线斜率与切线导数仅差 ${dSlope}；${n} 个矩形与精确积分面积误差仅 ${err}%。`,
+      insNormal: (h, sec, tan, n, rule, err) => `步长 h = ${h} 时割线斜率为 ${sec}（切线 ${tan}）；${n} 个${rule}矩形的积分面积误差为 ${err}%。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let fnKey = "wave";
+  let rule = "mid";
+  let x0 = 2.4;
+  let h = 1.1;
+  let n = 10;
+  let dragging = false;
+
+  const svg = document.getElementById("graph");
+  const x0Range = document.getElementById("x0Range");
+  const hRange = document.getElementById("hRange");
+  const nRange = document.getElementById("nRange");
+  const outX0 = document.getElementById("outX0");
+  const outH = document.getElementById("outH");
+  const outN = document.getElementById("outN");
+  const valTan = document.getElementById("valTan");
+  const subSec = document.getElementById("subSec");
+  const valRiem = document.getElementById("valRiem");
+  const subExact = document.getElementById("subExact");
+  const valErr = document.getElementById("valErr");
+  const subDx = document.getElementById("subDx");
+  const insightEl = document.getElementById("insight");
+  const intervalNote = document.getElementById("intervalNote");
+
+  const xOf = (x) => PAD.l + ((x - XMIN) / (XMAX - XMIN)) * PW;
+  const yOf = (y) => PAD.t + (1 - (y - YMIN) / (YMAX - YMIN)) * PH;
+  const xFromPx = (px) => XMIN + ((px - PAD.l) / PW) * (XMAX - XMIN);
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const cssVar = (k) => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const fn = FUNCS[fnKey];
+    const colInk = cssVar("--ink");
+    const colMuted = cssVar("--muted-ink");
+    const colGrid = cssVar("--grid");
+    const colAxis = cssVar("--axis");
+    const colCobalt = cssVar("--cobalt");
+    const colCobaltFill = cssVar("--cobalt-fill");
+    const colTerra = cssVar("--terracotta");
+    const colPurple = cssVar("--purple");
+    const colTealFill = cssVar("--teal-fill");
+    const colCard = cssVar("--card");
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+    document.querySelectorAll("[data-fn]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.fn === fnKey)));
+    document.querySelectorAll("[data-rule]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.rule === rule)));
+
+    // Keep x0 + h inside plot
+    const x1 = Math.min(XMAX - 0.1, x0 + h);
+    const effH = Math.max(0.05, x1 - x0);
+
+    outX0.textContent = x0.toFixed(2);
+    outH.textContent = effH.toFixed(2);
+    outN.textContent = String(n);
+    intervalNote.textContent = `${fn.label} · [${A}, ${B}]`;
+
+    const y0 = fn.f(x0);
+    const y1 = fn.f(x1);
+    const slopeTan = fn.df(x0);
+    const slopeSec = (y1 - y0) / effH;
+
+    const dx = (B - A) / n;
+    let riem = 0;
+    const rects = [];
+    for (let i = 0; i < n; i++) {
+      const xl = A + i * dx;
+      const xs = rule === "left" ? xl : rule === "right" ? xl + dx : xl + dx * 0.5;
+      const hVal = fn.f(xs);
+      riem += hVal * dx;
+      rects.push({ xl, xr: xl + dx, xs, hVal });
+    }
+    const exact = fn.F(B) - fn.F(A);
+    const errPct = (Math.abs(riem - exact) / Math.max(0.001, Math.abs(exact))) * 100;
+
+    valTan.textContent = slopeTan.toFixed(2);
+    subSec.textContent = `${t.secPrefix}: ${slopeSec.toFixed(2)}`;
+    valRiem.textContent = riem.toFixed(2);
+    subExact.textContent = `${t.exactPrefix}: ${exact.toFixed(2)}`;
+    valErr.textContent = `${errPct.toFixed(2)}%`;
+    subDx.textContent = `Δx = ${dx.toFixed(2)}`;
+
+    const ruleNames = {
+      en: { left: "left", mid: "midpoint", right: "right" },
+      zh: { left: "左端点", mid: "中点", right: "右端点" }
+    };
+    if (effH <= 0.16) {
+      insightEl.textContent = t.insClose(effH.toFixed(2), Math.abs(slopeSec - slopeTan).toFixed(3), n, errPct.toFixed(2));
+    } else {
+      insightEl.textContent = t.insNormal(effH.toFixed(2), slopeSec.toFixed(2), slopeTan.toFixed(2), n, ruleNames[lang][rule], errPct.toFixed(2));
+    }
+
+    svg.replaceChildren();
+    const defs = svgEl("defs");
+    const clip = svgEl("clipPath", { id: "plotClip" });
+    clip.append(svgEl("rect", { x: PAD.l, y: PAD.t, width: PW, height: PH }));
+    defs.append(clip);
+    svg.append(defs);
+
+    // Grid & axes
+    for (let y = 0; y <= 3.5; y += 0.5) {
+      const py = yOf(y);
+      svg.append(svgEl("line", { x1: PAD.l, y1: py, x2: W - PAD.r, y2: py, stroke: y === 0 ? colAxis : colGrid, "stroke-width": y === 0 ? 1.3 : 1 }));
+      if (Math.abs(y - Math.round(y)) < 0.01) {
+        svg.append(svgEl("text", { x: PAD.l - 9, y: py + 4, "text-anchor": "end", fill: colMuted, "font-size": 11 }, String(Math.round(y))));
+      }
+    }
+    for (let x = 0; x <= 6; x += 1) {
+      const px = xOf(x);
+      svg.append(svgEl("line", { x1: px, y1: PAD.t, x2: px, y2: H - PAD.b, stroke: x === 0 ? colAxis : colGrid, "stroke-width": x === 0 ? 1.3 : 1 }));
+      svg.append(svgEl("text", { x: px, y: H - PAD.b + 17, "text-anchor": "middle", fill: colMuted, "font-size": 11 }, String(x)));
+    }
+    svg.append(svgEl("text", { x: PAD.l + PW / 2, y: H - 2, "text-anchor": "middle", fill: colMuted, "font-size": 11 }, "x"));
+
+    const plotG = svgEl("g", { "clip-path": "url(#plotClip)" });
+
+    // Exact integral subtle fill under [A, B]
+    const steps = 140;
+    let areaD = `M${xOf(A).toFixed(1)} ${yOf(0).toFixed(1)}`;
+    for (let i = 0; i <= steps; i++) {
+      const x = A + (i / steps) * (B - A);
+      areaD += ` L${xOf(x).toFixed(1)} ${yOf(fn.f(x)).toFixed(1)}`;
+    }
+    areaD += ` L${xOf(B).toFixed(1)} ${yOf(0).toFixed(1)} Z`;
+    plotG.append(svgEl("path", { d: areaD, fill: colTealFill }));
+
+    // Riemann rectangles
+    rects.forEach(r => {
+      const rx = xOf(r.xl);
+      const rw = xOf(r.xr) - rx;
+      const ry = yOf(Math.max(0, r.hVal));
+      const rh = yOf(0) - ry;
+      plotG.append(svgEl("rect", {
+        x: rx.toFixed(1), y: ry.toFixed(1),
+        width: Math.max(0.5, rw - 0.6).toFixed(1), height: Math.max(0, rh).toFixed(1),
+        fill: colCobaltFill, stroke: colCobalt, "stroke-width": n > 24 ? 0.7 : 1.15, "stroke-opacity": 0.75
+      }));
+      if (n <= 18) {
+        plotG.append(svgEl("circle", { cx: xOf(r.xs).toFixed(1), cy: ry.toFixed(1), r: 2.3, fill: colCobalt, opacity: 0.75 }));
+      }
+    });
+
+    // Main curve
+    let curveD = "";
+    for (let i = 0; i <= 180; i++) {
+      const x = XMIN + (i / 180) * (XMAX - XMIN);
+      curveD += `${i ? "L" : "M"}${xOf(x).toFixed(1)} ${yOf(fn.f(x)).toFixed(1)} `;
+    }
+    plotG.append(svgEl("path", { d: curveD, fill: "none", stroke: colInk, "stroke-width": 2.4, "stroke-linecap": "round" }));
+
+    // Secant Δx/Δy triangle and extended dashed secant line
+    if (effH > 0.06) {
+      plotG.append(svgEl("line", {
+        x1: xOf(x0), y1: yOf(y0), x2: xOf(x1), y2: yOf(y0),
+        stroke: colPurple, "stroke-opacity": 0.45, "stroke-width": 1.2, "stroke-dasharray": "3 3"
+      }));
+      plotG.append(svgEl("line", {
+        x1: xOf(x1), y1: yOf(y0), x2: xOf(x1), y2: yOf(y1),
+        stroke: colPurple, "stroke-opacity": 0.45, "stroke-width": 1.2, "stroke-dasharray": "3 3"
+      }));
+      const sxA = x0 - 0.7, sxB = x1 + 0.7;
+      plotG.append(svgEl("line", {
+        x1: xOf(sxA), y1: yOf(y0 + slopeSec * (sxA - x0)),
+        x2: xOf(sxB), y2: yOf(y0 + slopeSec * (sxB - x0)),
+        stroke: colPurple, "stroke-width": 1.9, "stroke-dasharray": "6 4"
+      }));
+      plotG.append(svgEl("circle", { cx: xOf(x1), cy: yOf(y1), r: 4.6, fill: colCard, stroke: colPurple, "stroke-width": 2.2 }));
+    }
+
+    // Tangent line segment around x0
+    const span = 1.35;
+    const txA = x0 - span, txB = x0 + span;
+    plotG.append(svgEl("line", {
+      x1: xOf(txA), y1: yOf(y0 + slopeTan * (txA - x0)),
+      x2: xOf(txB), y2: yOf(y0 + slopeTan * (txB - x0)),
+      stroke: colTerra, "stroke-width": 2.5, "stroke-linecap": "round"
+    }));
+
+    svg.append(plotG);
+
+    // Drop line & draggable x0 handle
+    svg.append(svgEl("line", {
+      x1: xOf(x0), y1: yOf(y0), x2: xOf(x0), y2: yOf(0),
+      stroke: colTerra, "stroke-opacity": 0.38, "stroke-width": 1.2, "stroke-dasharray": "3 3"
+    }));
+
+    const handle = svgEl("g", { class: "drag-pt" });
+    handle.append(svgEl("circle", { cx: xOf(x0), cy: yOf(y0), r: 16, fill: "transparent" }));
+    handle.append(svgEl("circle", { cx: xOf(x0), cy: yOf(y0), r: 6.2, fill: colTerra, stroke: colCard, "stroke-width": 2.3 }));
+    const lblY = yOf(y0) < PAD.t + 36 ? yOf(y0) + 20 : yOf(y0) - 13;
+    handle.append(svgEl("text", {
+      x: xOf(x0), y: lblY, "text-anchor": "middle",
+      fill: colTerra, stroke: colCard, "stroke-width": 3.5, "paint-order": "stroke",
+      "font-size": 12, "font-weight": 650
+    }, `x₀ = ${x0.toFixed(2)}`));
+    handle.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+      dragging = true;
+      svg.setPointerCapture(e.pointerId);
+    });
+    svg.append(handle);
+
+    if (effH > 0.25) {
+      const lbl1Y = yOf(y1) < PAD.t + 34 ? yOf(y1) + 20 : yOf(y1) - 11;
+      svg.append(svgEl("text", {
+        x: Math.min(W - PAD.r - 28, xOf(x1) + 4), y: lbl1Y, "text-anchor": "middle",
+        fill: colPurple, stroke: colCard, "stroke-width": 3.5, "paint-order": "stroke",
+        "font-size": 11.2, "font-weight": 600
+      }, `x₀+h`));
+    }
+  }
+
+  svg.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const rect = svg.getBoundingClientRect();
+    const px = ((e.clientX - rect.left) / rect.width) * W;
+    x0 = Math.round(clamp(xFromPx(px), 0.8, 4.8) * 20) / 20;
+    x0Range.value = String(x0);
+    render();
+  });
+  svg.addEventListener("pointerup", () => { dragging = false; });
+
+  x0Range.oninput = () => { x0 = Number(x0Range.value); render(); };
+  hRange.oninput = () => { h = Number(hRange.value); render(); };
+  nRange.oninput = () => { n = Number(nRange.value); render(); };
+  document.querySelectorAll("[data-fn]").forEach(btn => {
+    btn.onclick = () => { fnKey = btn.dataset.fn; render(); };
+  });
+  document.querySelectorAll("[data-rule]").forEach(btn => {
+    btn.onclick = () => { rule = btn.dataset.rule; render(); };
+  });
+  document.querySelectorAll("[data-lang]").forEach(btn => {
+    btn.onclick = () => { lang = btn.dataset.lang; render(); };
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

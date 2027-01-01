@@ -20,6 +20,13 @@ SECOND_HALF = "The variance grows with t, so x_T is close to pure noise."
 UNRELATED = "Sampling runs the learned reverse process from noise."
 
 
+def _graded(item: dict) -> str:
+    """The text the judge graded; several replies arrive as ordered turns (#3539)."""
+    if "learner_turns" in item:
+        return "\n\n".join(turn["text"] for turn in item["learner_turns"])
+    return item["answer"]
+
+
 @pytest.fixture
 def path_id(tmp_path, monkeypatch):
     def _init(self, root_arg=None):
@@ -38,8 +45,8 @@ def judged(monkeypatch):
     async def judge(_config, items):
         verdicts = {}
         for item in items:
-            answers.append(item["answer"])
-            complete = FIRST_HALF in item["answer"] and SECOND_HALF in item["answer"]
+            answers.append(_graded(item))
+            complete = FIRST_HALF in _graded(item) and SECOND_HALF in _graded(item)
             verdicts[item["question_id"]] = semantic_assessment.Verdict(
                 result="correct" if complete else "partial",
                 confidence=0.95,
@@ -103,6 +110,101 @@ async def test_missing_part_is_graded_together_with_the_partial_explanation(path
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("interleaved", [False, True], ids=["immediate", "other-session"])
+async def test_resend_after_reply_failure_reuses_the_graded_explanation(
+    path_id, judged, tmp_path, monkeypatch, interleaved
+):
+    from deeptutor.capabilities.mastery.loop import MasteryLoopCapability
+    from deeptutor.core.stream import StreamEvent, StreamEventType
+    from deeptutor.services.llm.config import LLMConfig
+    from deeptutor.services.path_service import PathService
+    from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+    from deeptutor.services.session.turn_runtime import TurnRuntimeManager
+
+    monkeypatch.setenv("DEEPTUTOR_HOME", str(tmp_path))
+    monkeypatch.setattr(PathService, "_instance", PathService(workspace_root=tmp_path / "data"))
+    bank = SQLiteSessionStore(tmp_path / "sessions.db")
+    monkeypatch.setattr("deeptutor.services.session.get_sqlite_session_store", lambda: bank)
+    monkeypatch.setattr(
+        "deeptutor.services.llm.config.get_llm_config",
+        lambda: LLMConfig(model="test", api_key="test"),
+    )
+    await bank.create_session(title="Study", session_id="study")
+    kp, _ = await _build(path_id)
+    verdicts = []
+
+    class Tutor:
+        async def execute(self, context):
+            args = MasteryLoopCapability().augment_kwargs(
+                "mastery_assess", {"knowledge_point_id": kp}, context
+            )
+            result = await MasteryAssessTool().execute(**args)
+            assert result.success, result.content
+            verdicts.append(json.loads(result.content)["result"])
+            # The provider fails after grading the clarification but before delivering feedback.
+            if len(verdicts) == 2:
+                yield StreamEvent(
+                    type=StreamEventType.ERROR,
+                    source="mastery_path",
+                    content="Unavailable",
+                    metadata={"turn_terminal": True, "status": "failed", "retryable": True},
+                )
+            else:
+                yield StreamEvent(
+                    type=StreamEventType.CONTENT, source="mastery_path", content="Feedback"
+                )
+            yield StreamEvent(type=StreamEventType.DONE, source="mastery_path")
+
+    runtime = TurnRuntimeManager(bank, turn_engine=Tutor())
+
+    async def run(content=None):
+        if content is None:
+            _, turn = await runtime.regenerate_last_turn(
+                "study", overrides={"replay_snapshot": True}
+            )
+        else:
+            _, turn = await runtime.start_turn(
+                {
+                    "session_id": "study",
+                    "capability": "mastery_path",
+                    "mastery_path_id": path_id,
+                    "mastery_session_mode": STUDY,
+                    "content": content,
+                }
+            )
+        async for _ in runtime.subscribe_turn(turn["id"]):
+            pass
+        return await bank.get_turn(turn["id"])
+
+    await run(FIRST_HALF)
+    failed = await run(SECOND_HALF)
+    assert failed["status"] == "failed"
+    complete = f"{FIRST_HALF}\n\n{SECOND_HALF}"
+    expected = [FIRST_HALF, complete]
+    if interleaved:
+        # The latest assessment on this path need not be the one being retried.
+        await bank.create_session(title="Review", session_id="review")
+        await _assess(path_id, kp, UNRELATED, session="review", turn="later")
+        expected.append(UNRELATED)
+    before = LearningStore().load(path_id).learning_evidence
+    retry = await run()
+    assert retry["status"] == "completed" and retry["id"] != failed["id"]
+    assert judged == expected
+    assert verdicts == ["partial", "correct", "correct"]
+    assert LearningStore().load(path_id).learning_evidence == before
+    attempts = await bank.list_assessment_attempts("study", question_id=f"qual:{kp}")
+    assert len(attempts) == 2
+    card = await bank.find_notebook_entry("study", f"qual:{kp}", turn_id=failed["id"])
+    assert card["user_answer"] == complete
+
+    # Sending the same text as a new message is a separate attempt.
+    await run(SECOND_HALF)
+    assert judged == [*expected, SECOND_HALF]
+    assert len(await bank.list_assessment_attempts("study", question_id=f"qual:{kp}")) == 3
+    await runtime.close()
+
+
+@pytest.mark.asyncio
 async def test_repeated_partials_accumulate_without_grading_a_message_twice(path_id, judged):
     kp, _ = await _build(path_id)
     await _assess(path_id, kp, UNRELATED, turn="t1")
@@ -157,7 +259,7 @@ async def test_an_incorrect_grade_is_not_kept(path_id, monkeypatch):
     answers: list[str] = []
 
     async def judge(_config, items):
-        answers.extend(item["answer"] for item in items)
+        answers.extend(_graded(item) for item in items)
         verdict = semantic_assessment.Verdict(
             result="incorrect", confidence=0.95, feedback="This is not what the schedule does."
         )

@@ -107,6 +107,7 @@ const page: NotePage = {
   icon: '',
   cover: '',
   pinned: false,
+  archived: false,
   revision: 1,
   created_at: 1,
   updated_at: 1,
@@ -440,4 +441,23 @@ it('pins a promoted child with its server-confirmed revision while the destinati
       { ...pinnedChild, preview: '' },
     ],
   })
+})
+
+it('says loading until the page is on screen, and never saved for a page that failed to load', async () => {
+  let finish!: (value: NotePage) => void
+  vi.mocked(getNote).mockImplementationOnce(() => new Promise(resolve => (finish = resolve)))
+  const ui = render(<NoteWorkspace docId={page.id} />)
+  expect(screen.getByText('Loading…')).toBeInTheDocument()
+  expect(screen.queryByText('Saved')).not.toBeInTheDocument()
+  finish({ ...page })
+  expect(await screen.findByText('Saved', {}, { timeout: 4000 })).toBeInTheDocument()
+  expect(screen.getByTestId('editor-snapshot')).toHaveTextContent('Body')
+  ui.unmount()
+
+  vi.mocked(getNote).mockRejectedValueOnce(new Error('offline'))
+  render(<NoteWorkspace docId={page.id} />)
+  expect(await screen.findByText('Load failed', {}, { timeout: 4000 })).toBeInTheDocument()
+  expect(screen.queryByText('Saved')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Reload page' })).toBeInTheDocument()
+  expect(saveNote).not.toHaveBeenCalled()
 })

@@ -123,3 +123,52 @@ def test_connection_secrets_survive_a_redact_edit_restore_round_trip(tmp_path: P
 
     assert restored["connections"][0]["api_key"] == "sk-or-secret"
     assert restored["connections"][0]["name"] == "Renamed"
+
+
+def test_linked_siliconflow_embedding_follows_the_connection_region() -> None:
+    """A Global connection must not resolve embeddings to the China endpoint.
+
+    The stored reference default names the vendor's China embedding endpoint,
+    as it does for every linked profile; the connection's own host wins.
+    Existing China connections (blank or explicit .cn address) keep resolving
+    to that same China endpoint.
+    """
+    from deeptutor.services.config.provider_links import resolve_profile_provider
+
+    def resolved(base_url: str) -> str:
+        catalog = {
+            "connections": [
+                {
+                    "id": "conn-1",
+                    "name": "SiliconFlow",
+                    "provider": "siliconflow",
+                    "source_service": "llm",
+                    "api_key": "sk-test",
+                    "base_url": base_url,
+                    "api_version": "",
+                }
+            ],
+            "services": {"embedding": {"profiles": []}},
+        }
+        profile = {
+            "id": "emb-1",
+            "name": "SiliconFlow",
+            "binding": "siliconflow",
+            "base_url": "",
+            "api_key": "",
+            "provider_ref": {
+                "connection_id": "conn-1",
+                "binding": "siliconflow",
+                "default_base_url": "https://api.siliconflow.cn/v1/embeddings",
+            },
+            "models": [{"id": "emb-model-1", "model": "BAAI/bge-m3"}],
+        }
+        return resolve_profile_provider(catalog, "embedding", profile, profile["models"][0])[
+            "base_url"
+        ]
+
+    assert resolved("https://api.siliconflow.com/v1") == (
+        "https://api.siliconflow.com/v1/embeddings"
+    )
+    assert resolved("") == "https://api.siliconflow.cn/v1/embeddings"
+    assert resolved("https://api.siliconflow.cn/v1") == ("https://api.siliconflow.cn/v1/embeddings")

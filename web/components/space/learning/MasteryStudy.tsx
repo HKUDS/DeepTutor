@@ -36,6 +36,8 @@ import {
   useChatStateAdapter,
 } from "@/features/chat/ChatStateAdapter";
 import { useChatAutoScroll } from "@/hooks/useChatAutoScroll";
+import { memberships } from "@/lib/mastery-collection";
+import { CollectionReview } from "./CollectionReview";
 import { useMasteryOpening } from "@/hooks/useMasteryOpening";
 import { useMasteryStudySession } from "@/hooks/useMasteryStudySession";
 import { useMeasuredHeight } from "@/hooks/useMeasuredHeight";
@@ -43,7 +45,6 @@ import { useResearchOutlineContinuation } from "@/hooks/useResearchOutlineContin
 import {
   fetchMasteryAskHint,
   setMasterySessionMode as setMasterySessionMode_api,
-  type MasteryTopic,
 } from "@/lib/learning-api";
 import { notify } from "@/lib/notifications";
 import { copyText } from "@/lib/clipboard";
@@ -54,14 +55,16 @@ import {
   masterySessionRoute,
   type MasteryMode,
 } from "@/lib/mastery-mode";
+import { masteryStudyWaypoint } from "@/lib/mastery-study-waypoint";
 import { workspaceActionNeedsConfiguration } from "@/lib/workspace-mode";
 
 import { ActivityHeader } from "@/components/activity";
 
 import { ModeSwitch } from "./ModeSwitch";
+import { MasteryQuestionReview } from "@/components/space/learning/MasteryQuestionReview";
 import { MasteryPathCrumb } from "@/components/layout/instance-crumbs";
 import { PageBarSlot, usePageBarOffers } from "@/components/layout/PageChrome";
-import { topicDisplayName, type Translate } from "./format";
+import { topicDisplayName } from "./format";
 
 
 import { ProgressRing } from "./ProgressRing";
@@ -128,6 +131,19 @@ const SaveToNotebookModal = dynamic(
   () => import("@/components/notebook/SaveToNotebookModal"),
   { ssr: false },
 );
+// Loaded after the page: the line waits for the topic anyway.
+const WaypointGate = dynamic(
+  () => import("./WaypointGate").then((module) => module.WaypointGate),
+  { ssr: false },
+);
+const ModuleCheckSession = dynamic(
+  () => import("./ModuleCheckPanel").then(module => module.ModuleCheckSession),
+  { ssr: false },
+);
+const PrerequisiteCheckPanel = dynamic(
+  () => import("./PrerequisiteCheckPanel").then(module => module.PrerequisiteCheckPanel),
+  { ssr: false },
+);
 
 /** Ways in, per mode. What "start" means is not the same in all three. */
 const STARTERS: Record<
@@ -151,39 +167,17 @@ const STARTERS: Record<
   ],
 };
 
-/**
- * Where the tutor is. The id matters as much as the name: the outline
- * highlights by id, so two knowledge points that happen to share a name
- * can no longer both light up.
- */
-function currentWaypoint(topic: MasteryTopic, fallback: string, t: Translate) {
-  if (topic.next.knowledge_point_name) {
-    return {
-      id: topic.next.knowledge_point_id,
-      name: topic.next.knowledge_point_name,
-    };
-  }
-  for (const region of topic.map.modules) {
-    const point = region.knowledge_points.find(
-      (item) => item.status !== "mastered",
-    );
-    if (point) return { id: point.id, name: point.name };
-  }
-  return {
-    id: "",
-    name: topic.map.complete ? t("All complete") : fallback,
-  };
-}
-
 export function MasteryStudy({
   pathId,
   routeSessionId,
   requestedMode = "study",
+  reviewFolder,
 }: {
   pathId: string;
   routeSessionId?: string;
   /** What a conversation opened here is for; ignored for an existing one. */
   requestedMode?: MasteryMode;
+  reviewFolder?: string;
 }) {
   const { t } = useTranslation();
   const {
@@ -205,15 +199,29 @@ export function MasteryStudy({
   const {
     topic,
     topicError,
+    refreshActivity,
     knowledgeBases,
     sessionError,
     sessionLoading,
     sessionMode,
+    isModuleCheckSession,
+    masteryEvents,
+    refreshTopic,
+    acceptTopic,
   } = useMasteryStudySession(
     pathId,
     routeSessionId,
     requestedMode,
+    reviewFolder,
   );
+  // A module check reserves its conversation for review until it ends.
+  const [endedCheckSession, setEndedCheckSession] = useState<string | null>(null);
+  const onModuleCheckOpenChange = useCallback(
+    (sessionId: string, open: boolean) => setEndedCheckSession(open ? null : sessionId),
+    [],
+  );
+  const reservedForModuleCheck =
+    isModuleCheckSession && endedCheckSession !== routeSessionId;
   const hasMessages = state.messages.length > 0;
   const prefillInputRef = useRef<((text: string) => void) | null>(null);
   const viewerPanelRef = useRef<SessionViewerPanelHandle | null>(null);
@@ -301,12 +309,16 @@ export function MasteryStudy({
           activeCapability: state.activeCapability,
           language: state.language,
           sessionId: state.sessionId,
+          selectedBranches: state.selectedBranches,
+          isStreaming: state.isStreaming,
         }),
       [
         notebookFallbackTitle,
         state.activeCapability,
+        state.isStreaming,
         state.language,
         state.messages,
+        state.selectedBranches,
         state.sessionId,
       ],
     );
@@ -402,7 +414,9 @@ export function MasteryStudy({
   // on what the tutor just finished saying. The composer is fully usable
   // meanwhile — this only ever replaces a placeholder, so a slow or failed
   // call costs nothing but the offer.
-  const [askHint, setAskHint] = useState("");
+  const [askHint, setAskHint] = useState<Awaited<
+    ReturnType<typeof fetchMasteryAskHint>
+  > | null>(null);
   useEffect(() => {
     if (state.isStreaming || sessionLoading || sessionError) return;
     let cancelled = false;
@@ -620,7 +634,15 @@ export function MasteryStudy({
   }
 
   const displayName = topicDisplayName(topic, t);
-  const waypoint = currentWaypoint(topic, displayName, t);
+  const waypoint = masteryStudyWaypoint(
+    topic,
+    topic.map.complete ? t("All complete") : displayName,
+    sessionMode,
+    sessionLoading || sessionError ? null : state.sessionId,
+    masteryEvents,
+  );
+  // A generated hint can still refer to the path's due review.
+  const waypointHint = waypoint.id && askHint?.pointId === waypoint.id ? askHint.hint : "";
   const completed = topic.map.counts.mastered;
   const total = topic.map.counts.total;
 
@@ -686,7 +708,7 @@ export function MasteryStudy({
         <ModeSwitch
           mode={sessionMode}
           onSelect={changeMode}
-          disabled={state.isStreaming || modeBusy || sessionLoading}
+          disabled={state.isStreaming || modeBusy || sessionLoading || reservedForModuleCheck}
           className="shrink-0"
         />
 
@@ -737,6 +759,26 @@ export function MasteryStudy({
         </div>
         </PageBarSlot>
       </header>
+      {reviewFolder && sessionMode === "review" && topic?.path_id === pathId && (
+        <CollectionReview
+          key={JSON.stringify([state.workspaceId, reviewFolder, pathId])}
+          folderId={reviewFolder}
+          name={memberships(topic).find(folder => folder.folder_id === reviewFolder)?.name || t("Mastery Path")}
+          currentPath={pathId}
+          disabled={state.isStreaming || modeBusy || sessionLoading || !!sessionError}
+        />
+      )}
+      {routeSessionId && isModuleCheckSession && (
+        <ModuleCheckSession
+          key={routeSessionId}
+          pathId={pathId}
+          sessionId={routeSessionId}
+          revision={topic.path_revision}
+          disabled={state.isStreaming || sessionLoading || Boolean(sessionError)}
+          onContinue={startFromPrompt}
+          onOpenChange={onModuleCheckOpenChange}
+        />
+      )}
 
       <div className="flex min-h-0 flex-1">
         <aside
@@ -754,6 +796,16 @@ export function MasteryStudy({
         </aside>
 
         <section className="flex min-w-0 flex-1 flex-col bg-[var(--background)]">
+          {sessionMode === "study" && !sessionLoading && !sessionError && (
+            <PrerequisiteCheckPanel
+              topic={topic}
+              originId={waypoint.id}
+              sessionId={routeSessionId}
+              disabled={state.isStreaming || modeBusy}
+              refreshTopic={refreshTopic}
+              acceptTopic={acceptTopic}
+            />
+          )}
           <div className="relative min-h-0 flex-1">
             <div
               ref={messagesContainerRef}
@@ -775,6 +827,9 @@ export function MasteryStudy({
                     question "have we started learning yet?" is asked by
                     someone scrolled halfway down, not by someone looking at a
                     blank screen. */}
+                {sessionMode === "review" && !sessionLoading && !sessionError && (
+                  <MasteryQuestionReview key={pathId} pathId={pathId} />
+                )}
                 {MODE_PRESENTATION[sessionMode].noteKey && (
                   <p className="mb-6 rounded-xl bg-[rgb(var(--dt-ink,55_53_47)/0.035)] px-3.5 py-2.5 text-[12px] leading-5 text-[var(--muted-foreground)]">
                     {t(MODE_PRESENTATION[sessionMode].noteKey)}
@@ -873,6 +928,7 @@ export function MasteryStudy({
                     )}
                     <ChatMessageList
                       masteryTopic={topic}
+                      onMasteryWithdrawal={refreshActivity}
                       messages={state.messages}
                       isStreaming={state.isStreaming}
                       sessionId={state.sessionId}
@@ -930,12 +986,14 @@ export function MasteryStudy({
               ref={composerBoxRef}
               className="shrink-0 bg-[var(--background)]"
             >
+              {sessionMode !== "outline" && <WaypointGate step={topic.next} />}
               <MasteryComposer
                 placeholder={t("Ask your tutor about “{{waypoint}}”…", {
                   waypoint: waypoint.name,
                 })}
-                askHint={askHint}
+                askHint={waypointHint}
                 disabled={sessionLoading}
+                draftPersistence={Boolean(routeSessionId)}
                 prefillInputRef={prefillInputRef}
               />
             </div>

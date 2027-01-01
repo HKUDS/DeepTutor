@@ -1,52 +1,53 @@
 ---
-title: 串起一次完整学习
-description: 拿一个项目，从它的工作区走到主页、学习和资料。伙伴和个性化留在你的账户上。
-quadrant: tutorial
+title: 核心学习空间总览
+description: 一文看懂 DeepTutor 的 Focus 聚焦布局、侧栏五个固定入口与三层资产模型，快速定位聊天、学习、资料、日程、伙伴与创作能力。
+quadrant: explanation
 ---
 
-把一个项目从它的工作区走到对话、学习和资料。下次打开时，从已经保存的内容接着做。伙伴和个性化留在账户上。
+DeepTutor 默认采用 **Focus 聚焦布局（新版布局）**，以顶部的**工作区切换器**、**五个固定侧栏入口**和左下角的**账号菜单**组织全部学习流程。每个入口内的页面都排成清晰的**顶部一行标签**，既能让多门课程和科研课题彼此隔离，又不隐藏跨工作区复用的个人能力。
 
-## 两种范围，五个入口
+![Open DeepTutor 学习工作台总览](/screenshots/dev/overview.png)
 
-| 入口 | 范围 | 用途 |
+## 1. Focus 聚焦布局与导航结构
+
+- **侧栏顶部 —— 工作区切换器**：切换当前学科工作区（默认工作区、自定义工作区或 `/settings/workspace`）。切换工作区时，所有工作区级数据随之切换，账号级界面保持不变。
+- **高频操作行**：**新对话**（`/chat`）与全局**搜索**（`⌘K`），按名称直达历史对话、学习内容、资料与入口。
+- **五个固定侧栏入口**：
+  1. **聊天**（`/chat`）*（工作区级）* —— 智能体对话、模式切换、创建模式，以及侧栏内的**最近对话**列表（点击**全部**进入 `/space/chat-history`）。
+  2. **学习**（`/learning`）*（工作区级）* —— 7 个顶部标签：**概览**、**精通之路**、**书籍**、**沉浸式阅读**、**练习**、**题库**与**学习日志**。
+  3. **资料**（`/space`）*（工作区级）* —— 4 个顶部标签：**全部**、**知识中心**（`/knowledge-bases`）、**笔记本**（`/co-writer`）与**收藏夹**（`/notebooks`）。
+  4. **日程**（`/calendar`） —— 2 个顶部标签：**日历**（账号级全局日程，动态叠加当前工作区的任务截止与到期复习）与**任务看板**（`/kanban`，工作区级）。
+  5. **伙伴**（`/partners`）*（账号级）* —— 持久化 1 对 1 AI 伙伴、伙伴群组与多平台 IM 渠道。
+- **侧栏底部 —— 账号菜单与设置齿轮（`/settings`）**：
+  - 包含 **我的资料**、**个性化**（`人格`、`HTML 网页`、`记忆`）、**应用与扩展**（`技能`、`MCP 服务`、`CLI 应用`、`子智能体`）、快捷**外观/语言**切换，以及**界面布局切换器**（**新版 / 旧版 / 经典**，也可在**设置 → 外观**中调整）。
+
+## 2. 三层资产模型
+
+DeepTutor 将你收集、学习与创作的内容划分为三层清晰结构：
+
+| 资产层级 | 入口位置 | 作用域 | 包含内容 |
+| --- | --- | --- | --- |
+| **工作区资料** | **资料**（`/space`） | 当前工作区 | 知识库（`/knowledge-bases`）、笔记本页面（`/co-writer`）与收藏夹集合（`/notebooks`）。 |
+| **工作区学习资产** | **学习**（`/learning`） | 当前工作区 | 精通之路、互动书籍、沉浸式阅读合集（PDF、EPUB、网页、音视频）、练习与题库、学习日志。 |
+| **账号级可复用资产** | **账号菜单**（`个性化` 与 `应用与扩展`） | 跨工作区共享 | 交互式 HTML 网页（`/space/html`）、技能（`/space/skills`）、人格（`/space/personas`）、记忆（`/memory`）、子智能体（`/agents`）、MCP 服务（`/space/mcp`）与 CLI 应用（`/space/cli-apps`）。 |
+
+## 3. 核心能力地图
+
+| 模块分区 | 文档入口 | 解决什么问题 |
 | --- | --- | --- |
-| [对话](/zh-cn/docs/learning-workspace/chat/) | 工作区 | 对话、任务看板、学习笔记本 |
-| [书籍](/zh-cn/docs/learning-workspace/books/) | 工作区 | 书籍、精通之路、阅读集合、练习 |
-| [资料](/zh-cn/docs/learning-workspace/resources/) | 工作区 | 聊天记录、收藏夹、题库、学习日志、知识库 |
-| [伙伴](/zh-cn/docs/channels/) | 账户 | 持久伙伴的指令、资源访问与渠道 |
-| [个性化](/zh-cn/docs/customize/) | 账户 | 角色、技能、外部智能体、MCP、CLI 应用与记忆控制 |
+| **项目容器** | [工作区管理](/zh-cn/docs/learning-workspace/workspaces/) | 按学科隔离资料与记录，配置工作区专属指令、资源分配与本地文件夹。 |
+| **对话与智能体循环** | [对话、解题与深度研究](/zh-cn/docs/learning-workspace/chat/) | 统一 `+` / `@` 上下文卡片、扁平底部模式/创建托盘、实时上下文预算胶囊、`Solve`、`Research`、`Ask Questions`、Little Tutor 与 `cron`。 |
+| **创作与多模态** | [创建模式与多模态工作室](/zh-cn/docs/multimodal-studio/) | 在对话中起草可复用技能与离线交互式 HTML 网页（一键分享至 EduHub），以及 `Visualize`、`Math Animator`、`Video Lesson` 与 `Audio Overview`。 |
+| **学习入口** | [沉浸式阅读](/zh-cn/docs/learning-workspace/reading/) | 统一的 PDF、EPUB、网页与音视频精读库，支持引用跳转、高亮批注与导出。 |
+| | [互动书籍](/zh-cn/docs/learning-workspace/books/) | 把知识库编译成带交互块与页旁问答（Page Chat）的结构化章节。 |
+| | [精通之路](/zh-cn/docs/learning-workspace/mastery/) | 与导师共同拆解学习路线，按路标检验并记录掌握证据。 |
+| | [出题与练习](/zh-cn/docs/learning-workspace/questions/) | 手动出题或自动拆分试卷（最高 500 题）、导出 CSV/JSON/Anki、每日回忆复习与学习进度追踪。 |
+| **资料入口** | [知识库](/zh-cn/docs/learning-workspace/knowledge/) | 本地 RAG 索引、零拷贝 MCP 知识库（Notion、GitHub、DeepWiki）、Zotero/GitHub/Web 同步与单库解析覆写。 |
+| | [学习笔记本](/zh-cn/docs/learning-workspace/notebook/) | 位于资料入口下的块式笔记，内置 11 种 AI 可填充学习块、Dito 侧栏建议与收藏插入。 |
+| | [资料与收藏夹](/zh-cn/docs/learning-workspace/resources/) | 统一检索工作区资料、整理收藏夹快照，并理清工作区资料与账号资产的边界。 |
+| **日程与长期记忆** | [日程与任务看板](/zh-cn/docs/learning-workspace/calendar/) | 将账号级日历与当前工作区的任务看板卡片、截止日期及到期复习联动规划。 |
+| | [长期记忆](/zh-cn/docs/learning-workspace/memory/) | 在**账号菜单 → 个性化 → 记忆**中查看、修订与审计三层个人学习记忆。 |
 
-技能是一段可以反复套用的做法。MCP 是一条连接，让 DeepTutor 调用应用外面的工具。
-
-**日历是主页里的一个例外：** 它按账户显示，能看到各个工作区的安排。[日历指南](/zh-cn/docs/learning-workspace/calendar/)说明怎么辨认一条日程来自哪个工作区。伙伴也有自己的工作范围。它挂在账户上，不代表每一段对话都能读到所有工作区。
-
-## 1. 给项目一个独立工作区
-
-为“信号与采样”新建或选中一个工作区，把讲义和练习与“学术写作”分开。加材料、开始学习之前，先看当前工作区的名字。切换之后，对话、书籍和资料显示的是这个项目。伙伴列表和个性化库仍然在。详见[工作区与切换](/zh-cn/docs/learning-workspace/workspaces/)。
-
-## 2. 先带上来源，再问一个具体问题
-
-以后还要用的材料，放进[知识库](/zh-cn/docs/learning-workspace/knowledge/)。想让原文开在旁边，就在[阅读](/zh-cn/docs/learning-workspace/reading/)里打开那份文档。回到主页，附上你指的那份材料，再问清楚，例如：“结合这份讲义说明，为什么采样率过低会让两个不同的信号看起来相同？请给出来源。”
-
-以前保存的文件不会自己进入下一问。你要附上它，或者选中这个活动提供的学习上下文。顺着答案往下想之前，先读它引用的段落。
-
-## 3. 把证据和你自己的理解分开
-
-可能还要再用的原文，存进[收藏夹](/zh-cn/docs/learning-workspace/favorites/)。你怎么理解，写在[学习笔记本](/zh-cn/docs/learning-workspace/notebook/)里，需要时插入引用。笔记本是你的解释，收藏夹留着原文。某个结论看着不对，就回到原文。某一段要改，就在那段旁边问 Dito。
-
-## 4. 选一种适合的学法
-
-- [书籍](/zh-cn/docs/learning-workspace/books/)：一页一页往下走，页面里有可以操作的块。
-- [精通之路](/zh-cn/docs/learning-workspace/mastery/)：目标拆成几个主题，按路径学。
-- [阅读](/zh-cn/docs/learning-workspace/reading/)：问题对着一份文档，或媒体里的一个时间点。
-- [练习](/zh-cn/docs/learning-workspace/questions/)：做题，看反馈，再回到没掌握的地方。
-
-这是处理同一个主题的不同方式，不必按这个顺序做完。先选一种。用那个画面上的保存或附加，把结果带到下一次活动。
-
-## 5. 接着用原来的助手，别把项目混在一起
-
-选一个会让你讲清推理过程的角色。想重复同一种做法时，加上对应的技能。想再听一个看法，就接一个外部智能体，或者给伙伴定好角色，并限制它能看到哪些资源。这些都在账户上，下一个工作区还能用。每个工作区保留自己的材料和学习记录。
-
-## 下次从哪里继续
-
-在主页用[任务看板](/zh-cn/docs/learning-workspace/task-board/)记下下一步。到[资料](/zh-cn/docs/learning-workspace/resources/)里找存过的证据和以前的对话。从学习列表重新打开一个活动。换科目不用重新配置应用，也不用把伙伴再创建一遍。
+:::tip[想看带 GIF 动图的分场景实操步骤？]
+如果你想按“读懂课件、拍照解题、单元突破、考前刷题、研究写报告”等真实场景跟着一步步操作，请前往顶栏的[使用手册（Cookbook）](/zh-cn/manual/)。
+:::

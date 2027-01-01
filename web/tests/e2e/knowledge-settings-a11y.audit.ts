@@ -10,6 +10,21 @@ const settingsUi = {
   code_block_wrap_long_lines: true,
 };
 
+const chunking = { chunk_size: 512, chunk_overlap: 50, parse_engine: "text_only" };
+const indexingParams = {
+  kb_name: "quantum-notes",
+  supported: true,
+  provider: "llamaindex",
+  overrides: {},
+  global: chunking,
+  effective: chunking,
+  published: null,
+  has_index: false,
+  reindex_recommended: false,
+  limits: { chunk_size_min: 64, chunk_size_max: 8192 },
+  parse_engines: ["text_only", "mineru"],
+};
+
 const documentParsing = {
   engine: "mineru",
   image_description_model: null,
@@ -82,9 +97,10 @@ async function mockApi(page: Page) {
     const path = new URL(route.request().url()).pathname;
     const json = (body: unknown) =>
       route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
-    const kbMatch = path.match(/^\/api\/knowledge-bases\/([^/]+)\/(files|indexing-run)$/);
+    const kbMatch = path.match(/^\/api\/knowledge-bases\/([^/]+)\/(files|indexing-run|indexing-params)$/);
     if (kbMatch) {
       if (kbMatch[2] === "files") return json({ files });
+      if (kbMatch[2] === "indexing-params") return json(indexingParams);
       return json({ run: null });
     }
     switch (path) {
@@ -186,8 +202,12 @@ test.describe("mobile knowledge detail", () => {
     expect(newFolder?.width).toBeGreaterThanOrEqual(32);
     expect(newFolder?.height).toBeGreaterThanOrEqual(32);
 
-    await page.getByRole("button", { name: "Settings", exact: true }).scrollIntoViewIfNeeded();
-    await expect(page.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
+    const sectionPicker = page.getByRole("button", { name: /Section.*Files/ });
+    await expect(sectionPicker).toBeVisible();
+    await sectionPicker.click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByRole("button", { name: "Settings", exact: true }).click();
+    await expect(page.getByRole("button", { name: /Section.*Settings/ })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   });
 });

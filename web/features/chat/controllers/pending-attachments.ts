@@ -3,6 +3,7 @@ import {
   classifyFile,
   isHeifFilename,
   isSvgFilename,
+  isZipFilename,
 } from "@/lib/doc-attachments";
 import {
   extractBase64FromDataUrl,
@@ -55,7 +56,7 @@ export function selectAttachmentFiles(
   const rejected: AttachmentRejection[] = [];
 
   for (const file of files) {
-    if (!classifyFile(file)) {
+    if (!classifyFile(file) && !isZipFilename(file.name)) {
       rejected.push({ name: file.name, reason: "unsupported" });
       continue;
     }

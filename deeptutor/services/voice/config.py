@@ -68,6 +68,9 @@ class TTSConfig:
     sample_rate: int = 24000
     instructions: str = ""
     max_input_chars: int = DEFAULT_MAX_INPUT_CHARS
+    # What a character outside ASCII uses up of ``max_input_chars``: some vendors
+    # count a Chinese character twice, others cap tokens or the audio length.
+    wide_char_cost: int = 1
     request_timeout: int = DEFAULT_TTS_REQUEST_TIMEOUT
 
 
