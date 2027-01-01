@@ -610,6 +610,41 @@ openapi-python-client generate --path deeptutor.openapi.json
 | --- | --- |
 | `WS` | `/ws/knowledge-bases/{kb_name}/progress` |
 
+### language-learning
+
+#### `routes:router` — `/api/language-learning` · learning
+
+| 方法 | 路径 |
+| --- | --- |
+| `GET` | `/api/language-learning/materials` |
+| `POST` | `/api/language-learning/materials` |
+| `DELETE` | `/api/language-learning/materials/{material_id}` |
+| `POST` | `/api/language-learning/materials/import/co-writer` |
+| `POST` | `/api/language-learning/materials/import/docx` |
+| `GET` | `/api/language-learning/writing/tasks` |
+| `POST` | `/api/language-learning/writing/tasks` |
+| `GET` | `/api/language-learning/writing/tasks/{task_id}` |
+| `PATCH` | `/api/language-learning/writing/tasks/{task_id}` |
+| `DELETE` | `/api/language-learning/writing/tasks/{task_id}` |
+| `PUT` | `/api/language-learning/writing/tasks/{task_id}/material` |
+| `POST` | `/api/language-learning/writing/tasks/{task_id}/attempts` |
+| `GET` | `/api/language-learning/writing/attempts/{attempt_id}` |
+| `PUT` | `/api/language-learning/writing/attempts/{attempt_id}/draft` |
+| `GET` | `/api/language-learning/writing/attempts/{attempt_id}/marks` |
+| `POST` | `/api/language-learning/writing/attempts/{attempt_id}/marks` |
+| `PATCH` | `/api/language-learning/writing/attempts/{attempt_id}/marks/{mark_id}` |
+| `DELETE` | `/api/language-learning/writing/attempts/{attempt_id}/marks/{mark_id}` |
+| `POST` | `/api/language-learning/writing/attempts/{attempt_id}/guidance` |
+| `GET` | `/api/language-learning/writing/attempts/{attempt_id}/guidance` |
+| `PUT` | `/api/language-learning/writing/attempts/{attempt_id}/guidance/{guidance_id}/suggestions/{index}` |
+| `POST` | `/api/language-learning/writing/attempts/{attempt_id}/review` |
+| `GET` | `/api/language-learning/writing/attempts/{attempt_id}/reviews` |
+| `PUT` | `/api/language-learning/writing/attempts/{attempt_id}/reviews/{review_id}/ignored/{index}` |
+| `GET` | `/api/language-learning/writing/attempts/{attempt_id}/submissions` |
+| `POST` | `/api/language-learning/writing/attempts/{attempt_id}/submissions` |
+| `GET` | `/api/language-learning/writing/submissions/{submission_id}/comparison` |
+| `POST` | `/api/language-learning/writing/submissions/{submission_id}/feedback` |
+
 ### mastery
 
 #### `mastery_path:router` — `/api/mastery-paths` · learning
@@ -1115,6 +1150,42 @@ openapi-python-client generate --path deeptutor.openapi.json
 | 方法 | 路径 |
 | --- | --- |
 | `GET` | `/api/learning-journal` |
+
+#### `analysis:router` — `/api/listening` · learning
+
+| 方法 | 路径 |
+| --- | --- |
+| `GET` | `/api/listening/sessions/{session_id}/speech-analyses` |
+| `POST` | `/api/listening/sessions/{session_id}/speech-analyses` |
+| `GET` | `/api/listening/sessions/{session_id}/translations` |
+| `DELETE` | `/api/listening/sessions/{session_id}/translations` |
+| `POST` | `/api/listening/sessions/{session_id}/translations/cancel` |
+| `GET` | `/api/listening/sessions/{session_id}/translations/stream` |
+| `POST` | `/api/listening/sessions/{session_id}/translations/stream` |
+
+#### `captions:router` — `/api/listening` · learning
+
+| 方法 | 路径 |
+| --- | --- |
+| `POST` | `/api/listening/captions` |
+| `GET` | `/api/listening/sessions/{session_id}/captions` |
+| `PUT` | `/api/listening/sessions/{session_id}/captions` |
+| `DELETE` | `/api/listening/sessions/{session_id}/captions` |
+| `GET` | `/api/listening/sessions/{session_id}/captions/transcribe` |
+| `POST` | `/api/listening/sessions/{session_id}/captions/transcribe/cancel` |
+| `GET` | `/api/listening/sessions/{session_id}/captions/transcribe/stream` |
+| `POST` | `/api/listening/sessions/{session_id}/captions/transcribe/stream` |
+
+#### `sessions:router` — `/api/listening` · learning
+
+| 方法 | 路径 |
+| --- | --- |
+| `POST` | `/api/listening/resolve` |
+| `POST` | `/api/listening/sessions` |
+| `HEAD` | `/api/listening/sessions/{session_id}/media` |
+| `GET` | `/api/listening/sessions/{session_id}/media` |
+| `GET` | `/api/listening/sessions/{session_id}/dictation` |
+| `PUT` | `/api/listening/sessions/{session_id}/dictation` |
 
 #### `modules:router` — `/api/modules` · authenticated
 
