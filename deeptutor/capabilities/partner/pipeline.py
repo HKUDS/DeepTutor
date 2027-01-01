@@ -53,6 +53,8 @@ class PartnerLoopPipeline(AgenticLoopPipeline):
     def __init__(self, *, language: str, scope: PartnerScope) -> None:
         super().__init__(language=language, event_source="partner", emit_result=False)
         self.check = scope.proactive
+        if self.check:
+            self._prompt_assembler.runtime_now = self.check.trigger.fired_at
         self.task = scope.task
         self.guard_tools = scope.begin_tool is not None
 

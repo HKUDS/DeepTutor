@@ -94,6 +94,25 @@ def test_brief_for_trigger_formats_time_in_user_zone() -> None:
     assert "later than promised" in brief
 
 
+@pytest.mark.parametrize(("language", "duration"), [("zh", "60 秒"), ("en", "60 seconds")])
+def test_delay_after_quiet_hours_uses_the_users_local_clock(language, duration):
+    trigger = Trigger(
+        "event",
+        "agreement_due",
+        "companion",
+        "user",
+        "agreement",
+        "提醒我复习消元法，只发一句话。",
+        scheduled_at=datetime(2026, 12, 13, 17, 30, tzinfo=UTC),
+        fired_at=datetime(2026, 12, 13, 17, 31, tzinfo=UTC),
+        is_late=True,
+    )
+    brief = brief_for_trigger(trigger, "Asia/Yangon", language=language)
+    assert "2026-12-14T00:00:00+06:30" in brief
+    assert "2026-12-14T00:01:00+06:30" in brief
+    assert duration in brief
+
+
 def test_greeting_lists_capabilities() -> None:
     brief = greeting_brief()
     assert brief.startswith("<companion_brief>")
