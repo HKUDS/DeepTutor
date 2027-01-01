@@ -5,8 +5,14 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from deeptutor.services.config.context_settings import (
+    MAX_EFFECTIVE_CONTEXT_WINDOW,
+    coerce_positive_int,
+    configured_model_window,
+    configured_window_source,
+)
+
 DEFAULT_CONTEXT_WINDOW_FALLBACK = 16_384
-MAX_EFFECTIVE_CONTEXT_WINDOW = 1_000_000
 LARGE_CONTEXT_MODEL_DEFAULT = 65_536
 KNOWN_LARGE_CONTEXT_MARKERS = (
     "gpt-4.1",
@@ -47,23 +53,38 @@ KNOWN_LARGE_CONTEXT_MARKERS = (
 KNOWN_CONTEXT_WINDOWS: dict[str, int] = {
     "claude-fable-5": 1000000,
     "claude-fable-5-1": 1000000,
+    "claude-fable-5-2": 1000000,
     "claude-haiku-4-5": 200000,
     "claude-haiku-4-5-20251001": 200000,
+    "claude-haiku-5-5": 1000000,
     "claude-opus-4-5": 200000,
     "claude-opus-4-5-20251101": 200000,
     "claude-opus-4-6": 1000000,
     "claude-opus-4-7": 1000000,
     "claude-opus-4-8": 1000000,
     "claude-opus-5": 1000000,
+    "claude-opus-5-5": 1000000,
+    "claude-opus-5-6": 1000000,
     "claude-sonnet-4-5": 1000000,
     "claude-sonnet-4-5-20250929": 1000000,
     "claude-sonnet-4-6": 1000000,
     "claude-sonnet-5": 1000000,
+    "claude-sonnet-5-5": 1000000,
+    "claude-sonnet-5-6": 1000000,
+    "deepseek-chat": 128000,
     "deepseek-flash": 1000000,
+    "deepseek-reasoner": 128000,
     "deepseek-v4": 1000000,
     "deepseek-v4-flash": 1000000,
     "deepseek-v4-flash-vision-exp": 1000000,
     "deepseek-v4-pro": 1000000,
+    "deepseek-v4.1-flash": 1000000,
+    # https://docs.volcengine.com/docs/ark/model-list
+    "doubao-seed-2-0-mini-260428": 256000,
+    "doubao-seed-2-1-lite-260915": 1024000,
+    "doubao-seed-2-2-turbo-261215": 1024000,
+    # https://cloud.baidu.com/doc/qianfan/s/rmh4stp0j
+    "ernie-5.1": 128000,
     # SenseNova / Agnes: measured 177_906 prompt tokens accepted, 300_000
     # rejected ("inference request is invalid"). 128k is the safe ceiling.
     "sensenova-6.8-flash-lite": 131072,
@@ -83,8 +104,10 @@ KNOWN_CONTEXT_WINDOWS: dict[str, int] = {
     "gemini-3.6-flash": 1048576,
     "gemini-3.7-flash": 1048576,
     "gemini-3.8-flash": 1048576,
+    "gemini-4-carbon": 1048576,
     "gemini-flash-latest": 1048576,
     "gemini-flash-lite-latest": 1048576,
+    "gemini-helium": 1048576,
     "gemma-4-26b-a4b-it": 262144,
     "gemma-4-31b-it": 262144,
     "glm-4.5": 131072,
@@ -101,6 +124,7 @@ KNOWN_CONTEXT_WINDOWS: dict[str, int] = {
     "glm-5.2": 1000000,
     "glm-5.3": 1000000,
     "glm-5.3-flash": 1000000,
+    "glm-5.4": 1000000,
     "glm-5v-turbo": 200000,
     "gpt-3.5-turbo": 16385,
     "gpt-4": 8192,
@@ -138,11 +162,17 @@ KNOWN_CONTEXT_WINDOWS: dict[str, int] = {
     "gpt-6-luna": 1050000,
     "gpt-6-sol": 1050000,
     "gpt-6.1-sol": 1050000,
+    "gpt-6.2-astra": 1050000,
+    "gpt-6.2-sol": 1050000,
+    "gpt-6.3-astra": 1050000,
     "gpt-6.1-terra": 1050000,
     "kimi-k2.6": 262144,
     "kimi-k2.7-code": 262144,
     "kimi-k2.7-code-highspeed": 262144,
     "kimi-k3": 1048576,
+    "kimi-k3.1-pro": 1048576,
+    "kimi-k3.1-pro-highspeed": 1048576,
+    "kimi-k3.2-flash": 1048576,
     # Moonshot Kimi K3 family, read from the provider's own ``GET /v1/models``
     # (``context_length`` / ``limit.context``; kimi.com coding endpoint,
     # 2026-11-27). These are the ids that endpoint actually advertises: a bare
@@ -164,6 +194,7 @@ KNOWN_CONTEXT_WINDOWS: dict[str, int] = {
     "minimax-m3.1-flash": 1000000,
     # https://platform.minimax.io/docs/api-reference/text-openai-api
     "minimax-m4": 1000000,
+    "minimax-m4-highspeed": 1000000,
     # OpenRouter /api/v1/models (2026-10-20), not direct API capacities.
     "minimax/minimax-m3.1-flash:free": 1000000,
     "minimax/minimax-m3": 1048576,
@@ -173,6 +204,11 @@ KNOWN_CONTEXT_WINDOWS: dict[str, int] = {
     "o3-mini": 200000,
     "o3-pro": 200000,
     "o4-mini": 200000,
+    # https://help.aliyun.com/zh/model-studio/models
+    "qwen3.5-9b": 262144,
+    "qwen3.7-plus": 1000000,
+    "qwen3.8-flash": 1000000,
+    "qwen4-max": 1000000,
     "text-embedding-3-large": 8191,
     "text-embedding-3-small": 8191,
     "text-embedding-ada-002": 8192,
@@ -181,6 +217,8 @@ KNOWN_CONTEXT_WINDOWS: dict[str, int] = {
 
 def known_context_window(model: str) -> int | None:
     name = (model or "").strip().lower()
+    if not name:
+        return None
     # Provider namespaces are allowed; quantization tags are NOT model aliases.
     names = [name, name.rsplit("/", 1)[-1]]
     for candidate in names:
@@ -189,16 +227,38 @@ def known_context_window(model: str) -> int | None:
         dated = re.sub(r"-\d{4}-?\d{2}-?\d{2}$", "", candidate)
         if dated in KNOWN_CONTEXT_WINDOWS:
             return KNOWN_CONTEXT_WINDOWS[dated]
-    return None
+    from deeptutor.services.llm.models_dev_catalog import lookup_catalog_context_window
+
+    return lookup_catalog_context_window(model)
 
 
-def coerce_positive_int(value: Any) -> int | None:
-    """Parse a positive integer from arbitrary input."""
-    try:
-        parsed = int(str(value).strip())
-    except (TypeError, ValueError):
-        return None
-    return parsed if parsed > 0 else None
+def resolve_window_source(
+    *, model: str, context_window: Any = None, source: str | None = None
+) -> str:
+    """Report provenance without treating a guessed budget as measured capacity."""
+    configured = configured_window_source(context_window, source)
+    if configured != "default":
+        return configured
+    return "known_model" if known_context_window(model) is not None else "default"
+
+
+def resolve_chat_window(
+    *, model: str, global_window: int, context_window: Any = None, source: str | None = None
+) -> tuple[int, str]:
+    """Use the shared agent budget unless the deployment has a smaller limit.
+
+    Opaque deployment IDs and family-name guesses do not constrain the budget.
+    Legacy user overrides remain readable to old clients but must not silently
+    cap the agent budget. Only a measured deployment or exact known ID can.
+    """
+    explicit = coerce_positive_int(context_window) if source == "metadata" else None
+    known = known_context_window(model)
+    ceiling = min(global_window, MAX_EFFECTIVE_CONTEXT_WINDOW)
+    if explicit and explicit < ceiling and (not known or explicit <= known):
+        return explicit, "metadata"
+    if known and known < ceiling:
+        return known, "known_model"
+    return ceiling, "global"
 
 
 def looks_like_large_context_model(model: str) -> bool:
@@ -249,6 +309,10 @@ __all__ = [
     "LARGE_CONTEXT_MODEL_DEFAULT",
     "KNOWN_LARGE_CONTEXT_MARKERS",
     "coerce_positive_int",
+    "configured_model_window",
+    "resolve_chat_window",
+    "known_context_window",
+    "resolve_window_source",
     "default_context_window_for_model",
     "looks_like_large_context_model",
     "resolve_effective_context_window",

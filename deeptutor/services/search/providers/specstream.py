@@ -4,8 +4,7 @@ API: https://specstream.ai/docs/search-api
 
 SpecStream answers a question from the live web: a confirmed ``answer`` for
 fact questions, ``rows`` for every value found, and ``sources`` for the pages
-read in rank order. The endpoint takes only ``q`` -- there is no count
-parameter -- so the result cap is applied client-side, like Aliyun IQS.
+read in rank order.
 """
 
 from __future__ import annotations
@@ -15,7 +14,7 @@ from typing import Any
 
 import requests
 
-from ..base import BaseSearchProvider
+from ..base import BaseSearchProvider, clamp, rows_of, text
 from ..types import Citation, SearchResult, WebSearchResponse
 from . import register_provider
 
@@ -39,8 +38,7 @@ class SpecStreamProvider(BaseSearchProvider):
 
         Args:
             query: Search query in everyday words (1-2,000 chars).
-            max_results: Result cap. Applied client-side -- the API has no
-                count parameter and returns every source it read.
+            max_results: Result cap (1-100). Billing counts every ten started.
             timeout: Request timeout in seconds.
             **kwargs: Additional options, including ``base_url``.
 
@@ -52,30 +50,30 @@ class SpecStreamProvider(BaseSearchProvider):
             "Authorization": f"Bearer {self.api_key}",
             "Accept": "application/json",
         }
-        params = {"q": query}
+        cap = clamp(max_results, 100)
+        params = {"q": query, "num": cap}
         request_kwargs: dict[str, Any] = {"headers": headers, "params": params}
         if self.proxy:
             request_kwargs["proxies"] = {"http": self.proxy, "https": self.proxy}
         resp = requests.get(endpoint, timeout=timeout, **request_kwargs)
-        if resp.status_code != 200:
-            raise Exception(f"SpecStream API error: {resp.status_code} - {resp.text}")
-
-        data = resp.json().get("data") or {}
-        cap = max(1, int(max_results))
+        data = self._read(resp).get("data") or {}
         # The answer is written only when two sites print the value (or the
         # vote rates it likelier than not); rows keep every candidate found.
         answer = str((data.get("answer") or {}).get("value") or "")
-        rows = (data.get("rows") or [])[:cap]
-        sources = (data.get("sources") or [])[:cap]
+        rows = rows_of(data.get("rows"))
+        sources = rows_of(data.get("sources"))[:cap]
+        if not answer and data.get("kind") == "list":
+            answer = _list_answer(rows)
 
         citations: list[Citation] = []
         search_results: list[SearchResult] = []
         for idx, src in enumerate(sources, 1):
             title = str(src.get("title", "") or "")
             url = str(src.get("url", "") or "")
-            snippet = str(src.get("snippet", "") or "")
+            snippet = text(src.get("snippet"))
+            excerpt = text(src.get("excerpt"))
             site = str(src.get("site", "") or "")
-            date = str(src.get("published", "") or "")
+            date = text(src.get("published") or src.get("published_at"))
             search_results.append(
                 SearchResult(
                     title=title,
@@ -83,6 +81,7 @@ class SpecStreamProvider(BaseSearchProvider):
                     snippet=snippet,
                     date=date,
                     source=site or "SpecStream",
+                    content=excerpt,
                 )
             )
             citations.append(
@@ -94,6 +93,7 @@ class SpecStreamProvider(BaseSearchProvider):
                     snippet=snippet,
                     date=date,
                     source=site or "SpecStream",
+                    content=excerpt,
                     website=site,
                 )
             )
@@ -111,6 +111,7 @@ class SpecStreamProvider(BaseSearchProvider):
                     "name": row.get("name", ""),
                     "page": row.get("page", ""),
                     "probability": row.get("probability"),
+                    **{key: row[key] for key in ("snippet", "fields", "sources") if row.get(key)},
                 }
                 for row in rows
             ]
@@ -125,3 +126,15 @@ class SpecStreamProvider(BaseSearchProvider):
             search_results=search_results,
             metadata=metadata,
         )
+
+
+def _list_answer(rows: list[dict[str, Any]]) -> str:
+    """The items a list question asked for; the API has no prose for these."""
+    lines = []
+    for row in rows:
+        fields = row.get("fields") if isinstance(row.get("fields"), dict) else {}
+        details = "; ".join(f"{key}: {value}" for key, value in fields.items() if value)
+        note = details or text(row.get("snippet"))
+        page = f" ({row['page']})" if row.get("page") else ""
+        lines.append(f"- {text(row.get('name'))}{f' — {note}' if note else ''}{page}")
+    return "\n".join(lines)

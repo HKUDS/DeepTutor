@@ -1,5 +1,9 @@
 import type { AttachmentLimits } from "@/lib/attachment-limits";
-import { classifyFile, isSvgFilename } from "@/lib/doc-attachments";
+import {
+  classifyFile,
+  isSvgFilename,
+  isZipFilename,
+} from "@/lib/doc-attachments";
 import {
   extractBase64FromDataUrl,
   readFileAsDataUrl,
@@ -51,7 +55,7 @@ export function selectAttachmentFiles(
   const rejected: AttachmentRejection[] = [];
 
   for (const file of files) {
-    if (!classifyFile(file)) {
+    if (!classifyFile(file) && !isZipFilename(file.name)) {
       rejected.push({ name: file.name, reason: "unsupported" });
       continue;
     }

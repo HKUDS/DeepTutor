@@ -3,13 +3,15 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { budgetReport } from "./route-budget-report.mjs";
 
 const WEB_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const NEXT_OUTPUT_DIR = path.join(WEB_ROOT, ".next");
 const BUILD_MANIFEST_PATH = path.join(NEXT_OUTPUT_DIR, "build-manifest.json");
 const NEXT_BIN = path.join(WEB_ROOT, "node_modules", "next", "dist", "bin", "next");
 
-// Production JS on dev @ 4e506e8ed5 (Actions run 49318591968, 2026-12-14).
+// Production JS on dev @ e8f841a2a3 (Actions run 52450427458, 2026-12-29),
+// the 1.8.0 release with the new default layout.
 // Each ceiling is that size plus 4%, rounded up: the top of the 2–4%
 // headroom this gate keeps. The root shell is measured once and removed
 // from every route. Chat fell from 1125KB to 829KB after the transcript
@@ -25,23 +27,23 @@ function budgetFromMeasurement(measuredKb) {
 const ROUTE_TARGETS = [
   { route: "/chat", requestPath: "/chat", measuredKb: 829 },
   { route: "/chat/[sessionId]", requestPath: "/chat/perf-budget", measuredKb: 829 },
-  { route: "/settings", requestPath: "/settings", measuredKb: 133 },
-  { route: "/knowledge-bases", requestPath: "/knowledge-bases", measuredKb: 491 },
-  { route: "/co-writer", requestPath: "/co-writer", measuredKb: 452 },
-  { route: "/co-writer/[docId]", requestPath: "/co-writer/perf-budget", measuredKb: 489 },
+  { route: "/settings", requestPath: "/settings", measuredKb: 29 },
+  { route: "/knowledge-bases", requestPath: "/knowledge-bases", measuredKb: 496 },
+  { route: "/co-writer", requestPath: "/co-writer", measuredKb: 480 },
+  { route: "/co-writer/[docId]", requestPath: "/co-writer/perf-budget", measuredKb: 532 },
   {
     route: "/learning/reading/[workspaceId]/sessions/[sessionId]",
     requestPath: "/learning/reading/perf-budget/sessions/perf-session",
-    measuredKb: 1_078,
+    measuredKb: 1_027,
   },
   {
     route: "/learning/mastery/[pathId]/sessions/[sessionId]",
     requestPath: "/learning/mastery/perf-budget/sessions/perf-session",
-    measuredKb: 556,
+    measuredKb: 619,
   },
 ];
 
-const ROOT_SHELL_MEASURED_KB = 363;
+const ROOT_SHELL_MEASURED_KB = 392;
 const SERVER_TIMEOUT_MS = 20_000;
 
 function assertBuildPresent() {
@@ -161,20 +163,8 @@ function chunkSize(chunkPath) {
   return fs.statSync(filePath).size;
 }
 
-function sumChunkSizes(chunks) {
-  return [...chunks].reduce((total, chunk) => total + chunkSize(chunk), 0);
-}
-
-function kb(bytes) {
-  return Math.round(bytes / 1024);
-}
-
-function printRow(label, sizeKb, budgetKb) {
-  const failed = sizeKb > budgetKb;
-  console.log(
-    `${(failed ? "FAIL" : "OK").padEnd(4)} ${label.padEnd(47)} ${String(sizeKb).padStart(4)}KB / budget ${budgetKb}KB`,
-  );
-  return failed;
+function measureChunks(chunks) {
+  return [...chunks].map((name) => ({ name, bytes: chunkSize(name) }));
 }
 
 async function main() {
@@ -200,25 +190,21 @@ async function main() {
       frameworkChunks,
     );
 
-    console.log("Route budgets (raw production JS; framework and root app shell excluded):");
-    let failed = false;
-    for (const row of rows) {
-      const routeChunks = difference(row.chunks, frameworkChunks, appShellChunks);
-      failed =
-        printRow(
-          row.route,
-          kb(sumChunkSizes(routeChunks)),
-          budgetFromMeasurement(row.measuredKb),
-        ) || failed;
-    }
-    failed =
-      printRow(
-        "root-app-shell",
-        kb(sumChunkSizes(appShellChunks)),
-        budgetFromMeasurement(ROOT_SHELL_MEASURED_KB),
-      ) || failed;
+    const measurements = rows.map(({ route, measuredKb, chunks }) => ({
+      route,
+      budgetKb: budgetFromMeasurement(measuredKb),
+      chunks: measureChunks(difference(chunks, frameworkChunks, appShellChunks)),
+    }));
+    measurements.push({
+      route: "root-app-shell",
+      budgetKb: budgetFromMeasurement(ROOT_SHELL_MEASURED_KB),
+      chunks: measureChunks(appShellChunks),
+    });
 
-    if (failed) process.exitCode = 1;
+    const report = budgetReport(measurements, process.env.GITHUB_ACTIONS === "true");
+    console.log("Route budgets (raw production JS, excluding framework and root shell from routes)");
+    console.log(report.output);
+    if (report.failed) process.exitCode = 1;
   } finally {
     server.child.kill("SIGTERM");
   }

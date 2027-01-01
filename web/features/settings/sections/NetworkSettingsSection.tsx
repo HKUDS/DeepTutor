@@ -321,7 +321,7 @@ export default function NetworkSettingsPage() {
               )}
               control={
                 <input
-                  className={`${inputClass} w-[360px] max-w-[48vw]`}
+                  className={`${inputClass} w-full sm:w-[360px]`}
                   placeholder={apiBasePlaceholder}
                   value={draft.public_api_base}
                   onChange={(event) =>
