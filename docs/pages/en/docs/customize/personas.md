@@ -8,7 +8,7 @@ A persona is an account-level preset: a name, a short description, and Markdown 
 
 ## Create one and try it
 
-1. Open **Personalization → Personas**.
+1. Open **Account Menu → Personalization → Personas** (`/space/personas`).
 2. Create a preset. Name it, add a one-line description, and write behavior you can test. “Ask for my next step before showing a solution” is a usable instruction.
 3. Save.
 4. In [Chat](/docs/learning-workspace/chat/), choose that persona in the composer and ask one short question.

@@ -35,6 +35,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import suppress
 import dataclasses
+from itertools import count
 import json
 import logging
 import os
@@ -62,6 +63,7 @@ from deeptutor.agents.loop.provider_visibility import (
     retry_notice,
     unavailable_message,
 )
+from deeptutor.agents.loop.request_plan import ContextOverflow, RequestPlan
 from deeptutor.core.context import UnifiedContext
 from deeptutor.core.trace import build_trace_metadata, merge_trace_metadata, new_call_id
 from deeptutor.runtime.agentic.messages import (
@@ -74,6 +76,7 @@ from deeptutor.runtime.agentic.tool_call_stream import ToolCallAccumulator
 from deeptutor.runtime.agentic.tool_dispatch import DispatchOutcome
 from deeptutor.runtime.agentic.usage import message_content_chars, record_streamed_usage
 from deeptutor.runtime.stream_bus import StreamBus
+from deeptutor.services.config.harness_limits import harness_limit
 from deeptutor.services.llm import (
     LLMError,
     LLMProviderTransportError,
@@ -83,6 +86,8 @@ from deeptutor.services.llm import (
 )
 from deeptutor.services.llm import finish_was_truncated as _finish_was_truncated
 from deeptutor.services.llm.capabilities import threads_session_id
+from deeptutor.services.llm.error_mapping import retry_after_seconds
+from deeptutor.services.llm.exceptions import ProviderContextWindowError
 from deeptutor.services.llm.image_replay import deduplicate_user_images
 from deeptutor.services.llm.multimodal import (
     has_image_parts,
@@ -134,7 +139,37 @@ _REQUEST_ONLY_KEYS = frozenset({"_context_snapshot", "_lesson_packet", "_lesson_
 # short outer retries also cover SSE connections that fail before yielding any
 # user-visible output. Once output is visible, replay is unsafe because it can
 # duplicate prose or tool calls.
+# How many there are is a setting (``llm_chat_max_retries``); beyond this table
+# each wait doubles.
 _PROVIDER_RETRY_DELAYS = (0.5, 1.5)
+# Token-per-minute limits (e.g. Azure "rate_limit_exceeded" delivered inside
+# the SSE stream) refill over a 60 s window; sub-second replays only burn the
+# remaining attempts. Wait long enough for the window to roll instead.
+_RATE_LIMIT_RETRY_DELAYS = (12.0, 30.0)
+# A server hint beats the guess above, but a turn must not hang for hours.
+_MAX_RETRY_AFTER_SECONDS = 60.0
+
+
+def _is_rate_limit_error(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    if "insufficient_quota" in text:
+        return False  # An exhausted balance does not refill while we wait.
+    return (
+        getattr(exc, "status_code", None) == 429
+        or "rate_limit" in text
+        or "rate limit" in text
+        or "error code: 429" in text
+    )
+
+
+def _provider_retry_delay(exc: Exception, attempt: int) -> float:
+    if _is_rate_limit_error(exc):
+        hint = retry_after_seconds(exc)
+        if hint is not None:
+            return min(hint, _MAX_RETRY_AFTER_SECONDS)
+        return _RATE_LIMIT_RETRY_DELAYS[min(attempt, len(_RATE_LIMIT_RETRY_DELAYS) - 1)]
+    extra = max(0, attempt - len(_PROVIDER_RETRY_DELAYS) + 1)
+    return min(_PROVIDER_RETRY_DELAYS[attempt - extra] * 2**extra, _MAX_RETRY_AFTER_SECONDS)
 
 
 async def _bounded_stream_chunks(stream: Any):
@@ -229,6 +264,18 @@ class AgentLoop:
         self._request_fingerprint = (context.runtime.previous_model_turn or {}).get(
             "request_fingerprint"
         )
+        from deeptutor.services.session.model_history import matches_model_route, model_route
+
+        self._route = model_route(
+            pipeline.llm_config, provider=pipeline.binding, model=pipeline.model
+        )
+        previous = context.runtime.previous_model_turn or {}
+        self._calibration = (
+            previous.get("context_calibration")
+            if matches_model_route(previous.get("route"), self._route)
+            else None
+        )
+        self._window_limit: int | None = None
         self.source = pipeline.event_source
         self.stage = pipeline.event_stage
 
@@ -292,7 +339,8 @@ class AgentLoop:
                         ),
                         "system": messages[0]["content"],
                         "tools": self._request_tools,
-                        "route": {"provider": self.pipeline.binding, "model": self.pipeline.model},
+                        "route": self._route,
+                        "context_calibration": self._calibration,
                         "request_fingerprint": self._request_fingerprint,
                         **({"tool_schemas_rejected": True} if self._tool_schemas_rejected else {}),
                     }
@@ -709,7 +757,9 @@ class AgentLoop:
         message sits just before the learner's message and is never persisted,
         so the next turn's prefix only matches up to the last durable message.
         """
-        apply_gateway_prompt_caching(kwargs, self.pipeline.binding, stable_history_end=True)
+        apply_gateway_prompt_caching(
+            kwargs, self._route.get("provider") or self.pipeline.binding, stable_history_end=True
+        )
 
     def _attach_retry_observer(self, *, stage: str, trace_meta: dict[str, Any]) -> None:
         """Make the provider's own retry sleeps visible on the stream.
@@ -759,6 +809,8 @@ class AgentLoop:
         Returns the new candidate, or ``None`` when this client has no chain or
         no candidate is left; the caller then retries the same provider.
         """
+        if getattr(exc, "partial_response", False):
+            return None
         record = getattr(self.client, "record_failure", None)
         advance = getattr(self.client, "advance", None)
         if not (callable(record) and callable(advance)):
@@ -860,6 +912,77 @@ class AgentLoop:
             messages.append(row)
         return True
 
+    async def _plan_projection(self, source, projected, schemas, target: int) -> RequestPlan:
+        from deeptutor.runtime.agentic.chain_client import ChainClient
+        from deeptutor.services.session.model_history import model_route
+
+        config = None
+        if isinstance(self.client, ChainClient):
+            candidate = self.client.current.config
+            if candidate is not None and candidate is not self.pipeline._client_config:
+                config = candidate
+                from deeptutor.services.llm.failover import drop_foreign_message_state
+
+                projected[:] = drop_foreign_message_state(projected)
+                for row in projected:
+                    row.pop("reasoning_content", None)
+                route = model_route(config)
+                if route != self._route:
+                    self._route, self._calibration, self._window_limit = route, None, None
+        return await self.pipeline._guard_context_window(
+            projected,
+            self.stream,
+            tool_schemas=schemas,
+            output_target=target,
+            source_messages=source,
+            goal=self.context.user_message,
+            snapshots=runtime_snapshot_positions(source),
+            config=config,
+            calibration=self._calibration,
+            window_limit=self._window_limit,
+        )
+
+    def _record_request(self, kwargs):
+        from deeptutor.runtime.agentic.chain_client import ChainClient
+        from deeptutor.services.llm.request_cache import compare_requests, fingerprint_request
+
+        config = self.pipeline.llm_config
+        if (
+            isinstance(self.client, ChainClient)
+            and self.client.current.config is not self.pipeline._client_config
+        ):
+            config = self.client.current.config or config
+        self._request_fingerprint = fingerprint_request(
+            kwargs["messages"],
+            kwargs.get("tools"),
+            {
+                "provider": self._route.get("provider") or self.pipeline.binding,
+                "model": kwargs["model"],
+                "base_url": getattr(config, "base_url", None),
+                "wire_api": getattr(config, "wire_api", None),
+            },
+        )
+        return compare_requests(self._prior_fingerprint, self._request_fingerprint)
+
+    async def _replan(self, kwargs, request_source, target):
+        """Rebuild a retry from canonical messages, before cache decoration."""
+        source, projected = self._project_request(*request_source)
+        schemas = kwargs.get("tools")
+        plan = await self._plan_projection(source, projected, schemas, target)
+        kwargs["messages"] = projected
+        kwargs["model"] = plan.model
+        kwargs.pop("max_tokens", None)
+        kwargs.pop("max_completion_tokens", None)
+        from deeptutor.services.llm import get_token_limit_kwargs
+
+        kwargs.update(get_token_limit_kwargs(plan.model, plan.reserved_output_tokens))
+        self._last_request = LLMRequestSnapshot(
+            list(projected), list(schemas or []), plan.snapshots, plan
+        )
+        self._retry_cache = self._record_request(kwargs)
+        self._apply_prompt_caching(kwargs)
+        return plan
+
     async def _call_llm(
         self,
         *,
@@ -877,9 +1000,11 @@ class AgentLoop:
         prepare = getattr(self.pipeline, "prepare_model_request", None)
         lesson_messages = await prepare(self.context, self.stream, messages) if prepare else []
         request_messages, projected_messages = self._project_request(messages, lesson_messages)
-        await self.pipeline._guard_context_window(
-            projected_messages, self.stream, tool_schemas=tool_schemas
+        target = max_tokens
+        plan = await self._plan_projection(
+            request_messages, projected_messages, tool_schemas, target
         )
+        max_tokens = plan.reserved_output_tokens
         stage = self.stage
         call_id = new_call_id(f"{self.source}-{stage}")
         # Runtime-only invocation identity: reviewed mutations can require a
@@ -908,11 +1033,17 @@ class AgentLoop:
         self._attach_retry_observer(stage=stage, trace_meta=trace_meta)
 
         kwargs: dict[str, Any] = {
-            "model": self.pipeline.model,
+            "model": plan.model,
             "messages": projected_messages,
             "stream": True,
             **self.pipeline._completion_kwargs(max_tokens=max_tokens),
         }
+        if plan.model != self.pipeline.model:
+            from deeptutor.services.llm import get_token_limit_kwargs
+
+            kwargs.pop("max_tokens", None)
+            kwargs.pop("max_completion_tokens", None)
+            kwargs.update(get_token_limit_kwargs(plan.model, max_tokens))
         wire_api = getattr(
             getattr(self.pipeline, "_client_config", None),
             "wire_api",
@@ -945,20 +1076,9 @@ class AgentLoop:
             )
         forced_tool_choice = isinstance(kwargs.get("tool_choice"), dict)
         self._request_tools = tool_schemas
-        from deeptutor.services.llm.request_cache import compare_requests, fingerprint_request
-
-        fingerprint = fingerprint_request(
-            kwargs["messages"],
-            kwargs.get("tools"),
-            {
-                "provider": self.pipeline.binding,
-                "model": self.pipeline.model,
-                "base_url": getattr(self.pipeline.llm_config, "base_url", None),
-                "wire_api": getattr(self.pipeline.llm_config, "wire_api", None),
-            },
-        )
-        request_cache = compare_requests(self._request_fingerprint, fingerprint)
-        self._request_fingerprint = fingerprint
+        self._prior_fingerprint = self._request_fingerprint
+        self._retry_cache = None
+        request_cache = self._record_request(kwargs)
         trace_meta = merge_trace_metadata(trace_meta, {"request_cache": request_cache})
         # What this request actually carried, pinned now: the loop keeps
         # appending to ``messages`` and the deferred loader keeps appending to
@@ -978,14 +1098,22 @@ class AgentLoop:
         self._last_request = LLMRequestSnapshot(
             messages=list(kwargs["messages"]),
             tool_schemas=carried,
-            runtime_snapshots=runtime_snapshot_positions(request_messages),
+            runtime_snapshots=plan.snapshots,
+            plan=plan,
         )
 
         self._apply_prompt_caching(kwargs)
 
         chunk_meta = merge_trace_metadata(trace_meta, {"trace_kind": "llm_chunk"})
 
-        for attempt in range(len(_PROVIDER_RETRY_DELAYS) + 1):
+        context_retried = False
+        # Retries of the same model. Shrinking an oversized request and moving to
+        # a fallback model are bounded on their own (once; the length of the
+        # chain), so neither spends one: a switch on the last attempt must still
+        # get to call the model it switched to.
+        max_retries = harness_limit("llm_chat_max_retries")
+        retries = 0
+        for attempt in count(1):
             # Providers (esp. Gemini OpenAI-compat) may attach ``usage`` to
             # more than one stream chunk. Keep the latest frame and record it
             # once, only after a successful attempt.
@@ -1122,6 +1250,8 @@ class AgentLoop:
                     ),
                     get_stream_idle_timeout_seconds(),
                 )
+                if self._last_request is not None and self._last_request.plan is not None:
+                    plan = self._last_request.plan
                 # A declared vision capability is not evidence of delivered
                 # pixels when the provider actually falls back to text.
                 self.context.extension("source_visual_evidence")["image_hashes"] = (
@@ -1135,7 +1265,7 @@ class AgentLoop:
                     # retry images the provider has already rejected.
                     strip_image_parts_inplace(messages)
                     strip_image_parts_inplace(self._transient_model_messages)
-                else:
+                elif not plan.compacted and len(request_messages) == len(kwargs["messages"]):
                     for original, accepted, sent in zip(
                         request_messages, kwargs["messages"], sent_content
                     ):
@@ -1282,7 +1412,40 @@ class AgentLoop:
                     )
                 raise
             except Exception as exc:
-                if not is_transient_transport_error(exc):
+                if isinstance(exc, ContextOverflow):
+                    raise
+                if not output_emitted and (
+                    isinstance(exc, ProviderContextWindowError)
+                    or any(
+                        code in str(exc).lower()
+                        for code in (
+                            "context_length_exceeded",
+                            "maximum context length",
+                            "prompt is too long",
+                            "exceeds the context window",
+                            "context window exceeded",
+                        )
+                    )
+                ):
+                    if context_retried:
+                        raise ContextOverflow(
+                            self.pipeline._t("notices.context_length_exceeded")
+                        ) from exc
+                    # Only retry before visible output. Constrain the *request*
+                    # rather than the configured capacity; never replay effects.
+                    context_retried = True
+                    self._window_limit = min(
+                        int(plan.window * 0.8), plan.input_tokens + plan.reserved_output_tokens
+                    )
+                    plan = await self._replan(kwargs, (messages, lesson_messages), target)
+                    max_tokens = plan.reserved_output_tokens
+                    continue
+                # A rate limit is not a transport failure, yet it clears on its
+                # own, so it shares the retry budget while nothing was emitted.
+                retry_rate_limit = (
+                    not output_emitted and retries < max_retries and _is_rate_limit_error(exc)
+                )
+                if not (retry_rate_limit or is_transient_transport_error(exc)):
                     if text_parts or reasoning_parts:
                         messages.append(
                             _assistant_round_message(
@@ -1293,7 +1456,7 @@ class AgentLoop:
                                 )
                             )
                         )
-                    # A 401/429/5xx is not retried on the same provider, but with
+                    # A 401/5xx, or a 429 out of retries, is not replayed, but with
                     # a chain it can still run elsewhere. Still gated on "nothing
                     # emitted": a partial answer is never replayed (#2693 P1).
                     if not output_emitted:
@@ -1301,7 +1464,8 @@ class AgentLoop:
                             exc, stage=stage, trace_meta=trace_meta
                         )
                         if switched is not None:
-                            attempt += 1
+                            plan = await self._replan(kwargs, (messages, lesson_messages), target)
+                            max_tokens = plan.reserved_output_tokens
                             continue
                     # Otherwise it must not reach the user as the SDK's bare
                     # "Error code: 502" (#2693 P0). The forced-finish salvage
@@ -1316,45 +1480,60 @@ class AgentLoop:
                         provider=failed_provider,
                         model=failed_model,
                         fallbacks=fallback_count(),
+                        api_key=getattr(
+                            getattr(self.pipeline, "llm_config", None), "api_key", None
+                        ),
                     )
                     raise annotated from exc
-                can_retry = not output_emitted and attempt < len(_PROVIDER_RETRY_DELAYS)
-                if can_retry:
+                # Go to the next model of a configured chain rather than back to
+                # the provider that just failed. Only before any output, when a
+                # replay is safe (#2693 P1).
+                switched = (
+                    None
+                    if output_emitted
+                    else await self._advance_fallback_chain(exc, stage=stage, trace_meta=trace_meta)
+                )
+                if switched is not None:
                     logger.warning(
-                        "provider stream failed before output (attempt %d/%d); retrying: %s",
-                        attempt + 1,
-                        len(_PROVIDER_RETRY_DELAYS) + 1,
+                        "provider stream failed before output (attempt %d); switching model: %s",
+                        attempt,
                         exc,
                     )
-                    # With a configured chain, spend this retry on the next
-                    # candidate instead of the provider that just failed. Only
-                    # here: nothing was emitted, so a replay is safe (#2693 P1).
-                    switched = await self._advance_fallback_chain(
-                        exc, stage=stage, trace_meta=trace_meta
+                    plan = await self._replan(kwargs, (messages, lesson_messages), target)
+                    max_tokens = plan.reserved_output_tokens
+                    # Another provider has its own limit, so it need not wait.
+                    await asyncio.sleep(_PROVIDER_RETRY_DELAYS[0])
+                    continue
+                if not output_emitted and retries < max_retries:
+                    retries += 1
+                    logger.warning(
+                        "provider stream failed before output (retry %d/%d): %s",
+                        retries,
+                        max_retries,
+                        exc,
                     )
                     provider, model = provider_label(self.pipeline)
-                    if switched is None:
-                        await self.stream.progress(
-                            retry_notice(
-                                self.pipeline._t,
-                                provider=provider,
-                                model=model,
-                                attempt=attempt + 1,
-                                total=len(_PROVIDER_RETRY_DELAYS) + 1,
-                            ),
-                            source=self.source,
-                            stage=stage,
-                            metadata=merge_trace_metadata(
-                                trace_meta,
-                                {
-                                    "trace_kind": "warning",
-                                    "error_code": "provider_transport",
-                                    "provider": provider,
-                                    "retry_attempt": attempt + 1,
-                                },
-                            ),
-                        )
-                    await asyncio.sleep(_PROVIDER_RETRY_DELAYS[attempt])
+                    await self.stream.progress(
+                        retry_notice(
+                            self.pipeline._t,
+                            provider=provider,
+                            model=model,
+                            attempt=retries,
+                            total=max_retries + 1,
+                        ),
+                        source=self.source,
+                        stage=stage,
+                        metadata=merge_trace_metadata(
+                            trace_meta,
+                            {
+                                "trace_kind": "warning",
+                                "error_code": "provider_transport",
+                                "provider": provider,
+                                "retry_attempt": retries,
+                            },
+                        ),
+                    )
+                    await asyncio.sleep(_provider_retry_delay(exc, retries - 1))
                     continue
 
                 partial_response = output_emitted
@@ -1383,7 +1562,7 @@ class AgentLoop:
                             "call_state": "failed",
                             "error_code": "provider_transport",
                             "provider": provider,
-                            "attempts": attempt + 1,
+                            "attempts": attempt,
                             "fallbacks_configured": alternatives,
                             "retryable": True,
                             "partial_response": partial_response,
@@ -1402,7 +1581,7 @@ class AgentLoop:
                         self.pipeline._t,
                         provider=provider,
                         model=model,
-                        attempts=attempt + 1,
+                        attempts=attempt,
                         fallbacks=alternatives,
                     )
                 if not partial_response:
@@ -1432,7 +1611,19 @@ class AgentLoop:
             await _emit_segments(think_filter.feed(dsml_tail))
         await _emit_segments(think_filter.flush())
         text = "".join(text_parts)
+        if self._retry_cache is not None:
+            trace_meta = merge_trace_metadata(trace_meta, {"request_cache": self._retry_cache})
         usage_details = usage_breakdown(usage_seen)
+        if self._last_request is not None and self._last_request.plan is not None:
+            plan = self._last_request.plan
+            max_tokens = plan.reserved_output_tokens
+            plan.observed = max(0, usage_details.get("prompt_tokens", 0))
+            if plan.observed:
+                self._calibration = {
+                    "counter": plan.counter,
+                    "estimated": plan.estimated,
+                    "observed": plan.observed,
+                }
         record_streamed_usage(
             self.pipeline.usage,
             usage_seen,
@@ -1702,17 +1893,16 @@ class AgentLoop:
                     # Re-project even when an earlier attempt already restored
                     # the manifest: ``kwargs`` still holds the native messages.
                     self._restore_tool_manifest(request_source[0])
-                    retry_request_messages, retry_kwargs["messages"] = self._project_request(
-                        *request_source
+                    await self._replan(
+                        retry_kwargs,
+                        request_source,
+                        kwargs.get("max_tokens")
+                        or kwargs.get("max_completion_tokens")
+                        or self.pipeline.loop_max_tokens,
                     )
-                    if self._last_request is not None:
-                        self._last_request = LLMRequestSnapshot(
-                            messages=list(retry_kwargs["messages"]),
-                            tool_schemas=self._last_request.tool_schemas,
-                            runtime_snapshots=runtime_snapshot_positions(retry_request_messages),
-                        )
-                    self._apply_prompt_caching(retry_kwargs)
-                return await self.client.chat.completions.create(**retry_kwargs)
+                kwargs.clear()
+                kwargs.update(retry_kwargs)
+                return await self.client.chat.completions.create(**kwargs)
             if "stream_options" in kwargs and is_stream_options_unsupported(exc):
                 retry_kwargs = dict(kwargs)
                 retry_kwargs.pop("stream_options", None)

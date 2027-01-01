@@ -340,6 +340,12 @@ class DeferObjectiveRequest(BaseModel):
     note: str = Field(default="", max_length=500)
 
 
+class ResumeObjectiveRequest(BaseModel):
+    """``deferred_at`` from the objective report names the deferral to clear."""
+
+    deferred_at: float = Field(..., allow_inf_nan=False)
+
+
 class PrerequisiteCheckRequest(BaseModel):
     action: Literal["start", "resume", "return", "cancel"]
     request_id: str = Field(min_length=1, max_length=96)
@@ -1244,6 +1250,40 @@ async def defer_learner_objective(path_id: str, kp_id: str, body: DeferObjective
             )
         except MasteryInteractionError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {
+        "status": "ok",
+        "path_revision": progress.version,
+        "map": learning_policy.map_summary(progress),
+    }
+
+
+@router.post("/topics/{path_id}/objectives/{kp_id}/resume")
+async def resume_learner_objective(path_id: str, kp_id: str, body: ResumeObjectiveRequest):
+    """Clear one deferral so the objective returns to the normal order."""
+    from deeptutor.learning.service import DeferralChangedError, MasteryInteractionError
+
+    _validate_book_id(path_id)
+    store = LearningStore()
+    progress = await asyncio.to_thread(store.load, path_id)
+    if progress is None or learning_policy.find_knowledge_point(progress, kp_id)[0] is None:
+        raise HTTPException(status_code=404, detail="Objective not found")
+    deferral = progress.deferred_objectives.get(kp_id)
+    service = LearningService(store)
+    try:
+        if deferral is None or deferral.created_at != body.deferred_at:
+            # Nothing can be cleared, so do not interrupt an active lesson.
+            progress = await asyncio.to_thread(
+                service.resume_objective, path_id, kp_id, deferred_at=body.deferred_at
+            )
+        else:
+            async with _exclusive_path_mutation(path_id, create_unbound_path=False):
+                progress = await asyncio.to_thread(
+                    service.resume_objective, path_id, kp_id, deferred_at=body.deferred_at
+                )
+    except DeferralChangedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (KeyError, MasteryInteractionError) as exc:
+        raise HTTPException(status_code=404, detail="Objective not found") from exc
     return {
         "status": "ok",
         "path_revision": progress.version,

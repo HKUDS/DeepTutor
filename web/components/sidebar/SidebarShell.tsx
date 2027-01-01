@@ -1,5 +1,6 @@
 "use client";
 
+import { isPageCovered } from "@/lib/page-cover";
 import { navigateTask } from "@/lib/workspace-scope";
 import Image from "next/image";
 import dynamic from "next/dynamic";
@@ -79,6 +80,9 @@ export interface SidebarShellProps {
   /** Conversations the caller is streaming right now; they sort to the top. */
   liveSessionIds?: ReadonlySet<string>;
   loadingSessions?: boolean;
+  /** The conversation list has never loaded, so an empty one says nothing. */
+  sessionsFailed?: boolean;
+  onRetrySessions?: () => void;
   showSessions?: boolean;
   /** Clicking the Chat nav item resets to a fresh session via this handler. */
   onNewChat?: () => void;
@@ -112,6 +116,8 @@ export function SidebarShell({
   activeSessionId = null,
   liveSessionIds,
   loadingSessions = false,
+  sessionsFailed = false,
+  onRetrySessions,
   showSessions = false,
   onNewChat,
   onSelectSession,
@@ -167,6 +173,7 @@ export function SidebarShell({
   // sees the current category list; the listener itself is installed once.
   const hotkeys = useRef<(event: KeyboardEvent) => void>(() => {});
   const handleHotkey = (event: KeyboardEvent) => {
+    if (isPageCovered()) return;
     if (matchesShortcut(event, SHORTCUTS.search)) {
       event.preventDefault();
       setPaletteOpen((open) => !open);
@@ -202,6 +209,9 @@ export function SidebarShell({
         categories={categoryNav.categories}
         allowedSurfaces={categoryNav.allowedSurfaces}
         sessions={sessions}
+        sessionsLoading={loadingSessions}
+        sessionsFailed={sessionsFailed}
+        onRetrySessions={onRetrySessions}
         onSelectSession={onSelectSession}
         onNewChat={startNewChat}
       />
