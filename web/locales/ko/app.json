@@ -1483,5 +1483,14 @@
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor 1주년입니다. 함께 배워 주셔서 감사합니다.",
   "Hide the anniversary effect": "기념 효과 숨기기",
   "Review due questions from this path": "이 경로에서 복습할 문제 풀기",
-  "Could not load practice questions.": "연습 문제를 불러올 수 없습니다."
+  "Could not load practice questions.": "연습 문제를 불러올 수 없습니다.",
+  "Attempts {{attempts}} · Reviews {{reviews}}": "시도 {{attempts}}회 · 복습 {{reviews}}회",
+  "Find duplicates": "중복 문제 찾기",
+  "Exact matches": "완전 일치",
+  "Same type, question, options and answer across all filtered pages.": "필터링된 모든 페이지에서 유형, 문제, 선택지, 정답이 모두 같은 문제입니다.",
+  "No duplicates found.": "중복 문제가 없습니다.",
+  "Select copies to archive. Keep at least one.": "보관할 카드를 선택하세요. 한 장 이상 남겨야 합니다.",
+  "Accuracy: {{rate}}%": "정답률 {{rate}}%",
+  "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "카드 {{total}}장(복습할 카드 {{due}}장)을 보관할까요? 기록이 유지되며 언제든지 복원할 수 있습니다.",
+  "Cards changed. Refresh and review again.": "카드가 변경되었습니다. 새로 고침 후 다시 확인하세요."
 }

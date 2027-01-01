@@ -91,7 +91,7 @@
       "sha256": "1b149c069737f01116f35a450be1d5aa79fe0e76bd98fa64b68c8967f3b5dad8"
     },
     "practice.py": {
-      "sha256": "ebb55220532ddcab9739651f1f4c6f073c0b2d72bf9c11646feb13806b5886a3"
+      "sha256": "52352438934eb965427ae4d35de4a6d9551695629a0b02402567694ed538ca0e"
     },
     "question.py": {
       "sha256": "005ade831d653dff55fb5a73f8867041c4312b86f1a9ee3c8674a55d92146a82"
@@ -3922,6 +3922,38 @@
       }
     ],
     "deeptutor.api.routers.practice:router": [
+      {
+        "path": "/duplicates/preview",
+        "name": "preview_duplicates",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/duplicates/archive",
+        "name": "archive_duplicates",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/duplicates/archived",
+        "name": "archived_duplicates",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/duplicates/restore",
+        "name": "restore_duplicate",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
       {
         "path": "/summary",
         "name": "summary",

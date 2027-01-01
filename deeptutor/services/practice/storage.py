@@ -183,7 +183,7 @@ class PracticeStore:
                     COALESCE(SUM({_DUE_AT_SQL} <= ?), 0) AS overdue,
                     MIN({_DUE_AT_SQL}) AS next_due_at
                 FROM notebook_entries n LEFT JOIN sessions s ON s.id = n.session_id
-                LEFT JOIN practice_review_state r ON r.entry_id = n.id WHERE (n.session_id IS NULL OR s.deleted_at IS NULL)
+                LEFT JOIN practice_review_state r ON r.entry_id = n.id WHERE n.duplicate_archived_at IS NULL AND (n.session_id IS NULL OR s.deleted_at IS NULL)
             """,  # nosec B608 - fixed scope SQL; values bound
                 [now, start],
             ).fetchone()  # nosec B608 - bound scope values
@@ -219,7 +219,7 @@ class PracticeStore:
     ) -> list[int]:
         now = time.time() if now is None else now
         day_bounds(timezone, now)
-        scope = "(n.session_id IS NULL OR s.deleted_at IS NULL)"
+        scope = "n.duplicate_archived_at IS NULL AND (n.session_id IS NULL OR s.deleted_at IS NULL)"
         params: list[int | str] = []
         if mastery_path_id is not None:
             # Qualitative evidence records a topic name rather than a quiz prompt.
@@ -266,7 +266,7 @@ class PracticeStore:
             return (
                 conn.execute(
                     """SELECT 1 FROM notebook_entries n LEFT JOIN sessions s ON s.id=n.session_id
-                WHERE n.id=? AND (n.session_id IS NULL OR s.deleted_at IS NULL)""",
+                WHERE n.id=? AND n.duplicate_archived_at IS NULL AND (n.session_id IS NULL OR s.deleted_at IS NULL)""",
                     (entry_id,),
                 ).fetchone()
                 is not None
@@ -305,7 +305,7 @@ class PracticeStore:
                 return outcome
             entry = conn.execute(
                 """SELECT n.* FROM notebook_entries n LEFT JOIN sessions s ON s.id=n.session_id
-                WHERE n.id=? AND (n.session_id IS NULL OR s.deleted_at IS NULL)""",
+                WHERE n.id=? AND n.duplicate_archived_at IS NULL AND (n.session_id IS NULL OR s.deleted_at IS NULL)""",
                 (entry_id,),
             ).fetchone()
             if not entry:

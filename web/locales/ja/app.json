@@ -7473,5 +7473,14 @@
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor は1周年を迎えました。一緒に学んでいただきありがとうございます。",
   "Hide the anniversary effect": "1周年エフェクトを非表示",
   "Review due questions from this path": "このパスで復習時期を迎えた問題を解く",
-  "Could not load practice questions.": "練習問題を読み込めませんでした。"
+  "Could not load practice questions.": "練習問題を読み込めませんでした。",
+  "Attempts {{attempts}} · Reviews {{reviews}}": "解答 {{attempts}} 回 · 復習 {{reviews}} 回",
+  "Find duplicates": "重複問題を検索",
+  "Exact matches": "完全一致",
+  "Same type, question, options and answer across all filtered pages.": "絞り込んだ全ページで、種類・問題文・選択肢・正答がすべて一致する問題を表示します。",
+  "No duplicates found.": "重複問題はありません。",
+  "Select copies to archive. Keep at least one.": "アーカイブするカードを選択し、少なくとも1枚は残してください。",
+  "Accuracy: {{rate}}%": "正答率 {{rate}}%",
+  "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "{{total}} 枚（復習期限到来 {{due}} 枚）をアーカイブしますか？履歴は保持され、いつでも復元できます。",
+  "Cards changed. Refresh and review again.": "カードが変更されました。更新して再確認してください。"
 }

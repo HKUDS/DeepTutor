@@ -7473,5 +7473,14 @@
   "One year of DeepTutor. Thank you for learning with us.": "Egyéves a DeepTutor. Köszönjük, hogy velünk tanul.",
   "Hide the anniversary effect": "Évfordulós effekt elrejtése",
   "Review due questions from this path": "Az útvonal esedékes kérdéseinek átismétlése",
-  "Could not load practice questions.": "Nem sikerült betölteni a gyakorlókérdéseket."
+  "Could not load practice questions.": "Nem sikerült betölteni a gyakorlókérdéseket.",
+  "Attempts {{attempts}} · Reviews {{reviews}}": "Próbálkozások {{attempts}} · Ismétlések {{reviews}}",
+  "Find duplicates": "Másolatok keresése",
+  "Exact matches": "Pontos egyezések",
+  "Same type, question, options and answer across all filtered pages.": "Azonos típus, kérdés, lehetőségek és válasz az összes szűrt oldalon.",
+  "No duplicates found.": "Nincs ismétlődő kérdés.",
+  "Select copies to archive. Keep at least one.": "Jelöld ki az archiválandó másolatokat. Legalább egyet tarts meg.",
+  "Accuracy: {{rate}}%": "Pontosság: {{rate}}%",
+  "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "Archiválsz {{total}} kártyát (most esedékes: {{due}})? Az előzmények megmaradnak. A kártyákat bármikor visszaállíthatod.",
+  "Cards changed. Refresh and review again.": "A kártyák megváltoztak. Frissíts és ellenőrizd újra."
 }

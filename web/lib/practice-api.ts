@@ -167,3 +167,44 @@ async function saveDownload(response: Response, filename: string) {
   anchor.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
+
+export type DuplicateScope = Pick<
+  NotebookEntryFilter,
+  | 'category_id'
+  | 'uncategorized'
+  | 'mistakes_only'
+  | 'bookmarked'
+  | 'is_correct'
+  | 'source'
+  | 'material_id'
+  | 'resolved'
+  | 'score_trend'
+  | 'search'
+>
+type CardSource = Pick<NotebookEntry, 'id' | 'source' | 'created_at'> & { title: string }
+export type DuplicateGroup = Pick<
+  NotebookEntry,
+  'question' | 'question_type' | 'options' | 'correct_answer'
+> & {
+  token: string
+  cards: (CardSource & {
+    bookmarked: boolean
+    attempts: number
+    graded: number
+    correct: number
+    reviews: number
+    due_at: number
+    due: boolean
+  })[]
+}
+export type ArchivedDuplicate = CardSource & { question: string; duplicate_archived_at: number }
+export const previewDuplicates = (scope: DuplicateScope) =>
+  request<DuplicateGroup[]>('/duplicates/preview', json(scope))
+export const archiveDuplicates = (scope: DuplicateScope, token: string, entry_ids: number[]) =>
+  request<{ archived: number }>('/duplicates/archive', json({ scope, token, entry_ids }))
+export const archivedDuplicates = () => request<ArchivedDuplicate[]>('/duplicates/archived')
+export const restoreDuplicate = ({ id, duplicate_archived_at }: ArchivedDuplicate) =>
+  request<{ restored: number }>(
+    '/duplicates/restore',
+    json({ entry_id: id, duplicate_archived_at })
+  )

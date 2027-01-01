@@ -7509,5 +7509,14 @@
   "One year of DeepTutor. Thank you for learning with us.": "DeepTutor исполнился год. Спасибо, что учитесь с нами.",
   "Hide the anniversary effect": "Скрыть эффект годовщины",
   "Review due questions from this path": "Повторить вопросы этого пути, для которых пришло время",
-  "Could not load practice questions.": "Не удалось загрузить тренировочные вопросы."
+  "Could not load practice questions.": "Не удалось загрузить тренировочные вопросы.",
+  "Attempts {{attempts}} · Reviews {{reviews}}": "Попытки {{attempts}} · Повторения {{reviews}}",
+  "Find duplicates": "Найти дубликаты",
+  "Exact matches": "Точные совпадения",
+  "Same type, question, options and answer across all filtered pages.": "Совпадают тип, вопрос, варианты и ответ на всех страницах выборки.",
+  "No duplicates found.": "Дубликатов нет.",
+  "Select copies to archive. Keep at least one.": "Выберите копии для архива. Оставьте хотя бы одну.",
+  "Accuracy: {{rate}}%": "Верных ответов: {{rate}}%",
+  "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "Отправить в архив {{total}} карточек (к повторению: {{due}})? История сохранится. Карточки можно восстановить в любой момент.",
+  "Cards changed. Refresh and review again.": "Карточки изменились. Обновите и проверьте снова."
 }

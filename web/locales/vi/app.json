@@ -7473,5 +7473,14 @@
   "One year of DeepTutor. Thank you for learning with us.": "Một năm cùng DeepTutor. Cảm ơn bạn đã đồng hành học tập cùng chúng tôi.",
   "Hide the anniversary effect": "Ẩn hiệu ứng kỷ niệm",
   "Review due questions from this path": "Ôn các câu hỏi đến hạn trong lộ trình này",
-  "Could not load practice questions.": "Không thể tải câu hỏi luyện tập."
+  "Could not load practice questions.": "Không thể tải câu hỏi luyện tập.",
+  "Attempts {{attempts}} · Reviews {{reviews}}": "Lượt trả lời {{attempts}} · Lượt ôn tập {{reviews}}",
+  "Find duplicates": "Tìm câu trùng",
+  "Exact matches": "Trùng khớp hoàn toàn",
+  "Same type, question, options and answer across all filtered pages.": "Cùng loại, câu hỏi, lựa chọn và đáp án trên tất cả các trang đã lọc.",
+  "No duplicates found.": "Không tìm thấy câu trùng.",
+  "Select copies to archive. Keep at least one.": "Chọn các bản sao để lưu trữ. Giữ lại ít nhất một bản.",
+  "Accuracy: {{rate}}%": "Độ chính xác: {{rate}}%",
+  "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "Lưu trữ {{total}} thẻ ({{due}} thẻ đến hạn)? Lịch sử được giữ lại. Bạn có thể khôi phục bất cứ lúc nào.",
+  "Cards changed. Refresh and review again.": "Thẻ đã thay đổi. Hãy làm mới và kiểm tra lại."
 }

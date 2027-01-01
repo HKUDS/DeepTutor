@@ -24,7 +24,7 @@ import Tooltip from "@/shared/ui/Tooltip";
 
 const DIFFICULTY_LABELS: Record<string, string> = { easy: "Easy", medium: "Medium", hard: "Hard" };
 
-const SOURCE_LABELS: Record<NotebookEntry["source"], string> = {
+export const SOURCE_LABELS: Record<NotebookEntry["source"], string> = {
   deep_question: "Deep Question",
   mastery_path: "Mastery Path",
   immersive_reading: "Immersive Reading",

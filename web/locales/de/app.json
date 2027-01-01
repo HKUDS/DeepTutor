@@ -7473,5 +7473,14 @@
   "One year of DeepTutor. Thank you for learning with us.": "Ein Jahr DeepTutor. Danke, dass du mit uns lernst.",
   "Hide the anniversary effect": "Jubiläumseffekt ausblenden",
   "Review due questions from this path": "Fällige Fragen dieses Lernpfads wiederholen",
-  "Could not load practice questions.": "Übungsfragen konnten nicht geladen werden."
+  "Could not load practice questions.": "Übungsfragen konnten nicht geladen werden.",
+  "Attempts {{attempts}} · Reviews {{reviews}}": "Versuche {{attempts}} · Wiederholungen {{reviews}}",
+  "Find duplicates": "Duplikate suchen",
+  "Exact matches": "Exakte Treffer",
+  "Same type, question, options and answer across all filtered pages.": "Gleicher Typ, gleiche Frage, Optionen und Antwort auf allen gefilterten Seiten.",
+  "No duplicates found.": "Keine Duplikate gefunden.",
+  "Select copies to archive. Keep at least one.": "Kopien zum Archivieren auswählen. Mindestens eine behalten.",
+  "Accuracy: {{rate}}%": "Richtig: {{rate}} %",
+  "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "{{total}} Karten archivieren ({{due}} fällig)? Der Verlauf bleibt erhalten. Die Karten können jederzeit wiederhergestellt werden.",
+  "Cards changed. Refresh and review again.": "Karten geändert. Aktualisieren und erneut prüfen."
 }
