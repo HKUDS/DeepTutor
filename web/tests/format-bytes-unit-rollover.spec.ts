@@ -18,6 +18,13 @@ describe("formatBytes moves to MB when the KB value rounds to 1024", () => {
     expect(formatLibraryBytes(1024 * 1024 - 1)).toBe("1.0 MB");
   });
 
+  it("uses the displayed precision at the GB boundary", () => {
+    const gib = 1024 ** 3;
+    expect(formatAttachmentBytes(gib - 1)).toBe("1.0 GB");
+    expect(formatAttachmentBytes(gib - 1024 ** 2 / 4)).toBe("1023.8 MB");
+    expect(formatLibraryBytes(gib - 1024 ** 2 / 4)).toBe("1.0 GB");
+  });
+
   it("settings memory usage", () => {
     const mib = 1024 * 1024;
     expect(formatMemoryBytes(512 * mib)).toBe("512 MB");

@@ -73,6 +73,7 @@ export function formatBytes(bytes: number | undefined): string {
   // Compare the rounded value, so 1048575 bytes reads 1.0 MB, not 1024 KB.
   if (Math.round(bytes / 1024) < 1024) return `${Math.round(bytes / 1024)} KB`;
   const mb = bytes / (1024 * 1024);
+  if (Math.round(mb) >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
   return `${mb >= 100 ? Math.round(mb) : mb.toFixed(1)} MB`;
 }
 

@@ -2,6 +2,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { sourceModuleInventory } from './fixtures/modules'
 
 async function mockNavigation(page: Page) {
+  // The category shelves belong to the Previous layout; New has no such buttons.
+  await page.addInitScript(() => localStorage.setItem('deeptutor.ui-layout', 'modern'))
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname
     if (path === '/api/modules') return route.fulfill({ json: sourceModuleInventory })

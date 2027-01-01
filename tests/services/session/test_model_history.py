@@ -167,6 +167,39 @@ async def test_interrupted_turn_replays_inline_answer_from_saved_request(tmp_pat
     assert saved == before
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "invalid", [{"role": {}}, {"role": []}, {"tool_calls": {}}, {"tool_calls": ""}]
+)
+async def test_malformed_model_turn_falls_back_to_display_rows_after_restart(tmp_path, invalid):
+    from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+
+    path = tmp_path / "history.db"
+    store = SQLiteSessionStore(db_path=path)
+    sid = (await store.create_session())["id"]
+    root = await store.add_message(sid, "user", "Question")
+    record = turn_record()
+    record["messages"][-1].update(invalid)
+    leaf = await store.add_message(
+        sid,
+        "assistant",
+        "Displayed answer",
+        parent_message_id=root,
+        metadata={"model_turn": record},
+    )
+
+    built = await ContextBuilder(SQLiteSessionStore(db_path=path)).build(
+        session_id=sid,
+        leaf_message_id=leaf,
+        llm_config=SimpleNamespace(model="gpt-test", context_window=128000, max_tokens=4096),
+    )
+    assert built.model_history == [
+        {"role": "user", "content": "Question"},
+        {"role": "assistant", "content": "Displayed answer"},
+    ]
+    assert built.previous_model_turn is None
+
+
 def test_interruption_closes_unfinished_calls_without_claiming_success():
     messages = turn_record()["messages"][:2]
     closed = complete_tool_results(messages)

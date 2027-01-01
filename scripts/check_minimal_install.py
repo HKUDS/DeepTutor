@@ -174,12 +174,15 @@ server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 import deeptutor.services.llm.config as config
 
-config._LLM_CONFIG_CACHE = config.LLMConfig(
+# Replace the resolver, not the cache: the cache is keyed by the settings revision.
+smoke_config = config.LLMConfig(
     model="smoke",
     api_key="local-test",
     base_url=f"http://127.0.0.1:{server.server_port}/v1",
     wire_api="chat_completions",
 )
+config._get_llm_config_from_resolver = lambda: smoke_config
+config.clear_llm_config_cache()
 try:
     asyncio.run(asyncio.wait_for(main(), timeout=30))
 finally:

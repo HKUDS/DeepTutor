@@ -37,8 +37,13 @@ export function usePartnerNavigation(enabled: boolean) {
   )
   const [loading, setLoading] = useState(() => !readClientCache<PartnerNavigationData>(CACHE_KEY))
   const [error, setError] = useState(false)
+  /** This mount's own request has been answered, not just a cached snapshot drawn. */
+  const [settled, setSettled] = useState(false)
   const [revision, setRevision] = useState(0)
-  const retry = useCallback(() => setRevision(value => value + 1), [])
+  const retry = useCallback(() => {
+    setSettled(false)
+    setRevision(value => value + 1)
+  }, [])
   useEffect(() => {
     if (!enabled) return
     let alive = true
@@ -66,7 +71,10 @@ export function usePartnerNavigation(enabled: boolean) {
         if (alive) setError(true)
       } finally {
         busy = false
-        if (alive) setLoading(false)
+        if (alive) {
+          setLoading(false)
+          setSettled(true)
+        }
       }
     }
     void refresh()
@@ -82,5 +90,5 @@ export function usePartnerNavigation(enabled: boolean) {
       document.removeEventListener('visibilitychange', refresh)
     }
   }, [enabled, pathname, revision])
-  return { data, loading, error, retry }
+  return { data, loading, error, settled, retry }
 }

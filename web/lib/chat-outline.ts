@@ -106,7 +106,11 @@ export function buildChatOutline(
   messages: MessageItem[],
   selectedBranches?: BranchSelections,
 ): ChatOutlineEntry[] {
-  const { messages: visible } = buildVisiblePath(messages, selectedBranches);
+  return buildVisibleChatOutline(buildVisiblePath(messages, selectedBranches).messages);
+}
+
+/** Reuse the composer's branch walk on every streaming update. */
+export function buildVisibleChatOutline(visible: readonly MessageItem[]): ChatOutlineEntry[] {
   const entries: ChatOutlineEntry[] = [];
 
   for (let index = 0; index < visible.length; index += 1) {
