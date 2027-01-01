@@ -4,6 +4,7 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
 from deeptutor.services.config.runtime_settings import RuntimeSettingsService
@@ -153,3 +154,58 @@ async def test_guarded_responses_honors_idle_timeout_above_progress_deadline(mon
     ]
     assert len(events) == 1
     assert observed_timeouts[0] == pytest.approx(600.0, abs=1.0)
+
+
+def test_http_timeouts_default_to_one_limit_and_follow_saved_ones(settings):
+    assert stream_timeout.get_http_timeout() == httpx.Timeout(60.0, read=90.0)
+    settings.save_system(
+        {
+            "llm_connect_timeout_seconds": 10,
+            "llm_write_timeout_seconds": 20,
+            "llm_pool_timeout_seconds": 30,
+            "llm_stream_idle_timeout_seconds": 300,
+        }
+    )
+    assert stream_timeout.get_http_timeout() == httpx.Timeout(
+        10.0, read=300.0, write=20.0, pool=30.0
+    )
+
+
+@pytest.mark.parametrize(
+    ("key", "part", "value", "expected"),
+    [
+        ("llm_connect_timeout_seconds", "connect", "5", 5.0),
+        ("llm_connect_timeout_seconds", "connect", 1, 5.0),
+        ("llm_write_timeout_seconds", "write", "9999", 300.0),
+        ("llm_write_timeout_seconds", "write", 45, 45.0),
+        ("llm_pool_timeout_seconds", "pool", "invalid", 60.0),
+        ("llm_pool_timeout_seconds", "pool", None, 60.0),
+    ],
+)
+def test_non_read_timeouts_are_clamped_to_their_range(settings, key, part, value, expected):
+    settings.save_system({key: value})
+    assert getattr(stream_timeout.get_http_timeout(), part) == expected
+
+
+def test_non_read_timeouts_accept_a_deployment_override(settings):
+    settings.save_system({"llm_connect_timeout_seconds": 10})
+    settings.process_env.update(
+        {
+            "DEEPTUTOR_LLM_CONNECT_TIMEOUT_SECONDS": "15",
+            "DEEPTUTOR_LLM_WRITE_TIMEOUT_SECONDS": "25",
+            "DEEPTUTOR_LLM_POOL_TIMEOUT_SECONDS": "35",
+        }
+    )
+    assert stream_timeout.get_http_timeout() == httpx.Timeout(
+        15.0, read=90.0, write=25.0, pool=35.0
+    )
+    # The deployment's value is shown in Settings but never written over the saved one.
+    stored = settings.load_system(include_process_overrides=False)
+    assert [
+        stored[key]
+        for key in (
+            "llm_connect_timeout_seconds",
+            "llm_write_timeout_seconds",
+            "llm_pool_timeout_seconds",
+        )
+    ] == [10, 60, 60]

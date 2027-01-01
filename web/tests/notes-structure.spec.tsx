@@ -91,3 +91,34 @@ it.each([true, false])('shows target title in compact delete confirmation (has c
   fireEvent.click(screen.getByRole('menuitem', { name: 'Confirm delete' }))
   expect(onDelete).toHaveBeenCalledTimes(1)
 })
+
+it('folds archived pages out of the tree and restores them from the archived list', async () => {
+  const onArchive = vi.fn()
+  const withArchived = [
+    ...pages,
+    { id: 'old', title: 'Old page', parent_id: null, archived: true },
+    { id: 'old-child', title: 'Old child', parent_id: 'old', archived: true },
+  ] as NoteSummary[]
+  render(
+    <NotePageTree
+      pages={withArchived}
+      currentId="root"
+      busy={false}
+      onNavigate={vi.fn()}
+      onCreate={vi.fn()}
+      onArchive={onArchive}
+      onDelete={vi.fn()}
+    />
+  )
+  expect(screen.queryByRole('link', { name: 'Old page' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Archived pages/ }))
+  expect(screen.getByRole('link', { name: 'Old page' })).toBeTruthy()
+  // Only the archived subtree root is listed, not its archived child.
+  expect(screen.queryByRole('link', { name: 'Old child' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Restore: Old page' }))
+  expect(onArchive).toHaveBeenCalledWith(withArchived[3])
+
+  fireEvent.contextMenu(screen.getByRole('link', { name: 'Long child page title' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Archive' }))
+  expect(onArchive).toHaveBeenCalledWith(pages[1])
+})

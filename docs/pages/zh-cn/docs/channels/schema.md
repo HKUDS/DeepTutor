@@ -297,6 +297,8 @@ Docker 或生产部署要持久化整个 `data/partners/`。丢失 channel state
 | **Group Policy** | 多人房间的策略：`open`（默认）回复所有消息，`mention` 只在 bot 被 @ 时回复，`allowlist` 只回复下面列出的房间。1:1 直聊总是会回复。 |
 | **Group Allow From** | 房间 id（`!abc123:matrix.org`），一行一个。只在 `allowlist` 策略下生效。 |
 | **Allow Room Mentions** | 在 `mention` 策略下，`@room` 群发提醒算不算提及 bot。默认关闭。 |
+| **Auto Thread Rooms** | 房间 id，一行一个；填 `*` 表示所有多人房间。在这些房间里 @ bot 会新开一个消息列（thread），并使用独立的对话。留空（默认）则整个房间共用一个对话。详见[让每个话题使用独立的消息列](/docs/channels/international/matrix/)。 |
+| **Auto Thread Prefix** | 可选的文字前缀，如 `!tutor`。在上述房间里，以它开头的消息等同于 @ bot；Partner 读到的内容不含该前缀。 |
 <a id="mattermost"></a>
 
 ### Mattermost
