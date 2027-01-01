@@ -335,7 +335,12 @@ class SessionStoreProtocol(SessionRepository, TurnRepository, MessageRepository,
     ) -> bool: ...
 
     async def update_session_preferences(
-        self, session_id: str, preferences: dict[str, Any], *, touch: bool = True
+        self,
+        session_id: str,
+        preferences: dict[str, Any],
+        *,
+        touch: bool = True,
+        merge_selected_branches: bool = False,
     ) -> bool: ...
 
     async def update_session_preferences_if_unset(

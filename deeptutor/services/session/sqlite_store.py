@@ -52,6 +52,7 @@ from .provider_response_state import redact_private_message_metadata
 from .reading_quiz_help import update_help
 from .search import bounded_search_excerpt, normalize_search_query
 from .thread_attribution import BACKFILL_ATTEMPTED_KEY, TUTOR_SOURCE_KEY
+from .message_branches import merge_branch_choices
 from .workspace_preferences import upgrade_workspace_preferences
 
 
@@ -3953,7 +3954,11 @@ class SQLiteSessionStore:
         )
 
     def _update_session_preferences_sync(
-        self, session_id: str, preferences: dict[str, Any], touch: bool = True
+        self,
+        session_id: str,
+        preferences: dict[str, Any],
+        touch: bool = True,
+        merge_selected_branches: bool = False,
     ) -> bool:
         with self._connect() as conn:
             # The merge below is read-modify-write. IMMEDIATE makes concurrent
@@ -3966,10 +3971,10 @@ class SQLiteSessionStore:
             ).fetchone()
             if current is None:
                 return False
-            merged = {
-                **_json_loads(current["preferences_json"], {}),
-                **(preferences or {}),
-            }
+            saved = _json_loads(current["preferences_json"], {})
+            if merge_selected_branches:
+                preferences = merge_branch_choices(saved, preferences)
+            merged = {**saved, **(preferences or {})}
             merged = upgrade_workspace_preferences(merged)
             # ``touch=False`` records metadata (a link, a migration) without
             # making the conversation look recently used.
@@ -4015,10 +4020,19 @@ class SQLiteSessionStore:
         return cur.rowcount > 0
 
     async def update_session_preferences(
-        self, session_id: str, preferences: dict[str, Any], *, touch: bool = True
+        self,
+        session_id: str,
+        preferences: dict[str, Any],
+        *,
+        touch: bool = True,
+        merge_selected_branches: bool = False,
     ) -> bool:
         return await self._run(
-            self._update_session_preferences_sync, session_id, preferences, touch
+            self._update_session_preferences_sync,
+            session_id,
+            preferences,
+            touch,
+            merge_selected_branches,
         )
 
     async def update_session_preferences_if_unset(

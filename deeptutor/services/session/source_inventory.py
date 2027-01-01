@@ -35,6 +35,7 @@ import logging
 from typing import Any, Sequence
 
 from deeptutor.services.session.answer_attachments import is_answer
+from deeptutor.services.session.message_branches import visible_branch
 from deeptutor.services.session.protocol import SessionStoreProtocol
 
 logger = logging.getLogger(__name__)
@@ -1048,8 +1049,6 @@ async def _load_history_session(
     if not meta:
         return "", ""
     try:
-        from deeptutor.services.session.message_branches import visible_branch
-
         messages = await store.get_messages(history_session_id)
         messages_in_hs = visible_branch(messages, meta.get("preferences") or {})
     except Exception:

@@ -14,6 +14,7 @@ from deeptutor.services.session.artifact_attachments import (
     artifact_attachments,
     fill_preview_text,
 )
+from deeptutor.services.session.message_branches import choose_branch
 from deeptutor.services.session.model_history import SOURCE_MESSAGE_METADATA_KEY
 from deeptutor.services.session.provider_response_state import (
     normalize_provider_response_state,
@@ -1463,6 +1464,21 @@ class TurnExecutor:
             if not transitioned:
                 execution.lease_lost = True
                 raise asyncio.CancelledError
+            if (
+                turn_status == "completed"
+                and payload.get("select_branch_on_success")
+                and accepted_user_message_id is not None
+            ):
+                selections = choose_branch(
+                    await self.store.get_messages(session_id), accepted_user_message_id
+                )
+                if selections and not await self.store.update_session_preferences(
+                    session_id,
+                    {"selected_branches": selections},
+                    touch=False,
+                    merge_selected_branches=True,
+                ):
+                    logger.warning("Could not save edited branch for turn %s", turn_id)
             await self._publish_live_event(execution, pending_done_event)
             stream_done_sent = True
             await self._flush_buffered_events(execution)

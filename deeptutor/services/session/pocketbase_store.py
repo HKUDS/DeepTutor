@@ -42,6 +42,7 @@ from .provider_response_state import redact_private_message_metadata
 from .recovery_events import worker_loss_events
 from .scope import StoreScope
 from .search import bounded_search_excerpt, normalize_search_query
+from .message_branches import merge_branch_choices
 from .workspace_preferences import upgrade_workspace_preferences
 
 logger = logging.getLogger(__name__)
@@ -923,7 +924,12 @@ class PocketBaseSessionStore:
 
     @_captured_store_context
     async def update_session_preferences(
-        self, session_id: str, preferences: dict[str, Any], *, touch: bool = True
+        self,
+        session_id: str,
+        preferences: dict[str, Any],
+        *,
+        touch: bool = True,
+        merge_selected_branches: bool = False,
     ) -> bool:
         sid = _validate_id(session_id, "session_id")
         uid = _current_user_id()
@@ -933,7 +939,13 @@ class PocketBaseSessionStore:
             # The lock spans the read and the write, and lives in this worker
             # thread, so it serializes callers from different event loops too.
             with lock:
-                return self._merge_session_preferences_sync(sid, preferences, uid=uid, touch=touch)
+                return self._merge_session_preferences_sync(
+                    sid,
+                    preferences,
+                    uid=uid,
+                    touch=touch,
+                    merge_selected_branches=merge_selected_branches,
+                )
 
         try:
             return await asyncio.to_thread(_write)
@@ -949,6 +961,7 @@ class PocketBaseSessionStore:
         uid: str,
         touch: bool,
         unset: Sequence[str] = (),
+        merge_selected_branches: bool = False,
     ) -> bool:
         record = _find_session_record(_pb(), sid, uid, recycled=False)
         if record is None:
@@ -958,6 +971,8 @@ class PocketBaseSessionStore:
             current = {}
         if any(current.get(key) for key in unset):
             return False
+        if merge_selected_branches:
+            preferences = merge_branch_choices(current, preferences)
         merged = upgrade_workspace_preferences({**current, **(preferences or {})})
         if _SUMMARY_CURSOR_PREFERENCE_KEY in current:
             merged[_SUMMARY_CURSOR_PREFERENCE_KEY] = current[_SUMMARY_CURSOR_PREFERENCE_KEY]
