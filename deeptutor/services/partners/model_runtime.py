@@ -33,7 +33,10 @@ def resolve_partner_llm_config(partner_config: Any) -> LLMConfig:
         from deeptutor.services.model_selection.llm import chat_request_limits
 
         window, source = resolve_chat_window(
-            model=legacy_model, global_window=chat_request_limits()[0]
+            model=legacy_model,
+            global_window=chat_request_limits()[0],
+            binding=getattr(base, "binding", None),
+            base_url=str(getattr(base, "base_url", "") or "") or None,
         )
         return base.model_copy(
             update={
