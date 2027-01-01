@@ -3,47 +3,10 @@ import test from "node:test";
 
 import {
   findQuickPreset,
-  formatFriendlySetupError,
-  getQuickProviderGroups,
-  isLikelyChatModelId,
-  pickRecommendedModel,
+  regionOfUrl,
+  regionUrl,
   resolveQuickPresetRegion,
-  selectChatModelIds,
 } from "../lib/quick-setup-presets";
-
-test("getQuickProviderGroups prioritizes domestic vendors for zh and global vendors for non-zh", () => {
-  const zh = getQuickProviderGroups("zh-CN");
-  assert.deepEqual(
-    zh.featured.map((p) => p.id),
-    ["deepseek", "dashscope", "siliconflow", "zhipu", "moonshot", "volcengine"],
-  );
-  assert.ok(zh.more.some((p) => p.id === "minimax"));
-  assert.ok(zh.more.some((p) => p.id === "openai"));
-
-  const en = getQuickProviderGroups("en");
-  assert.deepEqual(
-    en.featured.map((p) => p.id),
-    ["openai", "anthropic", "gemini", "openrouter", "deepseek", "custom"],
-  );
-  assert.ok(en.more.some((p) => p.id === "dashscope"));
-});
-
-test("pickRecommendedModel prefers exact recommended match, then substring, then first discovered", () => {
-  const deepseek = findQuickPreset("deepseek")!;
-  assert.equal(
-    pickRecommendedModel(deepseek, ["deepseek-reasoner", "deepseek-chat"]),
-    "deepseek-chat",
-  );
-  assert.equal(
-    pickRecommendedModel(deepseek, ["vendor/deepseek-chat-v3", "other"]),
-    "vendor/deepseek-chat-v3",
-  );
-  assert.equal(
-    pickRecommendedModel(deepseek, ["custom-model-a", "custom-model-b"]),
-    "custom-model-a",
-  );
-  assert.equal(pickRecommendedModel(deepseek, []), "deepseek-chat");
-});
 
 test("MiniMax preset keeps API key console and base URL aligned per region and recommends current models", () => {
   const minimax = findQuickPreset("minimax")!;
@@ -68,89 +31,38 @@ test("MiniMax preset keeps API key console and base URL aligned per region and r
   assert.equal(explicitGlobal?.baseUrl, "https://api.minimax.io/v1");
 });
 
-test("formatFriendlySetupError maps auth, quota, network, access, and fallback failures", () => {
-  assert.equal(
-    formatFriendlySetupError({ status: "auth_error", models: [], http_status: 401 }).titleKey,
-    "quickSetup.error.authTitle",
-  );
-  assert.equal(
-    formatFriendlySetupError(null, "402 insufficient balance").titleKey,
-    "quickSetup.error.quotaTitle",
-  );
-  assert.equal(
-    formatFriendlySetupError({ status: "timeout", models: [] }).titleKey,
-    "quickSetup.error.networkTitle",
-  );
-  assert.equal(
-    formatFriendlySetupError(null, "HTTP 403 permission denied").titleKey,
-    "quickSetup.error.accessTitle",
-  );
-  assert.equal(
-    formatFriendlySetupError(null, "unexpected server error").titleKey,
-    "quickSetup.error.genericTitle",
-  );
-});
+test("SiliconFlow preset keeps key console, endpoint and embedding path on one region", () => {
+  const siliconflow = findQuickPreset("siliconflow")!;
 
-test("selectChatModelIds and pickRecommendedModel exclude non-chat models lacking services metadata", () => {
-  assert.equal(isLikelyChatModelId("text-embedding-3-small"), false);
-  assert.equal(isLikelyChatModelId("text-embedding-3-large"), false);
-  assert.equal(isLikelyChatModelId("voyage-3"), false);
-  assert.equal(isLikelyChatModelId("voyage-code-3"), false);
-  assert.equal(isLikelyChatModelId("gpt-4o-audio-preview"), false);
-  assert.equal(isLikelyChatModelId("o4-mini-audio"), false);
-  assert.equal(isLikelyChatModelId("gpt-4o-realtime-preview"), false);
-  assert.equal(isLikelyChatModelId("BAAI/bge-m3"), false);
-  assert.equal(isLikelyChatModelId("Qwen/Qwen3-Embedding-8B"), false);
-  assert.equal(isLikelyChatModelId("whisper-1"), false);
-  assert.equal(isLikelyChatModelId("tts-1"), false);
-  assert.equal(isLikelyChatModelId("dall-e-3"), false);
-  assert.equal(isLikelyChatModelId("omni-moderation-latest"), false);
-  assert.equal(isLikelyChatModelId("gpt-5.4"), true);
-  assert.equal(isLikelyChatModelId("MiniMax-M3"), true);
-  assert.equal(isLikelyChatModelId("deepseek-chat"), true);
+  const cnRegion = resolveQuickPresetRegion(siliconflow, null, "zh-CN");
+  assert.equal(cnRegion?.id, "cn");
+  assert.equal(cnRegion?.baseUrl, "https://api.siliconflow.cn/v1");
+  assert.equal(cnRegion?.keyUrl, "https://cloud.siliconflow.cn/account/ak");
 
-  // Explicit services metadata takes precedence; missing metadata falls back to heuristic.
-  assert.deepEqual(
-    selectChatModelIds([
-      { id: "text-embedding-3-small" },
-      { id: "voyage-3" },
-      { id: "gpt-4o-audio-preview" },
-      { id: "gpt-5.4" },
-      { id: "whisper-1" },
-      { id: "custom-embed-tagged-llm", services: ["llm"] },
-      { id: "gpt-labeled-embedding", services: ["embedding"] },
-    ]),
-    ["gpt-5.4", "custom-embed-tagged-llm"],
+  const globalRegion = resolveQuickPresetRegion(siliconflow, null, "pt-BR");
+  assert.equal(globalRegion?.id, "global");
+  assert.equal(globalRegion?.baseUrl, "https://api.siliconflow.com/v1");
+  assert.equal(globalRegion?.keyUrl, "https://cloud.siliconflow.com/account/ak");
+
+  // Explicit region overrides UI locale default.
+  assert.equal(resolveQuickPresetRegion(siliconflow, "cn", "en")?.id, "cn");
+  assert.equal(resolveQuickPresetRegion(siliconflow, "global", "zh")?.id, "global");
+
+  // A service path from the vendor default keeps its path on the chosen host,
+  // so linked embedding setup follows the region instead of staying on .cn.
+  assert.equal(
+    regionUrl(globalRegion!, "https://api.siliconflow.cn/v1/embeddings"),
+    "https://api.siliconflow.com/v1/embeddings",
+  );
+  assert.equal(
+    regionUrl(cnRegion!, "https://api.siliconflow.com/v1/embeddings"),
+    "https://api.siliconflow.cn/v1/embeddings",
   );
 
-  // Explicit services: ["llm"] admissions must NOT be re-filtered out by pickRecommendedModel
-  // even when their IDs trip the name heuristic (PR #2938 review regression).
-  const openai = findQuickPreset("openai")!;
-  const metadataAdmitted = selectChatModelIds([
-    { id: "acme/chat-embed-v1", services: ["llm"] },
-    { id: "my-video-assistant", services: ["llm"] },
-  ]);
-  assert.deepEqual(metadataAdmitted, ["acme/chat-embed-v1", "my-video-assistant"]);
+  // Saved addresses are recognised as their region, existing China included.
+  assert.equal(regionOfUrl(siliconflow, "https://api.siliconflow.cn/v1")?.id, "cn");
   assert.equal(
-    pickRecommendedModel(openai, metadataAdmitted),
-    "acme/chat-embed-v1",
-  );
-
-  // Unfiltered fallback still prefers a chat-like ID over a non-chat ID when both are present.
-  assert.equal(
-    pickRecommendedModel(openai, ["text-embedding-3-small", "gpt-5.4"]),
-    "gpt-5.4",
-  );
-  // When selectChatModelIds rejects all untagged non-chat models, fall back to the preset default.
-  assert.equal(
-    pickRecommendedModel(
-      openai,
-      selectChatModelIds([
-        { id: "text-embedding-3-small" },
-        { id: "voyage-3" },
-        { id: "gpt-4o-audio-preview" },
-      ]),
-    ),
-    openai.recommendedModels[0],
+    regionOfUrl(siliconflow, "https://api.siliconflow.com/v1/embeddings")?.id,
+    "global",
   );
 });

@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Wave interference",
+  "name_zh": "波的干涉",
+  "summary": "Slide two waves out of phase and see when they amplify or cancel each other.",
+  "summary_zh": "拖动滑块改变两列波的相位差，观察它们何时相互增强、何时完全抵消。",
+  "category": "stem",
+  "tags": ["physics", "math", "waves", "物理", "数学"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-26"
+}

@@ -120,6 +120,10 @@ test("a wide display formula in a historical reply scrolls to its last term on n
   await expect(formula).toBeAttached();
   await expect(formula).not.toBeInViewport();
 
+  // History loading may leave the composer focused; navigate from the transcript.
+  await lastReply.getByRole("article").click();
+  await expect(transcript.locator('[data-turn-key="m1"]')).not.toBeInViewport();
+  await expect(formula).not.toBeInViewport();
   await page.keyboard.press("Alt+ArrowUp");
   await expect(transcript.locator('[data-turn-key="m1"]')).toBeInViewport();
   await expect(firstReply.getByRole("article")).toBeInViewport();

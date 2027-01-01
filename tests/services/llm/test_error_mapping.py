@@ -38,6 +38,34 @@ def test_map_error_status_code_rate_limit() -> None:
     assert isinstance(mapped, LLMRateLimitError)
 
 
+@pytest.mark.parametrize(
+    "message",
+    [
+        "429",
+        "Error: 429: slow down",
+        "Error calling LLM: 429 - slow down",
+        "HTTP 429: slow down",
+        "Error code: 429",
+        "429 Too Many Requests",
+        "quota exceeded",
+    ],
+)
+def test_map_error_recognizes_rate_limit_messages(message: str) -> None:
+    assert isinstance(map_error(RuntimeError(message)), LLMRateLimitError)
+
+
+def test_token_count_does_not_turn_context_overflow_into_a_rate_limit() -> None:
+    message = "Error: HTTP 400: maximum context length 8192, requested 14290 tokens"
+    assert isinstance(map_error(RuntimeError(message)), ProviderContextWindowError)
+
+
+def test_request_id_does_not_turn_a_rejection_into_a_rate_limit() -> None:
+    error = DummyError("invalid parameter (request id: req-429-demo)", status_code=400)
+    mapped = map_error(error)
+    assert isinstance(mapped, LLMAPIError)
+    assert mapped.status_code == 400
+
+
 def test_map_error_preserves_retry_after_header() -> None:
     error = DummyError("rate limited", status_code=429)
     error.response = type(

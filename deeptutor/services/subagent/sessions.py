@@ -13,8 +13,13 @@ disconnected.
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
 import json
 import logging
+import os
 from typing import Any
 
 from deeptutor.services.path_service import get_path_service
@@ -23,6 +28,15 @@ logger = logging.getLogger(__name__)
 
 _FILE = "subagent_sessions.json"
 _SEP = "::"
+
+
+@dataclass
+class _LockEntry:
+    lock: asyncio.Lock
+    refs: int = 0
+
+
+_session_locks: dict[tuple[Any, ...], _LockEntry] = {}
 
 
 def session_key(chat_session_id: str, connection: str) -> str:
@@ -80,4 +94,40 @@ def forget_connection(connection: str) -> None:
         _save(data)
 
 
-__all__ = ["session_key", "get_session", "remember_session", "forget_connection"]
+@asynccontextmanager
+async def session_lock(
+    key: str,
+    *,
+    fallback_token: int | None = None,
+) -> AsyncIterator[None]:
+    """Serialize consultations sharing a session key within the current event loop.
+
+    Locks are sharded by ``(event_loop, storage_path, key)`` so independent
+    sessions and user scopes remain concurrent. Callers without a persisted
+    ``key`` (such as sessionless turns sharing an in-memory turn state) may
+    supply ``fallback_token`` to serialize within that scope instead.
+    """
+    loop_id = id(asyncio.get_running_loop())
+    if key:
+        lock_key: tuple[Any, ...] = (loop_id, "session", os.fspath(_path()), key)
+    elif fallback_token is not None:
+        lock_key = (loop_id, "turn", fallback_token)
+    else:
+        yield
+        return
+
+    entry = _session_locks.get(lock_key)
+    if entry is None:
+        entry = _LockEntry(asyncio.Lock())
+        _session_locks[lock_key] = entry
+    entry.refs += 1
+    try:
+        async with entry.lock:
+            yield
+    finally:
+        entry.refs -= 1
+        if entry.refs == 0 and _session_locks.get(lock_key) is entry:
+            _session_locks.pop(lock_key, None)
+
+
+__all__ = ["session_key", "session_lock", "get_session", "remember_session", "forget_connection"]

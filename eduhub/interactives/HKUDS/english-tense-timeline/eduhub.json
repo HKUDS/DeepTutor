@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "English tenses interactive timeline",
+  "name_zh": "英语时态交互时间轴",
+  "summary": "Combine three time frames with four grammatical aspects on an interactive timeline to inspect structure formulas and live sentence transformations.",
+  "summary_zh": "自由组合三大时间与四种体态，在交互时间轴上直观理解英语 12 种时态的动作跨度、构成公式与例句变化。",
+  "category": "humanities-social",
+  "tags": ["english", "grammar", "tenses", "linguistics", "language", "英语", "时态", "语法"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

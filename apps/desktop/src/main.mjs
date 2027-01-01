@@ -1,4 +1,4 @@
-import { app, BrowserWindow, WebContentsView, Menu, ipcMain, shell, dialog, session, nativeTheme, screen } from 'electron';
+import { app, BrowserWindow, WebContentsView, Menu, Tray, ipcMain, shell, dialog, session, nativeImage, nativeTheme, screen } from 'electron';
 import { fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { watch } from 'node:fs';
@@ -12,6 +12,7 @@ import { resolveLanguage, translate } from './i18n.mjs';
 import { WINDOWS, LINUX, agentMarker, edition, targetId } from './platform.mjs';
 import { createContentZoom } from './content-zoom.mjs';
 import { minWindowSize, restoreWindowBounds } from './window-bounds.mjs';
+import { createWindowTray } from './window-tray.mjs';
 import { killTree, withinTime } from './processes.mjs';
 
 app.setName('Open DeepTutor');
@@ -29,6 +30,7 @@ const logPath = path.join(userRoot, 'logs/runtime.log');
 const activeFile = path.join(userRoot, 'active.json');
 const windowStateFile = path.join(userRoot, 'window-state.json');
 const zoomFile = path.join(userRoot, 'content-zoom.json');
+const trayFile = path.join(userRoot, 'window-tray.json');
 const transactionFile = path.join(userRoot, 'upgrade.json');
 // DeepTutor's own Settings page writes the interface language and theme here.
 const interfaceFile = path.join(runtimeHome, 'data/user/settings/interface.json');
@@ -43,8 +45,12 @@ const PALETTE_BACKGROUND = WINDOWS
   : { snow: '#ffffff', light: '#faf8f5', dark: '#161618', glass: '#0e0d1a' };
 const OVERLAY_SYMBOL = { light: '#27272a', dark: '#e4e4e7', glass: '#e9e7f5' };
 const CONTENT_LOAD_TIMEOUT_MS = 60000;
+const INTERFACE_SYNC_TIMEOUT_MS = 2000;
 let contentZoom;
 let zoomWrite = Promise.resolve();
+let windowTray;
+let trayWrite = Promise.resolve();
+let closeToTray = false;
 let window;
 let view;
 let contentVisible = false;
@@ -57,6 +63,7 @@ const PRIMARY_LANGUAGES = [
 
 const MORE_LANGUAGES = [
   { code: 'zh-tw', label: '繁體中文' },
+  { code: 'es', label: 'Español' },
   { code: 'fr', label: 'Français' },
   { code: 'de', label: 'Deutsch' },
   { code: 'ja', label: '日本語' },
@@ -87,8 +94,11 @@ let ui = {
   palette: 'snow',
   chromeBg: null,
   uiLayout: 'modern',
+  hasSavedLanguage: false,
+  hasSavedTheme: false,
 };
 let chromeSyncTimer;
+let chromeSyncGeneration = 0;
 let interfaceWatcher;
 let interfaceTimer;
 let windowStateTimer;
@@ -187,6 +197,7 @@ function snapshot() {
     message: failed ? t('errorBody') : state.step ? t(state.step) : '',
     detail: failed ? state.message ?? '' : '',
     tagline: t('tagline'), slowHint: t('slowHint'), retry: t('retry'), logs: t('logs'),
+    minimizeToTray: WINDOWS ? t('minimizeToTray') : undefined,
     edition: `${EDITION.full} v${coreVersion()}`,
     menus: [
       { id: 'app', label: 'Open DeepTutor' },
@@ -256,7 +267,9 @@ async function readInterface() {
     const dark = saved.theme === 'dark' || (saved.theme === 'system' && nativeTheme.shouldUseDarkColors);
     return { ...ui, language: resolveLanguage(saved.language), theme: dark ? 'dark' : 'light' };
   }
-  const language = normalizeAppLanguage(saved.language);
+  const hasSavedLanguage = typeof saved.language === 'string' && saved.language.trim().length > 0;
+  const hasSavedTheme = VALID_THEME_SET.has(saved.theme);
+  const language = hasSavedLanguage ? normalizeAppLanguage(saved.language) : ui.language;
   const themePreference = normalizeThemePreference(saved.theme);
   const palette = resolvePalette(themePreference);
   return {
@@ -266,6 +279,8 @@ async function readInterface() {
     palette,
     theme: resolveChromeTheme(themePreference),
     chromeBg: palette === ui.palette ? ui.chromeBg : null,
+    hasSavedLanguage,
+    hasSavedTheme,
   };
 }
 
@@ -284,24 +299,95 @@ async function refreshInterface() {
   updateInterface(await readInterface());
 }
 
+async function syncViewInterfaceStorage(
+  contents,
+  { forceLanguage = false, forceTheme = false, timeoutMs = INTERFACE_SYNC_TIMEOUT_MS } = {},
+) {
+  if (!WINDOWS || !contents || contents.isDestroyed()) return;
+  const language = ui.language;
+  const pref = ui.themePreference;
+  try {
+    await withinTime(contents.executeJavaScript(`(() => {
+    try {
+      const forceLang = ${JSON.stringify(Boolean(forceLanguage))};
+      const nextLang = ${JSON.stringify(language)};
+      if (forceLang || !localStorage.getItem('deeptutor-language')) {
+        if (localStorage.getItem('deeptutor-language') !== nextLang) {
+          localStorage.setItem('deeptutor-language', nextLang);
+          window.dispatchEvent(new CustomEvent('deeptutor:language', { detail: { language: nextLang, source: 'desktop' } }));
+        }
+      }
+      const forceTheme = ${JSON.stringify(Boolean(forceTheme))};
+      const nextPref = ${JSON.stringify(pref)};
+      if (forceTheme || !localStorage.getItem('deeptutor-theme')) {
+        const resolved = nextPref === 'system'
+          ? (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'snow')
+          : nextPref;
+        const html = document.documentElement;
+        html.classList.remove('dark', 'theme-glass', 'theme-snow');
+        if (resolved === 'dark') html.classList.add('dark');
+        else if (resolved === 'glass') html.classList.add('dark', 'theme-glass');
+        else if (resolved === 'snow') html.classList.add('theme-snow');
+        if (localStorage.getItem('deeptutor-theme') !== nextPref) {
+          localStorage.setItem('deeptutor-theme', nextPref);
+        }
+        window.dispatchEvent(new CustomEvent('deeptutor:theme', { detail: { theme: nextPref } }));
+      }
+    } catch {}
+  })()`), timeoutMs, `Interface preference sync did not finish within ${timeoutMs} ms.`);
+  } catch { /* Best-effort sync must not block view reveal or chrome color sampling. */ }
+}
+
 function updateInterface(next) {
+  const languageChanged = next.language !== ui.language;
+  const themePrefChanged = next.themePreference !== ui.themePreference;
   const paletteChanged = next.palette !== ui.palette;
   if (
-    next.language === ui.language
+    !languageChanged
     && next.theme === ui.theme
-    && next.themePreference === ui.themePreference
+    && !themePrefChanged
     && !paletteChanged
   ) return;
   ui = next;
+  chromeSyncGeneration += 1;
   buildMenu();
   applyThemeChrome();
   publish();
+  if (WINDOWS && webViewReady() && (languageChanged || themePrefChanged)) {
+    void syncViewInterfaceStorage(view.webContents, {
+      forceLanguage: languageChanged && next.hasSavedLanguage,
+      forceTheme: themePrefChanged && next.hasSavedTheme,
+    }).finally(() => {
+      if (paletteChanged || themePrefChanged) scheduleChromeColorSync(120);
+    });
+    return;
+  }
   if (paletteChanged) scheduleChromeColorSync(120);
 }
 
+function colorMatchesPalette(hex, palette, theme, attempt) {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  if (theme === 'dark') return luminance < 0.5;
+  if (luminance < 0.5) return false;
+  // Warm cream ('light', #f5f2ea) has r > b; keep retrying past a neutral #f7f7f8 snow flash.
+  if (palette === 'light' && attempt < 8) return r - b >= 5;
+  return true;
+}
+
 /** Sample the composited sidebar color below the title bar to avoid a seam. */
-async function syncChromeColorFromView() {
-  if (!WINDOWS || !webViewReady()) return;
+async function syncChromeColorFromView(attempt = 0, generation = chromeSyncGeneration) {
+  if (!WINDOWS || !webViewReady() || generation !== chromeSyncGeneration) return;
+  if (ui.palette === 'glass') {
+    if (ui.chromeBg !== null) {
+      ui = { ...ui, chromeBg: null };
+      applyThemeChrome();
+      publish();
+    }
+    return;
+  }
   try {
     const hex = await view.webContents.executeJavaScript(`(() => {
       const parse = value => {
@@ -333,7 +419,15 @@ async function syncChromeColorFromView() {
       if (!acc) return null;
       return '#' + acc.map(v => v.toString(16).padStart(2, '0')).join('');
     })()`);
-    const nextBg = typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex) ? hex : null;
+    if (generation !== chromeSyncGeneration || !webViewReady()) return;
+    if (ui.palette === 'glass') return;
+    const validHex = typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex) ? hex : null;
+    const matched = Boolean(validHex && colorMatchesPalette(validHex, ui.palette, ui.theme, attempt));
+    // Reject pre-hydration flashes whose polarity or palette mismatches, and retry once hydrated.
+    if (validHex && !matched && attempt < 8) {
+      scheduleChromeColorSync(180, attempt + 1, generation);
+    }
+    const nextBg = matched ? validHex : null;
     if (nextBg === ui.chromeBg) return;
     ui = { ...ui, chromeBg: nextBg };
     applyThemeChrome();
@@ -341,9 +435,10 @@ async function syncChromeColorFromView() {
   } catch { /* Ignore a sample interrupted by navigation. */ }
 }
 
-function scheduleChromeColorSync(delay = 80) {
+function scheduleChromeColorSync(delay = 80, attempt = 0, generation = undefined) {
   clearTimeout(chromeSyncTimer);
-  chromeSyncTimer = setTimeout(() => void syncChromeColorFromView(), delay);
+  const targetGeneration = attempt === 0 || generation === undefined ? ++chromeSyncGeneration : generation;
+  chromeSyncTimer = setTimeout(() => void syncChromeColorFromView(attempt, targetGeneration), delay);
 }
 
 function webViewReady() {
@@ -379,6 +474,7 @@ async function syncPreferencesFromView() {
 
     const prevTheme = ui.theme;
     ui = {
+      ...ui,
       language: nextLanguage,
       theme: nextTheme,
       themePreference: nextThemePref,
@@ -422,8 +518,8 @@ async function writeInterfacePreference(patch) {
 
 async function applyLanguagePreference(nextLanguage) {
   const language = normalizeAppLanguage(nextLanguage);
-  if (ui.language !== language) {
-    ui = { ...ui, language };
+  if (ui.language !== language || !ui.hasSavedLanguage) {
+    ui = { ...ui, language, hasSavedLanguage: true };
     buildMenu();
     publish();
   }
@@ -441,7 +537,8 @@ async function applyThemePreference(nextPreference) {
   const themePreference = normalizeThemePreference(nextPreference);
   const theme = process.platform === 'darwin' ? resolveMacTheme(themePreference) : resolveChromeTheme(themePreference);
   const palette = resolvePalette(themePreference);
-  ui = { ...ui, themePreference, palette, theme, chromeBg: null };
+  chromeSyncGeneration += 1;
+  ui = { ...ui, themePreference, palette, theme, chromeBg: null, hasSavedTheme: true };
   buildMenu();
   applyThemeChrome();
   publish();
@@ -491,6 +588,14 @@ function openSettingsPage() {
   view.webContents.focus();
 }
 
+function showWindow() {
+  if (quitting || !window || window.isDestroyed()) return;
+  if (WINDOWS && window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+  if (WINDOWS) scheduleLayout();
+}
+
 function toggleAlwaysOnTop() {
   if (!window || window.isDestroyed()) return;
   window.setAlwaysOnTop(!window.isAlwaysOnTop());
@@ -511,6 +616,7 @@ function watchInterface() {
 
 function hideContent() {
   clearTimeout(chromeSyncTimer);
+  chromeSyncGeneration += 1;
   contentVisible = false;
   const current = view;
   view = undefined;
@@ -615,14 +721,23 @@ async function openContent(ready, installed) {
   // The splash waits for this load, so a load that never settles must still end in Retry.
   await withinTime(content.loadURL(new URL('/chat', ready.url).href), CONTENT_LOAD_TIMEOUT_MS,
     `The learning space did not finish loading within ${CONTENT_LOAD_TIMEOUT_MS / 1000} seconds.`);
-  if (WINDOWS && !content.isDestroyed()) void content.setVisualZoomLevelLimits(1, 1).catch(() => {});
-  if (view === nextView && !quitting) {
+  if (WINDOWS && !content.isDestroyed()) {
+    void content.setVisualZoomLevelLimits(1, 1).catch(() => {});
+    await syncViewInterfaceStorage(content, {
+      forceLanguage: ui.hasSavedLanguage,
+      forceTheme: ui.hasSavedTheme,
+    });
+  }
+  if (view === nextView && !quitting && !content.isDestroyed()) {
     layout();
     nextView.setVisible(true);
     contentVisible = true;
     status(ready);
     content.focus();
-    if (WINDOWS) buildMenu();
+    if (WINDOWS) {
+      buildMenu();
+      scheduleChromeColorSync(120);
+    }
     return true;
   }
   return false;
@@ -942,6 +1057,24 @@ function buildMenu() {
   ];
 
   if (WINDOWS) {
+    if (windowTray && !quitting) {
+      // Refresh a one-off tray's menu without opting in to close-to-tray.
+      windowTray.update(closeToTray || (windowTray.available() && !window.isVisible()), t);
+      if (!windowTray.available()) closeToTray = false;
+    }
+    preferencesSubmenu.push(
+      { type: 'separator' },
+      {
+        label: t('closeToTray'), type: 'checkbox', checked: closeToTray,
+        click: item => {
+          if (quitting) return;
+          closeToTray = item.checked;
+          buildMenu();
+          const preference = { closeToTray };
+          trayWrite = trayWrite.then(() => writeJSON(trayFile, preference)).catch(console.error);
+        },
+      },
+    );
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       { label: 'Open DeepTutor', submenu: appSubmenu },
       { label: t('preferences'), submenu: preferencesSubmenu },
@@ -987,17 +1120,16 @@ if (!app.requestSingleInstanceLock()) { app.quit(); }
 else {
   let shellReady = process.platform !== 'darwin';
   app.on('second-instance', () => {
-    if (!shellReady || quitting) return;
-    window?.show();
-    window?.focus();
+    if (shellReady) showWindow();
   });
   app.on('before-quit', event => {
     if (exitAllowed) return;
     event.preventDefault();
     if (quitting) return;
     quitting = true;
+    windowTray?.destroy();
     status({ phase: 'stopping', step: 'stopping' });
-    void Promise.all([persistWindowState(true), zoomWrite, stopWorker()]).finally(() => {
+    void Promise.all([persistWindowState(true), zoomWrite, trayWrite, stopWorker()]).finally(() => {
       exitAllowed = true;
       app.quit();
     });
@@ -1007,6 +1139,7 @@ else {
   // at module scope or the packaged application deadlocks before its first window.
   app.whenReady().then(async () => {
   if (WINDOWS) {
+    closeToTray = (await readJSON(trayFile).catch(() => null))?.closeToTray === true;
     const saved = await readJSON(zoomFile).catch(() => null);
     contentZoom = createContentZoom(saved?.factor, factor => {
       zoomWrite = zoomWrite.then(() => writeJSON(zoomFile, { factor })).catch(console.error);
@@ -1046,6 +1179,18 @@ else {
     webPreferences: { preload: path.join(sourceDirectory, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   if (WINDOWS) {
+    windowTray = createWindowTray({
+      window, showWindow, quit: () => app.quit(),
+      createTray() {
+        const image = nativeImage.createFromPath(path.join(sourceDirectory, '../assets/icon.ico'));
+        if (image.isEmpty()) throw new Error('Missing Windows tray icon');
+        return new Tray(image);
+      },
+      buildMenu: items => Menu.buildFromTemplate(items),
+    });
+    window.on('show', () => {
+      if (!closeToTray) windowTray.destroy();
+    });
     window.webContents.setZoomMode('disabled');
     window.webContents.setZoomFactor(1);
   }
@@ -1082,7 +1227,16 @@ else {
     const onDisplayChanged = () => scheduleDisplayConstraints({ clampPosition: true });
     screen.on('display-metrics-changed', onDisplayChanged);
     screen.on('display-removed', onDisplayChanged);
+    // A query can be cancelled. Only a confirmed session end bypasses normal
+    // close handling, and Windows may terminate us without emitting before-quit.
+    window.once('session-end', () => {
+      quitting = true;
+      exitAllowed = true;
+      windowTray.destroy();
+      void stopWorker();
+    });
     window.once('closed', () => {
+      windowTray.destroy();
       clearTimeout(layoutTimer);
       clearTimeout(windowStateTimer);
       clearTimeout(displaySyncTimer);
@@ -1096,7 +1250,11 @@ else {
       window.on("leave-full-screen", layout);
     }
   }
-  window.on('close', event => { if (!exitAllowed) { event.preventDefault(); app.quit(); } });
+  window.on('close', event => {
+    if (exitAllowed) return;
+    event.preventDefault();
+    if (!quitting && (!closeToTray || !windowTray?.hide())) app.quit();
+  });
   ipcMain.on('desktop:status-sync', event => {
     trustedShell(event);
     event.returnValue = snapshot();
@@ -1104,6 +1262,9 @@ else {
   for (const [channel, handler] of Object.entries({
     status: () => snapshot(),
     restart: () => { void boot(); },
+    minimizeToTray: () => {
+      if (WINDOWS && !quitting && !window.isDestroyed()) windowTray.minimize(t);
+    },
     logs: async () => { await mkdir(path.dirname(logPath), { recursive: true }); await shell.openPath(path.dirname(logPath)); },
     popupMenu: async (id, position) => {
       if (!WINDOWS || !menuPopups?.has(id)) return;
