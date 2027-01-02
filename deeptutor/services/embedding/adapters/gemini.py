@@ -17,6 +17,7 @@ from deeptutor.services.config.embedding_endpoint import (
     SENSITIVE_ENDPOINT_QUERY_KEYS,
     redact_embedding_endpoint_for_display,
 )
+from deeptutor.services.llm.error_mapping import parse_retry_after_seconds
 from deeptutor.services.llm.openai_http_client import disable_ssl_verify_enabled
 
 from .base import EmbeddingProviderError, EmbeddingRequest, EmbeddingResponse
@@ -299,7 +300,6 @@ class GeminiEmbeddingAdapter(OpenAICompatibleEmbeddingAdapter):
         )
 
         data: Any = None
-        last_error: Exception | None = None
         for attempt in range(1 + self._MAX_RETRIES):
             try:
                 async with httpx.AsyncClient(
@@ -308,12 +308,17 @@ class GeminiEmbeddingAdapter(OpenAICompatibleEmbeddingAdapter):
                 ) as client:
                     response = await client.post(url, json=payload, headers=headers)
                 if response.status_code == 429:
-                    try:
-                        retry_after = float(response.headers.get("Retry-After", 0))
-                    except (TypeError, ValueError):
-                        retry_after = 0
+                    if attempt >= self._MAX_RETRIES:
+                        raise EmbeddingProviderError(
+                            "Gemini embedding provider returned HTTP 429",
+                            status=429,
+                            model=model_id,
+                            url=safe_url,
+                            provider="gemini",
+                        )
+                    retry_after = parse_retry_after_seconds(response.headers.get("Retry-After"))
                     wait = max(
-                        retry_after,
+                        retry_after or 0.0,
                         self._RATE_LIMIT_BACKOFF * (2**attempt),
                     )
                     logger.warning(
@@ -323,13 +328,6 @@ class GeminiEmbeddingAdapter(OpenAICompatibleEmbeddingAdapter):
                         wait,
                     )
                     await asyncio.sleep(wait)
-                    last_error = EmbeddingProviderError(
-                        "Gemini embedding provider returned HTTP 429",
-                        status=429,
-                        model=model_id,
-                        url=safe_url,
-                        provider="gemini",
-                    )
                     continue
                 if response.status_code >= 400:
                     raise EmbeddingProviderError(
@@ -363,7 +361,6 @@ class GeminiEmbeddingAdapter(OpenAICompatibleEmbeddingAdapter):
                     ) from exc
                 break
             except httpx.TransportError as exc:
-                last_error = exc
                 if attempt >= self._MAX_RETRIES:
                     safe_error = self._redacted_body(
                         str(exc),
@@ -385,9 +382,6 @@ class GeminiEmbeddingAdapter(OpenAICompatibleEmbeddingAdapter):
                     wait,
                 )
                 await asyncio.sleep(wait)
-        else:
-            if last_error is not None:
-                raise last_error
 
         raw_embeddings = data.get("embeddings") if isinstance(data, dict) else None
         if not isinstance(raw_embeddings, list):
