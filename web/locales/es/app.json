@@ -7604,5 +7604,10 @@
   "Same type, options and answer · Text similarity {{score}}%": "Mismo tipo, opciones y respuesta · Similitud del texto {{score}}%",
   "Ask for feedback": "Pedir comentarios",
   "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Envía la pregunta, la solución de referencia y tu respuesta al tutor de IA. El repaso solo se guarda cuando lo calificas.",
-  "Feedback unavailable. You can still rate your recall.": "No hay comentarios disponibles. Puedes evaluar lo que recuerdas."
+  "Feedback unavailable. You can still rate your recall.": "No hay comentarios disponibles. Puedes evaluar lo que recuerdas.",
+  "workspaceDefaults.title": "Valores predeterminados para chats nuevos",
+  "workspaceDefaults.inherit": "Usar la configuración de la cuenta",
+  "workspaceDefaults.noAgent": "Sin agente ni Partner",
+  "workspaceDefaults.hint": "Estas opciones se aplican a los chats nuevos de este espacio de trabajo. Puedes cambiarlas en el cuadro de mensaje.",
+  "workspaceDefaults.missingPersona": "La personalidad de este espacio de trabajo no está disponible. Elige otra o conserva el tono predeterminado."
 }
