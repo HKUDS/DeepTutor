@@ -795,6 +795,7 @@ function PartnerDetail() {
               switchingSession={switchingSession || continuityBusy || archiveBusy || runtimeContinuityError}
               sharedAcrossBrowsers={continuityEnabled}
               onSelectionStale={handleSelectionStale}
+              onChangeModel={canManage ? () => setTab("configure") : undefined}
             />
           </div>
         </div>

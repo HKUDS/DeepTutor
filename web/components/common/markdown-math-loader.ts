@@ -1,6 +1,9 @@
+import type { renderToString } from 'katex'
+
 export type MarkdownMathPlugins = {
   remarkMath?: unknown
   rehypeKatex?: unknown
+  renderToString: typeof renderToString
 }
 
 let plugins: MarkdownMathPlugins | null = null
@@ -14,21 +17,23 @@ let pluginsPromise: Promise<void> | null = null
  */
 export function preloadMarkdownMath(): Promise<void> {
   if (plugins) return Promise.resolve()
-  pluginsPromise ??= Promise.all([import('remark-math'), import('rehype-katex')]).then(
-    ([remarkMath, rehypeKatex]) => {
+  pluginsPromise ??= Promise.all([import('remark-math'), import('rehype-katex'), import('katex')])
+    .then(([remarkMath, rehypeKatex, katex]) => {
       plugins = {
         remarkMath: remarkMath.default,
         rehypeKatex: rehypeKatex.default,
+        renderToString: katex.default.renderToString,
       }
-    }
-  )
+    })
+    .catch(error => {
+      // A preload may fail before any Markdown renderer mounts. Let the
+      // next caller retry without a renderer having to clear the cache.
+      pluginsPromise = null
+      throw error
+    })
   return pluginsPromise
 }
 
 export function getMarkdownMathPlugins(): MarkdownMathPlugins | null {
   return plugins
-}
-
-export function resetMarkdownMathAfterFailure(): void {
-  pluginsPromise = null
 }

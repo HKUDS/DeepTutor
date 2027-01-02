@@ -14,7 +14,12 @@ const sharedResolve = {
 // jsdom and React testing setup per file.
 const domTsSpecs = [
   "tests/auth-cache-account-boundary.spec.ts",
+  "tests/calendar-task-start.spec.ts",
   "tests/failed-submission-account-isolation.spec.ts",
+  "tests/note-code-block-language.spec.ts",
+  "tests/note-prism-highlight.spec.ts",
+  "tests/note-prism-parity.spec.ts",
+  "tests/note-prism-perf.spec.ts",
   "tests/notes-clip-editing.spec.ts",
   "tests/pdf-page-geometry.spec.ts",
   "tests/reading-passage-prompts.spec.ts",

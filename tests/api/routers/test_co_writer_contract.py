@@ -144,6 +144,7 @@ def test_create_document_returns_full_document_shape(client, storage):
         "icon",
         "cover",
         "pinned",
+        "archived",
         "applied_suggestion_ids",
     }
     assert payload["blocks"] is None and payload["revision"] == 0
@@ -198,6 +199,7 @@ def test_list_documents_returns_summary_views_without_content(client, storage):
             "icon",
             "cover",
             "pinned",
+            "archived",
             "revision",
         }
         assert "content" not in summary
@@ -662,3 +664,24 @@ def test_tool_call_endpoint_serves_recorded_payload(client, agent, tmp_path):
 def _DOC_ID_RE_OR_TIMESTAMP(operation_id: str) -> bool:
     # operation ids are `<YYYYmmdd_HHMMSS>_<6 hex chars>`
     return bool(re.fullmatch(r"\d{8}_\d{6}_[0-9a-f]{6}", operation_id))
+
+
+def test_ascii_filename_fallback_keeps_a_stem_for_all_non_ascii_titles():
+    # Dropping the CJK characters of "数学笔记.docx" left ".docx", whose dot was
+    # then stripped, so legacy clients saved the export as "docx.docx".
+    docx = co_writer_router._content_disposition(
+        co_writer_router._docx_download_filename("数学笔记")
+    )
+    assert 'filename="co-writer.docx"' in docx
+    assert "filename*=UTF-8''%E6%95%B0%E5%AD%A6%E7%AC%94%E8%AE%B0.docx" in docx
+    txt = co_writer_router._txt_content_disposition(
+        co_writer_router._txt_download_filename("单词卡")
+    )
+    assert 'filename="flashcards.txt"' in txt
+
+
+def test_ascii_filename_fallback_keeps_ascii_parts_of_a_mixed_title():
+    assert 'filename="Chapter 2.docx"' in co_writer_router._content_disposition(
+        "Chapter 2 函数.docx"
+    )
+    assert 'filename="notes.txt"' in co_writer_router._txt_content_disposition("notes.txt")

@@ -81,12 +81,19 @@ export function inferTypeLabel(title) {
   return null;
 }
 
+function needsModuleLabels(action, existingLabels) {
+  return (
+    action === "opened" ||
+    action === "reopened" ||
+    !existingLabels.some((label) => MODULE_LABELS.has(label))
+  );
+}
+
 export function computePrLabels({ files, title, existingLabels = [], action = "opened" }) {
   const existing = new Set(existingLabels);
   const toAdd = new Set();
 
-  const hasExistingModule = [...existing].some((l) => MODULE_LABELS.has(l));
-  if (action === "opened" || action === "reopened" || !hasExistingModule) {
+  if (needsModuleLabels(action, existingLabels)) {
     const weights = new Map();
     const fallbackCounts = new Map();
 
@@ -208,6 +215,15 @@ function runSelfTest() {
   });
   assert.deepEqual(labels3, []);
 
+  // A push can still add a type label without fetching the file list.
+  assert.equal(needsModuleLabels("synchronize", ["backend"]), false);
+  assert.equal(needsModuleLabels("synchronize", ["bug"]), true);
+  assert.equal(needsModuleLabels("reopened", ["backend"]), true);
+  assert.deepEqual(
+    computePrLabels({ files: [], title: "fix: handle retries", existingLabels: ["backend"], action: "synchronize" }),
+    ["bug"],
+  );
+
   assert.deepEqual(
     decidePancakeRouting({
       createdAt: "2026-10-20T00:00:00Z",
@@ -237,6 +253,22 @@ function runSelfTest() {
   );
 
   console.log("pr-labeler self-test passed.");
+}
+
+async function listPrFiles(token, repoFull, prNumber) {
+  const files = [];
+  for (let page = 1; page <= 3; page += 1) {
+    const batch = await ghRequest(
+      token,
+      repoFull,
+      "GET",
+      `/pulls/${prNumber}/files?per_page=100&page=${page}`,
+    );
+    if (!Array.isArray(batch) || batch.length === 0) break;
+    files.push(...batch);
+    if (batch.length < 100) break;
+  }
+  return files;
 }
 
 async function main() {
@@ -307,19 +339,9 @@ async function main() {
     return;
   }
 
-  const files = [];
-  for (let page = 1; page <= 3; page += 1) {
-    const batch = await ghRequest(
-      token,
-      repoFull,
-      "GET",
-      `/pulls/${prNumber}/files?per_page=100&page=${page}`,
-    );
-    if (!Array.isArray(batch) || batch.length === 0) break;
-    files.push(...batch);
-    if (batch.length < 100) break;
-  }
-
+  const files = needsModuleLabels(action, existingLabels)
+    ? await listPrFiles(token, repoFull, prNumber)
+    : [];
   const toAdd = computePrLabels({ files, title: prTitle, existingLabels, action });
   if (toAdd.length === 0) {
     console.log(`PR #${prNumber}: no new labels needed (existing: ${existingLabels.join(", ") || "none"}).`);

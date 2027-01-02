@@ -6,18 +6,13 @@ References student_TA/solve_agents/utils/token_tracker.py, with minor trimming a
 
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
+from importlib.util import find_spec
 import json
 from typing import Any
 
-# Try importing tiktoken (if available)
-try:
-    import tiktoken  # type: ignore
+from deeptutor.services.session.token_encoding import get_local_encoding
 
-    TIKTOKEN_AVAILABLE = True
-except ImportError:
-    TIKTOKEN_AVAILABLE = False
-    tiktoken = None  # type: ignore
-
+TIKTOKEN_AVAILABLE = find_spec("tiktoken") is not None
 LITELLM_AVAILABLE = False
 
 # Model pricing table (USD per 1K tokens)
@@ -35,21 +30,11 @@ MODEL_PRICING = {
 
 
 def get_tiktoken_encoding(model_name: str):
-    if not TIKTOKEN_AVAILABLE:
-        return None
-    try:
-        if "gpt-4" in model_name.lower() or "gpt-3.5" in model_name.lower():
-            return tiktoken.encoding_for_model(model_name)
-        if "gpt-4o" in model_name.lower():
-            return tiktoken.encoding_for_model("gpt-4o")
-        return tiktoken.get_encoding("cl100k_base")
-    except Exception:
-        return tiktoken.get_encoding("cl100k_base") if TIKTOKEN_AVAILABLE else None
+    """Use the model's verified local vocabulary when it is ready."""
+    return get_local_encoding(model_name)
 
 
 def count_tokens_with_tiktoken(text: str, model_name: str) -> int:
-    if not TIKTOKEN_AVAILABLE:
-        return 0
     enc = get_tiktoken_encoding(model_name)
     if enc is None:
         return 0
@@ -135,10 +120,14 @@ class TokenTracker:
             prompt_tokens = token_counts.get("prompt_tokens", prompt_tokens)
             completion_tokens = token_counts.get("completion_tokens", completion_tokens)
             method = "api"
-        elif self.prefer_tiktoken and (system_prompt or user_prompt):
+        elif (
+            self.prefer_tiktoken
+            and (system_prompt or user_prompt)
+            and (encoding := get_tiktoken_encoding(model)) is not None
+        ):
             prompt_text = (system_prompt or "") + "\n" + (user_prompt or "")
-            prompt_tokens = count_tokens_with_tiktoken(prompt_text, model)
-            completion_tokens = count_tokens_with_tiktoken(response_text or "", model)
+            prompt_tokens = len(encoding.encode(prompt_text))
+            completion_tokens = len(encoding.encode(response_text or ""))
             method = "tiktoken"
         elif self.prefer_litellm and messages:
             res = count_tokens_with_litellm(messages, model)
@@ -147,11 +136,9 @@ class TokenTracker:
             method = "litellm"
         else:
             # Estimate: approximate by word count * 1.3
-            est_prompt = int(
-                (((system_prompt or "") + "\n" + (user_prompt or "")).split().__len__()) * 1.3
-            )
-            prompt_tokens = est_prompt
-            completion_tokens = int(((response_text or "").split().__len__()) * 1.3)
+            prompt_text = (system_prompt or "") + "\n" + (user_prompt or "")
+            prompt_tokens = int(len(prompt_text.split()) * 1.3)
+            completion_tokens = int(len((response_text or "").split()) * 1.3)
             method = "estimated"
 
         total = prompt_tokens + completion_tokens

@@ -398,52 +398,332 @@ def _choice_template() -> QuizTemplate:
     )
 
 
-def test_normalize_choice_labeled_option_list_to_a_to_d_object() -> None:
-    """A repair reply can carry ``["A: 14", ...]`` instead of the A–D object.
+def _multiple_select_template() -> QuizTemplate:
+    return QuizTemplate(
+        question_id="q_1", topic="t", question_type="multiple_select", difficulty="easy"
+    )
 
-    Every label is present exactly once, so the list is unambiguous and maps
-    to the object the choice schema requires (#3810).
-    """
+
+def test_normalize_multiple_select_key_list_to_canonical() -> None:
     payload = {
-        "question": "Which number is prime?",
-        "options": ["A: 14", "B: 17", "C: 18", "D: 20"],
-        "correct_answer": "B",
-        "explanation": "17 is prime; 14, 18 and 20 are composite.",
+        "question": "Which apply?",
+        "options": {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"},
+        "correct_answer": ["C", "A"],
+        "explanation": "because",
     }
-    normalized = QuestionPipeline._normalize_quiz_payload(_choice_template(), payload)
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    assert normalized["correct_answer"] == "A,C"
+    assert QuestionPipeline._collect_quiz_issues(_multiple_select_template(), normalized) == []
 
+
+def test_normalize_multiple_select_compact_string() -> None:
+    payload = {
+        "question": "Which apply?",
+        "options": {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"},
+        "correct_answer": "CA",
+        "explanation": "because",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    assert normalized["correct_answer"] == "A,C"
+
+
+@pytest.mark.parametrize(
+    "options,correct_answer",
+    [
+        ({"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"}, "A,C,E"),
+        ({"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"}, ["A", "C", "E"]),
+        (
+            {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta", "E": "epsilon"},
+            "A,C,E",
+        ),
+    ],
+)
+def test_multiple_select_out_of_range_key_rejected(options, correct_answer) -> None:
+    payload = {
+        "question": "Which apply?",
+        "options": options,
+        "correct_answer": correct_answer,
+        "explanation": "because",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    assert normalized["correct_answer"] == ""
+    issues = QuestionPipeline._collect_quiz_issues(_multiple_select_template(), normalized)
+    assert "multiple_select_correct_answer_must_be_option_keys" in issues
+
+
+@pytest.mark.parametrize("correct_answer", ["A、C", "A，C", "A；C"])
+def test_normalize_multiple_select_chinese_separators(correct_answer) -> None:
+    payload = {
+        "question": "Which apply?",
+        "options": {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"},
+        "correct_answer": correct_answer,
+        "explanation": "because",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    assert normalized["correct_answer"] == "A,C"
+    assert QuestionPipeline._collect_quiz_issues(_multiple_select_template(), normalized) == []
+
+
+@pytest.mark.parametrize(
+    ("template_factory", "correct_answer", "issue"),
+    [
+        (_choice_template, "B", "choice_options_must_be_a_to_d"),
+        (_multiple_select_template, "A,C", "multiple_select_options_must_be_a_to_d"),
+    ],
+)
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param(
+            {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta", "E": "epsilon"},
+            id="extra-e-key",
+        ),
+        pytest.param(
+            {"A": "alpha", "A-extra": "replaced", "B": "beta", "C": "gamma", "D": "delta"},
+            id="a-extra-overwrite",
+        ),
+        pytest.param(
+            {"A": "alpha", "a": "replaced", "B": "beta", "C": "gamma", "D": "delta"},
+            id="duplicate-normalized-key",
+        ),
+    ],
+)
+def test_normalize_rejects_unexpected_or_ambiguous_option_keys(
+    options, template_factory, correct_answer, issue
+) -> None:
+    """Extra/ambiguous dict keys must fail validation (repair), never be
+    silently discarded or overwrite an option's text."""
+    payload = {
+        "question": "Which apply?",
+        "options": options,
+        "correct_answer": correct_answer,
+        "explanation": "because",
+    }
+    template = template_factory()
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert normalized["options"] is None
+    assert issue in QuestionPipeline._collect_quiz_issues(template, normalized)
+
+
+def test_collect_issues_multiple_select_single_key_rejected() -> None:
+    payload = {
+        "question": "Which apply?",
+        "options": {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"},
+        "correct_answer": "A",
+        "explanation": "because",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    issues = QuestionPipeline._collect_quiz_issues(_multiple_select_template(), normalized)
+    assert "multiple_select_correct_answer_must_be_option_keys" in issues
+
+
+def test_collect_issues_multiple_select_missing_option_keys() -> None:
+    payload = {
+        "question": "Which apply?",
+        "options": {"A": "alpha", "B": "beta", "C": "gamma"},
+        "correct_answer": "A,C",
+        "explanation": "because",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    issues = QuestionPipeline._collect_quiz_issues(_multiple_select_template(), normalized)
+    assert "multiple_select_options_must_be_a_to_d" in issues
+
+
+@pytest.mark.parametrize(
+    ("template_factory", "correct_answer"),
+    [(_choice_template, "B"), (_multiple_select_template, "B,D")],
+)
+def test_normalize_labeled_option_list_to_a_to_d_object(template_factory, correct_answer) -> None:
+    """Repair may carry ``["A: 14", ...]`` instead of the A–D object (#3810,
+    adapted from #3813); complete uniquely labeled lists map for both
+    ``choice`` and ``multiple_select``."""
+    payload = {
+        "question": "Which numbers are prime?",
+        "options": ["A: 14", "B: 17", "C: 18", "D: 19"],
+        "correct_answer": correct_answer,
+        "explanation": "17 and 19 are prime.",
+    }
+    template = template_factory()
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert normalized["options"] == {"A": "14", "B": "17", "C": "18", "D": "19"}
+    assert QuestionPipeline._collect_quiz_issues(template, normalized) == []
+
+
+@pytest.mark.parametrize(
+    ("template_factory", "correct_answer"),
+    [(_choice_template, "B"), (_multiple_select_template, "B,D")],
+)
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param(["A-14", "B-17", "C-18", "D-20"], id="hyphen-numeric"),
+        pytest.param(["A-14", "B: 17", "C. 18", "D - 20"], id="mixed-separators"),
+    ],
+)
+def test_normalize_labeled_option_list_hyphen_numeric(
+    options, template_factory, correct_answer
+) -> None:
+    """``["A-14", ...]`` recovers on dev and must keep recovering here,
+    alongside the colon-separated form."""
+    payload = {
+        "question": "Which numbers are prime?",
+        "options": options,
+        "correct_answer": correct_answer,
+        "explanation": "17 is prime.",
+    }
+    template = template_factory()
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
     assert normalized["options"] == {"A": "14", "B": "17", "C": "18", "D": "20"}
-    assert QuestionPipeline._collect_quiz_issues(_choice_template(), normalized) == []
+    assert QuestionPipeline._collect_quiz_issues(template, normalized) == []
+
+
+@pytest.mark.parametrize(
+    ("template_factory", "correct_answer"),
+    [(_choice_template, "A"), (_multiple_select_template, "A,C")],
+)
+def test_normalize_labeled_text_option_list_hyphen_space(template_factory, correct_answer) -> None:
+    """``["A- Paris", ...]`` is accepted on dev and must stay accepted for
+    both option types, not just the numeric ``A-14`` form."""
+    payload = {
+        "question": "Which are capitals?",
+        "options": ["A- Paris", "B- London", "C- Rome", "D- Berlin"],
+        "correct_answer": correct_answer,
+        "explanation": "Paris and Rome are capitals.",
+    }
+    template = template_factory()
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert normalized["options"] == {
+        "A": "Paris",
+        "B": "London",
+        "C": "Rome",
+        "D": "Berlin",
+    }
+    assert QuestionPipeline._collect_quiz_issues(template, normalized) == []
+
+
+@pytest.mark.parametrize(
+    ("template_factory", "correct_answer"),
+    [(_choice_template, "A"), (_multiple_select_template, "A,C")],
+)
+@pytest.mark.parametrize(
+    "raw",
+    [
+        pytest.param(
+            '{"question": "Which apply?", "options": {"A": "original", '
+            '"B": "beta", "C": "gamma", "D": "delta", "A": "replacement"}, '
+            '"correct_answer": "ANSWER", "explanation": "because"}',
+            id="bare-json",
+        ),
+        pytest.param(
+            '```json\n{"question": "Which apply?", "options": {"A": "original", '
+            '"B": "beta", "C": "gamma", "D": "delta", "A": "replacement"}, '
+            '"correct_answer": "ANSWER", "explanation": "because"}\n```',
+            id="fenced-json",
+        ),
+        pytest.param(
+            'Here is the question: {"question": "Which apply?", "options": '
+            '{"A": "original", "B": "beta", "C": "gamma", "D": "delta", '
+            '"A": "replacement"}, "correct_answer": "ANSWER", '
+            '"explanation": "because"} hope that helps',
+            id="trailing-prose",
+        ),
+    ],
+)
+def test_parse_duplicate_json_key_triggers_repair(raw, template_factory, correct_answer) -> None:
+    """An exact duplicate key in the raw reply must not silently overwrite
+    an option: the item is flagged so validation sends it to repair."""
+    template = template_factory()
+    payload = QuestionPipeline._parse_quiz_payload(raw.replace("ANSWER", correct_answer))
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert "duplicate_json_keys" in QuestionPipeline._collect_quiz_issues(template, normalized)
+
+
+def test_parse_clean_json_has_no_duplicate_flag() -> None:
+    raw = (
+        '{"question": "Which apply?", "options": {"A": "alpha", "B": "beta", '
+        '"C": "gamma", "D": "delta"}, "correct_answer": "A,C", '
+        '"explanation": "because"}'
+    )
+    template = _multiple_select_template()
+    normalized = QuestionPipeline._normalize_quiz_payload(
+        template, QuestionPipeline._parse_quiz_payload(raw)
+    )
+    assert QuestionPipeline._collect_quiz_issues(template, normalized) == []
+
+
+def test_echoed_duplicate_marker_does_not_invalidate_clean_payload() -> None:
+    """The internal duplicate-key marker is diagnostics, not model payload:
+    a reply that merely echoes the field name (no actual duplicate keys)
+    must not be flagged."""
+    raw = (
+        '{"question": "Which apply?", "options": {"A": "2", "B": "4", '
+        '"C": "5", "D": "6"}, "correct_answer": "A,C", '
+        '"explanation": "2 and 5 are prime.", '
+        '"__duplicate_json_keys__": ["A"]}'
+    )
+    template = _multiple_select_template()
+    payload = QuestionPipeline._parse_quiz_payload(raw)
+    assert "__duplicate_json_keys__" not in payload
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert QuestionPipeline._collect_quiz_issues(template, normalized) == []
 
 
 @pytest.mark.parametrize(
     "options",
     [
         pytest.param(["14", "17", "18", "20"], id="unlabeled"),
+        pytest.param(["A-extra", "B: 17", "C: 18", "D: 20"], id="a-extra-ambiguous"),
         pytest.param(["A: 14", "B: 17", "C: 18"], id="missing-d"),
         pytest.param(["A: 14", "A: 17", "B: 18", "C: 20"], id="duplicate-key"),
         pytest.param(["A: 14", "B: 17", "C: 18", "D: 20", "E: 21"], id="extra-option"),
         pytest.param(["A: 14", "B: 17", "C: 18", "D: "], id="empty-value"),
         pytest.param(["A: 14", "B: 17", "C: 18", 20], id="non-string-entry"),
+        pytest.param(["A- Paris", "A- Lyon", "B- London", "C- Rome"], id="duplicate-text-label"),
+        pytest.param(["A- Paris", "B- London", "C- Rome"], id="incomplete-text-list"),
+        pytest.param(
+            ["A- Paris", "B- London", "C- Rome", "D- Berlin", "E- Madrid"],
+            id="extra-text-option",
+        ),
     ],
 )
-def test_normalize_choice_rejects_non_canonical_option_lists(options: list[Any]) -> None:
-    """Only a complete, uniquely labeled A–D list maps to the object.
-
-    Arbitrary arrays stay invalid and keep failing the strict schema check.
-    """
+@pytest.mark.parametrize(
+    ("template_factory", "correct_answer", "issue"),
+    [
+        (_choice_template, "B", "choice_options_must_be_a_to_d"),
+        (_multiple_select_template, "B,D", "multiple_select_options_must_be_a_to_d"),
+    ],
+)
+def test_normalize_rejects_non_canonical_option_lists(
+    options, template_factory, correct_answer, issue
+) -> None:
+    """Only a complete, uniquely labeled A–D list maps; arbitrary arrays
+    stay invalid for both option types."""
     payload = {
-        "question": "Which number is prime?",
+        "question": "Which numbers are prime?",
         "options": options,
-        "correct_answer": "B",
+        "correct_answer": correct_answer,
         "explanation": "17 is prime.",
     }
-    normalized = QuestionPipeline._normalize_quiz_payload(_choice_template(), payload)
-
+    template = template_factory()
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
     assert normalized["options"] is None
-    assert "choice_options_must_be_a_to_d" in QuestionPipeline._collect_quiz_issues(
-        _choice_template(), normalized
-    )
+    assert issue in QuestionPipeline._collect_quiz_issues(template, normalized)
+
+
+@pytest.mark.parametrize(
+    ("language", "array_rule"),
+    [
+        ("en", "Never write ``options`` as an array/list"),
+        ("zh", "**不要**把 ``options`` 写成数组/列表"),
+    ],
+)
+def test_repair_prompt_spells_out_options_object(language, array_rule) -> None:
+    """Repair prompt shows A–D object shape and keeps multiple_select."""
+    pipeline = _make_pipeline(language)
+    prompt = pipeline._prompts["repair"]["system"]
+    assert '"options": {"A": "...", "B": "...", "C": "...", "D": "..."}' in prompt
+    assert array_rule in prompt
+    assert "multiple_select" in prompt
 
 
 def test_collect_issues_written_must_not_have_options() -> None:
@@ -488,6 +768,47 @@ def test_collect_issues_missing_fields() -> None:
     normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
     issues = QuestionPipeline._collect_quiz_issues(template, normalized)
     assert {"missing_question", "missing_correct_answer", "missing_explanation"} <= set(issues)
+
+
+def _fill_in_blank_template() -> QuizTemplate:
+    return QuizTemplate(
+        question_id="q_1", topic="t", question_type="fill_in_blank", difficulty="medium"
+    )
+
+
+def test_collect_issues_fill_in_blank_single_blank_passes() -> None:
+    payload = {
+        "question": "2 + 3 = ____",
+        "correct_answer": "5",
+        "explanation": "2 + 3 = 5.",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_fill_in_blank_template(), payload)
+    assert QuestionPipeline._collect_quiz_issues(_fill_in_blank_template(), normalized) == []
+
+
+def test_collect_issues_fill_in_blank_multiple_blanks_flagged() -> None:
+    """One answer key can never match several blanks, so the payload is
+    reported for repair instead of passing as valid (#4167)."""
+    payload = {
+        "question": "2 + 3 = ____ and 2 * 3 = ____",
+        "correct_answer": "5",
+        "explanation": "2 + 3 = 5 and 2 * 3 = 6.",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_fill_in_blank_template(), payload)
+    issues = QuestionPipeline._collect_quiz_issues(_fill_in_blank_template(), normalized)
+    assert "fill_in_blank_question_must_contain_single_blank" in issues
+
+
+def test_collect_issues_fill_in_blank_missing_blank_token_unchanged() -> None:
+    payload = {
+        "question": "2 + 3 = ?",
+        "correct_answer": "5",
+        "explanation": "2 + 3 = 5.",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_fill_in_blank_template(), payload)
+    issues = QuestionPipeline._collect_quiz_issues(_fill_in_blank_template(), normalized)
+    assert "fill_in_blank_question_must_contain_blank_token" in issues
+    assert "fill_in_blank_question_must_contain_single_blank" not in issues
 
 
 # ---------------------------------------------------------------------------
@@ -1531,6 +1852,1437 @@ def test_explore_dispatch_preserves_fields_on_none_summary_and_backward_compat_s
 
 
 # ---------------------------------------------------------------------------
+# Tool Summarizer — timeout, stream cleanup, trace state, cancellation, truncation
+# ---------------------------------------------------------------------------
+
+
+def _make_thinking_bus() -> _StubStreamBus:
+    bus = _StubStreamBus()
+    bus.thinking_events: list[dict[str, Any]] = []  # type: ignore[attr-defined]
+
+    async def _thinking(
+        text: str,
+        source: str = "",
+        stage: str = "",
+        metadata: dict[str, Any] | None = None,
+    ) -> None:
+        bus.thinking_events.append(  # type: ignore[attr-defined]
+            {"text": text, "source": source, "stage": stage, "metadata": metadata or {}}
+        )
+
+    bus.thinking = _thinking  # type: ignore[assignment]
+    return bus
+
+
+def _usage_frame(prompt: int, completion: int, total: int | None = None) -> Any:
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        prompt_tokens=prompt,
+        completion_tokens=completion,
+        total_tokens=(prompt + completion) if total is None else total,
+    )
+
+
+def _stream_chunk(
+    content: str | None = None,
+    *,
+    finish_reason: str | None = None,
+    usage: Any = None,
+    empty_choices: bool = False,
+) -> Any:
+    from types import SimpleNamespace
+
+    if empty_choices:
+        return SimpleNamespace(choices=[], usage=usage)
+    delta = SimpleNamespace(content=content)
+    choice = SimpleNamespace(delta=delta, finish_reason=finish_reason)
+    return SimpleNamespace(choices=[choice], usage=usage)
+
+
+def _usage_snapshot(pipeline: QuestionPipeline) -> tuple[int, int, int, int]:
+    return (
+        pipeline.usage.calls,
+        pipeline.usage.prompt_tokens,
+        pipeline.usage.completion_tokens,
+        pipeline.usage.total_tokens,
+    )
+
+
+def _usage_delta(
+    before: tuple[int, int, int, int], after: tuple[int, int, int, int]
+) -> tuple[int, int, int, int]:
+    return tuple(a - b for a, b in zip(after, before))  # type: ignore[return-value]
+
+
+def _seed_baseline_usage(pipeline: QuestionPipeline) -> tuple[int, int, int, int]:
+    pipeline.usage.add_from_response(_usage_frame(100, 25))
+    return _usage_snapshot(pipeline)
+
+
+def _reflection_call_states(bus: _StubStreamBus) -> list[str | None]:
+    assert bus.progress_events
+    call_ids = {ev["metadata"].get("call_id") for ev in bus.progress_events}
+    assert len(call_ids) == 1
+    assert next(iter(call_ids))
+    return [ev["metadata"].get("call_state") for ev in bus.progress_events]
+
+
+def _client_with_create(create_fn: Any) -> Any:
+    from types import SimpleNamespace
+
+    return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create_fn)))
+
+
+def test_summarize_tool_result_normal_completion_timeouts_close_and_latest_usage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T1: Clean completion closes stream, uses distinct setup/read vs close
+    timeouts, emits ``['running', 'complete']`` on one ``call_id``, and records
+    the latest valid usage frame exactly once."""
+    from deeptutor.agents.question import pipeline as pipeline_mod
+
+    pipeline = _make_pipeline()
+    baseline = _seed_baseline_usage(pipeline)
+    bus = _make_thinking_bus()
+
+    idle_timeout = 37.0
+    monkeypatch.setattr(pipeline_mod, "get_stream_idle_timeout_seconds", lambda: idle_timeout)
+
+    observed_timeouts: list[float | None] = []
+    real_timeout = asyncio.timeout
+
+    def _spy_timeout(delay: float | None):
+        observed_timeouts.append(delay)
+        return real_timeout(delay)
+
+    monkeypatch.setattr(pipeline_mod.asyncio, "timeout", _spy_timeout)
+
+    events_order: list[str] = []
+    orig_progress = bus.progress
+
+    async def _recording_progress(*args: Any, **kwargs: Any) -> None:
+        meta = kwargs.get("metadata") or {}
+        events_order.append(f"progress:{meta.get('call_state')}")
+        await orig_progress(*args, **kwargs)
+
+    bus.progress = _recording_progress  # type: ignore[assignment]
+
+    class _FakeStream:
+        def __init__(self) -> None:
+            self.closed = False
+            self._items = iter(
+                [
+                    _stream_chunk("Summary ", usage=_usage_frame(10, 4)),
+                    _stream_chunk("complete.", usage=_usage_frame(10, 8)),
+                    _stream_chunk(empty_choices=True, usage=_usage_frame(12, 15)),
+                ]
+            )
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            try:
+                return next(self._items)
+            except StopIteration:
+                raise StopAsyncIteration from None
+
+        async def close(self) -> None:
+            self.closed = True
+            events_order.append("stream:close")
+
+    fake_stream = _FakeStream()
+
+    async def _create(**kwargs: Any) -> _FakeStream:
+        return fake_stream
+
+    summary = asyncio.run(
+        asyncio.wait_for(
+            pipeline._summarize_tool_result(
+                tool_name="rag",
+                tool_result="raw rag content",
+                iteration=1,
+                stream=bus,
+                client=_client_with_create(_create),
+            ),
+            timeout=2.0,
+        )
+    )
+
+    assert summary == "Summary complete."
+    assert fake_stream.closed is True
+    assert _reflection_call_states(bus) == ["running", "complete"]
+    assert bus.error_events == []
+    # Stream is closed before the terminal "complete" event is emitted.
+    assert events_order == ["progress:running", "stream:close", "progress:complete"]
+    # Latest usage frame wins, recorded exactly once.
+    assert _usage_delta(baseline, _usage_snapshot(pipeline)) == (1, 12, 15, 27)
+    # 1 setup + 3 chunk reads + 1 EOF probe use idle_timeout; 1 close uses close timeout.
+    assert observed_timeouts == [idle_timeout] * 5 + [pipeline_mod._STREAM_CLOSE_TIMEOUT_S]
+
+
+def test_summarize_tool_result_no_usage_and_whitespace_only_completions() -> None:
+    """T2: (a) Stream without usage never estimates tokens; (b) whitespace-only
+    stream with valid usage returns None, closes as complete, and records usage."""
+    # (a) Valid text, no usage -> zero usage delta (no char-estimate fallback).
+    p1 = _make_pipeline()
+    base1 = _seed_baseline_usage(p1)
+    bus1 = _make_thinking_bus()
+
+    async def _gen_no_usage():
+        yield _stream_chunk("Key fact: 42.")
+
+    async def _create_no_usage(**kwargs: Any):
+        return _gen_no_usage()
+
+    res1 = asyncio.run(
+        asyncio.wait_for(
+            p1._summarize_tool_result(
+                tool_name="rag",
+                tool_result="raw",
+                iteration=1,
+                stream=bus1,
+                client=_client_with_create(_create_no_usage),
+            ),
+            timeout=2.0,
+        )
+    )
+    assert res1 == "Key fact: 42."
+    assert _reflection_call_states(bus1) == ["running", "complete"]
+    assert _usage_delta(base1, _usage_snapshot(p1)) == (0, 0, 0, 0)
+
+    # (b) Whitespace-only content with valid usage -> None + complete + usage recorded.
+    p2 = _make_pipeline()
+    base2 = _seed_baseline_usage(p2)
+    bus2 = _make_thinking_bus()
+
+    async def _gen_ws():
+        yield _stream_chunk("   \n\t ")
+        yield _stream_chunk(empty_choices=True, usage=_usage_frame(9, 2))
+
+    async def _create_ws(**kwargs: Any):
+        return _gen_ws()
+
+    res2 = asyncio.run(
+        asyncio.wait_for(
+            p2._summarize_tool_result(
+                tool_name="rag",
+                tool_result="raw",
+                iteration=1,
+                stream=bus2,
+                client=_client_with_create(_create_ws),
+            ),
+            timeout=2.0,
+        )
+    )
+    assert res2 is None
+    assert _reflection_call_states(bus2) == ["running", "complete"]
+    assert _usage_delta(base2, _usage_snapshot(p2)) == (1, 9, 2, 11)
+
+
+def test_summarize_tool_result_terminal_finish_reason_and_usage_trailer_matrix(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T3: Exercise terminal ``finish_reason`` settlement, trailer grace,
+    intermediate-vs-terminal usage precedence, zero-usage filtering, post-terminal
+    content suppression, whitespace finish_reason, and ``finish_reason='error'``."""
+    from deeptutor.agents.question import pipeline as pipeline_mod
+
+    monkeypatch.setattr(pipeline_mod, "get_stream_idle_timeout_seconds", lambda: 10.0)
+    monkeypatch.setattr(pipeline_mod, "_USAGE_TRAILER_GRACE_TIMEOUT_S", 0.03)
+
+    class _ScriptedStream:
+        def __init__(self, steps: list[Any], *, stall_after: bool = False) -> None:
+            self._steps = list(steps)
+            self._stall_after = stall_after
+            self.reads = 0
+            self.closed = False
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            self.reads += 1
+            if self._steps:
+                step = self._steps.pop(0)
+                if callable(step):
+                    return await step()
+                return step
+            if self._stall_after:
+                await asyncio.Event().wait()
+            raise StopAsyncIteration
+
+        async def close(self) -> None:
+            self.closed = True
+
+    async def _run(stream_obj: _ScriptedStream):
+        pipeline = _make_pipeline()
+        base = _seed_baseline_usage(pipeline)
+        bus = _make_thinking_bus()
+
+        async def _create(**kwargs: Any):
+            return stream_obj
+
+        res = await asyncio.wait_for(
+            pipeline._summarize_tool_result(
+                tool_name="rag",
+                tool_result="raw content",
+                iteration=1,
+                stream=bus,
+                client=_client_with_create(_create),
+            ),
+            timeout=2.0,
+        )
+        return res, bus, _usage_delta(base, _usage_snapshot(pipeline))
+
+    # (a) Terminal finish_reason + valid usage on same chunk -> immediate break (no extra read!).
+    s_a = _ScriptedStream(
+        [_stream_chunk("Done.", finish_reason="stop", usage=_usage_frame(11, 5))],
+        stall_after=True,
+    )
+    res_a, bus_a, delta_a = asyncio.run(_run(s_a))
+    assert res_a == "Done."
+    assert s_a.reads == 1
+    assert s_a.closed is True
+    assert _reflection_call_states(bus_a) == ["running", "complete"]
+    assert delta_a == (1, 11, 5, 16)
+
+    # (b) Terminal without usage + delayed usage trailer within grace -> captures trailer & exits.
+    async def _delayed_trailer():
+        await asyncio.sleep(0)
+        return _stream_chunk(empty_choices=True, usage=_usage_frame(20, 7))
+
+    with monkeypatch.context() as mp:
+        mp.setattr(pipeline_mod, "_USAGE_TRAILER_GRACE_TIMEOUT_S", 1.0)
+        s_b = _ScriptedStream(
+            [_stream_chunk("Done.", finish_reason="stop"), _delayed_trailer],
+            stall_after=True,
+        )
+        res_b, bus_b, delta_b = asyncio.run(_run(s_b))
+    assert res_b == "Done."
+    assert s_b.reads == 2
+    assert s_b.closed is True
+    assert _reflection_call_states(bus_b) == ["running", "complete"]
+    assert delta_b == (1, 20, 7, 27)
+
+    # (c) Terminal without usage + stalled SSE past grace -> clean complete with zero usage delta.
+    s_c = _ScriptedStream([_stream_chunk("Done.", finish_reason="stop")], stall_after=True)
+    res_c, bus_c, delta_c = asyncio.run(_run(s_c))
+    assert res_c == "Done."
+    assert s_c.closed is True
+    assert _reflection_call_states(bus_c) == ["running", "complete"]
+    assert bus_c.error_events == []
+    assert delta_c == (0, 0, 0, 0)
+
+    # (d) Intermediate usage -> terminal without usage -> newer authoritative cumulative trailer.
+    s_d = _ScriptedStream(
+        [
+            _stream_chunk("Part 1 ", usage=_usage_frame(10, 2)),
+            _stream_chunk("Part 2.", finish_reason="stop"),
+            _stream_chunk(empty_choices=True, usage=_usage_frame(10, 9)),
+        ],
+        stall_after=True,
+    )
+    res_d, bus_d, delta_d = asyncio.run(_run(s_d))
+    assert res_d == "Part 1 Part 2."
+    assert s_d.reads == 3
+    assert s_d.closed is True
+    assert _reflection_call_states(bus_d) == ["running", "complete"]
+    assert delta_d == (1, 10, 9, 19)
+
+    # (e1) Zero/empty usage on terminal chunk -> still waits for valid trailer.
+    s_e1 = _ScriptedStream(
+        [
+            _stream_chunk("Done.", finish_reason="stop", usage=_usage_frame(0, 0, 0)),
+            _stream_chunk(empty_choices=True, usage=_usage_frame(15, 6)),
+        ],
+        stall_after=True,
+    )
+    res_e1, bus_e1, delta_e1 = asyncio.run(_run(s_e1))
+    assert res_e1 == "Done."
+    assert s_e1.reads == 2
+    assert _reflection_call_states(bus_e1) == ["running", "complete"]
+    assert delta_e1 == (1, 15, 6, 21)
+
+    # (e2) Valid intermediate usage -> zero usage trailer -> retains valid earlier usage.
+    s_e2 = _ScriptedStream(
+        [
+            _stream_chunk("Done.", usage=_usage_frame(14, 4)),
+            _stream_chunk(None, finish_reason="stop"),
+            _stream_chunk(empty_choices=True, usage=_usage_frame(0, 0, 0)),
+        ],
+        stall_after=False,
+    )
+    res_e2, bus_e2, delta_e2 = asyncio.run(_run(s_e2))
+    assert res_e2 == "Done."
+    assert _reflection_call_states(bus_e2) == ["running", "complete"]
+    assert delta_e2 == (1, 14, 4, 18)
+
+    # (f) Post-terminal content delta must NOT extend summary or emit stream.thinking.
+    s_f = _ScriptedStream(
+        [
+            _stream_chunk("Finished.", finish_reason="stop"),
+            _stream_chunk("STRAY TRAILING TEXT", usage=_usage_frame(13, 3)),
+        ],
+        stall_after=True,
+    )
+    res_f, bus_f, delta_f = asyncio.run(_run(s_f))
+    assert res_f == "Finished."
+    assert "".join(ev["text"] for ev in bus_f.thinking_events) == "Finished."  # type: ignore[attr-defined]
+    assert delta_f == (1, 13, 3, 16)
+
+    # (g) Whitespace-only finish_reason must not trigger early terminal settlement.
+    s_g = _ScriptedStream(
+        [
+            _stream_chunk("First ", finish_reason="   ", usage=_usage_frame(8, 2)),
+            _stream_chunk("Second.", finish_reason="stop", usage=_usage_frame(8, 5)),
+        ],
+        stall_after=True,
+    )
+    res_g, bus_g, delta_g = asyncio.run(_run(s_g))
+    assert res_g == "First Second."
+    assert s_g.reads == 2
+    assert _reflection_call_states(bus_g) == ["running", "complete"]
+    assert delta_g == (1, 8, 5, 13)
+
+    # (h) Explicit finish_reason="error" fails without emitting error prose or recording usage.
+    s_h = _ScriptedStream(
+        [
+            _stream_chunk("Partial "),
+            _stream_chunk(
+                "Error calling LLM: upstream failed",
+                finish_reason="ERROR",
+                usage=_usage_frame(10, 5),
+            ),
+        ]
+    )
+    res_h, bus_h, delta_h = asyncio.run(_run(s_h))
+    assert res_h is None
+    assert s_h.closed is True
+    assert _reflection_call_states(bus_h) == ["running", "error"]
+    assert bus_h.error_events == []
+    assert "".join(ev["text"] for ev in bus_h.thinking_events) == "Partial "  # type: ignore[attr-defined]
+    assert delta_h == (0, 0, 0, 0)
+
+    # (h2) Post-terminal explicit finish_reason="error" also rejects the stream.
+    s_h2 = _ScriptedStream(
+        [
+            _stream_chunk("Seems done", finish_reason="stop"),
+            _stream_chunk("late error", finish_reason="error"),
+        ]
+    )
+    res_h2, bus_h2, delta_h2 = asyncio.run(_run(s_h2))
+    assert res_h2 is None
+    assert s_h2.closed is True
+    assert _reflection_call_states(bus_h2) == ["running", "error"]
+    assert delta_h2 == (0, 0, 0, 0)
+
+
+@pytest.mark.parametrize("reject_stream_options", [False, True])
+def test_summarize_tool_result_connection_timeout_shared_budget_and_error_state(
+    monkeypatch: pytest.MonkeyPatch,
+    reject_stream_options: bool,
+) -> None:
+    """T4: Connection setup (covering initial attempt + ``stream_options`` retry
+    under one enclosing timeout) cancels the stalled create call, emits
+    ``['running', 'error']`` only, and records zero usage."""
+    from deeptutor.agents.question import pipeline as pipeline_mod
+
+    pipeline = _make_pipeline()
+    base = _seed_baseline_usage(pipeline)
+    bus = _make_thinking_bus()
+
+    monkeypatch.setattr(pipeline_mod, "get_stream_idle_timeout_seconds", lambda: 0.02)
+
+    setup_timeouts: list[float | None] = []
+    real_timeout = asyncio.timeout
+
+    def _spy_timeout(delay: float | None):
+        setup_timeouts.append(delay)
+        return real_timeout(delay)
+
+    monkeypatch.setattr(pipeline_mod.asyncio, "timeout", _spy_timeout)
+
+    calls: list[dict[str, Any]] = []
+    create_cancelled = False
+
+    async def _stalled_create(**kwargs: Any):
+        nonlocal create_cancelled
+        calls.append(dict(kwargs))
+        if reject_stream_options and len(calls) == 1:
+            raise ValueError("unknown parameter: stream_options")
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            create_cancelled = True
+            raise
+        raise AssertionError("unreachable")
+
+    result = asyncio.run(
+        asyncio.wait_for(
+            pipeline._summarize_tool_result(
+                tool_name="rag",
+                tool_result="raw content",
+                iteration=1,
+                stream=bus,
+                client=_client_with_create(_stalled_create),
+            ),
+            timeout=2.0,
+        )
+    )
+
+    assert result is None
+    assert create_cancelled is True
+    assert len(calls) == (2 if reject_stream_options else 1)
+    # Single enclosing setup timeout context covers both initial and fallback attempts.
+    assert setup_timeouts == [0.02]
+    assert _reflection_call_states(bus) == ["running", "error"]
+    assert bus.error_events == []
+    assert "connection timed out" in bus.progress_events[-1]["message"].lower()
+    assert _usage_delta(base, _usage_snapshot(pipeline)) == (0, 0, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("close_attr", "reject_stream_options"),
+    [
+        ("close", False),
+        ("aclose", False),
+        ("close", True),
+    ],
+)
+def test_summarize_tool_result_midstream_idle_timeout_closes_before_error(
+    monkeypatch: pytest.MonkeyPatch,
+    close_attr: str,
+    reject_stream_options: bool,
+) -> None:
+    """T5: Pre-terminal mid-stream idle timeout cancels the stalled read, closes
+    the stream (supporting both ``close`` and ``aclose``) before emitting
+    ``call_state='error'``, omits ``complete``, and records zero usage."""
+    from deeptutor.agents.question import pipeline as pipeline_mod
+
+    pipeline = _make_pipeline()
+    base = _seed_baseline_usage(pipeline)
+    bus = _make_thinking_bus()
+    monkeypatch.setattr(pipeline_mod, "get_stream_idle_timeout_seconds", lambda: 0.02)
+
+    events_order: list[str] = []
+    orig_progress = bus.progress
+
+    async def _recording_progress(*args: Any, **kwargs: Any) -> None:
+        meta = kwargs.get("metadata") or {}
+        events_order.append(f"progress:{meta.get('call_state')}")
+        await orig_progress(*args, **kwargs)
+
+    bus.progress = _recording_progress  # type: ignore[assignment]
+
+    read_cancelled = False
+    closed = False
+
+    class _BaseStallingStream:
+        def __init__(self) -> None:
+            self._emitted = False
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            nonlocal read_cancelled
+            if not self._emitted:
+                self._emitted = True
+                return _stream_chunk("Partial chunk", usage=_usage_frame(15, 4))
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                read_cancelled = True
+                raise
+            raise AssertionError("unreachable")
+
+    class _CloseOnlyStream(_BaseStallingStream):
+        async def close(self) -> None:
+            nonlocal closed
+            closed = True
+            events_order.append("stream:close")
+
+    class _AcloseOnlyStream(_BaseStallingStream):
+        async def aclose(self) -> None:
+            nonlocal closed
+            closed = True
+            events_order.append("stream:close")
+
+    stream_obj = _CloseOnlyStream() if close_attr == "close" else _AcloseOnlyStream()
+    create_calls: list[dict[str, Any]] = []
+
+    async def _create(**kwargs: Any):
+        create_calls.append(dict(kwargs))
+        if reject_stream_options and len(create_calls) == 1:
+            raise ValueError("unknown parameter: stream_options")
+        return stream_obj
+
+    result = asyncio.run(
+        asyncio.wait_for(
+            pipeline._summarize_tool_result(
+                tool_name="rag",
+                tool_result="raw content",
+                iteration=1,
+                stream=bus,
+                client=_client_with_create(_create),
+            ),
+            timeout=2.0,
+        )
+    )
+
+    assert result is None
+    assert read_cancelled is True
+    assert closed is True
+    assert len(create_calls) == (2 if reject_stream_options else 1)
+    assert _reflection_call_states(bus) == ["running", "error"]
+    assert bus.error_events == []
+    assert events_order == ["progress:running", "stream:close", "progress:error"]
+    assert "stream timed out" in bus.progress_events[-1]["message"].lower()
+    assert _usage_delta(base, _usage_snapshot(pipeline)) == (0, 0, 0, 0)
+
+
+def test_summarize_tool_result_closes_distinct_stream_iter_and_handles_aiter_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T6: (a) When ``__aiter__`` returns a distinct iterator (as in
+    ``openai.AsyncStream``), both response and iterator are closed on failure
+    and timeout; (b) if ``__aiter__`` itself raises, the response is still closed."""
+    from deeptutor.agents.question import pipeline as pipeline_mod
+
+    monkeypatch.setattr(pipeline_mod, "get_stream_idle_timeout_seconds", lambda: 0.02)
+
+    class _DistinctIter:
+        def __init__(self, *, mode: str) -> None:
+            self._mode = mode
+            self._step = 0
+            self.aclose_calls = 0
+
+        async def __anext__(self):
+            self._step += 1
+            if self._step == 1:
+                return _stream_chunk("chunk 1")
+            if self._mode == "error":
+                raise RuntimeError("socket reset")
+            await asyncio.Event().wait()
+            raise AssertionError("unreachable")
+
+        async def aclose(self) -> None:
+            self.aclose_calls += 1
+
+    class _WrapperStream:
+        def __init__(self, iterator: _DistinctIter) -> None:
+            self._iterator = iterator
+            self.close_calls = 0
+
+        def __aiter__(self):
+            return self._iterator
+
+        async def close(self) -> None:
+            self.close_calls += 1
+
+    for mode in ("error", "timeout"):
+        pipeline = _make_pipeline()
+        bus = _make_thinking_bus()
+        distinct_iter = _DistinctIter(mode=mode)
+        wrapper = _WrapperStream(distinct_iter)
+
+        def _make_create(w: Any):
+            async def _create(**kwargs: Any):
+                return w
+
+            return _create
+
+        result = asyncio.run(
+            asyncio.wait_for(
+                pipeline._summarize_tool_result(
+                    tool_name="rag",
+                    tool_result="raw",
+                    iteration=1,
+                    stream=bus,
+                    client=_client_with_create(_make_create(wrapper)),
+                ),
+                timeout=2.0,
+            )
+        )
+        assert result is None
+        assert wrapper.close_calls == 1
+        assert distinct_iter.aclose_calls == 1
+        assert _reflection_call_states(bus) == ["running", "error"]
+        assert bus.error_events == []
+        expected_msg = "socket reset" if mode == "error" else "stream timed out"
+        assert expected_msg in bus.progress_events[-1]["message"].lower()
+
+    # (b) __aiter__() itself raises -> acquired response_stream still closed.
+    class _BrokenAiterStream:
+        def __init__(self) -> None:
+            self.close_calls = 0
+
+        def __aiter__(self):
+            raise RuntimeError("broken iterator")
+
+        async def close(self) -> None:
+            self.close_calls += 1
+
+    pipeline_b = _make_pipeline()
+    bus_b = _make_thinking_bus()
+    broken = _BrokenAiterStream()
+
+    async def _create_broken(**kwargs: Any):
+        return broken
+
+    res_b = asyncio.run(
+        asyncio.wait_for(
+            pipeline_b._summarize_tool_result(
+                tool_name="rag",
+                tool_result="raw",
+                iteration=1,
+                stream=bus_b,
+                client=_client_with_create(_create_broken),
+            ),
+            timeout=2.0,
+        )
+    )
+    assert res_b is None
+    assert broken.close_calls == 1
+    assert _reflection_call_states(bus_b) == ["running", "error"]
+    assert "broken iterator" in bus_b.progress_events[-1]["message"]
+
+
+def test_summarize_tool_result_cleanup_errors_and_cooperative_close_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T7: Cleanup failures never mask primary errors or discard a valid summary;
+    a cooperatively hanging ``close()`` is cancelled after ``_STREAM_CLOSE_TIMEOUT_S``."""
+    from deeptutor.agents.question import pipeline as pipeline_mod
+
+    monkeypatch.setattr(pipeline_mod, "_STREAM_CLOSE_TIMEOUT_S", 0.02)
+
+    # (a) close() raises after stream error -> original error preserved.
+    close_calls_a = 0
+
+    class _ErrThenBoomClose:
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            raise RuntimeError("primary stream failure")
+
+        async def close(self) -> None:
+            nonlocal close_calls_a
+            close_calls_a += 1
+            raise RuntimeError("close boom")
+
+    p_a = _make_pipeline()
+    bus_a = _make_thinking_bus()
+
+    async def _create_a(**kwargs: Any):
+        return _ErrThenBoomClose()
+
+    res_a = asyncio.run(
+        asyncio.wait_for(
+            p_a._summarize_tool_result(
+                tool_name="rag",
+                tool_result="raw",
+                iteration=1,
+                stream=bus_a,
+                client=_client_with_create(_create_a),
+            ),
+            timeout=2.0,
+        )
+    )
+    assert res_a is None
+    assert close_calls_a == 1
+    assert _reflection_call_states(bus_a) == ["running", "error"]
+    assert "primary stream failure" in bus_a.progress_events[-1]["message"]
+    assert "close boom" not in bus_a.progress_events[-1]["message"]
+
+    # (b) close() raises after clean consumption -> valid summary & usage survive.
+    close_calls_b = 0
+
+    class _OkThenBoomClose:
+        def __init__(self) -> None:
+            self._done = False
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            if self._done:
+                raise StopAsyncIteration
+            self._done = True
+            return _stream_chunk("Good summary.", usage=_usage_frame(7, 3))
+
+        async def close(self) -> None:
+            nonlocal close_calls_b
+            close_calls_b += 1
+            raise RuntimeError("close boom after success")
+
+    p_b = _make_pipeline()
+    base_b = _seed_baseline_usage(p_b)
+    bus_b = _make_thinking_bus()
+
+    async def _create_b(**kwargs: Any):
+        return _OkThenBoomClose()
+
+    res_b = asyncio.run(
+        asyncio.wait_for(
+            p_b._summarize_tool_result(
+                tool_name="rag",
+                tool_result="raw",
+                iteration=1,
+                stream=bus_b,
+                client=_client_with_create(_create_b),
+            ),
+            timeout=2.0,
+        )
+    )
+    assert res_b == "Good summary."
+    assert close_calls_b == 1
+    assert _reflection_call_states(bus_b) == ["running", "complete"]
+    assert _usage_delta(base_b, _usage_snapshot(p_b)) == (1, 7, 3, 10)
+
+    # (c) close() cooperatively hangs -> cancelled by _STREAM_CLOSE_TIMEOUT_S, error preserved.
+    close_cancelled = False
+
+    class _ErrThenHangClose:
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            raise RuntimeError("root failure")
+
+        async def close(self) -> None:
+            nonlocal close_cancelled
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                close_cancelled = True
+                raise
+
+    p_c = _make_pipeline()
+    bus_c = _make_thinking_bus()
+
+    async def _create_c(**kwargs: Any):
+        return _ErrThenHangClose()
+
+    res_c = asyncio.run(
+        asyncio.wait_for(
+            p_c._summarize_tool_result(
+                tool_name="rag",
+                tool_result="raw",
+                iteration=1,
+                stream=bus_c,
+                client=_client_with_create(_create_c),
+            ),
+            timeout=2.0,
+        )
+    )
+    assert res_c is None
+    assert close_cancelled is True
+    assert _reflection_call_states(bus_c) == ["running", "error"]
+    assert "root failure" in bus_c.progress_events[-1]["message"]
+
+    # (d) Synchronous close() is invoked cleanly without awaiting a non-awaitable.
+    sync_closed = False
+
+    class _SyncCloseStream:
+        def __init__(self) -> None:
+            self._done = False
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            if self._done:
+                raise StopAsyncIteration
+            self._done = True
+            return _stream_chunk("Sync closed summary.")
+
+        def close(self) -> None:
+            nonlocal sync_closed
+            sync_closed = True
+
+    p_d = _make_pipeline()
+    bus_d = _make_thinking_bus()
+
+    async def _create_d(**kwargs: Any):
+        return _SyncCloseStream()
+
+    res_d = asyncio.run(
+        asyncio.wait_for(
+            p_d._summarize_tool_result(
+                tool_name="rag",
+                tool_result="raw",
+                iteration=1,
+                stream=bus_d,
+                client=_client_with_create(_create_d),
+            ),
+            timeout=2.0,
+        )
+    )
+    assert res_d == "Sync closed summary."
+    assert sync_closed is True
+    assert _reflection_call_states(bus_d) == ["running", "complete"]
+
+    # (e) Failing property lookup on ``close`` does not mask the primary error.
+    prop_accessed_e = 0
+
+    class _BrokenClosePropertyStream:
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            raise RuntimeError("original failure")
+
+        @property
+        def close(self):
+            nonlocal prop_accessed_e
+            prop_accessed_e += 1
+            raise RuntimeError("broken close attribute")
+
+    p_e = _make_pipeline()
+    bus_e = _make_thinking_bus()
+
+    async def _create_e(**kwargs: Any):
+        return _BrokenClosePropertyStream()
+
+    res_e = asyncio.run(
+        asyncio.wait_for(
+            p_e._summarize_tool_result(
+                tool_name="rag",
+                tool_result="raw",
+                iteration=1,
+                stream=bus_e,
+                client=_client_with_create(_create_e),
+            ),
+            timeout=2.0,
+        )
+    )
+    assert res_e is None
+    assert prop_accessed_e == 1
+    assert _reflection_call_states(bus_e) == ["running", "error"]
+    assert "original failure" in bus_e.progress_events[-1]["message"]
+    assert "broken close attribute" not in bus_e.progress_events[-1]["message"]
+
+
+def test_summarize_tool_result_external_cancellation_matrix() -> None:
+    """T8: External ``CancelledError`` propagates across all interruption points
+    (setup, blocked read, ``stream.thinking``, during first-handle close with a
+    distinct iterator, and during final ``progress('complete')`` delivery)."""
+
+    async def _run_all() -> None:
+        # (a) Cancel during suspended create().
+        p_a = _make_pipeline()
+        base_a = _seed_baseline_usage(p_a)
+        bus_a = _make_thinking_bus()
+        entered_create = asyncio.Event()
+        create_cancelled = False
+
+        async def _blocking_create(**kwargs: Any):
+            nonlocal create_cancelled
+            entered_create.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                create_cancelled = True
+                raise
+
+        task_a = asyncio.create_task(
+            p_a._summarize_tool_result(
+                tool_name="rag",
+                tool_result="raw",
+                iteration=1,
+                stream=bus_a,
+                client=_client_with_create(_blocking_create),
+            )
+        )
+        try:
+            await asyncio.wait_for(entered_create.wait(), timeout=2.0)
+            task_a.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(task_a, timeout=2.0)
+        finally:
+            if not task_a.done():
+                task_a.cancel()
+                await asyncio.gather(task_a, return_exceptions=True)
+
+        assert create_cancelled is True
+        assert _reflection_call_states(bus_a) == ["running"]
+        assert _usage_delta(base_a, _usage_snapshot(p_a)) == (0, 0, 0, 0)
+
+        # (b) Cancel while blocked inside second __anext__() after yielding chunk 1 + usage.
+        p_b = _make_pipeline()
+        base_b = _seed_baseline_usage(p_b)
+        bus_b = _make_thinking_bus()
+        in_second_read = asyncio.Event()
+
+        class _BlockSecondReadStream:
+            def __init__(self) -> None:
+                self._step = 0
+                self.closed = False
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                self._step += 1
+                if self._step == 1:
+                    return _stream_chunk("part 1", usage=_usage_frame(10, 4))
+                in_second_read.set()
+                await asyncio.Event().wait()
+                raise AssertionError("unreachable")
+
+            async def close(self) -> None:
+                self.closed = True
+
+        s_b = _BlockSecondReadStream()
+
+        async def _create_b(**kwargs: Any):
+            return s_b
+
+        task_b = asyncio.create_task(
+            p_b._summarize_tool_result(
+                tool_name="rag",
+                tool_result="raw",
+                iteration=1,
+                stream=bus_b,
+                client=_client_with_create(_create_b),
+            )
+        )
+        try:
+            await asyncio.wait_for(in_second_read.wait(), timeout=2.0)
+            task_b.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(task_b, timeout=2.0)
+        finally:
+            if not task_b.done():
+                task_b.cancel()
+                await asyncio.gather(task_b, return_exceptions=True)
+
+        assert s_b.closed is True
+        assert _reflection_call_states(bus_b) == ["running"]
+        assert _usage_delta(base_b, _usage_snapshot(p_b)) == (0, 0, 0, 0)
+
+        # (c) Cancel inside stream.thinking().
+        p_c = _make_pipeline()
+        base_c = _seed_baseline_usage(p_c)
+        bus_c = _make_thinking_bus()
+        in_thinking = asyncio.Event()
+
+        async def _blocking_thinking(*args: Any, **kwargs: Any) -> None:
+            in_thinking.set()
+            await asyncio.Event().wait()
+
+        bus_c.thinking = _blocking_thinking  # type: ignore[assignment]
+
+        class _OneChunkCloseStream:
+            def __init__(self) -> None:
+                self._done = False
+                self.closed = False
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                if self._done:
+                    raise StopAsyncIteration
+                self._done = True
+                return _stream_chunk("hello", usage=_usage_frame(8, 3))
+
+            async def close(self) -> None:
+                self.closed = True
+
+        s_c = _OneChunkCloseStream()
+
+        async def _create_c(**kwargs: Any):
+            return s_c
+
+        task_c = asyncio.create_task(
+            p_c._summarize_tool_result(
+                tool_name="rag",
+                tool_result="raw",
+                iteration=1,
+                stream=bus_c,
+                client=_client_with_create(_create_c),
+            )
+        )
+        try:
+            await asyncio.wait_for(in_thinking.wait(), timeout=2.0)
+            task_c.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(task_c, timeout=2.0)
+        finally:
+            if not task_c.done():
+                task_c.cancel()
+                await asyncio.gather(task_c, return_exceptions=True)
+
+        assert s_c.closed is True
+        assert _reflection_call_states(bus_c) == ["running"]
+        assert _usage_delta(base_c, _usage_snapshot(p_c)) == (0, 0, 0, 0)
+
+        # (d) Cancel during first-handle close() -> distinct stream_iter still gets aclose().
+        p_d = _make_pipeline()
+        base_d = _seed_baseline_usage(p_d)
+        bus_d = _make_thinking_bus()
+        in_first_close = asyncio.Event()
+
+        class _DistinctIterD:
+            def __init__(self) -> None:
+                self._done = False
+                self.aclose_calls = 0
+
+            async def __anext__(self):
+                if self._done:
+                    raise StopAsyncIteration
+                self._done = True
+                return _stream_chunk("hello")
+
+            async def aclose(self) -> None:
+                self.aclose_calls += 1
+
+        class _BlockingCloseStreamD:
+            def __init__(self, it: _DistinctIterD) -> None:
+                self._it = it
+                self.close_calls = 0
+
+            def __aiter__(self):
+                return self._it
+
+            async def close(self) -> None:
+                self.close_calls += 1
+                in_first_close.set()
+                await asyncio.Event().wait()
+
+        iter_d = _DistinctIterD()
+        s_d = _BlockingCloseStreamD(iter_d)
+
+        async def _create_d(**kwargs: Any):
+            return s_d
+
+        task_d = asyncio.create_task(
+            p_d._summarize_tool_result(
+                tool_name="rag",
+                tool_result="raw",
+                iteration=1,
+                stream=bus_d,
+                client=_client_with_create(_create_d),
+            )
+        )
+        try:
+            await asyncio.wait_for(in_first_close.wait(), timeout=2.0)
+            task_d.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(task_d, timeout=2.0)
+        finally:
+            if not task_d.done():
+                task_d.cancel()
+                await asyncio.gather(task_d, return_exceptions=True)
+
+        assert s_d.close_calls == 1
+        assert iter_d.aclose_calls == 1
+        assert _reflection_call_states(bus_d) == ["running"]
+        assert _usage_delta(base_d, _usage_snapshot(p_d)) == (0, 0, 0, 0)
+
+        # (e) Cancel during final progress("complete") delivery -> stream closed & usage preserved.
+        p_e = _make_pipeline()
+        base_e = _seed_baseline_usage(p_e)
+        bus_e = _make_thinking_bus()
+        in_complete_progress = asyncio.Event()
+        orig_progress_e = bus_e.progress
+
+        async def _blocking_complete_progress(*args: Any, **kwargs: Any) -> None:
+            meta = kwargs.get("metadata") or {}
+            if meta.get("call_state") == "complete":
+                in_complete_progress.set()
+                await asyncio.Event().wait()
+            await orig_progress_e(*args, **kwargs)
+
+        bus_e.progress = _blocking_complete_progress  # type: ignore[assignment]
+        s_e = _OneChunkCloseStream()
+
+        async def _create_e(**kwargs: Any):
+            return s_e
+
+        task_e = asyncio.create_task(
+            p_e._summarize_tool_result(
+                tool_name="rag",
+                tool_result="raw",
+                iteration=1,
+                stream=bus_e,
+                client=_client_with_create(_create_e),
+            )
+        )
+        try:
+            await asyncio.wait_for(in_complete_progress.wait(), timeout=2.0)
+            task_e.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(task_e, timeout=2.0)
+        finally:
+            if not task_e.done():
+                task_e.cancel()
+                await asyncio.gather(task_e, return_exceptions=True)
+
+        assert s_e.closed is True
+        # Provider call already completed before final progress delivery was cancelled.
+        assert _usage_delta(base_e, _usage_snapshot(p_e)) == (1, 8, 3, 11)
+
+    asyncio.run(_run_all())
+
+
+def test_summarize_tool_result_config_provider_errors_and_message_normalization(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T9: Config-build failures, ordinary create errors, retry failures, and
+    blank/timeout exceptions all close the reflection card as ``error`` only."""
+    from deeptutor.agents.question import pipeline as pipeline_mod
+
+    # (a) build_completion_kwargs raises after "running" is emitted.
+    p_a = _make_pipeline()
+    base_a = _seed_baseline_usage(p_a)
+    bus_a = _make_thinking_bus()
+
+    def _boom_kwargs(**kwargs: Any) -> dict[str, Any]:
+        raise ValueError("bad summarizer config")
+
+    with patch.object(pipeline_mod, "build_completion_kwargs", side_effect=_boom_kwargs):
+        res_a = asyncio.run(
+            p_a._summarize_tool_result(
+                tool_name="rag",
+                tool_result="raw",
+                iteration=1,
+                stream=bus_a,
+                client=object(),
+            )
+        )
+    assert res_a is None
+    assert _reflection_call_states(bus_a) == ["running", "error"]
+    assert bus_a.error_events == []
+    assert "bad summarizer config" in bus_a.progress_events[-1]["message"]
+    assert _usage_delta(base_a, _usage_snapshot(p_a)) == (0, 0, 0, 0)
+
+    # (b) Ordinary provider error without stream_options signature -> exactly 1 attempt.
+    p_b = _make_pipeline()
+    bus_b = _make_thinking_bus()
+    calls_b: list[dict[str, Any]] = []
+
+    async def _create_b(**kwargs: Any):
+        calls_b.append(dict(kwargs))
+        raise RuntimeError("rate limit 429")
+
+    res_b = asyncio.run(
+        p_b._summarize_tool_result(
+            tool_name="rag",
+            tool_result="raw",
+            iteration=1,
+            stream=bus_b,
+            client=_client_with_create(_create_b),
+        )
+    )
+    assert res_b is None
+    assert len(calls_b) == 1
+    assert _reflection_call_states(bus_b) == ["running", "error"]
+
+    # (c) Unsupported stream_options followed by ordinary retry failure -> exactly 2 attempts.
+    p_c = _make_pipeline()
+    bus_c = _make_thinking_bus()
+    calls_c: list[dict[str, Any]] = []
+
+    async def _create_c(**kwargs: Any):
+        calls_c.append(dict(kwargs))
+        if len(calls_c) == 1:
+            raise ValueError("unknown parameter: stream_options")
+        raise RuntimeError("backend 502")
+
+    res_c = asyncio.run(
+        p_c._summarize_tool_result(
+            tool_name="rag",
+            tool_result="raw",
+            iteration=1,
+            stream=bus_c,
+            client=_client_with_create(_create_c),
+        )
+    )
+    assert res_c is None
+    assert len(calls_c) == 2
+    assert "stream_options" in calls_c[0]
+    assert "stream_options" not in calls_c[1]
+    assert _reflection_call_states(bus_c) == ["running", "error"]
+    assert "backend 502" in bus_c.progress_events[-1]["message"]
+
+    # (d1) Whitespace-only RuntimeError message falls back to exception class name.
+    p_d1 = _make_pipeline()
+    bus_d1 = _make_thinking_bus()
+
+    async def _create_d1(**kwargs: Any):
+        raise RuntimeError("   ")
+
+    res_d1 = asyncio.run(
+        p_d1._summarize_tool_result(
+            tool_name="rag",
+            tool_result="raw",
+            iteration=1,
+            stream=bus_d1,
+            client=_client_with_create(_create_d1),
+        )
+    )
+    assert res_d1 is None
+    assert _reflection_call_states(bus_d1) == ["running", "error"]
+    assert "RuntimeError" in bus_d1.progress_events[-1]["message"]
+    assert "()" not in bus_d1.progress_events[-1]["message"]
+
+    # (d2) Direct TimeoutError() from create() normalizes to connection timeout message.
+    p_d2 = _make_pipeline()
+    bus_d2 = _make_thinking_bus()
+
+    async def _create_d2(**kwargs: Any):
+        raise TimeoutError()
+
+    res_d2 = asyncio.run(
+        p_d2._summarize_tool_result(
+            tool_name="rag",
+            tool_result="raw",
+            iteration=1,
+            stream=bus_d2,
+            client=_client_with_create(_create_d2),
+        )
+    )
+    assert res_d2 is None
+    assert _reflection_call_states(bus_d2) == ["running", "error"]
+    assert "connection timed out" in bus_d2.progress_events[-1]["message"].lower()
+    assert "()" not in bus_d2.progress_events[-1]["message"]
+
+
+def test_summarize_tool_result_truncation_boundaries_and_dispatch_disclosure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T10: Exact boundary checks on ``_truncate_summarizer_input``, plus
+    end-to-end ``_ExploreLoopHost.dispatch_tools`` verification for both
+    successful oversized summarization (head/tail bounding + disclosure note)
+    and failure/empty fallback (full raw output preserved)."""
+    from deeptutor.agents.question import pipeline as pipeline_mod
+    from deeptutor.agents.question.pipeline import (
+        TOOL_SUMMARIZER_MAX_INPUT_CHARS,
+        _BaseLoopHost,
+        _ExploreLoopHost,
+        _truncate_summarizer_input,
+    )
+    from deeptutor.core.context import UnifiedContext
+    from deeptutor.runtime.agentic.tool_dispatch import DispatchOutcome
+
+    cap = TOOL_SUMMARIZER_MAX_INPUT_CHARS
+    exact = "A" * cap
+    bounded_eq, omitted_eq, region_eq = _truncate_summarizer_input(exact, cap)
+    assert bounded_eq == exact
+    assert omitted_eq == 0
+    assert region_eq == ""
+
+    over_one = "H" * (cap // 2) + "M" + "T" * (cap - cap // 2)
+    assert len(over_one) == cap + 1
+    bounded_over, omitted_over, region_over = _truncate_summarizer_input(over_one, cap)
+    assert len(bounded_over) <= cap
+    assert omitted_over > 0
+    assert region_over == "middle"
+    assert bounded_over.startswith("H")
+    assert bounded_over.endswith("T")
+    assert pipeline_mod._TOOL_SUMMARIZER_TRUNCATION_MARKER in bounded_over
+
+    # Tiny cap falls back to prefix-only with "trailing" omitted region.
+    bounded_tiny, omitted_tiny, region_tiny = _truncate_summarizer_input("0123456789" * 5, 10)
+    assert bounded_tiny == "0123456789"
+    assert omitted_tiny == 40
+    assert region_tiny == "trailing"
+
+    # End-to-end through _ExploreLoopHost.dispatch_tools with monkeypatched small cap.
+    small_cap = 80
+    monkeypatch.setattr(pipeline_mod, "TOOL_SUMMARIZER_MAX_INPUT_CHARS", small_cap)
+    oversized_raw = "HEAD_MARKER_" + ("x" * 200) + "_TAIL_MARKER"
+    expected_bounded, expected_omitted, expected_region = _truncate_summarizer_input(
+        oversized_raw, small_cap
+    )
+    assert expected_region == "middle"
+    expected_retained = len(oversized_raw) - expected_omitted
+
+    captured_user_prompts: list[str] = []
+
+    async def _create_ok(**kwargs: Any):
+        captured_user_prompts.append(kwargs["messages"][1]["content"])
+
+        async def _gen():
+            yield _stream_chunk("Distilled facts.")
+
+        return _gen()
+
+    pipeline_ok = _make_pipeline()
+    bus_ok = _make_thinking_bus()
+    host_ok = _ExploreLoopHost(
+        pipeline=pipeline_ok,
+        stream=bus_ok,  # type: ignore[arg-type]
+        context=UnifiedContext(user_message="quiz"),
+        client=_client_with_create(_create_ok),
+    )
+    base_outcome = DispatchOutcome(
+        tool_messages=[
+            {"role": "tool", "tool_call_id": "tc-big", "name": "rag", "content": oversized_raw}
+        ],
+        tool_call_statuses={"tc-big": "ok"},
+    )
+    with patch.object(_BaseLoopHost, "dispatch_tools", AsyncMock(return_value=base_outcome)):
+        out_ok = asyncio.run(
+            host_ok.dispatch_tools(
+                iteration=1,
+                tool_calls=[{"id": "tc-big", "name": "rag", "arguments": {}}],
+            )
+        )
+
+    assert len(captured_user_prompts) == 1
+    expected_user_prompt = pipeline_ok._t(
+        "tool_summarizer.user_template", tool_result=expected_bounded
+    )
+    assert captured_user_prompts[0] == expected_user_prompt
+    assert len(expected_bounded) <= small_cap
+    assert "HEAD_MARKER_" in expected_bounded
+    assert "_TAIL_MARKER" in expected_bounded
+    substituted = out_ok.tool_messages[0]["content"]
+    assert substituted.startswith("Distilled facts.")
+    assert f"{expected_retained} of {len(oversized_raw)} original characters" in substituted
+    assert f"{expected_omitted} middle characters were omitted" in substituted
+
+    # Failure and empty summary both preserve the full original raw tool_result unchanged.
+    for mode in ("error", "empty"):
+        pipeline_fb = _make_pipeline()
+        bus_fb = _make_thinking_bus()
+
+        def _make_create_fb(current_mode: str):
+            async def _create_fb(**kwargs: Any):
+                if current_mode == "error":
+                    raise RuntimeError("boom")
+
+                async def _gen():
+                    yield _stream_chunk("   ")
+
+                return _gen()
+
+            return _create_fb
+
+        host_fb = _ExploreLoopHost(
+            pipeline=pipeline_fb,
+            stream=bus_fb,  # type: ignore[arg-type]
+            context=UnifiedContext(user_message="quiz"),
+            client=_client_with_create(_make_create_fb(mode)),
+        )
+        with patch.object(_BaseLoopHost, "dispatch_tools", AsyncMock(return_value=base_outcome)):
+            out_fb = asyncio.run(
+                host_fb.dispatch_tools(
+                    iteration=1,
+                    tool_calls=[{"id": "tc-big", "name": "rag", "arguments": {}}],
+                )
+            )
+        assert out_fb.tool_messages[0]["content"] == oversized_raw
+
+
+# ---------------------------------------------------------------------------
 # Backward-compat helpers that still need to exist for legacy callers
 # ---------------------------------------------------------------------------
 
@@ -1975,12 +3727,17 @@ _MALFORMED_CHOICE_FINISH = (
 )
 
 
-def _quiz_one_with_repair(repair_text: str) -> tuple[QuizPair, list[dict[str, Any]]]:
-    """Replay the malformed FINISH fixture from #3810 and a scripted repair."""
+def _quiz_one_with_repair(
+    repair_text: str,
+    *,
+    template: QuizTemplate | None = None,
+    finish_text: str = _MALFORMED_CHOICE_FINISH,
+) -> tuple[QuizPair, list[dict[str, Any]]]:
+    """Replay a scripted FINISH (default: the #3810 fixture) plus repair."""
     from deeptutor.core.context import UnifiedContext
 
     pipeline = _make_pipeline()
-    template = _choice_template()
+    template = template or _choice_template()
     repair_calls: list[dict[str, Any]] = []
 
     async def _fake_repair_step(**kwargs: Any) -> LabeledStepResult:
@@ -1988,9 +3745,7 @@ def _quiz_one_with_repair(repair_text: str) -> tuple[QuizPair, list[dict[str, An
         return LabeledStepResult(label="FINISH", text=repair_text)
 
     loop = AsyncMock(
-        return_value=LoopOutcome(
-            final_label="FINISH", final_text=_MALFORMED_CHOICE_FINISH, iterations=1
-        )
+        return_value=LoopOutcome(final_label="FINISH", final_text=finish_text, iterations=1)
     )
     with (
         patch("deeptutor.agents.question.pipeline.run_agentic_loop", loop),
@@ -2053,6 +3808,277 @@ def test_quiz_one_keeps_an_unlabeled_options_array_failed_after_repair() -> None
     assert "choice_options_must_be_a_to_d" in qa.metadata["issues"]
 
 
+# Duplicate ``"A"`` option key: the decoder keeps the last value (``8``), so
+# publishing this item would grade ``8 + 5`` correct against ``A,C``.
+_DUPLICATE_KEY_FINISH = (
+    '{"question": "Which are prime?", "options": {"A": "2", "A": "8", '
+    '"B": "4", "C": "5", "D": "6"}, "correct_answer": "A,C", '
+    '"explanation": "2 and 5 are prime."}'
+)
+
+
+def test_quiz_one_successful_repair_of_duplicate_keys_is_gradable() -> None:
+    """A clean repair (even echoing the internal marker) yields a valid,
+    gradable item; the marker never reaches the repair model."""
+    repair_text = json.dumps(
+        {
+            "question_type": "multiple_select",
+            "question": "Which are prime?",
+            "options": {"A": "2", "B": "4", "C": "5", "D": "6"},
+            "correct_answer": "A,C",
+            "explanation": "2 and 5 are prime.",
+            "__duplicate_json_keys__": ["A"],
+        }
+    )
+
+    qa, repair_calls = _quiz_one_with_repair(
+        repair_text,
+        template=_multiple_select_template(),
+        finish_text=_DUPLICATE_KEY_FINISH,
+    )
+
+    assert len(repair_calls) == 1
+    repair_prompt = repair_calls[0]["messages"][1]["content"]
+    assert "__duplicate_json_keys__" not in repair_prompt
+    assert qa.options == {"A": "2", "B": "4", "C": "5", "D": "6"}
+    assert qa.correct_answer == "A,C"
+    assert qa.metadata == {}
+
+
+def test_quiz_one_unsuccessful_repair_is_not_gradable() -> None:
+    """Repair returning the same duplicate key leaves the item failed and
+    stripped of everything gradable."""
+    qa, repair_calls = _quiz_one_with_repair(
+        _DUPLICATE_KEY_FINISH,
+        template=_multiple_select_template(),
+        finish_text=_DUPLICATE_KEY_FINISH,
+    )
+
+    assert len(repair_calls) == 1
+    assert "duplicate_json_keys" in qa.metadata["issues"]
+    assert qa.options is None
+    assert qa.correct_answer == "N/A"
+    assert qa.explanation == "N/A"
+
+
+def test_mixed_batch_publishes_only_valid_and_counts_failed(monkeypatch) -> None:
+    """One unresolved failure + one valid question: the failure reaches
+    neither the streamed cards nor the final results, the valid question
+    is retained, and the summary counts stay accurate."""
+    from contextlib import asynccontextmanager
+
+    from deeptutor.core.context import UnifiedContext
+
+    pipeline = _make_pipeline()
+    bus = _StubStreamBus()
+
+    @asynccontextmanager
+    async def _fake_stage(*args: Any, **kwargs: Any):
+        yield None
+
+    async def _fake_result(payload: dict[str, Any], **kwargs: Any) -> None:
+        bus.contents.append({"text": "result", "metadata": payload})
+
+    bus.stage = _fake_stage  # type: ignore[attr-defined]
+    bus.result = _fake_result  # type: ignore[attr-defined]
+
+    finishes = [
+        _DUPLICATE_KEY_FINISH,
+        json.dumps(
+            {
+                "question": "Capital of France?",
+                "options": {"A": "Paris", "B": "London", "C": "Rome", "D": "Berlin"},
+                "correct_answer": "A",
+                "explanation": "Paris is the capital of France.",
+            }
+        ),
+    ]
+
+    async def _fake_loop(**kwargs: Any) -> LoopOutcome:
+        return LoopOutcome(final_label="FINISH", final_text=finishes.pop(0), iterations=1)
+
+    async def _fake_repair_step(**kwargs: Any) -> LabeledStepResult:
+        return LabeledStepResult(label="FINISH", text=_DUPLICATE_KEY_FINISH)
+
+    monkeypatch.setattr(
+        "deeptutor.agents.question.pipeline.build_openai_client",
+        lambda config: object(),
+    )
+    templates = [
+        QuizTemplate(
+            question_id="q_1", topic="primes", question_type="multiple_select", difficulty="easy"
+        ),
+        QuizTemplate(
+            question_id="q_2", topic="capitals", question_type="choice", difficulty="easy"
+        ),
+    ]
+    with (
+        patch("deeptutor.agents.question.pipeline.run_agentic_loop", side_effect=_fake_loop),
+        patch.object(QuestionPipeline, "_run_labeled_step", side_effect=_fake_repair_step),
+    ):
+        payload = asyncio.run(
+            pipeline.run(
+                context=UnifiedContext(user_message="quiz me"),
+                user_message="quiz me",
+                num_questions=2,
+                templates_override=templates,
+                stream=bus,
+            )
+        )
+
+    streamed = [
+        event["metadata"]["qa_pair"]
+        for event in bus.contents
+        if event["metadata"].get("call_kind") == CALL_KIND_QUIZ_QUESTION
+    ]
+    assert [qa["question_id"] for qa in streamed] == ["q_2"]
+
+    summary = payload["summary"]
+    assert summary["completed"] == 1
+    assert summary["failed"] == 1
+    assert summary["success"] is False
+    assert [item["qa_pair"]["question_id"] for item in summary["results"]] == ["q_2"]
+    assert "Which are prime?" not in payload["response"]
+
+
+def test_all_questions_failed_tells_the_user_and_suggests_retrying() -> None:
+    """Custom mode, single question, generation and repair both invalid.
+
+    The streamed introduction ("Here's a quiz...") must not be the whole
+    final reply when no usable question survives: the learner needs explicit
+    feedback that generation failed and a suggestion to retry, not a quiz
+    announcement with no card behind it.
+    """
+    pipeline = _make_pipeline()
+    plan = QuizPlan(
+        analysis="primes",
+        templates=[
+            QuizTemplate(
+                question_id="q_1",
+                topic="primes",
+                question_type="multiple_select",
+                difficulty="easy",
+            )
+        ],
+    )
+    payload = pipeline._build_result_payload(
+        plan,
+        [],
+        is_mimic=False,
+        finish_text="Here's a quiz on prime numbers.",
+        failed_count=1,
+    )
+
+    summary = payload["summary"]
+    assert summary["completed"] == 0
+    assert summary["failed"] == 1
+    assert summary["success"] is False
+    assert summary["results"] == []
+    response = payload["response"]
+    assert "Here's a quiz on prime numbers." in response
+    assert "couldn't generate" in response
+    assert "try again" in response.lower()
+
+
+def test_all_failed_streams_notice_into_visible_and_saved_reply(monkeypatch) -> None:
+    """The retry notice must reach the chat bubble, not only the payload.
+
+    Chat rebuilds the visible reply from content events and session
+    persistence captures the same events, so a notice that only lives in
+    ``payload["response"]`` never shows and is lost on reload. With a
+    non-empty introduction already streamed, the final visible/saved reply
+    must contain the introduction and the notice exactly once each, with
+    no quiz card.
+    """
+    from deeptutor.core.context import UnifiedContext
+    from deeptutor.core.stream import StreamEventType
+    from deeptutor.runtime.stream_bus import StreamBus
+    from deeptutor.services.session._turn_runtime_shared import (
+        _should_capture_assistant_content,
+    )
+
+    pipeline = _make_pipeline()
+    bus = StreamBus()
+    context = UnifiedContext(user_message="quiz me", session_id="all-failed-test")
+    monkeypatch.setattr(
+        "deeptutor.agents.question.pipeline.build_openai_client", lambda config: object()
+    )
+    monkeypatch.setattr(pipeline, "_prepare_pageindex_tools", AsyncMock())
+
+    async def explore(*, stream, **kwargs):
+        await stream.content("Here's a quiz on prime numbers.", source="question")
+        return "Here's a quiz on prime numbers.", "exploration"
+
+    monkeypatch.setattr(pipeline, "_explore", explore)
+    plan = QuizPlan(
+        analysis="primes",
+        templates=[
+            QuizTemplate(
+                question_id="q_1",
+                topic="primes",
+                question_type="multiple_select",
+                difficulty="easy",
+            )
+        ],
+    )
+    monkeypatch.setattr(pipeline, "_plan", AsyncMock(return_value=plan))
+
+    async def quiz_one(*, template: QuizTemplate, **kwargs: Any) -> QuizPair:
+        return QuizPair(
+            question_id=template.question_id,
+            question="Which are prime?",
+            question_type=template.question_type,
+            options={"A": "2", "B": "4", "C": "5", "D": "9"},
+            correct_answer="A,C",
+            explanation="2 and 5 are prime.",
+            metadata={"issues": ["duplicate_json_keys"]},
+        )
+
+    monkeypatch.setattr(pipeline, "_quiz_one", AsyncMock(side_effect=quiz_one))
+
+    async def run():
+        payload = await pipeline.run(
+            context=context, user_message="quiz me", num_questions=1, stream=bus
+        )
+        await bus.close()
+        return payload, [event async for event in bus.subscribe()]
+
+    payload, events = asyncio.run(run())
+    assert payload["summary"]["completed"] == 0
+    assert payload["summary"]["results"] == []
+    # No quiz card was streamed for the failed question.
+    assert not any(
+        (event.metadata or {}).get("call_kind") == CALL_KIND_QUIZ_QUESTION for event in events
+    )
+    notice = pipeline._t("notices.all_questions_failed")
+    # Visible reply (content events) and saved reply (captured subset)
+    # each carry introduction + notice exactly once.
+    for reply in (
+        "".join(event.content or "" for event in events if event.type == StreamEventType.CONTENT),
+        "".join(
+            event.content or "" for event in events if _should_capture_assistant_content(event)
+        ),
+    ):
+        assert reply.count("Here's a quiz on prime numbers.") == 1
+        assert reply.count(notice) == 1
+
+
+@pytest.mark.parametrize(
+    ("language", "skipped", "retry"),
+    [("en", "skipped", "try again"), ("zh", "跳过", "重试")],
+)
+def test_failed_question_notices_say_skipped_and_suggest_retry(
+    language: str, skipped: str, retry: str
+) -> None:
+    """The repair warning must not imply a failed question is still shown,
+    and the all-failed notice must suggest retrying, in both languages."""
+    pipeline = _make_pipeline(language)
+    assert skipped in pipeline._t("notices.repair_failed")
+    notice = pipeline._t("notices.all_questions_failed")
+    assert skipped in notice
+    assert retry in notice.lower()
+
+
 def _quiz_pair(question: str, *, issues: list[str]) -> QuizPair:
     return QuizPair(
         question_id="q1",
@@ -2090,6 +4116,8 @@ def test_unrepaired_question_is_counted_as_failed_in_the_envelope() -> None:
     assert summary["completed"] == 1
     assert summary["failed"] == 1
     assert summary["success"] is False
+    # The failed item is counted, not published as a gradable result.
+    assert [item["qa_pair"]["question"] for item in summary["results"]] == ["What is 2+2?"]
 
 
 def test_a_clean_quiz_is_still_reported_successful() -> None:
@@ -2127,3 +4155,64 @@ def test_reasoning_retry_does_not_turn_thinking_back_on(configured, expected) ->
         pipeline._completion_kwargs(256, RETRY_REASONING_EFFORT)
 
     assert seen == [expected]
+
+
+@pytest.mark.parametrize(
+    "template,question,key,solved",
+    [
+        (_choice_template(), "What is 2 + 3?", "A", "B"),
+        (_fill_in_blank_template(), "1 + 1 = ____", "99", "2"),
+    ],
+)
+@pytest.mark.parametrize("fixed", [True, False])
+def test_optional_blind_answer_check_repairs_then_rechecks(template, question, key, solved, fixed):
+    from deeptutor.agents.question.request_config import build_question_runtime_config
+    from deeptutor.core.context import UnifiedContext
+
+    pipeline = _make_pipeline()
+    pipeline.runtime_config = build_question_runtime_config(
+        base_config={"capabilities": {"deep_question": {"verify_answer_keys": True}}}
+    )
+    item = {"question": question, "correct_answer": key, "explanation": "private rationale"}
+    if key == "A":
+        item["options"] = dict(zip("ABCD", "4567"))
+    loop = AsyncMock(
+        return_value=LoopOutcome(final_label="FINISH", final_text=json.dumps(item), iterations=1)
+    )
+    check = {"correct_answer": solved}
+    steps = AsyncMock(
+        side_effect=[
+            LabeledStepResult(label="FINISH", text=json.dumps(value))
+            for value in (check, {**item, "correct_answer": solved if fixed else key}, check)
+        ]
+    )
+    with (
+        patch("deeptutor.agents.question.pipeline.run_agentic_loop", loop),
+        patch.object(pipeline, "_run_labeled_step", steps),
+    ):
+        qa = asyncio.run(
+            pipeline._quiz_one(
+                template=template,
+                question_number=1,
+                total_questions=1,
+                exploration_trace="",
+                plan=QuizPlan(analysis="", templates=[template]),
+                previous_pairs=[],
+                image_attachments=[],
+                context=UnifiedContext(user_message="quiz me"),
+                stream=_StubStreamBus(),
+                client=object(),
+            )
+        )
+    assert steps.await_count == 3
+    for call in (steps.await_args_list[0], steps.await_args_list[2]):
+        assert call.kwargs["tool_schemas"] is None
+        assert "private rationale" not in str(call.kwargs["messages"])
+        request = json.loads(call.kwargs["messages"][-1]["content"])
+        assert set(request) <= {"question", "question_type", "options"}
+        assert request["question"] == question
+    if fixed:
+        assert not qa.metadata.get("issues")
+        assert qa.correct_answer == solved
+    else:
+        assert qa.metadata["issues"] == ["answer_key_unconfirmed"]

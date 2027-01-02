@@ -94,9 +94,10 @@ export function proxy(req: NextRequest): NextResponse {
 export const config = {
   // Run on every request except Next.js internals and the favicon. The /api/*
   // and /ws/* paths are explicitly handled above (rewritten to the backend);
-  // Knowledge-base creation and upload requests that carry multipart bodies
-  // are handled by dedicated App Router endpoints that stream directly to
-  // FastAPI. The browser's list call uses /api/knowledge-bases/list so it can
+  // Knowledge-base creation/upload and data-migration ZIP import requests that
+  // carry multipart bodies are handled by dedicated App Router endpoints that
+  // stream directly to FastAPI. The browser's list call uses
+  // /api/knowledge-bases/list so it can
   // pass through the normal backend rewrite below. Excluding multipart routes
   // here is crucial:
   // merely entering Proxy makes Next clone and cap the multipart body.
@@ -104,6 +105,6 @@ export const config = {
   // optimizer's loopback fetch for the source image (e.g. /logo.png) is let
   // through the auth gate by isAuthExempt.
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|api/knowledge-bases(?:$|/[^/]+/upload(?:/|$))).*)",
+    "/((?!_next/static|_next/image|favicon.ico|api/knowledge-bases(?:$|/[^/]+/upload(?:/|$))|api/settings/workspace/data/import/preview(?:/|$)).*)",
   ],
 };

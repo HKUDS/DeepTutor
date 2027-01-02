@@ -47,6 +47,11 @@ export interface TurnRuntimeClientOptions {
   onStateChange?: (state: RuntimeConnectionState) => void;
   onDiagnostic?: (diagnostic: string) => void;
   onReconcile?: (cursor: { turnId: string; afterSeq: number }) => void;
+  /** After a dropped socket, do not repeat a start nothing has answered. The
+   *  same submission id joins a live or finished turn, but one that failed or
+   *  was stopped meanwhile would run again. The surface must look the turn up
+   *  and offer the reader a retry. */
+  abandonUnconfirmedStarts?: boolean;
 }
 
 interface PendingCommand {
@@ -68,6 +73,20 @@ const ACKNOWLEDGED_COMMAND_TYPES = new Set([
 ]);
 
 const ADMISSION_COMMANDS = new Set(["start_turn", "message", "regenerate"]);
+
+function coalesceKey(command: ClientCommand): string | null {
+  const type = command.type;
+  if (
+    type !== "resume_from" &&
+    type !== "subscribe_turn" &&
+    type !== "subscribe_session"
+  ) {
+    return null;
+  }
+  const record = command as unknown as Record<string, unknown>;
+  const target = record.turn_id || record.session_id;
+  return typeof target === "string" ? type + target : null;
+}
 const INVALID_COMMAND_ERRORS = new Set([
   "invalid_command",
   "invalid_json",
@@ -277,6 +296,14 @@ export class TurnRuntimeClient {
       this.setResumeCursor(null, 0);
     }
     const prepared = prepareCommand(command);
+    const key = coalesceKey(prepared.command);
+    if (key) {
+      // The newest cursor wins; an older probe for the same target cannot
+      // still be useful once this one is queued.
+      this.pending = this.pending.filter(
+        (item) => coalesceKey(item.command) !== key,
+      );
+    }
     const pending: PendingCommand = {
       ...prepared,
       acknowledgedAfter: this.lastSeq,
@@ -384,9 +411,16 @@ export class TurnRuntimeClient {
   manualRetry(): void {
     if (this.stopped) return;
     this.reconnectAttempt = 0;
-    if (this.socket?.readyState === SOCKET_CONNECTING) return;
-    this.socket?.close();
-    this.socket = null;
+    const previous = this.socket;
+    if (previous?.readyState === SOCKET_CONNECTING) return;
+    if (previous) {
+      // The close must run while this is still the current socket: it is what
+      // drops starts that were sent and never answered.
+      this.handleClose(previous);
+      previous.close();
+      this.clearReconnect();
+      if (this.connectionState === "idle") return;
+    }
     this.connect();
   }
 
@@ -576,6 +610,13 @@ export class TurnRuntimeClient {
     this.socket = null;
     this.clearReplayProbe();
     if (this.stopped) return;
+    if (this.abandonUnconfirmedStarts() && !this.turnId) {
+      // It may be running, finished, or never have arrived. Only the reader,
+      // after a look at the server's transcript, may start it again.
+      this.failCancellation(new CommandDeliveryError());
+      this.setState("idle");
+      return;
+    }
     if (this.terminalObserved) {
       // Post-DONE grace socket: keep it for session_meta while it lives, but
       // do not reopen a terminal stream after a network flap.
@@ -584,6 +625,16 @@ export class TurnRuntimeClient {
     }
     this.setState(this.turnId ? "recovering" : "connecting");
     this.scheduleReconnect();
+  }
+
+  private abandonUnconfirmedStarts(): boolean {
+    if (!this.options.abandonUnconfirmedStarts) return false;
+    const kept = this.pending.filter((item) =>
+      item.sentGeneration < 0 ||
+      !ADMISSION_COMMANDS.has(String(item.command.type)));
+    const abandoned = kept.length < this.pending.length;
+    this.pending = kept;
+    return abandoned;
   }
 
   private scheduleReconnect(): void {

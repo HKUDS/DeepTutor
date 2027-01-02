@@ -8,6 +8,14 @@ import re
 import defusedxml.ElementTree as ET
 
 from deeptutor.agents._shared.json_output import extract_json_object
+from deeptutor.agents.visualize.form_validation import validate_form_interactions
+
+from .mermaid_mindmap import (
+    find_frontmatter_end_index,
+    find_mindmap_header_index,
+    sanitize_mermaid_mindmap,
+    validate_mermaid_mindmap,
+)
 
 _MERMAID_KEYWORDS = (
     "graph",
@@ -159,13 +167,26 @@ def validate_visualization(code: str, render_type: str) -> tuple[bool, str]:
         return True, ""
 
     if render_type == "mermaid":
-        first_line = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
+        lines = text.splitlines()
+        if find_mindmap_header_index(lines, allow_preamble=True) is not None:
+            return validate_mermaid_mindmap(text, allow_preamble=True)
+        first_line = next((ln.strip() for ln in lines if ln.strip()), "")
         # `---` front-matter and `%%{init}` directives are valid lead-ins.
-        if (
-            first_line.startswith(_MERMAID_KEYWORDS)
-            or first_line.startswith("%%")
-            or first_line.startswith("---")
-        ):
+        if first_line.startswith("---"):
+            after_fm = find_frontmatter_end_index(lines, 0)
+            if after_fm is None:
+                return False, (
+                    "Mermaid YAML frontmatter must be enclosed by un-indented `---` lines."
+                )
+            body_first = next((ln.strip() for ln in lines[after_fm:] if ln.strip()), "")
+            if body_first.startswith(_MERMAID_KEYWORDS) or body_first.startswith("%%"):
+                return True, ""
+            return False, (
+                "Mermaid code must start with a valid diagram keyword (graph, "
+                "flowchart, sequenceDiagram, classDiagram, stateDiagram-v2, "
+                "erDiagram, gantt, mindmap, ...)."
+            )
+        if first_line.startswith(_MERMAID_KEYWORDS) or first_line.startswith("%%"):
             return True, ""
         return False, (
             "Mermaid code must start with a valid diagram keyword (graph, "
@@ -174,28 +195,15 @@ def validate_visualization(code: str, render_type: str) -> tuple[bool, str]:
         )
 
     if render_type == "mindmap":
-        if text.startswith("```"):
-            return False, "Mermaid mindmap output must be raw DSL without a Markdown fence."
-        lines = [
-            (line, len(line) - len(line.lstrip()))
-            for line in text.splitlines()
-            if line.strip() and not line.lstrip().startswith("%%")
-        ]
-        if not lines or lines[0][0].strip() != "mindmap":
-            return False, "Mermaid mindmap output must start with the `mindmap` keyword."
-        if len(lines) < 2:
-            return False, "Mermaid mindmap output must contain exactly one non-empty root node."
-        root_indent = lines[1][1]
-        if any(indent <= root_indent for _, indent in lines[2:]):
-            return False, "Mermaid mindmap output must contain exactly one non-empty root node."
-        if not any(indent > root_indent for _, indent in lines[2:]):
-            return False, "Mermaid mindmap output needs at least one child branch."
-        return True, ""
+        return validate_mermaid_mindmap(text, allow_preamble=False)
 
     if render_type == "html":
-        if is_valid_html_document(text):
-            return True, ""
-        return False, "Output does not look like a renderable HTML document."
+        if not is_valid_html_document(text):
+            return False, "Output does not look like a renderable HTML document."
+        lowered = text.lower()
+        if "<form" in lowered and "submit" in lowered:
+            return validate_form_interactions(text)
+        return True, ""
 
     # Unknown render types are not gated.
     return True, ""
@@ -206,5 +214,6 @@ __all__ = [
     "extract_code_block",
     "extract_json_object",
     "is_valid_html_document",
+    "sanitize_mermaid_mindmap",
     "validate_visualization",
 ]

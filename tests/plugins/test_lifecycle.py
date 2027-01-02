@@ -163,7 +163,7 @@ def test_manifest_from_wheel_is_parsed_without_importing_plugin(tmp_path) -> Non
 def test_install_env_keeps_windows_system_variables_only(monkeypatch, tmp_path) -> None:
     # pip builds an SSL context before it reads a local wheel; on Windows that
     # fails without SYSTEMROOT and the install exits 2.
-    windows = ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE", "PATHEXT")
+    windows = ("SYSTEMDRIVE", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE", "PATHEXT")
     for key in windows:
         monkeypatch.setenv(key, os.environ.get(key) or str(tmp_path))
     monkeypatch.setenv("DEEPTUTOR_TEST_PROVIDER_KEY", "not-for-plugins")

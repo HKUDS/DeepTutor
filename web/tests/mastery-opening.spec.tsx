@@ -1,5 +1,5 @@
 import { StrictMode, useCallback } from "react";
-import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ChatStateAdapterProvider,
@@ -81,15 +81,18 @@ const topic = (pathId: string) => ({
 function Harness({
   pathId,
   sessionId,
+  reviewFolder,
 }: {
   pathId: string;
   sessionId?: string;
+  reviewFolder?: string;
 }) {
-  const { state, sendMessage } = useChatStateAdapter();
+  const { state, sendMessage, setKBs } = useChatStateAdapter();
   const session = useMasteryStudySession(
     pathId,
     sessionId,
-    "outline",
+    reviewFolder ? "review" : "outline",
+    reviewFolder,
   );
   const submit = useCallback(
     (content: string) => {
@@ -116,7 +119,7 @@ function Harness({
     sessionLoading: session.sessionLoading,
     sessionError: session.sessionError,
     sessionMode: session.sessionMode,
-    openingMode: sessionId ? null : "outline",
+    openingMode: sessionId ? null : reviewFolder ? "review" : "outline",
     isStreaming: state.isStreaming,
     submit,
   });
@@ -127,6 +130,9 @@ function Harness({
       </span>
       <span data-testid="error">{session.sessionError}</span>
       <span data-testid="module-check">{String(session.isModuleCheckSession)}</span>
+      <span data-testid="selected-kbs">{state.knowledgeBases.join(",")}</span>
+      <button onClick={() => setKBs(["manual"])}>Change sources</button>
+      <button onClick={() => setKBs([])}>Clear sources</button>
       <span data-testid="server-id">{state.sessionId ?? "none"}</span>
     </>
   );
@@ -184,6 +190,21 @@ describe("mastery opening binding", () => {
     expect(starts()).toHaveLength(1);
   });
 
+  it("retains the review folder when the draft binds to its session", async () => {
+    mocks.topic.mockResolvedValue(topic("p1"));
+    render(
+      <ChatStateAdapterProvider>
+        <Harness pathId="p1" reviewFolder="f-math" />
+      </ChatStateAdapterProvider>,
+    );
+    await waitFor(() => expect(starts()).toHaveLength(1));
+    expect(starts()[0]).toMatchObject({ mastery_session_mode: "review", mastery_path_id: "p1" });
+    await act(async () => mocks.emit?.({ type: "session", metadata: { session_id: "s1" } }));
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith(
+      "/learning/mastery/p1/sessions/s1?review_folder=f-math", { scroll: false },
+    ));
+  });
+
   it("ignores a delayed topic after switching paths", async () => {
     const old = deferred<ReturnType<typeof topic>>();
     const next = deferred<ReturnType<typeof topic>>();
@@ -230,6 +251,36 @@ describe("mastery opening binding", () => {
       ),
     );
     expect(starts()).toHaveLength(0);
+  });
+
+  it("keeps restored and manually changed knowledge bases through topic refreshes", async () => {
+    const path = "topic_sources";
+    const id = "session_sources";
+    mocks.topic.mockResolvedValue({
+      ...topic(path),
+      sources: [{ kind: "knowledge_base", available: true, source_id: "topic-default" }],
+    });
+    mocks.sessions.mockResolvedValue([{ session_id: id }]);
+    mocks.getSession.mockResolvedValue({
+      session_id: id, messages: [],
+      preferences: {
+        workspace_mode: "mastery_path", mastery_path_id: path,
+        mastery_session_mode: "study", knowledge_bases: ["saved"],
+      },
+    });
+    const { rerender } = render(view(path, id));
+    await waitFor(() => expect(screen.getByTestId("loading")).toHaveTextContent("false"));
+    const selected = () => screen.getByTestId("selected-kbs").textContent;
+    expect(selected()).toBe("saved");
+    for (const [label, expected] of [["Change sources", "manual"], ["Clear sources", ""]] as const) {
+      fireEvent.click(screen.getByRole("button", { name: label }));
+      expect(selected()).toBe(expected);
+      const before = mocks.topic.mock.calls.length;
+      mocks.revision++;
+      await act(async () => rerender(view(path, id)));
+      await waitFor(() => expect(mocks.topic.mock.calls.length).toBeGreaterThan(before));
+      expect(selected()).toBe(expected);
+    }
   });
 
   it("preserves an existing session's stored study mode", async () => {

@@ -210,8 +210,13 @@ async def probe_models(
 async def available_codebuddy_models(
     api_key: str | None = None,
     candidates: list[str] | None = None,
+    *,
+    ask: bool = True,
 ) -> list[str] | None:
     """Return the usable subset, or ``None`` when the verdict is not reliable.
+
+    Finding out sends one small chat request per model. With ``ask`` off only
+    an earlier verdict is used, and nothing is sent.
 
     ``None`` tells the caller to keep the catalog unchanged. That happens when
     nobody is signed in, the switch is off, or every probe was inconclusive
@@ -232,6 +237,8 @@ async def available_codebuddy_models(
     hit = _CACHE.get(key)
     if hit and time.time() - hit[0] < CACHE_TTL_SECONDS:
         return list(hit[1])
+    if not ask:
+        return None
 
     verdicts = await probe_models(credentials, pool)
     if not verdicts or all(v.status == INCONCLUSIVE for v in verdicts.values()):
