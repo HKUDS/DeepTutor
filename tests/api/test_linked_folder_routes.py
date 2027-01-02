@@ -404,9 +404,7 @@ def test_linked_folder_path_policy_error_is_a_bad_request(
     _patch_manager(monkeypatch, manager)
 
     def _refuse(*_args):
-        raise LinkedFolderPolicyError(
-            "This folder is outside the locations allowed for linking."
-        )
+        raise LinkedFolderPolicyError("This folder is outside the locations allowed for linking.")
 
     monkeypatch.setattr(knowledge_router_module, "scan_link_target", _refuse)
     monkeypatch.setattr(knowledge_router_module, "find_folder_changes", _refuse)
