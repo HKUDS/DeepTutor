@@ -24,6 +24,7 @@ from .recurrence import (
     continuation,
     expand,
     format_instant,
+    move_monthly_weekday,
     normalize_rule,
     parse_date,
     parse_instant,
@@ -336,8 +337,12 @@ class CalendarStore:
                             .astimezone(zone(master.tzid))
                             .date()
                         )
-                        changes["rrule"] = shift_weekdays(
-                            continuation(rule, key), (target - origin).days
+                        following = continuation(rule, key)
+                        moved = move_monthly_weekday(
+                            following, first=origin, origin=origin, target=target
+                        )
+                        changes["rrule"] = (
+                            moved[0] if moved else shift_weekdays(following, (target - origin).days)
                         )
                     new = self._new(
                         db,
@@ -387,13 +392,21 @@ class CalendarStore:
                         and "start" in changes
                         and changes.get("all_day", master.all_day) == master.all_day
                     ):
+                        moved = None
                         if master.all_day:
                             delta = parse_date(changes["start"]) - parse_date(key)
                             day_delta = delta.days
+                            if "rrule" not in changes:
+                                moved = move_monthly_weekday(
+                                    master.rrule,
+                                    first=next(rule.starts()).date(),
+                                    origin=parse_date(key),
+                                    target=parse_date(changes["start"]),
+                                )
                             duration = parse_date(changes.get("end", master.end)) - parse_date(
                                 changes["start"]
                             )
-                            start = parse_date(master.start) + delta
+                            start = moved[1] if moved else parse_date(master.start) + delta
                             changes.update(
                                 start=start.isoformat(), end=(start + duration).isoformat()
                             )
@@ -407,13 +420,25 @@ class CalendarStore:
                             duration = parse_instant(
                                 changes.get("end", master.end)
                             ) - parse_instant(changes["start"])
-                            start = parse_instant(master.start).astimezone(tz) + delta
+                            start = parse_instant(master.start).astimezone(tz)
+                            if "rrule" not in changes:
+                                moved = move_monthly_weekday(
+                                    master.rrule,
+                                    first=next(rule.starts()).date(),
+                                    origin=origin.date(),
+                                    target=target.date(),
+                                )
+                            start += delta
+                            if moved:
+                                start = datetime.combine(moved[1], start.time(), tz)
                             changes.update(
                                 start=format_instant(start),
                                 end=format_instant(start.astimezone(timezone.utc) + duration),
                             )
                         if "rrule" not in changes:
-                            changes["rrule"] = shift_weekdays(master.rrule, day_delta)
+                            changes["rrule"] = (
+                                moved[0] if moved else shift_weekdays(master.rrule, day_delta)
+                            )
                     reset = any(k in changes for k in ("start", "all_day", "tzid", "rrule"))
                     linked = [r for r in self._series(db, master.id) if own_link(r, master)]
                     if reset:
