@@ -9,7 +9,13 @@
     "moduleResolution": "node",
     "incremental": false,
     "paths": {
-      "@/*": ["./*"]
+      "@/*": ["./*"],
+      // Classic node10 resolution cannot read package `exports` maps, so the
+      // refractor subpaths the notebook code-block tests import (`refractor/core`,
+      // `refractor/<grammar>`) have to be mapped to their declaration files.
+      "refractor/core": ["./node_modules/refractor/lib/core.d.ts"],
+      "refractor/all": ["./node_modules/refractor/lib/all.d.ts"],
+      "refractor/*": ["./node_modules/refractor/lang/*.d.ts"]
     }
   },
   // The ambient File System Access declarations live in types/ and are

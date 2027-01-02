@@ -29,6 +29,7 @@ describe('provider branding', () => {
       'none', 'custom', 'custom_anthropic', 'custom_openai_sdk', 'custom_chat', 'y_api',
       'google_browser_scraper', 'xai', // No bundled verified xAI brand asset yet.
       'litellm', // No bundled verified LiteLLM brand asset yet.
+      'deepgram', // No bundled verified Deepgram brand asset yet.
       'local',
       // No verified brand asset is bundled for these yet.
       'kagi', 'linkup', 'parallel', 'qiniu_search', 'serpapi', 'tencent_search', 'tencent_tokenhub',

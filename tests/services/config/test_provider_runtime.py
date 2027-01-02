@@ -1635,8 +1635,7 @@ def test_legacy_catalog_auto_omits_default_only_for_conversation(monkeypatch):
     from deeptutor.services.config import provider_runtime
     from deeptutor.services.model_selection.llm import composer_reasoning
     from deeptutor.services.model_selection.runtime import (
-        activate_llm_selection,
-        reset_llm_selection,
+        resolve_llm_config_for_selection,
     )
 
     catalog = _build_catalog(
@@ -1658,11 +1657,9 @@ def test_legacy_catalog_auto_omits_default_only_for_conversation(monkeypatch):
     selection = {"profile_id": "llm-p", "model_id": "llm-m"}
 
     def turn_effort(payload):
-        config, token = activate_llm_selection(payload, conversation_reasoning=True)
-        try:
-            return config.reasoning_effort
-        finally:
-            reset_llm_selection(token)
+        return resolve_llm_config_for_selection(
+            payload, conversation_reasoning=True
+        ).reasoning_effort
 
     assert turn_effort(None) == "high"
     assert turn_effort({}) == "high"

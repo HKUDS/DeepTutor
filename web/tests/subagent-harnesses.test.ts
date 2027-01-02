@@ -51,6 +51,7 @@ test("Gemini CLI is retired and agent glyphs use official local assets", () => {
 
   for (const asset of [
     "kimi.svg",
+    "minimax-code.svg",
     "opencode.svg",
     "mimo-code.svg",
     "hermes.svg",

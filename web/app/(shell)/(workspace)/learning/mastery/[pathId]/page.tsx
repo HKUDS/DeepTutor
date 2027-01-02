@@ -7,6 +7,7 @@ import { MASTERY_HOME, masterySessionRoute as existingMasterySessionRoute, maste
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { notify } from "@/lib/notifications";
 import { useParams, useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import {
@@ -52,6 +53,7 @@ import Tooltip from "@/shared/ui/Tooltip";
 import { useMenuPopover } from "@/shared/ui/useMenuPopover";
 import {
   deleteProgress,
+  MasteryRequestError,
   fetchMasteryTopic,
   fetchMasteryTopicSessions,
   fetchLearningBoard,
@@ -130,16 +132,22 @@ export default function MasteryTopicPage() {
     setMaterialsOpen(true);
   };
 
+  const loadedPath = useRef<string | null>(null);
   const loadTopic = useCallback(async () => {
     // Overlapping reads can finish out of order; only the latest one counts.
     const request = ++topicRequestRef.current;
     try {
       const next = await fetchMasteryTopic(pathId, { cache: "no-store" });
       if (request !== topicRequestRef.current) return;
+      loadedPath.current = pathId;
       setTopic(next);
       setError(null);
     } catch (reason) {
       if (request !== topicRequestRef.current) return;
+      if (reason instanceof MasteryRequestError && reason.status === 404 && loadedPath.current === pathId) {
+        router.replace(scopedUrl(MASTERY_HOME));
+        return;
+      }
       const detail = reason instanceof Error ? reason.message : "";
       setError(
         /\(404\)/.test(detail)
@@ -149,7 +157,7 @@ export default function MasteryTopicPage() {
     } finally {
       if (request === topicRequestRef.current) setLoading(false);
     }
-  }, [pathId, t]);
+  }, [pathId, router, t]);
 
   const loadSessions = useCallback(async () => {
     try {
@@ -187,7 +195,13 @@ export default function MasteryTopicPage() {
 
   useEffect(() => {
     void loadTopic();
-  }, [activity.revision, loadTopic]);
+  }, [activity.revision, activity.signal, loadTopic]);
+
+  useEffect(() => {
+    const onFocus = () => void loadTopic();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [loadTopic]);
 
   useEffect(() => {
     void loadSessions();
@@ -409,6 +423,8 @@ export default function MasteryTopicPage() {
     try {
       await deleteProgress(pathId);
       router.replace(scopedUrl(MASTERY_HOME));
+    } catch (reason) {
+      notify(reason instanceof Error ? reason.message : t("guidedLearning.deleteFailed"), { tone: "error" });
     } finally {
       setMutationBusy(false);
     }
@@ -930,7 +946,7 @@ export default function MasteryTopicPage() {
         <ConfirmDialog
           title={t("Permanently delete this topic?")}
           description={t(
-            "The map, evidence, review schedule, and linked records will be deleted. This cannot be undone.",
+            "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.",
           )}
           confirmLabel={t("Delete permanently")}
           cancelLabel={t("Cancel")}

@@ -14,6 +14,7 @@ from deeptutor.services.session.artifact_attachments import (
     artifact_attachments,
     fill_preview_text,
 )
+from deeptutor.services.session.message_branches import choose_branch
 from deeptutor.services.session.model_history import SOURCE_MESSAGE_METADATA_KEY
 from deeptutor.services.session.provider_response_state import (
     normalize_provider_response_state,
@@ -155,6 +156,7 @@ class TurnExecutor:
             *,
             failure_code: str = "",
             retryable: bool = False,
+            branch_choices: dict[str, int | str] | None = None,
         ) -> bool: ...
 
         async def _maybe_generate_session_title(
@@ -292,12 +294,11 @@ class TurnExecutor:
             from deeptutor.core.source_context import SourceContext
             from deeptutor.modules.catalog import require_module
             from deeptutor.services.learning_journal import get_learning_journal_store
-            from deeptutor.services.model_selection.runtime import (
-                activate_llm_selection,
-            )
+            from deeptutor.services.llm.config import set_scoped_llm_config
             from deeptutor.services.model_selection.runtime import (
                 reset_llm_selection as reset_active_llm_selection,
             )
+            from deeptutor.services.model_selection.runtime import resolve_llm_config_for_selection
             from deeptutor.services.workspace import get_content_workspace_service
 
             request_config = dict(payload.get("config", {}) or {})
@@ -373,6 +374,10 @@ class TurnExecutor:
             import uuid as _uuid
 
             from deeptutor.services.storage import get_attachment_store
+            from deeptutor.utils.image_normalization import (
+                is_heif_attachment,
+                normalize_attachment_record_for_vision,
+            )
 
             replay_texts = payload.get("_replay_document_texts", {})
             for index, item in enumerate(payload.get("attachments", [])):
@@ -384,6 +389,11 @@ class TurnExecutor:
                     "mime_type": item.get("mime_type", ""),
                     "id": item.get("id", "") or _uuid.uuid4().hex[:12],
                 }
+                if is_heif_attachment(record):
+                    record = await asyncio.to_thread(
+                        normalize_attachment_record_for_vision,
+                        record,
+                    )
                 if index in replay_texts:
                     record["_replay_text"] = replay_texts[index]
                 attachment_records.append(record)
@@ -658,13 +668,18 @@ class TurnExecutor:
                 if isinstance(selection, dict)
                 else None
             )
-            background_reasoning_effort = resolve_llm_runtime_config(
-                llm_selection=background_selection,
+            background_reasoning_effort = (
+                await asyncio.to_thread(
+                    resolve_llm_runtime_config,
+                    llm_selection=background_selection,
+                )
             ).reasoning_effort
 
-            llm_config, llm_scope_token = activate_llm_selection(
-                payload.get("llm_selection"), conversation_reasoning=True
+            llm_config = await asyncio.to_thread(
+                resolve_llm_config_for_selection, selection, conversation_reasoning=True
             )
+            # Keep the scope token in the turn task that consumes and resets it.
+            llm_scope_token = set_scoped_llm_config(llm_config)
             builder = (
                 self._create_context_builder(tutoring=True)
                 if workspace_mode == WORKSPACE_MODE_MASTERY
@@ -1467,12 +1482,20 @@ class TurnExecutor:
             # synchronously flushed, so a reconnect can never observe a
             # terminal row with a missing durable event prefix.
             await self._flush_buffered_events(execution)
+            selections = (
+                choose_branch(await self.store.get_messages(session_id), accepted_user_message_id)
+                if turn_status == "completed"
+                and payload.get("select_branch_on_success")
+                and accepted_user_message_id is not None
+                else None
+            )
             transitioned = await self._transition_execution(
                 execution,
                 turn_status,
                 turn_error,
                 failure_code=failure_code,
                 retryable=retryable,
+                branch_choices=selections,
             )
             if not transitioned:
                 execution.lease_lost = True

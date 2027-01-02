@@ -191,11 +191,21 @@ def plan_request(
     from deeptutor.services.session.context_builder import _count_model_context_tokens
 
     explicit = getattr(config, "context_window", None)
-    window = resolve_effective_context_window(context_window=explicit, model=model)
+    binding = getattr(config, "binding", None)
+    base_url = (
+        str(getattr(config, "base_url", "") or getattr(config, "effective_url", "") or "") or None
+    )
+    window = resolve_effective_context_window(
+        context_window=explicit, model=model, binding=binding, base_url=base_url
+    )
     if window_limit:
         window = min(window_limit, window)
     source = resolve_window_source(
-        model=model, context_window=explicit, source=getattr(config, "context_window_source", None)
+        model=model,
+        context_window=explicit,
+        source=getattr(config, "context_window_source", None),
+        binding=binding,
+        base_url=base_url,
     )
     if window_limit:
         source = "default"  # A retry limit is an estimate, not reported metadata.

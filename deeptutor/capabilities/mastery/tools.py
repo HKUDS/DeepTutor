@@ -448,6 +448,7 @@ async def _sync_mastery_attempt_to_question_bank(
     response_time: float | None = None,
     quality: float | None = None,
     result: str = "",
+    repair_revision: int = 0,
 ) -> None:
     if not session_id:
         return
@@ -485,6 +486,7 @@ async def _sync_mastery_attempt_to_question_bank(
         response_time=response_time,
         quality=quality,
         visual_context=pending.visual_context,
+        repair_revision=repair_revision,
     )
     try:
         await asyncio.wait_for(record_assessment(record), timeout=5.0)
@@ -1333,6 +1335,13 @@ class MasteryNoteExplainedTool(BaseTool):
             await asyncio.to_thread(service.store.mutate, path_id, note)
         except (ValueError, FileNotFoundError) as exc:
             return ToolResult(content=str(exc), success=False)
+        # A stored explanation that was delivered in the visible reply is real
+        # teaching, even when the quiz selected earlier in the turn failed. The
+        # loop uses this to end such a turn as delivered teaching instead of
+        # rejecting it as an incomplete interactive step (#2860).
+        mark_pivot = kwargs.get("_mark_teaching_pivot")
+        if callable(mark_pivot):
+            mark_pivot()
         return _json_result(
             {
                 "knowledge_point_id": kp_id,
@@ -2622,6 +2631,8 @@ class MasteryAssessTool(BaseTool):
                 "mastery_quiz + mastery_grade instead. "
                 "Against an incomplete objective-scoped teaching packet only its covered facets "
                 "are assessed, and the result records that limit. "
+                "Grading evidence is prepared with mastery_prepare_lesson for the whole objective "
+                "without a focus; a focused packet is refused as assessment evidence. "
                 "A non-passing result may carry `next_step`: ask for exactly the missing element "
                 "it names (explain it first if it was not taught yet), not other sub-questions. "
                 "When only a focus-scoped PDF packet exists, the first call prepares objective-scoped "
@@ -3041,7 +3052,11 @@ class MasteryRepairQuestionTool(BaseTool):
                 ToolParameter(
                     name="expected_answer",
                     type="string",
-                    description="The corrected answer key. Required when action is correct. For choice questions, pass the exact full body text of the correct option, never its letter.",
+                    description=(
+                        "The corrected answer key. Required when action is correct. For choice "
+                        "questions, pass the full option body. If that body is itself an option "
+                        "label, enclose it in backticks, for example `A`."
+                    ),
                     required=False,
                 ),
             ],
@@ -3100,6 +3115,7 @@ class MasteryRepairQuestionTool(BaseTool):
                 result="voided" if details["action"] == "void" else details.get("result", ""),
                 choice_options=details["options"] or None,
                 correct_answer=details["expected_answer"],
+                repair_revision=details["repair_revision"],
                 section_title=section_title or (kp.name if kp is not None else ""),
             )
         payload = {
@@ -4756,7 +4772,7 @@ class MasteryPrepareLessonTool(BaseTool):
     def get_definition(self) -> ToolDefinition:
         return ToolDefinition(
             name="mastery_prepare_lesson",
-            description="Privately prepare source evidence for the next teaching or practice step within an objective; this does not display source pages to the learner. To intentionally show a teaching image, use rag with an exact source view and presentation=teaching; use presentation=reveal after an answer. Reuses validated evidence. A partial packet supports teaching only its covered material and alone does not authorize assessment; use a specific focus to resolve the evidence needed for a question and its key. Omit focus to prepare objective-scoped evidence for a concept or design assessment. For requested exam questions, focus on actual questions and solutions in the selected question bank, not merely topic summaries. Administrative discussion, learner feedback and outline edits do not require preparation. Uses only the path's selected materials.",
+            description="Privately prepare source evidence for the next teaching or practice step within an objective; this does not display source pages to the learner. To intentionally show a teaching image, use rag with an exact source view and presentation=teaching; use presentation=reveal after an answer. Reuses validated evidence. A partial packet supports teaching only its covered material and alone does not authorize assessment. To grade a concept/design objective with mastery_assess, call this once for the objective without a focus: only that objective-scoped packet is kept for grading, and a focused packet is refused as assessment evidence. Use a specific focus to resolve the evidence needed for teaching or for a question and its key. For requested exam questions, focus on actual questions and solutions in the selected question bank, not merely topic summaries. Administrative discussion, learner feedback and outline edits do not require preparation. Uses only the path's selected materials.",
             parameters=[
                 ToolParameter(
                     name="knowledge_point_id",

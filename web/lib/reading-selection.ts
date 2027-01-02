@@ -233,3 +233,66 @@ export function locatorOfSelection(
   }
   return null;
 }
+
+export interface PdfPageSelectionPart {
+  locator: number;
+  quote: string;
+  rects: NormalisedRect[];
+}
+
+/** Intersect a document-ordered selection with just one text layer or text node. */
+function intersectSelection(range: Range, node: Node): Range | null {
+  if (!range.intersectsNode(node)) return null;
+  const clipped = node.ownerDocument!.createRange();
+  clipped.selectNodeContents(node);
+  if (range.compareBoundaryPoints(Range.START_TO_START, clipped) > 0) {
+    clipped.setStart(range.startContainer, range.startOffset);
+  }
+  if (range.compareBoundaryPoints(Range.END_TO_END, clipped) < 0) {
+    clipped.setEnd(range.endContainer, range.endOffset);
+  }
+  return clipped.collapsed ? null : clipped;
+}
+
+/**
+ * Measure text and geometry from each selected PDF page independently.
+ * Range endpoints are in document order even when the user selects backwards.
+ * Measure text-node ranges rather than a range across wrappers (a wrapper can
+ * report the rectangle of an entire page). An unmeasurable part is returned
+ * with empty rects so a caller cannot silently save just the other pages.
+ */
+export function pdfPageSelectionParts(
+  range: Range,
+  root: HTMLElement,
+  pageBox: (page: HTMLElement) => Box,
+): PdfPageSelectionPart[] {
+  const parts: PdfPageSelectionPart[] = [];
+  for (const page of root.querySelectorAll<HTMLElement>("[data-reader-unit]")) {
+    const layer = page.querySelector(".textLayer");
+    const locator = Number(page.dataset.readerUnit);
+    if (!layer || !Number.isInteger(locator) || locator < 1) continue;
+    const clipped = intersectSelection(range, layer);
+    if (!clipped) continue;
+
+    // pdf.js emits BR nodes between lines. Range.toString() alone would glue
+    // words across those breaks. Work on the detached fragment, not the DOM.
+    const fragment = clipped.cloneContents();
+    for (const br of fragment.querySelectorAll("br")) br.replaceWith("\n");
+    const raw = fragment.textContent ?? "";
+    const quote = cleanQuote(raw);
+    if (!quote) continue;
+
+    const walker = layer.ownerDocument.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+    const rects: Box[] = [];
+    let missing = cleanQuote(raw, raw.length).length > quote.length;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const textRange = intersectSelection(clipped, node);
+      if (!textRange?.toString().trim()) continue;
+      const measured = [...textRange.getClientRects()];
+      if (!normaliseRects(measured, pageBox(page)).length) missing = true;
+      rects.push(...measured);
+    }
+    parts.push({ locator, quote, rects: missing ? [] : normaliseRects(rects, pageBox(page)) });
+  }
+  return parts;
+}

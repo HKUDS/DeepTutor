@@ -66,6 +66,7 @@ from deeptutor.agents.loop.provider_visibility import (
 from deeptutor.agents.loop.request_plan import ContextOverflow, RequestPlan
 from deeptutor.core.context import UnifiedContext
 from deeptutor.core.trace import build_trace_metadata, merge_trace_metadata, new_call_id
+from deeptutor.runtime.agentic.chain_client import reasoning_effort_retry_kwargs
 from deeptutor.runtime.agentic.messages import (
     image_content_hashes,
     with_transient_model_messages,
@@ -348,6 +349,10 @@ class AgentLoop:
         if outcome.provider_response_state is not None:
             self.context.runtime.provider_response_state = outcome.provider_response_state
 
+        if outcome.completed and outcome.final_text:
+            from deeptutor.services.workspace.linked_presentation import publish_linked_outputs
+
+            await asyncio.to_thread(publish_linked_outputs, self.context, state, outcome.final_text)
         if state.sources:
             await self.stream.sources(
                 state.sources,
@@ -1426,9 +1431,7 @@ class AgentLoop:
                     and self._reasoning_effort_tools_mode is None
                     and (mode := reasoning_effort_tools_retry_mode(exc))
                 ):
-                    retry_kwargs = apply_reasoning_effort_tools_retry(
-                        kwargs, mode, client=self.client
-                    )
+                    retry_kwargs = reasoning_effort_retry_kwargs(self.client, kwargs, mode)
                     if retry_kwargs is not None:
                         self._reasoning_effort_tools_mode = mode
                         kwargs = retry_kwargs
@@ -1890,7 +1893,7 @@ class AgentLoop:
                 # provider rejects its default rather than the presence of the field.
                 if reasoning_retry_used:
                     raise
-                retry_kwargs = apply_reasoning_effort_tools_retry(kwargs, mode, client=self.client)
+                retry_kwargs = reasoning_effort_retry_kwargs(self.client, kwargs, mode)
                 if retry_kwargs is not None:
                     logger.warning(
                         "provider rejected tools with reasoning_effort for model=%s; "

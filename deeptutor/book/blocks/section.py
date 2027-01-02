@@ -25,6 +25,8 @@ import asyncio
 import logging
 from typing import Any
 
+from deeptutor.config.settings import limits
+
 from ..models import BlockType, SourceAnchor, SourceChunk
 from ._llm_writer import llm_json, llm_text
 from ._prompts import get_book_prompt, load_book_prompts
@@ -105,7 +107,9 @@ class SectionGenerator(BlockGenerator):
         # ── Pass 2: fill subsections in parallel ─────────────────────
         relevant_chunks: list[SourceChunk] = []
         try:
-            relevant_chunks = ctx.relevant_chunks(focus_topic, limit=8)
+            relevant_chunks = ctx.relevant_chunks(
+                focus_topic, limit=limits.book_evidence.section_chunks
+            )
         except Exception:  # noqa: BLE001
             relevant_chunks = []
 
@@ -189,7 +193,9 @@ class SectionGenerator(BlockGenerator):
         none_label = _none_label(ctx.language)
         obj_block = "\n".join(f"- {o}" for o in objectives) or none_label
         rag_section = (
-            f"\n[Relevant source evidence]\n{_clip(rag_context, 1800)}\n" if rag_context else ""
+            f"\n[Relevant source evidence]\n{_clip(rag_context, limits.book_evidence.section_outline_chars)}\n"
+            if rag_context
+            else ""
         )
         user_prompt = get_book_prompt(prompts, "outline_user").format(
             chapter_title=chapter_title,
@@ -272,20 +278,23 @@ class SectionGenerator(BlockGenerator):
 
         # Pick chunks whose query / text overlaps the heading or focus.
         haystack = f"{heading} {focus}".lower()
+        budget = limits.book_evidence
         slice_chunks: list[SourceChunk] = []
         for ch in chunks:
             text = (ch.text or "").lower()
             tokens_match = sum(1 for tok in haystack.split() if len(tok) > 3 and tok in text)
             if tokens_match:
                 slice_chunks.append(ch)
-            if len(slice_chunks) >= 3:
+            if len(slice_chunks) >= budget.subsection_chunks:
                 break
         if not slice_chunks:
-            slice_chunks = chunks[:2]
+            slice_chunks = chunks[: min(2, budget.subsection_chunks)]
 
         evidence_block = ""
         if slice_chunks:
-            evidence_block = "\n".join(f"- {_clip(c.text or '', 320)}" for c in slice_chunks)
+            evidence_block = "\n".join(
+                f"- {_clip(c.text or '', budget.subsection_chunk_chars)}" for c in slice_chunks
+            )
 
         prompts = load_book_prompts("section", ctx.language)
         none_label = _none_label(ctx.language)

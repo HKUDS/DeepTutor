@@ -416,6 +416,36 @@ def load_visible_for_context(
     return admin.load_for_context(name)
 
 
+def visible_persona_exists(
+    name: str,
+    *,
+    workspace: PersonaService | None = None,
+    admin: PersonaService | None = None,
+) -> bool:
+    """Whether ``name`` resolves in the account, then admin presets.
+
+    The existence counterpart of :func:`load_visible_for_context` for
+    callers that must tell "persona deleted" apart from "persona with an
+    empty body" — e.g. validating a saved default persona (#3623).
+    """
+    if not name:
+        return False
+    try:
+        (workspace or get_persona_service()).get_detail(name)
+        return True
+    except (PersonaNotFoundError, InvalidPersonaNameError):
+        pass
+    if admin is None:
+        from deeptutor.multi_user.paths import get_admin_path_service
+
+        admin = PersonaService(root=get_admin_path_service().get_workspace_dir() / "personas")
+    try:
+        admin.get_detail(name)
+        return True
+    except (PersonaNotFoundError, InvalidPersonaNameError):
+        return False
+
+
 __all__ = [
     "InvalidPersonaNameError",
     "LEGACY_PERSONA_SKILLS",
@@ -427,4 +457,5 @@ __all__ = [
     "PersonaService",
     "get_persona_service",
     "load_visible_for_context",
+    "visible_persona_exists",
 ]

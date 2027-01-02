@@ -33,7 +33,7 @@ import time
 import httpx
 
 from deeptutor.services.subagent.process import env_with_user_bins, resolve_cli_command
-from deeptutor.utils.process import kill_process_tree
+from deeptutor.utils.process import kill_process_tree, no_window_kwargs
 
 logger = logging.getLogger(__name__)
 
@@ -140,6 +140,7 @@ async def _spawn(cli_command: str, *, cwd: str, env_prefix: str, username: str) 
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.DEVNULL,
+        **no_window_kwargs(),
     )
     handle = ServerHandle(
         base_url=f"http://127.0.0.1:{port}",

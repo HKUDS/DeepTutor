@@ -43,6 +43,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from deeptutor.api.routers.auth import require_admin
+from deeptutor.api.utils.http_headers import inline_file_sandbox_headers
 from deeptutor.api.utils.progress_broadcaster import ProgressBroadcaster
 from deeptutor.api.utils.task_id_manager import TaskIDManager
 from deeptutor.api.utils.task_log_stream import capture_task_logs, get_task_stream_manager
@@ -4215,6 +4216,7 @@ async def serve_kb_raw_file(kb_name: str, filename: str):
         media_type=media_type or "application/octet-stream",
         filename=target.name,
         content_disposition_type="inline",
+        headers=inline_file_sandbox_headers(target.name),
     )
 
 
@@ -5478,7 +5480,7 @@ async def get_indexing_readiness(kb_name: str):
     engine = override_engine or get_parse_service().active_engine()
     parser = get_parser(engine)
     config = parser.resolve_config()
-    report = parser.is_ready(config)
+    report = await asyncio.to_thread(parser.is_ready, config)
     embedding = get_embedding_config()
     return {
         "parser": engine,

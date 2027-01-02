@@ -136,6 +136,35 @@ async def test_pieces_stream_one_after_another():
     assert [chunk async for chunk in stream] == [b"ab", b"cd"]
 
 
+@pytest.mark.asyncio
+async def test_negotiated_mp3_keeps_every_piece_and_removes_duration_tags(monkeypatch):
+    from deeptutor.services import voice
+
+    frame = b"\xff\xfb\x90\x00" + bytes(413)
+    info = b"\xff\xfb\x90\x00" + bytes(32) + b"Info" + bytes(377)
+    tag = b"ID3\x04\x00\x00\x00\x00\x00\x02xx"
+    requests = []
+    finished = []
+
+    class Reader(Echo):
+        async def stream_mp3(self, text, config):
+            requests.append(text)
+            yield tag[:4]
+            yield tag[4:] + info + frame[:-2] + text.encode()
+            yield b"TAG" + bytes(125)
+            finished.append(text)
+
+    config = tts(max_input_chars=2)
+    monkeypatch.setattr(voice, "_prepare_speech", lambda text, **_: (Reader(), text, config))
+    stream = await voice.synthesize_for_playback("abcd", stream_mp3=True)
+    first = await anext(stream)
+    assert first and requests == ["ab"] and not finished
+    assert first + b"".join([chunk async for chunk in stream]) == (
+        frame[:-2] + b"ab" + frame[:-2] + b"cd"
+    )
+    assert finished == ["ab", "cd"]
+
+
 def test_joined_mp3_drops_the_tags_that_state_the_first_length():
     frame = b"\xff\xfb\x90\x00" + b"\0" * 413
     info = b"\xff\xfb\x90\x00" + b"\0" * 32 + b"Info" + b"\0" * 377

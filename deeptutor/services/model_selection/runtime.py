@@ -22,6 +22,8 @@ def llm_config_from_resolved(resolved: ResolvedLLMConfig) -> LLMConfig:
         global_window=global_window,
         context_window=resolved.context_window,
         source=getattr(resolved, "context_window_source", None),
+        binding=getattr(resolved, "binding", None),
+        base_url=str(getattr(resolved, "base_url", "") or "") or None,
     )
     return LLMConfig(
         model=resolved.model,
@@ -41,27 +43,29 @@ def llm_config_from_resolved(resolved: ResolvedLLMConfig) -> LLMConfig:
     )
 
 
-def resolve_llm_config_for_selection(selection: Any) -> LLMConfig:
-    """Resolve the LLM config for a chat/session selection reference."""
-    if selection is None:
-        return llm_config_module.get_llm_config()
-    return llm_config_from_resolved(resolve_llm_runtime_config(llm_selection=selection))
-
-
-def activate_llm_selection(
+def resolve_llm_config_for_selection(
     selection: Any, *, conversation_reasoning: bool = False
-) -> tuple[LLMConfig, Token[LLMConfig | None]]:
-    """Resolve and install a scoped LLM config for the current async context."""
+) -> LLMConfig:
+    """Resolve a selection without installing it in the worker context."""
     selected = LLMSelection.from_payload(selection) if conversation_reasoning else None
     if selected and selected.reasoning_effort:
-        config = llm_config_from_resolved(
+        return llm_config_from_resolved(
             resolve_llm_runtime_config(llm_selection=selected, conversation_reasoning=True)
         )
-    else:
-        config = resolve_llm_config_for_selection(selection)
-        if conversation_reasoning and composer_reasoning.get():
-            config = copy(config)
-            config.reasoning_effort = ""
+    config = (
+        llm_config_module.get_llm_config()
+        if selection is None
+        else llm_config_from_resolved(resolve_llm_runtime_config(llm_selection=selection))
+    )
+    if conversation_reasoning and composer_reasoning.get():
+        config = copy(config)
+        config.reasoning_effort = ""
+    return config
+
+
+def activate_llm_selection(selection: Any) -> tuple[LLMConfig, Token[LLMConfig | None]]:
+    """Resolve and install a scoped LLM config for the current async context."""
+    config = resolve_llm_config_for_selection(selection)
     token = llm_config_module.set_scoped_llm_config(config)
     return config, token
 

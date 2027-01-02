@@ -105,6 +105,7 @@ export interface SessionPreferences {
   llm_selection?: LLMSelection | null;
   /** Persistent mastery state associated with this conversation. */
   mastery_path_id?: string;
+  former_mastery_path_id?: string;
   /** "outline" | "study" | "review" — what this mastery conversation is for. */
   mastery_session_mode?: string;
   /** Note page a notebook companion conversation is held beside. */
@@ -170,6 +171,7 @@ export interface SessionSummary {
   status?:
     "idle" | "running" | "completed" | "failed" | "cancelled" | "rejected";
   active_turn_id?: string;
+  deleted_at?: number | null;
   preferences?: SessionPreferences;
 }
 

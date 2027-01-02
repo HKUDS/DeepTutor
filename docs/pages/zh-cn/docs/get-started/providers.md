@@ -182,8 +182,8 @@ API key: your-api-key
 
 | 服务 | 提供商 | 解锁什么 |
 | :--- | :----- | :------- |
-| **语音合成（TTS）** | `openai`、`azure_openai`、`gemini`、`mistral`、`xai`、`groq`、`openrouter`、`siliconflow`、`dashscope`、`volcengine_speech`、`minimax`、`xiaomi_mimo`、`deepseek`、`zhipu`、`stepfun`、`edge`、`vllm`、`custom` | 助手回复和阅读材料的朗读。 |
-| **语音识别（STT）** | `openai`、`azure_openai`、`mistral`、`xai`、`groq`、`openrouter`、`siliconflow`、`dashscope`、`volcengine_speech`、`vllm`、`custom` | 输入框上的麦克风。 |
+| **语音合成（TTS）** | `openai`、`azure_openai`、`gemini`、`mistral`、`xai`、`groq`、`openrouter`、`siliconflow`、`dashscope`、`volcengine_speech`、`minimax`、`xiaomi_mimo`、`deepseek`、`zhipu`、`stepfun`、`deepgram`、`edge`、`vllm`、`custom` | 助手回复和阅读材料的朗读。 |
+| **语音识别（STT）** | `openai`、`azure_openai`、`mistral`、`xai`、`groq`、`openrouter`、`siliconflow`、`dashscope`、`volcengine_speech`、`deepgram`、`vllm`、`custom` | 输入框上的麦克风。 |
 | **文生图** | `openai`、`azure_openai`、`gemini`、`xai`、`volcengine`（Seedream）、`dashscope`（Qwen-Image、Wan）、`minimax`、`zhipu`、`tencent_tokenhub`（混元）、`vidu`、`siliconflow`、`openrouter`、`atlascloud`、`modelflare`、`custom`、`custom_chat` | `imagegen` 聊天工具。 |
 | **文生视频** | `volcengine`（Seedance）、`dashscope`（Wan、HappyHorse）、`gemini`、`xai`、`minimax`（Hailuo）、`zhipu`（CogVideoX）、`tencent_tokenhub`（混元）、`vidu`、`siliconflow`、`openrouter`、`atlascloud`、`modelflare`、`custom` | `videogen` 聊天工具。 |
 

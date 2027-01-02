@@ -117,6 +117,8 @@ class EventInput(BaseModel):
     color: CalendarColor | None = None
     task_id: Identifier | None = None  # a time block for a task card
     task_workspace_id: str | None = Field(default=None, max_length=200)  # "" = General
+    # Move the linked card from To do to In progress when a timed instance starts.
+    task_autostart: bool = False
 
     @model_validator(mode="after")
     def check_times(self) -> EventInput:
@@ -130,6 +132,8 @@ class EventInput(BaseModel):
             raise ValueError("The end must be after the start.")
         if not self.all_day and any(item < 0 for item in self.reminders):
             raise ValueError("Only all-day events take reminders after the day starts.")
+        # All-day and unlinked events have nothing to start.
+        self.task_autostart = self.task_autostart and not self.all_day and bool(self.task_id)
         return self
 
 
@@ -195,6 +199,7 @@ class CalendarEvent(BaseModel):
     color: str | None
     task_id: str | None
     task_workspace_id: str | None
+    task_autostart: bool = False
     series_id: str | None  # override rows: the master's id
     recurrence_id: str | None  # override rows: the occurrence key it replaces
     source: EventSource = "user"
@@ -223,6 +228,7 @@ class Occurrence(BaseModel):
     color: str | None
     task_id: str | None
     task_workspace_id: str | None
+    task_autostart: bool = False
     source: EventSource = "user"
 
     reminder_times: list[str] = Field(default_factory=list)
@@ -255,6 +261,12 @@ class EventTaskRequest(BaseModel):
     untitled: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)
     ] = "Untitled"
+
+
+class EventTaskAutostartRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool
+    occurrence: str | None = Field(default=None, max_length=40)
 
 
 class EventTaskResponse(BaseModel):

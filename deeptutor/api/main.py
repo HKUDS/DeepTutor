@@ -306,7 +306,7 @@ async def _start_api_services(app, application_container, cleanup, progress_port
             *module_service_callbacks("stop", application_container),
             catalog_scheduler.stop,
         ],
-        recovery_callback=application_container.recover_once,
+        recovery_callback=application_container.recover_if_due,
         control_callback=_handle_background_command,
         renew_interval_seconds=application_container.settings.renew_interval_seconds,
         recovery_interval_seconds=application_container.settings.recovery_interval_seconds,

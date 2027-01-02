@@ -184,6 +184,11 @@ export default function ToolPicker({
         </p>
       </div>
 
+      <p className="px-2 text-[11.5px] text-[var(--muted-foreground)]">
+        {t(
+          "Partners can use shared MCP tools. Personal OAuth connections are unavailable, even when all tools are selected.",
+        )}
+      </p>
       {options.mcp_tools.length > 0 && (
         <div>
           <div className="mb-1.5 flex items-baseline justify-between">

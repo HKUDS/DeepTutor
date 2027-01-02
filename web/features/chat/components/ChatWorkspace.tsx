@@ -4,6 +4,7 @@ import "@/app/fonts/noto-serif-sc/noto-serif-sc.css";
 import { isPageCovered } from "@/lib/page-cover";
 import { buildVisiblePath, type MessageId, tipMessageId } from "@/lib/message-branches";
 import { isPersistedMessageId } from "@/lib/optimistic-id";
+import { consumePracticeSolve, PRACTICE_SOLVE_PARAM } from "@/lib/practice-solve-handoff";
 import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-delivery";
 
 import { useChatPartnerChoice } from "@/features/chat/controllers/useChatPartnerChoice";
@@ -43,6 +44,7 @@ import { waitForReplyLanguageSave } from "@/features/chat/controllers/reply-lang
 
 import {
   AlertCircle,
+  ArrowDown,
   NotebookPen,
   PenLine,
   Reply,
@@ -711,6 +713,7 @@ export default function ChatWorkspace() {
   const spaceMenuRef = useRef<HTMLDivElement>(null);
   const spaceBtnRef = useRef<HTMLButtonElement>(null);
   const initialLoadRef = useRef(false);
+  const initialDraftKeyRef = useRef<string | null>(null);
   // Session-loading overlay: shown while navigating from chat-history →
   // session detail. Holds an AbortController so the user can cancel. A
   // session URL starts in this state so the first client paint is the session
@@ -1078,6 +1081,10 @@ export default function ChatWorkspace() {
   const sessionStoreId = state.workspaceId ?? "";
   const { row: sessionOrganization, apply: applySessionOrganization } =
     useSessionOrganization(state.sessionId, sessionStoreId);
+  const detachedMastery = Boolean(
+    sessionOrganization?.preferences?.former_mastery_path_id &&
+    !sessionOrganization.preferences.mastery_path_id,
+  );
   const sessionArchived = Boolean(sessionOrganization?.preferences?.archived);
   const restoreArchivedSession = useCallback(() => {
     const sid = state.sessionId;
@@ -1372,6 +1379,8 @@ export default function ChatWorkspace() {
       ],
     );
   const lastMessage = state.messages[state.messages.length - 1];
+  const showTranscript = transcriptVisible && !sessionLoading && !sessionLoadFailed;
+  const [scrolledAway, setScrolledAway] = useState(false);
   const {
     containerRef: messagesContainerRef,
     endRef: messagesEndRef,
@@ -1379,12 +1388,14 @@ export default function ChatWorkspace() {
     scrollToBottom,
     handleScroll: handleMessagesScroll,
   } = useChatAutoScroll({
-    hasMessages: transcriptVisible,
+    hasMessages: showTranscript,
     isStreaming: state.isStreaming,
     composerHeight,
     messageCount: state.messages.length,
     lastMessageContent: lastMessage?.content,
     lastEventCount: lastMessage?.events?.length,
+    transcriptKey: state.sessionKey,
+    onScrollAwayChange: setScrolledAway,
   });
 
   const onResourceMessageUnavailable = useCallback(() => {
@@ -1454,13 +1465,15 @@ export default function ChatWorkspace() {
     return () => { displayedKeyRef.current = null; };
   }, [state.sessionKey]);
   useEffect(() => {
-    if (!awaitingUserCard) return;
+    if (!showTranscript || !awaitingUserCard) return;
     shouldAutoScrollRef.current = true;
     // One frame later: the card has to be laid out before the bottom it
     // defines exists.
-    const frame = requestAnimationFrame(() => scrollToBottom("instant"));
+    const frame = requestAnimationFrame(() => {
+      if (shouldAutoScrollRef.current) scrollToBottom("instant");
+    });
     return () => cancelAnimationFrame(frame);
-  }, [awaitingUserCard, scrollToBottom, shouldAutoScrollRef]);
+  }, [showTranscript, awaitingUserCard, state.sessionKey, scrollToBottom, shouldAutoScrollRef]);
 
   // Deliberately does not catch. `CopyActionButton` renders 已复制 off this
   // promise resolving, so swallowing the failure here is what made the button
@@ -1522,7 +1535,6 @@ export default function ChatWorkspace() {
         .then(() => {
           clearTimeout(timeout);
           if (!ctrl.signal.aborted) {
-            loadAbortRef.current = null;
             setLoadedSessionId(sid);
             setSessionLoading(false);
             // Settle at the bottom once the transcript is really laid out.
@@ -1541,9 +1553,13 @@ export default function ChatWorkspace() {
                 requestAnimationFrame(() => {
                   // A newer session may have superseded this one while the
                   // two frames elapsed; that load owns the viewport now.
-                  if (!ctrl.signal.aborted) scrollToBottom("instant");
+                  if (loadAbortRef.current !== ctrl) return;
+                  loadAbortRef.current = null;
+                  if (targetMessageIdRef.current === null && shouldAutoScrollRef.current) scrollToBottom("instant");
                 });
               });
+            } else {
+              loadAbortRef.current = null;
             }
           }
         })
@@ -1653,7 +1669,7 @@ export default function ChatWorkspace() {
     if (sessionIdParam) {
       startSessionLoad(sessionIdParam);
     } else {
-      newSession({ workspaceId: requestedWorkspaceId });
+      initialDraftKeyRef.current = newSession({ workspaceId: requestedWorkspaceId });
     }
     return () => {
       initialLoadRef.current = false;
@@ -1668,7 +1684,7 @@ export default function ChatWorkspace() {
     if (prevWorkspaceParam.current === requestedWorkspaceId) return;
     prevWorkspaceParam.current = requestedWorkspaceId;
     if (!sessionIdParam && state.workspaceId !== requestedWorkspaceId) {
-      newSession({ workspaceId: requestedWorkspaceId });
+      initialDraftKeyRef.current = newSession({ workspaceId: requestedWorkspaceId });
     }
   }, [requestedWorkspaceId, sessionIdParam, newSession, state.workspaceId]);
 
@@ -1757,6 +1773,61 @@ export default function ChatWorkspace() {
   }, [knowledgeBases, knowledgeBasesLoaded, knowledgeBasesWorkspace, requestedWorkspaceId,
     sessionIdParam, state.sessionId, state.sessionKey, state.workspaceId,
     state.knowledgeBasesInitialized, initializeKBs]);
+
+  useEffect(() => {
+    if (
+      sessionIdParam ||
+      state.sessionId ||
+      !initialDraftKeyRef.current ||
+      state.sessionKey !== initialDraftKeyRef.current ||
+      state.workspaceId !== requestedWorkspaceId ||
+      state.messages.length > 0 ||
+      state.isStreaming ||
+      (!state.knowledgeBasesInitialized && !knowledgeBasesFailed) ||
+      isCapabilityCatalogLoading
+    ) return;
+
+    const handoffId = new URLSearchParams(window.location.search).get(PRACTICE_SOLVE_PARAM);
+    if (!handoffId) return;
+
+    const solveAvailable = !capabilityCatalogError &&
+      capabilities.some((capability) => capability.value === "deep_solve");
+    if ((!solveAvailable || knowledgeBasesFailed) && !prefillInputRef.current) return;
+
+    const prompt = consumePracticeSolve(handoffId, requestedWorkspaceId);
+    if (!prompt) return;
+
+    if (solveAvailable) setCapability("deep_solve");
+    if (!solveAvailable || knowledgeBasesFailed) {
+      handlePrefillComposer(prompt);
+      notify(t(solveAvailable
+        ? "guidedLearning.loadKbFailed"
+        : "Solve mode is unavailable. Your question is in the chat draft."
+      ), { tone: "error" });
+      return;
+    }
+
+    shouldAutoScrollRef.current = true;
+    void sendMessage(prompt, undefined, undefined, undefined, undefined, { capability: "deep_solve" });
+  }, [
+    capabilities,
+    capabilityCatalogError,
+    handlePrefillComposer,
+    isCapabilityCatalogLoading,
+    knowledgeBasesFailed,
+    requestedWorkspaceId,
+    sendMessage,
+    sessionIdParam,
+    setCapability,
+    shouldAutoScrollRef,
+    state.isStreaming,
+    state.knowledgeBasesInitialized,
+    state.messages.length,
+    state.sessionId,
+    state.sessionKey,
+    state.workspaceId,
+    t,
+  ]);
 
   // A physical KB delete does not cascade into persisted session preferences.
   // Reconcile only after a successful fetch: an empty result then means every
@@ -2291,8 +2362,9 @@ export default function ChatWorkspace() {
       }
       // Clipboard data must be written synchronously. The Markdown loader
       // already has KaTeX available once the transcript displays formulas.
+      const range = selection.getRangeAt(0);
       const math = encodeChatMathSelection(
-        selection.getRangeAt(0),
+        range,
         getMarkdownMathPlugins()?.renderToString,
       );
       if (math) {
@@ -2301,8 +2373,14 @@ export default function ChatWorkspace() {
         event.preventDefault();
         return;
       }
-      const remapped = textFromDomSelection(selection);
-      const raw = normalizeSelectedText(selection.toString());
+      const ancestor = range.commonAncestorContainer;
+      const element = ancestor instanceof Element ? ancestor : ancestor.parentElement;
+      const spansTable = Boolean(element?.closest("table") ||
+        Array.from(element?.querySelectorAll("table") ?? []).some(table => range.intersectsNode(table)));
+      const remapped = textFromDomSelection(selection, spansTable);
+      // Chromium's selection text includes native row and column separators.
+      // Compare with the same text source the KaTeX fallback uses.
+      const raw = normalizeSelectedText(spansTable ? range.toString() : selection.toString(), spansTable);
       if (!remapped || remapped === raw) return;
       event.clipboardData.setData("text/plain", remapped);
       event.preventDefault();
@@ -3306,6 +3384,7 @@ export default function ChatWorkspace() {
                   <div
                     ref={messagesContainerRef}
                     data-chat-scroll-root="true"
+                    tabIndex={-1}
                     onScroll={handleMessagesScroll}
                     onClick={handleMessagesClick}
                     onCopy={handleMessagesCopy}
@@ -3374,9 +3453,9 @@ export default function ChatWorkspace() {
                         onEditMessage={editMessage}
                         onSwitchBranch={switchBranch}
                         onSubmitUserReply={submitUserReply}
-                        onAnswerMasteryQuestion={answerMasteryQuestion}
-                        onSkipMasteryQuestion={skipMasteryQuestion}
-                        onChallengeMasteryQuestion={(questionId) => handleSend(t('Please review assessment {{questionId}} against its original source evidence. If it is unsupported, invalidate it and recompute learning state. Do not grant mastery merely because I challenged it.', { questionId }))}
+                        onAnswerMasteryQuestion={detachedMastery ? undefined : answerMasteryQuestion}
+                        onSkipMasteryQuestion={detachedMastery ? undefined : skipMasteryQuestion}
+                        onChallengeMasteryQuestion={detachedMastery ? undefined : (questionId) => handleSend(t('Please review assessment {{questionId}} against its original source evidence. If it is unsupported, invalidate it and recompute learning state. Do not grant mastery merely because I challenged it.', { questionId }))}
                         onLoadMessageTrace={(messageId) =>
                           state.sessionId
                             ? loadMessageTrace(state.sessionId, messageId)
@@ -3406,6 +3485,21 @@ export default function ChatWorkspace() {
                       />
                     </div>
                   </div>
+                  {scrolledAway ? (
+                    <div className="pointer-events-none absolute inset-x-0 bottom-1 mx-auto flex max-w-[960px] justify-end px-6">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          resumeFollowingLatest();
+                          messagesContainerRef.current?.focus({ preventScroll: true });
+                        }}
+                        className="pointer-events-auto inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--popover)] px-3 py-1.5 text-sm font-medium text-[var(--popover-foreground)] shadow-sm hover:bg-[var(--muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                      >
+                        <ArrowDown size={16} className="shrink-0" aria-hidden="true" />
+                        <span className="max-sm:sr-only">{t("Jump to latest")}</span>
+                      </button>
+                    </div>
+                  ) : null}
                   {selectedPassage ? (
                     <SelectionActions
                       text={selectedPassage.text}

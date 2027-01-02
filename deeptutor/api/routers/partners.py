@@ -1485,9 +1485,12 @@ class PartnerScheduleBody(BaseModel):
 
 
 class PartnerTaskBody(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     name: str = Field(min_length=1)
     message: str = Field(min_length=1)
     schedule: PartnerScheduleBody
+    enabled: bool | None = None
 
 
 def _partner_task_service(partner_id: str, session_key: str):
@@ -1505,17 +1508,75 @@ def _partner_task_service(partner_id: str, session_key: str):
     return get_cron_service()
 
 
-@router.get("/{partner_id}/scheduled-tasks/{job_id}", dependencies=_MANAGEABLE)
-async def get_partner_task(partner_id: str, session_key: str, job_id: str):
-    job = _partner_task_service(partner_id, session_key).get_job(job_id)
+def _session_task(job, partner_id: str, session_key: str):
     if (
-        not job
+        job is None
         or job.owner.key != f"partner:{partner_id}"
         or job.owner.channel != "web"
         or job.owner.session_key != session_key
     ):
         return None
-    return {"name": job.name, "message": job.message, "schedule": job.schedule}
+    return {
+        "id": job.id,
+        "name": job.name,
+        "message": job.message,
+        "schedule": job.schedule,
+        "enabled": job.enabled,
+        "next_run_at_ms": job.state.next_run_at_ms,
+    }
+
+
+@router.get("/{partner_id}/scheduled-tasks", dependencies=_MANAGEABLE)
+async def list_partner_tasks(partner_id: str, session_key: str):
+    service = _partner_task_service(partner_id, session_key)
+    return [
+        task
+        for job in service.list_jobs(owner_key=f"partner:{partner_id}")
+        if (task := _session_task(job, partner_id, session_key)) is not None
+    ]
+
+
+@router.post("/{partner_id}/scheduled-tasks/validate", dependencies=_MANAGEABLE)
+async def validate_partner_task(partner_id: str, session_key: str, payload: PartnerTaskBody):
+    """Check session access and schedule validity without storing or executing a job."""
+    from deeptutor.services.cron.service import CronSchedule, validate_schedule
+
+    _partner_task_service(partner_id, session_key)
+    try:
+        validate_schedule(CronSchedule(**payload.schedule.model_dump()))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"valid": True}
+
+
+@router.get("/{partner_id}/scheduled-tasks/{job_id}", dependencies=_MANAGEABLE)
+async def get_partner_task(partner_id: str, session_key: str, job_id: str):
+    job = _partner_task_service(partner_id, session_key).get_job(job_id)
+    return _session_task(job, partner_id, session_key)
+
+
+@router.delete("/{partner_id}/scheduled-tasks/{job_id}", dependencies=_MANAGEABLE)
+async def delete_partner_task(partner_id: str, session_key: str, job_id: str):
+    service = _partner_task_service(partner_id, session_key)
+    try:
+        service.remove_web_job(job_id, owner_key=f"partner:{partner_id}", session_key=session_key)
+    except KeyError as exc:
+        raise HTTPException(404, "Scheduled task no longer exists.") from exc
+    return {"id": job_id}
+
+
+@router.post(
+    "/{partner_id}/scheduled-tasks/{job_id}/trigger", dependencies=_MANAGEABLE, status_code=202
+)
+async def trigger_partner_task(partner_id: str, session_key: str, job_id: str):
+    service = _partner_task_service(partner_id, session_key)
+    try:
+        service.trigger_web_job(job_id, owner_key=f"partner:{partner_id}", session_key=session_key)
+    except KeyError as exc:
+        raise HTTPException(404, "Scheduled task no longer exists.") from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"id": job_id}
 
 
 @router.put("/{partner_id}/scheduled-tasks/{job_id}", dependencies=_MANAGEABLE)
@@ -1531,6 +1592,7 @@ async def edit_partner_task(
             name=payload.name,
             message=payload.message,
             schedule=CronSchedule(**payload.schedule.model_dump()),
+            enabled=payload.enabled,
             owner_key=f"partner:{partner_id}",
             session_key=session_key,
         )
@@ -1558,6 +1620,7 @@ async def schedule_partner_task(partner_id: str, session_key: str, payload: Part
             name=payload.name,
             message=payload.message,
             schedule=CronSchedule(**payload.schedule.model_dump()),
+            enabled=payload.enabled is not False,
             owner=owner,
         )
     except ValueError as exc:

@@ -187,7 +187,7 @@ def allowed_llm_options() -> dict[str, Any]:
             "label": item.get("name") or model_name or item.get("model_id"),
             "model": model_name,
             "provider": provider,
-            **window_option(item, output_target, global_window),
+            **window_option(item, output_target, global_window, binding=provider or None),
             **{key: item[key] for key in ("declared_reasoning", "declared_vision") if key in item},
             "reasoning_control": resolve_reasoning_control(
                 provider,

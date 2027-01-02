@@ -19,6 +19,8 @@ import {
   getMaterial,
   listAnnotations,
   saveAnnotation,
+  savePdfHighlights as savePdfHighlightsApi,
+  type PdfHighlightDraft,
   type AnnotationDraft,
   type AnnotationItem,
   type MaterialDetail,
@@ -61,6 +63,8 @@ export interface ReadingContextValue {
     draft: AnnotationDraft,
     optimistic: AnnotationItem,
   ) => Promise<boolean>;
+  /** Create each selected PDF page highlight together, after server acknowledgement. */
+  savePdfHighlights: (drafts: PdfHighlightDraft[]) => Promise<boolean>;
   /**
    * Remove an annotation, optimistically.
    *
@@ -90,6 +94,7 @@ const ReadingContext = createContext<ReadingContextValue>({
   openMaterial: async () => false,
   closeMaterial: noop,
   saveMark: async () => false,
+  savePdfHighlights: async () => false,
   removeMark: async () => false,
   mergeMark: noop,
   dismissError: noop,
@@ -322,6 +327,44 @@ export function ReadingProvider({ children }: { children: ReactNode }) {
     }, [material, annotations, refreshMarks],
   );
 
+  const savePdfHighlights = useCallback(
+    async (drafts: PdfHighlightDraft[]) => {
+      if (!material) return false;
+      const materialId = material.material_id;
+      const scope = annotationScopeRef.current;
+      const token = openTokenRef.current;
+      const mutation = localMutationSeqRef.current;
+      try {
+        const saved = await savePdfHighlightsApi(materialId, material.revision ?? 1, drafts);
+        // Do not restore a row that a concurrent local mutation may have
+        // deleted after the batch committed. Refresh from the settled store.
+        const unchanged = mutation === localMutationSeqRef.current;
+        localMutationSeqRef.current += 1;
+        publishAnnotationsChange(materialId);
+        if (scope === annotationScopeRef.current && token === openTokenRef.current) {
+          if (unchanged) {
+            setAnnotations(current => [
+              ...current,
+              ...saved.filter(row => !current.some(mark => mark.annotation_id === row.annotation_id)
+                && !deletedIdsRef.current.has(row.annotation_id)),
+            ]);
+          }
+          await refreshMarks();
+        }
+        return true;
+      } catch (caught) {
+        if (scope === annotationScopeRef.current && token === openTokenRef.current) {
+          setErrorState(caught instanceof Error ? caught.message : "That annotation could not be saved.");
+          // If a response was lost, the batch may already be durably saved.
+          // Reconcile rather than issuing new IDs or trying to delete any row.
+          await refreshMarks();
+        }
+        return false;
+      }
+    },
+    [material, refreshMarks],
+  );
+
   /** Wait for a create in flight; resolves to the real id, or null on failure. */
   const waitForPendingWrite = useCallback(
     (optimisticId: string): Promise<string | null> => {
@@ -459,6 +502,7 @@ export function ReadingProvider({ children }: { children: ReactNode }) {
       openMaterial,
       closeMaterial,
       saveMark,
+      savePdfHighlights,
       removeMark,
       mergeMark,
       dismissError,
@@ -473,6 +517,7 @@ export function ReadingProvider({ children }: { children: ReactNode }) {
       openMaterial,
       closeMaterial,
       saveMark,
+      savePdfHighlights,
       removeMark,
       mergeMark,
       dismissError,
