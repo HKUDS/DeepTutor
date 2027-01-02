@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from deeptutor.services.memory import recall
+from deeptutor.services.memory import recall, trace
 from deeptutor.services.memory.snapshot.entity import EntityStamp
 
 
@@ -230,6 +230,19 @@ def test_recent_queries_reads_the_learners_own_words(memory_root: Path) -> None:
 
     assert [h.label for h in hits] == ["how does backprop work", "what is an eigenvalue"]
     assert {h.surface for h in hits} == {"kb"}
+
+
+@pytest.mark.parametrize("bad_line", [b'{"query":"\xe2\x82', b"null", b"{}", b'{"ts":42}'])
+def test_recent_queries_skips_one_damaged_trace_record(memory_root: Path, bad_line: bytes) -> None:
+    older = _query_event("before", _iso(0.2))
+    newer = _query_event("after", _iso(0.1))
+    directory = memory_root / "trace" / "kb"
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{newer['ts'][:10]}.jsonl"
+    path.write_bytes(b"\n".join([json.dumps(older).encode(), bad_line, json.dumps(newer).encode()]))
+
+    assert [hit.label for hit in recall.recent_queries()] == ["after", "before"]
+    assert trace.count_since("kb") == 2
 
 
 def test_recent_queries_reads_chat_turns(memory_root: Path) -> None:

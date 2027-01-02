@@ -96,18 +96,28 @@ def iter_since(surface: Surface, since: datetime | None = None) -> Iterator[Trac
         if cutoff_date_iso and path.stem < cutoff_date_iso:
             continue
         try:
-            with path.open("r", encoding="utf-8") as fh:
+            with path.open("rb") as fh:
                 for raw in fh:
                     raw = raw.strip()
                     if not raw:
                         continue
+                    # Decode one record at a time so a torn UTF-8 write cannot
+                    # hide the other events in the same file.
                     try:
-                        obj = json.loads(raw)
-                    except json.JSONDecodeError:
+                        obj = json.loads(raw.decode("utf-8"))
+                    except (UnicodeDecodeError, json.JSONDecodeError):
                         continue
-                    if cutoff_iso and obj.get("ts", "") < cutoff_iso:
+                    if not isinstance(obj, dict):
                         continue
-                    yield TraceEvent(**obj)
+                    try:
+                        event = TraceEvent(**obj)
+                    except TypeError:
+                        continue
+                    if not isinstance(event.ts, str) or not isinstance(event.payload, dict):
+                        continue
+                    if cutoff_iso and event.ts < cutoff_iso:
+                        continue
+                    yield event
         except OSError:
             continue
 
