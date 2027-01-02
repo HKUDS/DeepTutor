@@ -22,6 +22,7 @@ from deeptutor.partners.bus.queue import MessageBus
 from deeptutor.partners.channels.base import BaseChannel
 from deeptutor.partners.config.schema import Base, DeliveryOverrides, StreamingSupport
 from deeptutor.partners.helpers import (
+    FENCE_OPEN_RE,
     is_markdown_table_separator_row,
     split_markdown_table_row,
     split_message,
@@ -71,7 +72,6 @@ class TelegramChatPolicy(Base):
         return self
 
 
-_FENCE_OPEN_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
 _INLINE_FENCE_RE = re.compile(r"```[\w]*\n?([\s\S]*?)```")
 # [text](url): a URL may hold one level of balanced parentheses, as in
 # Wikipedia's Function_(mathematics).
@@ -92,7 +92,7 @@ def _replace_fenced_code(text: str, replace: Callable[[str], str]) -> str:
     out: list[str] = []
     i = 0
     while i < len(lines):
-        match = _FENCE_OPEN_RE.match(lines[i])
+        match = FENCE_OPEN_RE.match(lines[i])
         if match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
             fence = match.group(1)
             for j in range(i + 1, len(lines)):
@@ -670,7 +670,7 @@ class TelegramChannel(BaseChannel):
                 primary_html = html
                 extra_html_chunks = []
             else:
-                html_chunks = split_message(html, TELEGRAM_HTML_MAX_LEN)
+                html_chunks = split_message(html, TELEGRAM_HTML_MAX_LEN, markdown=False)
                 primary_html = html_chunks[0]
                 extra_html_chunks = html_chunks[1:]
             try:

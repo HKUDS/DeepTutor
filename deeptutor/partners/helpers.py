@@ -7,6 +7,7 @@ import re
 from deeptutor.utils.filenames import safe_filename as safe_filename
 
 _TABLE_PIPE_RE = re.compile(r"(?<!\\)(\\*)\|")
+FENCE_OPEN_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
 
 
 def detect_image_mime(data: bytes) -> str | None:
@@ -33,13 +34,75 @@ def timestamp() -> str:
     return datetime.now().isoformat()
 
 
-def split_message(content: str, max_len: int = 2000) -> list[str]:
+def _closes_fence(line: str, fence: str) -> bool:
+    """True if *line* is a closing line for the ``` or ~~~ run in *fence*."""
+    line, fence = line.strip(), fence.strip()
+    return len(line) >= len(fence) and line == fence[0] * len(line)
+
+
+def _open_fence(text: str, pos: int) -> tuple[int, str] | None:
+    """Find the fenced code block that is still open at *pos*, if any.
+
+    Returns the offset of its opening line and the line that would close it.
+    """
+    start, fence, offset = 0, "", 0
+    for line in text.split("\n"):
+        if offset >= pos:
+            break
+        if fence:
+            if _closes_fence(line, fence):
+                fence = ""
+        elif (match := FENCE_OPEN_RE.match(line)) and not (match[1][0] == "`" and "`" in match[2]):
+            start, fence = offset, line[: match.end(1)]
+        offset += len(line) + 1
+    return (start, fence) if fence else None
+
+
+def _split_in_code(content: str, start: int, fence: str, max_len: int) -> tuple[str, str] | None:
+    """Cut *content* inside the code block opened at *start*.
+
+    The first part gets a closing fence and the rest starts with the block's
+    opening line again, so both show as code. Returns None when the two fence
+    lines would take up more than half of *max_len*.
+    """
+    if not content[:start].strip():
+        content, start = content[start:], 0
+    opening, _, code = content[start:].partition("\n")
+    if not code or len(opening) + len(fence) + 2 > max_len // 2:
+        return None
+    code_start = start + len(opening) + 1
+    limit = max_len - len(fence) - 1  # room for "\n" and the closing fence
+
+    pos = content.rfind("\n", code_start, limit + 1)
+    if pos < 0 or not content[code_start:pos].strip():
+        if start:
+            # No line of code fits here: move the whole block to the next part.
+            return content[: start - 1], content[start:]
+        pos = content.rfind(" ", code_start, limit + 1)
+        if pos < 0 or not content[code_start:pos].strip():
+            pos = limit
+
+    # Drop only the line break, the indentation after it belongs to the code.
+    head, rest = content[:pos], content[pos:].removeprefix("\n")
+    if not rest.strip():
+        return head, ""
+    next_line, _, after = rest.lstrip().partition("\n")
+    if _closes_fence(next_line, fence):
+        return f"{head}\n{fence}", after.lstrip()
+    return f"{head}\n{fence}", f"{opening}\n{rest}"
+
+
+def split_message(content: str, max_len: int = 2000, *, markdown: bool = True) -> list[str]:
     """
     Split content into chunks within max_len, preferring line breaks.
+
+    A fenced code block that has to be cut is closed at the end of one chunk
+    and opened again in the next, because each chunk is rendered on its own.
 
     Args:
         content: The text content to split.
         max_len: Maximum length per chunk (default 2000 for Discord compatibility).
+        markdown: Set to False for text that is not Markdown, such as HTML.
 
     Returns:
         List of message chunks, each within max_len.
@@ -63,8 +126,12 @@ def split_message(content: str, max_len: int = 2000) -> list[str]:
             pos = cut.rfind(" ")
         if pos <= 0:
             pos = max_len
-        chunks.append(content[:pos])
-        content = content[pos:].lstrip()
+        open_fence = _open_fence(content, pos) if markdown else None
+        parts = _split_in_code(content, *open_fence, max_len) if open_fence else None
+        if parts is None:
+            parts = content[:pos], content[pos:].lstrip()
+        chunks.append(parts[0])
+        content = parts[1]
     return chunks
 
 
