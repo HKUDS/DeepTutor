@@ -646,6 +646,32 @@ def test_reviews_on_the_due_day_keep_the_daily_schedule(hours):
 
 
 @pytest.mark.parametrize(
+    "rating, days", [("again", 0.007), ("hard", 12), ("good", 25), ("easy", 32.5)]
+)
+@pytest.mark.parametrize(
+    "timestamps",
+    [
+        {"due_at": 10 * DAY, "last_review_at": None},
+        {"due_at": 10 * DAY},
+        {"last_review_at": 0},
+        {},
+    ],
+)
+def test_reviews_without_timestamps_keep_the_interval_schedule(rating, days, timestamps):
+    state = {
+        "entry_id": 1,
+        "version": 2,
+        "interval_days": 10,
+        "ease": 2.5,
+        "streak": 0,
+        "lapses": 0,
+        "review_count": 2,
+        **timestamps,
+    }
+    assert schedule(state, rating, 60 * DAY)["interval_days"] == days
+
+
+@pytest.mark.parametrize(
     ("filename", "data", "expected"),
     [
         (
