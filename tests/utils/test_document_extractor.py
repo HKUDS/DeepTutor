@@ -969,7 +969,7 @@ class TestTruncation:
 
 
 class TestExtractDocumentsFromRecords:
-    @pytest.mark.parametrize("per_doc,total", [(10, 200), (200, 10)])
+    @pytest.mark.parametrize("per_doc,total", [(10, 200), (200, 10), (10, 20), (10, 40)])
     def test_replay_keeps_original_truncation_notice(self, per_doc: int, total: int) -> None:
         limits = (200, 200, per_doc, total)
         first, records = extract_documents_from_records(
@@ -980,8 +980,95 @@ class TestExtractDocumentsFromRecords:
             [{"filename": "a.txt", "_replay_text": records[0]["extracted_text"]}],
             limits=limits,
         )
-        assert "50 chars total" in first[0]
+        expected = "41 chars total" if per_doc == 10 and total < 41 else "50 chars total"
+        assert expected in first[0]
         assert replay == first
+
+    @pytest.mark.parametrize("per_doc,total", [(100, 5), (7, 10), (3, 2), (50, 70)])
+    def test_replay_matches_fresh_limits(self, per_doc, total):
+        data = b"a" * 60 + b"... (truncated, 1234 chars total)"
+        upload = {"filename": "a.txt", "base64": base64.b64encode(data).decode()}
+        _, records = extract_documents_from_records([upload], limits=(200, 200, 100, 100))
+        saved = records[0]
+        limits = (200, 200, per_doc, total)
+        fresh, _ = extract_documents_from_records([upload], limits=limits)
+        replay, _ = extract_documents_from_records(
+            [
+                {
+                    "filename": "a.txt",
+                    "_replay_text": saved["extracted_text"],
+                    "_replay_limits": saved["extraction_limits"],
+                }
+            ],
+            limits=limits,
+        )
+        assert replay == fresh
+
+    @pytest.mark.parametrize(
+        "sizes,previous,current",
+        [
+            ([50_000], (100_000, 10_020), (10_000, 100_000)),
+            ([12_000, 11_000], (15_000, 22_000), (10_000, 21_000)),
+            ([50_000], (100_000, 10_000), (10_000, 10_010)),
+            ([50_000], (10_000, 30_000), (20_000, 10_000)),
+        ],
+    )
+    def test_replay_renders_new_notice_with_current_turn_budget(self, sizes, previous, current):
+        uploads = [
+            {"filename": "notes.txt", "base64": base64.b64encode(b"a" * size).decode()}
+            for size in sizes
+        ]
+        _, saved = extract_documents_from_records(uploads, limits=(100_000, 100_000, *previous))
+        limits = (100_000, 100_000, *current)
+        fresh, _ = extract_documents_from_records(uploads, limits=limits)
+        replay, _ = extract_documents_from_records(
+            [
+                {
+                    "filename": item["filename"],
+                    "_replay_text": item["extracted_text"],
+                    "_replay_limits": item["extraction_limits"],
+                }
+                for item in saved
+            ],
+            limits=limits,
+        )
+        assert replay == fresh
+
+    def test_replay_cannot_expand_a_saved_prefix_when_limits_increase(self):
+        upload = {"filename": "a.txt", "base64": base64.b64encode(b"abcdeXYZ").decode()}
+        first, saved = extract_documents_from_records([upload], limits=(100, 100, 10, 5))
+        replay, _ = extract_documents_from_records(
+            [
+                {
+                    "filename": "a.txt",
+                    "_replay_text": saved[0]["extracted_text"],
+                    "_replay_limits": saved[0]["extraction_limits"],
+                }
+            ],
+            limits=(100, 100, 100, 100),
+        )
+        assert replay == first
+
+    @pytest.mark.parametrize(
+        "preview", ["abcdef", "abcd... (truncated, 6 chars total; turn quota hit)"]
+    )
+    def test_legacy_zip_replay_clips_the_preview_before_the_turn_limit(self, preview):
+        replay, _ = extract_documents_from_records(
+            [{"filename": "notes.zip", "_replay_text": preview}], limits=(100, 100, 3, 5)
+        )
+        assert replay == ["[File: notes.zip]\nabc"]
+
+    def test_legacy_replay_preserves_image_notices_outside_budget(self):
+        notices = (
+            "\n[1 more embedded images in this file not attached (count/size limit)]"
+            "\n[2 embedded images from this file are attached to this message; "
+            "their numbers match the [图片 N] markers in this text]"
+        )
+        saved = "abcde... (truncated, 100 chars total)" + notices
+        replay, _ = extract_documents_from_records(
+            [{"filename": "notes.docx", "_replay_text": saved}], limits=(200, 200, 3, 100)
+        )
+        assert replay == ["[File: notes.docx]\nabc... (truncated, 100 chars total)" + notices]
 
     def test_replay_obeys_reduced_text_budget(self) -> None:
         records = [

@@ -209,22 +209,79 @@ def _ext(filename: str) -> str:
     return PurePosixPath(filename or "").suffix.lower()
 
 
-def _truncate(text: str, max_length: int) -> str:
-    if len(text) <= max_length:
-        return text
-    return text[:max_length] + f"... (truncated, {len(text)} chars total)"
+def _limit_document(text: str, original: int, per_doc: int, remaining: int | None = None) -> str:
+    # A saved prefix may be shorter than the original. Calculate the intermediate
+    # length independently, even if the turn cut through the per-document notice.
+    kept = min(original, per_doc)
+    notice = f"... (truncated, {original} chars total)" if original > kept else ""
+    length = kept + len(notice)
+    body = text[:kept] + notice
+    if remaining is not None and length > remaining:
+        return body[:remaining] + f"... (truncated, {length} chars total; turn quota hit)"
+    return body
 
 
-def _limit_replayed_text(text: str, limit: int) -> str:
-    # Stored text includes the extractor's notice beyond the character limit.
-    # Counting the notice as content would change the reported original length.
-    if len(text) > limit:
-        notice = re.search(
-            r"\.\.\. \(truncated, [0-9]{1,20} chars total(?:; turn quota hit)?\)\Z", text
+_TURN_NOTICE = re.compile(r"\.\.\. \(truncated, (\d{1,20}) chars total; turn quota hit\)\Z")
+
+
+def _limit_replayed_text(
+    text: str, saved: dict | None, per_doc: int, remaining: int, *, is_archive: bool
+) -> str:
+    if is_archive:
+        # describe_zip clips the preview itself, without a per-document notice.
+        # Only the turn limit can add a suffix to a stored ZIP preview.
+        original = len(text)
+        if saved:
+            original = saved["original"]
+            remaining = min(remaining, saved["remaining"])
+        elif (turn := _TURN_NOTICE.search(text)) and int(turn[1]) > turn.start():
+            original = int(turn[1])
+            remaining = min(remaining, turn.start())
+        return _limit_document(text, min(original, per_doc), per_doc, remaining)
+
+    if saved:
+        # Rebuild notices under today's limits whenever the saved prefix is
+        # sufficient. Otherwise retain the limit that cut off the source text.
+        needed = min(saved["original"], per_doc, remaining)
+        if needed > min(saved["per_doc"], saved["remaining"]):
+            if saved["per_doc"] <= saved["remaining"]:
+                per_doc = saved["per_doc"]
+            else:
+                remaining = saved["remaining"]
+        body = _limit_document(text, saved["original"], per_doc, remaining)
+        return body + text[saved["image_offset"] :]
+
+    # Legacy rows have only the rendered text. Separate the two possible
+    # image notices before looking for either stage of truncation.
+    body = re.sub(
+        r"\n\[\d+ embedded images from this file are attached to this message; "
+        r"their numbers match the \[图片 N\] markers in this text\]\Z",
+        "",
+        text,
+    )
+    body = re.sub(
+        r"\n\[\d+ more embedded images in this file not attached \(count/size limit\)\]\Z", "", body
+    )
+    images = text[len(body) :]
+    turn = _TURN_NOTICE.search(body)
+    if turn and int(turn[1]) > turn.start():
+        # The turn cut may have removed part of the earlier notice, including
+        # the source length. Preserve the known intermediate count.
+        prefix = body[: turn.start()]
+        suffix = prefix[per_doc:]
+        marker = "... (truncated, "
+        if not (marker.startswith(suffix) or suffix.startswith(marker)):
+            return _limit_document(prefix, int(turn[1]), per_doc, remaining) + images
+        return prefix[:remaining] + turn.group() + images
+    notice = re.search(r"\.\.\. \(truncated, (\d{1,20}) chars total\)\Z", body)
+    if notice and int(notice[1]) > notice.start():
+        return (
+            _limit_document(
+                body[: notice.start()], int(notice[1]), min(per_doc, notice.start()), remaining
+            )
+            + images
         )
-        if notice:
-            return text[: min(limit, notice.start())] + notice.group()
-    return _truncate(text, limit)
+    return _limit_document(body, len(body), per_doc, remaining) + images
 
 
 def _check_magic(ext: str, data: bytes, filename: str) -> None:
@@ -309,7 +366,7 @@ def _extract_document(
 
     if not text.strip():
         raise EmptyDocumentError(f"{filename}: no extractable text", filename=filename)
-    return (_truncate(text, max_chars) if max_chars is not None else text), images
+    return (_limit_document(text, len(text), max_chars) if max_chars is not None else text), images
 
 
 def _extract_zip(
@@ -1597,6 +1654,7 @@ def extract_documents_from_records(
     for raw in records:
         record = dict(raw)
         replay_text = record.pop("_replay_text", None)
+        replay_limits = record.pop("_replay_limits", None)
         filename = str(record.get("filename") or "")
         is_archive = _ext(filename) == ".zip"
         if not is_archive and not is_document_extension(filename):
@@ -1618,7 +1676,13 @@ def extract_documents_from_records(
                         f"[File: {filename} — skipped: total extracted-text quota exceeded]"
                     )
                 else:
-                    text = _limit_replayed_text(replay_text, min(max_chars_per_doc, remaining))
+                    text = _limit_replayed_text(
+                        replay_text,
+                        replay_limits,
+                        max_chars_per_doc,
+                        remaining,
+                        is_archive=is_archive,
+                    )
                     record["extracted_text"] = text
                     record["extracted_chars"] = len(text)
                     total_chars += len(text)
@@ -1663,7 +1727,7 @@ def extract_documents_from_records(
                     filename,
                     data,
                     max_bytes=max_file_bytes,
-                    max_chars=None if retain_markdown else max_chars_per_doc,
+                    max_chars=None,
                 )
         except DocumentExtractionError as exc:
             logger.info("Document extraction failed for %s: %s", filename, exc)
@@ -1681,18 +1745,18 @@ def extract_documents_from_records(
             updated.append(record)
             continue
 
-        if retain_markdown:
-            if len(text) <= max_chars_per_doc:
-                # Capture parser output before chat truncation and image notices.
-                record["_native_pdf_markdown"] = (sha256(data).hexdigest(), text)
-            else:
-                text = _truncate(text, max_chars_per_doc)
+        if retain_markdown and len(text) <= max_chars_per_doc:
+            record["_native_pdf_markdown"] = (sha256(data).hexdigest(), text)
 
-        if len(text) > remaining_budget:
-            text = (
-                text[:remaining_budget]
-                + f"... (truncated, {len(text)} chars total; turn quota hit)"
-            )
+        original = len(text)
+        text = _limit_document(text, original, max_chars_per_doc, remaining_budget)
+        if _ext(filename) != ".pdf":
+            record["extraction_limits"] = {
+                "original": original,
+                "per_doc": max_chars_per_doc,
+                "remaining": remaining_budget,
+                "image_offset": len(text),
+            }
 
         # Harvest embedded pictures and emit them as image-type records right
         # after the document, so vision models see what the text refers to and

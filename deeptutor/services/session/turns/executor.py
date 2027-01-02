@@ -395,7 +395,7 @@ class TurnExecutor:
                         record,
                     )
                 if index in replay_texts:
-                    record["_replay_text"] = replay_texts[index]
+                    record["_replay_text"], record["_replay_limits"] = replay_texts[index]
                 attachment_records.append(record)
 
             # Persist original bytes to the attachment store before extraction
