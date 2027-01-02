@@ -129,6 +129,7 @@ class RAGService:
         kb_name: str,
         event_sink=None,
         rewrite: bool | None = None,
+        record_memory: bool = True,
         **kwargs,
     ) -> Dict[str, Any]:
         provider = self._resolve_provider(kb_name)
@@ -242,24 +243,24 @@ class RAGService:
             )
 
             # L1 memory trace — best-effort, never blocks the search path.
-            try:
-                from deeptutor.services.memory import get_memory_store
-                from deeptutor.services.memory.trace import TraceEvent
+            if record_memory:
+                try:
+                    from deeptutor.services.memory import get_memory_store
+                    from deeptutor.services.memory.trace import TraceEvent
 
-                await get_memory_store().emit(
-                    TraceEvent.new(
-                        "kb",
-                        "query",
-                        {
-                            "query": query,
-                            "kb_name": kb_name,
-                            "answer_chars": len(answer),
-                        },
+                    await get_memory_store().emit(
+                        TraceEvent.new(
+                            "kb",
+                            "query",
+                            {
+                                "query": query,
+                                "kb_name": kb_name,
+                                "answer_chars": len(answer),
+                            },
+                        )
                     )
-                )
-            except Exception:
-                pass
-
+                except Exception:
+                    pass
             return result
 
     async def _emit_tool_event(

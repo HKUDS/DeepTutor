@@ -7,6 +7,7 @@
       "doctor",
       "init",
       "kb",
+      "mcp",
       "memory",
       "module",
       "notebook",
@@ -52,6 +53,9 @@
         "search",
         "set-default",
         "sync"
+      ],
+      "mcp": [
+        "serve"
       ],
       "memory": [
         "clear",
