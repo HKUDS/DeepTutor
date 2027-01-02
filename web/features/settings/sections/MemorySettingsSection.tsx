@@ -39,6 +39,7 @@ export default function MemorySettingsPage() {
   const { registerExtension, pendingExtensionPayload, draftRevision } =
     useSettings();
   const [error, setError] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   const [settings, setSettings] = useState<MemorySettingsDTO | null>(null);
   const [serverSnapshot, setServerSnapshot] =
     useState<MemorySettingsDTO | null>(null);
@@ -47,22 +48,32 @@ export default function MemorySettingsPage() {
     let cancelled = false;
     void apiFetch(apiUrl(EXTENSION_ENDPOINTS.memory))
       .then((res) => {
+        if (res.status === 403) {
+          if (!cancelled) {
+            setUnavailable(true);
+            setError(null);
+          }
+          return null;
+        }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json() as Promise<MemorySettingsDTO>;
       })
       .then((data) => {
-        if (cancelled) return;
+        if (cancelled || data === null) return;
         // A pending edit outlives the page it was made on; the server value is
         // the baseline dirtiness is measured against either way.
         const pending = pendingExtensionPayload("memory") as
           MemorySettingsDTO | undefined;
+        setUnavailable(false);
         setSettings(pending ?? data);
         setServerSnapshot(data);
         setError(null);
       })
       .catch((err) => {
-        if (!cancelled)
+        if (!cancelled) {
+          setUnavailable(false);
           setError(err instanceof Error ? err.message : String(err));
+        }
       });
     return () => {
       cancelled = true;
@@ -95,9 +106,10 @@ export default function MemorySettingsPage() {
   }, []);
 
   useEffect(() => {
+    if (unavailable) return;
     registerExtension("memory", { dirty, save, payload: settings });
     return () => registerExtension("memory", null);
-  }, [dirty, save, settings, registerExtension]);
+  }, [dirty, save, settings, registerExtension, unavailable]);
 
   function patch<K extends keyof MemorySettingsDTO>(
     key: K,
@@ -106,6 +118,13 @@ export default function MemorySettingsPage() {
     if (!settings) return;
     setSettings({ ...settings, [key]: { ...settings[key], ...value } });
   }
+
+  if (unavailable)
+    return (
+      <p className="text-sm text-[var(--muted-foreground)]">
+        {t("This settings page is unavailable.")}
+      </p>
+    );
 
   if (error)
     return (

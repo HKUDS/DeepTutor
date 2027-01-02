@@ -72,6 +72,7 @@ test("restricted pages stay hidden, including when searched or linked directly",
   assert.ok(!keys.includes("guardian"));
   assert.ok(!keys.includes("attachments"));
   assert.ok(!keys.includes("agent-codex"));
+  assert.ok(!keys.includes("memory"));
 });
 
 test("unrestricted accounts can migrate learning data but learner policies cannot", () => {
