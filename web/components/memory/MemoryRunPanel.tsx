@@ -111,6 +111,12 @@ export default function MemoryRunPanel({
     })();
     void (async () => {
       const res = await apiFetch(apiUrl("/api/memory/settings"));
+      // Deployment-wide budgets are admin-only; ordinary accounts still run
+      // their memory jobs with the server defaults when this read is refused.
+      if (!res.ok) {
+        setSettings(null);
+        return;
+      }
       const data = (await res.json()) as MemorySettingsDTO;
       setSettings(data);
     })();

@@ -36,6 +36,7 @@ let parked: { catalog: Catalog; extensions: Record<string, unknown> } | null
 let limits: Record<string, number>
 let locked: string[]
 let broken: Set<string>
+let forbidden: Set<string>
 
 const reply = (value: unknown, status = 200) => ({
   ok: status < 400,
@@ -78,10 +79,12 @@ beforeEach(() => {
   }
   locked = []
   broken = new Set()
+  forbidden = new Set()
   mocks.fetch.mockReset()
   mocks.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     const body = init?.body ? JSON.parse(String(init.body)) : null
+    if (forbidden.has(url)) return reply({ detail: 'Admin access required' }, 403)
     if (broken.has(url)) return reply({ detail: 'down' }, 500)
     if (url === '/api/settings')
       return reply({
@@ -189,7 +192,18 @@ it('shows ordinary users only the limit that is theirs', async () => {
   expect(await number('settings.harness.reconnect')).toHaveValue(180)
   expect(screen.queryByRole('spinbutton', { name: 'settings.harness.chatRetries' })).toBeNull()
   expect(screen.queryByRole('spinbutton', { name: 'settings.harness.connect' })).toBeNull()
+  expect(screen.queryByText('settings.modelConfig.features')).toBeNull()
   expect(mocks.fetch.mock.calls.some(([url]) => url === '/api/settings/harness')).toBe(false)
+  expect(mocks.fetch.mock.calls.some(([url]) => url === '/api/capabilities/settings')).toBe(false)
+})
+
+it('treats an admin-only capabilities response as unavailable for this account', async () => {
+  forbidden = new Set(['/api/capabilities/settings'])
+  await show()
+  expect(await number('settings.harness.reconnect')).toHaveValue(180)
+  expect(screen.queryByText("Couldn't load capability settings")).toBeNull()
+  expect(screen.queryByText('settings.modelConfig.features')).toBeNull()
+  expect(settings.draftState).toBe('clean')
 })
 
 it('keeps the other settings usable when one part fails to load', async () => {

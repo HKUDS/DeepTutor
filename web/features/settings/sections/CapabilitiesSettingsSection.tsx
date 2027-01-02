@@ -20,6 +20,7 @@ import {
   inputClass,
 } from "@/components/settings/shared";
 import { Toggle } from "@/components/settings/Toggle";
+import { useSettingsAccess } from "@/features/settings/navigation/SettingsAccessProvider";
 import { useSettings } from "@/features/settings/store/SettingsStore";
 
 // ── Shape mirrors deeptutor/services/config/capabilities_settings.py ──────
@@ -107,6 +108,7 @@ const focusesRepairTimeout = () =>
  */
 export default function CapabilitySettings({ children }: { children?: React.ReactNode }) {
   const { t } = useTranslation();
+  const { hideAdminOnly } = useSettingsAccess();
   const { registerExtension, pendingExtensionPayload, draftRevision } =
     useSettings();
   const [settings, setSettings] = useState<CapabilitiesSettingsDTO | null>(
@@ -115,11 +117,21 @@ export default function CapabilitySettings({ children }: { children?: React.Reac
   const [serverSnapshot, setServerSnapshot] =
     useState<CapabilitiesSettingsDTO | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
 
   const load = useCallback(async () => {
+    if (hideAdminOnly) return;
     try {
       const res = await apiFetch(apiUrl(EXTENSION_ENDPOINTS.capabilities));
+      if (res.status === 403) {
+        setUnavailable(true);
+        setSettings(null);
+        setServerSnapshot(null);
+        setLoadError(null);
+        return;
+      }
       if (!res.ok) {
+        setUnavailable(false);
         setLoadError(
           t(
             "Failed to load capability settings (HTTP {{status}}). Make sure the backend is running the latest build — the /api/capabilities/settings endpoint was added in this release.",
@@ -130,6 +142,7 @@ export default function CapabilitySettings({ children }: { children?: React.Reac
       }
       const data: unknown = await res.json();
       if (!isValidCapabilitiesDTO(data)) {
+        setUnavailable(false);
         setLoadError(
           t(
             "The backend returned an unexpected payload for /api/capabilities/settings. Restart the backend to pick up the latest schema.",
@@ -140,25 +153,28 @@ export default function CapabilitySettings({ children }: { children?: React.Reac
       const pending = pendingExtensionPayload("capabilities") as
         | CapabilitiesSettingsDTO
         | undefined;
+      setUnavailable(false);
       setSettings(pending ?? data);
       setServerSnapshot(data);
       setLoadError(null);
     } catch (err) {
+      setUnavailable(false);
       setLoadError(
         err instanceof Error
           ? err.message
           : t("Failed to load capability settings."),
       );
     }
-  }, [pendingExtensionPayload, t]);
+  }, [hideAdminOnly, pendingExtensionPayload, t]);
 
   useEffect(() => {
+    if (hideAdminOnly) return;
     const timer = window.setTimeout(() => {
       void load();
     }, 0);
     return () => window.clearTimeout(timer);
     // Re-read when a draft is discarded so the page drops its stale copy.
-  }, [draftRevision, load]);
+  }, [draftRevision, hideAdminOnly, load]);
 
   const dirty =
     !!settings &&
@@ -193,9 +209,10 @@ export default function CapabilitySettings({ children }: { children?: React.Reac
   }, [t]);
 
   useEffect(() => {
+    if (hideAdminOnly || unavailable) return;
     registerExtension("capabilities", { dirty, save, payload: settings });
     return () => registerExtension("capabilities", null);
-  }, [dirty, save, settings, registerExtension]);
+  }, [dirty, hideAdminOnly, save, settings, registerExtension, unavailable]);
 
   function patchChat<K extends keyof ChatBlock>(key: K, value: ChatBlock[K]) {
     if (!settings) return;
@@ -281,6 +298,8 @@ export default function CapabilitySettings({ children }: { children?: React.Reac
       },
     });
   }
+
+  if (hideAdminOnly || unavailable) return <>{children}</>;
 
   if (loadError)
     return (

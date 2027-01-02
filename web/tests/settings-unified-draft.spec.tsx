@@ -32,6 +32,15 @@ vi.mock("@/lib/api", () => ({
   apiUrl: (s: string) => s,
   apiFetch: (...args: unknown[]) => mocks.fetch(...args),
 }));
+vi.mock("@/features/settings/navigation/SettingsAccessProvider", () => ({
+  useSettingsAccess: () => ({
+    resolved: true,
+    hideAdminOnly: false,
+    showLearnerOnly: false,
+    showGuardianOnly: false,
+    showDataMigration: true,
+  }),
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mocks.push }),
 }));
