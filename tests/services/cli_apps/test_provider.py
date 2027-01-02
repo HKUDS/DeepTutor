@@ -247,7 +247,7 @@ def test_a_string_of_args_is_split_without_shell_semantics() -> None:
 
 def test_a_non_zero_exit_is_the_apps_answer_not_a_tool_failure(monkeypatch) -> None:
     """ "No results" and "that file is not valid" are normal outcomes the model
-    should read and act on; only a broken sandbox is a failure."""
+    should read and act on; only a broken sandbox or a timeout is a failure."""
     tool = build_app_tools((_install(),))[0]
 
     async def _fake_run(app, args, **kwargs):
@@ -261,6 +261,44 @@ def test_a_non_zero_exit_is_the_apps_answer_not_a_tool_failure(monkeypatch) -> N
     assert result.success is True
     assert "no scenes found" in result.content
     assert result.metadata["exit_code"] == 2
+    assert result.metadata["timed_out"] is False
+
+
+def test_a_timed_out_run_is_a_tool_failure(monkeypatch) -> None:
+    """A timeout did not produce the app's answer, even when the sandbox itself
+    stayed healthy (``error == ""``)."""
+    tool = build_app_tools((_install(),))[0]
+
+    async def _fake_run(app, args, **kwargs):
+        from deeptutor.services.sandbox.spec import ExecResult
+
+        return ExecResult(stdout="partial output", exit_code=124, timed_out=True)
+
+    monkeypatch.setattr("deeptutor.services.cli_apps.provider.run_app", _fake_run)
+    result = asyncio.run(tool.execute(args=["render"]))
+
+    assert result.success is False
+    assert result.metadata["timed_out"] is True
+    assert result.metadata["exit_code"] == 124
+    assert result.metadata["sandbox_error"] == ""
+    assert "(command timed out)" in result.content
+
+
+def test_a_non_zero_exit_code_124_without_timeout_stays_successful(monkeypatch) -> None:
+    """Timeout status comes from ``result.timed_out``, not from exit code 124."""
+    tool = build_app_tools((_install(),))[0]
+
+    async def _fake_run(app, args, **kwargs):
+        from deeptutor.services.sandbox.spec import ExecResult
+
+        return ExecResult(stdout="exit 124", exit_code=124, timed_out=False)
+
+    monkeypatch.setattr("deeptutor.services.cli_apps.provider.run_app", _fake_run)
+    result = asyncio.run(tool.execute(args=["check"]))
+
+    assert result.success is True
+    assert result.metadata["timed_out"] is False
+    assert result.metadata["exit_code"] == 124
 
 
 def test_a_broken_sandbox_is_a_failure(monkeypatch) -> None:
