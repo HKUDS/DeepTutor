@@ -93,8 +93,11 @@ def transfer_sessions(
                     ).fetchone()
                     if existing and dict(existing) == dict(row):
                         continue
+                # Copying the mistakes made the target's capture trigger seed a
+                # new review state; the learner's own state replaces it.
+                replace = "OR REPLACE " if table == "practice_review_state" else ""
                 conn.execute(
-                    f'INSERT INTO target."{table}" ({column_sql}) VALUES ({placeholders})',  # nosec B608 - fixed tables and local schema; values bound
+                    f'INSERT {replace}INTO target."{table}" ({column_sql}) VALUES ({placeholders})',  # nosec B608 - fixed tables and local schema; values bound
                     tuple(values[name] for name in insert_columns),
                 )
                 if table == "turn_events":
@@ -163,6 +166,14 @@ def _transfer_tables(selected: str):
             f"entry_id IN (SELECT id FROM main.notebook_entries WHERE session_id IN ({selected}))",  # nosec B608 - fixed tables and local schema; values bound
         ),
         ("assessment_attempts", f"session_id IN ({selected})"),
+        (
+            "practice_review_state",
+            f"entry_id IN (SELECT id FROM main.notebook_entries WHERE session_id IN ({selected}))",  # nosec B608 - fixed tables and local schema; values bound
+        ),
+        (
+            "practice_review_events",
+            f"entry_id IN (SELECT id FROM main.notebook_entries WHERE session_id IN ({selected}))",  # nosec B608 - fixed tables and local schema; values bound
+        ),
     ]
 
 
@@ -172,10 +183,7 @@ def _conflicts(conn, selected: str) -> list[str]:
         target_info = conn.execute(f'PRAGMA target.table_info("{table}")').fetchall()
         if not target_info:
             continue
-        if (
-            table == "turn_submissions"
-            and not conn.execute('PRAGMA main.table_info("turn_submissions")').fetchall()
-        ):
+        if not conn.execute(f'PRAGMA main.table_info("{table}")').fetchall():
             # The preview can read a source written before this table existed.
             continue
         keys = (
