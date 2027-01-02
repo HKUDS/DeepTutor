@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from deeptutor.services.web_source.html_extractor import extract_article_markdown
+from deeptutor.services.web_source.html_extractor import extract_article_markdown, extract_headings
 from deeptutor.services.web_source.markdown import strip_leading_snapshot_provenance
 from deeptutor.services.web_source.snapshot_assets import (
     SnapshotAsset,
@@ -194,6 +194,18 @@ def test_html_extractor_reads_line_wrappers_once(code: str, expected: str) -> No
     _, markdown = extract_article_markdown(f"<main><h1>Doc</h1><pre>{code}</pre></main>")
 
     assert markdown == f"# Doc\n\n```\n{expected}\n```"
+
+
+@pytest.mark.parametrize("inner", ["```", "````"])
+def test_html_extractor_keeps_markdown_examples_out_of_the_outline(inner: str) -> None:
+    example = f"{inner}python\n# Example comment\n{inner}"
+    _, markdown = extract_article_markdown(
+        f'<main><h1>Doc</h1><pre data-language="md">{example}</pre><h2>Next</h2></main>'
+    )
+
+    assert [heading["text"] for heading in extract_headings(markdown)] == ["Doc", "Next"]
+    outer = inner + "`"
+    assert f"{outer}md\n{example}\n{outer}" in markdown
 
 
 def test_html_extractor_keeps_data_tables_that_contain_code() -> None:
