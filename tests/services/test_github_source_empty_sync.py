@@ -148,3 +148,30 @@ async def test_incremental_sync_without_matching_changes_still_succeeds(
     assert guide.read_bytes() == b"# Existing guide\n"
     assert downloads == []
     assert indexed == []
+
+
+@pytest.mark.asyncio
+async def test_first_sync_uses_one_commit_when_branch_moves(tmp_path: Path, sync_setup) -> None:
+    manager, indexed = sync_setup
+    source = manager.get_github_sources("kb")[0]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/commits/main"):
+            return httpx.Response(200, json={"sha": "snapshot"})
+        if "/git/trees/" in path:
+            # The branch no longer contains the guide after the initial lookup.
+            tree = [{"path": "docs/guide.md", "type": "blob", "sha": "blob"}]
+            return httpx.Response(200, json={"tree": tree if path.endswith("/snapshot") else []})
+        if path == "/owner/repo/snapshot/docs/guide.md":
+            return httpx.Response(200, content=b"# Guide\n")
+        raise AssertionError(f"Unexpected request: {request.url}")
+
+    client = GitHubClient(
+        client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(respond))
+    )
+    result = await sync_module.sync_source("kb", source, base_dir=str(tmp_path), client=client)
+
+    assert result.ok, result.error
+    assert indexed == [str(tmp_path / "kb" / "raw" / "guide.md")]
+    assert manager.get_github_sources("kb")[0]["last_synced_sha"] == "snapshot"

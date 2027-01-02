@@ -944,7 +944,8 @@ async def _full_sync_fetch(
     latest_sha,
 ) -> _SyncFetchOutcome:
     text_exts, parser_exts = _supported_sync_extension_sets()
-    tree = await client.get_tree(repo, branch, path_prefix=path_prefix, glob=glob)
+    # List and download the same snapshot even if the branch advances.
+    tree = await client.get_tree(repo, latest_sha, path_prefix=path_prefix, glob=glob)
     warnings: list[str] = []
     truncated = bool(getattr(client, "last_tree_truncated", False))
     if truncated:
