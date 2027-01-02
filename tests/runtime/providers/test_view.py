@@ -9,7 +9,7 @@ import pytest
 
 from deeptutor.core.tool_protocol import BaseTool, ToolDefinition, ToolResult
 from deeptutor.runtime.providers.scope import ToolScope
-from deeptutor.runtime.providers.view import build_tool_view
+from deeptutor.runtime.providers.view import build_tool_view, degraded_tool_view
 from deeptutor.runtime.registry.scoped_registry import ScopedToolRegistry
 from deeptutor.runtime.registry.tool_registry import ToolRegistry
 
@@ -158,6 +158,34 @@ async def test_a_failing_provider_degrades_instead_of_killing_the_turn(
     assert view.pool == ()
     assert isinstance(view.registry, ScopedToolRegistry)
     assert not (await view.registry.execute("mcp_gh_search")).success
+
+
+@pytest.mark.asyncio
+async def test_a_failing_provider_preserves_overlay_tools_and_refusal_message(
+    registry, monkeypatch
+) -> None:
+    def _boom() -> Any:
+        raise RuntimeError("mcp is down")
+
+    monkeypatch.setattr("deeptutor.services.mcp.get_mcp_manager", _boom)
+    overlay = _McpTool("pageindex_cloud_get_page_content", PAGEINDEX)
+    overlay.provider_kind = PAGEINDEX
+    refusal_copy = "该工具在本次对话中不可用。"
+
+    view = await build_tool_view(
+        base_registry=registry,
+        scope=ToolScope(session_id="s"),
+        refusal_message=refusal_copy,
+        overlay_tools=(overlay,),
+        preloaded_names=[overlay.name],
+    )
+    assert view.loader is None
+    assert view.pool == ()
+    assert view.registry.get(overlay.name) is overlay
+    assert (await view.registry.execute(overlay.name)).success is True
+    refused = await view.registry.execute("mcp_gh_search")
+    assert refused.success is False
+    assert refused.content == refusal_copy
 
 
 @pytest.mark.asyncio
@@ -329,6 +357,101 @@ async def test_workspace_can_disable_owned_mcp_without_grant_escalation(registry
     )
     assert not disabled.pool
     assert not (await disabled.registry.execute("mcp_gh_search")).success
+
+
+@pytest.mark.asyncio
+async def test_degraded_path_drops_overlaid_provider_tools_but_keeps_resource_overlays(
+    registry, monkeypatch
+) -> None:
+    """An MCP/CLI tool must never sneak in through the fallback overlay path."""
+
+    def _boom() -> Any:
+        raise RuntimeError("mcp is down")
+
+    monkeypatch.setattr("deeptutor.services.mcp.get_mcp_manager", _boom)
+    resource = _McpTool("pageindex_cloud_get_page_content", PAGEINDEX)
+    resource.provider_kind = PAGEINDEX
+    overlaid_mcp = _McpTool("mcp_overlaid", "gh")  # provider_kind == "mcp"
+
+    view = await build_tool_view(
+        base_registry=registry,
+        scope=ToolScope(session_id="s"),
+        overlay_tools=(resource, overlaid_mcp),
+    )
+    assert view.registry.get(resource.name) is resource
+    assert (await view.registry.execute(resource.name)).success is True
+    assert view.registry.get(overlaid_mcp.name) is None
+    assert overlaid_mcp.name not in view.registry.list_tools()
+    assert not (await view.registry.execute("mcp_gh_search")).success
+
+
+@pytest.mark.asyncio
+async def test_degraded_path_never_raises_when_scoped_registry_construction_fails(
+    registry, monkeypatch
+) -> None:
+    def _boom() -> Any:
+        raise RuntimeError("mcp is down")
+
+    def _registry_boom(**_kwargs: Any) -> Any:
+        raise RuntimeError("registry broken")
+
+    monkeypatch.setattr("deeptutor.services.mcp.get_mcp_manager", _boom)
+    monkeypatch.setattr("deeptutor.runtime.providers.view.ScopedToolRegistry", _registry_boom)
+    refusal_copy = "该工具在本次对话中不可用。"
+
+    view = await build_tool_view(
+        base_registry=registry,
+        scope=ToolScope(session_id="s"),
+        refusal_message=refusal_copy,
+        overlay_tools=(_McpTool("pageindex_tool", PAGEINDEX),),
+    )
+    assert view.loader is None
+    assert view.pool == ()
+    refused = await view.registry.execute("mcp_gh_search")
+    assert refused.success is False
+    assert refused.content == refusal_copy
+    assert view.registry.list_tools() == []
+
+
+@pytest.mark.asyncio
+async def test_degraded_path_skips_overlay_tools_with_unreadable_names(
+    registry, monkeypatch
+) -> None:
+    class _BrokenNameOverlay(_McpTool):
+        @property
+        def name(self) -> str:
+            raise RuntimeError("bad name")
+
+    def _boom() -> Any:
+        raise RuntimeError("mcp is down")
+
+    monkeypatch.setattr("deeptutor.services.mcp.get_mcp_manager", _boom)
+    good = _McpTool("pageindex_good", PAGEINDEX)
+    good.provider_kind = PAGEINDEX
+    bad = _BrokenNameOverlay("pageindex_bad", PAGEINDEX)
+
+    view = await build_tool_view(
+        base_registry=registry,
+        scope=ToolScope(session_id="s"),
+        overlay_tools=(bad, good),
+    )
+    assert view.registry.get(good.name) is good
+    assert (await view.registry.execute(good.name)).success is True
+
+
+def test_degraded_tool_view_tolerates_broken_overlay_iterables(registry) -> None:
+    def _broken_overlay():
+        yield _McpTool("pageindex_tool", PAGEINDEX)
+        raise RuntimeError("iteration failed")
+
+    view = degraded_tool_view(
+        base_registry=registry,
+        overlay_tools=_broken_overlay(),
+        refusal_message="unavailable",
+    )
+    assert view.loader is None
+    assert view.pool == ()
+    assert view.registry.list_tools() == []
 
 
 class _StatusManager(_FakeManager):

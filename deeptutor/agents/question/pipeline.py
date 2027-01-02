@@ -39,8 +39,12 @@ from typing import TYPE_CHECKING, Any
 
 from deeptutor.agents._shared.capability_result import emit_capability_result
 from deeptutor.agents._shared.tool_composition import (
+    PARTNER_BUILTIN_TOOL_NAMES,
+    PARTNER_SUPPRESSED_TOOLS,
     ToolMountFlags,
     compose_enabled_tools,
+    current_owner_id,
+    current_user_id,
     default_optional_tools,
     user_has_memory,
     user_has_notebooks,
@@ -52,6 +56,7 @@ from deeptutor.agents._shared.tool_runtime import (
     fallback_task_dir_from_metadata,
 )
 from deeptutor.core.context import Attachment, UnifiedContext
+from deeptutor.core.tool_protocol import ToolLookup
 from deeptutor.core.trace import (
     build_trace_metadata,
     derive_trace_metadata,
@@ -78,6 +83,16 @@ from deeptutor.runtime.agentic.tool_dispatch import (
     tool_error_message_factory,
 )
 from deeptutor.runtime.agentic.usage import record_streamed_usage
+from deeptutor.runtime.providers.scope import ToolScope
+from deeptutor.runtime.providers.view import (
+    ProviderToolView,
+    build_tool_view,
+    degraded_tool_view,
+)
+from deeptutor.runtime.registry.deferred_tools import (
+    DeferredToolLoader,
+    render_deferred_tools_manifest,
+)
 from deeptutor.runtime.registry.tool_registry import get_tool_registry
 from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.services.config import parse_language
@@ -594,6 +609,10 @@ class QuestionPipeline:
         )
 
         self.registry = get_tool_registry()
+        self._tool_view: ProviderToolView | None = None
+        self._deferred_loader: DeferredToolLoader | None = None
+        self._admitted_tool_order: list[str] = []
+        self._last_live_schemas: list[dict[str, Any]] | None = None
         self.usage = UsageTracker(model=self.model)
         self._optional_tools = default_optional_tools()
         self._temperature = 0.4
@@ -660,6 +679,7 @@ class QuestionPipeline:
 
         try:
             await self._prepare_pageindex_tools(context.knowledge_bases)
+            await self._prepare_deferred_tools(context)
             return await self._run_inner(
                 context=context,
                 user_message=user_message,
@@ -837,6 +857,9 @@ class QuestionPipeline:
             tool_list=self._tool_list_text(context),
             num_questions=num_questions,
         )
+        deferred_manifest = self._deferred_tools_manifest(context)
+        if deferred_manifest:
+            system_prompt = f"{system_prompt}\n\n{deferred_manifest}"
         from deeptutor.agents._shared.workspace_prompt import (
             workspace_system_note,
             workspace_turn_note,
@@ -1106,6 +1129,9 @@ class QuestionPipeline:
             kb_note=self._kb_system_note(),
             tool_list=self._tool_list_text(context),
         )
+        deferred_manifest = self._deferred_tools_manifest(context)
+        if deferred_manifest:
+            system_prompt = f"{system_prompt}\n\n{deferred_manifest}"
         system_prompt = append_language_directive(system_prompt, self.language)
         user_prompt = self._t(
             "quiz_step.user_template",
@@ -2126,6 +2152,181 @@ class QuestionPipeline:
     # ------------------------------------------------------------------
     # Tool integration (mirrors chat's policy)
     # ------------------------------------------------------------------
+    @property
+    def tool_lookup(self) -> ToolLookup:
+        """Registry this turn resolves and dispatches tools through.
+
+        Returns the per-turn scoped view once :meth:`_prepare_deferred_tools`
+        has resolved it, falling back to the PageIndex overlay or the base
+        process registry when a caller or test skips preparation.
+        """
+        view = getattr(self, "_tool_view", None)
+        if view is not None:
+            return view.registry
+        tool_context = getattr(self, "_pageindex_tool_context", None)
+        if isinstance(tool_context, dict):
+            if tool_context:
+                return next(reversed(tool_context.values())).registry
+            return self.registry
+        if tool_context is not None:
+            return tool_context.registry
+        return self.registry
+
+    def _attached_rag_kbs(self) -> list[str]:
+        rag_kbs = getattr(self, "_rag_kbs", None)
+        if rag_kbs is not None:
+            return list(rag_kbs)
+        kb_name = getattr(self, "kb_name", None)
+        if kb_name and not getattr(self, "_pageindex_tool_context", None):
+            return [kb_name]
+        return []
+
+    def _pageindex_tools(self) -> tuple[Any, ...]:
+        """All PageIndex SDK tools prepared across attached PageIndex KBs."""
+        tool_context = getattr(self, "_pageindex_tool_context", None)
+        if not tool_context:
+            return ()
+        bundles = tool_context.values() if isinstance(tool_context, dict) else (tool_context,)
+        tools: list[Any] = []
+        for bundle in bundles:
+            try:
+                tools.extend(bundle.tools)
+            except Exception:
+                logger.warning(
+                    "pageindex tool context unavailable; continuing without", exc_info=True
+                )
+        return tuple(tools)
+
+    @staticmethod
+    def _is_partner_turn(context: UnifiedContext) -> bool:
+        return str((context.metadata or {}).get("source") or "") == "partner"
+
+    @staticmethod
+    def _current_user_id() -> str:
+        return current_user_id()
+
+    @staticmethod
+    def _current_owner_id() -> str:
+        return current_owner_id()
+
+    def _tool_scope(self, context: UnifiedContext) -> ToolScope:
+        """Per-turn policy inputs for the external-provider layer."""
+        from deeptutor.services.workspace.resources import current_resources
+
+        selected_mcp = current_resources().mcp
+        raw_filter = (context.metadata or {}).get("mcp_tools_filter")
+        return ToolScope(
+            owner_id=self._current_owner_id(),
+            workspace_mcp=frozenset(selected_mcp) if selected_mcp is not None else None,
+            is_partner=self._is_partner_turn(context),
+            session_id=context.session_id,
+            caller_whitelist=(
+                frozenset(str(name) for name in raw_filter)
+                if isinstance(raw_filter, list)
+                else None
+            ),
+            exclusive_capability=self._exclusive_capability_active(context),
+        )
+
+    @staticmethod
+    def _exclusive_capability_active(context: UnifiedContext) -> bool:
+        """True when a knowledge capability owns the turn (replaces the surface).
+
+        Delegates to ``AgenticLoopPipeline._exclusive_capability_active`` so
+        quiz and chat share the exact same exclusive-capability policy.
+        """
+        from deeptutor.agents.loop.pipeline import AgenticLoopPipeline
+
+        return AgenticLoopPipeline._exclusive_capability_active(context)
+
+    async def _prepare_deferred_tools(self, context: UnifiedContext) -> None:
+        """Resolve this turn's external-provider (MCP / CLI) tool surface.
+
+        Mirrors ``AgenticLoopPipeline._prepare_deferred_tools`` so the quiz
+        pipeline shares the exact same authorization, workspace MCP selection,
+        scoped registry enforcement, and ``load_tools`` progressive-disclosure
+        loader.
+        """
+        pageindex_tools = self._pageindex_tools()
+        refusal_message = self._t(
+            "notices.tool_not_available",
+            default=(
+                "This tool is not available in this conversation. Only "
+                "the tools listed in the prompt can be called."
+            ),
+        )
+        if not can_use_native_tool_calling(
+            binding=getattr(self, "binding", "") or "",
+            model=getattr(self, "model", None),
+        ):
+            # A non-native model cannot call provider tools at all, so skip
+            # connecting MCP servers / owner scopes purely to discard them.
+            view = self._fallback_tool_view(pageindex_tools, refusal_message)
+        else:
+            try:
+                view = await build_tool_view(
+                    base_registry=self.registry,
+                    scope=self._tool_scope(context),
+                    language=self.language,
+                    refusal_message=refusal_message,
+                    overlay_tools=pageindex_tools,
+                    preloaded_names=[tool.name for tool in pageindex_tools],
+                )
+            except Exception:
+                logger.warning("deferred-tool preparation failed", exc_info=True)
+                view = self._fallback_tool_view(pageindex_tools, refusal_message)
+        self._tool_view = view
+        self._deferred_loader = view.loader
+        self._admitted_tool_order = []
+        self._last_live_schemas = None
+
+    def _fallback_tool_view(
+        self,
+        overlay_tools: tuple[Any, ...],
+        refusal_message: str,
+    ) -> ProviderToolView:
+        """Fail-closed view that still keeps resource-bound overlay tools."""
+        return degraded_tool_view(
+            base_registry=self.registry,
+            overlay_tools=overlay_tools,
+            refusal_message=refusal_message,
+        )
+
+    def _deferred_provider_pool(self) -> list[Any]:
+        view = getattr(self, "_tool_view", None)
+        if view is None:
+            return []
+        return [tool for tool in view.pool if getattr(tool, "provider_kind", "") != "pageindex"]
+
+    def _has_deferred_tools(self, context: UnifiedContext | None = None) -> bool:
+        if getattr(self, "_deferred_loader", None) is None:
+            return False
+        if context is not None and self._exclusive_capability_active(context):
+            return False  # The capability owns the surface; no catalog is shown.
+        if not can_use_native_tool_calling(
+            binding=getattr(self, "binding", "") or "",
+            model=getattr(self, "model", None),
+        ):
+            return False
+        lookup_get = getattr(self.tool_lookup, "get", None)
+        if not callable(lookup_get) or lookup_get("load_tools") is None:
+            return False
+        return bool(self._deferred_provider_pool())
+
+    def _deferred_tools_manifest(self, context: UnifiedContext) -> str:
+        if not self._has_deferred_tools(context):
+            return ""
+        allowed_builtins = context.allowed_builtin_tools
+        if allowed_builtins is not None and "load_tools" not in allowed_builtins:
+            return ""
+        view = getattr(self, "_tool_view", None)
+        if view is None:
+            return ""
+        provider_pool = self._deferred_provider_pool()
+        if len(provider_pool) == len(view.pool):
+            return view.manifest
+        return render_deferred_tools_manifest(provider_pool, language=self.language)
+
     async def _prepare_pageindex_tools(self, knowledge_bases: list[str] | None = None) -> None:
         """Partition each attached reference once, keeping workspace-qualified IDs intact."""
         from deeptutor.modules.catalog import require_module
@@ -2142,11 +2343,12 @@ class QuestionPipeline:
             build_pageindex_tool_context,
         )
 
-        contexts = {}
+        contexts: dict[str, PageIndexToolContext] = {}
+        chained_registry: ToolLookup = self.registry
         for name in selected:
             tool_context = await build_pageindex_tool_context(
                 name,
-                base_registry=self.registry,
+                base_registry=chained_registry,
                 # Two Cloud KBs expose the same SDK method names. Give each
                 # its own binding so source metadata stays with its library.
                 namespace=f"kb{len(contexts) + 1}_" if contexts else "",
@@ -2155,32 +2357,39 @@ class QuestionPipeline:
                 self._rag_kbs.append(name)
             else:
                 contexts[name] = tool_context
-                self.registry = tool_context.registry
+                chained_registry = tool_context.registry
         self._pageindex_tool_context = contexts or None
 
     def _pageindex_tool_names(self) -> list[str]:
-        return [
-            tool.name
-            for bundle in (self._pageindex_tool_context or {}).values()
-            for tool in bundle.tools
-        ]
+        return [tool.name for tool in self._pageindex_tools()]
 
     def _mount_flags(self, context: UnifiedContext) -> ToolMountFlags:
         return ToolMountFlags(
-            has_kb=bool(self._rag_kbs),
+            has_kb=bool(self._attached_rag_kbs()),
             has_sources=bool(self._source_index(context)),
             has_memory=user_has_memory(),
             has_notebooks=user_has_notebooks(),
             has_question_bank=user_has_question_bank(),
+            has_deferred_tools=self._has_deferred_tools(context),
             has_exec=exec_capability_available(),
         )
 
     def _resolved_tools(self, context: UnifiedContext) -> list[str]:
+        is_partner = self._is_partner_turn(context)
         names = compose_enabled_tools(
-            registry=self.registry,
+            registry=self.tool_lookup,
             requested_tools=self.enabled_tools,
             optional_whitelist=self._optional_tools,
             mount_flags=self._mount_flags(context),
+            builtin_whitelist=(
+                set(context.allowed_builtin_tools)
+                if context.allowed_builtin_tools is not None
+                else None
+            ),
+            # Partners get the partner_* memory/history tools force-mounted and
+            # chat's read_memory/write_memory suppressed, exactly as in chat.
+            forced=PARTNER_BUILTIN_TOOL_NAMES if is_partner else (),
+            suppressed=PARTNER_SUPPRESSED_TOOLS if is_partner else (),
         )
         resolved = list(dict.fromkeys([*names, *self._pageindex_tool_names()]))
         return drop_unconfigured_generation_tools(resolved)
@@ -2190,12 +2399,54 @@ class QuestionPipeline:
         model actually supports it and (b) we have at least one tool to
         mount. Returning True with no tools would make the model improvise
         text-based "tool calls" since the prompt still mentions tools."""
-        return bool(self._resolved_tools(context)) and can_use_native_tool_calling(
-            binding=self.binding, model=self.model
+        loader = getattr(self, "_deferred_loader", None)
+        has_tools = bool(self._resolved_tools(context)) or bool(
+            loader is not None and loader.loaded_names
         )
+        return has_tools and can_use_native_tool_calling(binding=self.binding, model=self.model)
+
+    @staticmethod
+    def _schema_tool_name(schema: Any) -> str:
+        if not isinstance(schema, dict):
+            return ""
+        function = schema.get("function")
+        if not isinstance(function, dict):
+            return ""
+        return str(function.get("name") or "")
+
+    def _attach_deferred_schemas(self, tool_schemas: list[dict[str, Any]]) -> None:
+        """Append already-loaded deferred schemas, keep prior order, and bind live list."""
+        view = getattr(self, "_tool_view", None)
+        if view is None or view.loader is None:
+            return
+        admitted: list[str] = list(getattr(self, "_admitted_tool_order", None) or ())
+        admitted_set = set(admitted)
+        for schema in getattr(self, "_last_live_schemas", None) or ():
+            name = self._schema_tool_name(schema)
+            if name and name not in admitted_set:
+                admitted.append(name)
+                admitted_set.add(name)
+        existing = {name for schema in tool_schemas if (name := self._schema_tool_name(schema))}
+        for schema in view.loader.initial_schemas():
+            name = self._schema_tool_name(schema)
+            if name and name not in existing:
+                tool_schemas.append(schema)
+                existing.add(name)
+        if admitted:
+            order = {name: idx for idx, name in enumerate(admitted)}
+            tool_schemas.sort(key=lambda item: order.get(self._schema_tool_name(item), len(order)))
+        for schema in tool_schemas:
+            name = self._schema_tool_name(schema)
+            if name and name not in admitted_set:
+                admitted.append(name)
+                admitted_set.add(name)
+        self._admitted_tool_order = admitted
+        self._last_live_schemas = tool_schemas
+        view.loader.bind_live_schemas(tool_schemas)
 
     def _build_llm_tool_schemas(self, context: UnifiedContext) -> list[dict[str, Any]]:
-        schemas = self.registry.build_openai_schemas(self._resolved_tools(context))
+        schemas = self.tool_lookup.build_openai_schemas(self._resolved_tools(context))
+        rag_kbs = self._attached_rag_kbs()
         source_ids = sorted((self._source_index(context) or {}).keys())
         for schema in schemas:
             function = schema.get("function") if isinstance(schema, dict) else None
@@ -2210,13 +2461,14 @@ class QuestionPipeline:
                 if name == "rag" and isinstance(properties.get("query"), dict):
                     properties["query"].setdefault("minLength", 1)
                 kb_schema = properties.get("kb_name")
-                if isinstance(kb_schema, dict) and self._rag_kbs:
-                    kb_schema["enum"] = self._rag_kbs
+                if isinstance(kb_schema, dict) and rag_kbs:
+                    kb_schema["enum"] = rag_kbs
             if name == "read_source" and isinstance(properties, dict):
                 sid_schema = properties.get("source_id")
                 if isinstance(sid_schema, dict) and source_ids:
                     sid_schema["enum"] = source_ids
             parameters["additionalProperties"] = False
+        self._attach_deferred_schemas(schemas)
         return schemas
 
     def _augment_tool_kwargs(
@@ -2236,19 +2488,23 @@ class QuestionPipeline:
             args,
             context,
             fallback_task_dir=task_dir,
+            sandbox_user_id=self._current_user_id(),
         )
         if tool_name in _KB_TOOLS:
             # The schema guides a model, but only the runtime can enforce the
             # turn's scope. An ambiguous call must not silently read KB #1.
-            kwargs["_attached_kb_names"] = self._rag_kbs
-            if len(self._rag_kbs) == 1:
-                kwargs.setdefault("kb_name", self._rag_kbs[0])
+            rag_kbs = self._attached_rag_kbs()
+            kwargs["_attached_kb_names"] = rag_kbs
+            if len(rag_kbs) == 1:
+                kwargs.setdefault("kb_name", rag_kbs[0])
             if tool_name == "rag":
                 # Only the server may resolve the chosen reference to an
                 # on-disk root and a bound retrieval provider.
                 kwargs.pop("kb_base_dir", None)
                 kwargs.pop("provider", None)
                 kwargs.setdefault("mode", "hybrid")
+        elif tool_name == "load_tools":
+            kwargs["_tool_loader"] = getattr(self, "_deferred_loader", None)
         elif tool_name in {"reason", "brainstorm"}:
             kwargs.setdefault("context", context.user_message)
         elif tool_name == "web_search":
@@ -2290,7 +2546,7 @@ class QuestionPipeline:
         return idx if isinstance(idx, dict) and idx else {}
 
     def _tool_list_text(self, context: UnifiedContext) -> str:
-        text = self.registry.build_prompt_text(
+        text = self.tool_lookup.build_prompt_text(
             self._resolved_tools(context),
             format="list_with_usage",
             language=self.language,
@@ -2302,14 +2558,23 @@ class QuestionPipeline:
 
     def _kb_system_note(self) -> str:
         notes = []
-        if self._rag_kbs:
-            names = ", ".join(repr(name) for name in self._rag_kbs)
+        rag_kbs = self._attached_rag_kbs()
+        if rag_kbs:
+            names = ", ".join(repr(name) for name in rag_kbs)
             notes.append(
                 f"已挂载知识库：{names}。调用 rag 时，每次从中选一个名称填入 kb_name。"
                 if self.language == "zh"
                 else f"Attached knowledge bases: {names}. Use one of these names as kb_name per rag call."
             )
-        for name, tool_context in (self._pageindex_tool_context or {}).items():
+        pageindex_contexts = getattr(self, "_pageindex_tool_context", None)
+        pageindex_items = (
+            list(pageindex_contexts.items())
+            if isinstance(pageindex_contexts, dict)
+            else [(self.kb_name or "pageindex", pageindex_contexts)]
+            if pageindex_contexts is not None
+            else []
+        )
+        for name, tool_context in pageindex_items:
             docs = (
                 "; ".join(
                     f"{document} (doc_id: {doc_id})"
@@ -2335,7 +2600,7 @@ class QuestionPipeline:
                         else ""
                     )
                 )
-        if len(self._rag_kbs) + len(self._pageindex_tool_context or {}) > 1:
+        if len(rag_kbs) + len(pageindex_items) > 1:
             notes.append(
                 "按用户指定的范围取材，默认并行检索每个相关知识库，综合各库的有效证据出题。"
                 if self.language == "zh"
@@ -2667,7 +2932,7 @@ class _BaseLoopHost:
             source=SOURCE,
             stage=self._stage,
             iteration_index=iteration,
-            registry=self._pipeline.registry,
+            registry=self._pipeline.tool_lookup,
             kwarg_augmenter=self._pipeline._augment_tool_kwargs,
             retrieve_meta_factory=lambda meta, tn, ta: self._pipeline._retrieve_trace_metadata(
                 meta, tool_name=tn, tool_args=ta
@@ -2746,7 +3011,7 @@ class _ExploreLoopHost(_BaseLoopHost):
         # human-readable tool label.
         name_by_id: dict[str, str] = {}
         for tc in tool_calls:
-            tc_id = tc.get("id") or ""
+            tc_id = str(tc.get("id") or "").strip()
             if tc_id:
                 name_by_id[tc_id] = str(tc.get("name") or "tool")
 
@@ -2754,14 +3019,21 @@ class _ExploreLoopHost(_BaseLoopHost):
         for message in outcome.tool_messages:
             new_message = dict(message)
             tc_id = str(message.get("tool_call_id") or "")
+            tc_id_stripped = tc_id.strip()
             status = outcome.tool_call_statuses.get(tc_id)
             if status is None:
-                status = outcome.tool_call_statuses.get(tc_id.strip())
+                status = outcome.tool_call_statuses.get(tc_id_stripped)
             if status in _NON_SUMMARIZABLE_TOOL_STATUSES:
                 summarized.append(new_message)
                 continue
+            tool_name = str(message.get("name") or name_by_id.get(tc_id_stripped) or "tool")
+            # ``load_tools`` returns a short control confirmation with exact
+            # loaded tool names; summarizing it adds an extra LLM round and
+            # risks paraphrasing those names.
+            if tool_name == "load_tools":
+                summarized.append(new_message)
+                continue
             content = str(message.get("content") or "")
-            tool_name = str(message.get("name") or name_by_id.get(tc_id) or "tool")
             summary = await self._pipeline._summarize_tool_result(
                 tool_name=tool_name,
                 tool_result=content,

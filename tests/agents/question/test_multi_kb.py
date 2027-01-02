@@ -204,7 +204,7 @@ def test_pageindex_bindings_are_distinct_and_excluded_from_rag(monkeypatch, name
     assert len(set(page_tools)) == len(indices)
     for name, tool in zip(indices, page_tools, strict=True):
         assert tool in note and f"doc-{name}" in note
-        result = asyncio.run(pipeline.registry.execute(tool))
+        result = asyncio.run(pipeline.tool_lookup.execute(tool))
         assert result.sources[0]["kb_name"] == name
         assert result.sources[0]["doc_id"] == f"doc-{name}"
 
