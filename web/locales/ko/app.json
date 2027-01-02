@@ -1769,5 +1769,7 @@
   "Same type, options and answer · Text similarity {{score}}%": "유형, 선택지 및 정답 일치 · 문장 유사도 {{score}}%",
   "Ask for feedback": "피드백 요청",
   "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "문제, 모범 답안, 내 답변을 AI 튜터에게 보냅니다. 직접 평가해야 복습이 기록됩니다.",
-  "Feedback unavailable. You can still rate your recall.": "피드백을 받을 수 없습니다. 직접 평가는 계속할 수 있습니다."
+  "Feedback unavailable. You can still rate your recall.": "피드백을 받을 수 없습니다. 직접 평가는 계속할 수 있습니다.",
+  "bankImport.restoreResults": "문제 은행과 풀이 결과",
+  "bankImport.restoreHint": "DeepTutor 내보내기 파일에서 답안, 채점 결과, 해결 상태 및 날짜를 복원합니다. 기존 성적은 유지되며 복습 일정은 새로 설정됩니다."
 }

@@ -7586,5 +7586,7 @@
   "Same type, options and answer · Text similarity {{score}}%": "Same type, options and answer · Text similarity {{score}}%",
   "Ask for feedback": "Ask for feedback",
   "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.",
-  "Feedback unavailable. You can still rate your recall.": "Feedback unavailable. You can still rate your recall."
+  "Feedback unavailable. You can still rate your recall.": "Feedback unavailable. You can still rate your recall.",
+  "bankImport.restoreResults": "Question Bank with results",
+  "bankImport.restoreHint": "Restore answers, grades, resolved status and dates from a DeepTutor export. Existing grades stay unchanged. Review schedules start fresh."
 }

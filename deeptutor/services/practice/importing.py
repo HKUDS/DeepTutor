@@ -6,9 +6,12 @@ import csv
 import hashlib
 import io
 import json
+import math
 from pathlib import Path
 import re
 import zipfile
+
+from deeptutor.core.assessment import ASSESSMENT_RESULTS
 
 from .exam_import import EXAM_EXTENSIONS, parse_exam
 
@@ -330,7 +333,36 @@ def question_identity(question: dict) -> str:
     ).hexdigest()
 
 
-def preview(data: bytes, filename: str, *, skip_invalid: bool = False) -> dict:
+def _practice_result(row: dict) -> dict:
+    """Validate the exported snapshot only when the learner explicitly opts in."""
+
+    def flag(key: str) -> bool:
+        value = _cell(row.get(key)).lower()
+        if value not in {"true", "false", "1", "0"}:
+            raise ValueError(f"Missing or invalid {key} in exported results")
+        return value in {"true", "1"}
+
+    correct = flag("is_correct")
+    result = _cell(row.get("result")) or ("correct" if correct else "incorrect")
+    if result not in ASSESSMENT_RESULTS or correct != (result == "correct"):
+        raise ValueError("The exported result and is_correct fields disagree")
+    try:
+        created = float(_cell(row.get("created_at")))
+    except ValueError as exc:
+        raise ValueError("Expected a creation time in Unix seconds") from exc
+    if not math.isfinite(created) or not 0 < created < 253402300800:
+        raise ValueError("Invalid creation time in exported results")
+    return {
+        "result": result,
+        "is_correct": correct,
+        "resolved": flag("resolved"),
+        "created_at": created,
+    }
+
+
+def preview(
+    data: bytes, filename: str, *, skip_invalid: bool = False, restore_results: bool = False
+) -> dict:
     questions, errors = [], []
     exam = Path(filename).suffix.lower() in EXAM_EXTENSIONS
     for number, row in parse_rows(data, filename, skip_invalid=skip_invalid):
@@ -338,7 +370,10 @@ def preview(data: bytes, filename: str, *, skip_invalid: bool = False) -> dict:
             if isinstance(row, ValueError):
                 raise row
             pending = str(row.get("answer_pending", "")).lower() == "true"
-            questions.append(normalize_question(row, allow_missing_answer=exam or pending))
+            question = normalize_question(row, allow_missing_answer=exam or pending)
+            if restore_results:
+                question["practice_result"] = _practice_result(row)
+            questions.append(question)
         except (ValueError, TypeError) as exc:
             errors.append({"row": number, "message": str(exc)})
     if not questions and not errors:

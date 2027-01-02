@@ -7622,5 +7622,7 @@
   "Same type, options and answer · Text similarity {{score}}%": "Одинаковые тип, варианты и ответ · Сходство текста {{score}}%",
   "Ask for feedback": "Попросить разбор",
   "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Отправьте вопрос, образец ответа и свой ответ ИИ-репетитору. Повторение сохранится только после вашей оценки.",
-  "Feedback unavailable. You can still rate your recall.": "Разбор недоступен. Вы всё равно можете оценить, что запомнили."
+  "Feedback unavailable. You can still rate your recall.": "Разбор недоступен. Вы всё равно можете оценить, что запомнили.",
+  "bankImport.restoreResults": "Банк вопросов с результатами",
+  "bankImport.restoreHint": "Восстановить ответы, оценки, статус решения и даты из экспорта DeepTutor. Текущие оценки сохранятся, график повторений будет составлен заново."
 }

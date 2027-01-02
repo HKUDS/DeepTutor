@@ -7604,5 +7604,7 @@
   "Same type, options and answer · Text similarity {{score}}%": "Mismo tipo, opciones y respuesta · Similitud del texto {{score}}%",
   "Ask for feedback": "Pedir comentarios",
   "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Envía la pregunta, la solución de referencia y tu respuesta al tutor de IA. El repaso solo se guarda cuando lo calificas.",
-  "Feedback unavailable. You can still rate your recall.": "No hay comentarios disponibles. Puedes evaluar lo que recuerdas."
+  "Feedback unavailable. You can still rate your recall.": "No hay comentarios disponibles. Puedes evaluar lo que recuerdas.",
+  "bankImport.restoreResults": "Banco de preguntas con resultados",
+  "bankImport.restoreHint": "Recupera respuestas, notas, estado de resolución y fechas de una exportación de DeepTutor. Se conservan las notas existentes y se programan de nuevo los repasos."
 }

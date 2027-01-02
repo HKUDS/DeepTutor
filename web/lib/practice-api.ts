@@ -139,7 +139,7 @@ export const savePracticeReview = (
     json(body),
     workspaceId
   )
-export function previewPracticeImport(file: File, target: 'bank' | 'mistakes') {
+export function previewPracticeImport(file: File, target: 'bank' | 'mistakes' | 'restore') {
   const data = new FormData()
   data.append('file', file)
   data.append('target', target)

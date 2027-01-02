@@ -7586,5 +7586,7 @@
   "Same type, options and answer · Text similarity {{score}}%": "Cùng dạng, lựa chọn và đáp án · Độ tương đồng của văn bản {{score}}%",
   "Ask for feedback": "Yêu cầu nhận xét",
   "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Gửi câu hỏi, đáp án tham khảo và câu trả lời của bạn cho gia sư AI. Lượt ôn tập chỉ được lưu khi bạn tự đánh giá.",
-  "Feedback unavailable. You can still rate your recall.": "Chưa có nhận xét. Bạn vẫn có thể tự đánh giá mức độ ghi nhớ."
+  "Feedback unavailable. You can still rate your recall.": "Chưa có nhận xét. Bạn vẫn có thể tự đánh giá mức độ ghi nhớ.",
+  "bankImport.restoreResults": "Ngân hàng câu hỏi kèm kết quả",
+  "bankImport.restoreHint": "Khôi phục câu trả lời, điểm, trạng thái giải quyết và ngày từ tệp xuất DeepTutor. Điểm hiện có được giữ nguyên và lịch ôn tập được lập lại."
 }
