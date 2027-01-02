@@ -11,9 +11,10 @@ Resolution order, first valid wins:
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any, Optional, Sequence
+
+from deeptutor.services.config.kb_catalog import KnowledgeBaseCatalog
 
 
 def resolve_kb_mode(
@@ -29,7 +30,7 @@ def resolve_kb_mode(
     try:
         cfg_path = Path(kb_base_dir) / "kb_config.json"
         if cfg_path.exists():
-            data = json.loads(cfg_path.read_text(encoding="utf-8"))
+            data = KnowledgeBaseCatalog(cfg_path).read()
             if kb_name:
                 entry = data.get("knowledge_bases", {}).get(kb_name, {})
                 candidates.append(entry.get("search_mode"))

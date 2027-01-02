@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterator
+import io
 import json
 from pathlib import Path
+import re
 import tempfile
 from typing import Any
+import unicodedata
 from urllib.parse import urlsplit
 import uuid
+import wave
 
 import aiohttp
 import httpx
@@ -25,9 +30,12 @@ from deeptutor.services.voice.base import (
 )
 from deeptutor.services.voice.config import STTConfig, TTSConfig
 from deeptutor.services.voice.options import is_qwen_audio_tts
+from deeptutor.utils.process import no_window_kwargs
 
 _TTS_PATH = "services/aigc/multimodal-generation/generation"
 _QWEN_AUDIO_TTS_PATH = "services/audio/tts/SpeechSynthesizer"
+_QWEN3_TTS_FLASH_MODEL = "qwen3-tts-flash"
+_QWEN3_TTS_INPUT_LIMIT = 600
 _AUDIO_CONTENT_TYPES = {
     "mp3": "audio/mpeg",
     "wav": "audio/wav",
@@ -64,6 +72,24 @@ def _dashscope_error(data: dict[str, Any], action: str) -> None:
         )
 
 
+def _region(host: str) -> str | None:
+    """The Bailian region an official *host* serves, or ``None`` for a gateway."""
+    if match := re.fullmatch(r"[^.]+\.([a-z0-9-]+)\.maas\.aliyuncs\.com", host):
+        return match.group(1)
+    return {
+        "dashscope.aliyuncs.com": "cn-beijing",
+        "dashscope-intl.aliyuncs.com": "ap-southeast-1",
+        "dashscope-us.aliyuncs.com": "us-east-1",
+    }.get(host)
+
+
+def _serves_qwen_audio(region: str, model: str) -> bool:
+    """Whether *region* has *model*: Germany only offers the latest Flash."""
+    if region == "eu-central-1":
+        return model.startswith("qwen-audio-3.1-tts-flash")
+    return region in {"cn-beijing", "ap-southeast-1"}
+
+
 def _tts_url(config: TTSConfig) -> str:
     """Select the model's native route while preserving explicit endpoints."""
     parsed = urlsplit(config.base_url.strip())
@@ -74,21 +100,12 @@ def _tts_url(config: TTSConfig) -> str:
             "Realtime speech models are not supported here. Select a non-realtime TTS model."
         )
     native_audio = is_qwen_audio_tts(config.model)
-    host = parsed.hostname.lower()
-    official_host = host in {
-        "dashscope.aliyuncs.com",
-        "dashscope-intl.aliyuncs.com",
-        "dashscope-us.aliyuncs.com",
-    } or host.endswith(".maas.aliyuncs.com")
-    if native_audio and (
-        host in {"dashscope-intl.aliyuncs.com", "dashscope-us.aliyuncs.com"}
-        or (
-            host.endswith(".maas.aliyuncs.com")
-            and not host.endswith(".cn-beijing.maas.aliyuncs.com")
-        )
-    ):
+    region = _region(parsed.hostname.lower())
+    official_host = region is not None
+    if native_audio and region and not _serves_qwen_audio(region, config.model):
         raise ValueError(
-            "Qwen-Audio TTS is available only in Beijing. Use a Beijing API key and provider URL."
+            "This Qwen-Audio TTS model is not available in the region of the provider URL. "
+            "Use an API key and provider URL from Beijing or Singapore."
         )
     # Shared chat connections may carry DashScope's OpenAI-compatible base.
     # Translate only official hosts; gateway overrides retain their own paths.
@@ -108,10 +125,9 @@ def _tts_url(config: TTSConfig) -> str:
 def _tts_input(text: str, config: TTSConfig) -> dict[str, Any]:
     native_audio = is_qwen_audio_tts(config.model)
     inputs: dict[str, Any] = {"text": text}
-    if config.voice:
-        inputs["voice"] = config.voice
-    elif native_audio:
-        raise ValueError("Enter a voice ID supported by the selected Qwen-Audio TTS model.")
+    if not config.voice:
+        raise ValueError("Enter a voice ID supported by the selected Qwen speech model.")
+    inputs["voice"] = config.voice
     if config.language:
         if native_audio:
             language = {"Chinese": "zh", "English": "en", "Auto": ""}.get(
@@ -142,6 +158,52 @@ def _tts_input(text: str, config: TTSConfig) -> dict[str, Any]:
     return inputs
 
 
+def _qwen3_text_chunks(text: str) -> Iterator[str]:
+    """Split within the HTTP limit, preferring a nearby sentence or word break."""
+    while True:
+        size = 0
+        boundary = 0
+        for index, char in enumerate(text):
+            # DashScope counts Han characters as two units.
+            han = char == "〇" or unicodedata.name(char, "").startswith(
+                ("CJK UNIFIED IDEOGRAPH", "CJK COMPATIBILITY IDEOGRAPH")
+            )
+            size += 2 if han else 1
+            if size > _QWEN3_TTS_INPUT_LIMIT:
+                cut = boundary if boundary > index // 2 else index
+                yield text[:cut]
+                text = text[cut:]
+                break
+            if char in ".!?。！？；" or char.isspace():
+                boundary = index + 1
+        else:
+            yield text
+            return
+
+
+def _join_wav_clips(clips: list[tuple[bytes, str]]) -> bytes:
+    output = io.BytesIO()
+    try:
+        with wave.open(output, "wb") as joined:
+            for index, (audio, _) in enumerate(clips):
+                with wave.open(io.BytesIO(audio), "rb") as clip:
+                    channels, width, rate, frame_count, *_ = clip.getparams()
+                    if index == 0:
+                        joined.setparams(clip.getparams())
+                    elif (channels, width, rate) != joined.getparams()[:3]:
+                        raise wave.Error("DashScope WAV clips use different audio formats.")
+                    frames = clip.readframes(frame_count)
+                    if not frames or len(frames) != frame_count * channels * width:
+                        raise wave.Error("DashScope WAV clip is empty or truncated.")
+                    joined.writeframes(frames)
+    except (wave.Error, EOFError) as exc:
+        raise VoiceProviderError(
+            f"Could not join DashScope WAV clips: {exc}",
+            public_message="The speech provider returned incompatible audio clips.",
+        ) from exc
+    return output.getvalue()
+
+
 class DashScopeTTSAdapter(BaseTTSAdapter):
     """Generate speech with Qwen TTS and download the returned audio URL."""
 
@@ -154,28 +216,19 @@ class DashScopeTTSAdapter(BaseTTSAdapter):
             **build_auth_headers(config.auth_style, config.api_key),
             **(config.extra_headers or {}),
         }
-        payload: dict[str, Any] = {
-            "model": config.model,
-            "input": _tts_input(text, config),
-        }
+        chunks = (
+            _qwen3_text_chunks(text)
+            if config.model == _QWEN3_TTS_FLASH_MODEL
+            or config.model.startswith(f"{_QWEN3_TTS_FLASH_MODEL}-")
+            else (text,)
+        )
+        clip_inputs = [_tts_input(chunk, config) for chunk in chunks]
 
         try:
             async with httpx.AsyncClient(timeout=config.request_timeout) as client:
-                resp = await client.post(url, headers=headers, json=payload)
-                _provider_error(resp, "DashScope TTS")
-                data = self._json_object(resp)
-                _dashscope_error(data, "DashScope TTS")
-                audio_url = self._audio_url(data)
-                download_hint = "Speech was generated, but the audio download failed. Try again or check the network connection."
-                try:
-                    audio_resp = await client.get(audio_url)
-                except httpx.HTTPError as exc:
-                    raise VoiceProviderError(
-                        f"DashScope audio download error: {exc}", public_message=download_hint
-                    ) from exc
-                _provider_error(
-                    audio_resp, "DashScope audio download", public_message=download_hint
-                )
+                clips = []
+                for inputs in clip_inputs:
+                    clips.append(await self._synthesize_clip(client, url, headers, inputs, config))
         except httpx.TimeoutException as exc:
             raise VoiceProviderTimeout() from exc
         except httpx.HTTPError as exc:
@@ -188,6 +241,34 @@ class DashScopeTTSAdapter(BaseTTSAdapter):
                 f"DashScope TTS response error: {exc}",
                 public_message="The speech provider returned an invalid response. Check the provider URL.",
             ) from exc
+
+        if len(clips) == 1:
+            return clips[0]
+        return _join_wav_clips(clips), "audio/wav"
+
+    async def _synthesize_clip(
+        self,
+        client: httpx.AsyncClient,
+        url: str,
+        headers: dict[str, str],
+        inputs: dict[str, Any],
+        config: TTSConfig,
+    ) -> tuple[bytes, str]:
+        resp = await client.post(
+            url, headers=headers, json={"model": config.model, "input": inputs}
+        )
+        _provider_error(resp, "DashScope TTS")
+        data = self._json_object(resp)
+        _dashscope_error(data, "DashScope TTS")
+        audio_url = self._audio_url(data)
+        download_hint = "Speech was generated, but the audio download failed. Try again or check the network connection."
+        try:
+            audio_resp = await client.get(audio_url)
+        except httpx.HTTPError as exc:
+            raise VoiceProviderError(
+                f"DashScope audio download error: {exc}", public_message=download_hint
+            ) from exc
+        _provider_error(audio_resp, "DashScope audio download", public_message=download_hint)
 
         if not audio_resp.content:
             raise VoiceProviderError(
@@ -305,6 +386,7 @@ class DashScopeSTTAdapter(BaseSTTAdapter):
                     str(target),
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
+                    **no_window_kwargs(),
                 )
             except OSError as exc:
                 raise VoiceProviderError(
@@ -392,6 +474,17 @@ class DashScopeSTTAdapter(BaseSTTAdapter):
         started = await websocket.receive()
         self._require_started(started, task_id)
 
+        # Results arrive while the recording is still being sent. Reading them
+        # only afterwards would stall a long one once the buffers are full.
+        sender = asyncio.create_task(self._send_audio(websocket, audio, task_id))
+        try:
+            transcript = await self._read_transcript(websocket, task_id)
+            await sender
+        finally:
+            sender.cancel()
+        return transcript
+
+    async def _send_audio(self, websocket: Any, audio: bytes, task_id: str) -> None:
         for offset in range(0, len(audio), 12800):
             await websocket.send_bytes(audio[offset : offset + 12800])
         await websocket.send_str(
@@ -407,22 +500,9 @@ class DashScopeSTTAdapter(BaseSTTAdapter):
             )
         )
 
-        # Paraformer streams growing partials of the current sentence
-        # (sentence_end false) before its final text (sentence_end true).
-        # Keep finals only; a sentence still open when the task ends keeps its
-        # latest partial. Sentences without the flag count as final.
+    async def _read_transcript(self, websocket: Any, task_id: str) -> str:
         texts: list[str] = []
-        partial = ""
-
-        def collect(output: Any) -> None:
-            nonlocal partial
-            for text, ended in self._sentences(output):
-                if ended is False:
-                    partial = text
-                else:
-                    texts.append(text)
-                    partial = ""
-
+        draft = ""
         while True:
             message = await websocket.receive()
             message_type = getattr(message, "type", None)
@@ -434,38 +514,39 @@ class DashScopeSTTAdapter(BaseSTTAdapter):
             if not isinstance(data, dict):
                 raise VoiceProviderError("DashScope STT returned a malformed websocket event.")
             header = data.get("header") or {}
+            if header.get("task_id") not in (None, task_id):
+                continue
             event = header.get("event")
             if event == "result-generated":
-                collect((data.get("payload") or {}).get("output"))
+                # A sentence is sent again and again while it is being worked out.
+                output = (data.get("payload") or {}).get("output")
+                final = self._sentence_texts(output)
+                texts.extend(final)
+                draft = "".join(self._sentence_texts(output, final=False)) or (
+                    "" if final else draft
+                )
             elif event == "task-failed":
                 code = header.get("error_code") or "unknown"
                 detail = header.get("error_message") or "no detail provided"
                 raise VoiceProviderError(f"DashScope STT failed ({code}): {detail}")
             elif event == "task-finished":
-                collect((data.get("payload") or {}).get("output"))
                 break
-        if partial:
-            texts.append(partial)
-        return "".join(texts).strip()
+        return "".join([*texts, draft]).strip()
 
     @staticmethod
-    def _sentences(output: Any) -> list[tuple[str, bool | None]]:
-        """Each sentence's text and its ``sentence_end`` flag (None when absent)."""
+    def _sentence_texts(output: Any, *, final: bool = True) -> list[str]:
+        """The finished sentences in one result, or the ones still changing."""
         if isinstance(output, dict):
             sentence = output.get("sentence")
             values = sentence if isinstance(sentence, list) else [sentence]
             return [
-                (text, ended if isinstance(ended, bool) else None)
+                text
                 for item in values
-                if isinstance(item, dict)
-                for text, ended in [(item.get("text"), item.get("sentence_end"))]
+                if isinstance(item, dict) and (item.get("sentence_end") is not False) is final
+                for text in [item.get("text")]
                 if isinstance(text, str)
             ]
         return []
-
-    @staticmethod
-    def _sentence_texts(output: Any) -> list[str]:
-        return [text for text, _ in DashScopeSTTAdapter._sentences(output)]
 
     @staticmethod
     def _require_started(message: Any, task_id: str) -> None:

@@ -7,6 +7,7 @@ allowing the rest of the codebase to be store-agnostic.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Protocol, Sequence, runtime_checkable
 
 # Internal admission fields shared by the store and turn runtime. The runtime
@@ -15,6 +16,19 @@ SUBMISSION_REPLAY_FIELD = "_submission_replay"
 SUBMISSION_USER_FIELD = "_submission_user_message_id"
 SUBMISSION_ASSISTANT_FIELD = "_submission_assistant_message_id"
 SUBMISSION_PREVIOUS_TURN_FIELD = "_submission_previous_turn_id"
+
+# A request that writes no user row (a confirmed research outline) leaves
+# nothing in the transcript to resend from. Its ID therefore admits at most one
+# turn, whatever became of that turn. The stored digest carries the kind, so the
+# store can apply the rule inside its own transaction.
+HIDDEN_SUBMISSION_PREFIX = "hidden:"
+
+
+class SubmissionNotFound(LookupError):
+    """The conversation or submission is not visible in this scope.
+
+    It says nothing about whether the request ran.
+    """
 
 
 class NoLlmAccess(RuntimeError):
@@ -39,8 +53,55 @@ class ActiveTurnConflict(RuntimeError):
     to read it.
     """
 
+    rejection_reason = "active_turn_conflict"
+    blocking_submission_id = ""
+
     def __init__(self, message: str, *, turn_id: str = "") -> None:
         super().__init__(message)
+        self.turn_id = turn_id
+
+
+@dataclass(frozen=True, slots=True)
+class ResearchAttempt:
+    """The outline a hidden research request executes, and what it replaces."""
+
+    outline_message_id: int
+    restart_of: str = ""
+
+    @classmethod
+    def from_payload(cls, payload: dict[str, Any]) -> ResearchAttempt | None:
+        outline = payload.get("research_outline_message_id")
+        if outline is None:
+            return None
+        return cls(
+            outline_message_id=int(outline),
+            restart_of=str(payload.get("research_restart_of") or ""),
+        )
+
+
+class ResearchOutlineActive(ActiveTurnConflict):
+    """This outline's own latest attempt still holds the conversation."""
+
+    rejection_reason = "research_outline_active"
+
+    def __init__(self, *, submission_id: str, turn_id: str) -> None:
+        super().__init__("This outline is already being researched.", turn_id=turn_id)
+        self.blocking_submission_id = submission_id
+
+
+class ResearchOutlineRejected(RuntimeError):
+    """The outline's recorded history does not allow this attempt.
+
+    Not an ``ActiveTurnConflict``: nothing is running, so neither waiting nor
+    reclaiming a lost worker's row could change the answer.
+    """
+
+    def __init__(
+        self, message: str, *, reason: str, submission_id: str = "", turn_id: str = ""
+    ) -> None:
+        super().__init__(message)
+        self.rejection_reason = reason
+        self.blocking_submission_id = submission_id
         self.turn_id = turn_id
 
 
@@ -123,6 +184,7 @@ class TurnRepository(Protocol):
         error: str = "",
         failure_code: str = "",
         retryable: bool = False,
+        branch_choices: dict[str, int | str] | None = None,
     ) -> bool: ...
 
     async def append_events(
@@ -265,11 +327,21 @@ class SessionStoreProtocol(SessionRepository, TurnRepository, MessageRepository,
     ) -> list[dict[str, Any]]: ...
 
     async def update_summary(
-        self, session_id: str, summary: str, up_to_msg_id: int | str
+        self,
+        session_id: str,
+        summary: str,
+        up_to_msg_id: int | str,
+        *,
+        expected: dict[str, Any] | None = None,
     ) -> bool: ...
 
     async def update_session_preferences(
-        self, session_id: str, preferences: dict[str, Any], *, touch: bool = True
+        self,
+        session_id: str,
+        preferences: dict[str, Any],
+        *,
+        touch: bool = True,
+        merge_selected_branches: bool = False,
     ) -> bool: ...
 
     async def update_session_preferences_if_unset(

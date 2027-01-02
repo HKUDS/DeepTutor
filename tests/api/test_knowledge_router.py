@@ -749,8 +749,7 @@ def test_supported_file_types_returns_upload_policy(monkeypatch) -> None:
     assert ".pdf" in payload["accept"]
     assert ".doc" not in payload["extensions"]
     assert payload["allow_any_extension"] is False
-    # "Add documents" also takes a .zip and expands it; KB create does not,
-    # so the archive types are listed apart from the parser extensions.
+    # Upload containers are listed separately from parser formats.
     assert payload["archive_extensions"] == [".zip"]
     assert ".zip" not in payload["extensions"]
 
@@ -770,6 +769,81 @@ def test_supported_file_types_can_delegate_all_extensions(monkeypatch) -> None:
     assert payload["allow_any_extension"] is True
     assert payload["extensions"] == []
     assert payload["accept"] == ""
+
+
+def test_supported_file_types_follow_the_parser_of_one_kb(monkeypatch, tmp_path) -> None:
+    from deeptutor.services.rag.pipelines.llamaindex import indexing_params
+
+    manager = _ready_upload(monkeypatch, tmp_path)
+    url = "/api/knowledge-bases/supported-file-types"
+    with TestClient(_build_app()) as client:
+        docling = client.get(url, params={"parse_engine": "docling"}).json()
+        pymupdf = client.get(url, params={"parse_engine": "pymupdf4llm"}).json()
+        tika = client.get(url, params={"parse_engine": "tika"}).json()
+        assert client.get(url, params={"parse_engine": "nope"}).status_code == 400
+
+        assert client.get(url, params={"kb_name": "kb"}).json()["parse_engine"] is None
+        # An unbuilt KB uses its overrides; a published index keeps its own parser.
+        entry = manager.config["knowledge_bases"]["kb"]
+        entry["indexing_overrides"] = {"parse_engine": "docling"}
+        assert client.get(url, params={"kb_name": "kb"}).json()["parse_engine"] == "docling"
+        published = tmp_path / "published"
+        published.mkdir()
+        indexing_params.write_params(
+            published, indexing_params.IndexingParams(512, 50, "pymupdf4llm")
+        )
+        monkeypatch.setattr(indexing_params, "_active_published_storage", lambda *_args: published)
+        assert client.get(url, params={"kb_name": "kb"}).json()["parse_engine"] == "pymupdf4llm"
+        rejected = client.post(
+            "/api/knowledge-bases/kb/upload",
+            files=[("files", ("slides.docx", b"x", "application/octet-stream"))],
+        )
+
+    assert docling["parse_engine"] == "docling"
+    assert ".doc" in docling["extensions"]
+    assert ".docx" not in pymupdf["extensions"]
+    assert {".pdf", ".md"} <= set(pymupdf["extensions"])
+    assert {".pdf", ".docx", ".md"} <= set(tika["extensions"])
+    assert tika["allow_any_extension"] is False
+    assert rejected.status_code == 400
+
+
+def test_create_accepts_formats_of_the_chosen_parser_only(monkeypatch, tmp_path) -> None:
+    manager = _FakeKBManager(tmp_path / "knowledge_bases")
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", manager.base_dir)
+    monkeypatch.setattr(knowledge_router_module, "_assert_provider_ready", lambda _provider: None)
+    monkeypatch.setattr(
+        knowledge_router_module, "_resolve_embedding_form", lambda *args: (None, None)
+    )
+    with TestClient(_build_app()) as client:
+        response = client.post(
+            "/api/knowledge-bases",
+            data={
+                "name": "kb",
+                "rag_provider": "llamaindex",
+                "indexing_overrides": '{"parse_engine": "pymupdf4llm"}',
+            },
+            files=[("files", ("slides.docx", b"x", "application/octet-stream"))],
+        )
+    assert response.status_code == 400
+    assert ".docx" in response.json()["detail"]
+
+
+def test_damaged_catalog_is_reported_in_plain_words(monkeypatch, tmp_path) -> None:
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+    from deeptutor.services.config.kb_catalog import DAMAGED_CATALOG_MESSAGE
+
+    root = tmp_path / "knowledge_bases"
+    root.mkdir()
+    (root / "kb_config.json").write_text('{"knowledge_bases": {"demo":')
+    monkeypatch.setattr(
+        knowledge_router_module, "get_kb_manager", lambda: KnowledgeBaseManager(str(root))
+    )
+    with TestClient(_build_app()) as client:
+        response = client.get("/api/knowledge-bases")
+    assert response.status_code == 500
+    assert response.json()["detail"] == DAMAGED_CATALOG_MESSAGE
 
 
 def test_graphrag_model_compatibility_probes_candidate_without_switching(
@@ -1277,59 +1351,90 @@ def test_create_publishes_staged_files_before_concurrent_append(
         ]
 
 
-def test_create_pageindex_oss_still_rejects_zip(monkeypatch, tmp_path: Path) -> None:
-    manager = _FakeKBManager(tmp_path / "knowledge_bases")
-    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
-    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", manager.base_dir)
-    monkeypatch.setattr(knowledge_router_module, "_assert_provider_ready", lambda _provider: None)
-    archive = io.BytesIO()
-    with zipfile.ZipFile(archive, "w") as zipped:
-        zipped.writestr("notes.md", "# lesson")
+def test_pageindex_oss_zip_never_treats_disjoint_formats_as_unrestricted(monkeypatch, tmp_path):
+    router = knowledge_router_module
+    manager = _ready_upload(monkeypatch, tmp_path)
+    manager.config["knowledge_bases"]["kb"]["rag_provider"] = "pageindex-oss"
+    monkeypatch.setattr(router, "_assert_provider_ready", lambda _provider: None)
+    monkeypatch.setattr(router.FileTypeRouter, "accepted_upload_extensions", lambda: {".md"})
+
     with TestClient(_build_app()) as client:
-        response = client.post(
-            "/api/knowledge-bases",
-            data={"name": "kb-oss-zip", "rag_provider": "pageindex-oss"},
-            files=[("files", ("notes.zip", archive.getvalue(), "application/zip"))],
-        )
+        response = client.post("/api/knowledge-bases/kb/upload", files=_gbk_zip_upload())
+
     assert response.status_code == 400
-    assert "pageindex" in response.json()["detail"].lower()
-    assert "kb-oss-zip" not in manager.config["knowledge_bases"]
+    assert "parser" in response.json()["detail"]
+    assert not list((manager.base_dir / "kb" / "raw").iterdir())
 
 
+@pytest.mark.parametrize(
+    "provider", ["pageindex", "pageindex-oss", "llamaindex", "lightrag", "graphrag"]
+)
+@pytest.mark.parametrize("append", [False, True])
 @pytest.mark.parametrize("include_supported", [False, True])
-def test_create_pageindex_zip_filters_unsupported_members(monkeypatch, tmp_path, include_supported):
-    from deeptutor.services.parsing.service import ParseService
+def test_zip_filters_members_before_indexing(
+    monkeypatch, tmp_path, provider, append, include_supported
+):
+    from deeptutor.services.rag.service import RAGService
 
-    manager = _FakeKBManager(tmp_path / "knowledge_bases")
-    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
-    monkeypatch.setattr(knowledge_router_module, "KnowledgeBaseInitializer", _FakeInitializer)
-    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", manager.base_dir)
-    monkeypatch.setattr(knowledge_router_module, "_assert_provider_ready", lambda _provider: None)
-    monkeypatch.setattr(ParseService, "active_engine", lambda self: "text_only")
+    router = knowledge_router_module
+    manager = (
+        _ready_kb_manager(tmp_path) if append else _FakeKBManager(tmp_path / "knowledge_bases")
+    )
+    if append:
+        manager.config["knowledge_bases"]["kb"]["rag_provider"] = provider
+    monkeypatch.setattr(router, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(router, "_kb_base_dir", manager.base_dir)
+    monkeypatch.setattr(router, "_assert_provider_ready", lambda _provider: None)
+    monkeypatch.setattr(
+        router.FileTypeRouter, "accepted_upload_extensions", lambda: {".pdf", ".md", ".json"}
+    )
+    monkeypatch.setattr(router, "_resolve_embedding_form", lambda *args: (None, None))
+    monkeypatch.setattr(router, "_freeze_default_indexing_llm", lambda: None)
+    monkeypatch.setattr(router, "_freeze_append_indexing", lambda *args: None)
+    indexed = []
 
-    async def noop(*_args, **_kwargs):
-        pass
+    async def initialize(self, *, file_paths, **kwargs):
+        indexed.extend(file_paths)
+        return True
 
-    monkeypatch.setattr(knowledge_router_module, "run_initialization_task", noop)
+    async def upload(*, uploaded_file_paths, **kwargs):
+        indexed.extend(uploaded_file_paths)
+
+    monkeypatch.setattr(RAGService, "initialize", initialize)
+    monkeypatch.setattr(router, "run_upload_processing_task", upload)
     archive = io.BytesIO()
+    supported = "课件/lesson.pdf" if provider == "pageindex-oss" else "课件/lesson.md"
     with zipfile.ZipFile(archive, "w") as zipped:
-        zipped.writestr("data.json", "{}")
+        zipped.writestr("ignored.exe", b"ignored")
+        if provider in {"pageindex", "pageindex-oss"}:
+            zipped.writestr("data.json", "{}")
+        if provider == "pageindex-oss":
+            zipped.writestr("notes.md", "# unsupported")
         if include_supported:
-            zipped.writestr("lesson.md", "# lesson")
+            zipped.writestr(supported.replace(".pdf", ".PDF"), b"lesson")
     with TestClient(_build_app()) as client:
         response = client.post(
-            "/api/knowledge-bases",
-            data={"name": "pageindex-zip", "rag_provider": "pageindex"},
-            files=[("files", ("documents.zip", archive.getvalue(), "application/zip"))],
+            "/api/knowledge-bases/kb/upload" if append else "/api/knowledge-bases",
+            data={"name": "kb", "rag_provider": provider},
+            files=[("files", ("documents.ZIP", archive.getvalue(), "application/zip"))],
         )
+    raw = manager.base_dir / "kb" / "raw"
     if include_supported:
         assert response.status_code == 200, response.text
-        assert response.json()["files"] == ["lesson.md"]
-        assert not (manager.base_dir / "pageindex-zip" / "raw" / "data.json").exists()
+        assert response.json()["files"] == [supported]
+        assert [Path(path) for path in indexed] == [raw / supported]
+        assert (raw / supported).read_bytes() == b"lesson"
+        assert not (raw / "data.json").exists()
+        assert not (raw / "notes.md").exists()
     else:
-        assert response.status_code == 400
-        assert "pageindex-zip" not in manager.config["knowledge_bases"]
-        assert not (manager.base_dir / "pageindex-zip").exists()
+        assert response.status_code == 400, response.text
+        assert "no supported files" in response.json()["detail"]
+        assert not indexed
+        if append:
+            assert not list(raw.iterdir())
+        else:
+            assert "kb" not in manager.config["knowledge_bases"]
+            assert not raw.parent.exists()
 
 
 @pytest.mark.parametrize(("role", "fail"), [("user", False), ("admin", True)])
@@ -1832,6 +1937,24 @@ def test_raw_file_download_rejects_traversal(monkeypatch, tmp_path: Path) -> Non
         response = client.get("/api/knowledge-bases/kb/files/%2E%2E/secret.txt")
 
     assert response.status_code == 403
+
+
+def test_raw_file_download_serves_html_sandboxed(monkeypatch, tmp_path: Path) -> None:
+    manager = _ready_kb_manager(tmp_path)
+    raw_dir = manager.base_dir / "kb" / "raw"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    (raw_dir / "pwn.html").write_text(
+        "<script>fetch('/api/auth/status')</script>", encoding="utf-8"
+    )
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+
+    with TestClient(_build_app()) as client:
+        response = client.get("/api/knowledge-bases/kb/files/pwn.html")
+
+    assert response.status_code == 200
+    assert response.headers["content-security-policy"] == "sandbox"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert "<script>" in response.text
 
 
 def test_upload_preserves_folder_structure(monkeypatch, tmp_path: Path) -> None:
@@ -2847,97 +2970,77 @@ def test_reindex_bypasses_existing_match_when_vectors_are_invalid(
     assert manager.config["knowledge_bases"]["bad-index-kb"]["status"] == "initializing"
 
 
-def test_update_config_coerces_legacy_provider_to_llamaindex() -> None:
-    """Legacy `rag_provider` values are accepted and normalized to llamaindex."""
+@pytest.fixture
+def config_manager(monkeypatch, tmp_path):
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
 
-    class _FakeConfigService:
-        def __init__(self) -> None:
-            self.config: dict = {}
-
-        def set_kb_config(self, kb_name: str, config: dict) -> None:
-            self.kb_name = kb_name
-            self.config = config
-
-        def get_kb_config(self, _kb_name: str) -> dict:
-            return self.config
-
-    fake_service = _FakeConfigService()
-
-    config_module = importlib.import_module("deeptutor.services.config")
-    app = _build_app()
-
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setattr(config_module, "get_kb_config_service", lambda: fake_service)
-        with TestClient(app) as client:
-            response = client.put(
-                "/api/knowledge-bases/demo/config",
-                json={"rag_provider": "raganything"},
-            )
-
-    assert response.status_code in {200, 204}
-    assert fake_service.config.get("rag_provider") == "llamaindex"
+    manager = KnowledgeBaseManager(tmp_path)
+    (tmp_path / "demo").mkdir()
+    manager.config_service.set_rag_provider("demo", "llamaindex")
+    monkeypatch.setattr(knowledge_router_module, "kb_manager", manager)
+    return manager
 
 
-def test_update_config_preserves_known_provider() -> None:
-    class _FakeConfigService:
-        def __init__(self) -> None:
-            self.config: dict = {}
-
-        def set_kb_config(self, kb_name: str, config: dict) -> None:
-            self.kb_name = kb_name
-            self.config = config
-
-        def get_kb_config(self, _kb_name: str) -> dict:
-            return self.config
-
-    fake_service = _FakeConfigService()
-
-    config_module = importlib.import_module("deeptutor.services.config")
-    app = _build_app()
-
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setattr(config_module, "get_kb_config_service", lambda: fake_service)
-        with TestClient(app) as client:
-            response = client.put(
-                "/api/knowledge-bases/demo/config",
-                json={"rag_provider": "pageindex"},
-            )
-
-    assert response.status_code in {200, 204}
-    assert fake_service.config.get("rag_provider") == "pageindex"
+@pytest.mark.parametrize(
+    "provider, expected", [("raganything", "llamaindex"), ("pageindex", "pageindex")]
+)
+def test_update_config_normalizes_provider(config_manager, provider, expected):
+    with TestClient(_build_app()) as client:
+        response = client.put("/api/knowledge-bases/demo/config", json={"rag_provider": provider})
+    assert response.status_code == 200
+    entry = config_manager.config_service.get_kb_config("demo")
+    assert entry["rag_provider"] == expected
+    if provider == "pageindex":
+        assert entry["needs_reindex"] and entry["status"] == "needs_reindex"
 
 
-def test_update_config_rejects_provider_change_for_ready_index(monkeypatch, tmp_path: Path) -> None:
-    kb_dir = tmp_path / "demo"
-    kb_dir.mkdir(parents=True)
-    _write_ready_llamaindex_version(kb_dir)
-
-    class _FakeConfigService:
-        def __init__(self) -> None:
-            self.config: dict = {"rag_provider": "llamaindex"}
-
-        def set_kb_config(self, kb_name: str, config: dict) -> None:
-            self.kb_name = kb_name
-            self.config.update(config)
-
-        def get_kb_config(self, _kb_name: str) -> dict:
-            return dict(self.config)
-
-    fake_service = _FakeConfigService()
-    config_module = importlib.import_module("deeptutor.services.config")
-
-    monkeypatch.setattr(config_module, "get_kb_config_service", lambda: fake_service)
-    monkeypatch.setattr(knowledge_router_module, "_current_kb_base_dir", lambda: tmp_path)
-
+def test_update_config_rejects_provider_change_for_ready_index(config_manager):
+    _write_ready_llamaindex_version(config_manager.base_dir / "demo")
     with TestClient(_build_app()) as client:
         response = client.put(
-            "/api/knowledge-bases/demo/config",
-            json={"rag_provider": "pageindex"},
+            "/api/knowledge-bases/demo/config", json={"rag_provider": "pageindex"}
         )
-
     assert response.status_code == 409
     assert "ready llamaindex index" in response.json()["detail"]
-    assert fake_service.config["rag_provider"] == "llamaindex"
+    from deeptutor.services.config.knowledge_base_config import BindingConflict
+
+    with pytest.raises(BindingConflict):
+        config_manager.config_service.set_rag_provider("demo", "pageindex")
+    assert config_manager.get_kb_entry("demo")["rag_provider"] == "llamaindex"
+
+
+def test_private_config_fields_are_neither_returned_nor_writable(config_manager, monkeypatch):
+    resource = SimpleNamespace(name="demo", base_dir=config_manager.base_dir, assigned=False)
+    monkeypatch.setattr(knowledge_router_module, "resolve_kb", lambda ref: resource)
+    monkeypatch.setattr(knowledge_router_module, "manager_for_resource", lambda ref: config_manager)
+    config_manager.config_service.set_kb_config("demo", {"api_key": "private-key"})
+    with TestClient(_build_app()) as client:
+        url = "/api/knowledge-bases/demo/config"
+        for endpoint in (url, "/api/knowledge-bases/configs"):
+            response = client.get(endpoint)
+            assert response.status_code == 200
+            assert "private-key" not in response.text
+        saved = client.put(url, json={"search_mode": "local"})
+        assert saved.status_code == 200
+        assert "private-key" not in saved.text
+        for key in ("api_key", "path", "type", "status", "default_kb", "provider_modes"):
+            assert client.put(url, json={key: "replacement"}).status_code == 422
+        assert client.put(url, json={"description": []}).status_code == 422
+    assert config_manager.get_kb_entry("demo")["api_key"] == "private-key"
+
+
+@pytest.mark.asyncio
+async def test_config_update_checks_resource_write_access(monkeypatch):
+    from deeptutor.core.errors import AccessError
+
+    def deny(ref):
+        assert ref == "admin:kb:demo"
+        raise AccessError(status_code=403, detail="Read-only")
+
+    monkeypatch.setattr(knowledge_router_module, "assert_writable", deny)
+    with pytest.raises(AccessError) as exc:
+        await knowledge_router_module.update_kb_config("admin:kb:demo", {"search_mode": "local"})
+    assert exc.value.status_code == 403
 
 
 def test_rag_providers_marks_linkable() -> None:

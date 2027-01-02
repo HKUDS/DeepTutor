@@ -31,7 +31,12 @@ from deeptutor.services.llm.capabilities import (
 )
 from deeptutor.services.llm.exceptions import LLMConfigError, LLMOperationPaused
 from deeptutor.services.llm.openai_http_client import openai_sdk_client_kwargs
-from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse, ToolCallRequest
+from deeptutor.services.llm.provider_core.base import (
+    LLMProvider,
+    LLMResponse,
+    ToolCallRequest,
+    last_cache_breakpoint,
+)
 from deeptutor.services.llm.provider_core.openai_responses import (
     ToolArgsDeltaHook,
     adapt_chat_kwargs_to_responses,
@@ -53,13 +58,20 @@ from deeptutor.services.llm.reasoning_params import (
     strip_reasoning_kwargs,
 )
 from deeptutor.services.llm.request_compat import (
+    apply_reasoning_effort_tools_retry,
     classify_reasoning_param_error,
     is_forced_tool_choice_unsupported,
     is_response_format_unsupported,
+    reasoning_effort_tools_retry_mode,
 )
 from deeptutor.services.llm.stream_timeout import get_stream_idle_timeout_seconds
+from deeptutor.services.llm.thinking_levels import responses_effort
 from deeptutor.services.llm.usage_frame import usage_breakdown
-from deeptutor.services.provider_registry import model_overrides_for, normalize_wire_api
+from deeptutor.services.provider_registry import (
+    is_openai_reasoning_model,
+    model_overrides_for,
+    normalize_wire_api,
+)
 from deeptutor.services.session.provider_response_state import (
     normalize_provider_response_state,
 )
@@ -367,9 +379,11 @@ class OpenAICompatProvider(LLMProvider):
     async def _create_with_key_rotation(self, create, kwargs: dict[str, Any]) -> Any:
         if not self._key_pool:
             return await create(**kwargs)
-        api_key = self._key_pool.next()
+        tried_keys: set[str] = set()
+        api_key = self._key_pool.next(exclude=tried_keys)
         attempts = max(2, len(self._key_pool))
         for attempt in range(attempts):
+            tried_keys.add(api_key)
             request = dict(kwargs)
             headers = dict(request.get("extra_headers") or {})
             headers["Authorization"] = f"Bearer {api_key}"
@@ -382,7 +396,7 @@ class OpenAICompatProvider(LLMProvider):
                 self._key_pool.mark_429(api_key)
                 if attempt == attempts - 1:
                     raise
-                api_key = self._key_pool.next()
+                api_key = self._key_pool.next(exclude=tried_keys)
         raise RuntimeError("LLM key rotation exhausted")
 
     def _setup_env(self, api_key: str, api_base: str | None) -> None:
@@ -444,6 +458,11 @@ class OpenAICompatProvider(LLMProvider):
             budget -= 1
         if len(new_messages) >= 2:
             new_messages[-1] = _mark(new_messages[-1])
+            budget -= 1
+
+        breakpoint_at = last_cache_breakpoint(messages)
+        if breakpoint_at is not None and 0 < breakpoint_at < len(new_messages) - 1:
+            new_messages[breakpoint_at] = _mark(new_messages[breakpoint_at])
             budget -= 1
 
         if stable_history_end and budget > 0:
@@ -596,11 +615,7 @@ class OpenAICompatProvider(LLMProvider):
     ) -> bool:
         if reasoning_effort and reasoning_effort.lower() != "none":
             return False
-        name = model_name.lower()
-        family = name.removeprefix("openai/")
-        if family == "gpt-6" or family.startswith(("gpt-6-", "gpt-6.")):
-            return False
-        return not any(token in name for token in ("gpt-5", "o1", "o3", "o4"))
+        return not is_openai_reasoning_model(model_name)
 
     def _build_kwargs(
         self,
@@ -681,12 +696,8 @@ class OpenAICompatProvider(LLMProvider):
             if not _is_direct_openai_base(self._effective_base):
                 return False
 
-        model_name = (model or self.default_model).lower()
         wants_reasoning = bool(reasoning_effort and reasoning_effort.lower() != "none")
-        wants_responses = wants_reasoning or any(
-            token in model_name for token in ("gpt-5", "o1", "o3", "o4")
-        )
-        if not wants_responses:
+        if not (wants_reasoning or is_openai_reasoning_model(model or self.default_model)):
             return False
 
         return self._responses_circuit_allows(model, reasoning_effort)
@@ -717,11 +728,18 @@ class OpenAICompatProvider(LLMProvider):
         model_name = (model or self.default_model or "").strip().lower().split("/")[-1]
         if model_name not in patterns:
             return False
-        return any(
+        if not any(
             ((tool.get("function") or {}).get("name") == "web_search")
             for tool in tools or []
             if isinstance(tool, dict) and tool.get("type") == "function"
-        )
+        ):
+            return False
+        # The engine picked in Settings > Search wins (including "none"): the
+        # vendor's server-side search only stands in for its own engine or for
+        # an unset choice.
+        from deeptutor.services.config.provider_runtime import selected_search_provider
+
+        return selected_search_provider() in {None, self._spec.name}
 
     def _record_responses_failure(self, model: str | None, reasoning_effort: str | None) -> None:
         circuit_key = _responses_circuit_key(model, self.default_model, reasoning_effort)
@@ -1076,8 +1094,11 @@ class OpenAICompatProvider(LLMProvider):
                 body.pop(key, None)
             else:
                 body[key] = value
-        if reasoning_effort and reasoning_effort.lower() != "none":
-            body["reasoning"] = {"effort": reasoning_effort}
+        effort = responses_effort(self._spec and self._spec.name, model_name, reasoning_effort)
+        if effort:
+            body["reasoning"] = {"effort": effort}
+        if effort or is_openai_reasoning_model(model_name):
+            # Nothing is stored, so a tool round must send the reasoning back.
             body["include"] = ["reasoning.encrypted_content"]
         if tools:
             body["tools"] = convert_tools(
@@ -1352,6 +1373,18 @@ class OpenAICompatProvider(LLMProvider):
                     current_kwargs = dict(current_kwargs)
                     current_kwargs.pop("response_format", None)
                     stripped_response_format = True
+                    continue
+
+                if (
+                    not stripped_reasoning
+                    and current_kwargs.get("tools")
+                    and reasoning_effort_tools_retry_mode(exc) == "none"
+                ):
+                    retry = apply_reasoning_effort_tools_retry(current_kwargs, "none")
+                    if retry is None:
+                        raise
+                    current_kwargs = retry
+                    stripped_reasoning = True
                     continue
 
                 if (

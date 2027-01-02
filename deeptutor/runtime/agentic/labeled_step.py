@@ -39,6 +39,7 @@ import re
 from typing import Any
 
 from deeptutor.core.trace import merge_trace_metadata
+from deeptutor.runtime.agentic.chain_client import reasoning_effort_retry_kwargs
 from deeptutor.runtime.agentic.labels import (
     LABEL_PROBE_MAX_CHARS,
     LABEL_UNKNOWN,
@@ -58,10 +59,9 @@ from deeptutor.services.llm import LLMProviderTransportError, clean_thinking_tag
 from deeptutor.services.llm.multimodal import should_degrade_to_text, strip_image_parts_inplace
 from deeptutor.services.llm.request_compat import (
     is_image_input_unsupported,
-    is_reasoning_effort_tools_incompatible,
     is_stream_options_unsupported,
     is_tool_schema_unsupported,
-    without_reasoning_effort,
+    reasoning_effort_tools_retry_mode,
 )
 from deeptutor.services.llm.stream_timeout import get_stream_idle_timeout_seconds
 
@@ -475,10 +475,11 @@ async def run_labeled_step(
                 retry_kwargs = dict(kwargs)
                 retry_kwargs.pop("stream_options", None)
                 return await client.chat.completions.create(**retry_kwargs)
-            if tool_schemas and is_reasoning_effort_tools_incompatible(exc):
-                retry_kwargs = without_reasoning_effort(kwargs)
+            if tool_schemas and (mode := reasoning_effort_tools_retry_mode(exc)):
+                retry_kwargs = reasoning_effort_retry_kwargs(client, kwargs, mode)
                 if retry_kwargs is not None:
                     return await client.chat.completions.create(**retry_kwargs)
+                raise
             if tool_schemas and is_tool_schema_unsupported(exc):
                 await stream.progress(
                     "Provider rejected native tool schemas; retrying without tools.",
@@ -647,6 +648,8 @@ async def run_labeled_step(
         usage_seen,
         input_chars=sum(message_content_chars(message) for message in messages),
         output_chars=output_chars_seen,
+        agent_name=source,  # per-stage usage attribution
+        stage=stage,
     )
 
     if sub_trace_opened:

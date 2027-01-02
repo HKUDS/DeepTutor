@@ -1,0 +1,647 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Acid-base pH titration lab · 酸碱中和与 pH 滴定</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fdfcf9;
+  --card: #ffffff;
+  --secondary: #f6f5f1;
+  --muted: #f0eee8;
+  --ink: #22201d;
+  --muted-ink: #6d6963;
+  --border: rgba(55, 53, 47, 0.10);
+  --border-strong: rgba(55, 53, 47, 0.17);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.045), 0 1px 2px rgba(15, 15, 15, 0.05);
+  --shadow-card: 0 0 0 1px rgba(55, 53, 47, 0.08), 0 2px 10px -4px rgba(15, 15, 15, 0.05);
+  --acid: #b0501e;
+  --base: #185fa5;
+  --neutral: #0f6e56;
+  --purple: #534ab7;
+  --rose: #993556;
+  --grid: #f1efe9;
+  --axis: #cfc9bd;
+  --glass: #a8a296;
+  --bar-bg: #efede7;
+  --thumb-bg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1a1918;
+    --card: #22201e;
+    --secondary: #2a2826;
+    --muted: #302d2a;
+    --ink: #e8e4de;
+    --muted-ink: #9b9590;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --shadow-xs: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 16px -6px rgba(0, 0, 0, 0.32);
+    --acid: #d4734b;
+    --base: #85b7eb;
+    --neutral: #5dcaa5;
+    --purple: #a79ff0;
+    --rose: #ed93b1;
+    --grid: #2d2a27;
+    --axis: #4a4640;
+    --glass: #7c766d;
+    --bar-bg: #2e2b28;
+    --thumb-bg: #22201e;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: clamp(14px, 2vw, 22px) clamp(14px, 2.6vw, 30px) clamp(16px, 2vw, 22px);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 40px;
+}
+h1 {
+  margin: 0;
+  font-family: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  font-size: clamp(21px, 2.4vw, 28px);
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+}
+.subtitle {
+  margin: 4px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted-ink);
+  font: 500 12px/1 inherit;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 120ms, background-color 120ms, box-shadow 120ms;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: var(--shadow-xs);
+}
+.surface {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 13px 16px 12px;
+}
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+.legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-weight: 450;
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+svg#stage {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+}
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 13px;
+  align-items: stretch;
+}
+.panel {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.ctrl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 10px;
+  align-items: center;
+}
+.ctrl label { font-size: 12.5px; font-weight: 500; color: var(--ink); }
+.ctrl output {
+  font-size: 12.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--base);
+}
+.ctrl input[type="range"] {
+  grid-column: 1 / -1;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+.ctrl input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--base);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.ctrl input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--thumb-bg);
+  border: 2px solid var(--base);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.row-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.btn-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.btn {
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--ink);
+  font: 500 11.8px/1 inherit;
+  height: 27px;
+  padding: 0 9px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.btn:hover { background: var(--secondary); }
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid var(--border);
+}
+.kpi-label { font-size: 11.2px; color: var(--muted-ink); }
+.kpi-val {
+  margin-top: 2px;
+  font-size: clamp(18px, 2vw, 22px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.eq-box {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.8px;
+  font-weight: 600;
+  background: var(--secondary);
+  border-radius: 8px;
+  padding: 6px 10px;
+  color: var(--ink);
+}
+.insight {
+  margin-top: auto;
+  font-size: 12.4px;
+  line-height: 1.52;
+  color: var(--muted-ink);
+}
+@media (max-width: 780px) {
+  .bottom-grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 data-i18n="title">Acid-base pH titration lab</h1>
+      <p class="subtitle" data-i18n="subtitle">Titrate 25 mL of acid with 0.10 M NaOH to watch beaker indicators, H⁺/OH⁻ balance, and the equivalence jump.</p>
+    </div>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="Acid type">
+        <button type="button" data-acid="strong" aria-pressed="true" data-i18n="aStrong">HCl (Strong)</button>
+        <button type="button" data-acid="weak" aria-pressed="false" data-i18n="aWeak">CH₃COOH (Weak)</button>
+      </div>
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="surface">
+    <div class="stage-head">
+      <div class="legend">
+        <span><i class="dot" style="background:var(--acid)"></i>H⁺ <span data-i18n="legAcid">Acidic</span></span>
+        <span><i class="dot" style="background:var(--neutral)"></i><span data-i18n="legEq">Equivalence point</span></span>
+        <span><i class="dot" style="background:var(--base)"></i>OH⁻ <span data-i18n="legBase">Alkaline</span></span>
+      </div>
+      <span id="indReadout">Indicator: Universal</span>
+    </div>
+    <svg id="stage" viewBox="0 0 1000 308" role="img" aria-label="Beaker indicator, H+/OH- bars, and pH titration curve"></svg>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="panel">
+      <div class="ctrl">
+        <label for="volSlider" data-i18n="lblVol">Added 0.10 M NaOH volume</label>
+        <output id="outVol">20.0 mL</output>
+        <input id="volSlider" type="range" min="0" max="50" step="0.5" value="20">
+      </div>
+      <div class="row-bar">
+        <div class="btn-row">
+          <button type="button" class="btn" data-vol="0">0 mL</button>
+          <button type="button" class="btn" data-vol="12.5" data-i18n="vHalf">Half (12.5)</button>
+          <button type="button" class="btn" data-vol="25" data-i18n="vEq">Equiv (25)</button>
+          <button type="button" class="btn" data-vol="38">38 mL</button>
+        </div>
+        <div class="seg" role="group" aria-label="Indicator">
+          <button type="button" data-ind="univ" aria-pressed="true" data-i18n="iUniv">Universal</button>
+          <button type="button" data-ind="phen" aria-pressed="false" data-i18n="iPhen">Phenolphthalein</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="kpi-strip">
+        <div>
+          <div class="kpi-label" data-i18n="kpiPh">Live pH</div>
+          <div class="kpi-val" style="color:var(--acid)" id="valPh">1.95</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiState">Solution state</div>
+          <div class="kpi-val" style="color:var(--neutral)" id="valState">Acidic</div>
+        </div>
+        <div>
+          <div class="kpi-label" data-i18n="kpiEqPh">Equiv. pH</div>
+          <div class="kpi-val" style="color:var(--purple)" id="valEqPh">7.00</div>
+        </div>
+      </div>
+      <div class="eq-box" id="eqBox">HCl + NaOH → NaCl + H₂O   |   [H⁺] = 1.1×10⁻² M</div>
+      <div class="insight" id="insight"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const VA = 25.0, CA = 0.10, CB = 0.10; // 25 mL of 0.10 M acid + 0.10 M NaOH
+  const KA = 1.75e-5, PKA = -Math.log10(KA), KW = 1e-14;
+
+  const I18N = {
+    en: {
+      title: "Acid-base pH titration lab",
+      subtitle: "Titrate 25 mL of acid with 0.10 M NaOH to watch beaker indicators, H⁺/OH⁻ balance, and the equivalence jump.",
+      aStrong: "HCl (Strong)", aWeak: "CH₃COOH (Weak)",
+      legAcid: "Acidic", legEq: "Equivalence point", legBase: "Alkaline",
+      lblVol: "Added 0.10 M NaOH volume",
+      vHalf: "Half (12.5)", vEq: "Equiv (25)",
+      iUniv: "Universal", iPhen: "Phenolphthalein",
+      kpiPh: "Live pH", kpiState: "Nature", kpiEqPh: "Equiv. pH",
+      stAcid: "Acidic", stNeut: "Neutral", stBase: "Alkaline",
+      indPrefix: "Indicator: ", indUniv: "Universal (pH 1–14)", indPhen: "Phenolphthalein (8.2–10)",
+      ionTitle: "Ion balance (−log M)", axisX: "Volume of 0.10 M NaOH added (mL)", eqTag: "Equiv", halfTag: "pH = pKa",
+      insStrongPre: (v, ph) => `At ${v} mL NaOH, excess HCl keeps pH low (${ph}). Watch how sharply pH will leap around 25.0 mL.`,
+      insStrongEq: () => `At 25.0 mL, moles of OH⁻ equal moles of H⁺ exactly — forming neutral NaCl + H₂O at pH 7.00.`,
+      insWeakBuf: (v, ph) => `In the buffer region (${v} mL), CH₃COOH and CH₃COO⁻ resist pH change; at 12.5 mL, pH equals pKa (${PKA.toFixed(2)}).`,
+      insWeakEq: (ph) => `At 25.0 mL, all acetic acid converts to conjugate base CH₃COO⁻, whose hydrolysis pushes the equivalence pH above 7 (${ph}).`,
+      insPost: (v, ph) => `Past equivalence (${v} mL), excess OH⁻ dominates the beaker and drives the solution alkaline (pH ${ph}).`
+    },
+    zh: {
+      title: "酸碱中和与 pH 滴定",
+      subtitle: "向 25 mL 酸液中滴加 0.10 M NaOH，实时观察烧杯指示剂变色、H⁺/OH⁻ 浓度平衡与等当点突跃。",
+      aStrong: "盐酸 HCl（强酸）", aWeak: "醋酸 CH₃COOH（弱酸）",
+      legAcid: "酸性", legEq: "等当点", legBase: "碱性",
+      lblVol: "滴加 0.10 M NaOH 体积",
+      vHalf: "半当量 (12.5)", vEq: "等当点 (25)",
+      iUniv: "广泛指示剂", iPhen: "酚酞",
+      kpiPh: "当前 pH", kpiState: "溶液酸碱性", kpiEqPh: "等当点 pH",
+      stAcid: "酸性", stNeut: "中性", stBase: "碱性",
+      indPrefix: "指示剂：", indUniv: "广泛指示剂（全量程）", indPhen: "酚酞（8.2–10 变红）",
+      ionTitle: "离子浓度 (−log M)", axisX: "滴加 0.10 M NaOH 体积 (mL)", eqTag: "等当点", halfTag: "pH = pKa",
+      insStrongPre: (v, ph) => `已滴加 ${v} mL NaOH，溶液中仍有过量 H⁺（pH ${ph}）；接近 25.0 mL 时 pH 将出现陡峭突跃。`,
+      insStrongEq: () => `滴加 25.0 mL 时 H⁺ 与 OH⁻ 恰好完全中和，生成中性 NaCl 溶液，等当点 pH = 7.00。`,
+      insWeakBuf: (v, ph) => `当前处于弱酸缓冲区间（${v} mL），醋酸与醋酸根共存使 pH 变化平缓；半当量点 12.5 mL 时 pH = pKa（${PKA.toFixed(2)}）。`,
+      insWeakEq: (ph) => `到达 25.0 mL 等当点时，生成的醋酸钠水解显弱碱性，因此弱酸强碱滴定终点 pH 高于 7（${ph}）。`,
+      insPost: (v, ph) => `超过 25.0 mL 后溶液中 NaOH 过量，OH⁻ 占主导，溶液呈强碱性（pH ${ph}）。`
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let acid = "strong";
+  let ind = "univ";
+  let vb = 20.0;
+
+  const svg = document.getElementById("stage");
+  const volSlider = document.getElementById("volSlider");
+  const outVol = document.getElementById("outVol");
+  const valPh = document.getElementById("valPh"), valState = document.getElementById("valState"), valEqPh = document.getElementById("valEqPh");
+  const eqBox = document.getElementById("eqBox"), indReadout = document.getElementById("indReadout"), insightEl = document.getElementById("insight");
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function calcPH(vBase, acidKind) {
+    const vTot = VA + vBase;
+    const nA = VA * CA;
+    const nB = vBase * CB;
+    if (acidKind === "strong") {
+      if (Math.abs(nA - nB) < 1e-6) return 7.0;
+      if (nA > nB) {
+        const h = (nA - nB) / vTot;
+        return -Math.log10(Math.max(1e-14, h));
+      } else {
+        const oh = (nB - nA) / vTot;
+        return 14 + Math.log10(Math.max(1e-14, oh));
+      }
+    } else {
+      // Weak acid exact charge-balance cubic solver via bisection on pH in [0, 14]
+      const cAcid = nA / vTot;
+      const cNa = nB / vTot;
+      let lo = 0, hi = 14;
+      for (let i = 0; i < 42; i++) {
+        const mid = (lo + hi) / 2;
+        const h = Math.pow(10, -mid);
+        const oh = KW / h;
+        const aMinus = cAcid * (KA / (h + KA));
+        // Charge balance: [H+] + [Na+] - [OH-] - [A-] = 0 (monotonically decreasing with pH)
+        const f = h + cNa - oh - aMinus;
+        if (f > 0) lo = mid; else hi = mid;
+      }
+      return (lo + hi) / 2;
+    }
+  }
+
+  function indicatorColor(ph, kind) {
+    if (kind === "phen") {
+      if (ph < 8.1) return "rgba(210, 222, 232, 0.34)";
+      const t = Math.min(1, (ph - 8.1) / 1.8);
+      return `rgba(182, 42, 118, ${(0.18 + t * 0.62).toFixed(2)})`;
+    }
+    // Universal indicator color scale (editorial muted tones)
+    const stops = [
+      [1, [196, 62, 46]],
+      [3.5, [212, 114, 42]],
+      [5.5, [214, 174, 52]],
+      [7.0, [36, 148, 106]],
+      [9.0, [40, 126, 176]],
+      [11.5, [76, 82, 172]],
+      [13.5, [118, 56, 152]]
+    ];
+    if (ph <= stops[0][0]) return `rgba(${stops[0][1].join(",")}, 0.72)`;
+    for (let i = 0; i < stops.length - 1; i++) {
+      const [p0, c0] = stops[i], [p1, c1] = stops[i + 1];
+      if (ph <= p1) {
+        const f = (ph - p0) / (p1 - p0);
+        const rgb = c0.map((v, k) => Math.round(v + (c1[k] - v) * f));
+        return `rgba(${rgb.join(",")}, 0.72)`;
+      }
+    }
+    return `rgba(${stops[stops.length - 1][1].join(",")}, 0.72)`;
+  }
+
+  function fmtSci(val) {
+    const exp = Math.floor(Math.log10(val));
+    const mant = val / Math.pow(10, exp);
+    const sup = String(exp).replace("-", "−").replace(/\d/g, d => "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]);
+    return `${mant.toFixed(1)}×10${sup} M`;
+  }
+
+  function svgEl(tag, attrs = {}, text = "") {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function render() {
+    const t = I18N[lang];
+    const colAcid = cssVar("--acid"), colBase = cssVar("--base"), colNeut = cssVar("--neutral"), colPurp = cssVar("--purple");
+    const colGrid = cssVar("--grid"), colAxis = cssVar("--axis"), colGlass = cssVar("--glass"), colBarBg = cssVar("--bar-bg");
+    const colInk = cssVar("--ink"), colMuted = cssVar("--muted-ink"), colCard = cssVar("--card");
+
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const k = el.getAttribute("data-i18n");
+      if (typeof t[k] === "string") el.textContent = t[k];
+    });
+    document.querySelectorAll("[data-acid]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.acid === acid)));
+    document.querySelectorAll("[data-ind]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.ind === ind)));
+    document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
+
+    const ph = calcPH(vb, acid);
+    const eqPh = calcPH(25.0, acid);
+    const hConc = Math.pow(10, -ph);
+    const ohConc = Math.pow(10, -(14 - ph));
+    const liqCol = indicatorColor(ph, ind);
+
+    outVol.textContent = `${vb.toFixed(1)} mL`;
+    valPh.textContent = ph.toFixed(2);
+    valPh.style.color = ph < 6.7 ? colAcid : ph > 7.3 ? colBase : colNeut;
+    valState.textContent = ph < 6.7 ? t.stAcid : ph > 7.3 ? t.stBase : t.stNeut;
+    valState.style.color = ph < 6.7 ? colAcid : ph > 7.3 ? colBase : colNeut;
+    valEqPh.textContent = eqPh.toFixed(2);
+    indReadout.textContent = `${t.indPrefix}${ind === "univ" ? t.indUniv : t.indPhen}`;
+
+    const rxn = acid === "strong" ? "HCl + NaOH → NaCl + H₂O" : "CH₃COOH + NaOH ⇌ CH₃COONa + H₂O";
+    eqBox.textContent = `${rxn}   |   [H⁺] = ${fmtSci(hConc)}`;
+
+    if (Math.abs(vb - 25) <= 0.5) {
+      insightEl.textContent = acid === "strong" ? t.insStrongEq() : t.insWeakEq(eqPh.toFixed(2));
+    } else if (vb < 25) {
+      insightEl.textContent = acid === "strong" ? t.insStrongPre(vb.toFixed(1), ph.toFixed(2)) : t.insWeakBuf(vb.toFixed(1), ph.toFixed(2));
+    } else {
+      insightEl.textContent = t.insPost(vb.toFixed(1), ph.toFixed(2));
+    }
+
+    svg.replaceChildren();
+
+    // --- Left: Burette + Beaker (x: 42..246) ---
+    // Burette tube
+    svg.append(svgEl("rect", { x: 132, y: 12, width: 20, height: 68, rx: 3, fill: "none", stroke: colGlass, "stroke-width": 1.6 }));
+    const burFillH = Math.max(8, 56 * (1 - vb / 55));
+    svg.append(svgEl("rect", { x: 134, y: 78 - burFillH, width: 16, height: burFillH, rx: 1.5, fill: colBase, opacity: 0.25 }));
+    svg.append(svgEl("polygon", { points: "136,80 148,80 144,96 140,96", fill: "none", stroke: colGlass, "stroke-width": 1.4 }));
+    svg.append(svgEl("text", { x: 162, y: 42, fill: colBase, "font-size": 11, "font-weight": 650 }, "NaOH"));
+    svg.append(svgEl("text", { x: 162, y: 57, fill: colMuted, "font-size": 10.5 }, `${vb.toFixed(1)} mL`));
+    if (vb > 0) {
+      svg.append(svgEl("circle", { cx: 142, cy: 108, r: 3.4, fill: colBase, opacity: 0.65 }));
+    }
+
+    // Glass Beaker
+    const bx = 66, by = 122, bw = 152, bh = 152;
+    const fillFrac = 0.36 + (vb / 50) * 0.44;
+    const liqH = bh * fillFrac;
+    const liqY = by + bh - liqH;
+    svg.append(svgEl("rect", { x: bx + 2, y: liqY, width: bw - 4, height: liqH - 2, rx: 6, fill: liqCol }));
+    svg.append(svgEl("ellipse", { cx: bx + bw / 2, cy: liqY, rx: bw / 2 - 3, ry: 5, fill: liqCol, stroke: colGlass, "stroke-opacity": 0.35, "stroke-width": 1 }));
+    // Beaker outline (open top)
+    svg.append(svgEl("path", {
+      d: `M ${bx - 6} ${by} L ${bx} ${by + 6} L ${bx} ${by + bh - 8} Q ${bx} ${by + bh} ${bx + 8} ${by + bh} L ${bx + bw - 8} ${by + bh} Q ${bx + bw} ${by + bh} ${bx + bw} ${by + bh - 8} L ${bx + bw} ${by + 6} L ${bx + bw + 6} ${by}`,
+      fill: "none", stroke: colGlass, "stroke-width": 2.2, "stroke-linecap": "round"
+    }));
+    // Graduation ticks on beaker
+    [0.25, 0.5, 0.75].forEach(f => {
+      const ty = by + bh - bh * f;
+      svg.append(svgEl("line", { x1: bx + 6, y1: ty, x2: bx + 18, y2: ty, stroke: colGlass, "stroke-width": 1.2 }));
+    });
+    // pH pill centered inside beaker
+    svg.append(svgEl("rect", { x: bx + 38, y: by + bh - 44, width: 76, height: 26, rx: 7, fill: colCard, "fill-opacity": 0.92 }));
+    svg.append(svgEl("text", { x: bx + bw / 2, y: by + bh - 26, "text-anchor": "middle", fill: colInk, "font-size": 13, "font-weight": 700 }, `pH ${ph.toFixed(2)}`));
+
+    // --- Middle: H+ vs OH- Balance Bars (x: 264..408) ---
+    svg.append(svgEl("text", { x: 334, y: 34, "text-anchor": "middle", fill: colMuted, "font-size": 11.2, "font-weight": 600 }, t.ionTitle));
+    const barTop = 54, barH = 200;
+    const hScore = Math.max(0.03, (14 - ph) / 14);
+    const ohScore = Math.max(0.03, ph / 14);
+    const drawIonBar = (x, score, col, lbl, valTxt) => {
+      svg.append(svgEl("rect", { x, y: barTop, width: 34, height: barH, rx: 7, fill: colBarBg }));
+      const h = score * barH;
+      svg.append(svgEl("rect", { x, y: barTop + barH - h, width: 34, height: h, rx: 6, fill: col, opacity: 0.85 }));
+      svg.append(svgEl("text", { x: x + 17, y: barTop + barH + 18, "text-anchor": "middle", fill: col, "font-size": 12, "font-weight": 700 }, lbl));
+      svg.append(svgEl("text", { x: x + 17, y: barTop + barH + 33, "text-anchor": "middle", fill: colMuted, "font-size": 10 }, valTxt));
+    };
+    drawIonBar(288, hScore, colAcid, "H⁺", `pH ${ph.toFixed(1)}`);
+    drawIonBar(346, ohScore, colBase, "OH⁻", `pOH ${(14 - ph).toFixed(1)}`);
+
+    // --- Right: Live Titration Curve (x: 472..972, y: 22..262) ---
+    const cx0 = 476, cx1 = 972, cy0 = 22, cy1 = 264;
+    const cw = cx1 - cx0, ch = cy1 - cy0;
+    const xOfV = (v) => cx0 + (v / 50) * cw;
+    const yOfPh = (val) => cy1 - (val / 14) * ch;
+
+    for (let pTick = 0; pTick <= 14; pTick += 2) {
+      const gy = yOfPh(pTick);
+      svg.append(svgEl("line", { x1: cx0, y1: gy, x2: cx1, y2: gy, stroke: pTick === 0 ? colAxis : colGrid, "stroke-width": pTick === 0 ? 1.4 : 1 }));
+      svg.append(svgEl("text", { x: cx0 - 9, y: gy + 4, "text-anchor": "end", fill: colMuted, "font-size": 10.5 }, String(pTick)));
+    }
+    // Neutral pH 7 reference line
+    svg.append(svgEl("line", { x1: cx0, y1: yOfPh(7), x2: cx1, y2: yOfPh(7), stroke: colNeut, "stroke-opacity": 0.4, "stroke-width": 1.1, "stroke-dasharray": "4 4" }));
+    for (let vTick = 0; vTick <= 50; vTick += 10) {
+      const gx = xOfV(vTick);
+      svg.append(svgEl("line", { x1: gx, y1: cy0, x2: gx, y2: cy1, stroke: vTick === 0 ? colAxis : colGrid, "stroke-width": vTick === 0 ? 1.4 : 1 }));
+      svg.append(svgEl("text", { x: gx, y: cy1 + 17, "text-anchor": "middle", fill: colMuted, "font-size": 10.5 }, `${vTick}`));
+    }
+    svg.append(svgEl("text", { x: cx0 + cw / 2, y: cy1 + 35, "text-anchor": "middle", fill: colMuted, "font-size": 11 }, t.axisX));
+    svg.append(svgEl("text", { x: cx0 - 30, y: cy0 + ch / 2, transform: `rotate(-90 ${cx0 - 30} ${cy0 + ch / 2})`, "text-anchor": "middle", fill: colMuted, "font-size": 11, "font-weight": 600 }, "pH"));
+
+    // Titration S-curve (dense around equivalence point 24..26)
+    const sampleVs = [];
+    for (let v = 0; v <= 50; v += 0.5) sampleVs.push(v);
+    for (let v = 24.1; v < 26; v += 0.1) sampleVs.push(v);
+    sampleVs.sort((a, b) => a - b);
+    const pathD = sampleVs.map((v, i) => `${i ? "L" : "M"}${xOfV(v).toFixed(1)} ${yOfPh(calcPH(v, acid)).toFixed(1)}`).join(" ");
+    svg.append(svgEl("path", { d: pathD, fill: "none", stroke: colPurp, "stroke-width": 2.6, "stroke-linejoin": "round" }));
+
+    // Equivalence point marker at 25 mL
+    const eqX = xOfV(25), eqY = yOfPh(eqPh);
+    svg.append(svgEl("line", { x1: eqX, y1: eqY, x2: eqX, y2: cy1, stroke: colNeut, "stroke-opacity": 0.45, "stroke-width": 1.2, "stroke-dasharray": "3 3" }));
+    svg.append(svgEl("circle", { cx: eqX, cy: eqY, r: 5.2, fill: colNeut, stroke: colCard, "stroke-width": 2 }));
+    svg.append(svgEl("text", {
+      x: eqX + 10, y: eqY + 4, fill: colNeut,
+      stroke: colCard, "stroke-width": 3.5, "paint-order": "stroke",
+      "font-size": 11.2, "font-weight": 650
+    }, `${t.eqTag} (25 mL, pH ${eqPh.toFixed(1)})`));
+
+    // Half-equivalence marker for weak acid
+    if (acid === "weak") {
+      const hx = xOfV(12.5), hy = yOfPh(PKA);
+      svg.append(svgEl("circle", { cx: hx, cy: hy, r: 4, fill: colAcid, stroke: colCard, "stroke-width": 1.8 }));
+      svg.append(svgEl("text", {
+        x: hx, y: hy - 10, "text-anchor": "middle", fill: colAcid,
+        stroke: colCard, "stroke-width": 3, "paint-order": "stroke",
+        "font-size": 10.5, "font-weight": 600
+      }, `${t.halfTag} (${PKA.toFixed(2)})`));
+    }
+
+    // Live current point dot
+    const curX = xOfV(vb), curY = yOfPh(ph);
+    svg.append(svgEl("circle", { cx: curX, cy: curY, r: 6.5, fill: ph < 6.7 ? colAcid : ph > 7.3 ? colBase : colNeut, stroke: colCard, "stroke-width": 2.4 }));
+  }
+
+  volSlider.oninput = () => { vb = Number(volSlider.value); render(); };
+  document.querySelectorAll("[data-vol]").forEach(btn => {
+    btn.onclick = () => { vb = Number(btn.dataset.vol); volSlider.value = String(vb); render(); };
+  });
+  document.querySelectorAll("[data-acid]").forEach(btn => {
+    btn.onclick = () => { acid = btn.dataset.acid; render(); };
+  });
+  document.querySelectorAll("[data-ind]").forEach(btn => {
+    btn.onclick = () => { ind = btn.dataset.ind; render(); };
+  });
+  document.querySelectorAll("[data-lang]").forEach(btn => {
+    btn.onclick = () => { lang = btn.dataset.lang; render(); };
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+  render();
+})();
+</script>
+</body>
+</html>

@@ -255,7 +255,8 @@ def test_learning_home_only_reads_granted_surfaces(learner_client, monkeypatch, 
         calls.append("books")
         return {"books": [{"id": "book"}]}
 
-    async def mastery():
+    async def mastery(*, include_archived: bool):
+        assert include_archived is True
         calls.append("chat")
         return {"topics": [{"id": "topic"}]}
 
@@ -318,7 +319,8 @@ def test_mastery_library_obeys_chat_surface(learner_client, monkeypatch, surface
     _save_learner_grant(learner["id"], "assigned", allowed_surfaces=surfaces)
     calls = []
 
-    async def topics():
+    async def topics(*, include_archived: bool):
+        assert include_archived is True
         calls.append(True)
         return {"topics": [{"id": "topic"}]}
 

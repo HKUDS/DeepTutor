@@ -13,9 +13,12 @@ import json
 import logging
 from pathlib import Path
 import shutil
+import stat
 import sys
 from typing import TYPE_CHECKING, Any, List, Optional
 
+from deeptutor.knowledge.metadata_lock import edit_metadata, metadata_update, read_metadata
+from deeptutor.knowledge.source_progress import active_source, report_source
 from deeptutor.knowledge.staging import (
     BASENAME_KEYED_PROVIDERS,
     basenames_in_kb,
@@ -101,24 +104,39 @@ class RawDocumentRemoval:
     was_indexed: bool
 
 
-def _read_metadata(metadata_file: Path) -> dict:
-    """Load a KB's metadata.json, returning {} when absent or unreadable."""
-    if not metadata_file.exists():
-        return {}
-    try:
-        with open(metadata_file, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception:
-        return {}
-    return data if isinstance(data, dict) else {}
+def _edit_metadata(kb_dir: Path):
+    return edit_metadata(kb_dir, lock=metadata_update, write=atomic_write_json)
 
 
-def _write_metadata(metadata_file: Path, metadata: dict) -> None:
-    """Persist a KB's metadata.json atomically (pretty-printed, non-ASCII preserved)."""
-    atomic_write_json(metadata_file, metadata)
+def _file_identity(file_path: Path) -> tuple[int, int, int, int, int]:
+    """Snapshot a regular file's OS identity for pre/post-lock verification."""
+    st = file_path.stat()
+    if not stat.S_ISREG(st.st_mode):
+        raise OSError(f"Not a regular file: {file_path}")
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
 
 
-def _raw_hash_key(file_path: Path, raw_dir: Path) -> str:
+def _snapshot_file_identities(
+    file_paths: list[Path],
+) -> dict[Path, tuple[int, int, int, int, int] | None]:
+    """Capture regular-file identities before provider indexing starts."""
+    identities: dict[Path, tuple[int, int, int, int, int] | None] = {}
+    for path in file_paths:
+        if path in identities:
+            continue
+        try:
+            identities[path] = _file_identity(path)
+        except OSError:
+            identities[path] = None
+    return identities
+
+
+def _raw_hash_key(
+    file_path: Path,
+    raw_dir: Path,
+    *,
+    resolved_raw_dir: Path | None = None,
+) -> str:
     """Stable ``file_hashes`` key for a staged file.
 
     The key is the POSIX path relative to ``raw/`` (so folder uploads keep
@@ -127,7 +145,8 @@ def _raw_hash_key(file_path: Path, raw_dir: Path) -> str:
     removed file's hash record would leak and silently skip a later re-add.
     """
     try:
-        return file_path.resolve().relative_to(raw_dir.resolve()).as_posix()
+        base = resolved_raw_dir if resolved_raw_dir is not None else raw_dir.resolve()
+        return file_path.resolve().relative_to(base).as_posix()
     except ValueError:
         return file_path.name
 
@@ -194,7 +213,15 @@ def _remove_raw_document_locked(kb_dir: Path, file_path: Path) -> RawDocumentRem
                 reclaim_sources([target], cache_root=cache_root_for(Path(kb_dir).parent))
             except Exception as exc:  # noqa: BLE001 - cache cleanup is never fatal
                 logger.warning("Could not reclaim the parse cache for %s: %s", target, exc)
-            target.unlink()
+
+        # A damaged metadata file must fail the delete before unlinking the raw file.
+        with _edit_metadata(kb_dir) as (metadata, save):
+            hashes = metadata.get("file_hashes")
+            was_indexed = isinstance(hashes, dict) and hash_key in hashes
+            target.unlink(missing_ok=True)
+            if was_indexed:
+                del hashes[hash_key]
+                save()
 
         # Best-effort: the manifest may be corrupt or read-only, and reclaiming its
         # bytes must never turn a user's delete into an error. ``remove_source`` is
@@ -204,14 +231,6 @@ def _remove_raw_document_locked(kb_dir: Path, file_path: Path) -> RawDocumentRem
                 asset_store.remove_source(hash_key)
         except Exception as exc:  # noqa: BLE001 - asset cleanup is never fatal
             logger.warning("Could not remove visual assets for %s: %s", hash_key, exc)
-
-        metadata_file = kb_dir / "metadata.json"
-        metadata = _read_metadata(metadata_file)
-        hashes = metadata.get("file_hashes")
-        was_indexed = isinstance(hashes, dict) and hash_key in hashes
-        if was_indexed:
-            del hashes[hash_key]
-            _write_metadata(metadata_file, metadata)
 
         return RawDocumentRemoval(rel_path=hash_key, was_indexed=was_indexed)
 
@@ -295,25 +314,16 @@ def _remap_node_dict(node_data: dict[str, Any], raw_dir: Path, old_rel: str, new
 
 
 def _relocate_file_hashes(kb_dir: Path, old_rel: str, new_rel: str) -> None:
-    metadata_file = kb_dir / "metadata.json"
-    if not metadata_file.exists():
-        return
-    metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
-    hashes = metadata.get("file_hashes")
-    if not isinstance(hashes, dict):
-        return
-    updated: dict[str, Any] = {}
-    changed = False
-    for key, digest in hashes.items():
-        remapped = _remap_rel_path(key, old_rel, new_rel)
-        if remapped is not None and remapped != key:
-            updated[remapped] = digest
-            changed = True
-        else:
-            updated[key] = digest
-    if changed:
-        metadata["file_hashes"] = updated
-        _write_metadata(metadata_file, metadata)
+    with _edit_metadata(kb_dir) as (metadata, save):
+        hashes = metadata.get("file_hashes")
+        if not isinstance(hashes, dict):
+            return
+        updated = {
+            _remap_rel_path(key, old_rel, new_rel) or key: digest for key, digest in hashes.items()
+        }
+        if updated != hashes:
+            metadata["file_hashes"] = updated
+            save()
 
 
 def _relocate_source_pages(storage_dir: Path, old_rel: str, new_rel: str) -> None:
@@ -575,14 +585,7 @@ class DocumentAdder:
         return content_hash(file_path)
 
     def get_ingested_hashes(self) -> dict[str, str]:
-        if self.metadata_file.exists():
-            try:
-                with open(self.metadata_file, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                return data.get("file_hashes", {})
-            except Exception:
-                return {}
-        return {}
+        return read_metadata(self.metadata_file, strict=False).get("file_hashes", {})
 
     def add_documents(
         self,
@@ -610,8 +613,13 @@ class DocumentAdder:
     ) -> List[Path]:
         logger.info(f"Validating documents for '{self.kb_name}'...")
 
-        ingested_hashes = self.get_ingested_hashes()
+        known_hashes = (
+            {digest for digest in self.get_ingested_hashes().values() if isinstance(digest, str)}
+            if not allow_duplicates
+            else set()
+        )
         files_to_process: list[Path] = []
+        resolved_raw_dir = self.raw_dir.resolve()
         resolved_source_root = Path(source_root).resolve() if source_root else None
         # Folder-preserving destinations can put one basename in two folders;
         # engines keyed by basename need each name to stay unique in the KB.
@@ -626,7 +634,7 @@ class DocumentAdder:
                 continue
 
             current_hash = self._get_file_hash(source_path)
-            if current_hash in ingested_hashes.values() and not allow_duplicates:
+            if current_hash in known_hashes and not allow_duplicates:
                 logger.info(f"Skipped (content already indexed): {source_path.name}")
                 continue
 
@@ -635,7 +643,7 @@ class DocumentAdder:
             # Files already saved under raw/ (e.g. by the upload route, possibly
             # inside a folder) are indexed in place — never flattened to the
             # basename — so the uploaded folder structure is preserved verbatim.
-            if resolved_source.is_relative_to(self.raw_dir.resolve()):
+            if resolved_source.is_relative_to(resolved_raw_dir):
                 files_to_process.append(source_path)
                 continue
 
@@ -720,6 +728,7 @@ class DocumentAdder:
                 current=0,
                 total=total_files,
             )
+        pre_index_identities = await asyncio.to_thread(_snapshot_file_identities, new_files)
         try:
             success = await rag_service.add_documents(
                 self.kb_name,
@@ -752,21 +761,18 @@ class DocumentAdder:
         # Pipelines that do not report per-file receipts still indexed the
         # batch. A receipt that omits a file means that file was skipped.
         processed = list(new_files) if not callback_fired else confirmed
+        processed_set = set(processed)
         failures = [
             DocumentIndexFailure(path, "Provider skipped this file.")
             for path in new_files
-            if path not in processed
+            if path not in processed_set
         ]
-        recorded: list[Path] = []
-        for path in processed:
-            try:
-                await asyncio.to_thread(self._record_successful_hash, path)
-            except Exception as exc:
-                logger.exception("Failed %s: %s", path.name, exc)
-                failures.append(DocumentIndexFailure(path, str(exc)))
-                continue
-            recorded.append(path)
-            logger.info("Processed: %s", path.name)
+        recorded, record_failures = await asyncio.to_thread(
+            self._record_successful_hashes,
+            processed,
+            expected_identities=pre_index_identities,
+        )
+        failures.extend(record_failures)
         if self.progress_tracker is not None:
             from deeptutor.knowledge.progress_tracker import ProgressStage
 
@@ -805,7 +811,9 @@ class DocumentAdder:
                         total=total_files,
                     )
 
-                success = await rag_service.add_documents(self.kb_name, [str(doc_file)])
+                success = await rag_service.add_documents(
+                    self.kb_name, [str(doc_file)], **_source_index_options(per_file=total_files > 1)
+                )
                 if success:
                     processed_files.append(doc_file)
                     # Re-hashes the whole file, so it stays off the event loop:
@@ -854,7 +862,12 @@ class DocumentAdder:
         def prepare_publication(root: Path) -> None:
             from deeptutor.knowledge.progress_tracker import ProgressStage, ProgressTracker
 
-            tracker = self.progress_tracker or ProgressTracker(self.kb_name, self.base_dir)
+            observer = active_source.get()
+            tracker = (
+                observer.tracker
+                if observer
+                else self.progress_tracker or ProgressTracker(self.kb_name, self.base_dir)
+            )
             tracker.update(
                 ProgressStage.COMPLETED,
                 message="Document indexing complete",
@@ -864,6 +877,7 @@ class DocumentAdder:
                 index_changed=True,
                 index_action="upload",
                 publication_version=root.name,
+                parent_progress=tracker.get_progress() if observer else None,
             )
             tracker.verify_terminal(
                 current=len(files),
@@ -874,12 +888,14 @@ class DocumentAdder:
             )
 
         service = RAGService(kb_base_dir=str(self.base_dir), provider=LIGHTRAG_PROVIDER)
+        pre_index_identities = await asyncio.to_thread(_snapshot_file_identities, files)
         try:
             success = await service.add_documents(
                 self.kb_name,
                 [str(path) for path in files],
                 accepted_indexing_snapshot=self.accepted_indexing_snapshot,
                 before_publish=prepare_publication,
+                **_source_index_options(),
             )
             if not success:
                 raise RuntimeError("LightRAG returned failure without details.")
@@ -887,58 +903,162 @@ class DocumentAdder:
             failures = []
         except LightRagBatchError as exc:
             processed = [path for path in files if path.name in exc.outcome.processed]
+            processed_set = set(processed)
             failures = [
-                DocumentIndexFailure(path, str(exc)) for path in files if path not in processed
+                DocumentIndexFailure(path, str(exc)) for path in files if path not in processed_set
             ]
         except Exception as exc:
             return DocumentIndexResult([], [DocumentIndexFailure(path, str(exc)) for path in files])
-        for path in processed:
-            try:
-                await asyncio.to_thread(self._record_successful_hash, path)
-            except Exception:
-                logger.warning(
-                    "Indexed document hash could not be recorded: %s", path.name, exc_info=True
-                )
+        await asyncio.to_thread(
+            self._record_successful_hashes,
+            processed,
+            warn_only=True,
+            expected_identities=pre_index_identities,
+        )
         return DocumentIndexResult(processed, failures)
+
+    def _record_successful_hashes(
+        self,
+        file_paths: list[Path],
+        *,
+        warn_only: bool = False,
+        expected_identities: dict[Path, tuple[int, int, int, int, int] | None] | None = None,
+    ) -> tuple[list[Path], list[DocumentIndexFailure]]:
+        """Persist file hashes for a published batch in one metadata transaction."""
+        if not file_paths:
+            return [], []
+
+        resolved_raw_dir = self.raw_dir.resolve()
+        prepared: list[tuple[int, Path, str, str, tuple[int, int, int, int, int]]] = []
+        indexed_failures: dict[int, DocumentIndexFailure] = {}
+
+        for idx, path in enumerate(file_paths):
+            try:
+                pre_stat = _file_identity(path)
+                if expected_identities is not None:
+                    expected_stat = expected_identities.get(path)
+                    if expected_stat is None or pre_stat != expected_stat:
+                        raise OSError(f"File changed before hash could be recorded: {path.name}")
+                file_hash = self._get_file_hash(path)
+                hash_key = _raw_hash_key(path, self.raw_dir, resolved_raw_dir=resolved_raw_dir)
+            except Exception as exc:
+                if warn_only:
+                    logger.warning(
+                        "Indexed document hash could not be recorded: %s",
+                        path.name,
+                        exc_info=True,
+                    )
+                else:
+                    logger.exception("Failed %s: %s", path.name, exc)
+                    indexed_failures[idx] = DocumentIndexFailure(path, str(exc))
+                continue
+            prepared.append((idx, path, hash_key, file_hash, pre_stat))
+
+        if not prepared:
+            return [], [indexed_failures[i] for i in sorted(indexed_failures)]
+
+        verified: list[tuple[int, Path, str, str]] = []
+        try:
+            with raw_staging_lock(self.raw_dir):
+                for idx, path, hash_key, file_hash, pre_stat in prepared:
+                    try:
+                        if _file_identity(path) != pre_stat:
+                            raise OSError(
+                                f"File changed before hash could be recorded: {path.name}"
+                            )
+                    except Exception as exc:
+                        if warn_only:
+                            logger.warning(
+                                "Indexed document hash could not be recorded: %s",
+                                path.name,
+                                exc_info=True,
+                            )
+                        else:
+                            logger.exception("Failed %s: %s", path.name, exc)
+                            indexed_failures[idx] = DocumentIndexFailure(path, str(exc))
+                        continue
+                    verified.append((idx, path, hash_key, file_hash))
+
+                if verified:
+                    with _edit_metadata(self.kb_dir) as (metadata, save):
+                        file_hashes = metadata.setdefault("file_hashes", {})
+                        for _, _, hash_key, file_hash in verified:
+                            file_hashes[hash_key] = file_hash
+                        save()
+        except Exception as exc:
+            uncommitted = (
+                verified if verified else [(idx, path, hk, fh) for idx, path, hk, fh, _ in prepared]
+            )
+            if warn_only:
+                logger.warning(
+                    "Indexed document hashes could not be recorded for %d file(s)",
+                    len(uncommitted),
+                    exc_info=True,
+                )
+                return [], []
+            logger.exception(
+                "Failed to record metadata hashes for %d file(s): %s",
+                len(uncommitted),
+                exc,
+            )
+            for idx, path, _, _ in uncommitted:
+                indexed_failures.setdefault(idx, DocumentIndexFailure(path, str(exc)))
+            return [], [indexed_failures[i] for i in sorted(indexed_failures)]
+
+        recorded: list[Path] = []
+        for _, path, _, _ in verified:
+            recorded.append(path)
+            if not warn_only:
+                logger.info("Processed: %s", path.name)
+        return recorded, [indexed_failures[i] for i in sorted(indexed_failures)]
 
     def _record_successful_hash(self, file_path: Path) -> None:
         file_hash = self._get_file_hash(file_path)
-        metadata = _read_metadata(self.metadata_file)
         hash_key = _raw_hash_key(file_path, self.raw_dir)
-        metadata.setdefault("file_hashes", {})[hash_key] = file_hash
-        _write_metadata(self.metadata_file, metadata)
+        with _edit_metadata(self.kb_dir) as (metadata, save):
+            metadata.setdefault("file_hashes", {})[hash_key] = file_hash
+            save()
 
     def update_metadata(self, added_count: int) -> None:
         """Update metadata after incremental add."""
-        metadata: dict = {}
-        if self.metadata_file.exists():
-            try:
-                with open(self.metadata_file, "r", encoding="utf-8") as f:
-                    metadata = json.load(f)
-            except Exception:
-                metadata = {}
+        with _edit_metadata(self.kb_dir) as (metadata, save):
+            metadata["rag_provider"] = self.rag_provider
+            metadata["needs_reindex"] = False
+            timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            metadata["last_updated"] = timestamp
+            if added_count > 0:
+                metadata["last_indexed_at"] = timestamp
+                metadata["last_indexed_count"] = added_count
+                metadata["last_indexed_action"] = "upload"
 
-        metadata["rag_provider"] = self.rag_provider
-        metadata["needs_reindex"] = False
-        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        metadata["last_updated"] = timestamp
-        if added_count > 0:
-            metadata["last_indexed_at"] = timestamp
-            metadata["last_indexed_count"] = added_count
-            metadata["last_indexed_action"] = "upload"
+            metadata.setdefault("update_history", []).append(
+                {
+                    "timestamp": timestamp,
+                    "action": "incremental_add",
+                    "count": added_count,
+                    "provider": self.rag_provider,
+                }
+            )
+            save()
 
-        history = metadata.get("update_history", [])
-        history.append(
-            {
-                "timestamp": metadata["last_updated"],
-                "action": "incremental_add",
-                "count": added_count,
-                "provider": self.rag_provider,
-            }
-        )
-        metadata["update_history"] = history
 
-        _write_metadata(self.metadata_file, metadata)
+def _source_index_options(*, per_file: bool = False) -> dict:
+    observer = active_source.get()
+    if not observer:
+        return {}
+    options: dict[str, Any] = {"task_id": observer.task_id}
+    if not per_file:
+        options["progress_callback"] = observer.indexing
+    return options
+
+
+def _standalone_status(manager, **kwargs):
+    # A source batch owns KB status across all of its document additions.
+    observer = active_source.get()
+    if observer is None:
+        manager.update_kb_status(**kwargs)
+    elif kwargs["status"] == "ready":
+        observer.indexed_count += kwargs["progress"].get("indexed_count", 0)
 
 
 async def _bootstrap_index_from_files(
@@ -958,7 +1078,6 @@ async def _bootstrap_index_from_files(
     rag_service = RAGService(kb_base_dir=base_dir)
     kb_dir = Path(base_dir) / kb_name
     raw_dir = kb_dir / "raw"
-    metadata_file = kb_dir / "metadata.json"
 
     requested = {str(Path(path).resolve()): str(Path(path)) for path in source_files}
     confirmed: set[str] = set()
@@ -973,6 +1092,7 @@ async def _bootstrap_index_from_files(
         kb_name=kb_name,
         file_paths=source_files,
         indexed_file_callback=on_indexed_file,
+        **_source_index_options(),
     )
     if not success:
         raise RuntimeError(
@@ -982,22 +1102,24 @@ async def _bootstrap_index_from_files(
     indexed_files = [requested[path] for path in sorted(confirmed)]
     indexed = len(indexed_files)
     provider = rag_service._resolve_provider(kb_name)
-    try:
-        # Record hashes so future syncs detect unchanged files.
-        metadata = _read_metadata(metadata_file)
-        metadata.setdefault("file_hashes", {}).update(
-            hashes_for_indexed_files(indexed_files, raw_dir)
-        )
-        metadata["rag_provider"] = provider
-        metadata["needs_reindex"] = False
-        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        metadata["last_updated"] = ts
-        metadata["last_indexed_at"] = ts
-        metadata["last_indexed_count"] = indexed
-        metadata["last_indexed_action"] = "create"
-        _write_metadata(metadata_file, metadata)
 
-        manager.update_kb_status(
+    def record_bootstrap() -> None:
+        hashes = hashes_for_indexed_files(indexed_files, raw_dir)
+        with _edit_metadata(kb_dir) as (metadata, save):
+            metadata.setdefault("file_hashes", {}).update(hashes)
+            metadata["rag_provider"] = provider
+            metadata["needs_reindex"] = False
+            ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            metadata["last_updated"] = ts
+            metadata["last_indexed_at"] = ts
+            metadata["last_indexed_count"] = indexed
+            metadata["last_indexed_action"] = "create"
+            save()
+
+    try:
+        await asyncio.to_thread(record_bootstrap)
+        _standalone_status(
+            manager,
             name=kb_name,
             status="ready",
             progress={
@@ -1039,9 +1161,11 @@ async def add_documents(
     from deeptutor.knowledge.manager import KnowledgeBaseManager
 
     manager = KnowledgeBaseManager(base_dir=base_dir)
+    report_source("prepare")
     published_count = 0
     try:
-        manager.update_kb_status(
+        _standalone_status(
+            manager,
             name=kb_name,
             status="processing",
             progress={
@@ -1063,6 +1187,7 @@ async def add_documents(
                 api_key=api_key,
                 base_url=base_url,
                 accepted_indexing_snapshot=accepted_indexing_snapshot,
+                progress_tracker=active_source.get(),
             )
         except ValueError as exc:
             if "not initialized" not in str(exc).lower() or not source_files:
@@ -1080,7 +1205,8 @@ async def add_documents(
             adder.add_documents, source_files, allow_duplicates=allow_duplicates
         )
         if not new_files:
-            manager.update_kb_status(
+            _standalone_status(
+                manager,
                 name=kb_name,
                 status="ready",
                 progress={
@@ -1103,9 +1229,10 @@ async def add_documents(
             )
         if adder.rag_provider == LIGHTRAG_PROVIDER:
             published_count = result.processed_count
-        adder.update_metadata(result.processed_count)
+        await asyncio.to_thread(adder.update_metadata, result.processed_count)
 
-        manager.update_kb_status(
+        _standalone_status(
+            manager,
             name=kb_name,
             status="ready",
             progress={
@@ -1131,7 +1258,8 @@ async def add_documents(
                 exc_info=True,
             )
             return published_count
-        manager.update_kb_status(
+        _standalone_status(
+            manager,
             name=kb_name,
             status="error",
             progress={

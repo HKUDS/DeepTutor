@@ -377,6 +377,11 @@ class TestChannelOnboarding:
         # route from a merely authenticated one.
         monkeypatch.setattr(auth_service, "AUTH_SECRET", "test-secret")
         monkeypatch.setattr(auth_service, "POCKETBASE_ENABLED", False)
+        monkeypatch.setattr(
+            auth_service,
+            "_load_user",
+            {"not-an-admin": {"id": "u-1", "role": "user"}}.get,
+        )
         token = auth_service.create_token("not-an-admin", role="user", user_id="u-1")
         # No context manager: this must not run the app's lifespan.
         client = TestClient(api_main.app)
@@ -627,6 +632,11 @@ def test_partner_scheduled_task_edit_round_trip(client, isolated_root, monkeypat
         "message": "One question",
         "schedule": {"kind": "every", "every_seconds": 60},
     }
+    blank = {**task, "message": "  "}
+    assert client.post(path, params=query, json=blank).status_code == 422
+    assert client.post(f"{path}/validate", params=query, json=blank).status_code == 422
+    assert client.post(f"{path}/validate", params=query, json=task).json() == {"valid": True}
+    assert service.list_jobs() == []
     created = client.post(path, params=query, json=task)
     assert created.status_code == 201, created.text
     job_id = created.json()["id"]
@@ -639,8 +649,27 @@ def test_partner_scheduled_task_edit_round_trip(client, isolated_root, monkeypat
     assert saved["message"] == "Two questions"
     assert saved["schedule"]["every_seconds"] == 120
     assert len(cron.CronService(store_path=isolated_root / "cron.sqlite3").list_jobs()) == 1
+    other = {"session_key": "web-other"}
+    assert client.get(path, params=other).json() == []
+    assert client.get(path, params=query).json() == [saved]
+    assert client.delete(item, params=other).status_code == 404
+    assert client.post(f"{item}/trigger", params=other).status_code == 404
+    assert client.put(item, params=query, json={**task, "enabled": False}).status_code == 200
+    assert client.put(item, params=query, json=task).status_code == 200
+    assert client.get(item, params=query).json()["enabled"] is False
+    assert client.post(f"{item}/trigger", params=query).status_code == 409
+    assert client.put(item, params=query, json={**task, "enabled": True}).status_code == 200
+    assert client.post(f"{item}/trigger", params=query).status_code == 202
+    due = client.get(item, params=query).json()["next_run_at_ms"]
+    assert due < saved["next_run_at_ms"]
+    assert client.post(f"{item}/trigger", params=query).status_code == 202
+    assert client.get(item, params=query).json()["next_run_at_ms"] == due
     task["schedule"]["every_seconds"] = 1
     assert client.put(item, params=query, json=task).status_code == 422
+    assert client.post(f"{path}/validate", params=query, json=task).status_code == 422
+    assert client.delete(item, params=query).status_code == 200
+    assert client.delete(item, params=query).status_code == 404
+    assert service.list_jobs() == []
 
 
 class TestHistory:
@@ -1183,3 +1212,112 @@ async def test_legacy_consultation_lookup_requires_unique_visible_registry_match
     )
     monkeypatch.setattr(sessions, "get_session", lambda key: "dt-native")
     assert await router.get_partner_consultation_session("chat", "Frank") is None
+
+
+class TestPartnerModelSelectionAccess:
+    GRANTED = {"profile_id": "prof-granted", "model_id": "m-granted"}
+    UNGRANTED = {"profile_id": "prof-other", "model_id": "m-ungranted"}
+    MISSING = {"profile_id": "prof-other", "model_id": "m-missing"}
+
+    @pytest.fixture
+    def non_admin_client(self, isolated_root, monkeypatch):
+        from deeptutor.api.routers import partners as partners_router_mod
+        from deeptutor.multi_user import model_access, partner_access
+        from deeptutor.multi_user.context import reset_current_user, set_current_user
+        from deeptutor.multi_user.models import CurrentUser, UserScope
+        from deeptutor.services.partners.manager import PartnerManager
+
+        catalog = {
+            "services": {
+                "llm": {
+                    "active_profile_id": "prof-granted",
+                    "active_model_id": "m-granted",
+                    "profiles": [
+                        {
+                            "id": "prof-granted",
+                            "name": "Granted",
+                            "binding": "openai",
+                            "models": [
+                                {
+                                    "id": "m-granted",
+                                    "name": "Granted",
+                                    "model": "model-granted",
+                                }
+                            ],
+                        },
+                        {
+                            "id": "prof-other",
+                            "name": "Other",
+                            "binding": "openai",
+                            "models": [
+                                {
+                                    "id": "m-ungranted",
+                                    "name": "Ungranted",
+                                    "model": "model-ungranted",
+                                }
+                            ],
+                        },
+                    ],
+                }
+            }
+        }
+        grant = {"models": {"llm": [{"profile_id": "prof-granted", "model_ids": ["m-granted"]}]}}
+        monkeypatch.setattr(model_access, "admin_catalog", lambda: catalog)
+        monkeypatch.setattr(model_access, "load_grant", lambda _uid=None: grant)
+
+        class _CatalogService:
+            def load(self):
+                return catalog
+
+        monkeypatch.setattr(
+            "deeptutor.services.config.get_model_catalog_service",
+            lambda: _CatalogService(),
+        )
+
+        mgr = PartnerManager()
+        monkeypatch.setattr(partners_router_mod, "get_partner_manager", lambda: mgr)
+        monkeypatch.setattr(partner_access, "_manager", lambda: mgr)
+        partners_router_mod._start_locks.clear()
+
+        token = set_current_user(
+            CurrentUser(
+                id="u-ordinary",
+                username="ordinary",
+                role="user",
+                scope=UserScope(
+                    kind="user",
+                    user_id="u-ordinary",
+                    root=isolated_root / "u-ordinary",
+                ),
+            )
+        )
+        app = FastAPI()
+        app.include_router(partners_router_mod.router, prefix="/api/partners")
+        try:
+            yield TestClient(app, raise_server_exceptions=False)
+        finally:
+            reset_current_user(token)
+
+    @staticmethod
+    def _assert_forbidden(response):
+        assert response.status_code == 403
+        detail = response.json()["detail"]
+        assert detail == "This model is not assigned to your account."
+        assert "PermissionError" not in str(detail)
+
+    def test_unassigned_selection_returns_403_on_create_and_update(self, non_admin_client):
+        for field in ("llm_selection", "backup_llm_selection"):
+            res = _create(non_admin_client, **{field: self.UNGRANTED})
+            self._assert_forbidden(res)
+
+        created = _create(non_admin_client, llm_selection=self.GRANTED)
+        assert created.status_code == 200
+        assert created.json()["llm_selection"] == self.GRANTED
+
+        for field in ("llm_selection", "backup_llm_selection"):
+            updated = non_admin_client.patch("/api/partners/ada", json={field: self.UNGRANTED})
+            self._assert_forbidden(updated)
+
+    def test_unknown_catalog_model_still_returns_422(self, non_admin_client):
+        res = _create(non_admin_client, llm_selection=self.MISSING)
+        assert res.status_code == 422

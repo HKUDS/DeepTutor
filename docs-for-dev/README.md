@@ -42,6 +42,7 @@ installation before deciding to reinstall it.
   bounded results.
 - [Events and progress](EVENTS_AND_PROGRESS.md): turn replay versus indexing
   progress and process-local notifications.
+- [Partner scheduled tasks](PARTNER_TASKS.md) for a web conversation.
 - [Runtime design](RUNTIME_DESIGN.md): lazy loading, isolated parsing, private
   model history and prompt-cache observability.
 - [Claude model synchronization](CLAUDE_MODEL_SYNC.md): SDK discovery, model

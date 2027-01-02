@@ -7,6 +7,7 @@ from collections.abc import Callable
 import logging
 import os
 from pathlib import Path
+import threading
 import time
 from typing import Any
 import uuid
@@ -25,6 +26,8 @@ WEB_SYNC_CHECK_SECONDS = 15
 WEB_SYNC_LEASE_SECONDS = 60
 WEB_SYNC_LEASE_RENEW_SECONDS = 20
 WEB_SYNC_MAX_CONCURRENCY = 2
+
+_SourceMap = dict[tuple[str, str, str], dict[str, Any]]
 
 
 def _now_ms() -> int:
@@ -60,6 +63,14 @@ def normalize_sync_interval(value: Any) -> int:
     return max(WEB_SYNC_MIN_INTERVAL_HOURS, min(WEB_SYNC_MAX_INTERVAL_HOURS, interval))
 
 
+def _poll_seconds() -> int:
+    try:
+        seconds = int(os.getenv("DEEPTUTOR_WEB_SYNC_CHECK_SECONDS", ""))
+    except ValueError:
+        return WEB_SYNC_CHECK_SECONDS
+    return seconds if 1 <= seconds <= 3600 else WEB_SYNC_CHECK_SECONDS
+
+
 class WebSourceSyncScheduler:
     """Run due web-source jobs while preserving state across restarts."""
 
@@ -68,18 +79,18 @@ class WebSourceSyncScheduler:
         *,
         repository: SQLiteWebSourceSyncRepository | None = None,
         manager_factory: Callable[[], Any] | None = None,
-        check_interval_s: float = WEB_SYNC_CHECK_SECONDS,
+        check_interval_s: float | None = None,
         max_concurrency: int = WEB_SYNC_MAX_CONCURRENCY,
     ) -> None:
         self._repository = repository
         self._manager_factory = manager_factory
-        self._check_interval_s = check_interval_s
+        self._check_interval_s = _poll_seconds() if check_interval_s is None else check_interval_s
         self._max_concurrency = max_concurrency
         self._runner_id = f"web-sync-{uuid.uuid4().hex}"
         self._task: asyncio.Task[None] | None = None
         self._running = False
         self._run_tasks: dict[tuple[str, str, str], asyncio.Task[None]] = {}
-        self._sources: dict[tuple[str, str, str], dict[str, Any]] = {}
+        self._sources: _SourceMap = {}
 
     @property
     def repo(self) -> SQLiteWebSourceSyncRepository:
@@ -161,13 +172,15 @@ class WebSourceSyncScheduler:
                     return []
             return self._make_manager(base_dir).get_all_web_sources()
 
-    async def _synchronize_sources(self) -> None:
-        sources: dict[tuple[str, str, str], dict[str, Any]] = {}
+    def _collect_sources(self, cancelled: threading.Event) -> tuple[_SourceMap, set[str]]:
+        sources: _SourceMap = {}
         scanned_owner_ids: set[str] = set()
-        for owner_id in await asyncio.to_thread(_owner_ids):
-            owner_sources: dict[tuple[str, str, str], dict[str, Any]] = {}
+        for owner_id in _owner_ids():
+            if cancelled.is_set():
+                break
+            owner_sources: _SourceMap = {}
             try:
-                inventory = await asyncio.to_thread(self._sources_for_owner, owner_id)
+                inventory = self._sources_for_owner(owner_id)
                 for kb_name, source in inventory:
                     if not source.get("enabled", True) or not source.get("auto_sync_enabled", True):
                         continue
@@ -180,6 +193,17 @@ class WebSourceSyncScheduler:
                 continue
             scanned_owner_ids.add(owner_id)
             sources.update(owner_sources)
+        return sources, scanned_owner_ids
+
+    async def _synchronize_sources(self) -> None:
+        # One worker handoff per inventory, even for thousands of idle accounts.
+        cancelled = threading.Event()
+        try:
+            sources, scanned_owner_ids = await asyncio.to_thread(self._collect_sources, cancelled)
+        except asyncio.CancelledError:
+            # Cancelling to_thread leaves its worker running. Stop between owners.
+            cancelled.set()
+            raise
         self._sources = sources
         await asyncio.to_thread(
             self.repo.reconcile_sources, set(sources), scanned_owner_ids=scanned_owner_ids
