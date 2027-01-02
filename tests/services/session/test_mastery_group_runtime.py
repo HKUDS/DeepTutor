@@ -49,6 +49,8 @@ def test_partial_group_seed_does_not_claim_unanswered_questions_were_graded():
     assert "second: correct" in seed
     assert "Still open: first." in seed
     assert "Leave the solution and answer key out" in seed
+    assert "even as an example" in seed
+    assert "use the fresh status for the next step" not in seed
     assert "The question group was already graded" not in seed
 
 

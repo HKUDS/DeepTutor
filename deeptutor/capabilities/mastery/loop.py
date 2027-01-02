@@ -792,23 +792,25 @@ class MasteryLoopCapability:
                 if isinstance(item, dict)
             ]
             complete = result.get("complete", grade.get("complete", True)) is not False
-            status = (
-                "The question group was already graded by the engine. "
-                if complete
-                else "Only the submitted group replies were graded by the engine. "
-                "Still open: " + ", ".join(result.get("remaining_question_ids", [])) + ". "
-                "Preserve final grades. Explain each saved verdict. Never infer confusion from silence. "
-                "For each unanswered item, "
-                "clarify only the wording. If asked to identify a label, give its name alone, "
-                "without explaining its function. Leave the solution and answer key out of the reply. "
-                "Wait for an explicit answer. "
-            )
+            if complete:
+                status = (
+                    "The question group was already graded by the engine. "
+                    "Address the specific gap, then use the fresh status for the next step."
+                )
+            else:
+                remaining = ", ".join(result.get("remaining_question_ids", []))
+                status = (
+                    "Only the submitted group replies were graded by the engine. "
+                    f"Still open: {remaining}. Explain the saved verdicts. "
+                    "Never infer confusion from silence. For each unanswered item, "
+                    "answer only the clarification and stop. Give a requested label's name alone. "
+                    "Leave the solution and answer key out of the reply, even as an example or hint. "
+                    "Wait for the learner's own answer."
+                )
             return (
-                "[Mastery] "
-                + status
-                + "Do not regrade final replies or repeat their answer keys. Each result belongs "
-                "only to its own objective; the parent group gives no extra credit. "
-                "Address the specific gap, then use the fresh status for the next step.\n"
+                f"[Mastery] {status} "
+                "Do not regrade final replies or repeat their answer keys. Each result belongs "
+                "only to its own objective. The parent group gives no extra credit.\n"
                 + "\n".join(parts)
             )
         outcome = verdict(
