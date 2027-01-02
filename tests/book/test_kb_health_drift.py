@@ -228,3 +228,85 @@ def test_force_refresh_clears_drift_with_pages_still_stale(tmp_path: Path, monke
     assert forced is not None
     assert forced.stale_page_ids == []
     assert forced.kb_fingerprints["kb"].startswith(f"{FINGERPRINT_SCHEME}:")
+
+
+def _drifted_book(tmp_path: Path, monkeypatch, book_id: str):
+    """Book with one stale page: baseline at v1, source moved to v2, drift marked."""
+    storage = _storage(tmp_path, monkeypatch)
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path / "kbs"))
+    raw = manager.base_dir / "kb" / "raw"
+    raw.mkdir(parents=True)
+    manager.register_knowledge_base("kb")
+    source = raw / "guide.md"
+    source.write_text("v1", encoding="utf-8")
+
+    storage.save_book(Book(id=book_id, title="Book", knowledge_bases=["kb"]))
+    from deeptutor.book.models import Chapter
+
+    storage.save_spine(
+        Spine(
+            book_id=book_id,
+            chapters=[Chapter(id="ch_one", title="One", page_ids=["pg_gate"])],
+        )
+    )
+    page = _page("pg_gate", "guide.md")
+    page.book_id = book_id
+    storage.save_page(page)
+    refresh_book_fingerprints(book_id, storage=storage, manager=manager)
+
+    source.write_text("v2", encoding="utf-8")
+    mark_drift_on_book(book_id, storage=storage, manager=manager)
+    return storage, manager, source
+
+
+def test_health_recheck_after_recompile_does_not_block_refresh(tmp_path, monkeypatch) -> None:
+    """#4285: recompiled page + health recheck must still confirm (was 409)."""
+    storage, manager, _ = _drifted_book(tmp_path, monkeypatch, "bk_recheck")
+    detected_at = storage.load_book("bk_recheck").stale_detected_at
+
+    page = storage.load_page("bk_recheck", "pg_gate")
+    page.updated_at = detected_at + 10  # recompile after detection
+    storage.save_page(page)
+
+    mark_drift_on_book("bk_recheck", storage=storage, manager=manager)
+    assert storage.load_book("bk_recheck").stale_detected_at == detected_at
+
+    refreshed = refresh_book_fingerprints("bk_recheck", storage=storage, manager=manager)
+    assert refreshed is not None
+    assert refreshed.stale_page_ids == []
+
+
+def test_kb_changing_again_after_recompile_blocks_refresh(tmp_path, monkeypatch) -> None:
+    """A second source change after recompiling re-arms the gate."""
+    storage, manager, source = _drifted_book(tmp_path, monkeypatch, "bk_again")
+    detected_at = storage.load_book("bk_again").stale_detected_at
+
+    page = storage.load_page("bk_again", "pg_gate")
+    page.updated_at = detected_at  # recompiled right after detection
+    storage.save_page(page)
+
+    source.write_text("v3", encoding="utf-8")
+    mark_drift_on_book("bk_again", storage=storage, manager=manager)
+    assert storage.load_book("bk_again").stale_detected_at > detected_at
+
+    with pytest.raises(ValueError, match="pg_gate"):
+        refresh_book_fingerprints("bk_again", storage=storage, manager=manager)
+
+
+@pytest.mark.asyncio
+async def test_rename_only_does_not_count_as_recompile(tmp_path, monkeypatch) -> None:
+    """#4285: rename alone must not satisfy the gate (was 200, baseline saved)."""
+    from deeptutor.book.engine import BookEngine
+
+    storage, manager, _ = _drifted_book(tmp_path, monkeypatch, "bk_rename")
+    page_before = storage.load_page("bk_rename", "pg_gate")
+
+    engine = BookEngine(storage=storage)
+    chapter = await engine.rename_chapter(book_id="bk_rename", chapter_id="ch_one", title="Renamed")
+    assert chapter is not None
+    page_after = storage.load_page("bk_rename", "pg_gate")
+    assert page_after.title == "Renamed"
+    assert page_after.updated_at == page_before.updated_at
+
+    with pytest.raises(ValueError, match="pg_gate"):
+        refresh_book_fingerprints("bk_rename", storage=storage, manager=manager)

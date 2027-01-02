@@ -2289,7 +2289,9 @@ class BookEngine:
                 page.learning_objectives = list(chapter.learning_objectives)
                 changed = True
             if changed:
-                page.updated_at = time.time()
+                # Descriptive carry-over only: do not bump updated_at, or a
+                # rename looks like a recompile to the KB-drift refresh gate
+                # and stale pages can be dismissed without recompiling (#4285).
                 self.storage.save_page(page)
 
         self.storage.save_spine(spine)

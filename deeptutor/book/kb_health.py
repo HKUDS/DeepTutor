@@ -391,6 +391,7 @@ def refresh_book_fingerprints(
     book.kb_fingerprints = {name: digest_documents(docs) for name, docs in documents.items()}
     book.stale_page_ids = []
     book.stale_detected_at = 0.0
+    book.metadata.pop("stale_fingerprints", None)
     store.save_book(book)
     store.append_log(
         book_id,
@@ -428,8 +429,22 @@ def mark_drift_on_book(
         dirty = True
 
     if report.has_drift:
+        # Only advance the detection timestamp when the observed drift
+        # actually changes. Refreshing it on every health check moves the
+        # goalpost past pages recompiled since the drift was first seen,
+        # and the refresh gate then refuses them forever (#4285). The
+        # fingerprint snapshot catches the source changing *again* after a
+        # recompile while the stale set stays the same.
+        snapshot = book.metadata.get("stale_fingerprints")
+        drift_changed = (
+            not book.stale_detected_at
+            or report.stale_page_ids != book.stale_page_ids
+            or (snapshot is not None and snapshot != report.current_fingerprints)
+        )
         book.stale_page_ids = report.stale_page_ids
-        book.stale_detected_at = time.time()
+        book.metadata["stale_fingerprints"] = report.current_fingerprints
+        if drift_changed:
+            book.stale_detected_at = time.time()
         dirty = True
         store.append_log(
             book_id,
