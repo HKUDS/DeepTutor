@@ -100,13 +100,23 @@ def same_answer_text(user: str, expected: str) -> bool:
 # (web/lib/numeric-answer.ts) live in tests/fixtures/numeric_answers.json.
 _TEXT_FOLD = str.maketrans(
     {"\u2212": "-", "\u2013": "-", "\u00a0": " ", "\u202f": " ", "\u2009": " ", "\u2019": "'"}
+    # Arabic-Indic and Persian digits: a keyboard in those layouts types them,
+    # and [0-9] below would reject them. U+066B/U+066C stay as they are: they
+    # name the decimal and thousands mark outright (see _arabic_marks).
+    | {chr(0x0660 + i): str(i) for i in range(10)}
+    | {chr(0x06F0 + i): str(i) for i in range(10)}
+)
+# Digit folding for ordinal-marker recognition only: it is 1:1 in length, so
+# match offsets stay valid on the raw text ("١)" is read as "1)").
+_DIGIT_FOLD = str.maketrans(
+    {chr(0x0660 + i): str(i) for i in range(10)} | {chr(0x06F0 + i): str(i) for i in range(10)}
 )
 _LABEL = re.compile(
     r"(?<![^\s,;])\s*(?:\(?(?P<item>[a-z]{1,3}|[0-9]{1,2})\)|(?P<name>[^\W\d_][\w'\[\]]{0,15})\s*[=:])",
     re.IGNORECASE,
 )
 _NUMBER = re.compile(
-    r"(?P<pre>[^0-9]*?)(?P<num>[0-9](?:[0-9.,' ]*[0-9])?)"
+    r"(?P<pre>[^0-9]*?)(?P<num>[0-9](?:[0-9.,' \u066b\u066c]*[0-9])?)"
     r"(?:\s*/\s*(?P<den>[0-9]{1,15})|[eE](?P<exp>[+-]?[0-9]{1,2}))?(?P<post>.*)",
     re.DOTALL,
 )
@@ -174,7 +184,25 @@ def _value(groups: list[str], frac: str) -> tuple[Fraction, int]:
     return Fraction(int("".join(groups) + frac), 10 ** len(frac)), len(frac)
 
 
+def _arabic_marks(raw: str) -> tuple[dict[str, tuple[Fraction, int]], None]:
+    """U+066C is always grouping and U+066B always the decimal mark.
+
+    Unlike "," and ".", they carry no locale ambiguity, so "١٬٢٥٠" is 1250 and never 1.250.
+    """
+    if re.search(r"[.,]", raw):
+        raise ValueError("mixed separators")
+    whole, _, frac = raw.partition("\u066b")
+    if not re.fullmatch(r"[0-9]*", frac):
+        raise ValueError("invalid decimal part")
+    value = _value(re.split(r"[\u066c' ]", whole), frac)
+    # Both marks map to the one explicit reading; no convention is implied, since
+    # Arabic marks say nothing about how a separate Latin token is written
+    return {".": value, ",": value}, None
+
+
 def _readings(raw: str) -> tuple[dict[str, tuple[Fraction, int]], str | None]:
+    if re.search(r"[\u066b\u066c]", raw):
+        return _arabic_marks(raw)
     seps, groups = re.findall(r"[.,' ]", raw), re.split(r"[.,' ]", raw)
     other = {".": ",", ",": "."}
     if seps and seps[-1] in other and seps.count(seps[-1]) == 1:
@@ -240,7 +268,9 @@ def _numeric_parts(text: str) -> list[tuple[str | None, str | None, _Number]] | 
     """
     parts: list[tuple[str | None, str | None, _Number]] = []
     for chunk in re.split(r"[;\n]+", str(text or "")):
-        labels = list(_LABEL.finditer(chunk))
+        # Markers are matched on a digit-folded copy; bodies are sliced from the
+        # raw chunk so U+066B/U+066C keep their explicit meaning.
+        labels = list(_LABEL.finditer(chunk.translate(_DIGIT_FOLD)))
         if labels and chunk[: labels[0].start()].strip():
             return None
         bodies: list[tuple[str | None, str | None, str]] = (

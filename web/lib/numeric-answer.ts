@@ -39,12 +39,25 @@ export interface NumericResult {
   parts: NumericPart[]
 }
 
-const FOLD = /[\u2212\u2013\u00a0\u202f\u2009\u2019]/g
-const FOLDED: Record<string, string> = { '\u2212': '-', '\u2013': '-', '\u2019': "'" }
+// Arabic-Indic and Persian digits are folded to ASCII: a keyboard in those layouts
+// types them, and NUMBER is ASCII-only. U+066B/U+066C stay as they are: they name
+// the decimal and thousands mark outright (see arabicMarks).
+const FOLD = /[\u2212\u2013\u00a0\u202f\u2009\u2019\u0660-\u0669\u06f0-\u06f9]/g
+const FOLDED: Record<string, string> = {
+  '\u2212': '-',
+  '\u2013': '-',
+  '\u2019': "'",
+}
+const foldChar = (c: string) => {
+  const code = c.charCodeAt(0)
+  if (code >= 0x660 && code <= 0x669) return String(code - 0x660)
+  if (code >= 0x6f0 && code <= 0x6f9) return String(code - 0x6f0)
+  return FOLDED[c] ?? ' '
+}
 const LABEL =
   /(?<![^\s,;])\s*(?:\(?([a-z]{1,3}|[0-9]{1,2})\)|(\p{L}[\p{L}\p{N}_'[\]]{0,15})\s*[=:])/giu
 const NUMBER =
-  /^([^0-9]*?)([0-9](?:[0-9.,' ]*[0-9])?)(?:\s*\/\s*([0-9]{1,15})|[eE]([+-]?[0-9]{1,2}))?([\s\S]*)$/
+  /^([^0-9]*?)([0-9](?:[0-9.,' \u066b\u066c]*[0-9])?)(?:\s*\/\s*([0-9]{1,15})|[eE]([+-]?[0-9]{1,2}))?([\s\S]*)$/
 const PREFIX = /^(?:≈|~|ca\.?|approx\.?)?\s*[+-]?\s*(?:€|\$|£|eur|usd|gbp|chf)?\s*[+-]?$/i
 const UNIT = /^\p{L}+\.?(?:\/\p{L}+)?$/u
 const CURRENCY = new Map(
@@ -90,7 +103,19 @@ function value(groups: string[], frac: string): [Q, number] {
   return [[BigInt(groups.join('') + frac), pow10(frac.length)], frac.length]
 }
 
+// U+066C is always grouping and U+066B always the decimal mark: unlike "," and ".",
+// they carry no locale ambiguity, so "١٬٢٥٠" is 1250 and never 1.250.
+function arabicMarks(raw: string): [Record<Mark, Reading>, null] {
+  if (/[.,]/.test(raw)) throw new Error('mixed separators')
+  const [whole, ...rest] = raw.split('\u066b')
+  if (rest.length > 1 || !/^[0-9]*$/.test(rest[0] ?? '')) throw new Error('invalid decimal part')
+  const v = value(whole.split(/[\u066c' ]/), rest[0] ?? '')
+  // No convention is implied: Arabic marks say nothing about how a separate Latin token is written
+  return [{ '.': v, ',': v }, null]
+}
+
 function readings(raw: string): [Record<Mark, Reading>, Mark | null] {
+  if (/[\u066b\u066c]/.test(raw)) return arabicMarks(raw)
   const seps = raw.match(/[.,' ]/g) ?? []
   const groups = raw.split(/[.,' ]/)
   const last = seps[seps.length - 1]
@@ -114,7 +139,7 @@ function readings(raw: string): [Record<Mark, Reading>, Mark | null] {
 }
 
 function parseNumber(text: string): NumberToken | null {
-  const match = NUMBER.exec(text.replace(FOLD, c => FOLDED[c] ?? ' ').trim())
+  const match = NUMBER.exec(text.replace(FOLD, foldChar).trim())
   if (!match || !PREFIX.test(match[1].trim())) return null
   const [, pre, num, den, exp, rawPost] = match
   // "--5"; "3x" is algebra, not a unit
@@ -174,7 +199,9 @@ type LabelKind = 'item' | 'name' | null
 function numericParts(text: string): [string | null, LabelKind, NumberToken][] | null {
   const parts: [string | null, LabelKind, NumberToken][] = []
   for (const chunk of String(text ?? '').split(/[;\n]+/)) {
-    const labels = [...chunk.matchAll(LABEL)]
+    // Markers are matched on a digit-folded copy (same length, so offsets hold);
+    // bodies are sliced from the raw chunk so U+066B/U+066C keep their meaning.
+    const labels = [...chunk.replace(/[\u0660-\u0669\u06f0-\u06f9]/g, foldChar).matchAll(LABEL)]
     if (labels.length && chunk.slice(0, labels[0].index).trim()) return null
     const bodies: [string | null, LabelKind, string][] = labels.length
       ? labels.map((m, i) => [
