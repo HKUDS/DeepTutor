@@ -126,23 +126,179 @@ async def probe_search_provider(
         return {"status": "http_error", "models": []}
 
 
-async def _account_models(binding: str, api_key: str | None) -> list[str] | None:
-    """Models of an account that signs in by itself, ``None`` when it did not confirm them.
+_INFERENCE_PATH_SUFFIXES = (
+    "/embeddings",
+    "/audio/speech",
+    "/audio/transcriptions",
+    "/images/generations",
+    "/videos/generations",
+    "/chat/completions",
+    "/responses",
+    "/messages",
+    "/api/embed",
+    "/api/embeddings",
+)
 
-    Only catalogs are read. CodeBuddy's availability check sends chat requests,
-    so an earlier result of it is reused and a new one is never started here.
+
+def _is_valid_http_url(url: str) -> bool:
+    try:
+        parsed = urlsplit(url)
+        valid = bool(parsed.scheme in {"http", "https"} and parsed.hostname and not parsed.username)
+        # Accessing .port validates malformed/non-numeric ports as well.
+        parsed.port
+    except ValueError:
+        return False
+    return valid
+
+
+async def _verify_codebuddy_http_credentials(
+    accounts_url: str,
+    headers: dict[str, str],
+) -> dict | None:
+    """Verify CodeBuddy credentials via read-only GET /v2/accounts.
+
+    Returns ``None`` when the cloud confirms valid credentials, or a structured
+    failure probe result dict otherwise. Never falls back to cached local labels
+    or performs inference calls.
     """
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=20),
+        connector=_get_aiohttp_connector(),
+        trust_env=True,
+    ) as session:
+        async with session.get(accounts_url, headers=headers, allow_redirects=False) as response:
+            if response.status in {401, 403}:
+                return {
+                    "status": "auth_error",
+                    "models": [],
+                    "http_status": response.status,
+                }
+            if response.status in {404, 405, 501}:
+                return {
+                    "status": "unavailable",
+                    "models": [],
+                    "http_status": response.status,
+                }
+            if response.status == 429:
+                return {"status": "rate_limited", "models": [], "http_status": 429}
+            if response.status != 200:
+                return {
+                    "status": "http_error",
+                    "models": [],
+                    "http_status": response.status,
+                }
+            try:
+                payload = await response.json()
+            except (ValueError, aiohttp.ContentTypeError):
+                return {"status": "unavailable", "models": []}
+            if not isinstance(payload, dict):
+                return {"status": "unavailable", "models": []}
+            code = payload.get("code")
+            error = payload.get("error")
+            if (
+                payload.get("success") is False
+                or error
+                or (code is not None and str(code) not in {"", "0"})
+            ):
+                error_code = str(error.get("code") or "") if isinstance(error, dict) else ""
+                if str(code) in {"401", "403"} or error_code in {"401", "403"}:
+                    return {"status": "auth_error", "models": []}
+                return {"status": "unavailable", "models": []}
+            data = payload.get("data")
+            if not isinstance(data, dict) or not isinstance(data.get("accounts"), list):
+                return {"status": "unavailable", "models": []}
+            return None
+
+
+async def _probe_codebuddy_provider(
+    base_url: str = "",
+    api_key: str | None = None,
+) -> dict:
+    """Use the chat deployment; never forward host credentials to a form URL."""
+    import httpx
+
+    from deeptutor.services.codebuddy_auth import get_codebuddy_auth_service
+    from deeptutor.services.codebuddy_credentials import (
+        CodeBuddyAuthUnavailable,
+        load_credentials,
+        refresh_credentials,
+        resolve_api_base,
+    )
+    from deeptutor.services.llm.provider_core.codebuddy_http_provider import resolve_api_key
+    from deeptutor.services.llm.provider_core.codebuddy_models import (
+        fetch_codebuddy_models_with_source,
+    )
+
+    if base_url.strip() and not _is_valid_http_url(base_url.strip()):
+        return {"status": "invalid_url", "models": []}
+    key = resolve_api_key(api_key)
+    credentials = None if key else load_credentials()
+
+    try:
+        async with asyncio.timeout(30):
+            if not key and credentials is None:
+                auth_status = await get_codebuddy_auth_service().status(fresh=True)
+                if auth_status.get("connection") != "connected":
+                    if auth_status.get("error_code") == "login_timeout":
+                        return {"status": "timeout", "models": []}
+                    return {
+                        "status": "auth_error",
+                        "models": [],
+                        "warning": "login_required",
+                    }
+            else:
+                if credentials is not None and credentials.is_expired():
+                    try:
+                        credentials = await refresh_credentials(credentials)
+                    except CodeBuddyAuthUnavailable:
+                        return {"status": "auth_error", "models": []}
+                api_base = credentials.api_base if credentials is not None else resolve_api_base("")
+                if not _is_valid_http_url(api_base):
+                    return {"status": "invalid_url", "models": []}
+                headers: dict[str, str] = {}
+                if key:
+                    headers["Authorization"] = f"Bearer {key}"
+                    headers["X-API-Key"] = key
+                elif credentials is not None:
+                    headers["Authorization"] = f"Bearer {credentials.access_token}"
+                    if credentials.user_id:
+                        headers["X-User-Id"] = credentials.user_id
+                failure = await _verify_codebuddy_http_credentials(f"{api_base}/accounts", headers)
+                if failure is not None:
+                    return failure
+
+            model_ids, source = await fetch_codebuddy_models_with_source(key, ask=False)
+    except (asyncio.TimeoutError, TimeoutError, httpx.TimeoutException):
+        return {"status": "timeout", "models": []}
+    except (aiohttp.ClientError, httpx.HTTPError, ValueError, OSError):
+        return {"status": "unreachable", "models": []}
+    except Exception:  # noqa: BLE001 — structured error, never leak credentials
+        return {"status": "unreachable", "models": []}
+
+    models = [
+        {"id": model_id, "services": ["llm"]}
+        for model_id in dict.fromkeys(model_ids)
+        if isinstance(model_id, str) and model_id.strip()
+    ]
+    result: dict[str, Any] = {
+        "status": "connected",
+        "models": models,
+        "capabilities": [{"category": "llm", "evidence": "metadata"}],
+        "source": source,
+    }
+    if source == "cache":
+        result["warning"] = "cached_catalog"
+    elif source == "fallback":
+        result["warning"] = "fallback_catalog"
+    return result
+
+
+async def _account_models(binding: str, api_key: str | None) -> list[str] | None:
+    """Models of an account that signs in by itself, ``None`` when it did not confirm them."""
     if binding == "openai_codex":
         from deeptutor.services.codex_auth.service import get_codex_oauth_service
 
         return get_codex_oauth_service().signed_in_models()
-    if binding == "codebuddy":
-        from deeptutor.services.llm.provider_core.codebuddy_models import (
-            fetch_codebuddy_models_with_source,
-        )
-
-        names, source = await fetch_codebuddy_models_with_source(api_key, ask=False)
-        return None if source == "fallback" else names
     if binding == "claude_code":
         from deeptutor.services.llm.provider_core.claude_code_provider import (
             fetch_claude_code_catalog_with_source,
@@ -190,31 +346,15 @@ async def probe_provider(
     if binding in {"volcengine_speech", "edge"}:
         return {"status": "unavailable", "models": []}
     spec = find_by_name(binding)
+    if spec and spec.name == "codebuddy":
+        return await _probe_codebuddy_provider(base_url, api_key)
     if spec and spec.is_oauth:
         return await _probe_account(spec.name, api_key)
     base_url = base_url.strip().rstrip("/")
-    try:
-        parsed = urlsplit(base_url)
-        valid = parsed.scheme in {"http", "https"} and parsed.hostname and not parsed.username
-        # Accessing .port validates malformed/non-numeric ports as well.
-        parsed.port
-    except ValueError:
-        valid = False
-    if not valid:
+    if not _is_valid_http_url(base_url):
         return {"status": "invalid_url", "models": []}
     # Other services store the full inference endpoint. Discovery lives beside it.
-    for suffix in (
-        "/embeddings",
-        "/audio/speech",
-        "/audio/transcriptions",
-        "/images/generations",
-        "/videos/generations",
-        "/chat/completions",
-        "/responses",
-        "/messages",
-        "/api/embed",
-        "/api/embeddings",
-    ):
+    for suffix in _INFERENCE_PATH_SUFFIXES:
         if base_url.endswith(suffix):
             base_url = base_url.removesuffix(suffix)
             break

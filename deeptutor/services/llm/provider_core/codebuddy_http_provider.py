@@ -44,6 +44,11 @@ def normalize_api_key(api_key: str | None) -> str | None:
     return key
 
 
+def resolve_api_key(api_key: str | None) -> str | None:
+    """Use the same explicit-key, environment, then local-login order for chat and settings."""
+    return normalize_api_key(api_key) or normalize_api_key(os.environ.get("CODEBUDDY_API_KEY"))
+
+
 class CodeBuddyHTTPProvider(OpenAICompatProvider):
     """CodeBuddy over HTTP, authenticating with the local login state."""
 
@@ -54,7 +59,7 @@ class CodeBuddyHTTPProvider(OpenAICompatProvider):
         *,
         configure_env: bool = True,
     ):
-        self._explicit_api_key = normalize_api_key(api_key)
+        self._explicit_api_key = resolve_api_key(api_key)
         self._credentials: CodeBuddyCredentials | None = (
             None if self._explicit_api_key else load_credentials()
         )
@@ -212,7 +217,7 @@ class CodeBuddyHTTPProvider(OpenAICompatProvider):
 
 def codebuddy_http_available(api_key: str | None = None) -> bool:
     """Whether HTTP access can authenticate without the Agent SDK."""
-    if normalize_api_key(api_key) or normalize_api_key(os.environ.get("CODEBUDDY_API_KEY")):
+    if resolve_api_key(api_key):
         return True
     return load_credentials() is not None
 

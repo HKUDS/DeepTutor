@@ -572,6 +572,221 @@ def test_malformed_metadata_is_ignored():
     )
 
 
+def _write_codebuddy_session(
+    tmp_path,
+    monkeypatch,
+    *,
+    access_token: str = "access-token",
+    uid: str = "uid-1",
+    nickname: str = "tester",
+    domain: str = "www.codebuddy.cn",
+    expires_in: float = 3600.0,
+):
+    import json
+    import time
+
+    path = tmp_path / "Tencent-Cloud.coding-copilot.info"
+    path.write_text(
+        json.dumps(
+            {
+                "account": {"uid": uid, "nickname": nickname},
+                "auth": {
+                    "accessToken": access_token,
+                    "refreshToken": "refresh-token",
+                    "expiresAt": int((time.time() + expires_in) * 1000),
+                    "refreshExpiresAt": int((time.time() + 30 * 24 * 3600) * 1000),
+                    "domain": domain,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("DEEPTUTOR_CODEBUDDY_AUTH_FILE", str(path))
+    return path
+
+
+def _write_codebuddy_cache(tmp_path, monkeypatch, models: list[str], endpoint: str | None = None):
+    import base64
+    import gzip
+    import json
+
+    from deeptutor.services import codebuddy_credentials
+
+    storage = tmp_path / ".codebuddy" / "local_storage"
+    storage.mkdir(parents=True, exist_ok=True)
+    payload: dict = {"models": [{"id": model_id} for model_id in models]}
+    if endpoint:
+        payload["endpoint"] = endpoint
+    blob = base64.b64encode(gzip.compress(json.dumps(payload).encode())).decode()
+    (storage / "entry_test.info").write_text(json.dumps(blob), encoding="utf-8")
+    monkeypatch.setattr(codebuddy_credentials, "_local_storage_dir", lambda: storage)
+    return storage
+
+
+def _isolate_codebuddy_env(tmp_path, monkeypatch, *, with_sdk: bool = False):
+    import importlib.util
+
+    from deeptutor.services import codebuddy_auth, codebuddy_credentials
+    from deeptutor.services.llm.provider_core import codebuddy_model_probe
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("CODEBUDDY_API_KEY", raising=False)
+    monkeypatch.delenv("CODEBUDDY_BASE_URL", raising=False)
+    monkeypatch.delenv("CODEBUDDY_INTERNET_ENVIRONMENT", raising=False)
+    monkeypatch.delenv("DEEPTUTOR_CODEBUDDY_AUTH_FILE", raising=False)
+    monkeypatch.setattr(codebuddy_auth, "_service", None)
+    monkeypatch.setattr(codebuddy_model_probe, "_CACHE", {})
+    monkeypatch.setattr(codebuddy_credentials, "_auth_search_dirs", lambda: [tmp_path / "auth"])
+    monkeypatch.setattr(
+        codebuddy_credentials,
+        "_local_storage_dir",
+        lambda: tmp_path / ".codebuddy" / "local_storage",
+    )
+    if not with_sdk:
+        real_find_spec = importlib.util.find_spec
+
+        def find_spec(name, package=None):
+            if name == "codebuddy_agent_sdk":
+                return None
+            return real_find_spec(name, package)
+
+        monkeypatch.setattr(importlib.util, "find_spec", find_spec)
+
+        async def no_sdk():
+            raise ImportError("codebuddy-agent-sdk is not installed")
+
+        monkeypatch.setattr(codebuddy_auth, "_start_sdk_authenticate", no_sdk)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("binding", ["codebuddy", "workbuddy", "codebuddy-code"])
+async def test_codebuddy_probe_verifies_login_and_returns_cache_without_inference(
+    tmp_path, monkeypatch, binding
+):
+    import httpx
+
+    from deeptutor.services.codebuddy_credentials import INTERNAL_ENDPOINT
+    from deeptutor.services.llm.provider_core import codebuddy_model_probe
+
+    _isolate_codebuddy_env(tmp_path, monkeypatch)
+    monkeypatch.setenv("DEEPTUTOR_CODEBUDDY_PROBE_MODELS", "1")
+    _write_codebuddy_session(tmp_path, monkeypatch)
+    _write_codebuddy_cache(tmp_path, monkeypatch, ["hy3", "glm-5.2", "hy3"], INTERNAL_ENDPOINT)
+
+    session = install(
+        monkeypatch,
+        Response(payload={"data": {"accounts": [{"uid": "uid-1", "nickname": "tester"}]}}),
+    )
+
+    async def forbid_inference(*args, **kwargs):
+        raise AssertionError("provider probe must never trigger /chat/completions inference calls")
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", forbid_inference)
+    monkeypatch.setattr(codebuddy_model_probe, "probe_models", forbid_inference)
+
+    result = await provider_probe.probe_provider(binding, "")
+    assert result == {
+        "status": "connected",
+        "models": [
+            {"id": "hy3", "services": ["llm"]},
+            {"id": "glm-5.2", "services": ["llm"]},
+        ],
+        "capabilities": [{"category": "llm", "evidence": "metadata"}],
+        "source": "cache",
+        "warning": "cached_catalog",
+    }
+    assert len(session.requests) == 1
+    assert session.requests[0][0] == f"{INTERNAL_ENDPOINT}/v2/accounts"
+    assert session.requests[0][1]["headers"]["Authorization"] == "Bearer access-token"
+    assert session.requests[0][1]["headers"]["X-User-Id"] == "uid-1"
+    assert session.requests[0][1]["allow_redirects"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("api_key", [None, "", "sk-no-key-required"])
+async def test_codebuddy_probe_returns_auth_error_when_signed_out_even_with_cache(
+    tmp_path, monkeypatch, api_key
+):
+    _isolate_codebuddy_env(tmp_path, monkeypatch)
+    _write_codebuddy_cache(tmp_path, monkeypatch, ["hy3", "glm-5.2"])
+    session = install(monkeypatch, Response(payload={"data": {"accounts": []}}))
+
+    result = await provider_probe.probe_provider("codebuddy", "", api_key)
+    assert result == {
+        "status": "auth_error",
+        "models": [],
+        "warning": "login_required",
+    }
+    assert session.requests == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [401, 403])
+async def test_codebuddy_probe_rejects_invalid_explicit_key_even_with_login_and_cache(
+    tmp_path, monkeypatch, status
+):
+    import httpx
+
+    from deeptutor.services.codebuddy_credentials import OVERSEAS_ENDPOINT
+
+    _isolate_codebuddy_env(tmp_path, monkeypatch)
+    monkeypatch.setenv("DEEPTUTOR_CODEBUDDY_PROBE_MODELS", "1")
+    _write_codebuddy_session(tmp_path, monkeypatch, access_token="local-oauth-token")
+    _write_codebuddy_cache(tmp_path, monkeypatch, ["hy3", "glm-5.2"])
+    session = install(monkeypatch, Response(status, {"error": "invalid-secret-key"}))
+
+    async def forbid_inference(*args, **kwargs):
+        raise AssertionError("provider probe must never trigger inference calls")
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", forbid_inference)
+
+    result = await provider_probe.probe_provider("codebuddy", "", "bad-explicit-key")
+    assert result == {"status": "auth_error", "models": [], "http_status": status}
+    assert "invalid-secret-key" not in str(result)
+    assert len(session.requests) == 1
+    assert session.requests[0][0] == f"{OVERSEAS_ENDPOINT}/v2/accounts"
+    assert session.requests[0][1]["headers"]["Authorization"] == "Bearer bad-explicit-key"
+    assert session.requests[0][1]["headers"]["X-API-Key"] == "bad-explicit-key"
+
+
+@pytest.mark.asyncio
+async def test_codebuddy_probe_rejects_invalid_env_api_key_without_fallback(tmp_path, monkeypatch):
+    _isolate_codebuddy_env(tmp_path, monkeypatch)
+    monkeypatch.setenv("CODEBUDDY_API_KEY", "bad-env-key")
+    session = install(monkeypatch, Response(401, {"error": "unauthorized"}))
+
+    result = await provider_probe.probe_provider("codebuddy", "")
+    assert result == {"status": "auth_error", "models": [], "http_status": 401}
+    assert len(session.requests) == 1
+    assert session.requests[0][1]["headers"]["X-API-Key"] == "bad-env-key"
+
+
+@pytest.mark.asyncio
+async def test_codebuddy_probe_reports_fallback_warning_after_verifying_api_key(
+    tmp_path, monkeypatch
+):
+    from deeptutor.services.codebuddy_credentials import OVERSEAS_ENDPOINT
+
+    _isolate_codebuddy_env(tmp_path, monkeypatch)
+    session = install(
+        monkeypatch,
+        Response(payload={"data": {"accounts": [{"uid": "uid-1"}]}}),
+    )
+
+    result = await provider_probe.probe_provider("codebuddy", "", "cb-valid-key")
+    assert result == {
+        "status": "connected",
+        "models": [{"id": "default", "services": ["llm"]}],
+        "capabilities": [{"category": "llm", "evidence": "metadata"}],
+        "source": "fallback",
+        "warning": "fallback_catalog",
+    }
+    assert len(session.requests) == 1
+    assert session.requests[0][0] == f"{OVERSEAS_ENDPOINT}/v2/accounts"
+    assert session.requests[0][1]["headers"]["Authorization"] == "Bearer cb-valid-key"
+    assert session.requests[0][1]["headers"]["X-API-Key"] == "cb-valid-key"
+
+
 @pytest.mark.asyncio
 async def test_deeptutor_models_without_a_line_are_not_offered(monkeypatch):
     listing = [
@@ -638,6 +853,140 @@ class FailingResponse:
 
 def services(result):
     return {row["id"]: row.get("services") for row in result["models"]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error,expected",
+    [
+        (TimeoutError("secret-token"), "timeout"),
+        (aiohttp.ClientError("secret-token"), "unreachable"),
+    ],
+)
+async def test_codebuddy_probe_does_not_report_connected_when_cloud_unreachable(
+    tmp_path, monkeypatch, error, expected
+):
+    _isolate_codebuddy_env(tmp_path, monkeypatch)
+    _write_codebuddy_session(tmp_path, monkeypatch, nickname="cached-local-label")
+    _write_codebuddy_cache(tmp_path, monkeypatch, ["hy3"])
+    install(monkeypatch, error)
+
+    result = await provider_probe.probe_provider("codebuddy", "")
+    assert result == {"status": expected, "models": []}
+    assert "secret-token" not in str(result)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status,payload,expected",
+    [
+        (200, {"error": "unauthorized"}, "unavailable"),
+        (200, {"code": 401, "message": "expired"}, "auth_error"),
+        (200, {"data": {}}, "unavailable"),
+        (200, ValueError("HTML"), "unavailable"),
+        (404, {"error": "not found"}, "unavailable"),
+        (429, {"error": "rate limit"}, "rate_limited"),
+        (500, {"error": "server error"}, "http_error"),
+    ],
+)
+async def test_codebuddy_probe_requires_recognized_accounts_payload(
+    tmp_path, monkeypatch, status, payload, expected
+):
+    _isolate_codebuddy_env(tmp_path, monkeypatch)
+    _write_codebuddy_session(tmp_path, monkeypatch)
+    _write_codebuddy_cache(tmp_path, monkeypatch, ["hy3"])
+    install(monkeypatch, Response(status, payload))
+
+    result = await provider_probe.probe_provider("codebuddy", "")
+    assert result["status"] == expected
+    assert result["models"] == []
+
+
+@pytest.mark.asyncio
+async def test_codebuddy_probe_omits_warning_when_live_cli_catalog_succeeds(tmp_path, monkeypatch):
+    import importlib.util
+
+    from deeptutor.services.llm.provider_core import codebuddy_provider
+
+    _isolate_codebuddy_env(tmp_path, monkeypatch, with_sdk=True)
+    _write_codebuddy_session(tmp_path, monkeypatch)
+    install(
+        monkeypatch,
+        Response(payload={"data": {"accounts": [{"uid": "uid-1"}]}}),
+    )
+
+    real_find_spec = importlib.util.find_spec
+
+    def fake_find_spec(name, package=None):
+        if name == "codebuddy_agent_sdk":
+            return SimpleNamespace(name=name)
+        return real_find_spec(name, package)
+
+    async def fake_cli_models(_api_key=None):
+        return ["hy3", "glm-5.2"]
+
+    monkeypatch.setattr(importlib.util, "find_spec", fake_find_spec)
+    monkeypatch.setattr(codebuddy_provider, "fetch_codebuddy_models", fake_cli_models)
+
+    result = await provider_probe.probe_provider("codebuddy", "")
+    assert result == {
+        "status": "connected",
+        "models": [
+            {"id": "hy3", "services": ["llm"]},
+            {"id": "glm-5.2", "services": ["llm"]},
+        ],
+        "capabilities": [{"category": "llm", "evidence": "metadata"}],
+        "source": "cli",
+    }
+
+
+@pytest.mark.asyncio
+async def test_codebuddy_probe_rejects_invalid_custom_base_url(tmp_path, monkeypatch):
+    _isolate_codebuddy_env(tmp_path, monkeypatch)
+    session = install(monkeypatch, Response(payload={"data": {"accounts": []}}))
+
+    result = await provider_probe.probe_provider("codebuddy", "ftp://bad.example", "cb-key")
+    assert result == {"status": "invalid_url", "models": []}
+    assert session.requests == []
+
+
+@pytest.mark.asyncio
+async def test_route_probes_codebuddy_without_base_url(tmp_path, monkeypatch):
+    from deeptutor.api.routers import settings as router
+    from deeptutor.services.codebuddy_credentials import INTERNAL_ENDPOINT
+
+    _isolate_codebuddy_env(tmp_path, monkeypatch)
+    _write_codebuddy_session(tmp_path, monkeypatch)
+    _write_codebuddy_cache(tmp_path, monkeypatch, ["hy3"], INTERNAL_ENDPOINT)
+    install(
+        monkeypatch,
+        Response(payload={"data": {"accounts": [{"uid": "uid-1"}]}}),
+    )
+    monkeypatch.setattr(router, "_require_settings_admin", lambda: None)
+    monkeypatch.setattr(
+        router,
+        "get_model_catalog_service",
+        lambda: SimpleNamespace(
+            load=lambda: {"connections": [], "services": {"llm": {"profiles": []}}}
+        ),
+    )
+    monkeypatch.setattr(
+        router, "get_settings_draft_service", lambda: SimpleNamespace(load=lambda: {})
+    )
+
+    payload = router.ProviderProbePayload(
+        service="llm",
+        binding="codebuddy",
+        base_url="",
+        connection_id="codebuddy-conn",
+    )
+    assert await router.test_provider_connection(payload) == {
+        "status": "connected",
+        "models": [{"id": "hy3", "services": ["llm"]}],
+        "capabilities": [{"category": "llm", "evidence": "metadata"}],
+        "source": "cache",
+        "warning": "cached_catalog",
+    }
 
 
 @pytest.mark.asyncio
@@ -946,18 +1295,19 @@ async def test_claude_code_is_connected_only_when_its_own_login_answers(
 
 
 @pytest.mark.asyncio
-async def test_listing_codebuddy_never_sends_a_chat_request(monkeypatch):
+async def test_listing_codebuddy_never_sends_a_chat_request(tmp_path, monkeypatch):
     from deeptutor.services.llm.provider_core import codebuddy_model_probe, codebuddy_models
 
     async def chat(*args, **kwargs):
         raise AssertionError("a chat request was sent")
 
-    monkeypatch.setattr(codebuddy_models, "cached_model_catalog", lambda: ["glm-5", "deepseek"])
-    monkeypatch.setattr(
-        codebuddy_model_probe,
-        "load_credentials",
-        lambda: SimpleNamespace(access_token="token", user_id="me", domain=""),
+    _isolate_codebuddy_env(tmp_path, monkeypatch)
+    _write_codebuddy_session(tmp_path, monkeypatch, access_token="token", uid="me")
+    install(
+        monkeypatch,
+        Response(payload={"data": {"accounts": [{"uid": "me"}]}}),
     )
+    monkeypatch.setattr(codebuddy_models, "cached_model_catalog", lambda: ["glm-5", "deepseek"])
     monkeypatch.setattr(codebuddy_model_probe, "probe_models", chat)
     result = await provider_probe.probe_provider("codebuddy", "")
     assert services(result) == {"glm-5": ["llm"], "deepseek": ["llm"]}
@@ -980,3 +1330,90 @@ async def test_codex_reads_the_saved_catalog_of_a_signed_in_account(monkeypatch,
     result = await provider_probe.probe_provider("openai_codex", "")
     assert result["status"] == ("connected" if signed_in else "auth_error")
     assert services(result) == ({"gpt-6-codex": ["llm"]} if signed_in else {})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["local", "explicit", "environment"])
+async def test_codebuddy_discovery_uses_chat_identity_and_ignores_form_routing(
+    tmp_path, monkeypatch, mode
+):
+    import time
+
+    from deeptutor.services.llm.provider_core import codebuddy_model_probe
+    from deeptutor.services.llm.provider_core.codebuddy_http_provider import CodeBuddyHTTPProvider
+
+    _isolate_codebuddy_env(tmp_path, monkeypatch)
+    _write_codebuddy_session(tmp_path, monkeypatch, uid="local-user")
+    _write_codebuddy_cache(tmp_path, monkeypatch, ["hy3", "glm-5.2"])
+    if mode != "local":
+        monkeypatch.setenv("CODEBUDDY_API_KEY", "environment-token")
+    api_key = "explicit-token" if mode == "explicit" else None
+    expected = {
+        "local": "access-token",
+        "environment": "environment-token",
+        "explicit": "explicit-token",
+    }[mode]
+    client = CodeBuddyHTTPProvider(api_key=api_key, configure_env=False)
+    await client._ensure_auth()
+    assert client.api_key == expected
+    session = install(monkeypatch, Response(payload={"data": {"accounts": [{"uid": "me"}]}}))
+    for warm in [False, True]:
+        if warm:
+            codebuddy_model_probe._CACHE[("local-user", ("hy3", "glm-5.2"))] = (
+                time.time(),
+                ["hy3"],
+            )
+        result = await provider_probe.probe_provider(
+            "codebuddy",
+            "https://different.example/v1",
+            api_key,
+            extra_headers={
+                "authorization": "override",
+                "X-API-Key": "override",
+                "X-User-Id": "another",
+                "Host": "different.example",
+            },
+        )
+        url, options = session.requests[-1]
+        assert url == f"{client.api_base.rstrip('/')}/accounts"
+        assert options["headers"]["Authorization"] == f"Bearer {expected}"
+        assert "override" not in options["headers"].values() and "Host" not in options["headers"]
+        assert services(result) == {"hy3": ["llm"], "glm-5.2": ["llm"]}
+        assert result["source"] == "cache" and result["warning"] == "cached_catalog"
+
+
+@pytest.mark.asyncio
+async def test_explicit_codebuddy_test_requires_current_login_even_during_backoff(
+    tmp_path, monkeypatch
+):
+    import asyncio
+    import time
+    from unittest.mock import AsyncMock
+
+    from deeptutor.services import codebuddy_auth
+
+    _isolate_codebuddy_env(tmp_path, monkeypatch)
+    service = codebuddy_auth.get_codebuddy_auth_service()
+    service._connection = "connected"
+    service._probe_retry_at = time.monotonic() + 120
+    probe = AsyncMock(return_value=("available", None))
+    monkeypatch.setattr(service, "_run_probe", probe)
+    assert (await service.status())["connection"] == "connected"
+    probe.assert_not_awaited()
+    assert (await provider_probe.probe_provider("codebuddy", ""))["status"] == "auth_error"
+    probe.assert_awaited_once()
+    service._connection = "connected"
+    release = asyncio.Event()
+
+    async def slow():
+        await release.wait()
+        return ("available", None)
+
+    monkeypatch.setattr(service, "_run_probe", slow)
+    monkeypatch.setattr(codebuddy_auth, "_STATUS_PROBE_WAIT_S", 0.02)
+    try:
+        assert (await provider_probe.probe_provider("codebuddy", ""))["status"] == "timeout"
+    finally:
+        release.set()
+        await service._probe_task
+    assert service.public_status()["connection"] == "disconnected"

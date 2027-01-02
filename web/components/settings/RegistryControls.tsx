@@ -126,9 +126,15 @@ export function ProbeResult({
       className={`text-[13px] leading-relaxed ${connected ? "text-emerald-700 dark:text-emerald-400" : "text-[var(--muted-foreground)]"}`}
     >
       {t(
-        connected && !search
-          ? "settings.providerServices.catalogListed"
-          : PROBE_MESSAGES[result.status] || PROBE_MESSAGES.http_error,
+        result.status === "auth_error" && result.warning === "login_required"
+          ? "settings.providerServices.codebuddyLoginRequired"
+          : connected && !search
+            ? result.warning === "cached_catalog"
+              ? "settings.providerServices.cachedCatalog"
+              : result.warning === "fallback_catalog"
+                ? "settings.providerServices.fallbackCatalog"
+                : "settings.providerServices.catalogListed"
+            : PROBE_MESSAGES[result.status] || PROBE_MESSAGES.http_error,
       )}
       {result.warning === "partial_models" && (
         <p className="mt-2">{t("settings.providerServices.partial")}</p>

@@ -59,6 +59,8 @@ function DiscoveryForm({
   const [result, setResult] = useState<{
     status: string;
     models: { id: string }[];
+    source?: string;
+    warning?: string;
   } | null>(null);
   const [error, setError] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
@@ -140,11 +142,20 @@ function DiscoveryForm({
               <CheckCircle2 size={14} className="mr-1 inline" />
             )}
             {t(
-              result.status === "connected" && !result.models.length
-                ? "Connected, but the provider returned no models. You can enter a model ID manually."
-                : result.status === "connected" && !onPick && !onPickMany
-                  ? "Connected. The provider returned {{count}} models."
-                  : messages[result.status] || messages.http_error,
+              result.status === "auth_error" &&
+                result.warning === "login_required"
+                ? "settings.providerServices.codebuddyLoginRequired"
+                : result.status === "connected" &&
+                    result.warning === "cached_catalog"
+                  ? "settings.providerServices.cachedCatalog"
+                  : result.status === "connected" &&
+                      result.warning === "fallback_catalog"
+                    ? "settings.providerServices.fallbackCatalog"
+                    : result.status === "connected" && !result.models.length
+                      ? "Connected, but the provider returned no models. You can enter a model ID manually."
+                      : result.status === "connected" && !onPick && !onPickMany
+                        ? "Connected. The provider returned {{count}} models."
+                        : messages[result.status] || messages.http_error,
               { count: result.models.length },
             )}
           </p>

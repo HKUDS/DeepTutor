@@ -22,6 +22,7 @@ export type Discovery = {
   capabilities?: { category: string; evidence: string }[];
   checked_at?: string;
   http_status?: number | null;
+  source?: string;
   warning?: string;
 };
 export type ServiceName =
