@@ -51,7 +51,7 @@ from .message_branches import merge_branch_choices, visible_branch
 from .migration_lock import exclusive_lock
 from .provider_response_state import redact_private_message_metadata
 from .reading_quiz_help import update_help
-from .search import bounded_search_excerpt, normalize_search_query
+from .search import bounded_search_excerpt, casefold_match_start, normalize_search_query
 from .thread_attribution import BACKFILL_ATTEMPTED_KEY, TUTOR_SOURCE_KEY
 from .workspace_preferences import upgrade_workspace_preferences
 
@@ -393,24 +393,6 @@ class QuestionBankQuery:
             limit=max(1, min(int(self.limit), 500)),
             offset=max(0, int(self.offset)),
         )
-
-
-def _casefold_match_start(content: object, query: object) -> int:
-    """Return the 1-based position in ``content`` of the first casefolded match, or 0.
-
-    The position counts characters of the original text, so SUBSTR can use it.
-    """
-    if not isinstance(content, str) or not isinstance(query, str):
-        return 0
-    folded_start = content.casefold().find(query.casefold())
-    if folded_start < 0:
-        return 0
-    folded_length = 0
-    for index, char in enumerate(content):
-        folded_length += len(char.casefold())
-        if folded_length > folded_start:
-            return index + 1
-    return 0
 
 
 class SQLiteSessionStore:
@@ -3848,7 +3830,7 @@ class SQLiteSessionStore:
                 deterministic=True,
             )
             conn.create_function(
-                "unicode_casefold_instr", 2, _casefold_match_start, deterministic=True
+                "unicode_casefold_instr", 2, casefold_match_start, deterministic=True
             )
             total = int(
                 conn.execute(
