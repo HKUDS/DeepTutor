@@ -511,7 +511,7 @@ async def test_startup_keeps_a_one_shot_rescheduled_after_loading(tmp_path, monk
             session_key=owner.session_key,
             name="Later",
             message="Study",
-            schedule=CronSchedule(kind="at", at_ms=now + 60_000),
+            schedule=CronSchedule(kind="at", at_ms=now + 120_000),
         )
         return snapshot
 
@@ -522,7 +522,7 @@ async def test_startup_keeps_a_one_shot_rescheduled_after_loading(tmp_path, monk
         assert leader.get_job(cancelled.id) is None
         kept = leader.get_job(moved.id)
         assert kept is not None
-        assert kept.state.next_run_at_ms == now + 60_000
+        assert kept.state.next_run_at_ms == now + 120_000
     finally:
         await leader.stop()
 
@@ -841,7 +841,7 @@ async def test_a_one_shot_stopped_during_its_run_is_kept_but_not_run_again(tmp_p
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("change", ["cancel", "postpone", "reword"])
+@pytest.mark.parametrize("change", ["cancel", "pause", "postpone", "reword"])
 async def test_a_one_shot_changed_just_before_its_run_is_read_again(tmp_path, monkeypatch, change):
     clock = _Clock(monkeypatch)
     store = tmp_path / "jobs.sqlite3"
@@ -864,6 +864,7 @@ async def test_a_one_shot_changed_just_before_its_run_is_read_again(tmp_path, mo
                 schedule=later if change == "postpone" else job.schedule,
                 owner_key=job.owner.key,
                 session_key=job.owner.session_key,
+                enabled=change != "pause",
             )
         write(job_id, transform)
 
@@ -872,7 +873,7 @@ async def test_a_one_shot_changed_just_before_its_run_is_read_again(tmp_path, mo
     await service._tick()
 
     assert runs == (["reworded"] if change == "reword" else [])
-    assert (service.get_job(job.id) is None) == (change != "postpone")
+    assert (service.get_job(job.id) is None) == (change in ("cancel", "reword"))
 
 
 @pytest.mark.asyncio
