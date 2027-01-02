@@ -492,6 +492,10 @@ class Page(BaseModel):
     # ``updated_at``, metadata-only edits (chapter renames, reordering) leave it
     # untouched, so KB-drift confirmation can tell a recompile from a rename.
     compiled_at: float = 0.0
+    # KB fingerprints read when this page's compile started. Drift confirmation
+    # compares them with the current KB state so a compile that began before a
+    # newer source change cannot clear that change's warning.
+    compiled_fingerprints: dict[str, str] = Field(default_factory=dict)
 
     def block_by_id(self, block_id: str) -> Block | None:
         for block in self.blocks:

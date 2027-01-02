@@ -321,7 +321,21 @@ def anchor_kb_names_exist(anchors: list[Any]) -> bool:
     return any(str(getattr(anchor, "kb_name", "") or "") for anchor in anchors)
 
 
-def _refuse_stale_dismissal(store: BookStorage, book: Book, *, force: bool) -> None:
+def _current_fingerprints(
+    book: Book, manager: KnowledgeBaseManager | None = None
+) -> dict[str, str]:
+    documents = fingerprint_kb_documents_batch(book.knowledge_bases, manager=manager)
+    return {name: digest_documents(docs) for name, docs in documents.items()}
+
+
+def _refuse_stale_dismissal(
+    store: BookStorage,
+    book: Book,
+    *,
+    force: bool,
+    manager: KnowledgeBaseManager | None = None,
+    current_fingerprints: dict[str, str] | None = None,
+) -> None:
     """Refuse "mark as seen" while flagged pages still owe a recompile."""
     if not book.stale_page_ids or force:
         return
@@ -329,13 +343,24 @@ def _refuse_stale_dismissal(store: BookStorage, book: Book, *, force: bool) -> N
         raise ValueError(
             "Cannot mark KB drift as seen before all stale pages have been recompiled."
         )
-    not_recompiled = [
-        page_id
-        for page_id in book.stale_page_ids
-        if (page := store.load_page(book.id, page_id)) is None
-        or page.status.value != "ready"
-        or page.compiled_at < book.stale_detected_at
-    ]
+    if current_fingerprints is None:
+        current_fingerprints = _current_fingerprints(book, manager=manager)
+    not_recompiled = []
+    for page_id in book.stale_page_ids:
+        page = store.load_page(book.id, page_id)
+        if (
+            page is None
+            or page.status.value != "ready"
+            or page.compiled_at < book.stale_detected_at
+        ):
+            not_recompiled.append(page_id)
+            continue
+        # A compile that started before the latest source change can finish
+        # after the drift was detected; its recorded source fingerprints no
+        # longer match the KB, so it must not clear the warning.
+        recorded = dict(page.compiled_fingerprints or {})
+        if recorded and recorded != current_fingerprints:
+            not_recompiled.append(page_id)
     if not_recompiled:
         raise ValueError(
             "Cannot mark KB drift as seen before these pages are recompiled: "
@@ -348,6 +373,7 @@ def ensure_can_refresh_fingerprints(
     storage: BookStorage | None = None,
     *,
     force: bool = False,
+    manager: KnowledgeBaseManager | None = None,
 ) -> Book | None:
     """Run :func:`refresh_book_fingerprints`' refusal gate without writing.
 
@@ -361,7 +387,7 @@ def ensure_can_refresh_fingerprints(
     book = store.load_book(book_id)
     if book is None:
         return None
-    _refuse_stale_dismissal(store, book, force=force)
+    _refuse_stale_dismissal(store, book, force=force, manager=manager)
     return book
 
 
@@ -385,10 +411,17 @@ def refresh_book_fingerprints(
     book = store.load_book(book_id)
     if book is None:
         return None
-    _refuse_stale_dismissal(store, book, force=force)
     documents = fingerprint_kb_documents_batch(book.knowledge_bases, manager=manager)
+    current_fingerprints = {name: digest_documents(docs) for name, docs in documents.items()}
+    _refuse_stale_dismissal(
+        store,
+        book,
+        force=force,
+        manager=manager,
+        current_fingerprints=current_fingerprints,
+    )
     book.kb_document_fingerprints = documents
-    book.kb_fingerprints = {name: digest_documents(docs) for name, docs in documents.items()}
+    book.kb_fingerprints = current_fingerprints
     book.stale_page_ids = []
     book.stale_detected_at = 0.0
     book.stale_fingerprints = {}

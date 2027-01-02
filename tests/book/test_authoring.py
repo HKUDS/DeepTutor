@@ -202,3 +202,102 @@ async def test_reconfirming_spine_keeps_independent_sections_and_compiled_conten
     assert saved.blocks[0].payload["body"] == "Keep this explanation"
     assert storage.load_page("bk", "pg_0").blocks[0].payload["body"] == "compiled prose 0"
     assert len(storage.load_spine("bk").chapter_by_id("ch_0").page_ids) == 2
+
+
+def _downgrade_to_pre_upgrade(storage, book_id: str = "bk") -> None:
+    """Strip fields newer models default, as a book saved before this PR would."""
+    root = storage.book_root(book_id)
+    for path in [root / "manifest.json", root / "spine.json", *(root / "pages").glob("*.json")]:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for key in ("compiled_at", "compiled_fingerprints", "stale_fingerprints"):
+            data.pop(key, None)
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def test_old_book_section_rename_applies_and_undoes_without_adding_new_fields(tmp_path):
+    storage = _storage(tmp_path)
+    _seed(storage)
+    _downgrade_to_pre_upgrade(storage, "bk")
+    root = storage.book_root("bk")
+    pg0 = json.loads((root / "pages" / "pg_0.json").read_text(encoding="utf-8"))
+    pg1_raw = (root / "pages" / "pg_1.json").read_text(encoding="utf-8")
+    manifest_raw = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    assert "stale_fingerprints" not in manifest_raw
+
+    record = preview_edit(
+        storage, "bk", BookEdit(action="rename_page", page_id="pg_0", title="Renamed section")
+    )
+    receipt = apply_edit(storage, "bk", record["id"], 1)
+    assert receipt["status"] == "applied"
+
+    saved = json.loads((root / "pages" / "pg_0.json").read_text(encoding="utf-8"))
+    assert saved["title"] == "Renamed section"
+    assert saved["section"] is True
+    assert "compiled_at" not in saved
+    assert "compiled_fingerprints" not in saved
+    assert (root / "pages" / "pg_1.json").read_text(encoding="utf-8") == pg1_raw
+    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["revision"] == 2
+    assert "stale_fingerprints" not in manifest
+
+    apply_edit(storage, "bk", record["id"], 2, undo=True)
+    assert json.loads((root / "pages" / "pg_0.json").read_text(encoding="utf-8")) == pg0
+    undone = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    assert undone["revision"] == 3
+    assert "stale_fingerprints" not in undone
+
+
+def test_old_book_preview_still_rejects_a_real_change_after_preview(tmp_path):
+    storage = _storage(tmp_path)
+    _seed(storage)
+    _downgrade_to_pre_upgrade(storage, "bk")
+    record = preview_edit(
+        storage, "bk", BookEdit(action="rename_page", page_id="pg_0", title="Renamed section")
+    )
+    path = storage.book_root("bk") / "pages" / "pg_0.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw["title"] = "Changed elsewhere"
+    path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="content changed"):
+        apply_edit(storage, "bk", record["id"], 1)
+
+
+def test_interrupted_old_book_apply_recovers_before_next_preview(tmp_path, monkeypatch):
+    import deeptutor.book.authoring as authoring
+
+    storage = _storage(tmp_path)
+    _seed(storage)
+    _downgrade_to_pre_upgrade(storage, "bk")
+    root = storage.book_root("bk")
+    manifest_raw = (root / "manifest.json").read_text(encoding="utf-8")
+    proposal = preview_edit(
+        storage, "bk", BookEdit(action="add_page", chapter_id="ch_0", title="New")
+    )
+    original = authoring.atomic_write_json
+    writes = 0
+
+    def crash(path, value):
+        nonlocal writes
+        writes += 1
+        if writes == 2:
+            raise KeyboardInterrupt("simulated process termination")
+        return original(path, value)
+
+    monkeypatch.setattr(authoring, "atomic_write_json", crash)
+    with pytest.raises(KeyboardInterrupt):
+        apply_edit(storage, "bk", proposal["id"], 1)
+    monkeypatch.setattr(authoring, "atomic_write_json", original)
+    journal = next((root / "edits").glob("*.json"))
+    assert json.loads(journal.read_text(encoding="utf-8"))["status"] == "applying"
+
+    follow_up = preview_edit(
+        storage, "bk", BookEdit(action="rename_page", page_id="pg_0", title="One")
+    )
+    assert follow_up["status"] == "proposed"
+    recovered = next(e for e in list_edits(storage, "bk") if e["id"] == proposal["id"])
+    assert recovered["status"] == "proposed"
+    assert json.loads((root / "manifest.json").read_text(encoding="utf-8")) == json.loads(
+        manifest_raw
+    )
+    assert len(storage.list_pages("bk")) == 3
