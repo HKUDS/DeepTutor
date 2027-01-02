@@ -381,6 +381,29 @@ class TestExecutorRouting:
         assert len(dropped) == 1 and "model unavailable" in dropped[0]
 
 
+@pytest.mark.parametrize(
+    ("kind", "late_by_s", "late"),
+    [("at", 0, False), ("at", 4 * 60, False), ("at", 3 * 3600, True), ("every", 3 * 3600, False)],
+)
+def test_a_late_one_shot_reminder_says_when_it_was_due(monkeypatch, kind, late_by_s, late):
+    from datetime import datetime
+
+    from deeptutor.services.cron import executor
+    from deeptutor.services.cron.service import CronJob, CronOwner, CronSchedule
+
+    due = datetime(2026, 3, 1, 9, 30).timestamp()
+    monkeypatch.setattr("time.time", lambda: due + late_by_s)
+    job = CronJob(
+        id="j4",
+        name="Call",
+        message="Call the dentist",
+        schedule=CronSchedule(kind=kind, at_ms=int(due * 1000), every_seconds=60),
+        owner=CronOwner(kind="chat", session_id="s1"),
+    )
+    prompt = executor._reminder_prompt(job)
+    assert ("it was due at 2026-03-01 09:30 (UTC" in prompt) is late
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["at", "every", "cron"])
 async def test_busy_chat_reminder_keeps_its_occurrence_and_cadence(monkeypatch, tmp_path, kind):

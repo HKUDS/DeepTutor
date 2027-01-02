@@ -35,6 +35,9 @@ _MAX_RUN_HISTORY = 10
 _RETRY_DELAYS_MS = (60_000, 300_000, 900_000)
 _CHAT_BUSY_RETRY_MS = 30_000
 CHAT_TURN_BUSY = "chat turn in progress"
+# A one-shot job that came due while the scheduler was down waits this long
+# after start, so partners and their channels can connect first.
+_CATCH_UP_DELAY_MS = 60_000
 
 
 def _now_ms() -> int:
@@ -87,6 +90,7 @@ class CronRunRecord:
 class CronJobState:
     next_run_at_ms: int | None = None
     last_run_at_ms: int | None = None
+    # A run status, or for a one-shot "running" / "interrupted".
     last_status: str | None = None
     last_error: str | None = None
     run_history: list[CronRunRecord] = field(default_factory=list)
@@ -335,6 +339,8 @@ class CronService:
         def trigger(job: CronJob) -> None:
             if not job.enabled:
                 raise ValueError("Resume the scheduled task before triggering it.")
+            if job.state.next_run_at_ms is None and job.state.last_status == "running":
+                return  # A one-shot whose turn is under way.
             now = _now_ms()
             if not job.state.next_run_at_ms or job.state.next_run_at_ms > now:
                 job.state.next_run_at_ms = now
@@ -383,32 +389,48 @@ class CronService:
         if self._running:
             return
         self._load()
-        # Re-arm interval/cron jobs whose due time passed while the server
-        # was down: run once now (next_run in the past stays "due"); expired
-        # one-shots are dropped, unless a retry is still ahead.
+        # Jobs whose due time passed while the server was down run late. For
+        # interval/cron jobs, and for a one-shot waiting for a retry, next_run
+        # in the past already means "due".
         now = _now_ms()
 
-        def expired(job: CronJob) -> bool:
-            due = job.state.next_run_at_ms or job.schedule.at_ms or 0
-            return (
-                job.schedule.kind == "at"
-                and job.state.pending_occurrence_at_ms is None
-                and due <= now
-            )
+        def missed(job: CronJob) -> bool:
+            if job.schedule.kind != "at":
+                return False
+            due = job.state.next_run_at_ms
+            if due is None:
+                return job.state.last_status != "interrupted"
+            return job.state.pending_occurrence_at_ms is None and due <= now
 
-        def drop_if_expired(raw):
+        def recover(raw):
             # A worker may have rescheduled the job since _load(). Check
-            # the current schedule inside the repository's write transaction.
-            return None if expired(CronJob.from_dict(raw)) else raw
+            # the current row inside the repository's write transaction.
+            job = CronJob.from_dict(raw)
+            if not missed(job):
+                return raw
+            if job.state.next_run_at_ms is None and job.state.last_status == "running":
+                # Its turn may already have used tools or sent something, so
+                # keep it for the user to see but never run it by itself.
+                job.state.last_status = "interrupted"
+                job.state.last_error = "stopped during the run; not run again"
+                logger.warning("One-shot cron job %s (%s) was interrupted", job.id, job.name)
+            else:
+                job.state.pending_occurrence_at_ms = (
+                    job.state.pending_occurrence_at_ms
+                    or job.state.next_run_at_ms
+                    or job.schedule.at_ms
+                )
+                job.state.next_run_at_ms = now + _CATCH_UP_DELAY_MS
+            return asdict(job)
 
-        expired_ids = [job.id for job in self._jobs.values() if expired(job)]
-        for job_id in expired_ids:
+        missed_ids = [job.id for job in self._jobs.values() if missed(job)]
+        for job_id in missed_ids:
             try:
-                self.repository.change(job_id, drop_if_expired)
+                self.repository.change(job_id, recover)
             except KeyError as exc:
                 if exc.args != (job_id,):  # Only ignore a concurrently cancelled job.
                     raise
-        if expired_ids:
+        if missed_ids:
             self.reload()
             self._changed()
         self._running = True
@@ -470,7 +492,34 @@ class CronService:
                 continue
             if job.state.next_run_at_ms > now:
                 continue
+            if job.schedule.kind == "at":
+                job = self._claim(job_id, now)
+                if job is None:
+                    continue
             await self._run_job(job)
+
+    def _claim(self, job_id: str, now: int) -> CronJob | None:
+        """Mark a due one-shot as running, so that it is only ever started once."""
+        claimed: CronJob | None = None
+
+        def claim(raw):
+            nonlocal claimed
+            job = CronJob.from_dict(raw)
+            due = job.state.next_run_at_ms
+            if job.schedule.kind != "at" or not job.enabled or not due or due > now:
+                return raw
+            job.state.pending_occurrence_at_ms = job.state.pending_occurrence_at_ms or due
+            job.state.next_run_at_ms = None
+            job.state.last_status = "running"
+            claimed = job
+            return asdict(job)
+
+        try:
+            self.repository.change(job_id, claim)
+        except KeyError:
+            return None  # Cancelled since it was read.
+        self._load()
+        return claimed
 
     async def _run_job(self, job: CronJob) -> None:
         started = _now_ms()

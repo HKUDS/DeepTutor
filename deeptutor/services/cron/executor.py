@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 import logging
 import sys
+import time
 from typing import Any
 import uuid
 
 from deeptutor.services.cron.service import CHAT_TURN_BUSY, CronJob
 
 logger = logging.getLogger(__name__)
+
+# A one-shot reminder sent this long after its time says that it is late.
+_LATE_AFTER_MS = 5 * 60_000
 
 
 async def execute_job(job: CronJob) -> tuple[str, str | None]:
@@ -25,12 +30,25 @@ async def execute_job(job: CronJob) -> tuple[str, str | None]:
     return await _execute_chat_job(job)
 
 
+def _late_note(job: CronJob) -> str:
+    due = job.schedule.at_ms if job.schedule.kind == "at" else None
+    if not due or time.time() * 1000 - due < _LATE_AFTER_MS:
+        return ""
+    when = datetime.fromtimestamp(due / 1000).astimezone().strftime("%Y-%m-%d %H:%M (UTC%z)")
+    return (
+        f"\n\nThis reminder is late: it was due at {when}. Tell the user that it is late "
+        "and when it was due. If doing what it asks no longer makes sense, say so "
+        "instead of doing it."
+    )
+
+
 def _reminder_prompt(job: CronJob) -> str:
     return (
         "The scheduled time has arrived. Deliver this reminder to the user now, "
         "as a brief and natural message in their language. Speak directly to them; "
         "do not narrate scheduler status or mention internal job ids.\n\n"
         f"Reminder: {job.message}"
+        f"{_late_note(job)}"
     )
 
 

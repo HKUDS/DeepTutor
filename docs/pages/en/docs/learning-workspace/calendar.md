@@ -26,6 +26,8 @@ Open **Schedule** (the fourth fixed place in the Focus sidebar), which groups **
 
 In the same chat or note, ask to reschedule specific blocks or cancel individual events in a plan you previously added. Check the old and new times, reminders and removals, then choose **Apply calendar changes**. Unlisted events stay in place. If the calendar changed while the preview was open, request a fresh preview. Edit recurring and all-day events directly in Calendar.
 
+Scheduled instructions only run while DeepTutor is running. A one-time instruction that came due while it was closed runs shortly after the next start. If that is more than five minutes late, the assistant is told to say so and when it was due. If DeepTutor stopped while one was already running, it does not run again by itself: ask in its conversation for the list of scheduled tasks to find it marked `interrupted`.
+
 ## 2. Track concrete actions on the Task Board
 
 ![Workspace Task Board](/screenshots/dev/task-board.png)
