@@ -24,11 +24,11 @@ import os
 from pathlib import Path
 from typing import Any, Optional
 
-# Optional ops-set allowlist of filesystem roots a linked folder must live
-# under, as an ``os.pathsep``-separated list. Unset (the default) means no
-# restriction, which is correct for the local/self-hosted single-trust-domain
-# deployments this feature targets. Shared multi-user servers should set it so a
-# non-admin cannot point a KB at another user's data or system paths.
+# Allowlist of filesystem roots a linked folder must live under, as an
+# ``os.pathsep``-separated list. Required for multi-user deployments: without
+# it a non-admin could point a knowledge base at another user's data or at
+# deployment secrets under ``data/``. Single-user/self-hosted deployments may
+# leave it unset to keep linking arbitrary local folders working.
 LINK_ROOTS_ENV = "DEEPTUTOR_LINKED_FOLDER_ROOTS"
 
 from deeptutor.services.rag.factory import (
@@ -38,6 +38,19 @@ from deeptutor.services.rag.factory import (
     PAGEINDEX_PROVIDER,
     normalize_provider_name,
 )
+
+
+class LinkedFolderPathError(ValueError):
+    """Base class for linked-folder path errors surfaced as HTTP 4xx."""
+
+
+class LinkedFolderUnavailablePathError(LinkedFolderPathError):
+    """The linked folder is missing or is no longer a directory."""
+
+
+class LinkedFolderPolicyError(LinkedFolderPathError):
+    """The linked folder is outside the deployment's allowlist policy."""
+
 
 # Engines whose index is self-contained on disk and therefore mountable. The
 # cloud-backed PageIndex is excluded — see module docstring.
@@ -92,21 +105,38 @@ def allowed_link_roots() -> list[Path]:
 def assert_path_allowed(folder_path: str) -> Path:
     """Resolve ``folder_path`` and enforce the optional root allowlist.
 
-    Returns the resolved absolute path. Raises ``ValueError`` if the folder is
-    missing/not a directory, or escapes the configured allowlist (symlinks are
-    resolved first so they can't tunnel out). With no allowlist set, any
-    existing directory is permitted — the self-hosted default.
+    Returns the resolved absolute path. Raises a
+    :class:`LinkedFolderUnavailablePathError` if the folder is missing/not a
+    directory, or :class:`LinkedFolderPolicyError` if it escapes the configured
+    allowlist (symlinks are resolved first so they can't tunnel out). With no
+    allowlist set, any existing directory is permitted — the self-hosted
+    default.
     """
     folder = Path(folder_path).expanduser()
     if not folder.exists():
-        raise ValueError(f"Folder does not exist: {folder}")
+        raise LinkedFolderUnavailablePathError(f"Folder does not exist: {folder}")
     if not folder.is_dir():
-        raise ValueError(f"Not a directory: {folder}")
+        raise LinkedFolderUnavailablePathError(f"Not a directory: {folder}")
     resolved = folder.resolve()
 
     roots = allowed_link_roots()
-    if roots and not any(_is_within(resolved, root) for root in roots):
-        raise ValueError("This folder is outside the locations allowed for linking.")
+    if roots:
+        if not any(_is_within(resolved, root) for root in roots):
+            raise LinkedFolderPolicyError(
+                "This folder is outside the locations allowed for linking."
+            )
+        return resolved
+
+    # In multi-user mode the deployment has an untrusted boundary between
+    # accounts. Require an explicit allowlist instead of exposing every server
+    # directory to a standard user.
+    from deeptutor.services import auth as auth_service
+
+    if bool(getattr(auth_service, "AUTH_ENABLED", False)):
+        raise LinkedFolderPolicyError(
+            "Linked folders are not available in multi-user mode without an allowlist. "
+            f"Set {LINK_ROOTS_ENV} to the folders users may link."
+        )
     return resolved
 
 
@@ -228,6 +258,9 @@ def _best_effort_doc_count(folder: Path) -> Optional[int]:
 
 __all__ = [
     "LINKABLE_PROVIDERS",
+    "LinkedFolderPathError",
+    "LinkedFolderPolicyError",
+    "LinkedFolderUnavailablePathError",
     "EmbeddingCompat",
     "ProbeResult",
     "probe_linked_folder",

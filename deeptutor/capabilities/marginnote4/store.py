@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import logging
+import os
 from pathlib import Path
 import secrets
 import sqlite3
@@ -85,6 +86,71 @@ CREATE TABLE IF NOT EXISTS mn4_tombstones (
 """
 
 
+# Optional ops-set allowlist of directories in which a caller may pin a
+# MarginNote database file, as an ``os.pathsep``-separated list. The managed
+# per-user ``marginnote4`` directory below is always allowed; arbitrary server
+# paths are refused so a KB pointer cannot create or delete unrelated files.
+MARGINNOTE_DB_ROOTS_ENV = "DEEPTUTOR_MARGINNOTE_DB_ROOTS"
+
+
+def allowed_db_roots() -> list[Path]:
+    raw = os.environ.get(MARGINNOTE_DB_ROOTS_ENV, "").strip()
+    if not raw:
+        return []
+    roots: list[Path] = []
+    for chunk in raw.split(os.pathsep):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        try:
+            roots.append(Path(chunk).expanduser().resolve())
+        except OSError:
+            continue
+    return roots
+
+
+def _is_within(path: Path, root: Path) -> bool:
+    try:
+        return path == root or root in path.parents
+    except OSError:
+        return False
+
+
+def assert_db_path_allowed(
+    db_path: str,
+    *,
+    kb_name: str = "",
+    path_service: Any = None,
+) -> Path:
+    """Resolve a pinned MarginNote store path and confine it to an allowed root.
+
+    The default per-user ``marginnote4`` directory is always permitted. A
+    deployment that needs to place libraries elsewhere must name those roots in
+    ``DEEPTUTOR_MARGINNOTE_DB_ROOTS``. Keeping this check at registration, use
+    and deletion prevents a crafted KB pointer from creating or unlinking an
+    arbitrary file on the server.
+    """
+    raw = str(db_path or "").strip()
+    if not raw:
+        raise ValueError("MarginNote database path is empty.")
+    try:
+        resolved = Path(raw).expanduser().resolve()
+    except OSError as exc:
+        raise ValueError(f"Invalid MarginNote database path: {raw}") from exc
+    if resolved.exists() and resolved.is_dir():
+        raise ValueError("MarginNote database path must be a file, not a directory.")
+
+    roots = allowed_db_roots()
+    managed_root = default_db_path(kb_name, path_service=path_service).parent.resolve()
+    roots.append(managed_root)
+    if not any(_is_within(resolved, root) for root in roots):
+        raise ValueError(
+            "MarginNote database path must stay inside DeepTutor's MarginNote storage "
+            f"directory or {MARGINNOTE_DB_ROOTS_ENV}."
+        )
+    return resolved
+
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -131,7 +197,7 @@ def resolve_db_path(
         metadata = _kb_metadata(kb_name)
     pinned = str((metadata or {}).get("db_path") or "").strip()
     if pinned:
-        return Path(pinned)
+        return assert_db_path_allowed(pinned, kb_name=kb_name, path_service=path_service)
     return default_db_path(kb_name, path_service=path_service)
 
 

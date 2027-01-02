@@ -15,6 +15,17 @@ from deeptutor.capabilities.marginnote4 import binding as mn4_binding
 from deeptutor.core.context import UnifiedContext
 
 
+@pytest.fixture(autouse=True)
+def _allow_test_store_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Test fixtures pin their SQLite stores under ``tmp_path``."""
+    monkeypatch.setenv("DEEPTUTOR_MARGINNOTE_DB_ROOTS", str(tmp_path))
+    from deeptutor.services.path_service import PathService
+
+    PathService.reset_instance()
+    yield
+    PathService.reset_instance()
+
+
 def _bind(monkeypatch, db_path: str, name: str = "mylibrary") -> None:
     """Make resolve_kb_metadata report ``name`` as a marginnote4 KB."""
     monkeypatch.setattr(

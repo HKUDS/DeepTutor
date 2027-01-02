@@ -13,10 +13,17 @@ from pathlib import Path
 
 import pytest
 
+from deeptutor.knowledge.linked_folders import (
+    LinkedFolderUnavailableError,
+    find_folder_changes,
+    scan_link_target,
+)
 from deeptutor.services.rag import embedding_signature as emb_sig
 from deeptutor.services.rag.index_versioning import EmbeddingSignature
 from deeptutor.services.rag.kb_paths import resolve_kb_dir
 from deeptutor.services.rag.linked_kb import (
+    LinkedFolderPolicyError,
+    LinkedFolderUnavailablePathError,
     assert_path_allowed,
     probe_linked_folder,
     provider_is_linkable,
@@ -158,5 +165,48 @@ def test_assert_path_allowed_enforces_allowlist(tmp_path: Path, monkeypatch) -> 
     inside = allowed / "kb"
     inside.mkdir()
     assert assert_path_allowed(str(inside)) == inside.resolve()
-    with pytest.raises(ValueError):
+    with pytest.raises(LinkedFolderPolicyError):
         assert_path_allowed(str(outside))
+
+
+def test_assert_path_allowed_requires_allowlist_in_multi_user_mode(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from deeptutor.services import auth as auth_service
+
+    folder = tmp_path / "vault"
+    folder.mkdir()
+    monkeypatch.setattr(auth_service, "AUTH_ENABLED", True)
+    monkeypatch.delenv("DEEPTUTOR_LINKED_FOLDER_ROOTS", raising=False)
+    with pytest.raises(LinkedFolderPolicyError, match="DEEPTUTOR_LINKED_FOLDER_ROOTS"):
+        assert_path_allowed(str(folder))
+
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    inside = allowed / "kb"
+    inside.mkdir()
+    monkeypatch.setenv("DEEPTUTOR_LINKED_FOLDER_ROOTS", str(allowed))
+    assert assert_path_allowed(str(inside)) == inside.resolve()
+    with pytest.raises(LinkedFolderPolicyError, match="outside the locations allowed"):
+        assert_path_allowed(str(folder))
+
+
+def test_linked_folder_scans_recheck_path_policy(tmp_path: Path, monkeypatch) -> None:
+    from deeptutor.services import auth as auth_service
+
+    folder = tmp_path / "notes"
+    folder.mkdir()
+    monkeypatch.setattr(auth_service, "AUTH_ENABLED", True)
+    monkeypatch.delenv("DEEPTUTOR_LINKED_FOLDER_ROOTS", raising=False)
+
+    with pytest.raises(LinkedFolderPolicyError, match="DEEPTUTOR_LINKED_FOLDER_ROOTS"):
+        scan_link_target(str(folder))
+    with pytest.raises(LinkedFolderPolicyError, match="DEEPTUTOR_LINKED_FOLDER_ROOTS"):
+        find_folder_changes(str(folder), {})
+
+
+def test_missing_linked_folder_is_typed_separately_from_policy(tmp_path: Path) -> None:
+    with pytest.raises(LinkedFolderUnavailablePathError):
+        assert_path_allowed(str(tmp_path / "missing"))
+    with pytest.raises(LinkedFolderUnavailableError):
+        find_folder_changes(str(tmp_path / "missing"), {})

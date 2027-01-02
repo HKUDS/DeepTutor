@@ -135,12 +135,9 @@ async def run_scan(
 
 def scan_link_target(folder_path: str, *, parse_engine: str | None = None) -> tuple[Path, int]:
     """Resolve a folder the user wants to link and count its supported files."""
-    # Cross-platform: handles ~, relative paths, etc.
-    folder = Path(folder_path).expanduser().resolve()
-    if not folder.exists():
-        raise ValueError(f"Folder does not exist: {folder}")
-    if not folder.is_dir():
-        raise ValueError(f"Path is not a directory: {folder}")
+    from deeptutor.services.rag.linked_kb import assert_path_allowed
+
+    folder = assert_path_allowed(folder_path)
     return folder, len(scan_supported_files(folder, parse_engine=parse_engine))
 
 
@@ -151,7 +148,15 @@ def find_folder_changes(
     new_files = []
     modified_files = []
 
-    folder = Path(folder_path).expanduser().resolve()
+    from deeptutor.services.rag.linked_kb import (
+        LinkedFolderUnavailablePathError,
+        assert_path_allowed,
+    )
+
+    try:
+        folder = assert_path_allowed(folder_path)
+    except LinkedFolderUnavailablePathError as exc:
+        raise LinkedFolderUnavailableError(str(exc)) from exc
     for file_path in scan_supported_files(folder, parse_engine=parse_engine):
         file_str = str(file_path)
         file_mtime = datetime.fromtimestamp(file_path.stat().st_mtime)

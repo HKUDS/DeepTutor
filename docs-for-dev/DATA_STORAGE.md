@@ -64,6 +64,40 @@ using the same `notebook/` and `co-writer/documents/` subdirectories. Back up
 the full workspace, including hidden `.deeptutor` files, to preserve both the
 learning records and the note/favorite content.
 
+### Linked-folder and MarginNote path allowlists
+
+Two path-confined features read optional allowlists from the backend process
+environment. Both lists use the platform path separator (`:` on Linux/macOS,
+`;` on Windows); entries are resolved before comparison, so symlinks cannot
+escape a configured root.
+
+- **Linked folders** (`POST /api/knowledge-bases/{kb}/link-folder` and
+  `sync-folder`): allowed roots come from `DEEPTUTOR_LINKED_FOLDER_ROOTS`.
+  When the variable is set, every link and every sync must resolve under one
+  of its roots — including admin accounts. When it is unset, a single-user
+  (`AUTH_ENABLED=false`) deployment keeps the previous behavior and may link
+  any local directory; a multi-user deployment refuses linked folders until
+  the variable is set. Upgrading a multi-user deployment that already has
+  linked folders therefore requires setting
+  `DEEPTUTOR_LINKED_FOLDER_ROOTS` to their parent roots and restarting the
+  backend (for example
+  `DEEPTUTOR_LINKED_FOLDER_ROOTS=/srv/knowledge:/mnt/shared`), or existing
+  links stop syncing with a 400 policy error. This is a breaking change for
+  those deployments.
+- **MarginNote 4 libraries**: the managed
+  `data/.../marginnote4/<kb-name>.db` store is always allowed. A knowledge
+  base that pins a `db_path` elsewhere must keep it under a directory named in
+  `DEEPTUTOR_MARGINNOTE_DB_ROOTS` (or use the managed location). The check
+  runs at knowledge-base registration, path resolution, use, and deletion of
+  the pinned store. Upgrading a deployment with an existing external pin
+  requires adding its parent directory to
+  `DEEPTUTOR_MARGINNOTE_DB_ROOTS` and restarting the backend, otherwise the
+  library reports a validation error naming the variable.
+
+Both variables are read directly from the backend environment (pass them to
+the backend process or container, and mount the referenced directories where
+applicable).
+
 ## Database Support
 
 SQLite is the supported local backend. There is no supported PostgreSQL or

@@ -64,13 +64,19 @@ def test_ordinary_kb_metadata_has_no_mn4_fields(tmp_path: Path) -> None:
     assert "db_path" not in meta
 
 
-def test_register_marginnote4_kb_creates_pointer(tmp_path: Path) -> None:
+def test_register_marginnote4_kb_creates_pointer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    roots = tmp_path / "mn4"
+    roots.mkdir()
+    monkeypatch.setenv("DEEPTUTOR_MARGINNOTE_DB_ROOTS", str(roots))
+    db_path = roots / "test.db"
     manager = KnowledgeBaseManager(base_dir=str(tmp_path / "kbs"))
     entry = manager.register_marginnote4_kb(
-        "MyLibrary", db_path="/data/mn4/test.db", description="Test lib"
+        "MyLibrary", db_path=str(db_path), description="Test lib"
     )
     assert entry["type"] == "marginnote4"
-    assert entry["db_path"] == "/data/mn4/test.db"
+    assert entry["db_path"] == str(db_path.resolve())
     assert entry["description"] == "Test lib"
     assert "MyLibrary" in manager.list_knowledge_bases()
 
@@ -186,6 +192,7 @@ def test_register_rejects_a_name_that_derives_an_existing_store(
 
 def test_register_rejects_a_pinned_path_another_library_owns(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("DEEPTUTOR_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("DEEPTUTOR_MARGINNOTE_DB_ROOTS", str(tmp_path / "stores"))
     PathService.reset_instance()
     try:
         shared = tmp_path / "stores" / "shared.db"
@@ -194,5 +201,44 @@ def test_register_rejects_a_pinned_path_another_library_owns(tmp_path: Path, mon
 
         with pytest.raises(ValueError, match="already uses that MarginNote store"):
             manager.register_marginnote4_kb("Second", db_path=str(shared))
+    finally:
+        PathService.reset_instance()
+
+
+def test_register_rejects_a_pinned_path_outside_allowed_roots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DEEPTUTOR_MARGINNOTE_DB_ROOTS", raising=False)
+    monkeypatch.setenv("DEEPTUTOR_HOME", str(tmp_path / "home"))
+    PathService.reset_instance()
+    try:
+        manager = KnowledgeBaseManager(base_dir=str(tmp_path / "kbs"))
+        outside = tmp_path / "outside" / "marker.json"
+        with pytest.raises(ValueError, match="MarginNote database path"):
+            manager.register_marginnote4_kb("Bad", db_path=str(outside))
+        assert not outside.exists()
+    finally:
+        PathService.reset_instance()
+
+
+def test_deleting_a_legacy_outside_path_never_unlinks_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DEEPTUTOR_MARGINNOTE_DB_ROOTS", raising=False)
+    monkeypatch.setenv("DEEPTUTOR_HOME", str(tmp_path / "home"))
+    PathService.reset_instance()
+    try:
+        victim = tmp_path / "outside" / "keep.db"
+        victim.parent.mkdir()
+        victim.write_text("keep me", encoding="utf-8")
+        manager = KnowledgeBaseManager(base_dir=str(tmp_path / "kbs"))
+        manager.config.setdefault("knowledge_bases", {})["Legacy"] = {
+            "type": "marginnote4",
+            "db_path": str(victim),
+        }
+        manager._save_config()
+
+        assert manager.delete_knowledge_base("Legacy", confirm=True) is True
+        assert victim.read_text(encoding="utf-8") == "keep me"
     finally:
         PathService.reset_instance()
