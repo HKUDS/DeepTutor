@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,6 +24,7 @@ from deeptutor.agents._shared.capability_result import emit_capability_result
 from deeptutor.agents.research.data_structures import DynamicTopicQueue
 import deeptutor.agents.research.pipeline as pipeline_mod
 from deeptutor.agents.research.pipeline import (
+    MAX_PARALLEL_TOOL_SUMMARIES,
     ReportSectionPlan,
     ResearchedBlock,
     ResearchPipeline,
@@ -1064,3 +1066,419 @@ async def test_c9c_dual_ledger_expected_divergence_when_usage_missing_or_failed(
     assert tu_summary["total_calls"] == 1
     assert tu_summary["estimated_calls"] == 1
     assert tu_summary["call_details"][0]["status"] == ("failed" if exc else "completed")
+
+
+@pytest.mark.asyncio
+async def test_parallel_summaries_run_concurrently_within_semaphore_cap(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    in_flight = 0
+    max_in_flight = 0
+    started = 0
+    cap_reached = asyncio.Event()
+    release = asyncio.Event()
+    usage = SimpleNamespace(prompt_tokens=100, completion_tokens=20, total_tokens=120)
+
+    class _BarrierCompletions:
+        async def create(self, **kwargs: Any) -> Any:
+            nonlocal in_flight, max_in_flight, started
+            in_flight += 1
+            started += 1
+            max_in_flight = max(max_in_flight, in_flight)
+            if in_flight == MAX_PARALLEL_TOOL_SUMMARIES:
+                cap_reached.set()
+            try:
+                await release.wait()
+            finally:
+                in_flight -= 1
+            msg = SimpleNamespace(content="``FINISH``\nParallel summary.")
+            return SimpleNamespace(choices=[SimpleNamespace(message=msg)], usage=usage)
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=_BarrierCompletions()))
+    pipeline = _make_pipeline(monkeypatch, _FakeRegistry({}))
+    host, citations, queue = _make_host(pipeline, client, tmp_path)
+
+    batch_size = MAX_PARALLEL_TOOL_SUMMARIES + 2
+    tool_calls = [
+        {"id": f"tc-{i}", "name": "web_search", "arguments": json.dumps({"query": f"q-{i}"})}
+        for i in range(batch_size)
+    ]
+    outcome = DispatchOutcome(
+        tool_messages=[
+            {
+                "role": "tool",
+                "tool_call_id": f"tc-{i}",
+                "name": "web_search",
+                "content": f"Raw evidence {i}",
+            }
+            for i in range(batch_size)
+        ],
+        tool_call_statuses={f"tc-{i}": "ok" for i in range(batch_size)},
+    )
+
+    run_task = asyncio.create_task(host._summarise_and_record(tool_calls, outcome))
+    await asyncio.wait_for(cap_reached.wait(), timeout=2.0)
+    await asyncio.sleep(0)
+    assert in_flight == MAX_PARALLEL_TOOL_SUMMARIES
+    assert started == MAX_PARALLEL_TOOL_SUMMARIES
+
+    release.set()
+    await asyncio.wait_for(run_task, timeout=2.0)
+
+    assert max_in_flight == MAX_PARALLEL_TOOL_SUMMARIES
+    assert started == batch_size
+    assert [tr.citation_id for tr in queue.blocks[0].tool_traces] == [
+        f"CIT-1-0{i + 1}" for i in range(batch_size)
+    ]
+    assert len(citations.get_all_citations()) == batch_size
+    assert pipeline.usage.calls == batch_size
+    assert pipeline.usage.total_tokens == batch_size * 120
+
+
+@pytest.mark.asyncio
+async def test_parallel_summaries_preserve_citation_order_on_out_of_order_completion(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    pipeline = _make_pipeline(monkeypatch, _FakeRegistry({}))
+    host, citations, queue = _make_host(pipeline, None, tmp_path)
+
+    llm_queries = ["q-0", "q-2", "q-3", "q-4"]
+    gates = {q: asyncio.Event() for q in llm_queries}
+    entered: list[str] = []
+    all_entered = asyncio.Event()
+    completed: list[str] = []
+
+    async def _controlled_summary(
+        *, tool_name: str, query: str, raw_answer: str, client: Any
+    ) -> str:
+        entered.append(query)
+        if len(entered) == len(llm_queries):
+            all_entered.set()
+        await gates[query].wait()
+        completed.append(query)
+        return f"Summary for {query}"
+
+    monkeypatch.setattr(pipeline, "_summarise_tool_result", _controlled_summary)
+
+    tool_calls = [
+        {"id": "tc-0", "name": "web_search", "arguments": json.dumps({"query": "q-0"})},
+        {"id": "tc-1", "name": "web_search", "arguments": json.dumps({"query": "q-1"})},
+        {"id": "tc-2", "name": "web_search", "arguments": json.dumps({"query": "q-2"})},
+        {"id": "tc-3", "name": "paper_search", "arguments": json.dumps({"query": "q-3"})},
+        {"id": "tc-4", "name": "web_search", "arguments": json.dumps({"query": "q-4"})},
+    ]
+    outcome = DispatchOutcome(
+        tool_messages=[
+            {"role": "tool", "tool_call_id": "tc-0", "name": "web_search", "content": "raw-0"},
+            {"role": "tool", "tool_call_id": "tc-1", "name": "web_search", "content": ""},
+            {"role": "tool", "tool_call_id": "tc-2", "name": "web_search", "content": "raw-2"},
+            {"role": "tool", "tool_call_id": "tc-3", "name": "paper_search", "content": "raw-3"},
+            {"role": "tool", "tool_call_id": "tc-4", "name": "web_search", "content": "raw-4"},
+        ],
+        tool_call_statuses={
+            "tc-0": "ok",
+            "tc-1": "empty_content",
+            "tc-2": "ok",
+            "tc-3": "ok",
+            "tc-4": "ok",
+        },
+        tool_metadata_by_id={
+            "tc-1": {
+                "citations": [
+                    {
+                        "title": "Structured Source",
+                        "url": "https://example.org/structured",
+                        "snippet": "Fast path",
+                    }
+                ]
+            }
+        },
+    )
+
+    run_task = asyncio.create_task(host._summarise_and_record(tool_calls, outcome))
+    await asyncio.wait_for(all_entered.wait(), timeout=2.0)
+
+    # Release in scrambled reverse order so tasks complete out of order.
+    release_order = ["q-4", "q-2", "q-3", "q-0"]
+    for q in release_order:
+        gates[q].set()
+        while q not in completed:
+            await asyncio.sleep(0)
+
+    await asyncio.wait_for(run_task, timeout=2.0)
+
+    assert completed == release_order
+    traces = queue.blocks[0].tool_traces
+    assert [(tr.citation_id, tr.query) for tr in traces] == [
+        ("CIT-1-01", "q-0"),
+        ("CIT-1-02", "q-1"),
+        ("CIT-1-03", "q-2"),
+        ("CIT-1-04", "q-3"),
+        ("CIT-1-05", "q-4"),
+    ]
+    assert outcome.tool_messages[0]["content"] == "[CIT-1-01] Summary for q-0"
+    assert outcome.tool_messages[1]["content"].startswith("[CIT-1-02]")
+    assert "Structured Source" in outcome.tool_messages[1]["content"]
+    assert outcome.tool_messages[2]["content"] == "[CIT-1-03] Summary for q-2"
+    assert outcome.tool_messages[3]["content"] == "[CIT-1-04] Summary for q-3"
+    assert outcome.tool_messages[4]["content"] == "[CIT-1-05] Summary for q-4"
+    assert list(citations.get_all_citations().keys()) == [
+        "CIT-1-01",
+        "CIT-1-02",
+        "CIT-1-03",
+        "CIT-1-04",
+        "CIT-1-05",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_parallel_summaries_isolate_provider_fallback_and_unexpected_exception(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    # 1. Provider exception inside _summarise_tool_result falls back cleanly and preserves usage.
+    class _FlakyCompletions:
+        async def create(self, **kwargs: Any) -> Any:
+            user_text = kwargs["messages"][-1]["content"]
+            if "Raw body q-1" in user_text:
+                raise RuntimeError("transient 503")
+            label = "q-0" if "Raw body q-0" in user_text else "q-2"
+            msg = SimpleNamespace(content=f"``FINISH``\nSummary {label}")
+            usage = SimpleNamespace(prompt_tokens=80, completion_tokens=20, total_tokens=100)
+            return SimpleNamespace(choices=[SimpleNamespace(message=msg)], usage=usage)
+
+    raw_client = SimpleNamespace(chat=SimpleNamespace(completions=_FlakyCompletions()))
+    instrumented = instrument_client(raw_client, provider="openai", model="gpt-4o-mini")
+    turn_usage = TurnUsage()
+    monkeypatch.setattr("deeptutor.services.llm.usage_ledger.record_call", lambda *a, **kw: None)
+
+    pipeline = _make_pipeline(monkeypatch, _FakeRegistry({}))
+    host, citations, queue = _make_host(pipeline, instrumented, tmp_path / "fallback")
+    tool_calls = [
+        {"id": f"tc-{i}", "name": "web_search", "arguments": json.dumps({"query": f"q-{i}"})}
+        for i in range(3)
+    ]
+    outcome = DispatchOutcome(
+        tool_messages=[
+            {
+                "role": "tool",
+                "tool_call_id": f"tc-{i}",
+                "name": "web_search",
+                "content": f"Raw body q-{i}",
+            }
+            for i in range(3)
+        ],
+        tool_call_statuses={f"tc-{i}": "ok" for i in range(3)},
+    )
+
+    token = current_usage.set(turn_usage)
+    try:
+        await host._summarise_and_record(tool_calls, outcome)
+    finally:
+        current_usage.reset(token)
+
+    assert outcome.tool_messages[0]["content"] == "[CIT-1-01] Summary q-0"
+    assert outcome.tool_messages[1]["content"] == "[CIT-1-02] Raw body q-1"
+    assert outcome.tool_messages[2]["content"] == "[CIT-1-03] Summary q-2"
+    assert len(queue.blocks[0].tool_traces) == 3
+    assert set(citations.get_all_citations()) == {"CIT-1-01", "CIT-1-02", "CIT-1-03"}
+    assert pipeline.usage.calls == 2
+    assert pipeline.usage.total_tokens == 200
+    tu_summary = turn_usage.summary()
+    assert tu_summary is not None
+    assert tu_summary["total_calls"] == 3
+
+    # 2. Unexpected exception escaping _summarise_tool_result is isolated to that item.
+    pipeline2 = _make_pipeline(monkeypatch, _FakeRegistry({}))
+    host2, citations2, queue2 = _make_host(pipeline2, None, tmp_path / "escape")
+
+    async def _raising_summary(*, tool_name: str, query: str, raw_answer: str, client: Any) -> str:
+        if query == "q-1":
+            raise ValueError("unexpected summariser crash")
+        return f"OK {query}"
+
+    monkeypatch.setattr(pipeline2, "_summarise_tool_result", _raising_summary)
+    outcome2 = DispatchOutcome(
+        tool_messages=[
+            {
+                "role": "tool",
+                "tool_call_id": f"tc-{i}",
+                "name": "web_search",
+                "content": f"Raw body q-{i}",
+            }
+            for i in range(3)
+        ],
+        tool_call_statuses={f"tc-{i}": "ok" for i in range(3)},
+    )
+
+    await host2._summarise_and_record(tool_calls, outcome2)
+
+    assert outcome2.tool_messages[0]["content"] == "[CIT-1-01] OK q-0"
+    assert outcome2.tool_messages[1]["content"] == "Raw body q-1"
+    assert outcome2.tool_messages[2]["content"] == "[CIT-1-02] OK q-2"
+    assert [tr.citation_id for tr in queue2.blocks[0].tool_traces] == ["CIT-1-01", "CIT-1-02"]
+    assert set(citations2.get_all_citations()) == {"CIT-1-01", "CIT-1-02"}
+
+
+@pytest.mark.asyncio
+async def test_parallel_summaries_cancel_propagates_and_cleans_up_in_flight_tasks(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    pipeline = _make_pipeline(monkeypatch, _FakeRegistry({}))
+    host, citations, queue = _make_host(pipeline, None, tmp_path)
+
+    started: list[str] = []
+    cancelled: list[str] = []
+    cleaned_up: list[str] = []
+    slots_filled = asyncio.Event()
+    never_set = asyncio.Event()
+
+    async def _blocking_summary(*, tool_name: str, query: str, raw_answer: str, client: Any) -> str:
+        started.append(query)
+        if len(started) == MAX_PARALLEL_TOOL_SUMMARIES:
+            slots_filled.set()
+        try:
+            await never_set.wait()
+            return f"Summary {query}"
+        except asyncio.CancelledError:
+            cancelled.append(query)
+            raise
+        finally:
+            cleaned_up.append(query)
+
+    monkeypatch.setattr(pipeline, "_summarise_tool_result", _blocking_summary)
+
+    batch_size = MAX_PARALLEL_TOOL_SUMMARIES + 2
+    tool_calls = [
+        {"id": f"tc-{i}", "name": "web_search", "arguments": json.dumps({"query": f"q-{i}"})}
+        for i in range(batch_size)
+    ]
+    outcome = DispatchOutcome(
+        tool_messages=[
+            {
+                "role": "tool",
+                "tool_call_id": f"tc-{i}",
+                "name": "web_search",
+                "content": f"Raw {i}",
+            }
+            for i in range(batch_size)
+        ],
+        tool_call_statuses={f"tc-{i}": "ok" for i in range(batch_size)},
+    )
+
+    outer_task = asyncio.create_task(host._summarise_and_record(tool_calls, outcome))
+    await asyncio.wait_for(slots_filled.wait(), timeout=2.0)
+
+    outer_task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await outer_task
+
+    assert len(started) == MAX_PARALLEL_TOOL_SUMMARIES
+    assert set(cancelled) == set(started)
+    assert set(cleaned_up) == set(started)
+    assert queue.blocks[0].tool_traces == []
+    assert citations.get_all_citations() == {}
+    assert all(not m["content"].startswith("[CIT-") for m in outcome.tool_messages)
+
+
+@pytest.mark.asyncio
+async def test_parallel_summaries_skip_non_ok_and_non_citable_in_mixed_batch(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    pipeline = _make_pipeline(monkeypatch, _FakeRegistry({}))
+    host, citations, queue = _make_host(pipeline, None, tmp_path)
+
+    in_flight = 0
+    max_in_flight = 0
+    seen_queries: list[str] = []
+    all_three_active = asyncio.Event()
+    release = asyncio.Event()
+
+    async def _barrier_summary(*, tool_name: str, query: str, raw_answer: str, client: Any) -> str:
+        nonlocal in_flight, max_in_flight
+        seen_queries.append(query)
+        in_flight += 1
+        max_in_flight = max(max_in_flight, in_flight)
+        if in_flight == 3:
+            all_three_active.set()
+        try:
+            await release.wait()
+        finally:
+            in_flight -= 1
+        return f"Summarised {query}"
+
+    monkeypatch.setattr(pipeline, "_summarise_tool_result", _barrier_summary)
+
+    tool_calls = [
+        {"id": "t-err", "name": "web_search", "arguments": json.dumps({"query": "err"})},
+        {"id": "t-dup", "name": "web_search", "arguments": json.dumps({"query": "dup"})},
+        {"id": "t-skip", "name": "web_search", "arguments": json.dumps({"query": "skip"})},
+        {"id": "t-amb", "name": "web_search", "arguments": json.dumps({"query": "amb"})},
+        {"id": "t-noncit", "name": "workspace_list", "arguments": json.dumps({"query": "ws"})},
+        {"id": "t-blank", "name": "web_search", "arguments": json.dumps({"query": "blank"})},
+        {"id": "t-ok1", "name": "web_search", "arguments": json.dumps({"query": "ok-1"})},
+        {"id": "t-empty", "name": "web_search", "arguments": json.dumps({"query": "empty-meta"})},
+        {"id": "t-ok2", "name": "paper_search", "arguments": json.dumps({"query": "ok-2"})},
+        {"id": "t-ok3", "name": "web_search", "arguments": json.dumps({"query": "ok-3"})},
+    ]
+    outcome = DispatchOutcome(
+        tool_messages=[
+            {"role": "tool", "tool_call_id": "t-err", "name": "web_search", "content": "503"},
+            {"role": "tool", "tool_call_id": "t-dup", "name": "web_search", "content": "dup stub"},
+            {"role": "tool", "tool_call_id": "t-skip", "name": "web_search", "content": "skipped"},
+            {"role": "tool", "tool_call_id": "t-amb", "name": "web_search", "content": "ambiguous"},
+            {
+                "role": "tool",
+                "tool_call_id": "t-noncit",
+                "name": "workspace_list",
+                "content": "dir listing",
+            },
+            {"role": "tool", "tool_call_id": "t-blank", "name": "web_search", "content": "   "},
+            {"role": "tool", "tool_call_id": "t-ok1", "name": "web_search", "content": "body 1"},
+            {"role": "tool", "tool_call_id": "t-empty", "name": "web_search", "content": ""},
+            {"role": "tool", "tool_call_id": "t-ok2", "name": "paper_search", "content": "body 2"},
+            {"role": "tool", "tool_call_id": "t-ok3", "name": "web_search", "content": "body 3"},
+        ],
+        tool_call_statuses={
+            "t-err": "error",
+            "t-dup": "duplicate",
+            "t-skip": "skipped",
+            "t-amb": "ambiguous",
+            "t-noncit": "ok",
+            "t-blank": "ok",
+            "t-ok1": "ok",
+            "t-empty": "empty_content",
+            "t-ok2": "ok",
+            "t-ok3": "ok",
+        },
+        tool_metadata_by_id={
+            "t-empty": {"citations": [{"title": "Meta Doc", "url": "https://example.org/meta"}]}
+        },
+    )
+
+    run_task = asyncio.create_task(host._summarise_and_record(tool_calls, outcome))
+    await asyncio.wait_for(all_three_active.wait(), timeout=2.0)
+    release.set()
+    await asyncio.wait_for(run_task, timeout=2.0)
+
+    msg_by_id = {m["tool_call_id"]: m["content"] for m in outcome.tool_messages}
+    assert seen_queries == ["ok-1", "ok-2", "ok-3"]
+    assert max_in_flight == 3
+    for untouched_id in ("t-err", "t-dup", "t-skip", "t-amb", "t-noncit", "t-blank"):
+        assert not msg_by_id[untouched_id].startswith("[CIT-")
+    assert msg_by_id["t-ok1"] == "[CIT-1-01] Summarised ok-1"
+    assert msg_by_id["t-empty"].startswith("[CIT-1-02]")
+    assert "Meta Doc" in msg_by_id["t-empty"]
+    assert msg_by_id["t-ok2"] == "[CIT-1-03] Summarised ok-2"
+    assert msg_by_id["t-ok3"] == "[CIT-1-04] Summarised ok-3"
+    assert [tr.citation_id for tr in queue.blocks[0].tool_traces] == [
+        "CIT-1-01",
+        "CIT-1-02",
+        "CIT-1-03",
+        "CIT-1-04",
+    ]
+    assert len(citations.get_all_citations()) == 4
