@@ -63,6 +63,7 @@ Use **Settings → Models & services** for normal setup; it writes `data/user/se
 | OpenCode Zen | `opencode_zen` | `https://opencode.ai/inference/openai/v1` |
 | OpenCode Go | `opencode_go` | `https://opencode.ai/inference/go/openai/v1` |
 | Standard Compute | `standardcompute` | `https://api.stdcmpt.com/v1` |
+| QuickSilver Pro | `quicksilverpro` | `https://api.quicksilverpro.io/v1` |
 | Unifically              | `unifically`          | `https://api.unifically.com/v1`                          |
 | <img src="/provider-icons/vllm-color.svg" alt="" width="16" height="16" /> vLLM | `vllm` | — (configure explicitly)                                 |
 | <img src="/provider-icons/volcengine-color.svg" alt="" width="16" height="16" /> VolcEngine | `volcengine` | `https://ark.cn-beijing.volces.com/api/v3`               |
