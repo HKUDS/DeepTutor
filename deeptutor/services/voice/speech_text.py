@@ -812,6 +812,15 @@ def _drop_braces(text: str) -> str:
 _DEGREE_SUPERSCRIPT = re.compile(r"\^\s*(?:\{\s*\\circ\s*\}|\\circ(?![a-zA-Z]))")
 
 
+_BRACED_ARG = r"\s*\{(?:[^{}]|\{[^{}]*\})*\}"
+#: Markup whose braces hold a name or a length, never words to read: environment
+#: names, the column layout of an array, equation labels and numbers, spacing.
+_SILENT_MARKUP = re.compile(
+    rf"\\begin\s*\{{(?:array|alignedat|alignat\*?)\}}(?:\s*\[[a-z]\])?{_BRACED_ARG}"
+    rf"|\\(?:begin|end|label|tag\*?|[hv]space\*?|[hv]?phantom){_BRACED_ARG}"
+)
+
+
 def _verbalize_math(text: str, *, chinese: bool = False, nested: bool = False) -> str:
     """Turn one math island's inner TeX into speakable words.
 
@@ -821,11 +830,11 @@ def _verbalize_math(text: str, *, chinese: bool = False, nested: bool = False) -
     """
     if not text:
         return ""
-    out = text.replace("&", " ")
+    # Break lines first: ``\\begin`` after a break is the plain word "begin".
+    out = _SILENT_MARKUP.sub(" ", text.replace(r"\\", ", ")).replace("&", " ")
     if chinese:
         out = _ZH_BLANK.sub("空格", _ZH_TEX_BLANK.sub("空格", out))
         out = re.sub(r"\\underline(?![a-zA-Z])", r"\\text", out)
-    out = out.replace(r"\\", ", ")
     out = _DEGREE_SUPERSCRIPT.sub(" degrees ", out)
     out = _replace_blackboard_sets(out)
     out = _until_stable(_unwrap_style_once, out)
@@ -961,7 +970,9 @@ def verbalize_latex_for_speech(
             end_tag = f"\\end{{{env}}}"
             end = text.find(end_tag, begin.end())
             if end != -1:
-                append_island(text[begin.end() : end])
+                inner = text[begin.end() : end]
+                # Verbalizing drops the markers with the column layout of an array.
+                append_island(f"{begin.group()}{inner}{end_tag}" if math_speak else inner)
                 i = end + len(end_tag)
                 continue
         if text[i] == "$" and not _is_escaped(text, i):
