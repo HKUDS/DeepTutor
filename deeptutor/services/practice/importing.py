@@ -222,13 +222,30 @@ def normalize_question(
         options = {chr(65 + i): value for i, value in enumerate(options)}
     if not isinstance(options, dict) or len(options) > 10:
         raise ValueError("Options must contain at most 10 named choices")
-    options = {
-        str(key).strip().upper(): _cell(value) for key, value in options.items() if _cell(value)
-    }
-    for letter in "ABCDEFGHIJ":
-        value = row.get(letter.lower(), row.get(f"选项{letter.lower()}", ""))
-        if _cell(value):
-            options[letter] = _cell(value)
+    # Nested choices and spreadsheet columns can refer to the same answer key.
+    # Reject conflicting text before it silently changes what the answer means.
+    normalized: dict[str, str] = {}
+
+    def add_option(label: str, value: object) -> None:
+        text = _cell(value)
+        if not text:
+            return
+        if label in normalized and normalized[label] != text:
+            raise ValueError(f"Conflicting values for option {label}")
+        normalized[label] = text
+
+    for key, value in options.items():
+        add_option(str(key).strip().upper(), value)
+    # Use the original columns so "A" and " a " cannot overwrite one another.
+    columns: dict[str, list[object]] = {}
+    for key, value in raw.items():
+        match = re.fullmatch(r"(?:选项)?([A-J])", str(key).strip().upper())
+        if match:
+            columns.setdefault(match[1], []).append(value)
+    for letter in sorted(columns):
+        for value in columns[letter]:
+            add_option(letter, value)
+    options = normalized
     if len(options) > 10 or any(not key or len(key) > 100 for key in options):
         raise ValueError("Options must contain at most 10 named choices")
     # The quiz renderer accepts legacy hyphenated and space-separated names.

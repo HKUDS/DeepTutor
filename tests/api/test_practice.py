@@ -1581,6 +1581,26 @@ def test_failed_xlsx_export_leaves_no_temporary_file(tmp_path, monkeypatch):
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.mark.parametrize(
+    "choices",
+    [
+        {"options": {"A": "Paris", " a ": "Rome", "B": "London"}},
+        {"options": {"A": "Paris", "B": "London"}, "A": "Rome"},
+        {"A": "Paris", "选项A": "Rome", "B": "London"},
+        {"A": "Paris", " a ": "Rome", "B": "London"},
+    ],
+)
+def test_import_rejects_conflicting_option_labels_without_losing_other_rows(choices):
+    question = {"question": "Capital of France?", "answer": "A"}
+    valid = {**question, "options": {"a": "Paris", "B": "London"}, "A": " Paris "}
+    data = json.dumps([{**question, **choices}, valid]).encode()
+    result = preview(data, "bank.json")
+    assert [error["row"] for error in result["errors"]] == [1]
+    assert "option A" in result["errors"][0]["message"]
+    (saved,) = result["questions"]
+    assert saved["options"] == {"A": "Paris", "B": "London"}
+
+
 def test_import_rejects_conflicting_or_ambiguous_choice_text():
     row = {"question": "Pick one", "question_type": "choice", "options": {"A": "Sun", "B": "Earth"}}
     with pytest.raises(ValueError, match="existing option keys"):
