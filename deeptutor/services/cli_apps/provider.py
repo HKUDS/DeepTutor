@@ -302,8 +302,9 @@ class CliAppTool(BaseTool):
             content=content,
             # A non-zero exit is the *app's* answer, not a tool failure: "no
             # results" and "that file is not valid" are both normal outcomes the
-            # model should read and act on. Only a broken sandbox is a failure.
-            success=not result.error,
+            # model should read and act on. Only a broken sandbox or a timeout
+            # is a failure.
+            success=result.ok,
             sources=sources,
             metadata={
                 "cli_app": self._app.id,
