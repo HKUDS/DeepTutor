@@ -661,6 +661,31 @@ async def test_goto_moves_without_highlighting_for_a_paraphrase(material) -> Non
 
 
 @pytest.mark.asyncio
+async def test_missing_punctuation_cannot_be_saved_as_a_highlight(material) -> None:
+    from deeptutor.reading import ReadingStore
+
+    result = await ReaderAnnotateTool().execute(
+        **{MATERIAL_KWARG: material.material_id, "locator": 1, "quote": "..."}
+    )
+
+    assert result.success is False
+    assert ReadingStore().annotations(material.material_id) == []
+
+
+@pytest.mark.asyncio
+async def test_literal_punctuation_corrects_the_page_instead_of_matching_everywhere(
+    material,
+) -> None:
+    # Only page two has the hyphen in "dot-product".
+    result = await ReaderGotoTool().execute(
+        **{MATERIAL_KWARG: material.material_id, "locator": 1, "quote": "-"}
+    )
+
+    assert result.metadata["locator"] == 2
+    assert result.metadata["quote"] == "-"
+
+
+@pytest.mark.asyncio
 async def test_a_verbatim_quote_still_highlights(material) -> None:
     result = await ReaderGotoTool().execute(
         **{MATERIAL_KWARG: material.material_id, "locator": 2, "quote": "scaled dot-product"}
