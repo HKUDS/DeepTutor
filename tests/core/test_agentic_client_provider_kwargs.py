@@ -647,6 +647,8 @@ def test_registered_cloud_openai_compat_providers_enable_native_tools() -> None:
         "cloudgpu",
         "sidehop",
         "standardcompute",
+        "opencode_go",
+        "opencode_zen",
         "edenai",
         "novita",
         "volcengine_coding_plan",
