@@ -7618,5 +7618,6 @@
   "Automatically add Mastery Path questions to the Question Bank": "Автоматически добавлять вопросы пути освоения в банк вопросов",
   "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Если отключено, новые оценки на пути освоения не создают карточки в банке вопросов. Прогресс, расписание повторений и существующие карточки сохраняются.",
   "Similar questions": "Похожие вопросы",
-  "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "Сравните до 128 карточек. Провайдеру эмбеддингов отправляется только текст вопросов. Проверьте каждую пару перед архивацией."
+  "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "Сравните до 128 карточек. Провайдеру эмбеддингов отправляется только текст вопросов. Проверьте каждую пару перед архивацией.",
+  "Same type, options and answer · Text similarity {{score}}%": "Одинаковые тип, варианты и ответ · Сходство текста {{score}}%"
 }

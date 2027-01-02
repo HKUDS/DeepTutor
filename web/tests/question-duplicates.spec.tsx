@@ -88,6 +88,7 @@ it('only embeds on request and confirms the chosen card against its peer without
   vi.mocked(api.previewSimilar).mockResolvedValue([
     {
       ...group,
+      similarity: 0.935,
       cards: group.cards.map((card, i) => ({
         ...card,
         question: i ? 'Evaluate sine of zero.' : group.question,
@@ -101,6 +102,7 @@ it('only embeds on request and confirms the chosen card against its peer without
   fireEvent.click(compare)
   expect(await screen.findByText('Evaluate sine of zero.')).toBeVisible()
   expect(screen.getByText(group.question)).toBeVisible()
+  expect(screen.getByText(/Text similarity 94%/)).toBeVisible()
   const [keep, other] = screen.getAllByRole('checkbox')
   expect(other).not.toBeChecked()
   fireEvent.click(other)

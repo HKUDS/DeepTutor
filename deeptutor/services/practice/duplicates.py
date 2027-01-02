@@ -165,7 +165,10 @@ def _rank(groups: list[list[_Match]], vectors: dict[str, list[float]]) -> list[d
                 if score >= 0.9:
                     pairs.append((score, first, second))
     # Never infer that similarity is transitive. Only show direct pairs.
-    return [_group([a, b], similar=True) for _, a, b in sorted(pairs, key=lambda p: -p[0])[:50]]
+    return [
+        {**_group([a, b], similar=True), "similarity": min(score, 1.0)}
+        for score, a, b in sorted(pairs, key=lambda p: -p[0])[:50]
+    ]
 
 
 async def similar_preview(store: PracticeStore, query: QuestionBankQuery) -> list[dict]:

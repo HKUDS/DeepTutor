@@ -187,6 +187,7 @@ export type DuplicateGroup = Pick<
   'question' | 'question_type' | 'options' | 'correct_answer'
 > & {
   token: string
+  similarity?: number
   cards: (CardSource & {
     question?: string
     bookmarked: boolean

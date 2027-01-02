@@ -7618,5 +7618,6 @@
   "Automatically add Mastery Path questions to the Question Bank": "Автоматично додавайте запитання зі шляху опанування до банку запитань",
   "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Якщо вимкнено, нові оцінювання на шляху опанування не створюють карток у банку запитань. Прогрес, розклад повторень і наявні картки зберігаються.",
   "Similar questions": "Схожі запитання",
-  "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "Порівняйте до 128 карток. Постачальнику векторних представлень надсилається лише текст запитань. Перевірте кожну пару перед архівуванням."
+  "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "Порівняйте до 128 карток. Постачальнику векторних представлень надсилається лише текст запитань. Перевірте кожну пару перед архівуванням.",
+  "Same type, options and answer · Text similarity {{score}}%": "Однакові тип, варіанти й відповідь · Подібність тексту {{score}}%"
 }

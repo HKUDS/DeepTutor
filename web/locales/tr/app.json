@@ -7582,5 +7582,6 @@
   "Automatically add Mastery Path questions to the Question Bank": "Ustalık yolundaki soruları otomatik olarak soru bankasına ekle",
   "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Kapalıyken, yeni ustalık yolu değerlendirmeleri soru bankası kartları oluşturmaz. Öğrenme ilerlemesi, tekrar planı ve mevcut kartlar korunur.",
   "Similar questions": "Benzer sorular",
-  "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "En fazla 128 kartı karşılaştırın. Vektör sağlayıcınıza yalnızca soru metni gönderilir. Arşivlemeden önce her çifti inceleyin."
+  "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "En fazla 128 kartı karşılaştırın. Vektör sağlayıcınıza yalnızca soru metni gönderilir. Arşivlemeden önce her çifti inceleyin.",
+  "Same type, options and answer · Text similarity {{score}}%": "Aynı tür, seçenekler ve yanıt · Metin benzerliği {{score}}%"
 }

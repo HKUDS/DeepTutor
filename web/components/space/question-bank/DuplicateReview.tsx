@@ -51,6 +51,13 @@ function Matches({
   const due = group.cards.filter(c => ids.includes(c.id) && c.due).length
   return (
     <section className="rounded-xl border border-border p-3 [overflow-wrap:anywhere]">
+      {group.similarity !== undefined && (
+        <p className="mb-2 text-xs font-medium text-muted-foreground">
+          {t('Same type, options and answer · Text similarity {{score}}%', {
+            score: Math.round(group.similarity * 100),
+          })}
+        </p>
+      )}
       {!group.cards[0]?.question && (
         <p className="whitespace-pre-wrap text-sm font-semibold">{group.question}</p>
       )}

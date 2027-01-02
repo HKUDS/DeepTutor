@@ -7618,5 +7618,6 @@
   "Automatically add Mastery Path questions to the Question Bank": "Automatycznie dodawaj pytania ze ścieżki opanowania do banku pytań",
   "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Po wyłączeniu nowe oceny na ścieżce opanowania nie tworzą kart w banku pytań. Postępy, harmonogram powtórek i istniejące karty pozostają zachowane.",
   "Similar questions": "Podobne pytania",
-  "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "Porównaj do 128 kart. Do dostawcy modelu osadzeń wysyłamy tylko treść pytań. Sprawdź każdą parę przed archiwizacją."
+  "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "Porównaj do 128 kart. Do dostawcy modelu osadzeń wysyłamy tylko treść pytań. Sprawdź każdą parę przed archiwizacją.",
+  "Same type, options and answer · Text similarity {{score}}%": "Ten sam typ, opcje i odpowiedź · Podobieństwo tekstu {{score}}%"
 }

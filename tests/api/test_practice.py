@@ -1718,6 +1718,7 @@ def test_similar_preview_is_opt_in_and_revalidates_both_cards(bank, monkeypatch)
     assert not calls
     (group,) = client.post(url, json={}).json()
     assert calls == [[one["question"], two["question"], "A dissimilar question"]]
+    assert group["similarity"] == 1.0
     assert [c["question"] for c in group["cards"]] == [one["question"], two["question"]]
     archive = DUPLICATES + "/archive"
     payload = {"scope": {}, "token": group["token"], "entry_ids": [one["id"]], "keep_id": two["id"]}
