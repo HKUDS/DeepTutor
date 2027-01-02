@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import httpx
@@ -10,7 +11,12 @@ import pytest
 from deeptutor.knowledge import zotero_sync as sync_module
 from deeptutor.knowledge.manager import KnowledgeBaseManager
 from deeptutor.services.config.runtime_settings import RuntimeSettingsService
-from deeptutor.services.zotero_source.client import ZoteroClient, ZoteroFileTooLargeError
+from deeptutor.services.zotero_source.client import (
+    ZoteroAPIError,
+    ZoteroAttachment,
+    ZoteroClient,
+    ZoteroFileTooLargeError,
+)
 
 
 def _setup_kb(
@@ -701,3 +707,538 @@ def test_add_zotero_source_rejects_non_numeric_library_id(
     with pytest.raises(ValueError, match="only digits"):
         manager.add_zotero_source("kb", library_type=library_type, library_id=library_id)
     assert manager.get_zotero_sources("kb") == []
+
+
+def _make_attachment(key: str, *, version: int = 50) -> ZoteroAttachment:
+    return ZoteroAttachment(
+        key=key,
+        title=key,
+        filename=f"{key}.pdf",
+        content_type="application/pdf",
+        link_mode="imported_file",
+        version=version,
+    )
+
+
+@pytest.mark.asyncio
+async def test_sync_reuses_single_http_client_and_closes_before_indexing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager, indexed, base_dir = _setup_kb(tmp_path, monkeypatch)
+    keys = [f"P{i}" for i in range(6)]
+    created_clients: list[httpx.AsyncClient] = []
+    client_closed_before_index: list[bool] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        headers = {"Last-Modified-Version": "50", "Total-Results": str(len(keys))}
+        if request.url.path.endswith("/file"):
+            return httpx.Response(200, content=b"%PDF-1.7\ncontent")
+        if request.url.params.get("format") == "versions":
+            return httpx.Response(200, json={}, headers=headers)
+        rows = [
+            {
+                "key": key,
+                "data": {
+                    "key": key,
+                    "itemType": "attachment",
+                    "title": key,
+                    "contentType": "application/pdf",
+                    "filename": f"{key}.pdf",
+                    "linkMode": "imported_file",
+                    "version": 50,
+                },
+            }
+            for key in keys
+        ]
+        return httpx.Response(200, json=rows, headers=headers)
+
+    def make_http_client() -> httpx.AsyncClient:
+        http_client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+        created_clients.append(http_client)
+        return http_client
+
+    async def record_index(_kb_name, files, _base_dir):
+        client_closed_before_index.append(all(c.is_closed for c in created_clients))
+        indexed.extend(files)
+        return len(files)
+
+    monkeypatch.setattr(sync_module, "_index_files", record_index)
+    client = ZoteroClient(client_factory=make_http_client)
+
+    result = await sync_module.sync_source(
+        "kb", manager.get_zotero_sources("kb")[0], base_dir=base_dir, client=client
+    )
+
+    assert result.ok is True
+    assert result.files_added == 6
+    assert len(created_clients) == 1
+    assert created_clients[0].is_closed is True
+    assert client_closed_before_index == [True]
+
+    # Standalone call outside `async with client:` still opens and closes per call.
+    standalone_bytes = await client.download_attachment_file("user", "12345", "P0")
+    assert standalone_bytes.startswith(b"%PDF-1.7")
+    assert len(created_clients) == 2
+    assert created_clients[1].is_closed is True
+
+    # Re-entrant `async with client:` shares one underlying client until the outer exit.
+    async with client:
+        async with client:
+            await client.download_attachment_file("user", "12345", "P0")
+            await client.download_attachment_file("user", "12345", "P1")
+            assert len(created_clients) == 3
+            assert created_clients[2].is_closed is False
+        assert created_clients[2].is_closed is False
+    assert created_clients[2].is_closed is True
+
+
+@pytest.mark.asyncio
+async def test_sync_supports_custom_duck_typed_client_without_context_manager(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager, indexed, base_dir = _setup_kb(tmp_path, monkeypatch)
+    keys = [f"P{i}" for i in range(5)]
+    calls: list[tuple[str, str, str, str, int | None]] = []
+
+    class CustomMockClient:
+        async def get_library_version(
+            self, library_type: str, library_id: str, *, api_key: str = ""
+        ) -> int:
+            return 50
+
+        async def list_pdf_attachments(
+            self,
+            library_type: str,
+            library_id: str,
+            *,
+            api_key: str = "",
+            collection_key: str = "",
+            since_version: int | None = None,
+        ) -> tuple[list[ZoteroAttachment], int]:
+            return [_make_attachment(k) for k in keys], 50
+
+        async def list_deleted_item_keys(
+            self, library_type: str, library_id: str, *, api_key: str = "", since_version: int
+        ) -> list[str]:
+            return []
+
+        async def download_attachment_file(
+            self,
+            library_type: str,
+            library_id: str,
+            item_key: str,
+            *,
+            api_key: str = "",
+            max_bytes: int | None = None,
+        ) -> bytes:
+            calls.append((library_type, library_id, item_key, api_key, max_bytes))
+            return f"%PDF-1.7\n{item_key}".encode()
+
+    result = await sync_module.sync_source(
+        "kb", manager.get_zotero_sources("kb")[0], base_dir=base_dir, client=CustomMockClient()
+    )
+
+    assert result.ok is True
+    assert result.files_added == 5
+    assert [c[2] for c in calls] == keys
+    assert all(c[3] == "secret-zotero-key" and c[4] == sync_module.MAX_PDF_BYTES for c in calls)
+    assert [Path(p).name for p in indexed] == [f"{k}_{k}.pdf" for k in keys]
+
+
+@pytest.mark.asyncio
+async def test_concurrent_wave_downloads_preserve_strict_order_and_progress(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager, indexed, base_dir = _setup_kb(tmp_path, monkeypatch)
+    keys = [f"P{i}" for i in range(6)]
+    progress_events: list[tuple[str, int, int]] = []
+    monkeypatch.setattr(
+        sync_module,
+        "report_source",
+        lambda phase, done, total: progress_events.append((phase, done, total)),
+    )
+
+    in_flight = 0
+    max_in_flight = 0
+    wave2_keys = {"P1", "P2", "P3", "P4"}
+    wave2_started: set[str] = set()
+    wave2_full = asyncio.Event()
+    release_events = {k: asyncio.Event() for k in ("P1", "P2", "P3", "P4")}
+
+    class BarrierClient:
+        async def get_library_version(self, *_args, **_kwargs) -> int:
+            return 50
+
+        async def list_pdf_attachments(self, *_args, **_kwargs):
+            return [_make_attachment(k) for k in keys], 50
+
+        async def list_deleted_item_keys(self, *_args, **_kwargs):
+            return []
+
+        async def download_attachment_file(
+            self, _ltype: str, _lid: str, item_key: str, *, api_key: str = "", max_bytes=None
+        ) -> bytes:
+            nonlocal in_flight, max_in_flight
+            in_flight += 1
+            max_in_flight = max(max_in_flight, in_flight)
+            try:
+                if item_key == "P0":
+                    assert in_flight == 1  # cold-start probe runs alone
+                elif item_key in wave2_keys:
+                    wave2_started.add(item_key)
+                    if len(wave2_started) == 4:
+                        wave2_full.set()
+                    await wave2_full.wait()
+                    await release_events[item_key].wait()
+                return f"%PDF-1.7\n{item_key}".encode()
+            finally:
+                in_flight -= 1
+
+    async def release_reverse() -> None:
+        await wave2_full.wait()
+        for key in ("P4", "P3", "P2", "P1"):
+            release_events[key].set()
+            await asyncio.sleep(0)
+
+    releaser = asyncio.create_task(release_reverse())
+    try:
+        result = await sync_module.sync_source(
+            "kb", manager.get_zotero_sources("kb")[0], base_dir=base_dir, client=BarrierClient()
+        )
+    finally:
+        await releaser
+
+    assert result.ok is True
+    assert result.files_added == 6
+    assert max_in_flight == sync_module.DEFAULT_DOWNLOAD_CONCURRENCY == 4
+    assert [Path(p).name for p in indexed] == [f"{k}_{k}.pdf" for k in keys]
+    saved = manager.get_zotero_sources("kb")[0]
+    assert list(saved["synced_files"].keys()) == keys
+    assert progress_events == [("download", i, 6) for i in range(7)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop_code", [401, 429])
+async def test_mid_sync_stop_status_cancels_later_wave_slots_and_commits_earlier(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stop_code: int
+) -> None:
+    manager, indexed, base_dir = _setup_kb(tmp_path, monkeypatch)
+    keys = [f"P{i}" for i in range(6)]
+    attempted: list[str] = []
+    cancelled_slots: set[str] = set()
+    later_cancelled = asyncio.Event()
+    later_entered = asyncio.Event()
+    later_in: set[str] = set()
+    never = asyncio.Event()
+
+    class StopWaveClient:
+        async def get_library_version(self, *_args, **_kwargs) -> int:
+            return 50
+
+        async def list_pdf_attachments(self, *_args, **_kwargs):
+            return [_make_attachment(k) for k in keys], 50
+
+        async def list_deleted_item_keys(self, *_args, **_kwargs):
+            return []
+
+        async def download_attachment_file(
+            self, _ltype: str, _lid: str, item_key: str, *, api_key: str = "", max_bytes=None
+        ) -> bytes:
+            attempted.append(item_key)
+            if item_key == "P0":
+                return b"%PDF-1.7\nP0"
+            if item_key in {"P3", "P4"}:
+                later_in.add(item_key)
+                if len(later_in) == 2:
+                    later_entered.set()
+                try:
+                    await never.wait()
+                except asyncio.CancelledError:
+                    cancelled_slots.add(item_key)
+                    if len(cancelled_slots) == 2:
+                        later_cancelled.set()
+                    raise
+            if item_key == "P2":
+                await later_entered.wait()
+                raise ZoteroAPIError(stop_code, "stopped")
+            if item_key == "P1":
+                # Proves P3 & P4 are cancelled immediately on P2's 401/429 while P1 finishes.
+                await asyncio.wait_for(later_cancelled.wait(), timeout=2.0)
+                return b"%PDF-1.7\nP1"
+            raise AssertionError(f"Unexpected download past stop wave: {item_key}")
+
+    result = await sync_module.sync_source(
+        "kb", manager.get_zotero_sources("kb")[0], base_dir=base_dir, client=StopWaveClient()
+    )
+
+    assert result.ok is False
+    assert cancelled_slots == {"P3", "P4"}
+    assert "P5" not in attempted
+    assert result.files_added == 2
+    assert result.error.startswith("4 PDF(s) could not be downloaded")
+    assert [Path(p).name for p in indexed] == ["P0_P0.pdf", "P1_P1.pdf"]
+    saved = manager.get_zotero_sources("kb")[0]
+    assert list(saved["synced_files"].keys()) == ["P0", "P1"]
+
+
+@pytest.mark.asyncio
+async def test_mid_sync_consecutive_failures_backoff_and_circuit_breaker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Case A: trailing 2 failures in wave 2 drop wave 3 back to size 1; 3rd failure stops before P6.
+    manager, indexed, base_dir = _setup_kb(tmp_path, monkeypatch)
+    keys = [f"P{i}" for i in range(8)]
+    attempted: list[str] = []
+    client = _library_client(keys, {"P3": 500, "P4": 500, "P5": 500}, attempted)
+
+    result = await sync_module.sync_source(
+        "kb", manager.get_zotero_sources("kb")[0], base_dir=base_dir, client=client
+    )
+
+    assert result.ok is False
+    assert result.files_added == 3
+    assert result.error.startswith("5 PDF(s) could not be downloaded")
+    assert attempted == ["P0", "P1", "P2", "P3", "P4", "P5"]
+    assert [Path(p).name for p in indexed] == ["P0_P0.pdf", "P1_P1.pdf", "P2_P2.pdf"]
+
+    # Case B: 3 consecutive failures inside a 4-item wave stop without committing slot 4 (P4).
+    manager2, indexed2, base_dir2 = _setup_kb(tmp_path / "case_b", monkeypatch)
+    keys_b = [f"P{i}" for i in range(5)]
+    attempted_b: list[str] = []
+    client_b = _library_client(keys_b, {"P1": 500, "P2": 500, "P3": 500}, attempted_b)
+
+    result_b = await sync_module.sync_source(
+        "kb", manager2.get_zotero_sources("kb")[0], base_dir=base_dir2, client=client_b
+    )
+
+    assert result_b.ok is False
+    assert result_b.files_added == 1
+    assert result_b.error.startswith("4 PDF(s) could not be downloaded")
+    assert [Path(p).name for p in indexed2] == ["P0_P0.pdf"]
+    saved_b = manager2.get_zotero_sources("kb")[0]
+    assert list(saved_b["synced_files"].keys()) == ["P0"]
+
+
+@pytest.mark.asyncio
+async def test_concurrent_wave_preserves_404_oversized_and_non_pdf_semantics(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager, indexed, base_dir = _setup_kb(tmp_path, monkeypatch)
+    keys = ["P0", "P1", "P2", "P3", "P4"]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        headers = {"Last-Modified-Version": "50", "Total-Results": str(len(keys))}
+        if request.url.path.endswith("/file"):
+            key = request.url.path.split("/")[-2]
+            if key == "P1":
+                return httpx.Response(404, text="not found")
+            if key == "P2":
+                return httpx.Response(
+                    200,
+                    content=b"%PDF-1.7\n" + b"x" * 1024,
+                    headers={"content-length": str(sync_module.MAX_PDF_BYTES + 1)},
+                )
+            if key == "P3":
+                return httpx.Response(200, content=b"<html>not a pdf</html>")
+            return httpx.Response(200, content=f"%PDF-1.7\n{key}".encode())
+        if request.url.params.get("format") == "versions":
+            return httpx.Response(200, json={}, headers=headers)
+        rows = [
+            {
+                "key": key,
+                "data": {
+                    "key": key,
+                    "itemType": "attachment",
+                    "title": key,
+                    "contentType": "application/pdf",
+                    "filename": f"{key}.pdf",
+                    "linkMode": "imported_file",
+                    "version": 50,
+                },
+            }
+            for key in keys
+        ]
+        return httpx.Response(200, json=rows, headers=headers)
+
+    client = ZoteroClient(
+        client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(respond))
+    )
+    result = await sync_module.sync_source(
+        "kb", manager.get_zotero_sources("kb")[0], base_dir=base_dir, client=client
+    )
+
+    assert result.ok is True
+    assert result.files_added == 2
+    assert result.linked_files_skipped == 1
+    assert result.files_skipped == 3
+    assert [Path(p).name for p in indexed] == ["P0_P0.pdf", "P4_P4.pdf"]
+    saved = manager.get_zotero_sources("kb")[0]
+    assert list(saved["synced_files"].keys()) == ["P0", "P4"]
+
+
+@pytest.mark.asyncio
+async def test_budget_truncation_inside_concurrent_wave_discards_overflow_and_resumes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager, indexed, base_dir = _setup_kb(tmp_path, monkeypatch)
+    monkeypatch.setattr(sync_module, "MAX_TOTAL_SYNC_BYTES", 250)
+    keys = [f"P{i}" for i in range(5)]
+    payload = b"%PDF-1.7\n" + b"a" * 91  # 100 bytes each
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        headers = {"Last-Modified-Version": "50", "Total-Results": str(len(keys))}
+        if request.url.path.endswith("/file"):
+            return httpx.Response(200, content=payload)
+        if request.url.params.get("format") == "versions":
+            return httpx.Response(200, json={}, headers=headers)
+        rows = [
+            {
+                "key": key,
+                "data": {
+                    "key": key,
+                    "itemType": "attachment",
+                    "title": key,
+                    "contentType": "application/pdf",
+                    "filename": f"{key}.pdf",
+                    "linkMode": "imported_file",
+                    "version": 50,
+                },
+            }
+            for key in keys
+        ]
+        return httpx.Response(200, json=rows, headers=headers)
+
+    client = ZoteroClient(
+        client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(respond))
+    )
+
+    # Batch 1: P0 (100 B) + P1 (100 B) fit; P2 overflows 250 B -> P2/P3/P4 discarded & cursor kept.
+    res1 = await sync_module.sync_source(
+        "kb", manager.get_zotero_sources("kb")[0], base_dir=base_dir, client=client
+    )
+    assert res1.ok is True
+    assert res1.truncated is True
+    assert res1.files_added == 2
+    assert res1.files_skipped == 3
+    saved1 = manager.get_zotero_sources("kb")[0]
+    assert saved1["last_synced_version"] == 0
+    assert list(saved1["synced_files"].keys()) == ["P0", "P1"]
+
+    # Batch 2: resumes with P2, P3; P4 overflows -> truncated with 1 remaining.
+    res2 = await sync_module.sync_source("kb", saved1, base_dir=base_dir, client=client)
+    assert res2.ok is True
+    assert res2.truncated is True
+    assert res2.files_added == 2
+    assert res2.files_skipped == 1
+    saved2 = manager.get_zotero_sources("kb")[0]
+    assert list(saved2["synced_files"].keys()) == ["P0", "P1", "P2", "P3"]
+
+    # Batch 3: finishes P4 and advances cursor to 50.
+    res3 = await sync_module.sync_source("kb", saved2, base_dir=base_dir, client=client)
+    assert res3.ok is True
+    assert res3.truncated is False
+    assert res3.files_added == 1
+    saved3 = manager.get_zotero_sources("kb")[0]
+    assert saved3["last_synced_version"] == 50
+    assert list(saved3["synced_files"].keys()) == keys
+    assert [Path(p).name for p in indexed] == [f"{k}_{k}.pdf" for k in keys]
+
+
+@pytest.mark.asyncio
+async def test_outer_cancellation_drains_wave_tasks_before_closing_http_client(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager, _indexed, base_dir = _setup_kb(tmp_path, monkeypatch)
+    keys = [f"P{i}" for i in range(5)]
+    events: list[str] = []
+    wave2_entered: set[str] = set()
+    wave2_ready = asyncio.Event()
+    never = asyncio.Event()
+
+    class _RecordingClientCM:
+        def __init__(self, inner: httpx.AsyncClient) -> None:
+            self._inner = inner
+
+        async def __aenter__(self) -> httpx.AsyncClient:
+            events.append("http_enter")
+            return await self._inner.__aenter__()
+
+        async def __aexit__(self, exc_type, exc_val, exc_tb) -> None:
+            events.append("http_exit")
+            await self._inner.__aexit__(exc_type, exc_val, exc_tb)
+
+    async def respond(request: httpx.Request) -> httpx.Response:
+        headers = {"Last-Modified-Version": "50", "Total-Results": str(len(keys))}
+        if request.url.path.endswith("/file"):
+            key = request.url.path.split("/")[-2]
+            if key == "P0":
+                return httpx.Response(200, content=b"%PDF-1.7\nP0")
+            wave2_entered.add(key)
+            if len(wave2_entered) == 4:
+                wave2_ready.set()
+            try:
+                await never.wait()
+            except asyncio.CancelledError:
+                events.append(f"cancelled:{key}")
+                raise
+        if request.url.params.get("format") == "versions":
+            return httpx.Response(200, json={}, headers=headers)
+        rows = [
+            {
+                "key": key,
+                "data": {
+                    "key": key,
+                    "itemType": "attachment",
+                    "title": key,
+                    "contentType": "application/pdf",
+                    "filename": f"{key}.pdf",
+                    "linkMode": "imported_file",
+                    "version": 50,
+                },
+            }
+            for key in keys
+        ]
+        return httpx.Response(200, json=rows, headers=headers)
+
+    client = ZoteroClient(
+        client_factory=lambda: _RecordingClientCM(
+            httpx.AsyncClient(transport=httpx.MockTransport(respond))
+        )
+    )
+
+    sync_task = asyncio.create_task(
+        sync_module.sync_source(
+            "kb", manager.get_zotero_sources("kb")[0], base_dir=base_dir, client=client
+        )
+    )
+    await asyncio.wait_for(wave2_ready.wait(), timeout=2.0)
+    sync_task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await sync_task
+
+    assert events[0] == "http_enter"
+    assert events[-1] == "http_exit"
+    assert set(events[1:-1]) == {f"cancelled:P{i}" for i in range(1, 5)}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop_code", [401, 429])
+async def test_same_tick_wave_completion_with_stop_status_does_not_raise(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stop_code: int
+) -> None:
+    manager, indexed, base_dir = _setup_kb(tmp_path, monkeypatch)
+    keys = [f"P{i}" for i in range(6)]
+    downloads: list[str] = []
+    # Synchronous MockTransport completes all tasks in wave 2 in the same wait batch.
+    client = _library_client(keys, {"P1": stop_code}, downloads)
+
+    result = await sync_module.sync_source(
+        "kb", manager.get_zotero_sources("kb")[0], base_dir=base_dir, client=client
+    )
+
+    assert result.ok is False
+    assert result.files_added == 1
+    assert result.error.startswith("5 PDF(s) could not be downloaded")
+    assert [Path(p).name for p in indexed] == ["P0_P0.pdf"]
+    saved = manager.get_zotero_sources("kb")[0]
+    assert list(saved["synced_files"].keys()) == ["P0"]
