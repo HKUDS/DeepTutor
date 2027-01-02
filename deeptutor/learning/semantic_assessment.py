@@ -48,8 +48,6 @@ _SOURCE_REQUIREMENTS = {
     "asserted_answer_claim": _ANSWER_REQUIREMENT_FIELDS,
 }
 _SOURCE_CONTRACT_SCHEMA = {
-    "supported": True,
-    "provenance": "original|adapted",
     "requirements": {
         "stipulated_premise": {
             "outcome": "not_applicable",
@@ -65,6 +63,8 @@ _SOURCE_CONTRACT_SCHEMA = {
             "citations": [],
         },
     },
+    "provenance": "original|adapted",
+    "supported": "boolean",
 }
 
 
@@ -82,7 +82,7 @@ class AssessmentUnavailable(ValueError):
 
 
 class SourceQuoteMismatch(AssessmentUnavailable):
-    """The verifier returned a quotation that does not occur in its source."""
+    """The verifier returned a quotation that could not be matched to a source."""
 
 
 def fingerprint(value) -> str:
@@ -160,6 +160,7 @@ async def _request(
     trailing=None,
     *,
     retry_instruction=None,
+    stage="question_check",
 ):
     """Send one bounded assessment request.
 
@@ -217,13 +218,14 @@ async def _request(
         # Do not impose a shorter assessment timeout on a reasoning provider.
         from deeptutor.services.llm.metrics import mastery_stage
 
-        with mastery_stage("grading" if trailing is not None else "question_check"):
+        with mastery_stage(stage):
             return await _complete_json(
                 config or get_llm_config(),
                 max_tokens=8192,
                 messages=messages,
                 retry_instruction=retry_instruction,
                 allow_image_fallback=False,
+                **({"temperature": 0} if stage == "question_check" else {}),
             )
     except AssessmentUnavailable:
         raise
@@ -346,6 +348,7 @@ async def judge_answers(config, items):
         "learner or a copy of their answer. If evidence cannot support a reference, use ungraded. "
         f"{verdict_format}",
         questions,
+        stage="grading",
         trailing=json.dumps({"answers": answers}, ensure_ascii=False),
         retry_instruction=(
             "Grade the answers above. Return only a JSON object, with one verdict for each "
@@ -570,7 +573,8 @@ async def bind_questions(store, progress, questions, config=None):
         correction = (
             {
                 "trailing": "Verifier note, not payload data: the prior citation did not match its "
-                "source. Recheck each citation and copy exact source text, or report that the "
+                "source. Use citation objects with an integer index and exact quote, never bare strings. "
+                "A paraphrase alone adds no factual claim. Recheck each citation or report that the "
                 "corresponding requirement is unsupported."
             }
             if attempt
@@ -606,6 +610,14 @@ async def bind_questions(store, progress, questions, config=None):
             "Use the index local to each question's sources. Quote a short contiguous source passage verbatim "
             "from its text or quote field, preserving the source language. Do not translate, paraphrase, or insert ellipses. For a relation visible only in the supplied original page pixels, "
             'use {"index":0,"visual_observation":"specific visible relationship"} instead of a quote. '
+            "Solve independently before checking the answer key, including negations and extra conditions. "
+            "If any grading condition contradicts the cited rule, mark source_supported_requirement "
+            "unsupported even if the source explains the relevant skill. "
+            "For a rewrite, copy the passage to be rewritten into excerpts. If the answer only restates "
+            "the passage, asserted_answer_claim is not_applicable. An additional required fact or a "
+            "quotation absent from the source makes that claim unsupported. "
+            "For each row, output citations [] unless its outcome is supported. "
+            "Decide the supported boolean last, after evaluating all three outcomes. "
             "Return JSON matching this shape, replacing the example values with your decisions: "
             + schema,
             payload[0] if len(payload) == 1 else {"questions": payload},
@@ -707,6 +719,8 @@ def _source_refusal(code=None, skipped_note: str = ""):
 def _validated_citations(citations, sources):
     verified = []
     for citation in citations:
+        if isinstance(citation, str):
+            raise SourceQuoteMismatch("A quotation needs its source index.")
         if not isinstance(citation, dict):
             raise AssessmentUnavailable("Invalid question support citation.")
         index, quote = citation.get("index"), citation.get("quote")
@@ -754,7 +768,8 @@ def _support_contract(question, sources, data, skipped_note: str = ""):
         outcome, citations = row.get("outcome"), row.get("citations")
         if outcome not in ("supported", "unsupported", "not_applicable"):
             raise AssessmentUnavailable(invalid)
-        if outcome != "supported" and citations != []:
+        # A negative decision always refuses the question, even with stray citations.
+        if outcome == "not_applicable" and citations != []:
             raise AssessmentUnavailable(invalid)
         requirements[kind] = {"outcome": outcome, "citations": citations}
 
@@ -775,6 +790,8 @@ def _support_contract(question, sources, data, skipped_note: str = ""):
     skill = requirements["source_supported_requirement"]
     claim = requirements["asserted_answer_claim"]
     if claim["outcome"] == "unsupported":
+        if skill["outcome"] == "unsupported":
+            skipped_note = " " + _SOURCE_REFUSAL_HINTS["unsupported_skill"] + skipped_note
         raise _source_refusal("unsupported_fact", skipped_note)
     if skill["outcome"] == "unsupported":
         code = rows["source_supported_requirement"].get("reason_code")

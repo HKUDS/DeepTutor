@@ -47,6 +47,8 @@ def test_partial_group_seed_does_not_claim_unanswered_questions_were_graded():
     seed = MasteryLoopCapability().pre_loop_seed(context)
     assert "first" in seed and "unanswered" in seed
     assert "second: correct" in seed
+    assert "Still open: first." in seed
+    assert "Leave the solution and answer key out" in seed
     assert "The question group was already graded" not in seed
 
 

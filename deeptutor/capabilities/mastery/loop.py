@@ -762,7 +762,9 @@ class MasteryLoopCapability:
         grade = context.metadata.get("mastery_card_grade")
         if not isinstance(grade, dict) or not grade:
             return ""
-        result = grade.get("result") if isinstance(grade.get("result"), dict) else {}
+        result = grade.get("result")
+        if not isinstance(result, dict):
+            result = {}
 
         def verdict(item):
             typed = item.get("result")
@@ -794,12 +796,12 @@ class MasteryLoopCapability:
                 "The question group was already graded by the engine. "
                 if complete
                 else "Only the submitted group replies were graded by the engine. "
-                "These children still need an answer or clarification: "
-                + ", ".join(result.get("remaining_question_ids", []))
-                + ". "
-                "Preserve final siblings. Clarify nonfinal replies and then assess the learner's explicit revision. "
-                "Explain reported gaps, but never infer confusion from an unanswered "
-                "item or invent its reply. "
+                "Still open: " + ", ".join(result.get("remaining_question_ids", [])) + ". "
+                "Preserve final grades. Explain each saved verdict. Never infer confusion from silence. "
+                "For each unanswered item, "
+                "clarify only the wording. If asked to identify a label, give its name alone, "
+                "without explaining its function. Leave the solution and answer key out of the reply. "
+                "Wait for an explicit answer. "
             )
             return (
                 "[Mastery] "
@@ -822,7 +824,9 @@ class MasteryLoopCapability:
         ]
         if result.get("final") is False or outcome == "ungraded":
             lines.append(
-                "This is not a final grade and created no mastery penalty. Ask for the needed clarification, preserve the same question, and assess an explicit revised learner answer. Do not infer a wrong answer or replace this question automatically."
+                "This is not a final grade and created no mastery penalty. Ask for clarification "
+                "without giving away the solution. Keep the question open for an explicit revision. "
+                "Do not infer a wrong answer or replace this question automatically."
             )
             return "\n".join(line for line in lines if line)
         lines.append(
@@ -1010,7 +1014,9 @@ def _load_playbook(language: str) -> str:
         )
         or {}
     )
-    loop_section = pack.get("loop") if isinstance(pack.get("loop"), dict) else {}
+    loop_section = pack.get("loop")
+    if not isinstance(loop_section, dict):
+        loop_section = {}
     sections = (
         pack.get("general"),
         pack.get("runtime_policy"),
