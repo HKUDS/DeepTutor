@@ -762,7 +762,9 @@ class MasteryLoopCapability:
         grade = context.metadata.get("mastery_card_grade")
         if not isinstance(grade, dict) or not grade:
             return ""
-        result = grade.get("result") if isinstance(grade.get("result"), dict) else {}
+        result = grade.get("result")
+        if not isinstance(result, dict):
+            result = {}
 
         def verdict(item):
             typed = item.get("result")
@@ -790,23 +792,25 @@ class MasteryLoopCapability:
                 if isinstance(item, dict)
             ]
             complete = result.get("complete", grade.get("complete", True)) is not False
-            status = (
-                "The question group was already graded by the engine. "
-                if complete
-                else "Only the submitted group replies were graded by the engine. "
-                "These children still need an answer or clarification: "
-                + ", ".join(result.get("remaining_question_ids", []))
-                + ". "
-                "Preserve final siblings. Clarify nonfinal replies and then assess the learner's explicit revision. "
-                "Explain reported gaps, but never infer confusion from an unanswered "
-                "item or invent its reply. "
-            )
+            if complete:
+                status = (
+                    "The question group was already graded by the engine. "
+                    "Address the specific gap, then use the fresh status for the next step."
+                )
+            else:
+                remaining = ", ".join(result.get("remaining_question_ids", []))
+                status = (
+                    "Only the submitted group replies were graded by the engine. "
+                    f"Still open: {remaining}. Explain the saved verdicts. "
+                    "Never infer confusion from silence. For each unanswered item, "
+                    "answer only the clarification and stop. Give a requested label's name alone. "
+                    "Leave the solution and answer key out of the reply, even as an example or hint. "
+                    "Wait for the learner's own answer."
+                )
             return (
-                "[Mastery] "
-                + status
-                + "Do not regrade final replies or repeat their answer keys. Each result belongs "
-                "only to its own objective; the parent group gives no extra credit. "
-                "Address the specific gap, then use the fresh status for the next step.\n"
+                f"[Mastery] {status} "
+                "Do not regrade final replies or repeat their answer keys. Each result belongs "
+                "only to its own objective. The parent group gives no extra credit.\n"
                 + "\n".join(parts)
             )
         outcome = verdict(
@@ -822,7 +826,9 @@ class MasteryLoopCapability:
         ]
         if result.get("final") is False or outcome == "ungraded":
             lines.append(
-                "This is not a final grade and created no mastery penalty. Ask for the needed clarification, preserve the same question, and assess an explicit revised learner answer. Do not infer a wrong answer or replace this question automatically."
+                "This is not a final grade and created no mastery penalty. Ask for clarification "
+                "without giving away the solution. Keep the question open for an explicit revision. "
+                "Do not infer a wrong answer or replace this question automatically."
             )
             return "\n".join(line for line in lines if line)
         lines.append(
@@ -1010,7 +1016,9 @@ def _load_playbook(language: str) -> str:
         )
         or {}
     )
-    loop_section = pack.get("loop") if isinstance(pack.get("loop"), dict) else {}
+    loop_section = pack.get("loop")
+    if not isinstance(loop_section, dict):
+        loop_section = {}
     sections = (
         pack.get("general"),
         pack.get("runtime_policy"),
