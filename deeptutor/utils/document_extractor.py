@@ -46,6 +46,7 @@ from deeptutor.utils.document_images import (
     image_index_from_name,
     ordered_pptx_slide_members,
     render_docx_text,
+    render_pptx_paragraph,
 )
 from deeptutor.utils.file_types import FileTypeRouter
 
@@ -1317,21 +1318,8 @@ def _parse_xml_member(zf: zipfile.ZipFile, member: str, filename: str) -> Any | 
         ) from exc
 
 
-def _collect_ooxml_text(node: Any) -> str:
-    parts: list[str] = []
-    for child in node.iter():
-        name = _local_name(child.tag)
-        if name == "t" and child.text:
-            parts.append(child.text)
-        elif name == "tab":
-            parts.append("\t")
-        elif name in {"br", "cr"}:
-            parts.append("\n")
-    return "".join(parts).strip()
-
-
 def _extract_paragraph_text(
-    root: Any, *, renderer: Callable[[Any], str] = _collect_ooxml_text
+    root: Any, *, renderer: Callable[[Any], str] = render_pptx_paragraph
 ) -> list[str]:
     paragraphs: list[str] = []
     for node in root.iter():
@@ -1516,7 +1504,7 @@ def _pptx_ooxml_lines(node: Any) -> Iterable[str]:
                 if any(cells):
                     yield "\t".join(cells).rstrip("\t")
     elif name == "p":
-        text = _collect_ooxml_text(node)
+        text = render_pptx_paragraph(node).strip()
         if text:
             yield text
     else:

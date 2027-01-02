@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 from random import Random
+import sys
 import zipfile
 
 from docx import Document as DocxDocument
@@ -457,6 +458,22 @@ class TestExtractPptx:
             "Energy: E=mc^2 holds.\n"
             "Half\t1/2"
         )
+
+    @pytest.mark.parametrize("reader", ["rich", "text"])
+    def test_ooxml_fallback_preserves_native_equations(
+        self, monkeypatch: pytest.MonkeyPatch, reader: str
+    ) -> None:
+        data = _pptx_with_native_equations()
+        if reader == "rich":
+            monkeypatch.setitem(sys.modules, "pptx", None)
+            text = extract_text_from_bytes("equations.pptx", data)
+        else:
+            monkeypatch.setattr(document_extractor_module, "PptxPresentation", None)
+            (text,) = document_extractor_module.extract_pptx_text_slides(data, "equations.pptx")
+
+        assert "x=(−b±sqrt(b^2−4ac))/2a" in text
+        assert "Energy: E=mc^2 holds." in text
+        assert text.endswith("1/2")
 
 
 class TestExtractEpub:
