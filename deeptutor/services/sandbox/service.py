@@ -62,6 +62,7 @@ class SandboxService:
         self._quota = UserExecQuota(
             max_concurrent=self._settings.max_concurrent_per_user,
             max_per_minute=self._settings.max_runs_per_minute_per_user,
+            max_total_concurrent=self._settings.max_total_concurrent,
         )
 
     @property
