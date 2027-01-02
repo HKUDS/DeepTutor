@@ -116,6 +116,20 @@ def test_search_casefolds_titles_and_messages_symmetrically(tmp_path, query, tex
     assert all(text in item["match_excerpt"] for item in result["sessions"])
 
 
+@pytest.mark.parametrize(("query_word", "word"), [("STRASSE", "Straße"), ("Straße", "STRASSE")])
+def test_excerpt_keeps_long_match_when_casefold_changes_the_word(tmp_path, query_word, word):
+    store = SQLiteSessionStore(tmp_path / "history.db")
+    run(store.create_session(title="Notes", session_id="directions"))
+    suffix = " zum Bahnhof" * 15
+    phrase = word + suffix
+    run(store.add_message("directions", "user", "Kontext " * 80 + phrase + " weiter" * 80))
+
+    [match] = run(store.search_sessions(query_word + suffix))["sessions"]
+
+    assert phrase in match["match_excerpt"]
+    assert len(match["match_excerpt"]) <= 320
+
+
 def test_search_excerpt_finds_a_match_after_text_that_changes_length_when_folded(
     tmp_path,
 ) -> None:
