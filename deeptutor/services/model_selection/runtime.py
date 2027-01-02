@@ -8,10 +8,22 @@ from typing import Any
 from deeptutor.services.config.provider_runtime import ResolvedLLMConfig, resolve_llm_runtime_config
 from deeptutor.services.llm import config as llm_config_module
 from deeptutor.services.llm.config import LLMConfig
+from deeptutor.services.llm.context_window import resolve_chat_window
+
+from .llm import chat_request_limits
 
 
 def llm_config_from_resolved(resolved: ResolvedLLMConfig) -> LLMConfig:
     """Convert provider-runtime output into the LLM service config shape."""
+    global_window, _ = chat_request_limits()
+    window, source = resolve_chat_window(
+        model=resolved.model,
+        global_window=global_window,
+        context_window=resolved.context_window,
+        source=getattr(resolved, "context_window_source", None),
+        binding=getattr(resolved, "binding", None),
+        base_url=str(getattr(resolved, "base_url", "") or "") or None,
+    )
     return LLMConfig(
         model=resolved.model,
         api_key=resolved.api_key,
@@ -25,7 +37,8 @@ def llm_config_from_resolved(resolved: ResolvedLLMConfig) -> LLMConfig:
         wire_api=resolved.wire_api,
         api_format=resolved.api_format,
         reasoning_effort=resolved.reasoning_effort,
-        context_window=resolved.context_window,
+        context_window=window,
+        context_window_source=source,
     )
 
 

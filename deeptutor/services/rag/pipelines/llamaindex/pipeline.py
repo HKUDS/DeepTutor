@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import asyncio
 from contextvars import copy_context
-from dataclasses import replace
-import json
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 import logging
 from pathlib import Path
 import threading
@@ -13,6 +13,7 @@ import time
 import traceback
 from typing import Any, Callable, Dict, List, Optional
 
+from deeptutor.knowledge.source_progress import report_source
 from deeptutor.runtime.home import get_runtime_data_root
 from deeptutor.services.embedding import get_embedding_config
 from deeptutor.services.rag.embedding_signature import signature_from_embedding_config
@@ -20,6 +21,7 @@ from deeptutor.services.rag.index_versioning import (
     EmbeddingSignature,
     find_matching_version,
     list_kb_versions,
+    read_stored_version_meta,
     resolve_storage_dir_for_read,
     resolve_storage_dir_for_rebuild,
     write_version_meta,
@@ -38,6 +40,25 @@ from .embedding_adapter import (
     verify_embedding_connectivity,
 )
 from .errors import search_error_result
+from .indexing_params import (
+    IndexingParams,
+    active_params,
+    bind_params,
+    global_params,
+    overrides_from_entry,
+    read_published_params,
+    reset_params,
+    resolve_params,
+    use_params,
+    write_params,
+)
+
+
+def _source_version(kb_dir: Path, storage_dir: Path | None) -> dict[str, Any]:
+    if storage_dir is None:
+        return {}
+    path = str(storage_dir)
+    return next((v for v in list_kb_versions(kb_dir) if v.get("storage_path") == path), {})
 
 
 def _notify_indexed_files(documents: list[Any], callback: Callable[..., Any] | None) -> None:
@@ -69,6 +90,28 @@ SignatureProvider = Callable[[], EmbeddingSignature | None]
 
 class IndexingStallError(RuntimeError):
     """Raised when an indexing operation makes no progress for too long."""
+
+
+@dataclass
+class StagedDocumentRemoval:
+    """Validated, unpublished pruned index candidate awaiting raw-file deletion."""
+
+    candidate_dir: Path
+    _commit_fn: Callable[[], None]
+    _abort_fn: Callable[[], None]
+    _finalized: bool = False
+
+    def commit(self) -> None:
+        if self._finalized:
+            return
+        self._finalized = True
+        self._commit_fn()
+
+    def abort(self) -> None:
+        if self._finalized:
+            return
+        self._finalized = True
+        self._abort_fn()
 
 
 _PUBLICATION_CANCEL_GRACE_SECONDS = 2.0
@@ -274,13 +317,10 @@ class LlamaIndexPipeline:
     def _current_signature(self) -> EmbeddingSignature | None:
         return self._signature_provider()
 
-    def _cleanup_failed_version_dir(self, storage_dir: Path, signature: Optional[Any]) -> None:
-        _ = signature
+    def _cleanup_failed_version_dir(self, storage_dir: Path) -> None:
         try:
             if storage.cleanup_failed_version_dir(storage_dir):
-                self.logger.info(
-                    f"Removed empty version dir after failed pipeline run: {storage_dir}"
-                )
+                self.logger.info(f"Removed unpublished version dir: {storage_dir}")
         except Exception as cleanup_exc:  # pragma: no cover - best-effort
             self.logger.warning(
                 f"Could not clean up failed version dir for {storage_dir}: {cleanup_exc}"
@@ -294,6 +334,25 @@ class LlamaIndexPipeline:
         }
 
     async def initialize(self, kb_name: str, file_paths: List[str], **kwargs) -> bool:
+        # Full builds use the KB's own overrides merged over global defaults.
+        params = kwargs.pop("indexing_params", None) or self._effective_params(kb_name)
+        with use_params(params):
+            self.logger.info(
+                "Indexing params for KB '%s': chunk_size=%s chunk_overlap=%s parse_engine=%s",
+                kb_name,
+                params.chunk_size,
+                params.chunk_overlap,
+                params.parse_engine or "(global)",
+            )
+            return await self._initialize(kb_name, file_paths, **kwargs)
+
+    def _effective_params(self, kb_name: str) -> IndexingParams:
+        from deeptutor.services.rag.provider_binding import load_kb_config_entry
+
+        entry = load_kb_config_entry(self.kb_base_dir, kb_name)
+        return resolve_params(overrides_from_entry(entry))
+
+    async def _initialize(self, kb_name: str, file_paths: List[str], **kwargs) -> bool:
         from deeptutor.knowledge.indexing_run import current_run
 
         progress_callback = kwargs.get("progress_callback")
@@ -332,7 +391,7 @@ class LlamaIndexPipeline:
             )
             if not documents:
                 self.logger.error("No valid documents found")
-                self._cleanup_failed_version_dir(storage_dir, signature)
+                self._cleanup_failed_version_dir(storage_dir)
                 return False
 
             self.logger.info(
@@ -346,6 +405,7 @@ class LlamaIndexPipeline:
             # Figure validation and durable writes can outlast desktop health
             # probes. Keep the API loop responsive until publication completes.
             await _publish_visual_assets(kb_dir, visual_candidates, prune_missing=True)
+            report_source("chunk")
 
             def checkpoint_document(path: Path, embedding_reused: bool) -> None:
                 if run is not None:
@@ -393,7 +453,7 @@ class LlamaIndexPipeline:
             self.logger.error(traceback.format_exc())
             # A timed-out executor can still be writing to this directory.
             if not isinstance(exc, IndexingStallError):
-                self._cleanup_failed_version_dir(storage_dir, signature)
+                self._cleanup_failed_version_dir(storage_dir)
             raise
         finally:
             set_progress_callback(None)
@@ -473,8 +533,7 @@ class LlamaIndexPipeline:
         try:
             loop = asyncio.get_running_loop()
             top_k = kwargs.get("top_k") or default_top_k()
-            # Plain-text nodes carry no document_key; the scoped matcher also
-            # needs the raw root to recognise them by location (#2374).
+            # Older text nodes may only carry a file_path (#2374).
             scope_kwargs = (
                 {"document_keys": document_keys, "raw_root": kb_dir / "raw"}
                 if document_keys is not None
@@ -508,11 +567,9 @@ class LlamaIndexPipeline:
 
     def _embedding_mismatch_warning(self, kb_name: str) -> str:
         try:
-            cfg_path = Path(self.kb_base_dir) / "kb_config.json"
-            if not cfg_path.exists():
-                return ""
-            with open(cfg_path, encoding="utf-8") as handle:
-                kb_entry = json.load(handle).get("knowledge_bases", {}).get(kb_name, {})
+            from deeptutor.services.rag.provider_binding import load_kb_config_entry
+
+            kb_entry = load_kb_config_entry(self.kb_base_dir, kb_name)
             if not kb_entry.get("embedding_mismatch"):
                 return ""
             stored = kb_entry.get("embedding_model", "unknown")
@@ -532,17 +589,21 @@ class LlamaIndexPipeline:
         for i, node in enumerate(nodes):
             context_parts.append(node.node.text)
             meta = node.node.metadata or {}
+            key = meta.get("document_key")
+            page = meta.get("page_label")
+            if page is None or (isinstance(page, str) and not page.strip()):
+                page = meta.get("page", "")
             sources.append(
                 {
                     "title": meta.get("file_name", meta.get("title", f"Document {i + 1}")),
                     "content": node.node.text[:200],
-                    "source": meta.get("file_path", meta.get("file_name", "")),
-                    "page": meta.get("page_label", meta.get("page", "")),
+                    "source": key or meta.get("file_path", meta.get("file_name", "")),
+                    "page": page,
                     "chunk_id": node.node.node_id or str(i),
                     "score": round(node.score, 4) if node.score is not None else "",
+                    **({"document_key": key} if key else {}),
                     **(
                         {
-                            "document_key": meta["document_key"],
                             "source_digest": meta.get("source_digest", ""),
                             "source_schema_version": meta.get("source_schema_version", 0),
                             "page_index": meta.get("page_index"),
@@ -552,7 +613,7 @@ class LlamaIndexPipeline:
                             "visual_status": meta.get("visual_status", "unknown"),
                             "evidence_text": node.node.text[:6000],
                         }
-                        if meta.get("document_key")
+                        if key and meta.get("source_schema_version")
                         else {}
                     ),
                     **(
@@ -579,6 +640,7 @@ class LlamaIndexPipeline:
         }
 
     async def add_documents(self, kb_name: str, file_paths: List[str], **kwargs) -> bool:
+        explicit_params = kwargs.pop("indexing_params", None)
         progress_callback = kwargs.get("progress_callback")
         image_progress_callback = kwargs.get("image_progress_callback")
         kb_dir = resolve_kb_dir(self.kb_base_dir, kb_name)
@@ -589,6 +651,15 @@ class LlamaIndexPipeline:
 
         signature = self._current_signature()
         plan = storage.resolve_add_storage_plan(kb_dir, signature)
+        # Appends keep the published version's parameters so one index never
+        # mixes chunk shapes; a brand-new index uses the KB's effective params.
+        if explicit_params is not None:
+            params = explicit_params
+        elif plan.existing_storage is not None:
+            params = read_published_params(plan.existing_storage) or global_params()
+        else:
+            params = self._effective_params(kb_name)
+        params_token = bind_params(params)
 
         try:
             await self._verify_embedding_connectivity()
@@ -603,10 +674,11 @@ class LlamaIndexPipeline:
             if not documents:
                 self.logger.warning("No valid documents to add")
                 if plan.existing_storage is None or plan.storage_dir != plan.existing_storage:
-                    self._cleanup_failed_version_dir(plan.storage_dir, signature)
+                    self._cleanup_failed_version_dir(plan.storage_dir)
                 return False
 
             await _publish_visual_assets(kb_dir, visual_candidates)
+            report_source("chunk")
             if plan.existing_storage is not None:
                 self.logger.info(f"Loading existing index from {plan.existing_storage}...")
                 num_added = await _run_with_stall_guard(
@@ -630,14 +702,7 @@ class LlamaIndexPipeline:
                 )
                 self.logger.info(f"Created new index with {num_added} documents")
 
-            source_version = next(
-                (
-                    v
-                    for v in list_kb_versions(kb_dir)
-                    if v.get("storage_path") == str(plan.existing_storage)
-                ),
-                {},
-            )
+            source_version = _source_version(kb_dir, plan.existing_storage)
             inherited = (
                 kwargs.get("on_embedding_dimension") is not None
                 or source_version.get("inferred_dimension") is True
@@ -673,10 +738,11 @@ class LlamaIndexPipeline:
             if not isinstance(exc, IndexingStallError) and (
                 plan.existing_storage is None or plan.storage_dir != plan.existing_storage
             ):
-                self._cleanup_failed_version_dir(plan.storage_dir, signature)
+                self._cleanup_failed_version_dir(plan.storage_dir)
             raise
         finally:
             set_progress_callback(None)
+            reset_params(params_token)
 
     async def _publish_verified(
         self,
@@ -711,6 +777,10 @@ class LlamaIndexPipeline:
             and dimension != signature.dimension
         ):
             raise ValueError("Persisted index width differs from the inferred embedding dimension.")
+        if (params := active_params()) is not None:
+            # Recorded before meta.json publishes the version, so a published
+            # version always carries the parameters it was chunked with.
+            await asyncio.to_thread(write_params, storage_dir, params)
         if signature is not None:
             inference_token = signature.recovery_token
             observed_dimension = None
@@ -755,6 +825,136 @@ class LlamaIndexPipeline:
             )
             run.documents([Path(path) for path in paths], "completed")
         return dimension if inferred else None
+
+    def _publish_pruned_version(
+        self,
+        kb_dir: Path,
+        existing_storage: Path,
+        candidate_dir: Path,
+        signature: EmbeddingSignature | None,
+        *,
+        dimension: int | None,
+    ) -> None:
+        from deeptutor.services.file_io import atomic_write_json
+
+        if (published_params := read_published_params(existing_storage)) is not None:
+            # Preserve the source version's chunk/parser parameters before
+            # meta.json publishes candidate_dir so later appends keep the same
+            # rules even if KB settings changed after the initial build.
+            write_params(candidate_dir, published_params)
+
+        if signature is not None:
+            source = _source_version(kb_dir, existing_storage)
+            inferred = source.get("inferred_dimension") is True
+            pub_sig = (
+                replace(signature, dimension=int(source["dimension"]))
+                if inferred and signature.dimension == 0 and source.get("dimension")
+                else signature
+            )
+            observed = source.get("observed_dimension") or (
+                dimension if not inferred and pub_sig.dimension == 0 else None
+            )
+            write_version_meta(
+                kb_dir,
+                pub_sig,
+                storage_dir=candidate_dir,
+                inferred_dimension=inferred,
+                inferred_from_version=source.get("inferred_from_version"),
+                inference_token=source.get("inference_token") or signature.recovery_token,
+                observed_dimension=observed,
+            )
+            return
+
+        base = read_stored_version_meta(existing_storage) or {}
+        atomic_write_json(
+            candidate_dir / "meta.json",
+            {
+                **base,
+                "version": candidate_dir.name,
+                "provider": "llamaindex",
+                "layout": "flat",
+                "created_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z",
+                "state": "published",
+                "readiness_verified": True,
+            },
+        )
+
+    async def stage_remove_document(
+        self, kb_name: str, file_name: str
+    ) -> StagedDocumentRemoval | None:
+        """Build and validate an unpublished pruned FAISS candidate without publishing it.
+
+        Keep the raw document recoverable until commit succeeds. Abort the
+        candidate if removing the raw document fails.
+        """
+        kb_dir = resolve_kb_dir(self.kb_base_dir, kb_name)
+        worker_key = str(kb_dir.resolve())
+        marker = _claim_index_worker(worker_key)
+        candidate_dir: Path | None = None
+        handed_off = False
+        try:
+            signature = self._current_signature()
+            existing_storage = resolve_storage_dir_for_read(kb_dir, signature)
+            if existing_storage is None or not storage.can_prune_faiss(existing_storage):
+                return None
+
+            candidate_dir = resolve_storage_dir_for_rebuild(
+                kb_dir, signature, publication_guard=True
+            )
+            result = await asyncio.to_thread(
+                storage.prune_faiss_flat_document,
+                existing_storage,
+                candidate_dir,
+                kb_dir / "raw",
+                file_name,
+            )
+            if result.status != "pruned":
+                self._cleanup_failed_version_dir(candidate_dir)
+                return None
+
+            staged_dir = candidate_dir
+
+            def _commit() -> None:
+                try:
+                    self._publish_pruned_version(
+                        kb_dir,
+                        existing_storage,
+                        staged_dir,
+                        signature,
+                        dimension=result.dimension,
+                    )
+                    storage.clear_index_cache()
+                except BaseException:
+                    self._cleanup_failed_version_dir(staged_dir)
+                    raise
+                finally:
+                    _release_index_worker(worker_key, marker)
+
+            def _abort() -> None:
+                try:
+                    self._cleanup_failed_version_dir(staged_dir)
+                finally:
+                    _release_index_worker(worker_key, marker)
+
+            handed_off = True
+            return StagedDocumentRemoval(
+                candidate_dir=staged_dir, _commit_fn=_commit, _abort_fn=_abort
+            )
+        except BaseException:
+            if candidate_dir is not None:
+                self._cleanup_failed_version_dir(candidate_dir)
+            raise
+        finally:
+            if not handed_off:
+                _release_index_worker(worker_key, marker)
+
+    async def remove_document(self, kb_name: str, file_name: str) -> bool:
+        """Remove one document's vectors from a flat FAISS ``IndexFlatIP`` KB."""
+        staged = await self.stage_remove_document(kb_name, file_name)
+        if staged is None:
+            return False
+        await asyncio.to_thread(staged.commit)
+        return True
 
     async def delete(self, kb_name: str) -> bool:
         kb_dir = resolve_kb_dir(self.kb_base_dir, kb_name)

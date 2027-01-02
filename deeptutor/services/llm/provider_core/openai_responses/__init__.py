@@ -13,6 +13,7 @@ from .converters import (
 )
 from .parsing import (
     FINISH_REASON_MAP,
+    SseEventObserver,
     ToolArgsDeltaHook,
     consume_sdk_stream,
     consume_sse,
@@ -38,4 +39,5 @@ __all__ = [
     "parse_response_output",
     "FINISH_REASON_MAP",
     "ToolArgsDeltaHook",
+    "SseEventObserver",
 ]

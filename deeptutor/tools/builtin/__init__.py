@@ -180,47 +180,25 @@ async def _semantic_tool_result(
     )
 
 
-def _document_keys_of(value: Any) -> set[str]:
-    """Normalised relative path (under raw/) a document is recognised by, case-exact."""
-    normalized = str(value or "").replace("\\", "/").strip("/")
-    return {normalized} if normalized else set()
-
-
-def _scoped_source_identity(entry: dict[str, Any]) -> set[str] | None:
-    """Document keys one retrieved source entry claims, or ``None`` if it names none.
-
-    Pipelines disagree on how a provenance row names its document —
-    ``document_key`` (LlamaIndex source pages), ``file_name``/``source``
-    (chunk provenance). Full-path namings (``document_key`` and
-    ``source``, the row's location under the KB's ``raw`` directory) are
-    authoritative: when either is present it alone defines the row's
-    identity, and basename-only metadata (``file_name``) cannot widen
-    it (#2374). A row whose full path is under another folder therefore
-    never matches a bare basename request — or a different folder path.
-    Rows that name no document at all (query metadata) stay neutral.
-    """
-    keys: set[str] = set()
-    for field in ("document_key", "source"):
-        keys |= _document_keys_of(entry.get(field))
-    if not keys:
-        keys = _document_keys_of(entry.get("file_name"))
-    return keys or None
-
-
 def _split_scoped_sources(
-    entries: list[Any] | None, source_path: str
+    entries: list[Any] | None, source_path: str, verified_path: str
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Partition retrieved rows into (matching, foreign) for one source scope."""
-    wanted = _document_keys_of(source_path)
+    """Accept only the requested key or its verified location in this knowledge base."""
     matching: list[dict[str, Any]] = []
     foreign: list[dict[str, Any]] = []
     for entry in entries or []:
         if not isinstance(entry, dict):
             continue
-        identity = _scoped_source_identity(entry)
-        if identity is None:
+        # LlamaIndex reports absolute paths for plain text and relative keys for parsed pages.
+        claims = [entry[k] for k in ("document_key", "source") if k in entry]
+        if not claims and "file_name" in entry:
+            claims = [entry["file_name"]]
+        if not claims:
             continue
-        (matching if identity & wanted else foreign).append(entry)
+        if all(isinstance(v, str) and v in (source_path, verified_path) for v in claims):
+            matching.append(entry)
+        else:
+            foreign.append(entry)
     return matching, foreign
 
 
@@ -439,7 +417,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             from deeptutor.multi_user.knowledge_access import resolve_for_rag
             from deeptutor.services.rag.kb_paths import resolve_kb_dir
 
-            resource = resolve_for_rag(kb_name)
+            resource = await asyncio.to_thread(resolve_for_rag, kb_name)
             if resource is None:
                 return ToolResult(
                     content=f"Knowledge base '{kb_name}' is not accessible.", success=False
@@ -516,6 +494,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
                 "query",
                 "kb_name",
                 "event_sink",
+                "_attached_kb_names",
                 "_vision_supported",
                 "presentation",
                 "_mastery_source_context",
@@ -588,7 +567,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             return await _semantic_tool_result(
                 result, query=query, kb_name=kb_name, vision_supported=vision_supported
             )
-        matching, foreign = _split_scoped_sources(result.get("sources"), source_path)
+        matching, foreign = _split_scoped_sources(result.get("sources"), source_path, str(source))
         if foreign:
             provider = str(result.get("provider") or "").strip() or "rag"
             return ToolResult(
@@ -1077,15 +1056,21 @@ class ZoteroSearchToolWrapper(_PromptHintsMixin, BaseTool):
         )
 
     async def execute(self, **kwargs: Any) -> ToolResult:
+        from deeptutor.services.config.runtime_settings import (
+            load_zotero_settings,
+            may_use_saved_zotero_credentials,
+        )
         from deeptutor.tools.zotero_search import ZoteroSearchClient, ZoteroSearchError
 
+        saved = load_zotero_settings() if may_use_saved_zotero_credentials() else {}
         query = str(kwargs.get("query") or "").strip()
-        user_id = str(kwargs.get("user_id") or "").strip()
+        user_id = str(kwargs.get("user_id") or saved.get("user_id") or "").strip()
+        api_key = str(kwargs.get("api_key") or saved.get("api_key") or "").strip()
         if not query:
             return ToolResult(content="Error: query is required.", success=False)
         if not user_id:
             return ToolResult(
-                content="Error: user_id is required. It is available in Zotero account settings.",
+                content="Error: user_id is required. Configure it in Zotero settings or pass user_id.",
                 success=False,
             )
 
@@ -1093,7 +1078,7 @@ class ZoteroSearchToolWrapper(_PromptHintsMixin, BaseTool):
             items = await ZoteroSearchClient().search(
                 query=query,
                 user_id=user_id,
-                api_key=str(kwargs.get("api_key") or ""),
+                api_key=api_key,
                 max_results=kwargs.get("max_results", 5),
             )
         except ZoteroSearchError as exc:
@@ -1131,6 +1116,11 @@ class ZoteroSearchToolWrapper(_PromptHintsMixin, BaseTool):
             lines.append(f"**{item['title']}** ({year})")
             if item.get("authors"):
                 lines.append(f"Authors: {', '.join(item['authors'])}")
+            if item.get("other_creators"):
+                creators = ", ".join(
+                    f"{creator['name']} ({creator['role']})" for creator in item["other_creators"]
+                )
+                lines.append(f"Other creators: {creators}")
             if item.get("doi"):
                 lines.append(f"DOI: {item['doi']}")
             if item.get("url"):
@@ -2116,7 +2106,10 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
                         "properties": {
                             "prompt": {
                                 "type": "string",
-                                "description": "The complete question text.",
+                                "description": (
+                                    "Make the question self-contained. Include any examples "
+                                    "or formulas it refers to in the prompt or options."
+                                ),
                             },
                             "header": {
                                 "type": "string",
@@ -2171,6 +2164,23 @@ class AskUserTool(_PromptHintsMixin, BaseTool):
         )
         if payload is None:
             return ToolResult(content=err or "Invalid ask_user arguments.", success=False)
+
+        # Streaming previews can still be waiting for options. Check the
+        # finished card after duplicate and incomplete choices are removed.
+        for index, question in enumerate(payload.questions, start=1):
+            if question.missing_choices():
+                return ToolResult(
+                    content=(
+                        f"Question #{index}: include all referenced choices as distinct options "
+                        "(at least two for multi_select) or rewrite as a standalone free-text question."
+                    ),
+                    success=False,
+                )
+            if not question.options and not question.allow_free_text:
+                return ToolResult(
+                    content=f"Question #{index}: provide options or enable allow_free_text.",
+                    success=False,
+                )
 
         payload_dict = payload.to_dict()
         prompts = ", ".join(q.prompt for q in payload.questions)
@@ -2590,6 +2600,7 @@ CONFIGURABLE_BUILTIN_TOOL_NAMES: tuple[str, ...] = (
     "knowledge_frontier",
     "read_source",
     "propose_book_edit",
+    "propose_calendar_plan",
     "read_memory",
     "write_memory",
     "learning_status",
@@ -2603,6 +2614,9 @@ CONFIGURABLE_BUILTIN_TOOL_NAMES: tuple[str, ...] = (
     "question_bank",
     "web_fetch",
     "github",
+    "eduhub_search",
+    "eduhub_present",
+    "propose_skill_install",
     "exec",
     "load_tools",
     "call_tool",

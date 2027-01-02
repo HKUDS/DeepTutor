@@ -106,6 +106,51 @@ def test_edge_settings_leave_narration_to_edge(monkeypatch) -> None:
     assert narration._settings_provider() is None
 
 
+def test_rerecording_uses_only_the_selected_voice(monkeypatch) -> None:
+    _tts(monkeypatch, provider_name="openai", model="gpt-4o-mini-tts", voice="alloy")
+    monkeypatch.setattr(narration.shutil, "which", lambda name: f"/usr/bin/{name}")
+
+    async def settings(text: str) -> Clip:
+        if text == "Broken line.":
+            raise RuntimeError("provider down")
+        return Clip(text, 30, [(0, text)], b"SETTINGS")
+
+    async def edge(text: str, voice: str) -> Clip:
+        raise AssertionError("a re-recording must not switch to another voice")
+
+    monkeypatch.setattr(narration, "speak_with_settings", settings)
+    monkeypatch.setattr(narration, "speak", edge)
+    lines = [NarrationLine("s1", "One line."), NarrationLine("s2", "Broken line.")]
+    clips = asyncio.run(narration.record(lines, "en"))
+    assert clips["s1"].audio == b"SETTINGS"
+    assert clips["s2"] is None
+    voice = narration.selected_voice("en")
+    assert (voice.provider, voice.model, voice.voice, voice.billed) == (
+        "openai",
+        "gpt-4o-mini-tts",
+        "alloy",
+        True,
+    )
+
+
+def test_rerecording_with_edge_speaks_in_the_lessons_language(monkeypatch) -> None:
+    _tts(monkeypatch, provider_name="edge", voice="en-US-AndrewMultilingualNeural")
+    assert narration.selected_voice("en").voice == "en-US-AndrewMultilingualNeural"
+    assert narration.selected_voice("zh").voice == narration.VOICES["zh"]
+    assert narration.selected_voice("zh").billed is False
+
+
+def test_voice_module_round_trips_through_read_voice() -> None:
+    module = voice_module(
+        {"s1": Clip("a。", 30, [(0, "a。")], b"ID3"), "s2": estimate("b。", "zh")}
+    )
+    scenes = narration.read_voice(module)
+    assert scenes is not None and list(scenes) == ["s1", "s2"]
+    assert "src" in scenes["s1"] and "src" not in scenes["s2"]
+    assert narration.read_voice("export const VOICE: Record<string, unknown> = {};\n") is None
+    assert narration.read_voice(voice_module({})) is None
+
+
 def test_settings_pcm_preserves_input_rate_and_channels(monkeypatch):
     from deeptutor.agents.video_lesson import narration
 

@@ -9,6 +9,7 @@ from typing import Awaitable, Callable
 
 from deeptutor.core.context import Attachment
 from deeptutor.services.path_service import get_path_service
+from deeptutor.utils.process import no_window_kwargs
 
 from .models import RenderResult
 from .renderer import ManimRenderError
@@ -84,6 +85,7 @@ class VisualReviewService:
                 *command,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                **no_window_kwargs(),
             )
             _stdout, stderr = await process.communicate()
             if process.returncode != 0 or not frame_path.exists():
@@ -108,6 +110,7 @@ class VisualReviewService:
             *command,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            **no_window_kwargs(),
         )
         stdout, stderr = await process.communicate()
         if process.returncode != 0:

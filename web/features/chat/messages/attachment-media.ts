@@ -1,19 +1,8 @@
-import { VIDEO_EXTS } from "@/components/chat/preview/previewerFor";
+import { AUDIO_MIME_BY_EXT, VIDEO_EXTS } from "@/components/chat/preview/previewerFor";
 import type { MessageAttachment } from "@/features/chat/ChatStateAdapter";
 import { apiUrl } from "@/lib/api";
 import { isChatFileLink } from "@/lib/chat-file-link";
 import { extOf } from "@/lib/doc-attachments";
-
-const audioMimeByExtension = new Map([
-  [".mp3", "audio/mpeg"],
-  [".wav", "audio/wav"],
-  [".m4a", "audio/mp4"],
-  [".aac", "audio/aac"],
-  [".ogg", "audio/ogg"],
-  [".oga", "audio/ogg"],
-  [".opus", "audio/ogg"],
-  [".flac", "audio/flac"],
-]);
 
 function normalizedMime(attachment: MessageAttachment): string {
   return attachment.mime_type?.split(";", 1)[0].trim().toLowerCase() || "";
@@ -40,7 +29,7 @@ function attachmentExtension({ filename, url }: MessageAttachment): string {
 export function audioMimeForAttachment(attachment: MessageAttachment): string | undefined {
   const mime = normalizedMime(attachment);
   if (mime.startsWith("audio/")) return mime;
-  if (isGenericMime(mime)) return audioMimeByExtension.get(attachmentExtension(attachment));
+  if (isGenericMime(mime)) return AUDIO_MIME_BY_EXT.get(attachmentExtension(attachment));
 }
 
 export function isVideoAttachment(attachment: MessageAttachment): boolean {

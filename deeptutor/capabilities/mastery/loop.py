@@ -170,6 +170,8 @@ class MasteryLoopCapability:
                 # Only preparation after the latest failed attempt can earn a
                 # final delivery round; an old packet must not reopen the loop.
                 state.pop("quiz_recovery_receipt", None)
+                # A new quiz attempt supersedes an earlier pivot to teaching.
+                state.pop("teaching_pivot", None)
                 updated["_end_turn_on_card"] = _card_end_marker(context)
                 # A verdict the learner has not heard about yet must not be
                 # followed straight by the next card (#3330). Refuse once; the
@@ -200,6 +202,30 @@ class MasteryLoopCapability:
             # (and every CLI / SDK turn, which pass none) would be enforced as
             # a study session and lose tools it has always been able to call.
             updated["_mastery_session_mode"] = context.metadata.get("mastery_session_mode")
+            if tool_name in {
+                "mastery_quiz",
+                "mastery_grade",
+                "mastery_assess",
+                "mastery_note_explained",
+            }:
+                from deeptutor.capabilities.mastery.mode import normalize_mode
+
+                receipt_context = _assessment_binding(context)
+                binding_generation = state.get("prerequisite_binding_generation", 0)
+
+                def prerequisite_mode():
+                    if (
+                        _assessment_binding(context) != receipt_context
+                        or state.get("prerequisite_binding_generation", 0) != binding_generation
+                        # The note can quote earlier visible rounds. After a
+                        # mode switch those words cannot prove Study delivery.
+                        or tool_name == "mastery_note_explained"
+                        and binding_generation
+                    ):
+                        return ""
+                    return normalize_mode(receipt_context[-1])
+
+                updated["_prerequisite_mode"] = prerequisite_mode
             updated["_session_id"] = str(context.session_id or "").strip()
             updated["_turn_id"] = str(context.metadata.get("turn_id") or "").strip()
             if tool_name == "mastery_profile":
@@ -261,7 +287,21 @@ class MasteryLoopCapability:
                         state["assessment_stop"] = key
                     refusals.add(key)
 
+                def tutor_prompt():
+                    if (
+                        not self.is_active(context)
+                        or _assessment_binding(context) != binding
+                        or self.skip_kb_seed(context)
+                        or context.metadata.get("mastery_card_answer_question_id")
+                        or context.metadata.get("mastery_card_rejection")
+                        or context.interaction.user_answers
+                    ):
+                        return ""
+                    return _previous_tutor_prompt(context, objective)
+
+                updated["_assessment_tutor_prompt"] = tutor_prompt
                 updated["_language"] = context.language
+                updated["_assessment_turn_id"] = context.metadata.get("mastery_answer_turn_id")
                 updated["_assessment_outcome"] = assessment_outcome
                 updated["_claim_assessment_preparation"] = claim_preparation
                 updated["_assessment_refusal"] = assessment_refusal
@@ -290,6 +330,14 @@ class MasteryLoopCapability:
                 # Always override model-supplied private kwargs.
                 updated["_teaching_delivery"] = teaching_delivery
 
+                def mark_teaching_pivot():
+                    # The tutor delivered a recorded explanation after the quiz
+                    # it selected could not be posed. That is an explicit pivot
+                    # to teaching, not a skipped required step (#2860).
+                    state["teaching_pivot"] = True
+
+                updated["_mark_teaching_pivot"] = mark_teaching_pivot
+
             if tool_name == "mastery_revise":
                 updated["_revision_request_id"] = str(
                     context.extension("agent_loop").get("model_call_id") or ""
@@ -315,7 +363,8 @@ class MasteryLoopCapability:
                 updated["_mastery_answer_question_id"] = card_question_id
             if tool_name == "mastery_prepare_lesson":
                 updated["_language"] = context.language
-                from deeptutor.learning.policy import next_objective
+                from deeptutor.capabilities.mastery.mode import normalize_mode
+                from deeptutor.learning.prerequisite_check import lesson_objective_id
                 from deeptutor.learning.storage import LearningStore
 
                 def bind_lesson(kp_id):
@@ -323,7 +372,11 @@ class MasteryLoopCapability:
                     context.metadata["mastery_lesson_objective"] = {
                         "path_id": path_id,
                         "kp_id": kp_id,
-                        "policy_id": next_objective(progress).knowledge_point_id
+                        "policy_id": lesson_objective_id(
+                            progress,
+                            normalize_mode(context.metadata.get("mastery_session_mode")),
+                            context.session_id,
+                        )
                         if progress
                         else "",
                     }
@@ -392,7 +445,8 @@ class MasteryLoopCapability:
             or state.get("quiz_recovery_used")
         ):
             return None
-        from deeptutor.learning.policy import next_objective
+        from deeptutor.capabilities.mastery.mode import normalize_mode
+        from deeptutor.learning.prerequisite_check import lesson_objective_id
         from deeptutor.learning.storage import LearningStore
 
         path_id = context.metadata.get("mastery_path_id")
@@ -412,7 +466,15 @@ class MasteryLoopCapability:
             )
             return None
         progress = LearningStore().load(path_id)
-        if progress is None or next_objective(progress).knowledge_point_id != receipt["policy_id"]:
+        if (
+            progress is None
+            or lesson_objective_id(
+                progress,
+                normalize_mode(context.metadata.get("mastery_session_mode")),
+                context.session_id,
+            )
+            != receipt["policy_id"]
+        ):
             logger.warning(
                 "Settlement recovery receipt rejected: the path is gone or the "
                 "current objective advanced past %s.",
@@ -477,6 +539,15 @@ class MasteryLoopCapability:
                 "successful receipt. Do not delay teaching with repeated optional profile retries."
             )
         if state.get("quiz_requested") and not state.get("card_posted"):
+            if state.get("teaching_pivot"):
+                # The selected quiz could not be posed, and the tutor pivoted to
+                # teaching: an explanation was delivered in the visible reply and
+                # recorded against the objective. The turn did real work, so it
+                # completes instead of failing as an incomplete step (#2860).
+                state["quiz_requested"] = False
+                state["quiz_awaiting_grade"] = False
+                state.pop("teaching_pivot", None)
+                return None
             return (
                 "This turn selected mastery_quiz, but no question card was successfully "
                 "posted. Inspect the tool error and retry mastery_quiz with corrected "
@@ -662,7 +733,7 @@ class MasteryLoopCapability:
             "pose that same question again. Nothing was graded and no mastery "
             "credit was given, so the objective's gate is exactly where it was. "
             "Answer whatever they asked, then continue the objective from "
-            "mastery_status.next — with a different question when you are ready "
+            "mastery_status.study_focus when present, otherwise mastery_status.next — with a different question when you are ready "
             "to ask one."
         )
 
@@ -691,7 +762,9 @@ class MasteryLoopCapability:
         grade = context.metadata.get("mastery_card_grade")
         if not isinstance(grade, dict) or not grade:
             return ""
-        result = grade.get("result") if isinstance(grade.get("result"), dict) else {}
+        result = grade.get("result")
+        if not isinstance(result, dict):
+            result = {}
 
         def verdict(item):
             typed = item.get("result")
@@ -719,23 +792,25 @@ class MasteryLoopCapability:
                 if isinstance(item, dict)
             ]
             complete = result.get("complete", grade.get("complete", True)) is not False
-            status = (
-                "The question group was already graded by the engine. "
-                if complete
-                else "Only the submitted group replies were graded by the engine. "
-                "These children still need an answer or clarification: "
-                + ", ".join(result.get("remaining_question_ids", []))
-                + ". "
-                "Preserve final siblings. Clarify nonfinal replies and then assess the learner's explicit revision. "
-                "Explain reported gaps, but never infer confusion from an unanswered "
-                "item or invent its reply. "
-            )
+            if complete:
+                status = (
+                    "The question group was already graded by the engine. "
+                    "Address the specific gap, then use the fresh status for the next step."
+                )
+            else:
+                remaining = ", ".join(result.get("remaining_question_ids", []))
+                status = (
+                    "Only the submitted group replies were graded by the engine. "
+                    f"Still open: {remaining}. Explain the saved verdicts. "
+                    "Never infer confusion from silence. For each unanswered item, "
+                    "answer only the clarification and stop. Give a requested label's name alone. "
+                    "Leave the solution and answer key out of the reply, even as an example or hint. "
+                    "Wait for the learner's own answer."
+                )
             return (
-                "[Mastery] "
-                + status
-                + "Do not regrade final replies or repeat their answer keys. Each result belongs "
-                "only to its own objective; the parent group gives no extra credit. "
-                "Address the specific gap, then use the fresh status for the next step.\n"
+                f"[Mastery] {status} "
+                "Do not regrade final replies or repeat their answer keys. Each result belongs "
+                "only to its own objective. The parent group gives no extra credit.\n"
                 + "\n".join(parts)
             )
         outcome = verdict(
@@ -751,7 +826,9 @@ class MasteryLoopCapability:
         ]
         if result.get("final") is False or outcome == "ungraded":
             lines.append(
-                "This is not a final grade and created no mastery penalty. Ask for the needed clarification, preserve the same question, and assess an explicit revised learner answer. Do not infer a wrong answer or replace this question automatically."
+                "This is not a final grade and created no mastery penalty. Ask for clarification "
+                "without giving away the solution. Keep the question open for an explicit revision. "
+                "Do not infer a wrong answer or replace this question automatically."
             )
             return "\n".join(line for line in lines if line)
         lines.append(
@@ -761,7 +838,7 @@ class MasteryLoopCapability:
             lines.append(
                 "The objective's gate is cleared (possibly by earlier evidence). Do not "
                 "claim this attempt was correct if its result was partial or incorrect. "
-                "Say what the attempt showed, then continue with mastery_status.next."
+                "Say what the attempt showed, then follow the current mastery_status state, including a learner-selected study_focus if present."
             )
         else:
             lines.append(
@@ -776,6 +853,75 @@ class MasteryLoopCapability:
         if grade.get("instruction"):
             lines.append(str(grade["instruction"]))
         return "\n".join(lines)
+
+
+def _previous_tutor_prompt(context: UnifiedContext, objective: str) -> str:
+    """Only the immediately preceding visible reply can supply task premises."""
+    from deeptutor.capabilities.mastery.history import snapshot_payload_text
+
+    history = context.conversation_history
+    replay = context.runtime.model_history
+    # Only a direct conversational reply is bound to the turn's starting
+    # objective. A tool call may have prepared a different lesson mid-turn.
+    if not history or not replay or len(replay) < 2 or replay[-2].get("role") != "user":
+        return ""
+    last = history[-1]
+    text = last.get("content")
+    raw = replay[-1].get("content")
+    if (
+        last.get("role") != "assistant"
+        or last.get("tool_calls")
+        or not isinstance(text, str)
+        or len(text) > 4000
+        or replay[-1].get("role") != "assistant"
+        or replay[-1].get("tool_calls")
+        or not isinstance(raw, str)
+        # Persistence trims text and can insert spaces around CJK emphasis.
+        or "".join(raw.split()) != "".join(text.split())
+    ):
+        return ""
+    lesson = context.metadata.get("mastery_lesson_objective")
+    path_id = context.metadata.get("mastery_path_id")
+    if lesson and (
+        not isinstance(lesson, dict)
+        or lesson.get("path_id") != path_id
+        or lesson.get("kp_id") != objective
+    ):
+        return ""
+
+    # Unchanged runtime snapshots are shared across turns. Only the latest
+    # tagged state can bind this reply, never a quotation in learner text.
+    for message in reversed(replay):
+        if (
+            message.get("role") != "user"
+            or message.get("_context_snapshot") != "mastery_status_snapshot"
+        ):
+            continue
+        content = message.get("content")
+        if not isinstance(content, str):
+            return ""
+        try:
+            status = json.loads(snapshot_payload_text(content) or "")
+        except ValueError:
+            return ""
+        if not isinstance(status, dict):
+            return ""
+        # An open module check follows its plan, not the path cursor. In
+        # ordinary study a selected prerequisite takes precedence over next.
+        check = status.get("module_check")
+        if isinstance(check, dict) and check.get("status") in ("in_progress", "paused"):
+            return ""
+        step = status.get("study_focus", status.get("next"))
+        if (
+            not isinstance(step, dict)
+            or status.get("path_id") != path_id
+            or step.get("knowledge_point_id") != objective
+            or status.get("pending_interaction")
+            or step.get("pending_question")
+        ):
+            return ""
+        return text.strip()
+    return ""
 
 
 def _assessment_binding(context: UnifiedContext) -> tuple[Any, ...]:
@@ -816,6 +962,11 @@ def _path_binder(context: UnifiedContext) -> Callable[[str], None]:
     """Return the callback that repoints ``context`` at another path."""
 
     def bind(path_id: str) -> None:
+        if context.metadata.get("mastery_path_id") != path_id:
+            state = context.extension("mastery")
+            state["prerequisite_binding_generation"] = (
+                state.get("prerequisite_binding_generation", 0) + 1
+            )
         context.metadata["mastery_path_id"] = path_id
 
     return bind
@@ -832,6 +983,11 @@ def _mode_binder(context: UnifiedContext) -> Callable[[str], None]:
     def bind(mode: str) -> None:
         from deeptutor.capabilities.mastery.mode import OUTLINE, normalize_mode
 
+        if normalize_mode(context.metadata.get("mastery_session_mode")) != normalize_mode(mode):
+            state = context.extension("mastery")
+            state["prerequisite_binding_generation"] = (
+                state.get("prerequisite_binding_generation", 0) + 1
+            )
         context.metadata["mastery_session_mode"] = mode
         # Read back by the turn runtime after the turn, so the conversation
         # resumes in the mode it ended in rather than the one it began in.
@@ -860,7 +1016,9 @@ def _load_playbook(language: str) -> str:
         )
         or {}
     )
-    loop_section = pack.get("loop") if isinstance(pack.get("loop"), dict) else {}
+    loop_section = pack.get("loop")
+    if not isinstance(loop_section, dict):
+        loop_section = {}
     sections = (
         pack.get("general"),
         pack.get("runtime_policy"),

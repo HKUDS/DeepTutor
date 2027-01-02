@@ -98,8 +98,13 @@ export class UnifiedTurnClient {
   private connectionState: RuntimeConnectionState = "idle";
   private closeNotified = false;
 
-  constructor(onEvent: (event: StreamEvent) => void, onClose?: () => void) {
+  constructor(
+    onEvent: (event: StreamEvent) => void,
+    onClose?: () => void,
+    options: { abandonUnconfirmedStarts?: boolean } = {},
+  ) {
     this.runtime = new TurnRuntimeClient({
+      ...options,
       onEvent(event) {
         const streamEvent = toStreamEvent(event);
         if (streamEvent) onEvent(streamEvent);
@@ -117,6 +122,11 @@ export class UnifiedTurnClient {
 
   get connected(): boolean {
     return this.connectionState === "connected";
+  }
+
+  /** The live turn id and sequence the runtime last accepted. */
+  get cursor(): { turnId: string | null; afterSeq: number } {
+    return this.runtime.cursor;
   }
 
   setResumeState(turnId: string | null, seq: number): void {

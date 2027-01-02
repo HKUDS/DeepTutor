@@ -323,10 +323,25 @@ curl -X POST http://localhost:8001/api/memory/runs/start \
 
 `write_memory` 接受 1 到 240 字符的偏好文本。这里没有 `unsafe_text` 结果或内容安全过滤；超过上限时缩短文本即可。
 
+## 在应用里提交反馈
+
+打开账号菜单 → **意见反馈**，或 **设置 → 关于 → 意见反馈**。选好类型、写下内容并检查一遍，DeepTutor 就会以你自己的 GitHub 身份，在 [HKUDS/DeepTutor](https://github.com/HKUDS/DeepTutor/issues) 提交一条带分类的 issue。
+
+- **issue 是公开的。** 提交前能看到完整的公开内容。DeepTutor 会附上版本号、安装方式、操作系统、Python 版本、当时所在的页面和界面语言，不会附上对话、文件或 key，并会移除看起来像 API key 的文字。
+- **GitHub 只需关联一次。** 可以在提交反馈时关联，也可以在账号菜单 → **个人资料** 里关联。在 GitHub 上输入表单里显示的验证码，并同意授权。授权范围只包括 DeepTutor 仓库的 issue。
+- **只输入自己 DeepTutor 窗口里显示的验证码。** 如果有人发给你一个验证码，让你去 GitHub 上输入，请不要照做；否则对方就能以你的名义操作 DeepTutor 仓库的 issue。
+- **关联信息只保存在当前部署中。** 它存放在 `data/system/user-secrets/` 下，每个账号各自独立；只要保留 `data` 目录，重启和升级后都还在。DeepTutor 直接连接 GitHub，不会把关联信息发给 DeepTutor 团队。
+- 在表单或个人资料里点击 **取消关联** 会删除保存的关联信息。如需同时撤回授权，请在 [GitHub → Settings → Applications](https://github.com/settings/apps/authorizations) 中移除 DeepTutor。
+- **没有关联 GitHub**，或当前部署不支持关联时，会打开 GitHub 上已填好内容的表单，由你在那里提交。
+
+应用里不能发送截图，请提交后在 issue 页面补充。受监护的学习者账号不能在应用里提交，点击同一入口会直接打开 GitHub。
+
+如果你维护的分支有自己的 GitHub App，请把 `DEEPTUTOR_FEEDBACK_GITHUB_CLIENT_ID` 设为它的 Client ID。该 App 需要 **Issues 读写** 权限，并启用 **Device Flow**。
+
 ## 还卡着？
 
 - 在 [Discord](https://discord.gg/eRsjPgMU4t) 上提问
-- 在 [github.com/HKUDS/DeepTutor/issues](https://github.com/HKUDS/DeepTutor/issues) 报 bug
+- [在应用里提交反馈](#在应用里提交反馈)，或到 [github.com/HKUDS/DeepTutor/issues](https://github.com/HKUDS/DeepTutor/issues) 报 bug
 - 长篇问题？开一个 [Discussion](https://github.com/HKUDS/DeepTutor/discussions)
 
 求助时请附上：

@@ -11,7 +11,7 @@ from collections import deque
 from io import BytesIO
 import logging
 import re
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 import zipfile
 
 logger = logging.getLogger(__name__)
@@ -59,24 +59,36 @@ _ORDERED_NUM_FMTS = {
 
 _MD_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _MD_UL_RE = re.compile(r"^[-*+]\s+(.*)$")
-_MD_OL_RE = re.compile(r"^\d+[.)]\s+(.*)$")
+# CommonMark allows at most nine digits, so a longer number is text.
+_MD_OL_RE = re.compile(r"^(\d{1,9})[.)]\s+(.*)$")
 _MD_QUOTE_RE = re.compile(r"^>\s?(.*)$")
 _MD_HR_RE = re.compile(r"^(-{3,}|\*{3,}|_{3,})$")
 _MD_TABLE_SEP_RE = re.compile(r"^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")
-_MD_FENCE_RE = re.compile(r"^```")
+_MD_FENCE_RE = re.compile(r"^`{3,}")
 
 _UNPARSEABLE_ROW_CELL = "(unparseable row)"
+# ``**`` stays permissive around spaces and punctuation because the Notes
+# editor saves bold selections as ``** 重点 **`` and ``**Note: **``. Other
+# markers need boundaries: spaced operators (``2 * 3 * 4``), intraword
+# multiplication (``2*3*4``), and blank runs (``_____``) are literal text.
+# Underscore emphasis also avoids punctuation/blank markers that would swallow
+# a nearby hint (``Fill __. __Hint__``), while a closing ``__`` may still start
+# a blank directly after a bold label (``__姓名：______``).
 _INLINE_RE = re.compile(
     r"\[(?P<link_text>[^\]\n]*)\]\((?P<link_href>[^)\s]*)\)"
     r"|`(?P<code>[^`\n]+)`"
-    r"|\*\*\*(?P<bi>[^\n]+?)\*\*\*"
-    r"|\*\*(?P<b1>[^\n]+?)\*\*"
-    r"|__(?P<b2>[^\n]+?)__"
+    r"|(?<!\*)\*\*\*(?!\*)(?!\s)(?P<bi>[^\n]+?)(?<!\s)\*\*\*(?!\*)"
+    r"|(?:(?<!\*)\*\*(?!\*)|(?<=\*)\*\*(?![\s*]))(?P<b1>[^\n]+?)(?<!\*)\*\*"
+    r"|(?<!\w)__(?!_)(?P<b2>"
+    r"(?![)\]}）】」』])"
+    r"(?![.,;:!?，。；：！？、…]+(?:\s|_+[^\W_]))"
+    r"[^\s_][^\n]*?)(?<![\s_])__(?![^\W_])"
     r"|~~(?P<strike>[^\n]+?)~~"
-    r"|\*(?P<i1>[^\n]+?)\*"
-    # ``_`` emphasis only at a word boundary (CommonMark): ``snake_case_word``
-    # is literal, not italic ``case``. ``*`` above may still emphasise intra-word.
-    r"|(?<!\w)_(?!_)(?P<i2>[^\n]+?)(?<!_)_(?!\w)"
+    r"|(?<![A-Za-z0-9])\*(?![\s*])(?P<i1>[^\n]+?)(?<![\s*])\*(?![A-Za-z0-9])"
+    r"|(?<!\w)_(?!_)(?P<i2>"
+    r"(?![)\]}）】」』])"
+    r"(?![.,;:!?，。；：！？、…]+(?:\s|_+[^\W_]))"
+    r"[^\s_][^\n]*?)(?<![\s_])_(?!\w)"
 )
 # Characters we escape when emitting markdown, and honour when parsing it.
 _ESCAPABLE = set("\\`*_[]~|<>#+-.!()")
@@ -84,6 +96,23 @@ _ESCAPE_RE = re.compile(r"([\\`*_\[\]~|])")
 # A "|" not preceded by an odd number of backslashes.
 _UNESCAPED_PIPE_RE = re.compile(r"(?<!\\)(?:\\\\)*\|")
 _MASK = "\x00"
+# LaTeX between math delimiters is source text, not Markdown: ``_`` and ``*``
+# are not emphasis there and ``\\`` is a line break, not an escaped backslash.
+# As in Pandoc, a single ``$`` opens math only before a non-space and closes it
+# only after one and not before a digit, so "$5 and $6" stays prose. ``\[`` is
+# also how ``_escape_md`` writes a literal bracket, so it needs a LaTeX command
+# to count as math. Code spans are matched first because ``$`` is literal there.
+_CODE_OR_MATH_RE = re.compile(
+    r"(?<!\\)`[^`\n]+`"
+    r"|(?P<math>"
+    r"(?<!\\)\$\$(?:\\.|\$(?!\$)|[^\\$])+\$\$"
+    r"|(?<![\\$])\$(?![\s$])(?:\\.|[^\\$\n])+(?<!\s)\$(?![\d$])"
+    r"|(?<!\\)\\\((?:\\[^()\n]|[^\\\n])+\\\)"
+    r"|(?<!\\)\\\[(?=(?:\\[^\[\]A-Za-z]|[^\\])*\\[A-Za-z])(?:\\[^\[\]]|[^\\])+\\\]"
+    r")",
+    re.DOTALL,
+)
+_MATH_BLOCK_CLOSERS = {"$$": "$$", "\\[": "\\]"}
 
 
 class DocxConversionError(Exception):
@@ -127,6 +156,9 @@ def docx_to_markdown(data: bytes, filename: str = "document.docx") -> str:
     try:
         docx = _docx_module()
         document = docx.Document(BytesIO(data))
+        from deeptutor.co_writer.docx_math import prepare_native_math
+
+        prepare_native_math(document.element.body)
         numbering = _numbering_formats(document)
         tables_seen = 0
         blocks = []
@@ -184,10 +216,18 @@ def _validate_docx_archive(data: bytes, filename: str) -> None:
 
 
 def _plain_ooxml_fallback(data: bytes, filename: str, cause: Exception) -> str:
-    from deeptutor.utils.document_extractor import extract_text_from_bytes
+    from deeptutor.co_writer.docx_math import prepare_fallback_math
+    from deeptutor.utils.document_extractor import _extract_docx
 
     try:
-        return extract_text_from_bytes(filename, data, max_bytes=None, max_chars=None)
+        text = _extract_docx(data, filename, prepare_xml=prepare_fallback_math)
+        # Literal Word backticks must not quote an equation as Markdown code.
+        if "`" in text:
+            return "\n".join(
+                line.replace("`", r"\`") if r"\(\relax " in line else line
+                for line in text.split("\n")
+            )
+        return text
     except Exception as exc:
         raise DocxConversionError(
             f"{filename} could not be read. Please open it in Word and save it as a new .docx file."
@@ -284,7 +324,7 @@ def _list_kind(
     if "heading" in lower_style or lower_style in {"title", "subtitle"}:
         return None, 0
     num_id, ilvl = _numbering_ref(paragraph)
-    level = int(ilvl) if ilvl and ilvl.isdigit() else 0
+    level = int(ilvl) if ilvl and ilvl.isdecimal() else 0
     level = min(level, 5)
     if num_id is not None:
         fmt = numbering.get((num_id, ilvl or "0"), "")
@@ -408,7 +448,15 @@ def _table_to_markdown(table: Any, table_ordinal: int | None = None) -> str:
 
 def _cell_text(cell: Any) -> str:
     text = " ".join(part.strip() for part in (cell.text or "").splitlines() if part.strip())
-    return text.replace("\\", "\\\\").replace("|", "\\|")
+
+    # Before a pipe, n literal backslashes need 2n + 1 backslashes even
+    # inside math, otherwise the table parser sees a column separator.
+    def escape_math(formula: str) -> str:
+        return re.sub(r"\\+(?=\|)", lambda m: m[0] * 2, formula)
+
+    return _map_outside_math(text, lambda part: part.replace("\\", "\\\\"), escape_math).replace(
+        "|", "\\|"
+    )
 
 
 def _join_blocks(blocks: list[str]) -> str:
@@ -456,7 +504,28 @@ def _is_code_line(block: str) -> bool:
 
 
 def _escape_md(text: str) -> str:
-    return _ESCAPE_RE.sub(r"\\\1", text)
+    return _map_outside_math(text, lambda part: _ESCAPE_RE.sub(r"\\\1", part))
+
+
+def _map_outside_math(
+    text: str, convert: Callable[[str], str], convert_math: Callable[[str], str] | None = None
+) -> str:
+    """Apply ``convert`` to ``text`` preserving LaTeX unless separately mapped."""
+    out: list[str] = []
+    cursor = 0
+    for start, formula in _math_spans(text).items():
+        out.append(convert(text[cursor:start]))
+        out.append(convert_math(formula) if convert_math else formula)
+        cursor = start + len(formula)
+    out.append(convert(text[cursor:]))
+    return "".join(out)
+
+
+def _math_spans(text: str) -> dict[int, str]:
+    """Map the offset of each LaTeX formula in ``text`` to its source."""
+    return {
+        match.start(): match["math"] for match in _CODE_OR_MATH_RE.finditer(text) if match["math"]
+    }
 
 
 # --------------------------------------------------------------------------
@@ -470,6 +539,7 @@ def markdown_to_docx(content: str, title: str = "") -> bytes:
     document = docx.Document()
     content = _XML_INVALID_TEXT.sub("", content or "")
     lines = content.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    numbers = _ListNumbers(document)
     index = 0
     while index < len(lines):
         line = lines[index]
@@ -477,18 +547,29 @@ def markdown_to_docx(content: str, title: str = "") -> bytes:
         if not stripped:
             index += 1
             continue
-        if _MD_FENCE_RE.match(stripped):
-            index = _append_code_block(document, lines, index)
+        indent = _leading_indent(line)
+        fence = _MD_FENCE_RE.match(stripped)
+        if fence:
+            numbers.close(indent)
+            index = _append_code_block(document, lines, index, fence.end())
+            continue
+        math_block = _math_block(lines, index)
+        if math_block:
+            numbers.close(indent)
+            document.add_paragraph().add_run("\n".join(math_block).strip())
+            index += len(math_block)
             continue
         if (
             stripped.startswith("|")
             and index + 1 < len(lines)
             and _MD_TABLE_SEP_RE.match(lines[index + 1].strip())
         ):
+            numbers.close(indent)
             index = _append_markdown_table(document, lines, index)
             continue
         heading = _MD_HEADING_RE.match(stripped)
         if heading:
+            numbers.close(indent)
             level = min(len(heading.group(1)), 6)
             text = heading.group(2).strip()
             if text:
@@ -496,16 +577,18 @@ def markdown_to_docx(content: str, title: str = "") -> bytes:
             index += 1
             continue
         if _MD_HR_RE.match(stripped):
+            numbers.close(indent)
             index += 1
             continue
         quote = _MD_QUOTE_RE.match(stripped)
         if quote:
+            numbers.close(indent)
             _append_styled_paragraph(document, quote.group(1), "Quote")
             index += 1
             continue
-        indent = _leading_indent(line)
         unordered = _MD_UL_RE.match(stripped)
         if unordered:
+            numbers.close(indent)
             _append_styled_paragraph(
                 document, unordered.group(1), _list_style("List Bullet", indent)
             )
@@ -513,9 +596,15 @@ def markdown_to_docx(content: str, title: str = "") -> bytes:
             continue
         ordered = _MD_OL_RE.match(stripped)
         if ordered:
-            _append_styled_paragraph(document, ordered.group(1), _list_style("List Number", indent))
+            paragraph = _append_styled_paragraph(
+                document, ordered.group(2), _list_style("List Number", indent)
+            )
+            numbers.apply(paragraph, indent, int(ordered.group(1)))
             index += 1
             continue
+        # Text right below an item still belongs to it, even without an indent.
+        if index and not lines[index - 1].strip():
+            numbers.close(indent)
         paragraph = document.add_paragraph()
         _add_inline_runs(paragraph, stripped)
         index += 1
@@ -524,18 +613,77 @@ def markdown_to_docx(content: str, title: str = "") -> bytes:
     return buffer.getvalue()
 
 
+class _ListNumbers:
+    """Give each ordered list the numbers of its Markdown source.
+
+    The items of a Word list style share one counter in the whole document. When
+    a style is used for another list than before, that list gets a numbering
+    definition of its own, which sets the counter to the right number.
+    """
+
+    def __init__(self, document: Any) -> None:
+        self._document = document
+        # Open lists from the outside in, as ``[indent, number of the last item]``.
+        self._open: list[list[int]] = []
+        # Style name -> the list that used it last, and its numbering id.
+        self._current: dict[str, tuple[list[int], int]] = {}
+        self._last_num: Any = None
+
+    def close(self, indent: int) -> None:
+        """End the lists that a block at ``indent`` is not nested in."""
+        while self._open and self._open[-1][0] >= indent:
+            self._open.pop()
+
+    def apply(self, paragraph: Any, indent: int, number: int) -> None:
+        """Number ``paragraph`` as the next item of the list at ``indent``."""
+        self.close(indent + 1)
+        if not self._open or self._open[-1][0] != indent:
+            self._open.append([indent, number - 1])
+        item_list = self._open[-1]
+        item_list[1] += 1
+        style = _style_name(paragraph)
+        current, num_id = self._current.get(style, (None, 0))
+        if current is not item_list:
+            new_id = self._define(paragraph.style, item_list[1])
+            if new_id is None:
+                return
+            num_id = new_id
+            self._current[style] = (item_list, num_id)
+        num_pr = paragraph._p.get_or_add_pPr().get_or_add_numPr()
+        num_pr.get_or_add_ilvl().val = 0
+        num_pr.get_or_add_numId().val = num_id
+
+    def _define(self, style: Any, start: int) -> int | None:
+        """Add a numbering definition that shows ``style`` from ``start``."""
+        p_pr = style.element.pPr
+        if p_pr is None or p_pr.numPr is None or p_pr.numPr.numId is None:
+            return None
+        numbering = self._document.part.numbering_part.element
+        base = numbering.num_having_numId(p_pr.numPr.numId.val)
+        if self._last_num is None:
+            num = numbering.add_num(base.abstractNumId.val)
+        else:
+            # ``add_num`` scans all ids for a free one, slow with many lists.
+            num = type(base).new(self._last_num.numId + 1, base.abstractNumId.val)
+            self._last_num.addnext(num)
+        self._last_num = num
+        num.add_lvlOverride(ilvl=0).add_startOverride(start)
+        return int(num.numId)
+
+
 def _leading_indent(line: str) -> int:
     expanded = line.replace("\t", "    ")
-    return min((len(expanded) - len(expanded.lstrip(" "))) // 2, 2)
+    return (len(expanded) - len(expanded.lstrip(" "))) // 2
 
 
 def _list_style(base: str, indent: int) -> str:
-    return base if indent <= 0 else f"{base} {indent + 1}"
+    # Word has three levels of these styles.
+    return base if indent <= 0 else f"{base} {min(indent, 2) + 1}"
 
 
 def _append_styled_paragraph(
     document: Any, text: str, style: str, *, heading_level: int | None = None
-) -> None:
+) -> Any:
     try:
         paragraph = document.add_paragraph(style=style)
     except (KeyError, ValueError):
@@ -544,13 +692,16 @@ def _append_styled_paragraph(
         else:
             paragraph = document.add_paragraph()
     _add_inline_runs(paragraph, text)
+    return paragraph
 
 
-def _append_code_block(document: Any, lines: list[str], index: int) -> int:
+def _append_code_block(document: Any, lines: list[str], index: int, fence_length: int) -> int:
     index += 1
     collected: list[str] = []
     while index < len(lines):
-        if _MD_FENCE_RE.match(lines[index].strip()):
+        # Shorter fences and lines with info strings are literal code.
+        closing = _MD_FENCE_RE.fullmatch(lines[index].strip())
+        if closing and closing.end() >= fence_length:
             index += 1
             break
         collected.append(lines[index])
@@ -560,6 +711,28 @@ def _append_code_block(document: Any, lines: list[str], index: int) -> int:
         run = paragraph.add_run(line)
         run.font.name = _CODE_FONT
     return index
+
+
+def _math_block(lines: list[str], index: int) -> list[str]:
+    r"""Lines of the display formula opened at ``index`` and closed on a later line.
+
+    They stay in one paragraph: on their own, ``- x`` would become a bullet and
+    ``\\`` an escape. A blank line or another opening delimiter first means the
+    formula is not closed.
+    """
+    opening = lines[index].strip()
+    closer = _MATH_BLOCK_CLOSERS.get(opening[:2])
+    if closer is None or closer in opening[2:]:
+        return []
+    for end in range(index + 1, len(lines)):
+        if closer in lines[end]:
+            block = [line.rstrip() for line in lines[index : end + 1]]
+            text = "\n".join(block).strip()
+            return block if _math_spans(text).get(0) == text else []
+        stripped = lines[end].strip()
+        if not stripped or stripped.startswith(opening[:2]):
+            break
+    return []
 
 
 def _append_markdown_table(document: Any, lines: list[str], index: int) -> int:
@@ -596,29 +769,30 @@ def _split_table_row(line: str) -> list[str]:
         cells.pop(0)
     if cells and not cells[-1].strip():
         cells.pop()
-    return [_unescape_md(cell.strip()) for cell in cells]
+    return [_map_outside_math(cell.strip(), _unescape_md, _unescape_math_pipes) for cell in cells]
+
+
+def _unescape_math_pipes(formula: str) -> str:
+    return re.sub(r"(\\+)\|", lambda m: "\\" * (len(m[1]) // 2) + "|", formula)
 
 
 def _unescape_md(text: str) -> str:
-    out: list[str] = []
-    i = 0
-    while i < len(text):
-        if text[i] == "\\" and i + 1 < len(text) and text[i + 1] in _ESCAPABLE:
-            out.append(text[i + 1])
-            i += 2
-        else:
-            out.append(text[i])
-            i += 1
-    return "".join(out)
+    masked, saved = _mask_escapes(text)
+    return _unmask(masked, saved)
 
 
 def _mask_escapes(text: str) -> tuple[str, deque[str]]:
-    r"""Replace ``\X`` escapes with a sentinel so markers cannot match them."""
+    r"""Replace ``\X`` escapes and formulas with a sentinel so markers cannot match them."""
+    formulas = _math_spans(text)
     out: list[str] = []
     saved: deque[str] = deque()
     i = 0
     while i < len(text):
-        if text[i] == "\\" and i + 1 < len(text) and text[i + 1] in _ESCAPABLE:
+        if i in formulas:
+            saved.append(formulas[i])
+            out.append(_MASK)
+            i += len(formulas[i])
+        elif text[i] == "\\" and i + 1 < len(text) and text[i + 1] in _ESCAPABLE:
             saved.append(text[i + 1])
             out.append(_MASK)
             i += 2

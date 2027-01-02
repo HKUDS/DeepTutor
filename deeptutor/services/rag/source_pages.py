@@ -15,6 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 SOURCE_SCHEMA_VERSION = 1
 CATALOG_FILENAME = "source_pages.json"
+# Path.glob and rglob only gained case_sensitive=False in Python 3.12.
+PDF_GLOB = "*.[pP][dD][fF]"
 # MinerU content_list mixes body text with page chrome. These are the layout
 # helpers already dropped before LightRAG indexing and exercise lookup.
 # Margin notes (aside_text) and page footnotes stay, because they carry text.
@@ -136,7 +138,10 @@ def _list_item_pieces(value: Any) -> list[str]:
 def _block_text(block: dict[str, Any]) -> str:
     """Readable text of one content_list block, including list entries."""
     pieces = [str(block.get(k) or "") for k in ("text", "content", "table_body")]
-    for name in ("image_caption", "table_caption", "table_footnote"):
+    fields = ["image_caption", "table_caption", "table_footnote"]
+    if str(block.get("code_body") or "").strip():
+        fields.extend(("code_caption", "code_body", "code_footnote"))
+    for name in fields:
         value = block.get(name) or []
         if isinstance(value, list):
             pieces.extend(str(v) for v in value)
@@ -144,6 +149,14 @@ def _block_text(block: dict[str, Any]) -> str:
             pieces.append(str(value))
     pieces.extend(_list_item_pieces(block.get("list_items")))
     return "\n".join(piece for piece in pieces if piece.strip())
+
+
+def raw_document_key(path: Path, raw_resolved: Path) -> str | None:
+    """Identify a source by its native spelling under the resolved KB raw directory."""
+    resolved = path.resolve()
+    if not resolved.is_relative_to(raw_resolved):
+        return None
+    return resolved.relative_to(raw_resolved).as_posix()
 
 
 def build_pdf_documents(path: Path, parsed: Any, kb_dir: Path) -> list[Any]:
@@ -156,11 +169,9 @@ def build_pdf_documents(path: Path, parsed: Any, kb_dir: Path) -> list[Any]:
     from llama_index.core import Document
     import pymupdf
 
-    resolved = path.resolve()
-    raw = (kb_dir / "raw").resolve()
-    if not resolved.is_relative_to(raw):
+    key = raw_document_key(path, (kb_dir / "raw").resolve())
+    if key is None:
         return []
-    key = resolved.relative_to(raw).as_posix()
     digest = source_digest(path)
     grouped: dict[int, list[str]] = {}
     furniture_pages: set[int] = set()
@@ -281,7 +292,7 @@ def legacy_page_index(
 
     raw = (kb_dir / "raw").resolve()
     candidates = (
-        sorted(raw.rglob("*.pdf")) if document_keys is None else [raw / k for k in document_keys]
+        sorted(raw.rglob(PDF_GLOB)) if document_keys is None else [raw / k for k in document_keys]
     )
     paths = [p for p in candidates if p.suffix.lower() == ".pdf" and p.is_file()]
     if not paths:

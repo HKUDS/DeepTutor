@@ -31,6 +31,7 @@ from deeptutor.plugins.registry import (
 )
 from deeptutor.plugins.transactions import serialized
 from deeptutor.services.path_service import get_path_service
+from deeptutor.utils.process import no_window_kwargs
 
 
 class PluginLifecycleError(ValueError):
@@ -396,6 +397,7 @@ def _run_command(argv: list[str], *, env: dict[str, str] | None = None) -> tuple
             text=True,
             timeout=900,
             check=False,
+            **no_window_kwargs(),
         )
     except FileNotFoundError:
         return 127, f"{argv[0]}: not found"

@@ -1,0 +1,56 @@
+name: Issue and PR State
+
+# Runs the version on the default branch, never code from a pull request.
+on:
+  issues:
+    types: [opened, reopened, labeled]
+  pull_request_target:
+    types: [opened, reopened, edited, synchronize, ready_for_review, converted_to_draft, closed]
+  release:
+    types: [published]
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Check every open issue and PR instead of recently updated ones
+        default: false
+        type: boolean
+      dry_run:
+        description: Print the changes without making them
+        default: true
+        type: boolean
+
+concurrency:
+  group: state-sync-${{ github.event.issue.number || github.event.pull_request.number || github.event_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  sync:
+    name: Sync state labels
+    runs-on: ubuntu-latest
+    # Module and type labels arrive in bursts and never change the state.
+    if: >-
+      github.event_name != 'issues' || github.event.action != 'labeled' ||
+      contains(fromJSON('["needs-triage","needs-info","ready","awaiting-release","needs-pancake"]'), github.event.label.name)
+    steps:
+      - name: Checkout trusted scripts from the default branch
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/state-sync.mjs
+            .github/scripts/workflow-states.mjs
+
+      - name: Sync states
+        run: node .github/scripts/state-sync.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FULL_SWEEP: ${{ inputs.full }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}

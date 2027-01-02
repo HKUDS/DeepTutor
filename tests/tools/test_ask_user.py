@@ -573,3 +573,76 @@ def test_a_question_whose_every_option_was_cut_off_still_reads_as_free_text() ->
 
     assert err is None and payload is not None
     assert _labels(payload.questions[0]) == ()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"multi_select": True},
+        {"multiSelect": True, "options": ["Other", " ", ["labe"]]},
+        {"multi_select": True, "options": ["A", " a "]},
+        {"allow_free_text": False, "options": []},
+    ],
+)
+async def test_ask_user_returns_incomplete_choices_to_model_before_pausing(fields: dict) -> None:
+    from deeptutor.tools.builtin import AskUserTool
+
+    result = await AskUserTool().execute(
+        questions=[
+            {"prompt": "Where did you get stuck?"},
+            {"prompt": "Which of the following formulas can you derive?", **fields},
+        ]
+    )
+
+    assert not result.success
+    assert result.pause_for_user is None
+    assert "Question #2" in result.content
+    assert "options" in result.content
+
+
+@pytest.mark.asyncio
+async def test_ask_user_can_finish_a_preview_with_choices_and_free_text() -> None:
+    from deeptutor.tools.builtin import AskUserTool
+
+    preview = build_ask_user_preview(
+        '{"questions":[{"prompt":"Which formulas?","multi_select":true'
+    )
+    assert preview is not None
+    assert preview["questions"][0]["options"] == []
+
+    result = await AskUserTool().execute(
+        questions=[
+            {"prompt": "Which formulas?", "multi_select": True, "options": ["F = ma", "p = mv"]},
+            {"prompt": "Where did you get stuck?"},
+        ]
+    )
+
+    assert result.success
+    assert result.pause_for_user is not None
+    choices, free_text = result.pause_for_user["questions"]
+    assert [option["label"] for option in choices["options"]] == ["F = ma", "p = mv"]
+    assert free_text["allow_free_text"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "下面三道题，哪些属于第 6 章（点的合成运动）？",
+        "下面四个式子，哪几个你现在能不看书画出来？（可多选）",
+        "Which of the following three examples applies?",
+    ],
+)
+async def test_implicit_choice_count_is_checked_on_completed_cards(prompt):
+    from deeptutor.tools.builtin import AskUserTool
+
+    tool = AskUserTool()
+    for options in ([], ["A", "B", "a"]):
+        result = await tool.execute(questions=[{"prompt": prompt, "options": options}])
+        assert not result.success and result.pause_for_user is None
+        assert "options" in result.content
+    complete = await tool.execute(questions=[{"prompt": prompt, "options": ["A", "B", "C", "D"]}])
+    assert complete.pause_for_user
+    free = await tool.execute(question="你如何比较这三个方法？")
+    assert free.pause_for_user

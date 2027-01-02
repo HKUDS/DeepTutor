@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import importlib
 from pathlib import Path
+from threading import Event
 
 import pytest
 
@@ -627,3 +629,251 @@ def test_quiz_results_keep_a_judged_result(store: SQLiteSessionStore) -> None:
     assert by_id["q2"]["result"] == "partial"
     # Ungraded is not wrong; partial still counts as needing work.
     assert asyncio.run(store.question_bank_stats())["wrong"] == 1
+
+
+def test_quiz_summary_and_retry_keep_judgment_on_its_own_submission(
+    store: SQLiteSessionStore,
+) -> None:
+    session = asyncio.run(store.create_session())
+    sid = session["id"]
+    answer = {
+        **_quiz_answers()[0],
+        "question_type": "fill_in_blank",
+        "options": {},
+        "correct_answer": "x=3; y=4",
+        "user_answer": "y=3; 4",
+        "is_correct": False,
+        "result": "incorrect",
+    }
+    turn_id = "quiz-attempt"
+
+    def stored():
+        row = asyncio.run(store.find_notebook_entry(sid, answer["question_id"], turn_id))
+        assert row is not None
+        return row
+
+    with TestClient(_build_app(store)) as client:
+
+        def summarize(result):
+            response = client.post(
+                f"/api/sessions/{sid}/quiz-results",
+                json={"turn_id": turn_id, "answers": [{**answer, "result": result}]},
+            )
+            assert response.status_code == 200
+            return response.json()["content"]
+
+        summarize("incorrect")
+        entry_id = stored()["id"]
+        unsure = {"final": False, "result": "ungraded"}
+        asyncio.run(
+            store.update_notebook_entry(
+                entry_id, {"ai_judgment": "Cannot determine the binding.", "ai_verdict": unsure}
+            )
+        )
+        assert "(Not graded)" in summarize("ungraded")
+        entry = stored()
+        assert entry["result"] == "ungraded"
+        assert entry["ai_judgment"] == "Cannot determine the binding."
+        assert entry["ai_verdict"] == unsure
+
+        final = {"final": True, "result": "incorrect"}
+        asyncio.run(
+            store.update_notebook_entry(
+                entry_id,
+                {
+                    "ai_judgment": "The previous answer is incorrect.",
+                    "ai_verdict": final,
+                    "result": "incorrect",
+                    "is_correct": False,
+                },
+            )
+        )
+        summarize("ungraded")
+        assert stored()["result"] == "incorrect"
+        assert stored()["ai_verdict"] == final
+
+        asyncio.run(
+            store.upsert_notebook_entries(
+                sid,
+                [
+                    {
+                        **answer,
+                        "turn_id": turn_id,
+                        "user_answer": "x=3; 4",
+                        "user_answer_images": [],
+                        "result": "ungraded",
+                    }
+                ],
+            )
+        )
+        reloaded = stored()
+        assert reloaded["id"] == entry_id
+        assert reloaded["user_answer"] == "x=3; 4"
+        assert reloaded["result"] == "ungraded"
+        assert not reloaded["ai_judgment"]
+        assert reloaded["ai_verdict"] is None
+
+
+@pytest.mark.parametrize("feedback_first", [True, False])
+@pytest.mark.parametrize("with_verdict", [True, False])
+def test_quiz_feedback_cannot_replace_final_grade_on_reload(
+    store: SQLiteSessionStore, feedback_first: bool, with_verdict: bool
+) -> None:
+    session = asyncio.run(store.create_session())
+    sid = session["id"]
+    answer = {
+        **_quiz_answers()[0],
+        "turn_id": "quiz-attempt",
+        "user_answer": "x=3; 4",
+        "is_correct": False,
+        "result": "ungraded",
+    }
+    asyncio.run(store.upsert_notebook_entries(sid, [answer]))
+    entry = asyncio.run(store.find_notebook_entry(sid, answer["question_id"], answer["turn_id"]))
+    assert entry is not None
+    entry_id = entry["id"]
+    final = {
+        "ai_judgment": "Earlier final feedback.",
+        "ai_verdict": {"final": True, "result": "correct"},
+        "result": "correct",
+    }
+    feedback: dict[str, object] = {"ai_judgment": "The re-judge could not decide."}
+    if with_verdict:
+        feedback["ai_verdict"] = {"final": False, "result": "ungraded"}
+
+    ordered_updates = (feedback, final) if feedback_first else (final, feedback)
+    with TestClient(_build_app(store)) as client:
+        for update in ordered_updates:
+            response = client.patch(f"/api/question-notebook/entries/{entry_id}", json=update)
+            assert response.status_code == 200
+
+    reopened = SQLiteSessionStore(db_path=store.db_path)
+    asyncio.run(reopened.upsert_notebook_entries(sid, [answer]))
+    restored = asyncio.run(reopened.get_notebook_entry(entry_id))
+    assert restored is not None
+    assert restored["result"] == "correct"
+    assert restored["is_correct"] is True
+    assert restored["ai_verdict"] == final["ai_verdict"]
+    assert restored["ai_judgment"] == final["ai_judgment"]
+
+    asyncio.run(
+        reopened.upsert_notebook_entries(
+            sid,
+            [
+                {
+                    **answer,
+                    "user_answer": "y=3; 4",
+                    "user_answer_images": [],
+                }
+            ],
+        )
+    )
+    retried = asyncio.run(SQLiteSessionStore(db_path=store.db_path).get_notebook_entry(entry_id))
+    assert retried is not None
+    assert retried["user_answer"] == "y=3; 4"
+    assert retried["result"] == "ungraded"
+    assert retried["ai_verdict"] is None
+    assert retried["ai_judgment"] == ""
+
+
+@pytest.mark.parametrize("retry", ["changed", "same", "image", "a-b-a"])
+def test_quiz_attempt_rejects_late_judgment_after_retry(
+    store: SQLiteSessionStore, retry: str
+) -> None:
+    sid = asyncio.run(store.create_session())["id"]
+    answer = {
+        **_quiz_answers()[0],
+        "session_id": sid,
+        "turn_id": "quiz-turn",
+        "question_type": "fill_in_blank",
+        "user_answer": "x=3; 4",
+        "user_answer_images": [],
+        "start_quiz_attempt": True,
+        "is_correct": False,
+        "result": "ungraded",
+    }
+    notebook = "/api/question-notebook/entries"
+    summary = f"/api/sessions/{sid}/quiz-results"
+    with TestClient(_build_app(store)) as client:
+        first = client.post(f"{notebook}/upsert", json=answer)
+        assert first.status_code == 200
+        first = first.json()
+        first_token = first["quiz_attempt_id"]
+        path = f"{notebook}/{first['id']}"
+        old = {
+            "quiz_attempt_id": first_token,
+            "ai_judgment": "First answer was correct.",
+            "ai_verdict": {"final": True, "result": "correct"},
+            "result": "correct",
+        }
+        assert client.patch(path, json=old).status_code == 200
+        next_answer = {**answer}
+        if retry in {"changed", "a-b-a"}:
+            next_answer["user_answer"] = "y=3; 4"
+        if retry == "image":
+            next_answer["user_answer_images"] = [
+                {
+                    "id": "new-image",
+                    "filename": "answer.png",
+                    "mime_type": "image/png",
+                    "base64": base64.b64encode(b"new answer image").decode("ascii"),
+                }
+            ]
+
+        release = Event()
+
+        def late_patch():
+            assert release.wait(timeout=10)
+            return client.patch(path, json=old)
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            late = pool.submit(late_patch)
+            try:
+                response = client.post(f"{notebook}/upsert", json=next_answer)
+                assert response.status_code == 200
+                current = response.json()
+                if retry == "a-b-a":
+                    second_token = current["quiz_attempt_id"]
+                    response = client.post(f"{notebook}/upsert", json=answer)
+                    assert response.status_code == 200
+                    current = response.json()
+                    assert current["quiz_attempt_id"] != second_token
+            finally:
+                release.set()
+            assert late.result(timeout=10).status_code == 409
+
+        token = current["quiz_attempt_id"]
+        assert token != first_token
+        assert current["id"] == first["id"]
+        assert current["ai_verdict"] is None
+        assert client.patch(path, json={"ai_judgment": "old-client result"}).status_code == 409
+        for patch in ({"bookmarked": True}, {"followup_session_id": "follow-up"}):
+            assert client.patch(path, json=patch).status_code == 200
+        response = client.post(summary, json={"turn_id": "quiz-turn", "answers": [answer]})
+        assert response.status_code == 200
+        assert response.json()["notebook_count"] == 0
+        reloaded = asyncio.run(
+            SQLiteSessionStore(db_path=store.db_path).get_notebook_entry(first["id"])
+        )
+        assert reloaded is not None
+        assert reloaded["quiz_attempt_id"] == token
+        assert reloaded["user_answer"] == current["user_answer"]
+        assert reloaded["user_answer_images"] == current["user_answer_images"]
+        assert reloaded["result"] == "ungraded"
+        assert reloaded["ai_judgment"] == ""
+        assert reloaded["bookmarked"] is True
+        assert reloaded["followup_session_id"] == "follow-up"
+        assert client.patch(path, json={**old, "quiz_attempt_id": token}).status_code == 200
+        assert (
+            client.patch(
+                path,
+                json={
+                    "quiz_attempt_id": token,
+                    "ai_judgment": "Could not reassess.",
+                    "ai_verdict": {"final": False, "result": "ungraded"},
+                },
+            ).status_code
+            == 200
+        )
+        assert client.get(path).json()["result"] == "correct"
+        assert client.get(path).json()["ai_judgment"] == old["ai_judgment"]

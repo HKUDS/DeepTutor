@@ -27,10 +27,17 @@ from deeptutor.services.rag.index_versioning import (
 )
 
 from . import ingestion, retrievers, vector_store
-from .config import should_show_progress, vector_index_config_from_settings
+from .config import (
+    VECTOR_PROFILE,
+    retrieval_config_from_settings,
+    should_show_progress,
+    vector_index_config_from_settings,
+)
 
 _EMBEDDING_CHECKPOINT_SOURCE_LIMIT = 16
 _EMBEDDING_CHECKPOINT_INTERVAL_SECONDS = 30.0
+_EMBEDDING_WINDOW_CHAR_LIMIT = 64_000
+_EMBEDDING_WINDOW_DOC_LIMIT = 64
 
 # Candidate top-k for the persisted BM25 sidecar. The sidecar is a retrieval
 # accelerator only: it is rebuilt from the docstore when missing, so checkpoints
@@ -58,6 +65,14 @@ class ResumeCandidate:
     storage_dir: Path
     completed_keys: frozenset[str]
     index: Any
+
+
+@dataclass(frozen=True)
+class FaissPruneResult:
+    status: str  # "pruned" | "not_found" | "unsupported"
+    removed_nodes: int = 0
+    remaining_nodes: int = 0
+    dimension: int | None = None
 
 
 _EMPTY_VERSION_MARKERS = frozenset({"meta.json", ".building.json"})
@@ -103,6 +118,26 @@ def _read_embedding_checkpoint(storage_dir: Path) -> dict[str, Any] | None:
     ):
         return None
     return payload
+
+
+def _active_params_fingerprint() -> str | None:
+    from .indexing_params import active_params
+
+    params = active_params()
+    return params.fingerprint() if params is not None else None
+
+
+def _checkpoint_params_match(payload: dict[str, Any]) -> bool:
+    """Refuse to resume a candidate chunked with different indexing params.
+
+    Checkpoints written before per-KB parameters existed carry no fingerprint
+    and keep their historical (resumable) behavior.
+    """
+    stored = payload.get("indexing_params")
+    if stored is None:
+        return True
+    current = _active_params_fingerprint()
+    return current is None or stored == current
 
 
 def _is_unpublished_building_dir(storage_dir: Path) -> bool:
@@ -162,6 +197,8 @@ def resolve_resumable_rebuild_dir(
     expected_signature = signature.hash() if signature is not None else None
     if payload.get("signature") != expected_signature:
         return None
+    if not _checkpoint_params_match(payload):
+        return None
     sources = payload["sources"]
     if set(sources) != set(source_records):
         return None
@@ -209,6 +246,8 @@ def _resume_candidate(
         return None
     payload = _read_embedding_checkpoint(storage_dir)
     if payload is None:
+        return None
+    if not _checkpoint_params_match(payload):
         return None
     if set(payload["sources"]) != set(source_records):
         return None
@@ -327,6 +366,7 @@ def _write_embedding_snapshot(
                 "provider": "llamaindex",
                 "action": "rebuild",
                 "signature": signature.hash() if signature is not None else None,
+                "indexing_params": _active_params_fingerprint(),
                 "sources": {
                     key: {
                         "path": str(record.path),
@@ -368,6 +408,10 @@ def _persist_bm25_sidecar(index: Any, storage_dir: Path, *, record_snapshot: boo
     the query path rebuilds from the docstore instead of serving a stale corpus.
     """
     target = storage_dir / retrievers.BM25_PERSIST_DIRNAME
+    if retrieval_config_from_settings().profile == VECTOR_PROFILE:
+        _discard_sidecar_debris(storage_dir, target)
+        shutil.rmtree(target, ignore_errors=True)
+        return False
     try:
         _discard_sidecar_debris(storage_dir, target)
         staging = Path(tempfile.mkdtemp(prefix=".bm25-sidecar-", dir=storage_dir))
@@ -434,6 +478,89 @@ def _persist_bm25_sidecar(index: Any, storage_dir: Path, *, record_snapshot: boo
         shutil.rmtree(staging, ignore_errors=True)
 
 
+@dataclass(frozen=True)
+class _SourceWorkItem:
+    key: str
+    documents: list[Any]
+    text_docs: int
+    text_chars: int
+
+
+def _source_text_budget(document_group: list[Any]) -> tuple[int, int]:
+    """Return heuristic ``(text_doc_count, text_chars)`` for non-preembedded docs."""
+    text_docs = 0
+    text_chars = 0
+    for document in document_group:
+        if ingestion._has_precomputed_embedding(document):
+            continue
+        text_docs += 1
+        text = getattr(document, "text", None)
+        if isinstance(text, str):
+            text_chars += len(text)
+            continue
+        get_content = getattr(document, "get_content", None)
+        if callable(get_content):
+            try:
+                text_chars += len(str(get_content()))
+                continue
+            except Exception:
+                pass
+        # Conservatively isolate sources whose text length cannot be inspected.
+        return 0, _EMBEDDING_WINDOW_CHAR_LIMIT + 1
+    return text_docs, text_chars
+
+
+def _take_embedding_window(
+    items: list[_SourceWorkItem],
+    cursor: int,
+    *,
+    has_completed_checkpoint: bool,
+    max_sources: int,
+) -> tuple[list[_SourceWorkItem], int]:
+    """Select the next bounded cross-file embedding window starting at ``cursor``."""
+    first = items[cursor]
+    if not has_completed_checkpoint or max_sources <= 1:
+        return [first], cursor + 1
+
+    window = [first]
+    window_docs = first.text_docs
+    window_chars = first.text_chars
+    end = cursor + 1
+    while end < len(items) and len(window) < max_sources:
+        candidate = items[end]
+        if (
+            window_docs + candidate.text_docs > _EMBEDDING_WINDOW_DOC_LIMIT
+            or window_chars + candidate.text_chars > _EMBEDDING_WINDOW_CHAR_LIMIT
+        ):
+            break
+        window.append(candidate)
+        window_docs += candidate.text_docs
+        window_chars += candidate.text_chars
+        end += 1
+    return window, end
+
+
+def _indexed_window_keys(
+    nodes: list[Any],
+    window_keys: list[str],
+    source_records: dict[str, EmbeddingSourceRecord],
+) -> list[str]:
+    """Return window keys that emitted at least one docstore node with ``file_path``."""
+    raw_paths: set[str] = set()
+    for node in nodes:
+        metadata = getattr(node, "metadata", None)
+        file_path = metadata.get("file_path") if isinstance(metadata, dict) else None
+        if isinstance(file_path, str) and file_path:
+            raw_paths.add(file_path)
+    indexed_paths: set[str] = set()
+    for file_path in raw_paths:
+        try:
+            indexed_paths.add(str(Path(file_path).resolve()))
+        except OSError:
+            continue
+    return [key for key in window_keys if str(source_records[key].path.resolve()) in indexed_paths]
+
+
 def create_resumable_index(
     documents: list[Any],
     storage_dir: Path,
@@ -443,7 +570,7 @@ def create_resumable_index(
     show_progress: bool | None = None,
     checkpoint_callback: Callable[[Path, bool], None] | None = None,
 ) -> int:
-    """Embed sources individually and persist bounded batches as restart checkpoints."""
+    """Embed bounded source windows together and persist restart checkpoints."""
     if show_progress is None:
         show_progress = should_show_progress()
     if (storage_dir / "meta.json").exists():
@@ -460,35 +587,63 @@ def create_resumable_index(
         for key in sorted(completed_keys):
             checkpoint_callback(source_records[key].path, True)
 
-    remaining = [(key, group) for key, group in grouped.items() if key not in completed_keys]
+    remaining_items = [
+        _SourceWorkItem(
+            key=key,
+            documents=group,
+            text_docs=budget[0],
+            text_chars=budget[1],
+        )
+        for key, group in grouped.items()
+        if key not in completed_keys
+        for budget in (_source_text_budget(group),)
+    ]
     checkpoint_keys: list[str] = []
     checkpoint_documents: list[Any] = []
     checkpointed_at = time.monotonic()
-    for position, (key, document_group) in enumerate(remaining, start=1):
-        nodes = ingestion.documents_to_nodes(document_group, show_progress=show_progress)
-        if index is None:
-            storage_context = vector_store.storage_context_for_nodes(
-                nodes, vector_index_config_from_settings()
+    cursor = 0
+    while cursor < len(remaining_items):
+        max_sources = max(1, _EMBEDDING_CHECKPOINT_SOURCE_LIMIT - len(checkpoint_keys))
+        window, cursor = _take_embedding_window(
+            remaining_items,
+            cursor,
+            has_completed_checkpoint=bool(completed_keys),
+            max_sources=max_sources,
+        )
+        window_keys = [item.key for item in window]
+        window_documents = [doc for item in window for doc in item.documents]
+
+        nodes = ingestion.documents_to_nodes(window_documents, show_progress=show_progress)
+        indexed_keys = _indexed_window_keys(nodes, window_keys, source_records)
+        if nodes:
+            if index is None:
+                storage_context = vector_store.storage_context_for_nodes(
+                    nodes, vector_index_config_from_settings()
+                )
+                index = VectorStoreIndex(
+                    nodes=nodes,
+                    storage_context=storage_context,
+                    show_progress=show_progress,
+                    embed_model=ingestion.current_embedding(),
+                )
+            else:
+                index.insert_nodes(nodes)
+        if indexed_keys:
+            indexed_key_set = set(indexed_keys)
+            completed_keys.update(indexed_keys)
+            checkpoint_keys.extend(indexed_keys)
+            checkpoint_documents.extend(
+                doc for item in window if item.key in indexed_key_set for doc in item.documents
             )
-            index = VectorStoreIndex(
-                nodes=nodes,
-                storage_context=storage_context,
-                show_progress=show_progress,
-                embed_model=ingestion.current_embedding(),
-            )
-        else:
-            index.insert_nodes(nodes)
-        completed_keys.add(key)
-        checkpoint_keys.append(key)
-        checkpoint_documents.extend(document_group)
+
         # A new rebuild gets an early restart point; a resumed one already has it.
         checkpoint_due = (
             len(completed_keys) == 1
-            or position == len(remaining)
+            or cursor == len(remaining_items)
             or len(checkpoint_keys) >= _EMBEDDING_CHECKPOINT_SOURCE_LIMIT
             or time.monotonic() - checkpointed_at >= _EMBEDDING_CHECKPOINT_INTERVAL_SECONDS
         )
-        if not checkpoint_due:
+        if not checkpoint_due or not checkpoint_keys or index is None:
             continue
 
         _write_embedding_snapshot(
@@ -506,7 +661,12 @@ def create_resumable_index(
         checkpoint_documents.clear()
         checkpointed_at = time.monotonic()
     if index is not None:
-        if not remaining and retrievers.has_complete_bm25_sidecar(index, storage_dir):
+        # A Vector rebuild must remove a previously complete Hybrid sidecar.
+        if (
+            not remaining_items
+            and retrieval_config_from_settings().profile != VECTOR_PROFILE
+            and retrievers.has_complete_bm25_sidecar(index, storage_dir)
+        ):
             _discard_sidecar_debris(storage_dir, storage_dir / retrievers.BM25_PERSIST_DIRNAME)
         else:
             _persist_bm25_sidecar(index, storage_dir, record_snapshot=True)
@@ -687,9 +847,9 @@ def _freshness_token(storage_dir: Path) -> tuple[int, ...]:
     return tuple(token)
 
 
-def _load_validated_index(storage_dir: Path) -> Any:
-    """Load an index once and validate its embeddings (cache-miss path)."""
-    index = vector_store.load_index(storage_dir)
+def _load_validated_index(storage_dir: Path, **load_options: Any) -> Any:
+    """Load once and validate the persisted embeddings before retrieval."""
+    index = vector_store.load_index(storage_dir, **load_options)
     _validate_persisted_embeddings(index, storage_dir)
     return index
 
@@ -765,10 +925,264 @@ def delete_kb_dir(kb_dir: Path) -> bool:
     return False
 
 
+def _document_matcher(
+    file_name: str, raw_resolved: Path, ref_doc_info_map: dict[str, Any]
+) -> tuple[str, Callable[[Any, str | None], bool]]:
+    """Use the retrieval identity, including metadata from the source relationship."""
+    target_rel = retrievers.requested_document_key(file_name, raw_resolved) or ""
+    target_name = Path(target_rel).name
+
+    def matches(node: Any, ref_doc_id: str | None) -> bool:
+        meta = node.metadata if isinstance(getattr(node, "metadata", None), dict) else {}
+        ref_info = ref_doc_info_map.get(ref_doc_id) if ref_doc_id is not None else None
+        ref_meta = (
+            ref_info.metadata if isinstance(getattr(ref_info, "metadata", None), dict) else {}
+        )
+        effective = {**ref_meta, **meta}
+        key, path = effective.get("document_key"), effective.get("file_path")
+        if key or path:
+            # A legacy path with a different filename cannot be this document.
+            if not key and isinstance(path, str) and Path(path).name != target_name:
+                return False
+            return retrievers.document_key_for_node(effective, raw_resolved) == target_rel
+        return "/" not in target_rel and str(effective.get("file_name") or "") == target_rel
+
+    return target_rel, matches
+
+
+def _ordered_flat_positions(
+    nodes_dict: Any, ntotal: int, docs: dict[str, Any]
+) -> list[tuple[int, str]] | None:
+    """Validate and return ``[(faiss_pos, node_id), ...]`` covering ``0..ntotal-1``."""
+    if not isinstance(nodes_dict, dict) or len(nodes_dict) != ntotal:
+        return None
+    ordered: list[tuple[int, str]] = []
+    for raw_pos, node_id in nodes_dict.items():
+        try:
+            pos = int(raw_pos)
+        except (TypeError, ValueError):
+            return None
+        if (
+            str(pos) != str(raw_pos)
+            or pos < 0
+            or pos >= ntotal
+            or not isinstance(node_id, str)
+            or node_id not in docs
+        ):
+            return None
+        ordered.append((pos, node_id))
+    ordered.sort(key=lambda item: item[0])
+    return ordered if [pos for pos, _ in ordered] == list(range(ntotal)) else None
+
+
+def _copy_pruned_source_pages(existing_storage: Path, candidate_dir: Path, target_rel: str) -> None:
+    source_catalog = existing_storage / "source_pages.json"
+    if not source_catalog.is_file():
+        return
+    try:
+        payload = json.loads(source_catalog.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(payload, dict) or not isinstance(payload.get("pages"), list):
+        return
+    surviving = [
+        page
+        for page in payload["pages"]
+        if not (
+            isinstance(page, dict)
+            and isinstance(page.get("document_key"), str)
+            and page["document_key"] == target_rel
+        )
+    ]
+    if surviving:
+        atomic_write_json(candidate_dir / "source_pages.json", {**payload, "pages": surviving})
+
+
+def _has_retrieval_hit(index: Any, embedding: list[float]) -> bool:
+    from llama_index.core.schema import QueryBundle
+
+    probe = QueryBundle(query_str="", embedding=embedding)
+    return bool(index.as_retriever(similarity_top_k=1).retrieve(probe))
+
+
+def _validate_pruned_candidate(
+    candidate_dir: Path,
+    *,
+    expected_nodes_dict: dict[str, str],
+    dimension: int,
+    bm25_persisted: bool,
+) -> None:
+    """Reload ``candidate_dir`` once and verify geometry, mappings, and retrieval."""
+    from llama_index.core.embeddings import MockEmbedding
+
+    reloaded = _load_validated_index(candidate_dir, embed_model=MockEmbedding(embed_dim=dimension))
+    client = getattr(reloaded.vector_store, "client", None)
+    expected_count = len(expected_nodes_dict)
+    if (
+        client is None
+        or int(getattr(client, "d", 0)) != dimension
+        or int(getattr(client, "ntotal", -1)) != expected_count
+        or len(reloaded.docstore.docs) != expected_count
+        or dict(reloaded.index_struct.nodes_dict) != expected_nodes_dict
+    ):
+        raise ValueError("Pruned FAISS candidate failed structural verification.")
+
+    probe = (
+        client.reconstruct(0).tolist() if expected_count else [1.0] + [0.0] * max(0, dimension - 1)
+    )
+    if _has_retrieval_hit(reloaded, probe) != bool(expected_count):
+        raise ValueError("Pruned FAISS candidate failed retrieval verification.")
+    if (
+        expected_count
+        and bm25_persisted
+        and (
+            not retrievers.has_complete_bm25_sidecar(reloaded, candidate_dir)
+            or retrievers.build_bm25_retriever(reloaded, candidate_dir, top_k=1) is None
+        )
+    ):
+        raise ValueError("Pruned BM25 sidecar failed verification.")
+
+
+def _unreadable_prune_source(storage_dir: Path, exc: Exception) -> FaissPruneResult:
+    logger.warning("Cannot read source index at %s for document pruning: %s", storage_dir, exc)
+    return FaissPruneResult(status="unsupported")
+
+
+def can_prune_faiss(storage_dir: Path) -> bool:
+    """Check prerequisites before staging. The loaded index must still be flat."""
+    return (
+        (storage_dir / "docstore.json").is_file()
+        and (storage_dir / "index_store.json").is_file()
+        and vector_store.detect_backend(storage_dir) == vector_store.BACKEND_FAISS
+        and vector_store.faiss_available()
+    )
+
+
+def prune_faiss_flat_document(
+    existing_storage: Path,
+    candidate_dir: Path,
+    raw_dir: Path,
+    file_name: str,
+) -> FaissPruneResult:
+    """Rebuild a flat FAISS ``IndexFlatIP`` version without ``file_name``'s vectors."""
+    existing_storage, candidate_dir = Path(existing_storage), Path(candidate_dir)
+    if (candidate_dir / "meta.json").exists():
+        raise ValueError(f"Refusing to modify published index: {candidate_dir}")
+    if not can_prune_faiss(existing_storage):
+        return FaissPruneResult(status="unsupported")
+
+    import faiss
+    from llama_index.core.data_structs.data_structs import IndexDict
+    from llama_index.core.embeddings import MockEmbedding
+    import numpy as np
+
+    # LlamaIndex decodes persisted mappings both on load and on docstore access.
+    source_decode_errors = (AttributeError, KeyError, TypeError, ValueError)
+    try:
+        index = vector_store.load_index(existing_storage, embed_model=MockEmbedding(embed_dim=1))
+    except (*source_decode_errors, OSError, vector_store.FaissIndexReadError) as exc:
+        return _unreadable_prune_source(existing_storage, exc)
+    client = getattr(index.vector_store, "client", None)
+    if type(client) is not faiss.IndexFlatIP or int(client.d) <= 0:
+        return FaissPruneResult(status="unsupported")
+
+    dimension, ntotal = int(client.d), int(client.ntotal)
+    if ntotal == 0:
+        return FaissPruneResult(status="not_found", dimension=dimension)
+
+    index_struct = getattr(index, "index_struct", None)
+    try:
+        docstore = index.docstore
+        docs = docstore.docs
+        ref_doc_info = docstore.get_all_ref_doc_info()
+    except source_decode_errors as exc:
+        return _unreadable_prune_source(existing_storage, exc)
+    ordered = (
+        _ordered_flat_positions(getattr(index_struct, "nodes_dict", None), ntotal, docs)
+        if index_struct is not None and isinstance(docs, dict)
+        else None
+    )
+    if ordered is None:
+        return FaissPruneResult(status="unsupported")
+
+    target_rel, matches = _document_matcher(file_name, Path(raw_dir).resolve(), ref_doc_info or {})
+    if not target_rel:
+        return FaissPruneResult(status="not_found", remaining_nodes=ntotal, dimension=dimension)
+
+    kept_positions: list[int] = []
+    kept_node_ids: list[str] = []
+    kept_ref_ids: set[str] = set()
+    for pos, node_id in ordered:
+        node = docs[node_id]
+        # BaseNode accepts lists in relationships, but SOURCE must be a single node.
+        try:
+            ref_doc_id = node.ref_doc_id
+        except source_decode_errors as exc:
+            return _unreadable_prune_source(existing_storage, exc)
+        if not matches(node, ref_doc_id):
+            kept_positions.append(pos)
+            kept_node_ids.append(node_id)
+            if isinstance(ref_doc_id, str):
+                kept_ref_ids.add(ref_doc_id)
+    removed_count = ntotal - len(kept_node_ids)
+    if removed_count == 0:
+        return FaissPruneResult(status="not_found", remaining_nodes=ntotal, dimension=dimension)
+
+    kept_nodes = [docs[node_id] for node_id in kept_node_ids]
+    try:
+        kept_hashes = {ref_id: docstore.get_document_hash(ref_id) for ref_id in kept_ref_ids}
+    except source_decode_errors as exc:
+        return _unreadable_prune_source(existing_storage, exc)
+
+    context = vector_store.new_faiss_storage_context(dimension)
+    if context is None:
+        return FaissPruneResult(status="unsupported")
+    if kept_positions:
+        # Copy stored vectors directly, without re-embedding or renormalizing.
+        vectors = client.reconstruct_n(0, ntotal)[kept_positions]
+        context.vector_store.client.add(np.ascontiguousarray(vectors, dtype="float32"))
+        context.docstore.add_documents(kept_nodes)
+    for ref_id, doc_hash in kept_hashes.items():
+        if doc_hash is not None:
+            context.docstore.set_document_hash(ref_id, doc_hash)
+
+    expected_nodes_dict = {str(i): node_id for i, node_id in enumerate(kept_node_ids)}
+    new_index_struct = IndexDict(
+        index_id=index_struct.index_id, summary=getattr(index_struct, "summary", None)
+    )
+    new_index_struct.nodes_dict = dict(expected_nodes_dict)
+    context.index_store.add_index_struct(new_index_struct)
+
+    candidate_dir.mkdir(parents=True, exist_ok=True)
+    context.persist(persist_dir=str(candidate_dir))
+    _copy_pruned_source_pages(existing_storage, candidate_dir, target_rel)
+
+    bm25_persisted = False
+    if kept_node_ids:
+        in_memory_index = VectorStoreIndex(
+            index_struct=new_index_struct,
+            storage_context=context,
+            embed_model=MockEmbedding(embed_dim=dimension),
+        )
+        bm25_persisted = _persist_bm25_sidecar(in_memory_index, candidate_dir, record_snapshot=True)
+
+    _validate_pruned_candidate(
+        candidate_dir,
+        expected_nodes_dict=expected_nodes_dict,
+        dimension=dimension,
+        bm25_persisted=bm25_persisted,
+    )
+    return FaissPruneResult(
+        status="pruned",
+        removed_nodes=removed_count,
+        remaining_nodes=len(kept_node_ids),
+        dimension=dimension,
+    )
+
+
 def verify_persisted_index(storage_dir: Path) -> int | None:
     """Verify retrieval and return the persisted default vector width if uniform."""
-    index = vector_store.load_index(storage_dir)
-    _validate_persisted_embeddings(index, storage_dir)
+    index = _load_validated_index(storage_dir)
     if not index.docstore.docs:
         raise ValueError("Persisted index contains no retrievable nodes.")
     if not getattr(index, "index_struct", None):
@@ -781,11 +1195,7 @@ def verify_persisted_index(storage_dir: Path) -> int | None:
         if client is None or not getattr(client, "ntotal", 0):
             raise ValueError("Persisted index contains no embedding vectors.")
         sample = client.reconstruct(0).tolist()
-    from llama_index.core.schema import QueryBundle
-
-    if not index.as_retriever(similarity_top_k=1).retrieve(
-        QueryBundle(query_str="", embedding=sample)
-    ):
+    if not _has_retrieval_hit(index, sample):
         raise ValueError("Persisted index failed a retrieval probe with a stored vector.")
 
     default_store = index.vector_store

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+import tempfile
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import FileResponse
@@ -14,8 +15,10 @@ from deeptutor.api.desktop_files import (
     desktop_file_headers,
     desktop_file_request,
 )
-from deeptutor.api.routers.auth import require_auth
+from deeptutor.api.routers.auth import require_admin, require_auth
 from deeptutor.api.routers.render_storage import router as render_storage_router
+from deeptutor.multi_user.context import get_current_user
+from deeptutor.multi_user.learning_access import current_learning_policy
 from deeptutor.multi_user.partner_access import visible_partners
 from deeptutor.multi_user.paths import user_context
 from deeptutor.services.auth import TokenPayload
@@ -24,12 +27,56 @@ from deeptutor.services.workspace import (
     WorkspaceItem,
     get_content_workspace_service,
 )
+from deeptutor.services.workspace.activity import run_workspace_operation
 from deeptutor.services.workspace.models import MAX_WORKSPACE_INSTRUCTIONS_CHARS
+from deeptutor.services.workspace.public import (
+    public_data_operation,
+    public_workspace_error,
+    public_workspace_row,
+)
 from deeptutor.services.workspace.resources import WorkspaceResources
 
 settings_router = APIRouter()
 files_router = APIRouter()
-files_router.include_router(render_storage_router)
+files_router.include_router(render_storage_router, dependencies=[Depends(require_admin)])
+
+
+def _capabilities() -> dict[str, bool]:
+    admin = get_current_user().is_admin
+    policy = current_learning_policy()
+    return {
+        "manage_storage": admin,
+        "manage_files": admin,
+        "manage_resources": policy is None,
+        "manage_workspaces": policy is None
+        or "chat" in (policy.get("allowed_surfaces") or ["chat", "reading"]),
+    }
+
+
+def _require_storage_access() -> None:
+    if not get_current_user().is_admin:
+        raise HTTPException(
+            status_code=403, detail="Workspace storage is managed by administrators."
+        )
+
+
+def _require_workspace_edit(*, resources: bool = False) -> None:
+    capabilities = _capabilities()
+    if not capabilities["manage_workspaces"]:
+        raise HTTPException(
+            status_code=403, detail="Workspace editing is unavailable for this account."
+        )
+    if resources and not capabilities["manage_resources"]:
+        raise HTTPException(
+            status_code=403, detail="Workspace resources are managed by the guardian."
+        )
+
+
+def _require_resource_access() -> None:
+    if not _capabilities()["manage_resources"]:
+        raise HTTPException(
+            status_code=403, detail="Workspace resources are managed by the guardian."
+        )
 
 
 @settings_router.get("/folders")
@@ -37,6 +84,7 @@ async def list_server_folders(path: str = "") -> dict:
     """Return folders available to the authenticated workspace picker."""
     from deeptutor.services.workspace.folders import browse_folders
 
+    _require_storage_access()
     try:
         return await asyncio.to_thread(browse_folders, get_content_workspace_service(), path)
     except WorkspaceError as exc:
@@ -76,12 +124,11 @@ class KnowledgeMovePayload(BaseModel):
 
 async def _data_operation(function, *args, **kwargs):
     _assert_migration_access()
-    task = asyncio.create_task(asyncio.to_thread(function, *args, **kwargs))
-    task.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
     try:
-        return await asyncio.shield(task)
+        result = await run_workspace_operation(asyncio.to_thread(function, *args, **kwargs))
+        return public_data_operation(result)
     except (WorkspaceError, OSError, ValueError) as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        raise HTTPException(status_code=409, detail=public_workspace_error(exc)) from exc
 
 
 @settings_router.post("/knowledge-bases/preview-move")
@@ -99,8 +146,6 @@ async def move_knowledge_base(payload: KnowledgeMovePayload) -> dict:
 
 
 def _assert_migration_access():
-    from deeptutor.multi_user.learning_access import current_learning_policy
-
     if current_learning_policy() is not None:
         raise HTTPException(
             status_code=403,
@@ -158,7 +203,7 @@ async def workspace_data_operations() -> dict:
     _assert_migration_access()
     from deeptutor.services.workspace.data_migration import operations
 
-    return {"operations": await asyncio.to_thread(operations)}
+    return public_data_operation({"operations": await asyncio.to_thread(operations)})
 
 
 @settings_router.post("/data/operations/{operation_id}/recover")
@@ -180,12 +225,104 @@ async def download_workspace_export(operation_id: str) -> FileResponse:
             filename=f"deeptutor-data-{operation_id[:8]}.zip",
         )
     except WorkspaceError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=404, detail=public_workspace_error(exc)) from exc
+
+
+class DataImportPayload(BaseModel):
+    preview_id: str = Field(min_length=32, max_length=32)
+    workspace_name: str = Field(min_length=1, max_length=100)
+
+
+async def _limited_body(request: Request, limit: int):
+    received = 0
+    async for chunk in request.stream():
+        received += len(chunk)
+        if received > limit:
+            raise HTTPException(status_code=413, detail="The ZIP is larger than 1 GiB.")
+        yield chunk
+
+
+@settings_router.post(
+    "/data/import/preview",
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["file"],
+                        "properties": {"file": {"type": "string", "format": "binary"}},
+                    }
+                }
+            },
+        }
+    },
+)
+async def preview_workspace_import(request: Request) -> dict:
+    """Validate an export ZIP into a private preview; the body streams to disk."""
+    from starlette.datastructures import UploadFile
+    from starlette.formparsers import MultiPartException, MultiPartParser
+
+    from deeptutor.services.workspace.data_import import preview_import
+    from deeptutor.services.workspace.migration_bundle import MAX_UPLOAD_BYTES, assert_free_space
+
+    _assert_migration_access()
+    # Multipart framing adds a little to the file itself.
+    limit = MAX_UPLOAD_BYTES + 1024 * 1024
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > limit:
+        raise HTTPException(status_code=413, detail="The ZIP is larger than 1 GiB.")
+    if not request.headers.get("content-type", "").startswith("multipart/form-data"):
+        raise HTTPException(status_code=415, detail="Upload the ZIP as multipart form data.")
+    # The multipart parser spools the file into the system temporary folder.
+    try:
+        assert_free_space(
+            Path(tempfile.gettempdir()), int(declared) if declared.isdigit() else limit
+        )
+    except WorkspaceError as exc:
+        raise HTTPException(status_code=507, detail=str(exc)) from exc
+    parser = MultiPartParser(
+        request.headers, _limited_body(request, limit), max_files=1, max_fields=0
+    )
+    try:
+        form = await parser.parse()
+    except MultiPartException as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+    try:
+        upload = form.get("file")
+        if not isinstance(upload, UploadFile):
+            raise HTTPException(status_code=400, detail="Choose a ZIP file to import.")
+        return await _data_operation(preview_import, upload.file)
+    finally:
+        await form.close()
+
+
+@settings_router.post("/data/import")
+async def import_workspace_data(payload: DataImportPayload) -> dict:
+    from deeptutor.services.workspace.data_import import import_bundle
+
+    return await _data_operation(import_bundle, payload.preview_id, payload.workspace_name)
 
 
 @settings_router.get("/registrations")
 async def list_workspaces() -> dict:
-    return get_content_workspace_service().describe_catalog()
+    capabilities = _capabilities()
+    service = get_content_workspace_service()
+    try:
+        if capabilities["manage_storage"]:
+            return {**service.describe_catalog(), "capabilities": capabilities}
+        rows = [
+            public_workspace_row(row)
+            for row in service.list_workspaces()
+            if row["kind"] != "system"
+        ]
+        if not capabilities["manage_resources"]:
+            for row in rows:
+                row["resources"] = None
+        return {"root": "", "migration": None, "workspaces": rows, "capabilities": capabilities}
+    except (WorkspaceError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=public_workspace_error(exc)) from exc
 
 
 class WorkspaceMigrationPayload(BaseModel):
@@ -195,6 +332,7 @@ class WorkspaceMigrationPayload(BaseModel):
 async def _migrate_workspaces(path: str, workspace_id: str | None = None) -> dict:
     from deeptutor.services.session import get_session_store
 
+    _require_storage_access()
     service = get_content_workspace_service()
 
     async def perform() -> dict:
@@ -216,13 +354,8 @@ async def _migrate_workspaces(path: str, workspace_id: str | None = None) -> dic
                 return await asyncio.to_thread(service.migrate_root, path)
             return await asyncio.to_thread(service.migrate_workspace, workspace_id, path)
 
-    # A disconnected browser must not abandon a copy midway or release the
-    # migration guard while its worker is still copying files.
-    task = asyncio.create_task(perform())
-    # Retrieve a late error even if the requesting client has disconnected.
-    task.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
     try:
-        return await asyncio.shield(task)
+        return await run_workspace_operation(perform())
     except (WorkspaceError, OSError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -242,6 +375,7 @@ async def migrate_registered_workspace(
 @settings_router.get("/registrations/system-snapshot")
 @settings_router.post("/registrations/system-snapshot")
 async def system_workspace_snapshot() -> dict:
+    _require_storage_access()
     try:
         return get_content_workspace_service().refresh_system_snapshot()
     except (WorkspaceError, OSError, ValueError) as exc:
@@ -252,24 +386,29 @@ async def system_workspace_snapshot() -> dict:
 async def workspace_resource_usage(kind: str, resource_id: str, skill_workspace: str = "") -> dict:
     from deeptutor.services.workspace.resources import resource_usage
 
+    _require_resource_access()
     try:
         return {"workspaces": resource_usage(kind, resource_id, skill_workspace=skill_workspace)}
     except WorkspaceError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=public_workspace_error(exc)) from exc
 
 
 @settings_router.get("/resources")
 async def workspace_resource_catalog(workspace_id: str = "") -> dict:
     from deeptutor.services.workspace.resources import resource_catalog
 
+    _require_resource_access()
     try:
         return await asyncio.to_thread(resource_catalog, workspace_id=workspace_id)
     except WorkspaceError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=public_workspace_error(exc)) from exc
 
 
 @settings_router.post("/registrations")
 async def create_workspace(payload: CreateWorkspacePayload) -> dict:
+    _require_workspace_edit(resources=payload.resources is not None)
+    if payload.path is not None:
+        _require_storage_access()
     try:
         workspace = get_content_workspace_service().create_workspace(
             payload.name,
@@ -277,13 +416,21 @@ async def create_workspace(payload: CreateWorkspacePayload) -> dict:
             resources=payload.resources.model_dump() if payload.resources else None,
             instructions=payload.instructions,
         )
-    except WorkspaceError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"workspace": workspace}
+    except (WorkspaceError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=public_workspace_error(exc)) from exc
+    return {"workspace": _public_edit_result(workspace)}
+
+
+def _public_edit_result(workspace: dict) -> dict:
+    row = public_workspace_row(workspace)
+    if not _capabilities()["manage_resources"]:
+        row["resources"] = None
+    return row
 
 
 @settings_router.patch("/registrations/{workspace_id}")
 async def update_registered_workspace(workspace_id: str, payload: UpdateWorkspacePayload) -> dict:
+    _require_workspace_edit(resources=payload.resources is not None)
     try:
         from deeptutor.services.workspace.activity import data_activity
         from deeptutor.services.workspace.data_migration import assert_no_pending_recovery
@@ -294,23 +441,67 @@ async def update_registered_workspace(workspace_id: str, payload: UpdateWorkspac
         with data_activity(exclusive=set(changes) != {"instructions"}):
             assert_no_pending_recovery(reject_unreadable=True)
             workspace = get_content_workspace_service().update_workspace(workspace_id, **changes)
-    except WorkspaceError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"workspace": workspace}
+    except (WorkspaceError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=public_workspace_error(exc)) from exc
+    return {"workspace": _public_edit_result(workspace)}
+
+
+class WorkspaceRemovalPayload(BaseModel):
+    display_name: str
+    path: str
+    conversations: int = Field(ge=0)
+    files: int = Field(ge=0)
+
+
+def _check_removal_scope(workspace_id: str, request: Request) -> None:
+    _require_workspace_edit()
+    # The preview includes a server path and a file count.
+    _require_storage_access()
+    # Settings requests are account scoped, so check the tab's selection explicitly.
+    if workspace_id in (
+        request.query_params.get("dt_workspace"),
+        request.headers.get("x-deeptutor-workspace"),
+    ):
+        raise HTTPException(
+            status_code=409, detail="Switch to another workspace before removing this one."
+        )
+
+
+@settings_router.get("/registrations/{workspace_id}/removal-preview")
+async def preview_workspace_removal(workspace_id: str, request: Request) -> dict:
+    _check_removal_scope(workspace_id, request)
+    return await _data_operation(
+        get_content_workspace_service().preview_workspace_removal, workspace_id
+    )
+
+
+@settings_router.post("/registrations/{workspace_id}/remove")
+async def remove_registered_workspace(
+    workspace_id: str, payload: WorkspaceRemovalPayload, request: Request
+) -> dict:
+    _check_removal_scope(workspace_id, request)
+    return await _data_operation(
+        get_content_workspace_service().remove_workspace, workspace_id, payload.model_dump()
+    )
 
 
 @settings_router.get("")
 async def get_workspace_settings() -> dict:
-    return get_content_workspace_service().describe_current()
+    try:
+        return public_workspace_row(get_content_workspace_service().describe_current())
+    except (WorkspaceError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=public_workspace_error(exc)) from exc
 
 
 @settings_router.post("/validate")
 async def validate_workspace(payload: WorkspacePathPayload) -> dict:
+    _require_storage_access()
     return get_content_workspace_service().validate(payload.path)
 
 
 @settings_router.put("")
 async def update_workspace(payload: WorkspacePathPayload) -> dict:
+    _require_storage_access()
     service = get_content_workspace_service()
     try:
         service.set_workspace(payload.path)
@@ -369,7 +560,7 @@ async def read_workspace_item(
     _auth: TokenPayload | None = Depends(require_auth),
 ) -> FileResponse:
     service = get_content_workspace_service()
-    desktop_request = desktop_file_request(request)
+    desktop_request = get_current_user().is_admin and desktop_file_request(request)
     original = None
     try:
         path, item = service.resolve_published_item(workspace_id, workspace_item_id)

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+from threading import Event
 from types import SimpleNamespace
 
 import pytest
 
 from deeptutor.core.stream import StreamEvent, StreamEventType
+from deeptutor.services.llm.config import LLMConfig
 from deeptutor.services.session.sqlite_store import SQLiteSessionStore
 from deeptutor.services.session.turn_runtime import TurnRuntimeManager
 
@@ -48,10 +50,18 @@ def _isolate_runtime_services(monkeypatch, tmp_path):
 
 def _fake_persona_service() -> SimpleNamespace:
     # Non-empty render so the resolved persona is recorded in the snapshot.
+    from deeptutor.services.persona import PersonaNotFoundError
+
+    def get_detail(name: str) -> SimpleNamespace:
+        if name != "socratic":
+            raise PersonaNotFoundError(name)
+        return SimpleNamespace(name=name, description="", content="body")
+
     return SimpleNamespace(
         load_for_context=lambda name: (
             f"## Active Persona\n### Persona: {name}\n\nbody" if name else ""
-        )
+        ),
+        get_detail=get_detail,
     )
 
 
@@ -192,14 +202,28 @@ async def test_turn_runtime_replays_events_and_materializes_messages(
         "deeptutor.services.session.context_builder.ContextBuilder", FakeContextBuilder
     )
     monkeypatch.setattr("deeptutor.runtime.orchestrator.ChatOrchestrator", FakeOrchestrator)
-    monkeypatch.setattr(
-        "deeptutor.book.context.build_book_context",
-        lambda *_args, **_kwargs: SimpleNamespace(
-            text="## Page: Signal Basics\nA selected page.",
-            references=[{"book_id": "book-1", "page_ids": ["page-1"]}],
-            warnings=[],
-        ),
+    from deeptutor.book.models import Block, BlockStatus, BlockType, Book, Page
+    from deeptutor.book.storage import BookStorage
+    from deeptutor.services.path_service import PathService
+
+    books = BookStorage(path_service=PathService(workspace_root=tmp_path / "books"))
+    books.save_book(Book(id="book-1", title="Signals"))
+    content = "A selected page.\n\n---\n\nAfter the rule."
+    books.save_page(
+        Page(
+            id="page-1",
+            book_id="book-1",
+            title="Signal Basics",
+            blocks=[
+                Block(type=BlockType.TEXT, status=BlockStatus.READY, payload={"body": content})
+            ],
+        )
     )
+    monkeypatch.setattr("deeptutor.book.context.get_book_storage", lambda: books)
+    references = [
+        {"book_id": "missing", "page_ids": ["old"]},
+        {"book_id": "book-1", "page_ids": ["page-1"]},
+    ]
     monkeypatch.setattr(
         "deeptutor.services.memory.get_memory_store",
         lambda: SimpleNamespace(
@@ -229,7 +253,7 @@ async def test_turn_runtime_replays_events_and_materializes_messages(
             "language": "en",
             "persona": "socratic",
             "memory_references": ["summary"],
-            "book_references": [{"book_id": "book-1", "page_ids": ["page-1"]}],
+            "book_references": references,
             "mastery_path_id": "path-1",
             "mastery_answer": {"question_id": "question-1", "text": "B"},
             "config": {},
@@ -268,9 +292,7 @@ async def test_turn_runtime_replays_events_and_materializes_messages(
     assert user_row["metadata"]["turn_id"] == turn["id"]
     assert detail["messages"][0]["metadata"]["request_snapshot"]["persona"] == "socratic"
     assert detail["messages"][0]["metadata"]["request_snapshot"]["memoryReferences"] == ["summary"]
-    assert detail["messages"][0]["metadata"]["request_snapshot"]["bookReferences"] == [
-        {"book_id": "book-1", "page_ids": ["page-1"]}
-    ]
+    assert detail["messages"][0]["metadata"]["request_snapshot"]["bookReferences"] == references
     assert detail["messages"][0]["metadata"]["request_snapshot"]["masteryPathId"] == "path-1"
     assert detail["messages"][0]["metadata"]["request_snapshot"]["masteryAnswer"] == {
         "question_id": "question-1",
@@ -290,16 +312,15 @@ async def test_turn_runtime_replays_events_and_materializes_messages(
     assert "Conversation task" in manifest
     assert board.read().session_links[0].task_ids == [linked.id]
     assert "[Attached Sources]" in manifest
-    # Book source id is now per-book (``bk-{book_id}``) so multi-book
-    # sessions can read_source each independently. The mocked book has id
-    # "book-1".
+    # A missing selection must not take another book's text, and a Markdown
+    # rule inside the page must not split it into two sources.
     assert "bk-book-1" in manifest
+    assert "bk-missing" not in manifest
     source_index = (captured.get("metadata") or {}).get("source_index") or {}
-    assert "bk-book-1" in source_index
-    assert "A selected page." in source_index["bk-book-1"]
-    assert captured["metadata"] and captured["metadata"]["book_references"] == [
-        {"book_id": "book-1", "page_ids": ["page-1"]}
-    ]
+    assert "bk-missing" not in source_index
+    assert content in source_index["bk-book-1"]
+    assert captured["metadata"] and captured["metadata"]["book_references"] == references
+    assert captured["metadata"]["book_context_warnings"] == ["book_not_found:missing"]
     assert captured["metadata"]["mastery_path_id"] == "path-1"
     assert detail["messages"][1]["content"] == "Hello Frank"
     assert detail["preferences"] == {
@@ -442,10 +463,15 @@ async def test_turn_runtime_persists_private_provider_response_state(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("locked_read", ["admission", "execution"])
 async def test_turn_runtime_persists_llm_selection_in_turn_snapshot(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
+    locked_read,
 ) -> None:
+    from deeptutor.services.config.model_catalog import ModelCatalogService
+    from deeptutor.services.llm.config import get_llm_config
+
     store = SQLiteSessionStore(tmp_path / "chat_history.db")
     runtime = TurnRuntimeManager(store)
     captured: dict[str, object] = {}
@@ -467,6 +493,7 @@ async def test_turn_runtime_persists_llm_selection_in_turn_snapshot(
     class FakeOrchestrator:
         async def handle(self, context):
             captured["metadata"] = context.metadata
+            captured["scoped_config"] = get_llm_config()
             yield StreamEvent(
                 type=StreamEventType.CONTENT,
                 source="chat",
@@ -476,23 +503,39 @@ async def test_turn_runtime_persists_llm_selection_in_turn_snapshot(
             )
             yield StreamEvent(type=StreamEventType.DONE, source="chat")
 
-    def fake_activate(selection):
-        captured["activated_selection"] = selection
-        return SimpleNamespace(
-            model="anthropic/claude-sonnet-4", provider_name="openrouter"
-        ), object()
+    path = tmp_path / "model_catalog.json"
+    catalog = ModelCatalogService(path)
+    catalog.save(_model_catalog())
+    reader = ModelCatalogService(path)
+    read = reader.load
+    loop = asyncio.get_running_loop()
+    locked = asyncio.Event()
+    reading = asyncio.Event()
+    release = Event()
+    read_finished = Event()
 
+    def hold_catalog() -> None:
+        with catalog._interprocess_lock():
+            loop.call_soon_threadsafe(locked.set)
+            assert release.wait(timeout=3), "The catalog read blocked the event loop"
+
+    def read_catalog() -> dict:
+        loop.call_soon_threadsafe(reading.set)
+        result = read()
+        read_finished.set()
+        return result
+
+    monkeypatch.setattr(reader, "load", read_catalog)
+    admission_catalog = (
+        reader if locked_read == "admission" else SimpleNamespace(load=_model_catalog)
+    )
+    execution_catalog = reader if locked_read == "execution" else catalog
     monkeypatch.setattr(
-        "deeptutor.services.config.get_model_catalog_service",
-        lambda: SimpleNamespace(load=_model_catalog),
+        "deeptutor.services.config.get_model_catalog_service", lambda: admission_catalog
     )
     monkeypatch.setattr(
-        "deeptutor.services.model_selection.runtime.activate_llm_selection",
-        fake_activate,
-    )
-    monkeypatch.setattr(
-        "deeptutor.services.model_selection.runtime.reset_llm_selection",
-        lambda _token: captured.setdefault("reset_called", True),
+        "deeptutor.services.config.provider_runtime.get_model_catalog_service",
+        lambda: execution_catalog,
     )
     monkeypatch.setattr(
         "deeptutor.services.session.context_builder.ContextBuilder", FakeContextBuilder
@@ -509,39 +552,42 @@ async def test_turn_runtime_persists_llm_selection_in_turn_snapshot(
     monkeypatch.setattr("deeptutor.services.persona.get_persona_service", _fake_persona_service)
 
     selection = {"profile_id": "p-alt", "model_id": "m-alt"}
-    session, turn = await runtime.start_turn(
-        {
-            "type": "start_turn",
-            "content": "use the alt model",
-            "session_id": None,
-            "capability": None,
-            "tools": [],
-            "knowledge_bases": [],
-            "attachments": [],
-            "language": "en",
-            "config": {},
-            "llm_selection": selection,
-        }
-    )
+    session = await store.create_session()
 
-    execution = runtime._executions[turn["id"]]
-    assert execution.task is not None
-    async for _event in runtime.subscribe_turn(turn["id"], after_seq=0):
-        pass
-    # A replay subscriber can observe DONE before the runner's finally block.
-    # Model-scope reset is an execution cleanup assertion, not a stream one.
-    await asyncio.wait_for(execution.task, timeout=5)
+    async def run_turn() -> None:
+        _, turn = await runtime.start_turn(
+            {
+                "content": "use the alt model",
+                "session_id": session["id"],
+                "tools": [],
+                "knowledge_bases": [],
+                "language": "en",
+                "llm_selection": selection,
+            }
+        )
+        execution = runtime._executions[turn["id"]]
+        assert execution.task is not None
+        await asyncio.wait_for(execution.task, timeout=10)
+
+    async with asyncio.TaskGroup() as tasks:
+        tasks.create_task(asyncio.to_thread(hold_catalog))
+        try:
+            await asyncio.wait_for(locked.wait(), timeout=5)
+            tasks.create_task(run_turn())
+            await asyncio.wait_for(reading.wait(), timeout=5)
+            assert not read_finished.is_set()
+        finally:
+            release.set()
 
     detail = await store.get_session_with_messages(session["id"])
     assert detail is not None
     assert detail["preferences"]["llm_selection"] == selection
     assert detail["messages"][0]["metadata"]["request_snapshot"]["llmSelection"] == selection
-    assert captured["activated_selection"] == selection
     assert captured["builder_llm_config"].model == "anthropic/claude-sonnet-4"
+    assert captured["scoped_config"] is captured["builder_llm_config"]
     assert captured["metadata"]["llm_selection"] == selection
     assert captured["metadata"]["llm_model"] == "anthropic/claude-sonnet-4"
     assert captured["metadata"]["llm_provider"] == "openrouter"
-    assert captured["reset_called"] is True
 
 
 @pytest.mark.asyncio
@@ -623,23 +669,27 @@ async def test_turn_runtime_persists_reasoning_effort_override(
             )
             yield StreamEvent(type=StreamEventType.DONE, source="chat")
 
-    def fake_activate(sel):
+    def fake_resolve(sel):
         captured["activated_selection"] = sel
-        return SimpleNamespace(
-            model="anthropic/claude-sonnet-4", provider_name="openrouter"
-        ), object()
+        return SimpleNamespace(model="anthropic/claude-sonnet-4", provider_name="openrouter")
+
+    from deeptutor.services.model_selection.runtime import reset_llm_selection
+
+    def capture_reset(token):
+        reset_llm_selection(token)
+        captured["reset_called"] = True
 
     monkeypatch.setattr(
         "deeptutor.services.config.get_model_catalog_service",
         lambda: SimpleNamespace(load=_model_catalog),
     )
     monkeypatch.setattr(
-        "deeptutor.services.model_selection.runtime.activate_llm_selection",
-        fake_activate,
+        "deeptutor.services.model_selection.runtime.resolve_llm_config_for_selection",
+        fake_resolve,
     )
     monkeypatch.setattr(
         "deeptutor.services.model_selection.runtime.reset_llm_selection",
-        lambda _token: captured.setdefault("reset_called", True),
+        capture_reset,
     )
     monkeypatch.setattr(
         "deeptutor.services.session.context_builder.ContextBuilder", FakeContextBuilder
@@ -763,6 +813,129 @@ async def test_turn_runtime_session_persona_persists_falls_back_and_clears(
     assert cleared_snapshot["enabledTools"] == []
     assert cleared_snapshot["knowledgeBases"] == []
     assert cleared_snapshot["memoryReferences"] == []
+
+
+@pytest.mark.asyncio
+async def test_turn_runtime_applies_account_default_persona_to_new_chats(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    """#3623: a chat with no persona choice of its own starts with the
+    account default persona; an explicit choice (including "") and a stored
+    preference always win, and a deleted default falls back to Default."""
+    store = SQLiteSessionStore(tmp_path / "chat_history.db")
+    runtime = TurnRuntimeManager(store)
+
+    class FakeContextBuilder:
+        def __init__(self, *_args, **_kwargs) -> None:
+            pass
+
+        async def build(self, **_kwargs):
+            return SimpleNamespace(
+                conversation_history=[],
+                conversation_summary="",
+                context_text="",
+                token_count=0,
+                budget=0,
+            )
+
+    class FakeOrchestrator:
+        async def handle(self, context):
+            yield StreamEvent(
+                type=StreamEventType.CONTENT,
+                source="chat",
+                stage="responding",
+                content="ok",
+                metadata={"call_kind": "llm_final_response"},
+            )
+            yield StreamEvent(type=StreamEventType.DONE, source="chat")
+
+    monkeypatch.setattr("deeptutor.services.llm.config.get_llm_config", lambda: SimpleNamespace())
+    monkeypatch.setattr(
+        "deeptutor.services.session.context_builder.ContextBuilder", FakeContextBuilder
+    )
+    monkeypatch.setattr("deeptutor.runtime.orchestrator.ChatOrchestrator", FakeOrchestrator)
+    monkeypatch.setattr(
+        "deeptutor.services.memory.get_memory_store",
+        lambda: SimpleNamespace(read_l3_concat=lambda: "", emit=_noop_async),
+    )
+    monkeypatch.setattr("deeptutor.services.skill.get_skill_service", _fake_skill_service)
+    monkeypatch.setattr("deeptutor.services.persona.get_persona_service", _fake_persona_service)
+    monkeypatch.setattr(
+        "deeptutor.services.persona.service.get_persona_service", _fake_persona_service
+    )
+    monkeypatch.setattr(
+        "deeptutor.multi_user.paths.get_admin_path_service",
+        lambda: SimpleNamespace(get_workspace_dir=lambda: tmp_path),
+    )
+
+    default_persona = {"name": "socratic"}
+    monkeypatch.setattr(
+        "deeptutor.services.settings.interface_settings.get_default_persona",
+        lambda: default_persona["name"],
+    )
+
+    async def run_turn(session_id, extra):
+        session, turn = await runtime.start_turn(
+            {
+                "type": "start_turn",
+                "content": "hi",
+                "session_id": session_id,
+                "capability": None,
+                "tools": [],
+                "knowledge_bases": [],
+                "attachments": [],
+                "language": "en",
+                "config": {},
+                **extra,
+            }
+        )
+        async for _event in runtime.subscribe_turn(turn["id"], after_seq=0):
+            pass
+        return session
+
+    def snapshot_persona(detail, index):
+        return detail["messages"][index]["metadata"]["request_snapshot"]["persona"]
+
+    # New chat, persona key absent: the account default applies and is
+    # persisted as the session preference, so later default changes (or a
+    # reload) cannot flip this conversation's voice mid-way.
+    session = await run_turn(None, {})
+    detail = await store.get_session_with_messages(session["id"])
+    assert detail["preferences"]["persona"] == "socratic"
+    assert snapshot_persona(detail, 0) == "socratic"
+
+    # Changing the account default afterwards does not move this chat.
+    default_persona["name"] = ""
+    await run_turn(session["id"], {})
+    detail = await store.get_session_with_messages(session["id"])
+    assert snapshot_persona(detail, 2) == "socratic"
+
+    # Explicit "" on a new chat is a choice of Default: no default applied.
+    default_persona["name"] = "socratic"
+    explicit = await run_turn(None, {"persona": ""})
+    detail = await store.get_session_with_messages(explicit["id"])
+    assert detail["preferences"]["persona"] == ""
+    assert snapshot_persona(detail, 0) == ""
+
+    # A stored "" preference likewise keeps later absent-key turns Default.
+    await run_turn(explicit["id"], {})
+    detail = await store.get_session_with_messages(explicit["id"])
+    assert snapshot_persona(detail, 2) == ""
+
+    # Default persona deleted since it was saved: fall back to Default
+    # instead of persisting a dangling name.
+    default_persona["name"] = "ghost"
+    orphaned = await run_turn(None, {})
+    detail = await store.get_session_with_messages(orphaned["id"])
+    assert detail["preferences"]["persona"] == ""
+    assert snapshot_persona(detail, 0) == ""
+
+    # Authoring a persona is not a chat with one: create mode gets no default.
+    default_persona["name"] = "socratic"
+    creating = await run_turn(None, {"create_target": "persona"})
+    detail = await store.get_session_with_messages(creating["id"])
+    assert snapshot_persona(detail, 0) == ""
 
 
 @pytest.mark.asyncio
@@ -908,15 +1081,12 @@ async def test_turn_runtime_allows_model_switching_within_same_session(
             )
             yield StreamEvent(type=StreamEventType.DONE, source="chat")
 
-    def fake_activate(selection):
+    def fake_resolve(selection):
         activated.append(dict(selection or {}))
         is_alt = (selection or {}).get("profile_id") == "p-alt"
-        return (
-            SimpleNamespace(
-                model="anthropic/claude-sonnet-4" if is_alt else "gpt-4o-mini",
-                provider_name="openrouter" if is_alt else "openai",
-            ),
-            object(),
+        return SimpleNamespace(
+            model="anthropic/claude-sonnet-4" if is_alt else "gpt-4o-mini",
+            provider_name="openrouter" if is_alt else "openai",
         )
 
     monkeypatch.setattr(
@@ -924,12 +1094,8 @@ async def test_turn_runtime_allows_model_switching_within_same_session(
         lambda: SimpleNamespace(load=_model_catalog),
     )
     monkeypatch.setattr(
-        "deeptutor.services.model_selection.runtime.activate_llm_selection",
-        fake_activate,
-    )
-    monkeypatch.setattr(
-        "deeptutor.services.model_selection.runtime.reset_llm_selection",
-        lambda _token: None,
+        "deeptutor.services.model_selection.runtime.resolve_llm_config_for_selection",
+        fake_resolve,
     )
     monkeypatch.setattr(
         "deeptutor.services.session.context_builder.ContextBuilder", FakeContextBuilder
@@ -1047,6 +1213,219 @@ async def test_regenerate_reuses_snapshot_or_override_llm_selection(tmp_path) ->
         "profile_id": "p-default",
         "model_id": "m-default",
     }
+
+
+def _pictured_document(kind, body):
+    from io import BytesIO
+
+    from PIL import Image
+
+    picture = BytesIO()
+    Image.new("RGB", (512, 512), "red").save(picture, format="PNG")
+    picture.seek(0)
+    output = BytesIO()
+    if kind == "docx":
+        from docx import Document
+
+        document = Document()
+        document.add_paragraph(body)
+        document.add_picture(picture)
+    else:
+        from pptx import Presentation
+
+        document = Presentation()
+        slide = document.slides.add_slide(document.slide_layouts[6])
+        slide.shapes.add_textbox(0, 0, 100000, 100000).text = body
+        slide.shapes.add_picture(picture, 0, 100000)
+    document.save(output)
+    return output.getvalue()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("capability", ["chat", "deep_solve"])
+@pytest.mark.parametrize("resend", [False, True])
+@pytest.mark.parametrize(
+    "kind,per_doc,total,tighten",
+    [
+        ("txt", 200000, 150000, False),
+        ("txt", 10, 20, False),
+        ("docx", 75, 2000, False),
+        ("pptx", 75, 2000, False),
+        ("docx", 200000, 150000, False),
+        ("pptx", 200000, 150000, False),
+        ("txt", 10, 20, True),
+        ("zip", 200000, 150000, True),
+        ("docx", 75, 2000, True),
+        ("pptx", 75, 2000, True),
+    ],
+)
+async def test_replay_keeps_stored_document_text(
+    monkeypatch, tmp_path, capability, resend, kind, per_doc, total, tighten
+):
+    import base64
+
+    from deeptutor.services.storage.attachment_store import LocalDiskAttachmentStore
+    from deeptutor.utils import document_extractor
+
+    files = LocalDiskAttachmentStore(root=tmp_path / "files")
+    monkeypatch.setattr("deeptutor.services.storage.get_attachment_store", lambda: files)
+    captured = []
+
+    class Capture:
+        async def handle(self, context):
+            captured.append((context.user_message, context.metadata["source_index"]))
+            if resend and len(captured) == 1:
+                yield StreamEvent(type=StreamEventType.ERROR, source=capability, content="Failed")
+                return
+            yield StreamEvent(type=StreamEventType.CONTENT, source=capability, content="OK")
+            yield StreamEvent(type=StreamEventType.DONE, source=capability)
+
+    _patch_turn_services(monkeypatch, Capture)
+    db = tmp_path / "history.db"
+    runtime = TurnRuntimeManager(SQLiteSessionStore(db_path=db))
+
+    limits = (20_000_000, 25_000_000, per_doc, total)
+    monkeypatch.setattr(document_extractor, "_current_limits", lambda: limits)
+    duplicates = kind == "txt" and per_doc > 10
+    if kind == "zip":
+        from io import BytesIO
+        from zipfile import ZipFile
+
+        data = BytesIO()
+        with ZipFile(data, "w") as archive:
+            archive.writestr("notes.txt", b"a" * 12_000)
+        uploads = [
+            ("one", "notes.zip", data.getvalue()),
+            ("two", "book.txt", b"b" * 9_980),
+            ("three", "solution.txt", b"Answer is 42."),
+        ]
+    elif duplicates:
+        uploads = [("one", "notes.txt", b"Optics"), ("two", "notes.txt", b"Algebra")]
+    elif kind == "txt":
+        uploads = [("one", "notes.txt", b"a" * 50)]
+    else:
+        body = "a" * (149950 if total == 150000 else 20)
+        uploads = [("one", f"notes.{kind}", _pictured_document(kind, body))]
+
+    def request():
+        return {
+            "content": "Compare these.",
+            "capability": capability,
+            "attachments": [
+                {
+                    "type": "file",
+                    "id": key,
+                    "filename": filename,
+                    "base64": base64.b64encode(text).decode(),
+                }
+                for key, filename, text in uploads
+            ],
+        }
+
+    session, turn = await runtime.start_turn(request())
+    async for _ in runtime.subscribe_turn(turn["id"], after_seq=0):
+        pass
+
+    store = SQLiteSessionStore(db_path=db)
+    saved = await store.get_last_message(session["id"], role="user")
+    docs = [a for a in saved["attachments"] if a["type"] == "file"]
+    assert len(docs) == len(uploads)
+    assert all(a["extracted_text"] and not a["base64"] for a in docs)
+    if kind in {"docx", "pptx"}:
+        assert "embedded images from this file" in docs[0]["extracted_text"]
+    if tighten:
+        limits = (*limits[:2], 10_000, 20_000) if kind == "zip" else (*limits[:2], 7, 12)
+    runtime = TurnRuntimeManager(store)
+    _, retry = await runtime.regenerate_last_turn(
+        session["id"], overrides={"replay_snapshot": True} if resend else None
+    )
+    async for _ in runtime.subscribe_turn(retry["id"], after_seq=0):
+        pass
+
+    first, replay = captured
+    if tighten:
+        _, fresh = await runtime.start_turn(request())
+        async for _ in runtime.subscribe_turn(fresh["id"], after_seq=0):
+            pass
+        assert replay != first
+        if kind == "zip":
+            if capability == "chat":
+                assert replay[1]["at-three"] == "Answer is 42."
+            else:
+                assert "[File: solution.txt]\nAnswer is 42." in replay[0]
+        assert replay == captured[2]
+        return
+    assert replay == first
+    if not duplicates:
+        return
+    if capability == "chat":
+        assert first[1] == {"at-one": "Optics", "at-two": "Algebra"}
+    else:
+        assert "[File: notes.txt]\nOptics\n\n[File: notes.txt]\nAlgebra" in first[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fails_first", [False, True])
+async def test_successful_edit_or_resend_saves_its_branch(monkeypatch, tmp_path, fails_first):
+    attempts = 0
+
+    class Capture:
+        async def handle(self, _context):
+            nonlocal attempts
+            attempts += 1
+            if fails_first and attempts == 1:
+                yield StreamEvent(
+                    type=StreamEventType.ERROR,
+                    source="chat",
+                    content="Fixture error",
+                    metadata={"turn_terminal": True, "retryable": True},
+                )
+                return
+            yield StreamEvent(type=StreamEventType.CONTENT, source="chat", content="Monday noted")
+            yield StreamEvent(type=StreamEventType.DONE, source="chat")
+
+    _patch_turn_services(monkeypatch, Capture)
+    store = SQLiteSessionStore(db_path=tmp_path / "branches.db")
+    runtime = TurnRuntimeManager(store)
+    sid = "exam-branches"
+    await store.create_session(session_id=sid)
+    original_id = await store.add_message(sid, "user", "FRIDAY")
+    original_reply = await store.add_message(
+        sid, "assistant", "Friday noted", parent_message_id=original_id
+    )
+    await store.update_session_preferences(
+        sid, {"selected_branches": {"null": original_id, str(original_id): original_reply}}
+    )
+
+    _, turn = await runtime.start_turn(
+        {
+            "session_id": sid,
+            "content": "MONDAY",
+            "capability": "chat",
+            "parent_message_id": None,
+            "select_branch_on_success": True,
+        }
+    )
+    async for _ in runtime.subscribe_turn(turn["id"], after_seq=0):
+        pass
+    edited = await store.get_last_message(sid, role="user")
+    assert edited["content"] == "MONDAY"
+    if fails_first:
+        session = await store.get_session(sid)
+        assert session["preferences"]["selected_branches"]["null"] == original_id
+        _, retry = await runtime.regenerate_last_turn(sid, overrides={"replay_snapshot": True})
+        async for _ in runtime.subscribe_turn(retry["id"], after_seq=0):
+            pass
+
+    session = await store.get_session(sid)
+    assert session["preferences"]["selected_branches"] == {
+        "null": edited["id"],
+        str(original_id): original_reply,
+    }
+    messages = await store.get_messages(sid)
+    assert [row["id"] for row in messages if row["role"] == "user"] == [original_id, edited["id"]]
+    assert messages[-1]["parent_message_id"] == edited["id"]
+    assert messages[-1]["content"] == "Monday noted"
 
 
 @pytest.mark.asyncio
@@ -1293,6 +1672,7 @@ async def test_turn_runtime_injects_memory_and_refreshes_after_completion(
             captured["conversation_context_text"] = context.metadata.get(
                 "conversation_context_text"
             )
+            captured["user_profile_prompt"] = context.metadata.get("user_profile_prompt")
             yield StreamEvent(
                 type=StreamEventType.CONTENT,
                 source="chat",
@@ -1308,6 +1688,10 @@ async def test_turn_runtime_injects_memory_and_refreshes_after_completion(
         emit_calls.append(event)
         return None
 
+    monkeypatch.setattr(
+        "deeptutor.services.settings.user_profile.get_user_profile",
+        lambda: {"name": "Frank", "bio": ""},
+    )
     monkeypatch.setattr("deeptutor.services.llm.config.get_llm_config", lambda: SimpleNamespace())
     monkeypatch.setattr(
         "deeptutor.services.session.context_builder.ContextBuilder", FakeContextBuilder
@@ -1351,6 +1735,7 @@ async def test_turn_runtime_injects_memory_and_refreshes_after_completion(
     assert captured["learning_journal_context"] == ("# Learning journal\n## Mission\n- Topic: FFT")
     assert captured["conversation_history"] == []
     assert captured["conversation_context_text"] == "Recent chat summary"
+    assert '{"name": "Frank"}' in str(captured["user_profile_prompt"])
 
 
 @pytest.mark.asyncio
@@ -1383,9 +1768,11 @@ async def test_a_null_mode_on_the_wire_keeps_the_conversation_in_the_mode_it_was
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mime_type", ["image/png", "", None])
 async def test_prior_image_attachments_are_reattached_on_the_next_turn(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
+    mime_type: str | None,
 ) -> None:
     """An image attached in turn 1 must still reach a vision model on turn 2.
 
@@ -1399,6 +1786,7 @@ async def test_prior_image_attachments_are_reattached_on_the_next_turn(
     store = SQLiteSessionStore(tmp_path / "chat_history.db")
     runtime = TurnRuntimeManager(store)
     captured: list[list[SimpleNamespace]] = []
+    manifests: list[str] = []
 
     class FakeContextBuilder:
         def __init__(self, *_args, **_kwargs) -> None:
@@ -1416,6 +1804,7 @@ async def test_prior_image_attachments_are_reattached_on_the_next_turn(
     class FakeOrchestrator:
         async def handle(self, context):
             captured.append(list(context.attachments or []))
+            manifests.append(context.source_manifest or "")
             yield StreamEvent(
                 type=StreamEventType.CONTENT,
                 source="chat",
@@ -1432,7 +1821,7 @@ async def test_prior_image_attachments_are_reattached_on_the_next_turn(
     monkeypatch.setattr("deeptutor.runtime.orchestrator.ChatOrchestrator", FakeOrchestrator)
     monkeypatch.setattr(
         "deeptutor.book.context.build_book_context",
-        lambda *_args, **_kwargs: SimpleNamespace(text="", references=[], warnings=[]),
+        lambda *_args, **_kwargs: SimpleNamespace(text="", references=[], warnings=[], sections={}),
     )
     monkeypatch.setattr(
         "deeptutor.services.memory.get_memory_store",
@@ -1451,9 +1840,11 @@ async def test_prior_image_attachments_are_reattached_on_the_next_turn(
         "type": "image",
         "url": "/files/attachments/s1/img-1/shot.png",
         "filename": "shot.png",
-        "mime_type": "image/png",
         "base64": "",
     }
+
+    if mime_type is not None:
+        image_attachment["mime_type"] = mime_type
 
     session, turn1 = await runtime.start_turn(
         {
@@ -1471,6 +1862,8 @@ async def test_prior_image_attachments_are_reattached_on_the_next_turn(
     async for _event in runtime.subscribe_turn(turn1["id"], after_seq=0):
         pass
 
+    # Read the persisted attachment in a fresh runtime.
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "chat_history.db"))
     _session2, turn2 = await runtime.start_turn(
         {
             "type": "start_turn",
@@ -1492,6 +1885,7 @@ async def test_prior_image_attachments_are_reattached_on_the_next_turn(
     # image is re-attached for the model. (The payload contract has no
     # attachment id, so the URL is the stable identity across turns.)
     assert len(captured[1]) == 1
+    assert "shot.png" not in manifests[1]
     reattached = captured[1][0]
     assert reattached.base64 == ""
     assert reattached.url == image_attachment["url"]
@@ -1537,7 +1931,7 @@ async def test_reattaching_the_same_image_does_not_duplicate_it(
     monkeypatch.setattr("deeptutor.runtime.orchestrator.ChatOrchestrator", FakeOrchestrator)
     monkeypatch.setattr(
         "deeptutor.book.context.build_book_context",
-        lambda *_args, **_kwargs: SimpleNamespace(text="", references=[], warnings=[]),
+        lambda *_args, **_kwargs: SimpleNamespace(text="", references=[], warnings=[], sections={}),
     )
     monkeypatch.setattr(
         "deeptutor.services.memory.get_memory_store",
@@ -2071,3 +2465,126 @@ def test_reading_sections_context_keeps_attached_units_within_budget(monkeypatch
         + "; ".join(f"Lecture — Page {page}" for page in range(2, 25))
         + "]"
     )
+
+
+async def _context_of_an_edit(
+    monkeypatch: pytest.MonkeyPatch,
+    store: SQLiteSessionStore,
+    session_id: str,
+):
+    """What the model gets when a message without a parent is edited."""
+    runtime = TurnRuntimeManager(store)
+    contexts = []
+
+    class FakeOrchestrator:
+        async def handle(self, context):
+            contexts.append(context)
+            yield StreamEvent(type=StreamEventType.DONE, source="chat")
+
+    monkeypatch.setattr(
+        "deeptutor.services.llm.config.get_llm_config",
+        lambda: LLMConfig(model="test-model", api_key="key", max_tokens=2000),
+    )
+    monkeypatch.setattr("deeptutor.runtime.orchestrator.ChatOrchestrator", FakeOrchestrator)
+    monkeypatch.setattr(
+        "deeptutor.services.memory.get_memory_store",
+        lambda: SimpleNamespace(read_l3_concat=lambda: "", emit=_noop_async),
+    )
+    monkeypatch.setattr("deeptutor.services.skill.get_skill_service", _fake_skill_service)
+    monkeypatch.setattr("deeptutor.services.persona.get_persona_service", _fake_persona_service)
+
+    _session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "My exam is on MONDAY",
+            "session_id": session_id,
+            "parent_message_id": None,
+            "capability": "chat",
+            "language": "en",
+        }
+    )
+    async for _event in runtime.subscribe_turn(turn["id"], after_seq=0):
+        pass
+    [context] = contexts
+    return context
+
+
+@pytest.mark.asyncio
+async def test_editing_the_first_message_starts_without_the_old_conversation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    store = SQLiteSessionStore(tmp_path / "chat_history.db")
+    session = await store.create_session()
+    image = {"type": "image", "filename": "plan.png", "url": "/files/plan.png", "id": "plan"}
+    await store.add_message(session["id"], "user", "My exam is on FRIDAY", attachments=[image])
+    answer = await store.add_message(session["id"], "assistant", "Friday it is")
+    await store.update_summary(session["id"], "The exam is on FRIDAY", answer)
+
+    context = await _context_of_an_edit(monkeypatch, store, session["id"])
+
+    assert context.conversation_history == []
+    assert context.attachments == []
+    assert "FRIDAY" not in str(context)
+
+
+@pytest.mark.asyncio
+async def test_an_edit_in_a_chat_that_recorded_no_parents_keeps_its_history(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    # Older PocketBase sessions: every message looks like the first one.
+    store = SQLiteSessionStore(tmp_path / "chat_history.db")
+    session = await store.create_session()
+    for role, content in [("user", "I study biology"), ("assistant", "Noted")]:
+        await store.add_message(session["id"], role, content, parent_message_id=None)
+
+    context = await _context_of_an_edit(monkeypatch, store, session["id"])
+
+    assert [item["content"] for item in context.conversation_history] == [
+        "I study biology",
+        "Noted",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_answer_is_saved_under_its_question(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    store = SQLiteSessionStore(tmp_path / "chat_history.db")
+    saved = []
+    add_message = store.add_message
+
+    async def record(**kwargs):
+        saved.append(kwargs)
+        return await add_message(**kwargs)
+
+    monkeypatch.setattr(store, "add_message", record)
+    session = await store.create_session()
+    started = asyncio.Event()
+
+    class StoppedOrchestrator:
+        async def handle(self, _context):
+            yield StreamEvent(type=StreamEventType.CONTENT, source="chat", content="Mito")
+            started.set()
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(
+        "deeptutor.services.llm.config.get_llm_config",
+        lambda: LLMConfig(model="test-model", api_key="key", max_tokens=2000),
+    )
+    monkeypatch.setattr("deeptutor.runtime.orchestrator.ChatOrchestrator", StoppedOrchestrator)
+    monkeypatch.setattr(
+        "deeptutor.services.memory.get_memory_store",
+        lambda: SimpleNamespace(read_l3_concat=lambda: "", emit=_noop_async),
+    )
+    monkeypatch.setattr("deeptutor.services.skill.get_skill_service", _fake_skill_service)
+    monkeypatch.setattr("deeptutor.services.persona.get_persona_service", _fake_persona_service)
+    runtime = TurnRuntimeManager(store)
+    _session, turn = await runtime.start_turn(
+        {"type": "start_turn", "content": "Hi", "session_id": session["id"], "capability": "chat"}
+    )
+    await asyncio.wait_for(started.wait(), 5)
+    await runtime.cancel_turn(turn["id"])
+
+    question, answer = await store.get_messages(session["id"])
+    assert saved[-1]["role"] == "assistant"
+    assert saved[-1]["parent_message_id"] == question["id"]

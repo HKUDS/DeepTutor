@@ -208,9 +208,20 @@ def test_pinning_remaps_flat_and_typed_citations_from_nonzero_mixed_source():
     }
     sources = [{**row, "quote": ""} for row in evidence["sources"]]
     contract = semantic._support_contract(leaf(), sources, decision)
-    semantic._pin_mixed_question_sources(evidence, contract)
+    semantic._pin_question_sources(evidence, contract)
     assert evidence["sources"] == [text]
     expected = {"index": 0, "quote": text["text"]}
     assert contract["citations"] == [expected, expected]
     for kind in ("source_supported_requirement", "asserted_answer_claim"):
         assert contract["requirements"][kind]["citations"] == [expected]
+
+
+def test_unsupported_requirements_with_stray_citations_still_refuse():
+    decision = supported_source_decision("unrelated source")
+    for name in ("source_supported_requirement", "asserted_answer_claim"):
+        decision["requirements"][name]["outcome"] = "unsupported"
+    with pytest.raises(semantic.AssessmentUnavailable) as error:
+        semantic._support_contract(leaf(), [], decision)
+    assert "Verify the factual conclusion" in str(error.value)
+    assert "Prepare source evidence" in str(error.value)
+    assert "unrelated source" not in str(error.value)

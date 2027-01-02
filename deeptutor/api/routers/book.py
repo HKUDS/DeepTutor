@@ -32,6 +32,7 @@ from deeptutor.book.models import (
 )
 from deeptutor.book.storage import get_book_storage
 from deeptutor.book.streaming import SOURCE as BOOK_SOURCE
+from deeptutor.config.settings import limits
 from deeptutor.multi_user.audit import log_admin_action, log_usage
 from deeptutor.multi_user.book_access import (
     ResolvedBook,
@@ -69,7 +70,9 @@ def _book_paused_http(exc: BookPausedError) -> HTTPException:
 
 
 class CreateBookRequest(BaseModel):
-    source_refs: list[dict[str, Any]] = Field(default_factory=list, max_length=32)
+    source_refs: list[dict[str, Any]] = Field(
+        default_factory=list, max_length=limits.book_inputs.max_source_refs
+    )
     user_intent: str = Field(default="")
     chat_session_id: str = Field(default="")
     chat_selections: list[dict[str, Any]] = Field(default_factory=list)

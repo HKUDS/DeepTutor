@@ -9,7 +9,7 @@ Settings catalog UI.
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 from typing import Any
 
@@ -23,6 +23,12 @@ from deeptutor.services.voice.base import (
 )
 from deeptutor.services.voice.config import STTConfig, TTSConfig
 from deeptutor.services.voice.replay import read_aloud_cache, replay_key
+from deeptutor.services.voice.segments import (
+    MAX_SPOKEN_CHARS,
+    split_for_speech,
+    stream_segments,
+    synthesize_segments,
+)
 
 
 def _math_speak_from_settings() -> bool:
@@ -53,9 +59,7 @@ def _prepare_speech(
         config.response_format = response_format
     speak_math = _math_speak_from_settings() if math_speak is None else math_speak
     prepared = (
-        strip_markdown_for_speech(
-            text, max_chars=config.max_input_chars, math_speak=speak_math, language=config.language
-        )
+        strip_markdown_for_speech(text, math_speak=speak_math, language=config.language)
         if strip_markdown
         else text.strip()
     )
@@ -86,7 +90,7 @@ async def synthesize_speech(
     key = replay_key(replay_for_user, prepared, config) if replay_for_user is not None else None
     if key is not None and (cached := read_aloud_cache.get(key)) is not None:
         return cached
-    audio = await synthesize_with_timeout(adapter, prepared, config)
+    audio = await synthesize_segments(adapter, split_for_speech(prepared, config), config)
     if key is not None:
         read_aloud_cache.put(key, audio)
     return audio
@@ -121,7 +125,14 @@ async def _speech_clips(
     replay_for_user: str | None,
 ) -> AsyncGenerator[SpeechClip, None]:
     opening, remaining = _split_opening_clip(prepared)
-    clips = (opening, remaining) if remaining else (opening,)
+    # Keep each request below both the provider limit and the long-response
+    # timeout threshold. Respect weighted costs for non-ASCII input.
+    if len(prepared) > MAX_SPOKEN_CHARS:
+        split_for_speech(prepared, config)  # enforce the whole-message limit
+    clips = split_for_speech(opening, config)
+    if remaining:
+        continuation = replace(config, max_input_chars=min(config.max_input_chars, 720))
+        clips.extend(split_for_speech(remaining, continuation))
     for index, clip in enumerate(clips):
         key = (
             b"playback:clip:" + replay_key(replay_for_user, clip, config)
@@ -159,6 +170,7 @@ async def synthesize_for_playback(
     *,
     voice: str | None = None,
     replay_for_user: str | None = None,
+    stream_mp3: bool = False,
     opening_clips: bool = False,
 ) -> AsyncGenerator[bytes, None] | SpeechClips | tuple[bytes, str]:
     """Stream playback, optionally splitting audio for file-only adapters."""
@@ -173,11 +185,12 @@ async def synthesize_for_playback(
         key = b"playback:" + replay_key(replay_for_user, prepared, config)
         if (cached := read_aloud_cache.get(key)) is not None:
             return cached
-    stream = adapter.stream_pcm(prepared, config)
+    pieces = split_for_speech(prepared, config)
+    stream = stream_segments(adapter, pieces, config, stream_mp3=stream_mp3)
     if stream is None:
         if opening_clips:
             return SpeechClips(_speech_clips(adapter, prepared, config, replay_for_user))
-        result = await synthesize_with_timeout(adapter, prepared, config)
+        result = await synthesize_segments(adapter, pieces, config)
         if key is not None:
             read_aloud_cache.put(key, result)
         return result
@@ -185,18 +198,22 @@ async def synthesize_for_playback(
         return stream
 
     async def capture() -> AsyncGenerator[bytes, None]:
-        pcm: bytearray | None = bytearray()
+        audio: bytearray | None = bytearray()
+        max_bytes = read_aloud_cache.max_bytes - (0 if stream_mp3 else 44)
         async with aclosing(stream):
             async for chunk in stream:
-                if pcm is not None:
-                    if len(pcm) + len(chunk) + 44 <= read_aloud_cache.max_bytes:
-                        pcm.extend(chunk)
+                if audio is not None:
+                    if len(audio) + len(chunk) <= max_bytes:
+                        audio.extend(chunk)
                     else:
-                        pcm = None
+                        audio = None
                 yield chunk
-        if pcm:
-            wav = _pcm16_to_wav(bytes(pcm), sample_rate=PLAYBACK_SAMPLE_RATE, channels=1)
-            read_aloud_cache.put(key, (wav, "audio/wav"))
+        if audio:
+            if stream_mp3:
+                read_aloud_cache.put(key, (bytes(audio), "audio/mpeg"))
+            else:
+                wav = _pcm16_to_wav(bytes(audio), sample_rate=PLAYBACK_SAMPLE_RATE, channels=1)
+                read_aloud_cache.put(key, (wav, "audio/wav"))
 
     return capture()
 

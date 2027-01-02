@@ -77,8 +77,9 @@ export default function SettingsNav({ onNavigate }: { onNavigate?: () => void })
       tEn(navLabel),
       tZh(navLabel),
       page.key,
-      page.key === 'quick-setup' ? '快速接入 快速配置 添加模型 API Key DeepSeek 通义百炼 智谱 Kimi 豆包' : '',
-      page.key === 'connections' ? 'API Key token base url 密钥 凭据 地址 供应商' : '',
+      page.key === 'quick-setup'
+        ? '快速配置 接入 添加模型 供应商 提供方 API Key token base url 密钥 凭据 地址 DeepSeek 通义百炼 智谱 Kimi 豆包'
+        : '',
     ]
       .join(' ')
       .toLocaleLowerCase()

@@ -38,6 +38,8 @@ router = APIRouter()
 
 # Guard against pathological uploads (the providers cap well below this anyway).
 _MAX_AUDIO_BYTES = 25 * 1024 * 1024  # 25 MB, matching OpenAI's limit.
+_MP3_STREAM_TYPE = "application/vnd.deeptutor.mp3+ndjson"
+_PCM_STREAM_TYPE = "application/x-ndjson"
 
 
 class TTSRequest(BaseModel):
@@ -73,19 +75,20 @@ class _VoiceStreamResponse(StreamingResponse):
 
 
 class _PlaybackResponse(_VoiceStreamResponse):
-    def __init__(self, first: bytes, chunks: AsyncGenerator[bytes, None]) -> None:
-        self.pcm_chunks = chunks
-        super().__init__(self._events(first), chunks)
+    def __init__(self, first: bytes, chunks: AsyncGenerator[bytes, None], media_type: str) -> None:
+        self.audio_chunks = chunks
+        super().__init__(self._events(first), chunks, media_type=media_type)
 
-    @staticmethod
-    def _audio_event(chunk: bytes) -> str:
-        pcm = base64.b64encode(chunk).decode("ascii")
-        return json.dumps({"pcm": pcm, "sample_rate": PLAYBACK_SAMPLE_RATE}) + "\n"
+    def _audio_event(self, chunk: bytes) -> str:
+        encoded = base64.b64encode(chunk).decode("ascii")
+        if self.media_type == _MP3_STREAM_TYPE:
+            return json.dumps({"mp3": encoded}) + "\n"
+        return json.dumps({"pcm": encoded, "sample_rate": PLAYBACK_SAMPLE_RATE}) + "\n"
 
     async def _events(self, first: bytes) -> AsyncGenerator[str, None]:
         yield self._audio_event(first)
         try:
-            async for chunk in self.pcm_chunks:
+            async for chunk in self.audio_chunks:
                 yield self._audio_event(chunk)
         except VoiceProviderError:
             # Headers have been sent. Signal an incomplete stream without
@@ -128,12 +131,14 @@ async def text_to_speech(payload: TTSRequest, request: Request) -> Response:
     try:
         accepted = [part.strip().lower() for part in request.headers.get("accept", "").split(",")]
         user_id = get_current_user().id
-        if payload.format is None and "application/x-ndjson" in accepted:
+        stream_type = next((t for t in accepted if t in {_MP3_STREAM_TYPE, _PCM_STREAM_TYPE}), None)
+        if payload.format is None and stream_type is not None:
             result = await synthesize_for_playback(
                 payload.text,
                 voice=payload.voice,
                 replay_for_user=user_id,
                 opening_clips=payload.stream,
+                stream_mp3=stream_type == _MP3_STREAM_TYPE,
             )
         elif payload.stream:
             result = stream_speech(
@@ -161,7 +166,7 @@ async def text_to_speech(payload: TTSRequest, request: Request) -> Response:
             first = await anext(result, None)
             if first is None:
                 raise VoiceProviderError("Speech provider returned empty audio.")
-            return _PlaybackResponse(first, result)
+            return _PlaybackResponse(first, result, stream_type or _PCM_STREAM_TYPE)
         audio, content_type = result
     except ValueError as exc:  # missing/invalid configuration
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
