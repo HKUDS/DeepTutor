@@ -362,3 +362,374 @@ async def test_shutdown_closes_every_scope(manager: MCPConnectionManager) -> Non
     assert task.done()
     assert manager._connections == {}
     assert manager.adapters_for("u_ada") == []
+
+
+class _BlockingSession:
+    """Session whose call_tool pauses at a deterministic event barrier."""
+
+    def __init__(self, *, text: str = "ok", exc: BaseException | None = None) -> None:
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+        self._text = text
+        self._exc = exc
+
+    async def call_tool(
+        self,
+        tool_name: str,
+        arguments: dict[str, object],
+        progress_callback: object = None,
+    ):
+        from mcp import types
+
+        self.started.set()
+        await self.release.wait()
+        if self._exc is not None:
+            raise self._exc
+        return types.CallToolResult(content=[types.TextContent(type="text", text=self._text)])
+
+
+@pytest.mark.asyncio
+async def test_eviction_rechecks_capacity_pressure_after_acquiring_lock(
+    manager: MCPConnectionManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from deeptutor.services.mcp import manager as manager_module
+
+    monkeypatch.setattr(manager_module, "_MAX_OWNER_SCOPES", 2)
+    _write_user_servers("u_ada", one="https://ada.example/mcp")
+    _write_user_servers("u_bob", one="https://bob.example/mcp")
+    _write_user_servers("u_carol", one="https://carol.example/mcp")
+
+    (ada_tool,) = await manager.ensure_scope("u_ada")
+    await manager.ensure_scope("u_bob")
+    assert manager._scope_used["u_ada"] < manager._scope_used["u_bob"]
+
+    try:
+        async with asyncio.timeout(5):
+            # Hold u_ada's lock so u_carol's capacity eviction passes its
+            # pre-check and blocks on u_ada while u_bob is expired and removed,
+            # relieving capacity pressure before u_ada's lock is granted.
+            ada_lock = manager._lock_for("u_ada")
+            waiting_on_ada = asyncio.Event()
+            orig_lock_for = manager._lock_for
+
+            def _track_lock(owner: str) -> asyncio.Lock:
+                if owner == "u_ada":
+                    waiting_on_ada.set()
+                return orig_lock_for(owner)
+
+            monkeypatch.setattr(manager, "_lock_for", _track_lock)
+            async with ada_lock:
+                eviction = asyncio.create_task(manager.ensure_scope("u_carol"))
+                await waiting_on_ada.wait()
+                await asyncio.sleep(0)
+                assert not eviction.done()
+                assert len(manager._scope_used) == 3
+
+                manager._scope_used["u_bob"] -= manager_module._SCOPE_IDLE_TTL_S + 1
+                await manager._evict_cold_scopes(keep="u_carol")
+                assert ("u_bob", "one") not in manager._connections
+                assert len(manager._scope_used) == 2
+
+            await eviction
+
+        assert ("u_ada", "one") in manager._connections
+        assert (await ada_tool.execute()).content == "u_ada/one/ping"
+    finally:
+        await manager.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_idle_eviction_skips_active_call_and_reclaims_after_completion(
+    manager: MCPConnectionManager,
+) -> None:
+    from deeptutor.services.mcp import manager as manager_module
+
+    _write_user_servers("u_ada", one="https://ada.example/mcp")
+    _write_user_servers("u_bob", one="https://bob.example/mcp")
+    (ada_tool,) = await manager.ensure_scope("u_ada")
+
+    blocking = _BlockingSession(text="u_ada/done")
+    manager._connections[("u_ada", "one")].session = blocking
+    manager._scope_used["u_ada"] -= manager_module._SCOPE_IDLE_TTL_S + 1
+
+    try:
+        async with asyncio.timeout(5):
+            call_task = asyncio.create_task(ada_tool.execute())
+            await blocking.started.wait()
+            assert manager._inflight_calls == {"u_ada": 1}
+
+            await manager.ensure_scope("u_bob")
+            assert ("u_ada", "one") in manager._connections
+
+            blocking.release.set()
+            result = await call_task
+            assert result.success is True
+            assert result.content == "u_ada/done"
+            assert manager._inflight_calls == {}
+
+            await manager.ensure_scope("u_bob")
+            assert ("u_ada", "one") not in manager._connections
+            assert "u_ada" not in manager._scope_used
+    finally:
+        blocking.release.set()
+        await manager.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_eviction_skips_call_started_while_waiting_for_lock(
+    manager: MCPConnectionManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from deeptutor.services.mcp import manager as manager_module
+
+    _write_user_servers("u_ada", one="https://ada.example/mcp")
+    _write_user_servers("u_bob", one="https://bob.example/mcp")
+    (ada_tool,) = await manager.ensure_scope("u_ada")
+    await manager.ensure_scope("u_bob")
+
+    blocking = _BlockingSession(text="u_ada/protected")
+    manager._connections[("u_ada", "one")].session = blocking
+    manager._scope_used["u_ada"] -= manager_module._SCOPE_IDLE_TTL_S + 1
+
+    try:
+        async with asyncio.timeout(5):
+            ada_lock = manager._lock_for("u_ada")
+            waiting_on_ada = asyncio.Event()
+            orig_lock_for = manager._lock_for
+
+            def _track_lock(owner: str) -> asyncio.Lock:
+                if owner == "u_ada":
+                    waiting_on_ada.set()
+                return orig_lock_for(owner)
+
+            monkeypatch.setattr(manager, "_lock_for", _track_lock)
+            async with ada_lock:
+                eviction = asyncio.create_task(manager.ensure_scope("u_bob"))
+                await waiting_on_ada.wait()
+                await asyncio.sleep(0)
+                assert not eviction.done()
+
+                call_task = asyncio.create_task(ada_tool.execute())
+                await blocking.started.wait()
+                assert manager._inflight_calls == {"u_ada": 1}
+
+            await eviction
+            assert ("u_ada", "one") in manager._connections
+
+            blocking.release.set()
+            result = await call_task
+            assert result.success is True
+            assert result.content == "u_ada/protected"
+            assert manager._inflight_calls == {}
+    finally:
+        blocking.release.set()
+        await manager.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_capacity_eviction_skips_busy_scopes_and_reclaims_when_idle(
+    manager: MCPConnectionManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from deeptutor.services.mcp import manager as manager_module
+
+    monkeypatch.setattr(manager_module, "_MAX_OWNER_SCOPES", 2)
+    for owner in ("u_ada", "u_bob", "u_carol", "u_dave"):
+        _write_user_servers(owner, one=f"https://{owner}.example/mcp")
+
+    (ada_tool,) = await manager.ensure_scope("u_ada")
+    await manager.ensure_scope("u_bob")
+
+    ada_session = _BlockingSession(text="ada-ok")
+    carol_session = _BlockingSession(text="carol-ok")
+    manager._connections[("u_ada", "one")].session = ada_session
+
+    try:
+        async with asyncio.timeout(5):
+            # Oldest (u_ada) is busy; capacity eviction skips it and evicts u_bob.
+            ada_call = asyncio.create_task(ada_tool.execute())
+            await ada_session.started.wait()
+
+            (carol_tool,) = await manager.ensure_scope("u_carol")
+            assert {owner for owner, _ in manager._connections} == {"u_ada", "u_carol"}
+
+            # Now all non-keep scopes are busy; capacity eviction skips all of them.
+            manager._connections[("u_carol", "one")].session = carol_session
+            carol_call = asyncio.create_task(carol_tool.execute())
+            await carol_session.started.wait()
+
+            await manager.ensure_scope("u_dave")
+            assert {owner for owner, _ in manager._connections} == {"u_ada", "u_carol", "u_dave"}
+
+            ada_session.release.set()
+            carol_session.release.set()
+            assert (await ada_call).success is True
+            assert (await carol_call).success is True
+            assert manager._inflight_calls == {}
+
+            # Once idle again, the next eviction restores the scope bound.
+            await manager.ensure_scope("u_dave")
+            live = {owner for owner, _ in manager._connections}
+            assert len(live) <= 2
+            assert "u_dave" in live
+    finally:
+        ada_session.release.set()
+        carol_session.release.set()
+        await manager.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_inflight_count_never_leaks_on_error_timeout_or_cancellation(
+    manager: MCPConnectionManager,
+) -> None:
+    from deeptutor.services.mcp import manager as manager_module
+
+    _write_user_servers("u_ada", one="https://ada.example/mcp")
+    _write_user_servers("u_bob", one="https://bob.example/mcp")
+    (ada_tool,) = await manager.ensure_scope("u_ada")
+    conn = manager._connections[("u_ada", "one")]
+
+    try:
+        async with asyncio.timeout(5):
+            # 1) Runtime exception
+            err_session = _BlockingSession(exc=RuntimeError("boom"))
+            err_session.release.set()
+            conn.session = err_session
+            err_result = await ada_tool.execute()
+            assert err_result.success is False
+            assert manager._inflight_calls == {}
+
+            # 2) TimeoutError
+            timeout_session = _BlockingSession(exc=asyncio.TimeoutError())
+            timeout_session.release.set()
+            conn.session = timeout_session
+            timeout_result = await ada_tool.execute()
+            assert timeout_result.success is False
+            assert manager._inflight_calls == {}
+
+            # 3) External task cancellation
+            cancel_session = _BlockingSession()
+            conn.session = cancel_session
+            call_task = asyncio.create_task(ada_tool.execute())
+            await cancel_session.started.wait()
+            assert manager._inflight_calls == {"u_ada": 1}
+            call_task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await call_task
+            assert manager._inflight_calls == {}
+
+            # With zero leaked count, idle eviction reclaims u_ada normally.
+            manager._scope_used["u_ada"] -= manager_module._SCOPE_IDLE_TTL_S + 1
+            await manager.ensure_scope("u_bob")
+            assert ("u_ada", "one") not in manager._connections
+    finally:
+        await manager.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_explicit_reload_and_shutdown_disconnect_immediately_despite_inflight_call(
+    manager: MCPConnectionManager,
+) -> None:
+    from deeptutor.services.mcp.user_config import delete_user_server
+
+    _write_user_servers("u_ada", one="https://ada.example/mcp")
+    (ada_tool,) = await manager.ensure_scope("u_ada")
+    blocking = _BlockingSession()
+    manager._connections[("u_ada", "one")].session = blocking
+
+    try:
+        async with asyncio.timeout(5):
+            # Explicit server deletion + reload_scope must never block on inflight calls.
+            call_task = asyncio.create_task(ada_tool.execute())
+            await blocking.started.wait()
+            assert manager._inflight_calls == {"u_ada": 1}
+
+            delete_user_server("u_ada", "one")
+            await manager.reload_scope("u_ada")
+            assert manager.adapters_for("u_ada") == []
+
+            reload_result = await call_task
+            assert reload_result.success is False
+            assert manager._inflight_calls == {}
+
+            # Explicit shutdown must also disconnect immediately despite inflight calls.
+            _write_user_servers("u_ada", one="https://ada.example/mcp")
+            (ada_tool_2,) = await manager.ensure_scope("u_ada")
+            blocking_2 = _BlockingSession()
+            manager._connections[("u_ada", "one")].session = blocking_2
+
+            call_task_2 = asyncio.create_task(ada_tool_2.execute())
+            await blocking_2.started.wait()
+            assert manager._inflight_calls == {"u_ada": 1}
+
+            await manager.shutdown()
+            assert manager._connections == {}
+
+            shutdown_result = await call_task_2
+            assert shutdown_result.success is False
+            assert manager._inflight_calls == {}
+    finally:
+        blocking.release.set()
+        await manager.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_eviction_detaches_atomically_and_signals_remaining_servers_on_cancel(
+    manager: MCPConnectionManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from deeptutor.services.mcp import manager as manager_module
+
+    _write_user_servers(
+        "u_ada",
+        one="https://one.example/mcp",
+        two="https://two.example/mcp",
+    )
+    _write_user_servers("u_bob", one="https://bob.example/mcp")
+    await manager.ensure_scope("u_ada")
+
+    conn_one = manager._connections[("u_ada", "one")]
+    conn_two = manager._connections[("u_ada", "two")]
+    assert conn_one.task is not None and conn_two.task is not None
+    manager._scope_used["u_ada"] -= manager_module._SCOPE_IDLE_TTL_S + 1
+
+    disconnecting_first = asyncio.Event()
+    finish_first = asyncio.Event()
+    original_disconnect = manager._disconnect
+
+    async def pause_first_disconnect(conn: _ServerConnection) -> None:
+        if conn.owner == "u_ada" and not disconnecting_first.is_set():
+            disconnecting_first.set()
+            await finish_first.wait()
+        await original_disconnect(conn)
+
+    monkeypatch.setattr(manager, "_disconnect", pause_first_disconnect)
+
+    try:
+        async with asyncio.timeout(5):
+            eviction = asyncio.create_task(manager.ensure_scope("u_bob"))
+            await disconnecting_first.wait()
+
+            # Before the first disconnect finishes, every connection for u_ada is
+            # already detached so neither closing nor sibling servers can be reused.
+            assert ("u_ada", "one") not in manager._connections
+            assert ("u_ada", "two") not in manager._connections
+            assert "u_ada" not in manager._scope_used
+
+            res_one = await manager.call_tool_result("u_ada", "one", "ping", {}, timeout=5)
+            res_two = await manager.call_tool_result("u_ada", "two", "ping", {}, timeout=5)
+            assert res_one.success is False
+            assert "not connected" in res_one.content
+            assert res_two.success is False
+            assert "not connected" in res_two.content
+            assert manager._inflight_calls == {}
+
+            # Cancelling eviction mid-disconnect must still signal shutdown on
+            # every detached connection so no server task is stranded.
+            eviction.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await eviction
+
+            assert conn_one.shutdown.is_set()
+            assert conn_two.shutdown.is_set()
+            await asyncio.gather(conn_one.task, conn_two.task)
+    finally:
+        finish_first.set()
+        await manager.shutdown()
