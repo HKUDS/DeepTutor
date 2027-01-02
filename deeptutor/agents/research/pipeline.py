@@ -258,6 +258,10 @@ _NON_EVIDENCE_TOOL_STATUSES: frozenset[str] = frozenset(
 # Token budget for the note summarization sidecar.
 # How much of the raw tool output we feed into the note summarizer.
 NOTE_RAW_INPUT_TRUNCATE_CHARS = 8000
+# Per-batch concurrency cap for note summarisation LLM calls inside
+# ``_BlockLoopHost._summarise_and_record`` (up to ``MAX_PARALLEL_TOOL_CALLS``
+# tools per round across up to ``max_parallel_topics`` concurrent blocks).
+MAX_PARALLEL_TOOL_SUMMARIES = 4
 
 # ---------------------------------------------------------------------------
 # Defaults — preserved from the legacy presets so refactor is config-stable.
@@ -317,6 +321,18 @@ class ReportSectionPlan:
 class ReportOutline:
     title: str
     sections: tuple[ReportSectionPlan, ...]
+
+
+@dataclass(frozen=True)
+class _SummaryCandidate:
+    """Filtered tool message eligible for summarisation and citation recording."""
+
+    tm: dict[str, Any]
+    tool_name: str
+    query: str
+    raw_answer: str
+    tool_metadata: dict[str, Any] | None
+    is_empty_content: bool
 
 
 class IncompleteReportError(RuntimeError):
@@ -2966,7 +2982,13 @@ class _BlockLoopHost:
         """Walk every emitted tool message; for citable tools, summarise
         the raw answer through ``_summarise_tool_result``, register the
         result in :class:`CitationManager`, and substitute the summary
-        back into the tool message body the LLM sees."""
+        back into the tool message body the LLM sees.
+
+        LLM summarisations run with bounded concurrency
+        (``MAX_PARALLEL_TOOL_SUMMARIES``), then citation ID generation,
+        registration, and message writeback run strictly in original
+        ``outcome.tool_messages`` order.
+        """
         if not outcome.tool_messages:
             return
         call_meta_by_id: dict[str, tuple[str, dict[str, Any]]] = {}
@@ -2983,6 +3005,7 @@ class _BlockLoopHost:
                 args = {}
             call_meta_by_id[cid] = (name, args)
 
+        candidates: list[_SummaryCandidate] = []
         for tm in outcome.tool_messages:
             tool_call_id = str(tm.get("tool_call_id") or "")
             status = outcome.tool_call_statuses.get(tool_call_id)
@@ -2997,54 +3020,107 @@ class _BlockLoopHost:
             tool_metadata = outcome.tool_metadata_by_id.get(tool_call_id)
             if status != "empty_content" and not raw_answer.strip():
                 continue
+            query_key = {
+                "obsidian_read": "note",
+                "obsidian_list": "folder",
+            }.get(tool_name, "query")
+            query = str(tool_args.get(query_key) or "")
+            if tool_name == "obsidian_list" and not query:
+                query = "/"
+            candidates.append(
+                _SummaryCandidate(
+                    tm=tm,
+                    tool_name=tool_name,
+                    query=query,
+                    raw_answer=raw_answer,
+                    tool_metadata=tool_metadata,
+                    is_empty_content=(status == "empty_content"),
+                )
+            )
+
+        if not candidates:
+            return
+
+        llm_indices = [idx for idx, item in enumerate(candidates) if not item.is_empty_content]
+        llm_results: dict[int, str | Exception] = {}
+
+        async def _summarise_one(item: _SummaryCandidate) -> str | Exception:
             try:
-                query_key = {
-                    "obsidian_read": "note",
-                    "obsidian_list": "folder",
-                }.get(tool_name, "query")
-                query = str(tool_args.get(query_key) or "")
-                if tool_name == "obsidian_list" and not query:
-                    query = "/"
-                if status == "empty_content":
-                    summary = self._citations.summarize_metadata_sources(tool_name, tool_metadata)
+                return await self._pipeline._summarise_tool_result(
+                    tool_name=item.tool_name,
+                    query=item.query,
+                    raw_answer=item.raw_answer,
+                    client=self._client,
+                )
+            except Exception as exc:
+                return exc
+
+        if len(llm_indices) == 1:
+            idx = llm_indices[0]
+            llm_results[idx] = await _summarise_one(candidates[idx])
+        elif len(llm_indices) > 1:
+            semaphore = asyncio.Semaphore(MAX_PARALLEL_TOOL_SUMMARIES)
+
+            async def _summarise_limited(item: _SummaryCandidate) -> str | Exception:
+                async with semaphore:
+                    return await _summarise_one(item)
+
+            tasks = [
+                asyncio.create_task(_summarise_limited(candidates[idx])) for idx in llm_indices
+            ]
+            try:
+                gathered = await asyncio.gather(*tasks)
+            except BaseException:
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                raise
+            llm_results = dict(zip(llm_indices, gathered, strict=True))
+
+        for idx, item in enumerate(candidates):
+            try:
+                if item.is_empty_content:
+                    summary = self._citations.summarize_metadata_sources(
+                        item.tool_name, item.tool_metadata
+                    )
                     if not summary:
                         continue
                     raw_answer = ""
                 else:
-                    summary = await self._pipeline._summarise_tool_result(
-                        tool_name=tool_name,
-                        query=query,
-                        raw_answer=raw_answer,
-                        client=self._client,
-                    )
+                    result = llm_results[idx]
+                    if isinstance(result, Exception):
+                        raise result
+                    summary = result
+                    raw_answer = item.raw_answer
                 citation_id = await self._citations.generate_research_citation_id_async(
                     self._block.block_id
                 )
                 trace = ToolTrace.create_with_size_limit(
                     tool_id=f"{self._block.block_id}-tool-{citation_id}",
                     citation_id=citation_id,
-                    tool_type=tool_name,
-                    query=query,
+                    tool_type=item.tool_name,
+                    query=item.query,
                     raw_answer=raw_answer,
                     summary=summary,
                 )
                 registered = await self._citations.add_citation_async(
-                    citation_id, tool_name, trace, raw_answer, tool_metadata
+                    citation_id, item.tool_name, trace, raw_answer, item.tool_metadata
                 )
                 if not registered:
                     logger.warning(
                         "Citation registration returned False for %s (%s) in %s; keeping raw tool message",
                         citation_id,
-                        tool_name,
+                        item.tool_name,
                         self._block.block_id,
                     )
                     continue
                 self._block.add_tool_trace(trace)
-                tm["content"] = f"[{citation_id}] {summary}"
+                item.tm["content"] = f"[{citation_id}] {summary}"
             except Exception:
                 logger.exception(
                     "Failed to record research citation for %s in %s",
-                    tool_name,
+                    item.tool_name,
                     self._block.block_id,
                 )
 
