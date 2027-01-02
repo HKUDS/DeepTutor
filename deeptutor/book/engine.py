@@ -507,6 +507,8 @@ class BookEngine:
             block.updated_at = time.time()
         page.status = PageStatus.PENDING
         page.error = ""
+        page.compiled_at = 0.0
+        page.compiled_fingerprints = {}
         page.updated_at = time.time()
 
     # ── Stage 1: Ideation ────────────────────────────────────────────────
@@ -950,6 +952,8 @@ class BookEngine:
         ]
         overview_page.status = PageStatus.READY
         overview_page.content_type = ContentType.OVERVIEW
+        overview_page.compiled_at = time.time()
+        overview_page.compiled_fingerprints = {}
         self.storage.save_page(overview_page)
 
         # Publish to the book's own stream. Guarding on ``stream is not None``
@@ -1530,6 +1534,8 @@ class BookEngine:
             return
         page.status = PageStatus.ERROR
         page.error = f"{prefix}: {exc}"
+        page.compiled_at = 0.0
+        page.compiled_fingerprints = {}
         page.updated_at = time.time()
         try:
             self.storage.save_page(page)

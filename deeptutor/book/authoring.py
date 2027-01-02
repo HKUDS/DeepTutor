@@ -63,6 +63,25 @@ def _path(storage, book_id, name):
     raise ValueError("Invalid edit file")
 
 
+def _raw_json(storage, book_id, name, fallback):
+    raw = _read_json(_path(storage, book_id, name))
+    return raw if raw is not None else fallback
+
+
+def _merged_after(raw, model_before, model_after):
+    """Serialise *model_after* without inventing keys absent from *raw*.
+
+    New model fields with defaults must not make an unchanged old file look
+    edited, or be written back just because the model now knows them. A key
+    takes the model's value only when that value changed since *model_before*.
+    """
+    merged = dict(raw)
+    for key in model_before.keys() | model_after.keys():
+        if model_before.get(key) != model_after.get(key):
+            merged[key] = model_after.get(key)
+    return merged
+
+
 def _record_path(storage, book_id, edit_id):
     return storage.book_root(book_id) / "edits" / (_safe_page_id(edit_id) + ".json")
 
@@ -99,9 +118,16 @@ def recover_edits(storage, book_id):
 def preview_edit(storage, book_id, edit: BookEdit, *, source_session_id="", source_turn_id=""):
     recover_edits(storage, book_id)
     book, spine, pages = _read(storage, book_id)
+    model_before_spine = spine.model_dump(mode="json")
+    model_before_pages = {pid: page.model_dump(mode="json") for pid, page in pages.items()}
     before = {
-        "spine.json": spine.model_dump(mode="json"),
-        **{f"pages/{pid}.json": page.model_dump(mode="json") for pid, page in pages.items()},
+        "spine.json": _raw_json(storage, book_id, "spine.json", model_before_spine),
+        **{
+            f"pages/{pid}.json": _raw_json(
+                storage, book_id, f"pages/{pid}.json", model_before_pages[pid]
+            )
+            for pid in pages
+        },
     }
     chapter = spine.chapter_by_id(edit.chapter_id)
     page = pages.get(edit.page_id)
@@ -177,6 +203,7 @@ def preview_edit(storage, book_id, edit: BookEdit, *, source_session_id="", sour
                 Block(type=BlockType.TEXT, status=BlockStatus.READY, payload={"body": edit.body})
             ]
             page.status = PageStatus.READY
+            page.compiled_at = time.time()
     elif edit.action == "rename_page":
         page.title = edit.title.strip()
         page.__pydantic_extra__ = {**(page.__pydantic_extra__ or {}), "section": True}
@@ -219,8 +246,21 @@ def preview_edit(storage, book_id, edit: BookEdit, *, source_session_id="", sour
             if pid in pages:
                 pages[pid].order = index
     after = {
-        "spine.json": spine.model_dump(mode="json"),
-        **{f"pages/{pid}.json": value.model_dump(mode="json") for pid, value in pages.items()},
+        "spine.json": _merged_after(
+            before["spine.json"], model_before_spine, spine.model_dump(mode="json")
+        ),
+        **{
+            f"pages/{pid}.json": (
+                _merged_after(
+                    before[f"pages/{pid}.json"],
+                    model_before_pages[pid],
+                    value.model_dump(mode="json"),
+                )
+                if pid in model_before_pages
+                else value.model_dump(mode="json")
+            )
+            for pid, value in pages.items()
+        },
     }
     changed = [name for name in before.keys() | after.keys() if before.get(name) != after.get(name)]
     if not changed:
@@ -333,7 +373,8 @@ def apply_edit(storage, book_id, edit_id, expected_revision, *, undo=False):
     )
     if any(_read_json(_path(storage, book_id, name)) != value for name, value in before.items()):
         raise ValueError("Book content changed since the preview; review a new proposal")
-    manifest_before = book.model_dump(mode="json")
+    model_before_book = book.model_dump(mode="json")
+    manifest_before = _raw_json(storage, book_id, "manifest.json", model_before_book)
     book.revision += 1
     book.updated_at = time.time()
     resulting_spine = after.get("spine.json") or spine.model_dump(mode="json")
@@ -343,8 +384,9 @@ def apply_edit(storage, book_id, edit_id, expected_revision, *, undo=False):
         + sum(1 for n in after if n.startswith("pages/") and before[n] is None)
         - sum(1 for n in after if n.startswith("pages/") and after[n] is None)
     )
+    manifest_after = _merged_after(manifest_before, model_before_book, book.model_dump(mode="json"))
     transaction_before = {**before, "manifest.json": manifest_before}
-    transaction_after = {**after, "manifest.json": book.model_dump(mode="json")}
+    transaction_after = {**after, "manifest.json": manifest_after}
     record.update(
         previous_status=record["status"],
         status="undoing" if undo else "applying",

@@ -488,6 +488,14 @@ class Page(BaseModel):
     error: str = ""
     created_at: float = Field(default_factory=_now)
     updated_at: float = Field(default_factory=_now)
+    # Epoch seconds when the page's content was last compiled. Unlike
+    # ``updated_at``, metadata-only edits (chapter renames, reordering) leave it
+    # untouched, so KB-drift confirmation can tell a recompile from a rename.
+    compiled_at: float = 0.0
+    # KB fingerprints read when this page's compile started. Drift confirmation
+    # compares them with the current KB state so a compile that began before a
+    # newer source change cannot clear that change's warning.
+    compiled_fingerprints: dict[str, str] = Field(default_factory=dict)
 
     def block_by_id(self, block_id: str) -> Block | None:
         for block in self.blocks:
@@ -582,6 +590,9 @@ class Book(BaseModel):
     stale_page_ids: list[str] = Field(default_factory=list)
     # Epoch seconds when the current stale set was observed.
     stale_detected_at: float = 0.0
+    # KB fingerprints observed alongside ``stale_detected_at``. Re-checking the
+    # same drift keeps the original timestamp; only a new source change moves it.
+    stale_fingerprints: dict[str, str] = Field(default_factory=dict)
 
 
 __all__ = [
