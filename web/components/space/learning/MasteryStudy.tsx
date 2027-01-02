@@ -300,6 +300,17 @@ export function MasteryStudy({
   const notebookFallbackTitle = topic
     ? topicDisplayName(topic, t)
     : t("Mastery Path");
+  const viewerConversation = useMemo(() => {
+    // Optimistic messages have no persisted branch to attach a side chat to.
+    const leaf = state.messages.findLast(
+      ({ id }) => typeof id === "number" && id > 0,
+    );
+    return {
+      title: state.sessionTitle.trim() || notebookFallbackTitle,
+      leafMessageId: typeof leaf?.id === "number" ? leaf.id : null,
+      language: state.language,
+    };
+  }, [notebookFallbackTitle, state.language, state.messages, state.sessionTitle]);
   const { modalMessages: notebookSaveMessages, payload: notebookSavePayload } =
     useMemo(
       () =>
@@ -1043,6 +1054,7 @@ export function MasteryStudy({
         ref={viewerPanelRef}
         open={viewerOpen}
         sessionId={state.sessionId}
+        conversation={viewerConversation}
         activity={sessionActivity}
         onClose={() => setViewerOpen(false)}
         onAutoOpen={() => setViewerOpen(true)}
