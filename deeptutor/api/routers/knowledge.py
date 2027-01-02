@@ -105,6 +105,7 @@ from deeptutor.services.rag.factory import (
 )
 from deeptutor.services.rag.linked_kb import (
     LINKABLE_PROVIDERS,
+    LinkedFolderPolicyError,
     assert_path_allowed,
     probe_linked_folder,
 )
@@ -5899,6 +5900,8 @@ async def link_folder(kb_name: str, request: LinkFolderRequest):
         raise
     except LinkedFolderUnavailableError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except LinkedFolderPolicyError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ValueError as e:
         error_msg = str(e)
         if "not found" in error_msg.lower():
@@ -6065,10 +6068,9 @@ async def sync_folder(kb_name: str, folder_id: str, background_tasks: Background
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except WorkspaceError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except LinkedFolderPolicyError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ValueError as exc:
-        message = str(exc)
-        if "Folder" in message or "folder" in message:
-            raise HTTPException(status_code=400, detail=message) from exc
         raise HTTPException(
             status_code=404, detail=f"Knowledge base '{kb_name}' not found"
         ) from exc

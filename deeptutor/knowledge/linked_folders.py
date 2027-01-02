@@ -148,15 +148,15 @@ def find_folder_changes(
     new_files = []
     modified_files = []
 
-    from deeptutor.services.rag.linked_kb import assert_path_allowed
+    from deeptutor.services.rag.linked_kb import (
+        LinkedFolderUnavailablePathError,
+        assert_path_allowed,
+    )
 
     try:
         folder = assert_path_allowed(folder_path)
-    except ValueError as exc:
-        message = str(exc)
-        if message.startswith("Folder does not exist") or message.startswith("Not a directory"):
-            raise LinkedFolderUnavailableError(message) from exc
-        raise
+    except LinkedFolderUnavailablePathError as exc:
+        raise LinkedFolderUnavailableError(str(exc)) from exc
     for file_path in scan_supported_files(folder, parse_engine=parse_engine):
         file_str = str(file_path)
         file_mtime = datetime.fromtimestamp(file_path.stat().st_mtime)
