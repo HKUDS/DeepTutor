@@ -4,17 +4,31 @@ Progress Tracker - Tracks knowledge base initialization progress
 
 import asyncio
 from collections.abc import Callable
+from copy import deepcopy
 from datetime import datetime
 from enum import Enum
 import json
 import logging
 from pathlib import Path
+import threading
+import time
 
 from deeptutor.services.file_io import atomic_write_json
 
 # Use unified logging system
 
 _logger = logging.getLogger(__name__)
+
+DEFAULT_PERSIST_INTERVAL_SECONDS = 0.5
+
+
+def _stat_file(path: Path) -> tuple[int, int, int] | None:
+    """Return ``(st_ino, st_mtime_ns, st_size)`` for *path*, or ``None`` if absent."""
+    try:
+        st = path.stat()
+        return (st.st_ino, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
 
 
 def _logger_instance():
@@ -75,13 +89,69 @@ def visible_progress(progress: dict, kb_dir: Path) -> dict:
 class ProgressTracker:
     """Progress tracker"""
 
-    def __init__(self, kb_name: str, base_dir: Path):
+    def __init__(
+        self,
+        kb_name: str,
+        base_dir: Path,
+        *,
+        persist_interval: float = DEFAULT_PERSIST_INTERVAL_SECONDS,
+        clock: Callable[[], float] | None = None,
+    ):
         self.kb_name = kb_name
         self.base_dir = base_dir
         self.kb_dir = base_dir / kb_name
         self.progress_file = self.kb_dir / ".progress.json"
         self._callbacks: list = []  # Support multiple callbacks
         self.task_id: str | None = None  # Task ID (for log identification)
+        self._persist_interval = max(0.0, float(persist_interval))
+        self._clock = clock
+        self._persist_lock = threading.Lock()
+        self._state_lock = threading.Lock()
+        self._last_persist_at: float | None = None
+        self._last_persisted_stage: str | None = None
+        self._last_persisted_task_id: str | None = None
+        self._last_written_file_stat: tuple[int, int, int] | None = None
+        self._unflushed_progress: dict[str, object] | None = None
+
+    def _now(self) -> float:
+        return self._clock() if self._clock is not None else time.monotonic()
+
+    def _should_persist(
+        self,
+        *,
+        stage: str,
+        current: int,
+        total: int,
+        error: str | None,
+        error_code: str | None,
+        retryable: bool | None,
+        publication_version: str | None,
+        parent_progress: dict | None,
+        results: list[dict] | None,
+        now: float,
+    ) -> bool:
+        if self._persist_interval <= 0:
+            return True
+        if self._last_persist_at is None:
+            return True
+        if stage in {ProgressStage.COMPLETED.value, ProgressStage.ERROR.value}:
+            return True
+        if stage != self._last_persisted_stage:
+            return True
+        if self.task_id != self._last_persisted_task_id:
+            return True
+        if (
+            error
+            or error_code
+            or retryable is not None
+            or publication_version is not None
+            or parent_progress is not None
+            or results is not None
+        ):
+            return True
+        if total > 0 and current >= total:
+            return True
+        return (now - self._last_persist_at) >= self._persist_interval
 
     def set_callback(self, callback: Callable[[dict], None]):
         """Set progress callback function (can be called multiple times to add multiple callbacks)"""
@@ -110,10 +180,12 @@ class ProgressTracker:
             except Exception as e:
                 _logger_instance().debug("Progress callback error: %s", e)
 
-    def _save_progress(self, progress: dict):
+    def _save_progress(self, progress: dict) -> bool:
         """Save progress to kb_config.json and local .progress.json file"""
         # Save to kb_config.json (centralized config)
         stored_progress = progress
+        config_saved = False
+        snapshot_saved = False
         try:
             from deeptutor.knowledge.manager import KnowledgeBaseManager
 
@@ -160,6 +232,7 @@ class ProgressTracker:
                     "message_params": progress.get("message_params"),
                 },
             )
+            config_saved = True
         except Exception as e:
             _logger_instance().warning("Failed to save progress to kb_config.json: %s", e)
 
@@ -167,10 +240,13 @@ class ProgressTracker:
         # page reloads can recover the live state without relying on in-memory callbacks.
         try:
             atomic_write_json(self.progress_file, stored_progress)
+            snapshot_saved = True
         except Exception as e:
             _logger_instance().warning(
                 "Failed to persist progress snapshot for '%s': %s", self.kb_name, e
             )
+
+        return config_saved and snapshot_saved
 
     def update(
         self,
@@ -273,7 +349,37 @@ class ProgressTracker:
             if error:
                 fallback_logger.error("%s [ProgressTracker] Error: %s", prefix, error)
 
-        self._save_progress(persisted_progress)
+        persisted_stage = str(persisted_progress["stage"])
+        with self._persist_lock:
+            now = self._now()
+            should_persist = self._should_persist(
+                stage=persisted_stage,
+                current=current,
+                total=total,
+                error=error,
+                error_code=error_code,
+                retryable=retryable,
+                publication_version=publication_version,
+                parent_progress=parent_progress,
+                results=results,
+                now=now,
+            )
+            if should_persist:
+                # Reset before writing so any failure inside an active throttle
+                # window forces the next normal update() to retry persistence.
+                self._last_persist_at = None
+                with self._state_lock:
+                    self._unflushed_progress = None
+                saved = self._save_progress(persisted_progress)
+                if saved is not False:
+                    self._last_persist_at = now
+                    self._last_persisted_stage = persisted_stage
+                    self._last_persisted_task_id = self.task_id
+                    with self._state_lock:
+                        self._last_written_file_stat = _stat_file(self.progress_file)
+            else:
+                with self._state_lock:
+                    self._unflushed_progress = persisted_progress
 
         if self.task_id:
             try:
@@ -328,6 +434,16 @@ class ProgressTracker:
 
     def get_progress(self) -> dict | None:
         """Get current progress"""
+        with self._state_lock:
+            unflushed = self._unflushed_progress
+            last_stat = self._last_written_file_stat
+        if unflushed is not None:
+            if _stat_file(self.progress_file) == last_stat:
+                return visible_progress(deepcopy(unflushed), self.kb_dir)
+            with self._state_lock:
+                if self._unflushed_progress is unflushed:
+                    self._unflushed_progress = None
+
         if self.progress_file.exists():
             try:
                 with open(self.progress_file, encoding="utf-8") as f:
@@ -353,8 +469,17 @@ class ProgressTracker:
 
     def clear(self):
         """Clear progress file"""
-        if self.progress_file.exists():
-            try:
-                self.progress_file.unlink()
-            except Exception as e:
-                _logger_instance().debug(f"Failed to clear progress file for '{self.kb_name}': {e}")
+        with self._persist_lock:
+            if self.progress_file.exists():
+                try:
+                    self.progress_file.unlink()
+                except Exception as e:
+                    _logger_instance().debug(
+                        f"Failed to clear progress file for '{self.kb_name}': {e}"
+                    )
+            self._last_persist_at = None
+            self._last_persisted_stage = None
+            self._last_persisted_task_id = None
+            with self._state_lock:
+                self._unflushed_progress = None
+                self._last_written_file_stat = None
