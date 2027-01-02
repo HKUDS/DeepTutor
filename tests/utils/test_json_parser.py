@@ -336,3 +336,23 @@ def test_text_around_a_malformed_value_keeps_the_longest_decodable(
     raw: str, expected: object
 ) -> None:
     assert parse_json_response(raw) == expected
+
+
+@pytest.mark.parametrize("language", ["python", "json", ""])
+@pytest.mark.parametrize(
+    "wrapper",
+    [
+        "Here is the question:\n%s",
+        "%s\n\nHope this helps!",
+        "<think>Ask about output.</think>\n%s",
+        "For example:\n```python\nprint(1)\n```\n%s",
+        "Here is the question:\n```json\n%s\n```\nHope this helps!",
+    ],
+    ids=["before", "after", "think", "example-first", "fenced"],
+)
+def test_text_around_a_value_keeps_the_code_fence_inside_it(wrapper: str, language: str) -> None:
+    payload = {
+        "question": f'What does this print?\n```{language}\n{{"a": 1}}\n```',
+        "correct_answer": "B",
+    }
+    assert parse_json_response(wrapper % json.dumps(payload)) == payload

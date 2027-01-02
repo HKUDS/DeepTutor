@@ -30,6 +30,8 @@ logger = logging.getLogger(__name__)
 
 _UNSET = object()
 
+_OPENER = re.compile(r"[{\[]")
+
 # A double-quoted string (closed or not) or a single bracket.
 _STRING_OR_BRACKET = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"?|[\[\]{}]', re.DOTALL)
 
@@ -91,6 +93,27 @@ def _decode_longest_json_value(text: str) -> Any:
         pos = start + consumed
 
 
+def _mask_fences_in_json_values(text: str) -> str:
+    """Blank out code fences that sit inside a JSON value in *text*.
+
+    Such a fence is part of a string, so it can neither open nor close a
+    Markdown block around the payload. Every other character keeps its offset.
+    """
+    decoder = json.JSONDecoder(strict=False)
+    pos = 0
+    while opener := _OPENER.search(text, pos):
+        start = opener.start()
+        try:
+            _, pos = decoder.raw_decode(text, start)
+        except json.JSONDecodeError as err:
+            pos = max(start + 1, err.pos)
+            continue
+        except RecursionError:
+            break
+        text = text[:start] + text[start:pos].replace("```", "   ") + text[pos:]
+    return text
+
+
 def parse_json_response(
     response: str,
     logger_instance: Any = None,
@@ -142,7 +165,7 @@ def parse_json_response(
     block_start = -1
     if "```" in response:
         fence = re.compile(r"```([A-Za-z0-9_-]*)[ \t]*\n?(.*?)```", re.DOTALL)
-        matches = list(fence.finditer(response))
+        matches = list(fence.finditer(_mask_fences_in_json_values(response)))
         # A fence drafted inside <think> reasoning is not the payload; leave it
         # for the <think> stripping below instead of picking it here.
         think_spans = [
@@ -159,12 +182,15 @@ def parse_json_response(
             blocks = [m for m in candidates if not m[1]]
         if blocks:
             chosen = next((m for m in blocks if m[2].lstrip().startswith(("{", "["))), blocks[0])
-            extracted_response = chosen[2].strip()
+            extracted_response = response[chosen.start(2) : chosen.end(2)].strip()
             block_start = chosen.start(2) + len(chosen[2]) - len(chosen[2].lstrip())
             log.debug("Extracted JSON from markdown code block")
         elif matches:
             # Other languages are examples, not candidate response payloads.
-            extracted_response = fence.sub("", response)
+            for match in reversed(matches):
+                extracted_response = (
+                    extracted_response[: match.start()] + extracted_response[match.end() :]
+                )
 
     # Parse an extracted fence before any <think> stripping.
     try:
