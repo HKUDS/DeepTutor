@@ -33,6 +33,7 @@ export function questionBankAnswerKeys(
   answer: string | null | undefined,
   options: Record<string, string>,
   mode: "single" | "multiple" | "explicit-multiple" | "infer",
+  { submitted = false } = {},
 ): string[] {
   if (!answer?.trim()) return [];
   const needle = foldedAnswer(answer);
@@ -44,16 +45,23 @@ export function questionBankAnswerKeys(
   const labels = choices.filter(({ label }) => label === needle);
   if (labels.length) return labels.length === 1 ? [labels[0].key] : [];
 
+  const keyForLabel = (part: string) => {
+    const matches = choices.filter(({ label }) => label === part);
+    return matches.length === 1 ? matches[0].key : undefined;
+  };
+  // Match the grader's comma-separated submission format for multi-select answers.
+  if (submitted && mode !== "single" && needle.includes(",")) {
+    const selected = needle.split(",").map(part => keyForLabel(part.trim()));
+    if (selected.every(key => key !== undefined)) return [...new Set(selected)];
+  }
+
   let sequence: string[] = [];
   if (mode !== "single") {
     const delimited = needle.split(/[,;，、；\s]+/);
     const parts = delimited.length === 1 ? [...needle] : delimited;
     // A repeated label is not a sequence. It may be a literal legacy option body.
     if (parts.length > 1 && parts.length <= choices.length && new Set(parts).size === parts.length) {
-      const keys = parts.map(part => {
-        const matches = choices.filter(({ label }) => label === part);
-        return matches.length === 1 ? matches[0].key : undefined;
-      });
+      const keys = parts.map(keyForLabel);
       if (keys.every(key => key !== undefined)) sequence = keys;
     }
   }

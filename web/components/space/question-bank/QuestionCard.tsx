@@ -173,6 +173,7 @@ export default function QuestionCard({
           entry.user_answer,
           options,
           explicitMulti ? "explicit-multiple" : answers.length > 1 ? "multiple" : "single",
+          { submitted: true },
         )
       : [];
   const isCode = entry.question_type === "coding";

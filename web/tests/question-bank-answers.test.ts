@@ -65,6 +65,22 @@ test("explicit multi-select falls back to a complete legacy option body", () => 
   assert.deepEqual(questionBankAnswerKeys("A, quiet desert", options, "explicit-multiple"), ["C"]);
 });
 
+test("comma-separated multi-select submissions prioritize unambiguous labels over literal bodies", () => {
+  const options = { A: "Alpha", B: "A,A", C: "Gamma" };
+  const submitted = { submitted: true };
+  assert.deepEqual(questionBankAnswerKeys("A, a", options, "explicit-multiple", submitted), ["A"]);
+  assert.deepEqual(questionBankAnswerKeys("A,A", options, "single", submitted), ["B"]);
+  assert.deepEqual(questionBankAnswerKeys("A,A", options, "explicit-multiple"), ["B"]);
+
+  const inferred = { ...options, B: "A,C" };
+  assert.deepEqual(questionBankAnswerKeys("A、C", inferred, "infer"), ["A", "C"]);
+  assert.deepEqual(questionBankAnswerKeys("A,C", inferred, "multiple", submitted), ["A", "C"]);
+  assert.deepEqual(questionBankAnswerKeys("A,C", inferred, "infer"), ["B"]);
+
+  const ambiguous = { ...inferred, a: "Another alpha" };
+  assert.deepEqual(questionBankAnswerKeys("A,C", ambiguous, "multiple", submitted), ["B"]);
+});
+
 test("missing, blank and unmatched answers leave options unmarked", () => {
   const options = { A: "H", B: "", C: "O" };
   for (const answer of [null, undefined, "", "   ", "X"]) {
