@@ -3796,6 +3796,33 @@
         "title": "ConnectWeKnoraRequest",
         "type": "object"
       },
+      "ConsultTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "consult_partner_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consult Partner Id"
+          },
+          "knowledge_bases": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1,
+            "title": "Knowledge Bases",
+            "type": "array"
+          }
+        },
+        "title": "ConsultTarget",
+        "type": "object"
+      },
       "ContextSummaryResponse": {
         "properties": {
           "compacted": {
@@ -4523,6 +4550,16 @@
       },
       "CreateWorkspacePayload": {
         "properties": {
+          "chat_defaults": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceChatDefaults"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "instructions": {
             "anyOf": [
               {
@@ -17057,6 +17094,16 @@
             ],
             "title": "Archived"
           },
+          "chat_defaults": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceChatDefaults"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "instructions": {
             "anyOf": [
               {
@@ -18015,6 +18062,49 @@
           "event_id"
         ],
         "title": "WhiteboardPinRequest",
+        "type": "object"
+      },
+      "WorkspaceChatDefaults": {
+        "additionalProperties": false,
+        "description": "Absent fields inherit independently. Empty persona/consult explicitly opt out.",
+        "properties": {
+          "consult": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConsultTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "persona": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Persona"
+          },
+          "subagent_consult_budget": {
+            "anyOf": [
+              {
+                "maximum": 12.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subagent Consult Budget"
+          }
+        },
+        "title": "WorkspaceChatDefaults",
         "type": "object"
       },
       "WorkspaceCreateRequest": {
@@ -62947,6 +63037,22 @@
         "description": "Account-owned connections and visible Partners, without connection details.",
         "operationId": "get_chat_consult_api_settings_chat_consult_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          },
           {
             "in": "header",
             "name": "Authorization",

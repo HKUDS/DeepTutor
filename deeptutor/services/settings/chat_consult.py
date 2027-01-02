@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Self
+from typing import Annotated, Any, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -10,22 +10,74 @@ from deeptutor.knowledge.kb_types import SUBAGENT_KB_TYPE
 from deeptutor.services.settings.interface_settings import get_ui_settings
 from deeptutor.services.subagent.config import CONSULT_BUDGET_MAX, CONSULT_BUDGET_MIN
 
+ConsultBudget = Annotated[int, Field(strict=True, ge=CONSULT_BUDGET_MIN, le=CONSULT_BUDGET_MAX)]
 
-class ChatConsultSettings(BaseModel):
+
+class ConsultTarget(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # Connected agents travel as a KB selection on the turn, never as answer_by.
     knowledge_bases: list[str] = Field(default_factory=list, max_length=1)
     consult_partner_id: str | None = Field(default=None, min_length=1)
-    subagent_consult_budget: int | None = Field(
-        default=None, strict=True, ge=CONSULT_BUDGET_MIN, le=CONSULT_BUDGET_MAX
-    )
 
     @model_validator(mode="after")
     def single_target(self) -> Self:
         if self.knowledge_bases and self.consult_partner_id:
             raise ValueError("Choose either a connected agent or a Partner.")
         return self
+
+
+class ChatConsultSettings(ConsultTarget):
+    subagent_consult_budget: ConsultBudget | None = None
+
+
+class WorkspaceChatDefaults(BaseModel):
+    """Absent fields inherit independently. Empty persona/consult explicitly opt out."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    persona: str | None = Field(default=None, max_length=64)
+    consult: ConsultTarget | None = None
+    subagent_consult_budget: ConsultBudget | None = None
+
+    def effective_consult(self, account: ChatConsultSettings) -> ChatConsultSettings:
+        target = self.consult if self.consult is not None else account
+        return ChatConsultSettings(
+            knowledge_bases=target.knowledge_bases,
+            consult_partner_id=target.consult_partner_id,
+            subagent_consult_budget=self.subagent_consult_budget or account.subagent_consult_budget,
+        )
+
+    def validate_choices(self, resources: dict[str, Any]) -> None:
+        from deeptutor.services.workspace.models import WorkspaceError
+
+        if self.persona and self.persona not in persona_choices():
+            raise WorkspaceError("Persona unavailable.")
+        if self.consult is None:
+            return
+        if (
+            self.consult.consult_partner_id
+            and self.consult.consult_partner_id not in partner_choices()
+        ):
+            raise WorkspaceError("Partner unavailable.")
+        if self.consult.knowledge_bases:
+            ref = self.consult.knowledge_bases[0]
+            allowed = resources.get("knowledge_bases")
+            if ref not in account_agents() or (allowed is not None and ref not in allowed):
+                raise WorkspaceError("Agent unavailable in this workspace.")
+
+
+def persona_choices() -> list[str]:
+    """Account personas and read-only deployment presets, as in the persona picker."""
+    from deeptutor.multi_user.paths import get_admin_path_service
+    from deeptutor.services.persona import PersonaService, get_persona_service
+
+    own = get_persona_service()
+    admin = PersonaService(root=get_admin_path_service().get_workspace_dir() / "personas")
+    names = {p.name for p in own.list_personas()}
+    if own.root.resolve() != admin.root.resolve():
+        names.update(p.name for p in admin.list_personas())
+    return sorted(names)
 
 
 def account_agents() -> dict[str, str]:

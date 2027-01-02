@@ -3,9 +3,9 @@ import { applySavedChatWorkspace } from '@/lib/chat-workspaces-cache'
 import { invalidateClientCache, withClientCache } from '@/lib/client-cache'
 import { recoveryPrincipal } from '@/lib/recovery-principal'
 import { notifySessionsChanged } from '@/lib/session-events'
-import type { ChatWorkspaceRegistration, WorkspaceResources } from '@/lib/workspace-types'
+import type { ChatWorkspaceRegistration, WorkspaceChatDefaults, WorkspaceResources } from '@/lib/workspace-types'
 
-export type { ChatWorkspaceRegistration, WorkspaceResources }
+export type { ChatWorkspaceRegistration, WorkspaceChatDefaults, WorkspaceResources }
 
 export const inheritedWorkspaceResources = (): WorkspaceResources => ({
   skills: null,
@@ -68,7 +68,7 @@ export function listWorkspaces(force = false): Promise<ChatWorkspaceRegistration
 }
 
 export async function saveWorkspace(
-  input: { name?: string; path?: string; archived?: boolean; resources?: WorkspaceResources; instructions?: string },
+  input: { name?: string; path?: string; archived?: boolean; resources?: WorkspaceResources; instructions?: string; chat_defaults?: WorkspaceChatDefaults },
   workspaceId?: string
 ): Promise<ChatWorkspaceRegistration> {
   const owner = recoveryPrincipal()

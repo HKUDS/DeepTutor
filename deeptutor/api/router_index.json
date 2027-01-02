@@ -115,7 +115,7 @@
       "sha256": "103d54962a92cd7acff20f6a8cffed7696514e2da845574470def8ec3c5f1b82"
     },
     "settings.py": {
-      "sha256": "f8064acbf05be630d2f4eab568d51ddddaac0476ed90005efb31ea963ede4721"
+      "sha256": "08eef83f0314dfe8525348487a504ef413ea04cfde35a146d34996a1a04edb5c"
     },
     "skills.py": {
       "sha256": "e77c9a0b48f83db2f0003ca45b4651ddb5a4a24f70f5d7aadefa828ea99559eb"
@@ -154,7 +154,7 @@
       "sha256": "b87b85b43c76702b13b74f7546e804275c785f118db43a6a6c5c500183dc6a0d"
     },
     "workspace.py": {
-      "sha256": "4259fd78669dd9226f45c2728153a5e538ec44038edda972ba33dd52a6bed911"
+      "sha256": "2f4f88dc2af658e60c6fe642b6197bb206a2734e892c74360fd37bf591f7c791"
     },
     "workspace_files.py": {
       "sha256": "c321d05f0630c4b0da146df6ee73714ad634e51b705beef19d7c0346bb565736"

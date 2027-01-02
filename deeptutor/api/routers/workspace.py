@@ -22,6 +22,7 @@ from deeptutor.multi_user.learning_access import current_learning_policy
 from deeptutor.multi_user.partner_access import visible_partners
 from deeptutor.multi_user.paths import user_context
 from deeptutor.services.auth import TokenPayload
+from deeptutor.services.settings.chat_consult import WorkspaceChatDefaults
 from deeptutor.services.workspace import (
     WorkspaceError,
     WorkspaceItem,
@@ -96,6 +97,7 @@ class WorkspacePathPayload(BaseModel):
 
 
 class CreateWorkspacePayload(BaseModel):
+    chat_defaults: WorkspaceChatDefaults | None = None
     instructions: str | None = Field(default=None, max_length=MAX_WORKSPACE_INSTRUCTIONS_CHARS)
     resources: WorkspaceResources | None = None
     name: str = Field(min_length=1, max_length=100)
@@ -103,6 +105,7 @@ class CreateWorkspacePayload(BaseModel):
 
 
 class UpdateWorkspacePayload(BaseModel):
+    chat_defaults: WorkspaceChatDefaults | None = None
     instructions: str | None = Field(default=None, max_length=MAX_WORKSPACE_INSTRUCTIONS_CHARS)
     resources: WorkspaceResources | None = None
     name: str | None = Field(default=None, min_length=1, max_length=100)
@@ -320,6 +323,7 @@ async def list_workspaces() -> dict:
         if not capabilities["manage_resources"]:
             for row in rows:
                 row["resources"] = None
+                row.pop("chat_defaults", None)
         return {"root": "", "migration": None, "workspaces": rows, "capabilities": capabilities}
     except (WorkspaceError, OSError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=public_workspace_error(exc)) from exc
@@ -406,7 +410,9 @@ async def workspace_resource_catalog(workspace_id: str = "") -> dict:
 
 @settings_router.post("/registrations")
 async def create_workspace(payload: CreateWorkspacePayload) -> dict:
-    _require_workspace_edit(resources=payload.resources is not None)
+    _require_workspace_edit(
+        resources=payload.resources is not None or payload.chat_defaults is not None
+    )
     if payload.path is not None:
         _require_storage_access()
     try:
@@ -415,6 +421,9 @@ async def create_workspace(payload: CreateWorkspacePayload) -> dict:
             payload.path,
             resources=payload.resources.model_dump() if payload.resources else None,
             instructions=payload.instructions,
+            chat_defaults=payload.chat_defaults.model_dump(exclude_none=True)
+            if payload.chat_defaults
+            else None,
         )
     except (WorkspaceError, OSError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=public_workspace_error(exc)) from exc
@@ -425,20 +434,23 @@ def _public_edit_result(workspace: dict) -> dict:
     row = public_workspace_row(workspace)
     if not _capabilities()["manage_resources"]:
         row["resources"] = None
+        row.pop("chat_defaults", None)
     return row
 
 
 @settings_router.patch("/registrations/{workspace_id}")
 async def update_registered_workspace(workspace_id: str, payload: UpdateWorkspacePayload) -> dict:
-    _require_workspace_edit(resources=payload.resources is not None)
+    _require_workspace_edit(
+        resources=payload.resources is not None or payload.chat_defaults is not None
+    )
     try:
         from deeptutor.services.workspace.activity import data_activity
         from deeptutor.services.workspace.data_migration import assert_no_pending_recovery
 
-        # Instruction edits are atomic metadata updates. A running turn owns
+        # Instructions and chat defaults are atomic metadata updates. A running turn owns
         # its admitted snapshot, so these edits can coexist with its data lease.
         changes = payload.model_dump(exclude_unset=True)
-        with data_activity(exclusive=set(changes) != {"instructions"}):
+        with data_activity(exclusive=bool(changes.keys() - {"instructions", "chat_defaults"})):
             assert_no_pending_recovery(reject_unreadable=True)
             workspace = get_content_workspace_service().update_workspace(workspace_id, **changes)
     except (WorkspaceError, OSError, ValueError) as exc:
