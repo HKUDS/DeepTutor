@@ -33,6 +33,21 @@ class LearningTurnAdapter:
 
         async def cancel_turn(self, turn_id: str) -> bool: ...
 
+    async def _prewarm_path(
+        self, path_id: str, llm_config: Any, language: str, active: str
+    ) -> None:
+        """Prepare upcoming lessons; the next turn does it itself if this fails."""
+        from deeptutor.learning.lesson_prewarm import prewarm_lessons
+        from deeptutor.learning.storage import LearningStore
+        from deeptutor.services.workspace.activity import workspace_writer
+
+        try:
+            await workspace_writer(prewarm_lessons)(
+                LearningStore(), path_id, llm_config, language=language, active=active
+            )
+        except Exception as exc:
+            logger.info("Lesson prewarm skipped (%s)", type(exc).__name__)
+
     async def _is_awaiting_user_reply(self, turn_id: str) -> bool:
         async with self._lock:
             execution = self._executions.get(turn_id)
