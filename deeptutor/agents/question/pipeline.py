@@ -171,6 +171,7 @@ TOOL_SUMMARIZER_TEMPERATURE = 0.2
 # (aligned with ``NOTE_RAW_INPUT_TRUNCATE_CHARS = 8000`` in research/pipeline.py;
 # a character heuristic rather than a tokenizer-exact context guarantee).
 TOOL_SUMMARIZER_MAX_INPUT_CHARS = 8_000
+TOOL_SUMMARIZER_MAX_CONCURRENCY = 4
 _TOOL_SUMMARIZER_TRUNCATION_MARKER = "\n\n[... truncated ...]\n\n"
 # Mirrors ``labeled_step._USAGE_TRAILER_GRACE_TIMEOUT_S`` and
 # ``response_recovery.CLOSE_TIMEOUT_S`` without coupling to internal modules.
@@ -2719,13 +2720,13 @@ class _ExploreLoopHost(_BaseLoopHost):
     """Drives the Explore phase. FINISH streams live to the chat bubble.
 
     Layers a Tool Summarizer over the base ``dispatch_tools``: after the
-    parent dispatch returns, this host fires one main-model LLM call per
-    valid ``role=tool`` message (skipping non-summarizable statuses such as
-    ``error``, ``duplicate``, ``skipped``, ``empty_content``, and
-    ``ambiguous``) to compress the raw result into a concise summary,
-    streams that summary to a "Reflecting..." trace node, and substitutes it
-    back into the loop's message buffer. Downstream phases see the
-    summarized version via the exploration_trace.
+    parent dispatch returns, this host runs bounded concurrent main-model
+    LLM calls for valid ``role=tool`` messages (skipping non-summarizable
+    statuses such as ``error``, ``duplicate``, ``skipped``,
+    ``empty_content``, and ``ambiguous``) to compress raw results into
+    concise summaries, streams each summary to its own "Reflecting..."
+    trace node, and substitutes them back in deterministic original order.
+    Downstream phases see the summarized version via the exploration_trace.
     """
 
     _stage = STAGE_EXPLORING
@@ -2751,27 +2752,68 @@ class _ExploreLoopHost(_BaseLoopHost):
                 name_by_id[tc_id] = str(tc.get("name") or "tool")
 
         summarized: list[dict[str, Any]] = []
-        for message in outcome.tool_messages:
+        pending: list[tuple[int, str, str]] = []
+        for idx, message in enumerate(outcome.tool_messages):
             new_message = dict(message)
+            summarized.append(new_message)
             tc_id = str(message.get("tool_call_id") or "")
             status = outcome.tool_call_statuses.get(tc_id)
             if status is None:
                 status = outcome.tool_call_statuses.get(tc_id.strip())
             if status in _NON_SUMMARIZABLE_TOOL_STATUSES:
-                summarized.append(new_message)
                 continue
             content = str(message.get("content") or "")
             tool_name = str(message.get("name") or name_by_id.get(tc_id) or "tool")
-            summary = await self._pipeline._summarize_tool_result(
-                tool_name=tool_name,
-                tool_result=content,
-                iteration=iteration,
-                stream=self._stream,
-                client=self._client,
-            )
+            pending.append((idx, tool_name, content))
+
+        if not pending:
+            return replace(outcome, tool_messages=summarized)
+
+        async def _summarize_one(tool_name: str, content: str) -> str | None:
+            try:
+                return await self._pipeline._summarize_tool_result(
+                    tool_name=tool_name,
+                    tool_result=content,
+                    iteration=iteration,
+                    stream=self._stream,
+                    client=self._client,
+                )
+            except Exception as exc:
+                error_text = str(exc).strip() or type(exc).__name__
+                logger.warning("Tool summarizer failed for %s: %s", tool_name, error_text)
+                return None
+
+        if len(pending) == 1:
+            idx, tool_name, content = pending[0]
+            summary = await _summarize_one(tool_name, content)
             if summary:
-                new_message["content"] = summary
-            summarized.append(new_message)
+                summarized[idx]["content"] = summary
+            return replace(outcome, tool_messages=summarized)
+
+        semaphore = asyncio.Semaphore(max(1, TOOL_SUMMARIZER_MAX_CONCURRENCY))
+
+        async def _run_bounded(tool_name: str, content: str) -> str | None:
+            async with semaphore:
+                return await _summarize_one(tool_name, content)
+
+        tasks: list[asyncio.Task[str | None]] = []
+        try:
+            tasks = [
+                asyncio.create_task(_run_bounded(tool_name, content))
+                for _idx, tool_name, content in pending
+            ]
+            summaries = await asyncio.gather(*tasks)
+        except BaseException:
+            for task in tasks:
+                if not task.done() and not task.cancelling():
+                    task.cancel()
+            if tasks:
+                await asyncio.gather(*tasks, return_exceptions=True)
+            raise
+
+        for (idx, _tool_name, _content), summary in zip(pending, summaries, strict=True):
+            if summary:
+                summarized[idx]["content"] = summary
 
         return replace(outcome, tool_messages=summarized)
 
