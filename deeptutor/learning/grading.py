@@ -68,6 +68,11 @@ _TEXT_FOLD = str.maketrans(
     | {chr(0x0660 + i): str(i) for i in range(10)}
     | {chr(0x06F0 + i): str(i) for i in range(10)}
 )
+# Digit folding for ordinal-marker recognition only: it is 1:1 in length, so
+# match offsets stay valid on the raw text ("١)" is read as "1)").
+_DIGIT_FOLD = str.maketrans(
+    {chr(0x0660 + i): str(i) for i in range(10)} | {chr(0x06F0 + i): str(i) for i in range(10)}
+)
 _LABEL = re.compile(
     r"(?<![^\s,;])\s*(?:\(?(?P<item>[a-z]{1,3}|[0-9]{1,2})\)|(?P<name>[^\W\d_][\w'\[\]]{0,15})\s*[=:])",
     re.IGNORECASE,
@@ -221,7 +226,9 @@ def _numeric_parts(text: str) -> list[tuple[str | None, str | None, _Number]] | 
     """
     parts: list[tuple[str | None, str | None, _Number]] = []
     for chunk in re.split(r"[;\n]+", str(text or "")):
-        labels = list(_LABEL.finditer(chunk))
+        # Markers are matched on a digit-folded copy; bodies are sliced from the
+        # raw chunk so U+066B/U+066C keep their explicit meaning.
+        labels = list(_LABEL.finditer(chunk.translate(_DIGIT_FOLD)))
         if labels and chunk[: labels[0].start()].strip():
             return None
         bodies: list[tuple[str | None, str | None, str]] = (

@@ -182,7 +182,9 @@ type LabelKind = 'item' | 'name' | null
 function numericParts(text: string): [string | null, LabelKind, NumberToken][] | null {
   const parts: [string | null, LabelKind, NumberToken][] = []
   for (const chunk of String(text ?? '').split(/[;\n]+/)) {
-    const labels = [...chunk.matchAll(LABEL)]
+    // Markers are matched on a digit-folded copy (same length, so offsets hold);
+    // bodies are sliced from the raw chunk so U+066B/U+066C keep their meaning.
+    const labels = [...chunk.replace(/[\u0660-\u0669\u06f0-\u06f9]/g, foldChar).matchAll(LABEL)]
     if (labels.length && chunk.slice(0, labels[0].index).trim()) return null
     const bodies: [string | null, LabelKind, string][] = labels.length
       ? labels.map((m, i) => [
