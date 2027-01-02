@@ -136,9 +136,14 @@ def requested_exercises(query: str) -> tuple[list[tuple[int, int]], str | None]:
     for left, right in zip(matches, matches[1:]):
         if re.fullmatch(r"\s*(?:到|至|~|～)\s*", query[left.end() : right.start()]):
             a, b = (int(left[1]), int(left[2])), (int(right[1]), int(right[2]))
-            if a in keys and a[0] == b[0] and 0 < b[1] - a[1] < MAX_QUESTIONS:
+            if a in keys and a[0] == b[0] and a[1] < b[1]:
+                # Both endpoints are already present. At most MAX_QUESTIONS - 1
+                # interior keys suffice to trigger the batch notice.
+                end = min(b[1], a[1] + MAX_QUESTIONS)
                 pos = keys.index(a)
-                keys[pos : pos + 1] = [(a[0], n) for n in range(a[1], b[1])]
+                keys[pos : pos + 1] = [(a[0], n) for n in range(a[1], end)]
+                if end < b[1]:
+                    break
     kind = (
         "思考题"
         if "思考题" in query
@@ -428,7 +433,7 @@ def lookup_exercises(
     if not keys:
         return None
     if len(keys) > MAX_QUESTIONS:
-        content = f"本次包含 {len(keys)} 个题号，请分批检索，每批不超过 {MAX_QUESTIONS} 题，以免遗漏题干。"
+        content = f"本次题号过多，请分批检索，每批不超过 {MAX_QUESTIONS} 题，以免遗漏题干。"
         return {
             "query": query,
             "answer": content,
