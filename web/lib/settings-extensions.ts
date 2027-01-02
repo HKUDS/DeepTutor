@@ -100,7 +100,7 @@ export async function applyExtensionPayload(
   if (payload == null) throw new Error(`Missing settings payload: ${key}`);
   if (key === "codex-reasoning") {
     const { setCodexReasoningEffort } = await import("@/lib/codex-oauth");
-    for (const [model, effort] of Object.entries(payload as Record<string, string | null>)) {
+    for (const [model, effort] of Object.entries(payload as Record<string, Parameters<typeof setCodexReasoningEffort>[1]>)) {
       await setCodexReasoningEffort(model, effort);
     }
     return;

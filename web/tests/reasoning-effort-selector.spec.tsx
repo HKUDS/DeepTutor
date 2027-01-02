@@ -32,12 +32,12 @@ it("offers only wire-vocabulary levels and reports the choice", () => {
   const onChange = vi.fn();
   render(
     <ReasoningEffortSelector
-      option={option({ model: "claude-opus-5", provider: "anthropic" })}
+      option={option({ model: "claude-haiku-5", provider: "anthropic" })}
       value={null}
       onChange={onChange}
     />,
   );
-  // claude-opus-5's table only offers none/adaptive; adaptive is outside the
+  // The conservative Haiku 5 table offers none/adaptive; adaptive is outside the
   // turn vocabulary, so the menu must not offer it.
   fireEvent.click(screen.getByRole("button", { name: "Reasoning effort" }));
   const items = screen
@@ -127,6 +127,60 @@ it("drops a stored value the selected model no longer supports (#641)", () => {
   // override through this same onChange path.
   fireEvent.click(screen.getByRole("button", { name: "Low" }));
   expect(onChange).toHaveBeenLastCalledWith("low");
+});
+
+it('offers only enabled levels and closes with Escape', () => {
+  render(
+    <ReasoningEffortSelector
+      option={option({ model: 'new-model', enabled_reasoning_efforts: ['low', 'high'] })}
+      value="high"
+      onChange={vi.fn()}
+    />
+  )
+  const trigger = screen.getByRole('button', { name: 'Reasoning effort' })
+  expect(trigger).toHaveTextContent('High')
+  fireEvent.click(trigger)
+  expect(screen.getByRole('button', { name: 'Low' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Medium' })).toBeNull()
+  fireEvent.keyDown(trigger, { key: 'Escape' })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(trigger).toHaveFocus()
+})
+
+it('never reoffers an enabled level rejected by the managed model catalog', () => {
+  render(
+    <ReasoningEffortSelector
+      option={option({
+        enabled_reasoning_efforts: ['low', 'max'],
+        supported_reasoning_efforts: ['low', 'high'],
+      })}
+      value="max"
+      onChange={vi.fn()}
+    />
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Reasoning effort' }))
+  expect(screen.queryByRole('button', { name: 'Maximum' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Low' })).toBeTruthy()
+})
+
+it('hides the selector when all levels are disabled', () => {
+  const { container } = render(
+    <ReasoningEffortSelector
+      option={option({ enabled_reasoning_efforts: [] })}
+      value="high"
+      onChange={vi.fn()}
+    />
+  )
+  expect(container.firstChild).toBeNull()
+})
+
+it("ArrowUp from the trigger focuses the last enabled level", () => {
+  render(<ReasoningEffortSelector option={option({ enabled_reasoning_efforts: ["low", "high"] })} value="low" onChange={vi.fn()} />);
+  const trigger = screen.getByRole("button", { name: "Reasoning effort" });
+  fireEvent.click(trigger);
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: "ArrowUp" });
+  expect(screen.getByRole("button", { name: "High" })).toHaveFocus();
 });
 
 it("renders a one-click Thinking toggle for binary domestic and custom models", () => {

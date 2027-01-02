@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from deeptutor.services.llm.reasoning_params import build_openai_compatible_reasoning_kwargs
+from deeptutor.services.llm.reasoning_params import binary_effort_levels
 from deeptutor.services.llm.thinking_levels import vendor_levels
 from deeptutor.services.provider_registry import find_by_name
 
@@ -37,16 +37,7 @@ def supported_reasoning_efforts(
         return [] if capabilities.get("reasoning") is False else list(known)
     if spec and spec.name in {"minimax", "minimax_anthropic"} and model.lower() == "minimax-m3":
         return ["none", "adaptive"]
-    binary_choices = None
-    if not known and (spec is None or spec.backend in {"openai_compat", "azure_openai"}):
-        # Use the actual wire mapper, including custom model-family inference.
-        # Its binary controls express off as minimal and on as high; it cannot
-        # preserve none or distinct low/medium choices on these paths.
-        mapped = build_openai_compatible_reasoning_kwargs(
-            spec=spec, binding=provider, model=model, reasoning_effort="minimal"
-        )
-        if mapped.get("extra_body"):
-            binary_choices = ["minimal", "high"]
+    binary_choices = None if known else binary_effort_levels(spec, provider, model)
     if isinstance(declared, list):
         ordered = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive")
         return [
@@ -57,7 +48,7 @@ def supported_reasoning_efforts(
     if capabilities.get("reasoning") is False:
         return []
     if binary_choices is not None:
-        return binary_choices
+        return list(binary_choices)
     name = model.lower()
     levels: list[str] = []
     if provider == "gemini" or "gemini" in name:

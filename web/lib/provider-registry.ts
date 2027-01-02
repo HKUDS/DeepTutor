@@ -116,6 +116,25 @@ export function modelProviderRef(
       : { service, profile_id: profile.id })
   );
 }
+/** A model linked to another provider uses that provider's protocol and binding. */
+export function modelEndpoint(
+  catalog: Catalog,
+  service: ServiceName,
+  profile: CatalogProfile,
+  model?: CatalogModel | null,
+) {
+  const provider = modelProvider(catalog, service, profile, model);
+  const ref = modelProviderRef(service, profile, model);
+  const usesProfileProvider = providerIdentity(ref) === providerIdentity(modelProviderRef(service, profile));
+  const override = provider?.source.service_overrides?.[service];
+  const binding = (override?.enabled && override.binding) || ref.binding || provider?.provider || profile.binding || "custom";
+  const protocol = (item?: ProviderSource["source"]) =>
+    item?.api_format || (item?.wire_api === "responses" ? "openai_responses" :
+      item?.wire_api === "chat_completions" ? "openai_chat" : "auto");
+  const own = usesProfileProvider ? protocol(profile) : "auto";
+  return { provider, binding, usesProfileProvider, protocol: own === "auto" ? protocol(provider?.source) : own };
+}
+
 export function modelProvider(
   catalog: Catalog,
   service: ServiceName,

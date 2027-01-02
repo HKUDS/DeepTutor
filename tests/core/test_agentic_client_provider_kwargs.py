@@ -23,6 +23,23 @@ from deeptutor.services.llm.provider_core.base import LLMResponse, ToolCallReque
 from deeptutor.services.llm.request_compat import is_transient_transport_error
 
 
+@pytest.mark.parametrize(
+    "kwargs,expected",
+    [
+        ({}, None),
+        ({"reasoning_effort": ""}, None),
+        ({"reasoning_effort": "none"}, "none"),
+        ({"extra_body": {"reasoning_effort": "low"}}, "low"),
+        ({"extra_body": {"reasoning": {"effort": "max"}}}, "max"),
+        ({"extra_body": {"enable_thinking": True}}, "high"),
+        ({"model": "MiniMax-M3", "extra_body": {"thinking": {"type": "adaptive"}}}, "high"),
+        ({"extra_body": {"thinking": {"type": "enabled"}}}, None),
+    ],
+)
+def test_runtime_effort_tracks_request_overrides(kwargs, expected):
+    assert agentic_client.request_reasoning_effort(kwargs, object(), "high") == expected
+
+
 def test_agentic_kwargs_leave_deepseek_flash_thinking_to_the_provider() -> None:
     """Flash is no longer switched off — see ``_THINKING_DISABLED_BY_DEFAULT_MODELS``."""
     kwargs = build_completion_kwargs(
@@ -1022,3 +1039,128 @@ async def test_responses_incomplete_with_repaired_tool_call_preserves_length_thr
     final_reason = chunks[-1].choices[0].finish_reason
     assert final_reason == "length"
     assert finish_was_truncated(final_reason) is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rotating", [False, True])
+async def test_native_pool_keeps_efforts_local_without_extra_transports(monkeypatch, rotating):
+    from dataclasses import replace
+
+    await agentic_client.close_agentic_client_pool()
+    seen = []
+    closed = []
+
+    from deeptutor.services.llm.provider_core.anthropic_provider import AnthropicProvider
+
+    class Provider(AnthropicProvider):
+        def __init__(self):
+            pass
+
+        async def chat(self, **kwargs):
+            seen.append(kwargs["reasoning_effort"])
+            return LLMResponse(content="OK")
+
+        async def aclose(self):
+            closed.append(True)
+
+    provider = Provider()
+    monkeypatch.setattr(
+        agentic_client,
+        "_build_openai_client",
+        lambda config, **kwargs: (
+            agentic_client._KeyRotatingClient(
+                agentic_client.KeyPool(["a", "b"]),
+                {key: _ProviderOpenAIAdapter(Provider()) for key in ("a", "b")},
+            )
+            if rotating
+            else _ProviderOpenAIAdapter(provider)
+        ),
+    )
+    monkeypatch.setattr(
+        agentic_client, "load_system_settings", lambda: {"disable_ssl_verify": False}
+    )
+    config = LLMClientConfig(binding="anthropic", model="demo", api_key="fixture", base_url=None)
+    high = build_openai_client(replace(config, reasoning_effort="high"))
+    auto = build_openai_client(replace(config, reasoning_effort=""))
+    low = build_openai_client(replace(config, reasoning_effort="low"))
+    try:
+        assert agentic_client.agentic_client_pool_size() == 1
+        assert not closed
+        for client in (high, auto, low, high):
+            await client.chat.completions.create(messages=[{"role": "user", "content": "Test"}])
+        from deeptutor.services.llm.request_compat import without_reasoning_effort
+
+        request = {"tools": [{"type": "function"}], "reasoning_effort": "high"}
+        retry = without_reasoning_effort(request, client=high)
+        assert retry and retry["tools"] == request["tools"]
+        assert without_reasoning_effort(retry, client=high) is None
+        await high.chat.completions.create(**retry)
+        await high.chat.completions.create(**request)
+        assert seen == ["high", "", "low", "high", "", "high"]
+        assert without_reasoning_effort({"tools": request["tools"]}, client=high) == retry
+    finally:
+        await agentic_client.close_agentic_client_pool()
+    assert closed == [True] * (2 if rotating else 1)
+
+
+@pytest.mark.asyncio
+async def test_responses_preserves_turn_effort_across_binary_chat_mapping(monkeypatch):
+    from dataclasses import replace
+
+    from deeptutor.services.llm.provider_core import OpenAICompatProvider
+
+    seen = []
+
+    async def capture(self, **kwargs):
+        assert "enable_thinking" not in (kwargs.get("extra_body") or {})
+        seen.append(kwargs.get("reasoning_effort"))
+        return LLMResponse(content="ok")
+
+    monkeypatch.setattr(OpenAICompatProvider, "chat", capture)
+    config = LLMClientConfig(
+        binding="custom",
+        model="qwen3-test",
+        api_key="fixture",
+        base_url="https://example.test/v1",
+        wire_api="responses",
+    )
+    try:
+        for level in ("low", "medium", "high", ""):
+            client = build_openai_client(replace(config, reasoning_effort=level))
+            kwargs = build_completion_kwargs(
+                temperature=0.5,
+                max_tokens=64,
+                model=config.model,
+                binding=config.binding,
+                reasoning_effort=level,
+            )
+            await client.chat.completions.create(model=config.model, messages=[], **kwargs)
+        assert seen == ["low", "medium", "high", ""]
+    finally:
+        await agentic_client.close_agentic_client_pool()
+
+
+@pytest.mark.parametrize(
+    "binding,model", [("custom", "qwen3-test"), ("openrouter", "z-ai/glm-5.4")]
+)
+def test_responses_repair_keeps_per_call_effort(binding, model):
+    from deeptutor.agents.question.pipeline import QuestionPipeline
+    from deeptutor.agents.research.pipeline import ResearchPipeline
+
+    step = SimpleNamespace(
+        binding=binding,
+        model=model,
+        reasoning_effort="high",
+        _temperature=0.5,
+        client_config=LLMClientConfig(
+            binding=binding,
+            model=model,
+            api_key="fixture",
+            base_url="https://example.test",
+            wire_api="responses",
+        ),
+    )
+    for pipeline in (QuestionPipeline, ResearchPipeline):
+        request = pipeline._completion_kwargs(step, 64, "low")
+        assert request.get("reasoning_effort") == "low"
+        assert "extra_body" not in request

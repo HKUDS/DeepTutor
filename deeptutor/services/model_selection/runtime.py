@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextvars import Token
+from copy import copy
 from typing import Any
 
 from deeptutor.services.config.provider_runtime import ResolvedLLMConfig, resolve_llm_runtime_config
@@ -10,7 +11,7 @@ from deeptutor.services.llm import config as llm_config_module
 from deeptutor.services.llm.config import LLMConfig
 from deeptutor.services.llm.context_window import resolve_chat_window
 
-from .llm import chat_request_limits
+from .llm import LLMSelection, chat_request_limits, composer_reasoning
 
 
 def llm_config_from_resolved(resolved: ResolvedLLMConfig) -> LLMConfig:
@@ -42,11 +43,24 @@ def llm_config_from_resolved(resolved: ResolvedLLMConfig) -> LLMConfig:
     )
 
 
-def resolve_llm_config_for_selection(selection: Any) -> LLMConfig:
-    """Resolve the LLM config for a chat/session selection reference."""
-    if selection is None:
-        return llm_config_module.get_llm_config()
-    return llm_config_from_resolved(resolve_llm_runtime_config(llm_selection=selection))
+def resolve_llm_config_for_selection(
+    selection: Any, *, conversation_reasoning: bool = False
+) -> LLMConfig:
+    """Resolve a selection without installing it in the worker context."""
+    selected = LLMSelection.from_payload(selection) if conversation_reasoning else None
+    if selected and selected.reasoning_effort:
+        return llm_config_from_resolved(
+            resolve_llm_runtime_config(llm_selection=selected, conversation_reasoning=True)
+        )
+    config = (
+        llm_config_module.get_llm_config()
+        if selection is None
+        else llm_config_from_resolved(resolve_llm_runtime_config(llm_selection=selection))
+    )
+    if conversation_reasoning and composer_reasoning.get():
+        config = copy(config)
+        config.reasoning_effort = ""
+    return config
 
 
 def activate_llm_selection(selection: Any) -> tuple[LLMConfig, Token[LLMConfig | None]]:

@@ -5,7 +5,10 @@ export type CodexReasoningModel = {
   name: string;
   supported_reasoning_levels: string[];
   reasoning_effort: string | null;
+  enabled_reasoning_efforts?: string[];
 };
+
+export type CodexReasoningSettings = Partial<Pick<CodexReasoningModel, "reasoning_effort" | "enabled_reasoning_efforts">>;
 
 export type CodexOAuthStatus = {
   connection: "disconnected" | "authorizing" | "connected" | "error";
@@ -208,14 +211,18 @@ export function refreshCodexModels(): Promise<CodexOAuthStatus> {
 
 export function setCodexReasoningEffort(
   model: string,
-  reasoningEffort: string | null,
+  reasoningEffort: string | string[] | CodexReasoningSettings | null,
   fetchImpl: typeof apiFetch = apiFetch,
 ): Promise<CodexOAuthStatus> {
   return requestCodex<CodexOAuthStatus>(
     "/models/reasoning-effort",
     "POST",
     fetchImpl,
-    { model, reasoning_effort: reasoningEffort },
+    Array.isArray(reasoningEffort)
+      ? { model, enabled_reasoning_efforts: reasoningEffort }
+      : reasoningEffort && typeof reasoningEffort === "object"
+        ? { model, reasoning_effort: reasoningEffort.reasoning_effort, enabled_reasoning_efforts: reasoningEffort.enabled_reasoning_efforts }
+        : { model, reasoning_effort: reasoningEffort },
   );
 }
 

@@ -4086,6 +4086,7 @@ async def test_reasoning_effort_tools_rejection_keeps_tools(
     registry = _Registry()
     client = _ReasoningToolsRejectingClient()
     pipeline = AgenticChatPipeline(language="en")
+    pipeline.reasoning_effort = None if default_conflict else "high"
     pipeline.registry = registry
     monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["web_search"])
     monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
@@ -4115,6 +4116,11 @@ async def test_reasoning_effort_tools_rejection_keeps_tools(
 
     events = await _run(pipeline, context)
 
+    budget = pipeline.last_result["metadata"]["context_budget"]
+    if default_conflict:
+        assert budget["reasoning_effort"] == "none"
+    else:
+        assert "reasoning_effort" not in budget
     assert len(client.calls) == 3
     assert all("tools" in call for call in client.calls)
     if default_conflict:
@@ -4125,6 +4131,49 @@ async def test_reasoning_effort_tools_rejection_keeps_tools(
         assert all("reasoning_effort" not in call for call in client.calls[1:])
     assert [item["name"] for item in registry.executed] == ["web_search"]
     assert not any(event.metadata.get("tool_schema_fallback") for event in events)
+    assert "Found it." in _contents(events)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("partial", [False, True])
+async def test_native_tool_retry_suppresses_turn_effort_on_first_read(monkeypatch, partial):
+    from deeptutor.runtime.agentic.client import _ProviderOpenAIAdapter
+    from deeptutor.services.llm.provider_core.base import LLMResponse
+
+    seen = []
+
+    class Provider:
+        async def chat_stream(self, **kwargs):
+            seen.append((kwargs["reasoning_effort"], bool(kwargs["tools"])))
+            if len(seen) == 1:
+                if partial:
+                    await kwargs["on_content_delta"]("Partial reply")
+                return LLMResponse(
+                    content="reasoning_effort is not supported with tools", finish_reason="error"
+                )
+            return LLMResponse(content="Found it.")
+
+    client = _ProviderOpenAIAdapter(Provider(), "high")
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.reasoning_effort = "high"
+    pipeline.registry = _Registry()
+    monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _context: ["web_search"])
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
+    monkeypatch.setattr(
+        pipeline,
+        "_completion_kwargs",
+        lambda max_tokens=4096: {"max_completion_tokens": max_tokens, "reasoning_effort": "high"},
+    )
+    context = UnifiedContext(session_id="native-retry", user_message="Search for deep tutor")
+    if partial:
+        with pytest.raises(LLMProviderError, match="reasoning_effort"):
+            await pipeline.run(context, StreamBus())
+        assert seen == [("high", True)]
+        return
+
+    events = await _run(pipeline, context)
+    assert seen == [("high", True), ("", True)]
+    assert "reasoning_effort" not in pipeline.last_result["metadata"]["context_budget"]
     assert "Found it." in _contents(events)
 
 

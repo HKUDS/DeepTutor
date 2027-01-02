@@ -7586,5 +7586,19 @@
   "Same type, options and answer · Text similarity {{score}}%": "題型、選項和答案相同 · 題幹相似度 {{score}}%",
   "Ask for feedback": "請導師點評",
   "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "將題目、參考答案和你的作答傳給 AI 導師。只有提交自評才會記錄複習。",
-  "Feedback unavailable. You can still rate your recall.": "暫時無法取得點評，你仍可自評。"
+  "Feedback unavailable. You can still rate your recall.": "暫時無法取得點評，你仍可自評。",
+  "Provider model metadata": "提供方模型中繼資料",
+  "Managed model catalog": "託管模型目錄",
+  "Enable reasoning in model capabilities to use these levels.": "請在模型能力中啟用推理，再採用這些級別。",
+  "Use recommended levels": "使用建議等級",
+  "Use detected levels": "採用偵測到的級別",
+  "Reasoning levels could not be determined. Keep your manual selection.": "暫時無法確定推理級別，請保留手動選擇。",
+  "Built-in model defaults (not verified by this connection)": "內建模型預設等級（尚未透過此連線驗證）",
+  "No configurable reasoning levels reported.": "未回報可設定的推理級別。",
+  "Enabled reasoning levels": "啟用的推理強度",
+  "Selectable through this connection: {{levels}}": "此連線可採用的級別：{{levels}}",
+  "Other tasks: default reasoning": "其他任務的預設推理強度",
+  "Provider reasoning mode": "提供方推理模式",
+  "Supported reasoning levels": "支援的推理強度",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "勾選模型支援的級別，並在聊天中選擇。未選擇時使用提供方的預設值。"
 }

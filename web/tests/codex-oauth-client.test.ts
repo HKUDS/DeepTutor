@@ -648,6 +648,22 @@ test("Logging out clears remote authorization guidance after success", () => {
   );
 });
 
+test("personal Codex enabled levels do not overwrite the fixed task default", async () => {
+  let payload: unknown;
+  await setCodexReasoningEffort(
+    "gpt-5.6-sol",
+    ["low", "high"],
+    async (_input, init) => {
+      payload = JSON.parse(String(init?.body));
+      return Response.json(status({ connection: "connected" }));
+    },
+  );
+  assert.deepEqual(payload, {
+    model: "gpt-5.6-sol",
+    enabled_reasoning_efforts: ["low", "high"],
+  });
+});
+
 test("Codex OAuth card renders catalog sync metadata and retryable background error", () => {
   const source = readFileSync(CODEX_CARD, "utf8");
   const connectedStatus = status({
@@ -665,4 +681,19 @@ test("Codex OAuth card renders catalog sync metadata and retryable background er
   assert.equal(connectedStatus.catalog_version_source, "npm");
   assert.match(source, /codex\.oauth\.catalogSyncMeta/);
   assert.match(source, /status\?\.catalog_last_error_code/);
+});
+
+test("personal Codex can clear a background default without clearing enabled levels", async () => {
+  const settings = { reasoning_effort: null, enabled_reasoning_efforts: ["high"] };
+  await setCodexReasoningEffort("gpt-5", settings, async (_input, init) => {
+    assert.deepEqual(JSON.parse(String(init?.body)), { model: "gpt-5", ...settings });
+    return Response.json(status({ connection: "connected" }));
+  });
+});
+
+test("editing only Codex levels omits the previous background default", async () => {
+  await setCodexReasoningEffort("gpt-5", { enabled_reasoning_efforts: [] }, async (_input, init) => {
+    assert.deepEqual(JSON.parse(String(init?.body)), { model: "gpt-5", enabled_reasoning_efforts: [] });
+    return Response.json(status({ connection: "connected" }));
+  });
 });

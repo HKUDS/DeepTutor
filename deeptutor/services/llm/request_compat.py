@@ -542,15 +542,25 @@ def is_reasoning_effort_tools_incompatible(exc: Exception) -> bool:
     return reasoning_effort_tools_retry_mode(exc) is not None
 
 
-def without_reasoning_effort(kwargs: dict[str, Any]) -> dict[str, Any] | None:
-    """Return a copy of ``kwargs`` with ``reasoning_effort`` removed, or ``None``."""
+def without_reasoning_effort(
+    kwargs: dict[str, Any], *, client: Any = None
+) -> dict[str, Any] | None:
+    """Suppress effort for a tool retry, including native per-turn defaults."""
+    native_default = getattr(client, "_has_reasoning_default", False) is True
     has_top = "reasoning_effort" in kwargs
     extra = kwargs.get("extra_body")
     has_extra = isinstance(extra, dict) and "reasoning_effort" in extra
-    if not has_top and not has_extra:
+    if not (has_top or has_extra or native_default):
+        return None
+    if native_default and kwargs.get("reasoning_effort") == "" and not has_extra:
         return None
     retry_kwargs = dict(kwargs)
-    retry_kwargs.pop("reasoning_effort", None)
+    if native_default:
+        # Native adapters interpret omission as "inherit". Only they accept
+        # the explicit Auto sentinel; raw OpenAI clients must omit the key.
+        retry_kwargs["reasoning_effort"] = ""
+    else:
+        retry_kwargs.pop("reasoning_effort", None)
     if has_extra:
         trimmed_extra = {key: value for key, value in extra.items() if key != "reasoning_effort"}
         if trimmed_extra:
@@ -561,11 +571,11 @@ def without_reasoning_effort(kwargs: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def apply_reasoning_effort_tools_retry(
-    kwargs: dict[str, Any], mode: Literal["omit", "none"]
+    kwargs: dict[str, Any], mode: Literal["omit", "none"], *, client: Any = None
 ) -> dict[str, Any] | None:
     """Return changed request kwargs, or None when they already use the requested mode."""
     if mode == "omit":
-        return without_reasoning_effort(kwargs)
+        return without_reasoning_effort(kwargs, client=client)
     extra = kwargs.get("extra_body")
     effort = (
         extra.get("reasoning_effort", kwargs.get("reasoning_effort"))

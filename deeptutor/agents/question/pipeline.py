@@ -2357,6 +2357,7 @@ class QuestionPipeline:
             temperature=self._temperature,
             model=self.model,
             max_tokens=max_tokens,
+            wire_api=self.client_config.wire_api,
             binding=self.binding,
             # A step may turn thinking down for one call (a retry after the
             # model spent the whole budget on it); otherwise the configured

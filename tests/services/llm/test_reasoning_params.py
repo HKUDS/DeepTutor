@@ -384,6 +384,68 @@ def test_gemini_3_8_selector_offers_none_not_minimal() -> None:
 
 
 @pytest.mark.parametrize(
+    "binding,model",
+    [
+        ("minimax", "minimax-m3.1-flash"),
+        ("deepseek", "deepseek-reasoner"),
+        ("gemini", "gemini-3-pro"),
+    ],
+)
+def test_explicit_auto_omits_implicit_reasoning_parameters(binding, model):
+    from deeptutor.services.provider_registry import find_by_name
+
+    assert (
+        build_openai_compatible_reasoning_kwargs(
+            spec=find_by_name(binding), binding=binding, model=model, reasoning_effort=""
+        )
+        == {}
+    )
+
+
+@pytest.mark.parametrize("binding", ["minimax", "minimax_anthropic"])
+@pytest.mark.parametrize("model", ["MiniMax-M4", "MiniMax-M3.1-Flash"])
+def test_native_adaptive_minimax_controls_exclude_off_values(binding, model):
+    from deeptutor.services.llm.reasoning_params import resolve_reasoning_control
+
+    assert resolve_reasoning_control(binding, model) == {
+        "mode": "levels",
+        "levels": ["low", "medium", "high", "xhigh", "max"],
+    }
+    assert resolve_reasoning_control(
+        binding,
+        model,
+        enabled_reasoning_efforts=["none", "minimal", "low", "max"],
+        supported_reasoning_efforts=["none", "low", "high", "max"],
+    ) == {"mode": "levels", "levels": ["low", "max"]}
+
+
+@pytest.mark.parametrize(
+    "binding,model,expected",
+    [
+        ("openai", "gpt-6.2-sol", ["low", "medium", "high", "xhigh", "max"]),
+        ("openai", "gpt-6-luna", ["none", "low", "medium", "high", "xhigh", "max"]),
+        ("azure_openai", "gpt-6.1-terra", ["low", "medium", "high", "xhigh", "max"]),
+        ("anthropic", "claude-opus-5", ["none", "low", "medium", "high", "xhigh", "max"]),
+        ("anthropic", "claude-haiku-5-5", ["none", "low", "medium", "high", "xhigh", "max"]),
+        (
+            "anthropic",
+            "anthropic/claude-opus-4-8-20261101",
+            ["none", "low", "medium", "high", "xhigh", "max"],
+        ),
+    ],
+)
+def test_documented_native_defaults_are_consistent(binding, model, expected):
+    from deeptutor.services.llm.reasoning_params import resolve_reasoning_control
+    from deeptutor.services.model_selection.reasoning import supported_reasoning_efforts
+
+    assert resolve_reasoning_control(binding, model) == {"mode": "levels", "levels": expected}
+    assert supported_reasoning_efforts(binding, model) == expected
+    assert resolve_reasoning_control(
+        binding, model, supported_reasoning_efforts=["high"], enabled_reasoning_efforts=expected
+    ) == {"mode": "levels", "levels": ["high"]}
+
+
+@pytest.mark.parametrize(
     "binding", [None, "", "zhipu", "custom", "openai_compatible", "openai-compatible", "openai"]
 )
 @pytest.mark.parametrize(
@@ -668,3 +730,42 @@ async def test_openai_compat_provider_e2e_maps_openrouter_reasoning_to_low_for_g
     assert len(captured) == 1
     assert "reasoning_effort" not in captured[0]
     assert captured[0].get("extra_body") == {"reasoning": {"effort": "low"}}
+
+
+def test_codex_managed_levels_take_precedence_over_native_mapping():
+    from deeptutor.services.llm.reasoning_params import resolve_reasoning_control
+
+    assert resolve_reasoning_control(
+        "openai_codex",
+        "gpt-6.2-sol",
+        supported_reasoning_efforts=["none", "low"],
+        enabled_reasoning_efforts=["none", "high"],
+    ) == {"mode": "levels", "levels": ["none"]}
+
+
+def test_responses_never_offers_unrepresentable_off():
+    from deeptutor.services.llm.reasoning_params import resolve_reasoning_control
+
+    control = resolve_reasoning_control("custom", "qwen3-test", responses=True)
+    assert control["mode"] == "levels"
+    assert "high" in control["levels"]
+    assert "none" not in control["levels"]
+
+
+def test_budget_based_anthropic_levels_exclude_fallback_aliases():
+    from deeptutor.services.llm.reasoning_params import resolve_reasoning_control
+
+    control = resolve_reasoning_control(
+        "anthropic",
+        "claude-sonnet-4-6",
+        enabled_reasoning_efforts=["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+    )
+    assert control == {"mode": "levels", "levels": ["none", "low", "medium", "high"]}
+
+
+def test_advertised_binary_off_survives_before_selection():
+    from deeptutor.services.llm.reasoning_params import resolve_reasoning_control
+
+    assert resolve_reasoning_control(
+        "custom", "deepseek-r1", supported_reasoning_efforts=["none", "high"]
+    ) == {"mode": "levels", "levels": ["none", "high"]}

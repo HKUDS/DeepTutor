@@ -660,8 +660,23 @@ class TurnExecutor:
                     )
                     new_root = False
 
+            from deeptutor.services.config.provider_runtime import resolve_llm_runtime_config
+
+            selection = payload.get("llm_selection")
+            background_selection = (
+                {key: value for key, value in selection.items() if key != "reasoning_effort"}
+                if isinstance(selection, dict)
+                else None
+            )
+            background_reasoning_effort = (
+                await asyncio.to_thread(
+                    resolve_llm_runtime_config,
+                    llm_selection=background_selection,
+                )
+            ).reasoning_effort
+
             llm_config = await asyncio.to_thread(
-                resolve_llm_config_for_selection, payload.get("llm_selection")
+                resolve_llm_config_for_selection, selection, conversation_reasoning=True
             )
             # Keep the scope token in the turn task that consumes and resets it.
             llm_scope_token = set_scoped_llm_config(llm_config)
@@ -1497,11 +1512,26 @@ class TurnExecutor:
                 try:
                     current_usage.reset(usage_token)
                     usage_token = None
-                    await self._maybe_generate_session_title(
-                        execution=execution,
-                        session_id=session_id,
-                        ui_language=str(payload.get("language", "en") or "en"),
+                    from copy import copy
+
+                    from deeptutor.services.llm.config import (
+                        reset_scoped_llm_config,
+                        set_scoped_llm_config,
                     )
+
+                    # Inherited title generation uses this model's background
+                    # default, not the interactive turn's effort (including Auto).
+                    background = copy(llm_config)
+                    background.reasoning_effort = background_reasoning_effort
+                    title_token = set_scoped_llm_config(background)
+                    try:
+                        await self._maybe_generate_session_title(
+                            execution=execution,
+                            session_id=session_id,
+                            ui_language=str(payload.get("language", "en") or "en"),
+                        )
+                    finally:
+                        reset_scoped_llm_config(title_token)
                 except Exception:
                     # Not debug: this step is the only thing that names a
                     # conversation, and it has no other error surface. Hiding

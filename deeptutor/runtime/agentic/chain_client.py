@@ -18,8 +18,10 @@ from deeptutor.runtime.agentic.client import (
     LLMClientConfig,
     build_completion_kwargs,
     build_openai_client,
+    request_reasoning_effort,
 )
 from deeptutor.services.llm import failover
+from deeptutor.services.llm.reasoning_params import strip_reasoning_kwargs
 from deeptutor.services.llm.request_compat import (
     apply_reasoning_effort_tools_retry,
 )
@@ -46,7 +48,7 @@ def _client_config(candidate: failover.Candidate, *, template: LLMClientConfig) 
         base_url=getattr(config, "base_url", None) or template.base_url,
         api_version=getattr(config, "api_version", None) or template.api_version,
         extra_headers=getattr(config, "extra_headers", None) or template.extra_headers,
-        reasoning_effort=(getattr(config, "reasoning_effort", None) or template.reasoning_effort),
+        reasoning_effort=getattr(config, "reasoning_effort", None),
         wire_api=getattr(config, "wire_api", None) or template.wire_api,
         api_format=getattr(config, "api_format", None) or template.api_format,
     )
@@ -58,9 +60,8 @@ class _PooledClient:
     def __init__(self, config: LLMClientConfig) -> None:
         self._config = config
 
-    @property
-    def chat(self) -> Any:
-        return build_openai_client(self._config).chat
+    def resolve(self) -> Any:
+        return build_openai_client(self._config)
 
 
 class ChainClient:
@@ -88,6 +89,7 @@ class ChainClient:
         # What the active client was last asked to send, after the rebuild.
         self.last_request_kwargs: dict[str, Any] | None = None
         self._index = 0
+        self.last_reasoning_effort: str | None = None
         self._starts_on_backup = starts_on_backup
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 
@@ -96,13 +98,22 @@ class ChainClient:
         return self._candidates[self._index]
 
     @property
+    def _current_client(self) -> Any:
+        client = self._clients[self._index]
+        return client.resolve() if isinstance(client, _PooledClient) else client
+
+    @property
+    def _has_reasoning_default(self) -> bool:
+        return getattr(self._current_client, "_has_reasoning_default", False) is True
+
+    @property
     def _provider(self) -> Any:
         # The loop attaches its retry observer to the active client's provider.
-        return getattr(self._clients[self._index], "_provider", None)
+        return getattr(self._current_client, "_provider", None)
 
     @property
     def _threads_session_id(self) -> bool:
-        return bool(getattr(self._clients[self._index], "_threads_session_id", False))
+        return bool(getattr(self._current_client, "_threads_session_id", False))
 
     @property
     def remaining(self) -> int:
@@ -122,8 +133,20 @@ class ChainClient:
             # Unlike a generic retry, a standby can belong to another company.
             for row in kwargs["messages"]:
                 row.pop("reasoning_content", None)
+        # A retry can switch from a native adapter to a raw SDK client.
+        client = self._current_client
+        if not getattr(client, "_threads_session_id", False):
+            kwargs.pop("deeptutor_session_id", None)
+        if (
+            kwargs.get("reasoning_effort") == ""
+            and getattr(client, "_has_reasoning_default", False) is not True
+        ):
+            kwargs.pop("reasoning_effort")
         self.last_request_kwargs = kwargs
-        response = await self._clients[self._index].chat.completions.create(**kwargs)
+        response = await client.chat.completions.create(**kwargs)
+        self.last_reasoning_effort = request_reasoning_effort(
+            kwargs, client, getattr(self.current.config, "reasoning_effort", None)
+        )
         # Reaching a provider successfully clears its failure ladder, so the
         # cooldown does not escalate after a recovered blip.
         self.record_success()
@@ -157,6 +180,7 @@ class ChainClient:
             model=model,
             max_tokens=int(max_tokens) if max_tokens is not None else 4096,
             binding=binding,
+            wire_api=getattr(config, "wire_api", None),
             reasoning_effort=getattr(config, "reasoning_effort", None),
             context_window=getattr(config, "context_window", None),
         )
@@ -164,9 +188,14 @@ class ChainClient:
             candidate_kwargs.pop("max_tokens", None)
             candidate_kwargs.pop("max_completion_tokens", None)
         retargeted.update(candidate_kwargs)
+        if getattr(config, "api_format", None) == "anthropic":
+            # Native Messages adapters supply their own default unless a tool retry suppresses it.
+            retargeted = strip_reasoning_kwargs(retargeted)
         mode = self._reasoning_retry.get(self._index)
         if mode is not None and retargeted.get("tools"):
-            retargeted = apply_reasoning_effort_tools_retry(retargeted, mode) or retargeted
+            retargeted = (
+                apply_reasoning_effort_tools_retry(retargeted, mode, client=self) or retargeted
+            )
         return retargeted
 
     def advance(self) -> failover.Candidate | None:
@@ -210,11 +239,14 @@ def reasoning_effort_retry_kwargs(
 ) -> dict[str, Any] | None:
     """Retry only when the outgoing candidate request will actually change."""
     if isinstance(client, ChainClient) and client.last_request_kwargs is not None:
-        if apply_reasoning_effort_tools_retry(client.last_request_kwargs, mode) is None:
+        if (
+            apply_reasoning_effort_tools_retry(client.last_request_kwargs, mode, client=client)
+            is None
+        ):
             return None
         client._reasoning_retry[client._index] = mode
-        return apply_reasoning_effort_tools_retry(kwargs, mode) or dict(kwargs)
-    return apply_reasoning_effort_tools_retry(kwargs, mode)
+        return apply_reasoning_effort_tools_retry(kwargs, mode, client=client) or dict(kwargs)
+    return apply_reasoning_effort_tools_retry(kwargs, mode, client=client)
 
 
 def build_chain_client(

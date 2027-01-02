@@ -72,6 +72,7 @@ class LLMRequestSnapshot:
     tool_schemas: list[dict[str, Any]] = field(default_factory=list)
     runtime_snapshots: dict[int, str] = field(default_factory=dict)
     plan: RequestPlan | None = None
+    reasoning_effort: str | None = None
 
 
 def runtime_snapshot_positions(messages: Sequence[dict[str, Any]]) -> dict[int, str]:

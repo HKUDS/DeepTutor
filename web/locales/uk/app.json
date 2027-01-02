@@ -7622,5 +7622,19 @@
   "Same type, options and answer · Text similarity {{score}}%": "Однакові тип, варіанти й відповідь · Подібність тексту {{score}}%",
   "Ask for feedback": "Попросити відгук",
   "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Надішліть запитання, зразок відповіді та свою відповідь ШІ-викладачу. Повторення збережеться лише після вашої оцінки.",
-  "Feedback unavailable. You can still rate your recall.": "Відгук недоступний. Ви все ще можете оцінити, що запам’ятали."
+  "Feedback unavailable. You can still rate your recall.": "Відгук недоступний. Ви все ще можете оцінити, що запам’ятали.",
+  "Provider model metadata": "Метадані моделі постачальника",
+  "Managed model catalog": "Керований каталог моделей",
+  "Enable reasoning in model capabilities to use these levels.": "Увімкніть міркування в можливостях моделі, щоб застосувати ці рівні.",
+  "Use recommended levels": "Використати рекомендовані рівні",
+  "Use detected levels": "Застосувати виявлені рівні",
+  "Reasoning levels could not be determined. Keep your manual selection.": "Не вдалося визначити рівні міркування. Збережіть ручний вибір.",
+  "Built-in model defaults (not verified by this connection)": "Вбудовані типові рівні моделі (не перевірені для цього з’єднання)",
+  "No configurable reasoning levels reported.": "Налаштовувані рівні міркування не вказані.",
+  "Enabled reasoning levels": "Увімкнені рівні міркування",
+  "Selectable through this connection: {{levels}}": "Доступні через це з’єднання рівні: {{levels}}",
+  "Other tasks: default reasoning": "Інші завдання: міркування за замовчуванням",
+  "Provider reasoning mode": "Режим міркування постачальника",
+  "Supported reasoning levels": "Підтримувані рівні міркування",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "Увімкніть рівні, які підтримує ваша модель, а потім виберіть один у чаті. Якщо нічого не вибрано, використовується налаштування постачальника за замовчуванням."
 }
