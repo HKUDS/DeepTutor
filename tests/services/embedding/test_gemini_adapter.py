@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 import json
 from typing import Any
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -280,6 +284,37 @@ async def test_native_provider_error_redacts_credentials(
     assert "oauth-secret" not in rendered
     assert "for query" not in rendered
     assert "[REDACTED]" in rendered
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("header", ["30", "NaN", "date"])
+async def test_native_rate_limit_waits_only_between_attempts(
+    monkeypatch: pytest.MonkeyPatch, header: str
+) -> None:
+    adapter = _adapter()
+    adapter._MAX_RETRIES = 1
+    if header == "date":
+        later = datetime.now(timezone.utc) + timedelta(seconds=90)
+        header = format_datetime(later, usegmt=True)
+    response = httpx.Response(429, headers={"Retry-After": header})
+    post = AsyncMock(return_value=response)
+    sleep = AsyncMock()
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+
+    with pytest.raises(EmbeddingProviderError) as caught:
+        await adapter.embed(EmbeddingRequest(texts=["query"], model="gemini-embedding-2"))
+
+    assert caught.value.status == 429
+    assert post.await_count == 2
+    sleep.assert_awaited_once()
+    delay = sleep.await_args.args[0]
+    if header == "NaN":
+        assert delay == adapter._RATE_LIMIT_BACKOFF
+    elif header == "30":
+        assert delay == 30
+    else:
+        assert 80 <= delay <= 90
 
 
 @pytest.mark.asyncio
