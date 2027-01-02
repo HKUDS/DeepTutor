@@ -1110,6 +1110,60 @@ def test_connection_generation_guards_stale_writes_and_connection_id(monkeypatch
     assert sess.connection_generation("bot") == gen_before_err + 1
 
 
+def test_session_registry_atomic_save_preserves_format_and_existing_file_on_error(
+    monkeypatch, tmp_path
+) -> None:
+    import json
+
+    from deeptutor.services import file_io
+    from deeptutor.services.subagent import sessions as sess
+
+    store_path = tmp_path / "nested" / "subagent_sessions.json"
+    monkeypatch.setattr(sess, "_path", lambda: store_path)
+
+    key = sess.session_key("chat-utf8", "代理-中文")
+    assert sess.remember_session(key, "sid-1", kind="codex", cwd="/tmp/资料") is True
+    assert sess.get_session(key) == "sid-1"
+
+    raw = store_path.read_text(encoding="utf-8")
+    assert raw == (
+        json.dumps(
+            {key: {"session_id": "sid-1", "kind": "codex", "cwd": "/tmp/资料"}},
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n"
+    )
+    assert [p.name for p in store_path.parent.iterdir()] == ["subagent_sessions.json"]
+
+    def failing_dump(_payload, handle, *_args, **_kwargs):
+        handle.write('{"partial":')
+        handle.flush()
+        raise OSError("simulated mid-write crash")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(file_io.json, "dump", failing_dump)
+        with pytest.raises(OSError, match="simulated mid-write crash"):
+            sess.remember_session(sess.session_key("chat-utf8", "agent-next"), "sid-2")
+
+    assert store_path.read_text(encoding="utf-8") == raw
+    assert sess.get_session(key) == "sid-1"
+    assert sess.get_session(sess.session_key("chat-utf8", "agent-next")) is None
+    assert [p.name for p in store_path.parent.iterdir()] == ["subagent_sessions.json"]
+
+    def failing_replace(_src, _dst, **_kwargs):
+        raise OSError("simulated replace failure")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(file_io, "atomic_replace", failing_replace)
+        with pytest.raises(OSError, match="simulated replace failure"):
+            sess.forget_connection("代理-中文")
+
+    assert store_path.read_text(encoding="utf-8") == raw
+    assert sess.get_session(key) == "sid-1"
+    assert [p.name for p in store_path.parent.iterdir()] == ["subagent_sessions.json"]
+
+
 # ---- backend options (models.py, the /settings sync source) ------------------
 
 

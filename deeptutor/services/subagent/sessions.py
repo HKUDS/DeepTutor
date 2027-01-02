@@ -24,6 +24,7 @@ import threading
 from typing import Any
 import unicodedata
 
+from deeptutor.services.file_io import atomic_write_json
 from deeptutor.services.path_service import get_path_service
 
 logger = logging.getLogger(__name__)
@@ -102,9 +103,7 @@ def _load() -> dict[str, Any]:
 
 
 def _save(data: dict[str, Any]) -> None:
-    path = _path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    atomic_write_json(_path(), data)
 
 
 def get_session(key: str, *, expected_connection_id: str | None = None) -> str | None:
