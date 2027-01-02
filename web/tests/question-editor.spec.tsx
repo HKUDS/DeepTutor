@@ -236,15 +236,15 @@ it('does not turn a malformed edit route into a new question', async () => {
   expect(getNotebookEntry).not.toHaveBeenCalled()
 })
 
-it('reads legacy multi-answer questions as multi-select and does not convert punctuated text into keys', async () => {
+it.each(['A,C', 'A、C'])('opens the legacy key %s as multi-select and preserves literal option text', async answer => {
   vi.mocked(getNotebookEntry)
-    .mockResolvedValueOnce({ ...entry, correct_answer: 'A,C' })
+    .mockResolvedValueOnce({ ...entry, correct_answer: answer })
     .mockResolvedValueOnce({
       ...entry,
       id: 10,
       question: 'Next question',
-      options: { A: 'A,C', B: 'X' },
-      correct_answer: 'A,C',
+      options: { A: answer, B: 'X' },
+      correct_answer: answer,
     })
   const view = render(<QuestionEditor entryId={9} />)
   expect(await screen.findByRole('checkbox', { name: 'Answer: C' })).toBeChecked()

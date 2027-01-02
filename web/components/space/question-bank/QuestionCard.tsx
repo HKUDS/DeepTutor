@@ -15,7 +15,7 @@ import {
   X,
 } from "lucide-react";
 import type { NotebookCategory, NotebookEntry } from "@/lib/notebook-api";
-import { questionBankAnswerKeys, questionResult, questionResultBadge } from "@/lib/question-bank-answers";
+import { isLegacyMultiChoice, questionBankAnswerKeys, questionResult, questionResultBadge } from "@/lib/question-bank-answers";
 import { scopedUrl } from "@/lib/workspace-scope";
 import { bookRoute, masterySessionRoute } from "@/lib/learning-routes";
 import CategoryMenu from "./CategoryMenu";
@@ -173,6 +173,7 @@ export default function QuestionCard({
           entry.user_answer,
           options,
           explicitMulti ? "explicit-multiple" : answers.length > 1 ? "multiple" : "single",
+          { submitted: true },
         )
       : [];
   const isCode = entry.question_type === "coding";
@@ -239,7 +240,7 @@ export default function QuestionCard({
             )}
             {entry.question_type && (
               <span className="rounded-md bg-[var(--muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]">
-                {t(QUESTION_TYPE_LABELS[entry.question_type] || entry.question_type)}
+                {t(isLegacyMultiChoice(entry) ? "Multiple Select" : QUESTION_TYPE_LABELS[entry.question_type] || entry.question_type)}
               </span>
             )}
             <span className="rounded-md bg-[var(--muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]">

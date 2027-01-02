@@ -33,6 +33,7 @@ export function questionBankAnswerKeys(
   answer: string | null | undefined,
   options: Record<string, string>,
   mode: "single" | "multiple" | "explicit-multiple" | "infer",
+  { submitted = false } = {},
 ): string[] {
   if (!answer?.trim()) return [];
   const needle = foldedAnswer(answer);
@@ -44,16 +45,24 @@ export function questionBankAnswerKeys(
   const labels = choices.filter(({ label }) => label === needle);
   if (labels.length) return labels.length === 1 ? [labels[0].key] : [];
 
+  const keyForLabel = (part: string) => {
+    const matches = choices.filter(({ label }) => label === part);
+    return matches.length === 1 ? matches[0].key : undefined;
+  };
+  // Match the grader's comma-separated submission format for multi-select answers.
+  if (submitted && mode !== "single" && needle.includes(",")) {
+    const selected = needle.split(",").map(part => keyForLabel(part.trim()));
+    if (selected.every(key => key !== undefined)) return [...new Set(selected)];
+  }
+
   let sequence: string[] = [];
   if (mode !== "single") {
-    const delimited = needle.split(/[,;，；\s]+/);
+    const delimited = needle.split(/[,;，、；\s]+/);
     const parts = delimited.length === 1 ? [...needle] : delimited;
-    if (parts.length > 1 && parts.length <= choices.length) {
-      const keys = parts.map(part => {
-        const matches = choices.filter(({ label }) => label === part);
-        return matches.length === 1 ? matches[0].key : undefined;
-      });
-      if (keys.every(key => key !== undefined)) sequence = [...new Set(keys)];
+    // A repeated label is not a sequence. It may be a literal legacy option body.
+    if (parts.length > 1 && parts.length <= choices.length && new Set(parts).size === parts.length) {
+      const keys = parts.map(keyForLabel);
+      if (keys.every(key => key !== undefined)) sequence = keys;
     }
   }
   if (mode === "explicit-multiple" && sequence.length) return sequence;
@@ -73,4 +82,13 @@ export function questionBankAnswerKeys(
   if (text.length) return text.length === 1 ? [text[0].key] : [];
 
   return sequence.length > 1 ? sequence : [];
+}
+
+export function isLegacyMultiChoice(entry: {
+  question_type: string;
+  correct_answer: string;
+  options: Record<string, string>;
+}): boolean {
+  return entry.question_type === "choice" &&
+    questionBankAnswerKeys(entry.correct_answer, entry.options, "infer").length > 1;
 }

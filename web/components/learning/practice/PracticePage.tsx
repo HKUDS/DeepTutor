@@ -139,6 +139,7 @@ function PracticeCollectionPage({ mode, initialImport }: { mode: "practice" | "l
           ids={session}
           onClose={closeSession}
           questionBank={libraryOnly}
+          inferLegacyMultiChoice={!libraryOnly}
           backLabel={libraryOnly ? t("Back to library") : undefined}
         />
       ) : (
