@@ -157,9 +157,9 @@ def find_folder_changes(
         file_mtime = datetime.fromtimestamp(file_path.stat().st_mtime)
 
         if file_str in synced_files:
-            # Check if modified since last sync
+            # Restoring a backup can move the modification time backwards.
             try:
-                if file_mtime > datetime.fromisoformat(synced_files[file_str]):
+                if file_mtime != datetime.fromisoformat(synced_files[file_str]):
                     modified_files.append(file_str)
             except Exception:
                 modified_files.append(file_str)
