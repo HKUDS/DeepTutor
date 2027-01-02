@@ -117,9 +117,7 @@ def stubbed_endpoints(monkeypatch: pytest.MonkeyPatch) -> None:
     def fail_config(*_args, **_kwargs):
         raise ValueError("stub config")
 
-    monkeypatch.setattr(
-        capabilities_service, "capabilities_settings_dict", lambda: {"chat": {}}
-    )
+    monkeypatch.setattr(capabilities_service, "capabilities_settings_dict", lambda: {"chat": {}})
     monkeypatch.setattr(
         capabilities_service,
         "save_capabilities_settings",
