@@ -7580,5 +7580,7 @@
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "僅刪除此資料夾，保留路徑所屬的其他資料夾、對話和學習進度。",
   "Manage automatic Question Bank synchronization.": "管理題庫自動同步。",
   "Automatically add Mastery Path questions to the Question Bank": "自動將精通之路中的題目加入題庫",
-  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "關閉後，精通之路的新評估不會建立題庫卡片。掌握進度、複習計畫和現有題卡均會保留。"
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "關閉後，精通之路的新評估不會建立題庫卡片。掌握進度、複習計畫和現有題卡均會保留。",
+  "Similar questions": "相似題",
+  "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "一次最多比較 128 張題卡。僅將題幹傳給你設定的嵌入模型服務。請逐對核對後再封存。"
 }

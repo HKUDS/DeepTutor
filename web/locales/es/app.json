@@ -7598,5 +7598,7 @@
   "Edit folders for {{name}}": "Editar carpetas de {{name}}",
   "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Si se desactiva, las nuevas evaluaciones de la Ruta de dominio no crearán fichas en el Banco de preguntas. Se conservarán el progreso, el calendario de repasos y las fichas existentes.",
   "Manage automatic Question Bank synchronization.": "Gestiona la sincronización automática con el Banco de preguntas.",
-  "Automatically add Mastery Path questions to the Question Bank": "Añadir automáticamente las preguntas de la Ruta de dominio al Banco de preguntas"
+  "Automatically add Mastery Path questions to the Question Bank": "Añadir automáticamente las preguntas de la Ruta de dominio al Banco de preguntas",
+  "Similar questions": "Preguntas similares",
+  "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "Compara hasta 128 fichas. Solo se envía el enunciado a tu proveedor de embeddings. Revisa cada par antes de archivar."
 }

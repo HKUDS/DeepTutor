@@ -7580,5 +7580,7 @@
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Chỉ thư mục này bị xóa. Các lộ trình vẫn giữ các thư mục khác, cuộc trò chuyện và tiến độ.",
   "Manage automatic Question Bank synchronization.": "Quản lý đồng bộ tự động ngân hàng câu hỏi.",
   "Automatically add Mastery Path questions to the Question Bank": "Tự động thêm câu hỏi từ lộ trình thành thạo vào ngân hàng câu hỏi",
-  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Khi tắt, các đánh giá mới trong lộ trình thành thạo không tạo thẻ trong ngân hàng câu hỏi. Tiến độ, lịch ôn tập và các thẻ hiện có được giữ lại."
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Khi tắt, các đánh giá mới trong lộ trình thành thạo không tạo thẻ trong ngân hàng câu hỏi. Tiến độ, lịch ôn tập và các thẻ hiện có được giữ lại.",
+  "Similar questions": "Câu hỏi tương tự",
+  "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "So sánh tối đa 128 thẻ. Chỉ nội dung câu hỏi được gửi đến nhà cung cấp mô hình nhúng. Hãy xem lại từng cặp trước khi lưu trữ."
 }

@@ -13686,6 +13686,8 @@ export interface components {
     readonly ArchiveDuplicates: {
       /** Entry Ids */
       readonly entry_ids: readonly number[];
+      /** Keep Id */
+      readonly keep_id?: number | null;
       readonly scope: components["schemas"]["DuplicateScope"];
       /** Token */
       readonly token: string;
@@ -39374,7 +39376,9 @@ export interface operations {
   };
   readonly preview_duplicates_api_question_notebook_practice_duplicates_preview_post: {
     readonly parameters: {
-      readonly query?: never;
+      readonly query?: {
+        readonly similar?: boolean;
+      };
       readonly header?: {
         readonly Authorization?: string | null;
       };

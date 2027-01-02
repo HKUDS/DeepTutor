@@ -1694,3 +1694,61 @@ def test_duplicate_preview_ignores_multi_choice_order_but_not_membership(bank):
         ids.append(row["id"])
     (group,) = client.post(DUPLICATES + "/preview", json={}).json()
     assert [card["id"] for card in group["cards"]] == ids[:2]
+
+
+def test_similar_preview_is_opt_in_and_revalidates_both_cards(bank, monkeypatch):
+    from deeptutor.services.embedding.client import EmbeddingClient
+
+    store, _, client = bank
+    one = seed(store, question="What is the sum of two and two?")
+    two = seed(store, question_id="two", question="Add two to two.")
+    seed(store, question_id="other", question="Different answer", correct_answer="A")
+    seed(store, question_id="different", question="A dissimilar question")
+    calls = []
+
+    async def embed(self, texts):
+        calls.append(texts)
+        return [[0.0, 1.0] if t.startswith("A dissimilar") else [1.0, 0.0] for t in texts]
+
+    monkeypatch.setattr(EmbeddingClient, "__init__", lambda self: None)
+    monkeypatch.setattr(EmbeddingClient, "embed", embed)
+    assert client.post(DUPLICATES + "/preview", json={}).json() == []
+    url = DUPLICATES + "/preview?similar=true"
+    assert client.post(url, json={"search": "Add two"}).json() == []
+    assert not calls
+    (group,) = client.post(url, json={}).json()
+    assert calls == [[one["question"], two["question"], "A dissimilar question"]]
+    assert [c["question"] for c in group["cards"]] == [one["question"], two["question"]]
+    archive = DUPLICATES + "/archive"
+    payload = {"scope": {}, "token": group["token"], "entry_ids": [one["id"]], "keep_id": two["id"]}
+    assert client.get(DUPLICATES + "/archived").json() == []
+    assert client.post(archive, json={**payload, "keep_id": one["id"]}).status_code == 409
+    assert (
+        client.post(archive, json={**payload, "entry_ids": [one["id"], two["id"]]}).status_code
+        == 409
+    )
+    seed(store, question_id="two", question="Two plus two?")
+    assert client.post(archive, json=payload).status_code == 409
+    (new,) = client.post(url, json={}).json()
+    assert client.post(archive, json={**payload, "token": new["token"]}).status_code == 200
+    assert len(calls) == 2
+    assert [c["id"] for c in client.get(DUPLICATES + "/archived").json()] == [one["id"]]
+
+
+def test_similar_preview_bounds_scope_and_fails_closed(bank, monkeypatch):
+    from deeptutor.services.embedding.client import EmbeddingClient
+
+    store, _, client = bank
+    seed(store)
+    seed(store, question_id="another", question="Compute 2+2")
+    monkeypatch.setattr(EmbeddingClient, "__init__", lambda self: None)
+
+    async def invalid(self, texts):
+        return [[1.0], [float("nan")]]
+
+    monkeypatch.setattr(EmbeddingClient, "embed", invalid)
+    url = DUPLICATES + "/preview?similar=true"
+    assert client.post(url, json={}).status_code == 422
+    monkeypatch.setattr(practice.duplicates, "_MAX_SIMILAR", 1)
+    assert "Narrow" in client.post(url, json={}).json()["detail"]
+    assert client.get(DUPLICATES + "/archived").json() == []

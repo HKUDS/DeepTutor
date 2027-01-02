@@ -1,10 +1,12 @@
-"""Reversible, exact duplicate review over the workspace question bank."""
+"""Reversible duplicate review over the workspace question bank."""
 
 from __future__ import annotations
 
+import asyncio
 from collections import defaultdict
 import hashlib
 import json
+import math
 import sqlite3
 import time
 
@@ -13,14 +15,25 @@ from deeptutor.services.session.sqlite_store import QuestionBankQuery, SQLiteSes
 from .importing import question_identity
 from .storage import _DUE_AT_SQL, PracticeStore, ReviewConflict
 
+_Match = tuple[dict, sqlite3.Row]
+_MAX_SIMILAR = 128
 
-def _groups(
-    conn: sqlite3.Connection, query: QuestionBankQuery, member: int | None = None
-) -> list[dict]:
+
+def _matches(
+    conn: sqlite3.Connection,
+    query: QuestionBankQuery,
+    member: int | None = None,
+    *,
+    pair: tuple[int, int] | None = None,
+    bounded: bool = False,
+) -> list[_Match]:
     # Use the bank's predicates, without LIMIT/OFFSET. Recompute in the write
     # transaction so edits, new attempts and a changed keeper invalidate the preview.
     join, where, params = SQLiteSessionStore.question_bank_filters(query.normalized())
-    if member is not None:
+    if pair is not None:
+        where += " AND n.id IN (?, ?)"
+        params.extend(pair)
+    elif member is not None:
         # Only the requested group needs revalidation while holding the write lock.
         where += " AND n.question = (SELECT question FROM notebook_entries WHERE id=?)"
         params.append(member)
@@ -45,13 +58,14 @@ def _groups(
         LEFT JOIN grades g ON g.entry_id=n.id
         LEFT JOIN reviews v ON v.entry_id=n.id
         LEFT JOIN practice_review_state r ON r.entry_id=n.id
-        {join} {where} ORDER BY n.id
+        {join} {where} ORDER BY n.id LIMIT ?
         """,  # nosec B608 - only fixed filter clauses, all values bound
-        params,
+        [*params, _MAX_SIMILAR + 1 if bounded else -1],
     )
-    now = time.time()
-    groups: dict[str, list[tuple[dict, sqlite3.Row]]] = defaultdict(list)
-    for row in rows:
+    matches = []
+    for index, row in enumerate(rows):
+        if bounded and index >= _MAX_SIMILAR:
+            raise ValueError("Narrow the filter to 128 cards or fewer.")
         if not row["question"].strip() or not (row["correct_answer"] or "").strip():
             continue
         question = {
@@ -60,40 +74,54 @@ def _groups(
             "options": json.loads(row["options_json"] or "{}"),
             "correct_answer": row["correct_answer"],
         }
-        groups[question_identity(question)].append((question, row))
+        matches.append((question, row))
+    return matches
 
-    result = []
-    for identity, matches in groups.items():
-        if len(matches) < 2:
-            continue
-        cards = []
-        for _, row in matches:
-            # Legacy cards have only their latest grade. Do not infer a
-            # historical success rate from the number of attempts.
-            graded = row["graded"]
-            correct = row["correct"]
-            if graded is None:
-                graded = int(row["result"] not in ("ungraded", "voided"))
-                correct = int(graded and row["is_correct"])
-            cards.append(
-                {
-                    "id": row["id"],
-                    "source": row["source"],
-                    "title": row["material_title"] or row["session_title"] or "",
-                    "created_at": row["created_at"],
-                    "bookmarked": bool(row["bookmarked"]),
-                    "attempts": row["attempts"] or (row["attempt_count"] if graded else 0),
-                    "graded": graded + (row["review_graded"] or 0),
-                    "correct": correct + (row["review_correct"] or 0),
-                    "reviews": row["review_count"] or 0,
-                    "due_at": row["due_at"],
-                    "due": row["due_at"] <= now,
-                }
-            )
-        revisions = [(r["updated_at"], r["version"]) for _, r in matches]
-        token = hashlib.sha256(json.dumps([identity, cards, revisions]).encode()).hexdigest()
-        result.append({**matches[0][0], "token": token, "cards": cards})
-    return result
+
+def _group(matches: list[_Match], *, similar: bool = False) -> dict:
+    now = time.time()
+    cards = []
+    for _, row in matches:
+        # Legacy cards have only their latest grade. Do not infer a
+        # historical success rate from the number of attempts.
+        graded = row["graded"]
+        correct = row["correct"]
+        if graded is None:
+            graded = int(row["result"] not in ("ungraded", "voided"))
+            correct = int(graded and row["is_correct"])
+        cards.append(
+            {
+                "id": row["id"],
+                "source": row["source"],
+                "title": row["material_title"] or row["session_title"] or "",
+                "created_at": row["created_at"],
+                "bookmarked": bool(row["bookmarked"]),
+                "attempts": row["attempts"] or (row["attempt_count"] if graded else 0),
+                "graded": graded + (row["review_graded"] or 0),
+                "correct": correct + (row["review_correct"] or 0),
+                "reviews": row["review_count"] or 0,
+                "due_at": row["due_at"],
+                "due": row["due_at"] <= now,
+            }
+        )
+    revisions = [(r["updated_at"], r["version"]) for _, r in matches]
+    identity = (
+        [question_identity(q) for q, _ in matches] if similar else question_identity(matches[0][0])
+    )
+    token = hashlib.sha256(json.dumps([identity, cards, revisions]).encode()).hexdigest()
+    if similar:
+        for card, (question, _) in zip(cards, matches, strict=True):
+            card["question"] = question["question"]
+    return {**matches[0][0], "token": token, "cards": cards}
+
+
+def _groups(
+    conn: sqlite3.Connection, query: QuestionBankQuery, member: int | None = None
+) -> list[dict]:
+    groups: dict[str, list[_Match]] = defaultdict(list)
+    for match in _matches(conn, query, member):
+        groups[question_identity(match[0])].append(match)
+    return [_group(matches) for matches in groups.values() if len(matches) > 1]
 
 
 def preview(store: PracticeStore, query: QuestionBankQuery) -> list[dict]:
@@ -101,13 +129,84 @@ def preview(store: PracticeStore, query: QuestionBankQuery) -> list[dict]:
         return _groups(conn, query)
 
 
-def archive(store: PracticeStore, query: QuestionBankQuery, token: str, ids: set[int]) -> None:
+def _bucket(question: dict) -> str:
+    # A paraphrase must still have the same type, choices and answer key.
+    return question_identity({**question, "question": ""})
+
+
+def _candidates(store: PracticeStore, query: QuestionBankQuery) -> list[list[_Match]]:
+    with store.connect() as conn:
+        rows = _matches(conn, query, bounded=True)
+    groups: dict[str, list[_Match]] = defaultdict(list)
+    for match in rows:
+        groups[_bucket(match[0])].append(match)
+    return [group for group in groups.values() if len({q["question"] for q, _ in group}) > 1]
+
+
+def _rank(groups: list[list[_Match]], vectors: dict[str, list[float]]) -> list[dict]:
+    lengths = {len(vector) for vector in vectors.values()}
+    if len(lengths) != 1 or 0 in lengths:
+        raise ValueError("Invalid embedding dimensions.")
+    units = {}
+    for text, vector in vectors.items():
+        length = math.hypot(*vector)
+        if not math.isfinite(length) or length == 0:
+            raise ValueError("Invalid embedding.")
+        units[text] = [x / length for x in vector]
+    pairs = []
+    for matches in groups:
+        for i, first in enumerate(matches):
+            left = first[0]["question"]
+            for second in matches[i + 1 :]:
+                right = second[0]["question"]
+                if left == right:
+                    continue
+                score = sum(x * y for x, y in zip(units[left], units[right], strict=True))
+                if score >= 0.9:
+                    pairs.append((score, first, second))
+    # Never infer that similarity is transitive. Only show direct pairs.
+    return [_group([a, b], similar=True) for _, a, b in sorted(pairs, key=lambda p: -p[0])[:50]]
+
+
+async def similar_preview(store: PracticeStore, query: QuestionBankQuery) -> list[dict]:
+    groups = await asyncio.to_thread(_candidates, store, query)
+    texts = list(dict.fromkeys(q["question"] for group in groups for q, _ in group))
+    if not texts:
+        return []
+    if sum(map(len, texts)) > 65536 or any(len(text) > 4096 for text in texts):
+        raise ValueError("Too much question text. Narrow the filter.")
+    # The embedding module is optional. Only an explicit preview sends question stems.
+    try:
+        from deeptutor.services.embedding.client import EmbeddingClient
+
+        vectors = await EmbeddingClient().embed(texts)
+        return await asyncio.to_thread(_rank, groups, dict(zip(texts, vectors, strict=True)))
+    except Exception as exc:
+        raise ValueError("Check the embedding model in Settings and retry.") from exc
+
+
+def archive(
+    store: PracticeStore,
+    query: QuestionBankQuery,
+    token: str,
+    ids: set[int],
+    keep_id: int | None = None,
+) -> None:
     with store.connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
         if not ids:
             raise ReviewConflict("Select at least one duplicate.")
-        group = next((g for g in _groups(conn, query, min(ids)) if g["token"] == token), None)
-        if not group or not ids < {c["id"] for c in group["cards"]}:
+        if keep_id is None:
+            group = next((g for g in _groups(conn, query, min(ids)) if g["token"] == token), None)
+        else:
+            # Recheck both exact snapshots without calling a model under the write lock.
+            pair = _matches(conn, query, pair=(min(ids), keep_id))
+            group = (
+                _group(pair, similar=True)
+                if len(pair) == 2 and _bucket(pair[0][0]) == _bucket(pair[1][0])
+                else None
+            )
+        if not group or group["token"] != token or not ids < {c["id"] for c in group["cards"]}:
             raise ReviewConflict("Review the current duplicates and keep at least one card.")
         stamp = time.time()
         conn.executemany(
