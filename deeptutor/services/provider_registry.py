@@ -67,6 +67,8 @@ class ProviderSpec:
     # the (provider, api_format) that expresses the same thing today. Pickers
     # hide these; ``binding`` values in existing files are never rewritten.
     legacy_of: tuple[str, ...] = ()
+    # Inject per request, never into a shared client.
+    session_header: str = ""
 
     @property
     def mode(self) -> str:
@@ -486,6 +488,25 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         is_gateway=True,
         detect_by_base_keyword="sidehop",
         default_api_base="https://api.sidehop.com/v1",
+    ),
+    ProviderSpec(
+        name="opencode_go",
+        keywords=("opencode-go",),
+        env_key="OPENCODE_GO_API_KEY",
+        display_name="OpenCode Go (coding agents)",
+        is_gateway=True,
+        detect_by_base_keyword="opencode.ai/inference/go/openai",
+        default_api_base="https://opencode.ai/inference/go/openai/v1",
+        session_header="x-opencode-session",
+    ),
+    ProviderSpec(
+        name="opencode_zen",
+        keywords=("opencode-zen",),
+        env_key="OPENCODE_ZEN_API_KEY",
+        display_name="OpenCode Zen",
+        is_gateway=True,
+        detect_by_base_keyword="opencode.ai/inference/openai",
+        default_api_base="https://opencode.ai/inference/openai/v1",
     ),
     ProviderSpec(
         name="standardcompute",
