@@ -23,7 +23,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from deeptutor.api.desktop_files import browser_file_media_type
-from deeptutor.api.utils.http_headers import content_disposition
+from deeptutor.api.utils.http_headers import content_disposition, inline_file_sandbox_headers
 from deeptutor.services.storage import (
     LocalDiskAttachmentStore,
     get_attachment_store,
@@ -75,6 +75,7 @@ async def get_attachment(
         "Content-Disposition": _content_disposition(target.name),
         # User-uploaded data; do not let intermediaries cache it.
         "Cache-Control": "private, max-age=0, must-revalidate",
+        **inline_file_sandbox_headers(target.name),
     }
     return FileResponse(
         path=str(target), media_type=media_type or "application/octet-stream", headers=headers

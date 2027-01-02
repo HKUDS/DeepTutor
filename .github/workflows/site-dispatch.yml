@@ -14,7 +14,10 @@ on:
     paths:
       - "docs/**"
       - "eduhub/**"
+      - "projects/**"
+      - "scripts/validate_projects.py"
       - "scripts/validate_eduhub.py"
+      - "scripts/catalog_summaries.py"
       - "deeptutor/services/skill/spec.py"
   release:
     types: [published]
@@ -44,7 +47,7 @@ jobs:
       - name: Mint GitHub App installation token for private site repo
         if: steps.cfg.outputs.ready == 'true'
         id: app-token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
         with:
           app-id: ${{ vars.SITE_APP_ID }}
           private-key: ${{ secrets.SITE_APP_PRIVATE_KEY }}
@@ -101,7 +104,7 @@ jobs:
       - name: Mint GitHub App installation token for private site repo
         if: steps.cfg.outputs.ready == 'true'
         id: app-token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
         with:
           app-id: ${{ vars.SITE_APP_ID }}
           private-key: ${{ secrets.SITE_APP_PRIVATE_KEY }}

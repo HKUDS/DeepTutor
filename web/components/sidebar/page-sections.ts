@@ -26,7 +26,7 @@ export interface PageEntry {
 }
 
 export interface PageSection {
-  id: 'home' | 'learning' | 'resources' | 'partners' | 'personalization'
+  id: 'home' | 'chat' | 'learning' | 'resources' | 'schedule' | 'partners' | 'personalization'
   label: string
   icon: LucideIcon
   /** Everything in it travels with the account rather than the workspace. */
@@ -47,18 +47,104 @@ export function pageSections({
   zh,
   allowedSurfaces,
   isAvailable,
+  arrangement = 'shelves',
 }: {
   t: (key: string) => string
   zh: boolean
   allowedSurfaces: readonly string[] | null
   isAvailable: ((name: string) => boolean) | null
+  /** `places` is the focus layout's grouping: each page under what it is for. */
+  arrangement?: 'shelves' | 'places'
 }): PageSection[] {
   const surfaceAllowed = (kind: string) =>
     !allowedSurfaces || allowedSurfaces.includes(kind === 'mastery' || kind === 'practice' ? 'chat' : kind)
   const shelf = (groups: DashboardGroup[]) =>
     visibleGroups(groups, isAvailable).flatMap(group =>
-      group.items.map(item => ({ href: item.href, label: zh ? item.title.zh : t(item.title.en), icon: item.icon }))
+      group.items.map(item => ({ href: item.href, label: zh && item.title.zh !== item.title.en ? item.title.zh : t(item.title.en), icon: item.icon }))
     )
+  if (arrangement === 'places') {
+    const resources = shelf(DASHBOARD_GROUPS)
+    const resource = (href: string) => resources.filter(page => page.href === href)
+    const known = ['/space/chat-history', '/space/questions', '/space/journal', '/knowledge-bases', '/notebooks']
+    const under = (pages: PageEntry[]) => pages.filter(page => navVisibleUnderPolicy(page.href, allowedSurfaces))
+    const surface = (kind: string) =>
+      LEARNING_SURFACES.filter(entry => entry.kind === kind && surfaceAllowed(kind)).map(entry => ({
+        href: entry.href,
+        label: t(entry.title),
+        icon: entry.icon,
+      }))
+    const wholeSpace = navVisibleUnderPolicy('/space', allowedSurfaces)
+    const personal = navVisibleUnderPolicy('/personalization', allowedSurfaces)
+    const places: PageSection[] = [
+      {
+        id: 'chat',
+        label: t('navigation.chat'),
+        icon: MessageCircle,
+        pages: [
+          ...under([{ href: '/chat', label: t('Chat'), icon: MessageCircle }]),
+          ...(wholeSpace ? resource('/space/chat-history') : []),
+        ],
+      },
+      {
+        id: 'learning',
+        label: t('navigation.learning'),
+        icon: LearningShelfIcon,
+        pages: [
+          { href: '/learning', label: t('Overview'), icon: LayoutGrid },
+          ...surface('mastery'),
+          ...surface('books'),
+          ...surface('reading'),
+          ...surface('practice'),
+          ...(wholeSpace ? [...resource('/space/questions'), ...resource('/space/journal')] : []),
+        ],
+      },
+      {
+        id: 'resources',
+        label: t('navigation.resources'),
+        icon: ResourcesShelfIcon,
+        pages: [
+          ...(wholeSpace
+            ? [{ href: '/space', label: t('All'), icon: ResourcesShelfIcon }, ...resource('/knowledge-bases')]
+            : []),
+          ...under([{ href: '/co-writer', label: t('Co-Writer'), icon: PenLine }]),
+          ...(wholeSpace
+            ? [...resource('/notebooks'), ...resources.filter(page => !known.includes(page.href))]
+            : []),
+        ],
+      },
+      {
+        id: 'schedule',
+        label: t('layout.schedule'),
+        icon: CalendarDays,
+        pages: under([
+          { href: '/calendar', label: t('Calendar'), icon: CalendarDays },
+          { href: '/kanban', label: t('Task Board'), icon: Columns3 },
+        ]),
+      },
+      {
+        id: 'partners',
+        label: t('navigation.partners'),
+        icon: PartnersShelfIcon,
+        account: true,
+        pages: under([{ href: '/partners', label: t('Partners'), icon: MessageCircle, account: true }]),
+      },
+      {
+        id: 'personalization',
+        label: t('navigation.personalization'),
+        icon: PersonalizationShelfIcon,
+        account: true,
+        pages: personal
+          ? [
+              { href: '/personalization', label: t('Overview'), icon: LayoutGrid },
+              ...shelf(PERSONALIZATION_GROUPS).filter(
+                page => page.href !== '/agents' || navVisibleUnderPolicy(page.href, allowedSurfaces)
+              ),
+            ].map(page => ({ ...page, account: true }))
+          : [],
+      },
+    ]
+    return places.filter(place => place.pages.length > 0)
+  }
   const sections: PageSection[] = [
     {
       id: 'home',

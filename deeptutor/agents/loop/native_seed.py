@@ -109,8 +109,26 @@ async def native_seed(
         "output_truncated": "notices.output_truncated",
     }.items():
         copy[key] = pipeline._t(path, default="")
+    from deeptutor.services.llm.context_window import resolve_window_source
+    from deeptutor.services.session.model_history import (
+        SUMMARY_SNAPSHOT_NAME,
+        matches_model_route,
+        model_route,
+        summary_snapshot,
+    )
+
     from .native_tools import tool_runtime
 
+    summary = summary_snapshot(context.metadata.get("conversation_summary") or "")
+    if summary:
+        pipeline._runtime_snapshots[SUMMARY_SNAPSHOT_NAME] = summary["content"]
+    route = model_route(pipeline.llm_config, provider=pipeline.binding, model=pipeline.model)
+    previous = context.runtime.previous_model_turn or {}
+    calibration = (
+        previous.get("context_calibration")
+        if matches_model_route(previous.get("route"), route)
+        else None
+    )
     specs = tool_specs(pipeline, schemas)
     runtime = tool_runtime(pipeline, context, specs)
     return {
@@ -129,10 +147,33 @@ async def native_seed(
                 context_window=pipeline.llm_config.context_window,
                 model=pipeline.model,
                 max_tokens=pipeline.loop_max_tokens,
+                binding=getattr(pipeline.llm_config, "binding", None),
+                base_url=str(
+                    getattr(pipeline.llm_config, "base_url", "")
+                    or getattr(pipeline.llm_config, "effective_url", "")
+                    or ""
+                )
+                or None,
             ),
-            "outputTokens": pipeline.loop_max_tokens,
+            "outputTokens": provider["completion"].get("max_tokens")
+            or provider["completion"].get("max_completion_tokens")
+            or pipeline.loop_max_tokens,
             "model": pipeline.model,
-            "route": {"provider": pipeline.binding, "model": pipeline.model},
+            "route": route,
+            "calibration": calibration,
+            "goal": context.user_message[:300],
+            "windowSource": resolve_window_source(
+                model=pipeline.model,
+                context_window=pipeline.llm_config.context_window,
+                source=getattr(pipeline.llm_config, "context_window_source", None),
+                binding=getattr(pipeline.llm_config, "binding", None),
+                base_url=str(
+                    getattr(pipeline.llm_config, "base_url", "")
+                    or getattr(pipeline.llm_config, "effective_url", "")
+                    or ""
+                )
+                or None,
+            ),
         },
         "tools": specs,
         "toolRuntime": runtime,

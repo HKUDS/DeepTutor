@@ -100,6 +100,44 @@ async def test_zotero_client_requests_public_user_library() -> None:
 
 
 @pytest.mark.asyncio
+async def test_zotero_tool_separates_authors_from_other_creators(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chapter = _item("A chapter")
+    chapter["data"]["itemType"] = "bookSection"
+    chapter["data"]["creators"] = [
+        {"creatorType": "editor", "firstName": "Sam", "lastName": "Lee"},
+        {"creatorType": "author", "name": "Research Group"},
+        {"creatorType": "author", "firstName": "Ada", "lastName": "Bell"},
+        {"creatorType": "translator", "name": "Translation Team"},
+    ]
+    client = FakeClient(FakeResponse([chapter]))
+    monkeypatch.setattr(
+        zotero_module, "ZoteroSearchClient", lambda: ZoteroSearchClient(lambda: client)
+    )
+
+    result = await ZoteroSearchToolWrapper().execute(query="chapter", user_id="12345")
+
+    assert result.metadata["items"][0]["authors"] == ["Research Group", "Ada Bell"]
+    assert "Authors: Research Group, Ada Bell" in result.content.splitlines()
+    assert "Sam Lee (editor)" in result.content
+    assert "Translation Team (translator)" in result.content
+
+
+@pytest.mark.asyncio
+async def test_zotero_editor_only_item_has_no_authors() -> None:
+    book = _item("Edited collection")
+    book["data"]["itemType"] = "book"
+    book["data"]["creators"] = [{"creatorType": "editor", "name": "Editorial Board"}]
+    client = FakeClient(FakeResponse([book]))
+
+    items = await ZoteroSearchClient(lambda: client).search(query="collection", user_id="12345")
+
+    assert items[0]["authors"] == []
+    assert items[0]["other_creators"] == [{"name": "Editorial Board", "role": "editor"}]
+
+
+@pytest.mark.asyncio
 async def test_zotero_client_maps_private_library_auth_error() -> None:
     client = FakeClient(FakeResponse([], status_code=403))
     search = ZoteroSearchClient(lambda: client)
@@ -207,3 +245,47 @@ def test_zotero_prompt_hints_are_bilingual(language: str) -> None:
     assert "Zotero" in hints.short_description
     assert hints.guideline
     assert hints.input_format
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("role", "sent"), [("user", {"api_key": ""}), ("admin", {"api_key": "admin-key"})]
+)
+async def test_only_administrators_search_with_the_saved_key(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, role: str, sent: dict[str, str]
+) -> None:
+    from deeptutor.multi_user.context import reset_current_user, set_current_user
+    from deeptutor.multi_user.models import CurrentUser, UserScope
+
+    monkeypatch.setattr(
+        "deeptutor.services.config.runtime_settings.load_zotero_settings",
+        lambda: {"user_id": "999", "api_key": "admin-key"},
+    )
+    calls: list[dict[str, Any]] = []
+
+    class RecordingClient:
+        async def search(self, **kwargs: Any) -> list[dict[str, Any]]:
+            calls.append(kwargs)
+            return []
+
+    monkeypatch.setattr(zotero_module, "ZoteroSearchClient", RecordingClient)
+    token = set_current_user(
+        CurrentUser(
+            id="u-1",
+            username="alice",
+            role=role,
+            scope=UserScope(kind=role, user_id="u-1", root=tmp_path),
+        )
+    )
+    try:
+        await ZoteroSearchToolWrapper().execute(query="reference", user_id="123")
+        without_id = await ZoteroSearchToolWrapper().execute(query="reference")
+    finally:
+        reset_current_user(token)
+
+    assert calls[0]["api_key"] == sent["api_key"]
+    if role == "admin":
+        assert calls[1]["user_id"] == "999"
+    else:
+        assert len(calls) == 1
+        assert without_id.success is False

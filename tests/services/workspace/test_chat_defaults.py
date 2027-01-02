@@ -169,3 +169,22 @@ def test_revoked_persona_and_partner_are_reported_without_account_substitution(
     assert view["persona"] == "peer" and not view["persona_available"]
     assert view["settings"].consult_partner_id == "other"
     assert "other" not in view["partners"]
+
+
+@pytest.mark.asyncio
+async def test_guardian_managed_workspaces_cannot_set_consult_overrides(monkeypatch):
+    from fastapi import HTTPException
+
+    monkeypatch.setattr(
+        workspace, "_capabilities", lambda: {"manage_workspaces": True, "manage_resources": False}
+    )
+    defaults = {"consult": {"consult_partner_id": "coach"}}
+    with pytest.raises(HTTPException) as create:
+        await workspace.create_workspace(
+            workspace.CreateWorkspacePayload(name="Study", chat_defaults=defaults)
+        )
+    with pytest.raises(HTTPException) as update:
+        await workspace.update_registered_workspace(
+            "ws_1", workspace.UpdateWorkspacePayload(chat_defaults=defaults)
+        )
+    assert create.value.status_code == update.value.status_code == 403

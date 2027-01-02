@@ -477,7 +477,7 @@ class SpacedRepetitionScheduler:
 
     def get_due_tasks(self, progress: LearningProgress, max_tasks: int = 5) -> list[ReviewTask]:
         now = time.time()
-        due = [t for t in progress.review_queue if t.due_at <= now]
+        due = [t for t in progress.active_review_queue if t.due_at <= now]
         due.sort(key=lambda t: review_sort_key(t, now=now))
         return due[:max_tasks]
 
@@ -653,6 +653,8 @@ def _resolved_quality(evidence: LearningEvidence) -> float:
     if evidence.quality is None:
         quality -= min(0.25, evidence.hints_used * 0.08)
         quality -= min(0.2, max(0, evidence.attempt_count - 1) * 0.05)
+    if math.isnan(quality):
+        return 0.0
     return max(0.0, min(1.0, quality))
 
 

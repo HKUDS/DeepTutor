@@ -12,9 +12,11 @@ vi.mock('next/link', () => ({
     </a>
   ),
 }))
-vi.mock('@/components/sidebar/PageBar', () => ({ useShelfFeature: () => null }))
-vi.mock('@/components/layout/LocationCrumbs', () => ({
+vi.mock('@/components/sidebar/PageBar', () => ({
+  useShelfFeature: () => null,
   FeatureCrumb: () => null,
+}))
+vi.mock('@/components/layout/LocationCrumbs', () => ({
   InstanceCrumb: ({ label }: { label: React.ReactNode }) => <span>{label}</span>,
 }))
 
@@ -35,6 +37,7 @@ function page(blocks: NoteBlock[] | null): NotePage {
     icon: '',
     cover: '',
     pinned: false,
+    archived: false,
     revision: 1,
     created_at: 1,
     updated_at: 1,

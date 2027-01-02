@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import MasteryTopicPage from '@/app/(workspace)/learning/mastery/[pathId]/page'
+import MasteryTopicPage from '@/app/(shell)/(workspace)/learning/mastery/[pathId]/page'
 import { useMasteryOpening } from '@/hooks/useMasteryOpening'
 import type { MasteryMode } from '@/lib/mastery-mode'
 import { initI18n } from '@/i18n/init'

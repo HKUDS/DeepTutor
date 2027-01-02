@@ -1,12 +1,11 @@
 import { apiFetch, apiUrl } from '@/lib/api'
+import { applySavedChatWorkspace } from '@/lib/chat-workspaces-cache'
 import { invalidateClientCache, withClientCache } from '@/lib/client-cache'
+import { recoveryPrincipal } from '@/lib/recovery-principal'
 import { notifySessionsChanged } from '@/lib/session-events'
+import type { ChatWorkspaceRegistration, WorkspaceChatDefaults, WorkspaceResources } from '@/lib/workspace-types'
 
-export interface WorkspaceResources {
-  skills: string[] | null
-  mcp: string[] | null
-  knowledge_bases: string[] | null
-}
+export type { ChatWorkspaceRegistration, WorkspaceChatDefaults, WorkspaceResources }
 
 export const inheritedWorkspaceResources = (): WorkspaceResources => ({
   skills: null,
@@ -20,6 +19,8 @@ export interface WorkspaceResourceOption {
   description?: string
   source?: string
   provenance_label?: string
+  workspace_id?: string
+  assigned?: boolean
   available?: boolean
 }
 export type WorkspaceResourceCatalog = Record<keyof WorkspaceResources, WorkspaceResourceOption[]>
@@ -28,28 +29,6 @@ export function getWorkspaceResources(workspaceId = ''): Promise<WorkspaceResour
   return request(
     `/api/settings/workspace/resources?workspace_id=${encodeURIComponent(workspaceId)}`
   )
-}
-
-export type WorkspaceChatDefaults = {
-  // Missing values inherit. Empty persona and empty consult opt out independently.
-  persona?: string
-  consult?: { knowledge_bases?: string[]; consult_partner_id?: string }
-  subagent_consult_budget?: number
-}
-
-export interface ChatWorkspaceRegistration {
-  chat_defaults?: WorkspaceChatDefaults
-  instructions?: string
-  resources?: WorkspaceResources
-  workspace_id: string
-  kind: 'system' | 'general' | 'workspace'
-  follows_root: boolean
-  display_name: string
-  path: string
-  archived: boolean
-  created_at: string
-  status: 'ready' | 'invalid'
-  error: string
 }
 
 const endpoint = '/api/settings/workspace/registrations'
@@ -92,6 +71,7 @@ export async function saveWorkspace(
   input: { name?: string; path?: string; archived?: boolean; resources?: WorkspaceResources; instructions?: string; chat_defaults?: WorkspaceChatDefaults },
   workspaceId?: string
 ): Promise<ChatWorkspaceRegistration> {
+  const owner = recoveryPrincipal()
   const result = await request<{ workspace: ChatWorkspaceRegistration }>(
     workspaceId ? `${endpoint}/${encodeURIComponent(workspaceId)}` : endpoint,
     {
@@ -102,17 +82,48 @@ export async function saveWorkspace(
   )
   invalidateClientCache('workspaces:')
   invalidateClientCache('knowledge:')
+  if (owner === recoveryPrincipal()) applySavedChatWorkspace(owner, result.workspace)
   notifySessionsChanged()
   return result.workspace
+}
+
+export interface WorkspaceRemovalPreview {
+  display_name: string
+  path: string
+  conversations: number
+  files: number
+}
+
+export function previewWorkspaceRemoval(workspaceId: string): Promise<WorkspaceRemovalPreview> {
+  return request(`${endpoint}/${encodeURIComponent(workspaceId)}/removal-preview`)
+}
+
+export async function removeWorkspace(workspaceId: string, preview: WorkspaceRemovalPreview) {
+  await request(`${endpoint}/${encodeURIComponent(workspaceId)}/remove`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(preview),
+  })
+  invalidateClientCache('workspaces:')
+  invalidateClientCache('knowledge:')
+  notifySessionsChanged()
 }
 
 export function workspaceChatHref(workspaceId: string): string {
   return `/chat?dt_workspace=${encodeURIComponent(workspaceId)}`
 }
 
+export interface WorkspaceCapabilities {
+  manage_storage: boolean
+  manage_files: boolean
+  manage_resources: boolean
+  manage_workspaces: boolean
+}
+
 export interface WorkspaceCatalog {
   root: string
   workspaces: ChatWorkspaceRegistration[]
+  capabilities?: WorkspaceCapabilities
   migration?: { id: string } | null
 }
 

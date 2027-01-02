@@ -1,0 +1,14 @@
+{
+  "owner": "HKUDS",
+  "owner_id": 0,
+  "collaborators": [],
+  "name": "Fractions & common denominator lab",
+  "name_zh": "分数与通分实验室",
+  "summary": "Slice interactive pies and aligned number-line bars to explore equivalent fractions, least common denominators, and addition or subtraction.",
+  "summary_zh": "通过互动饼图与数轴分数条对比两个分数，直观理解等值分数、最小公倍数通分以及加减与大小比较。",
+  "category": "stem",
+  "tags": ["math", "fractions", "ratios", "arithmetic", "分数", "通分", "小学数学"],
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "updated_at": "2026-12-28"
+}

@@ -11,7 +11,7 @@ const EDITOR = path.resolve(
 );
 const WORKSPACE = path.resolve(
   process.cwd(),
-  "components/settings/ProvidersWorkspace.tsx",
+  "components/settings/ConnectionFields.tsx",
 );
 const CARD = path.resolve(
   process.cwd(),
@@ -27,7 +27,7 @@ test("GitHub Copilot renders a Device Flow login card in both settings surfaces"
 
   assert.match(editor, /providerValue === "github_copilot"/);
   assert.match(editor, /<GitHubCopilotAuthCard/);
-  assert.match(workspace, /source\.provider === "github_copilot"/);
+  assert.match(workspace, /provider === 'github_copilot'/);
   assert.match(workspace, /<GitHubCopilotAuthCard/);
   assert.match(card, /startGitHubCopilotLogin/);
   assert.match(card, /cancelGitHubCopilotLogin/);

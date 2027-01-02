@@ -146,6 +146,43 @@ def test_narration_renders_before_tools_and_finish_is_answer(monkeypatch) -> Non
     assert "▶ responding" not in result.output
 
 
+def test_tool_text_stays_literal_in_chat_and_show(monkeypatch) -> None:
+    events = [
+        {"type": "tool_call", "content": "rag", "metadata": {"args": {"query": "s[1:x:2]"}}},
+        {
+            "type": "tool_result",
+            "content": "Use s[1:x:2] for [bold]steps[/bold]\n" + "line\n" * 9 + "End :tada:",
+            "metadata": {"tool": "rag"},
+        },
+        {"type": "done"},
+    ]
+    _install_fake_runtime(monkeypatch, events)
+
+    result = runner.invoke(app, ["chat"], input="hello\n/show last\n/quit\n")
+
+    assert result.exit_code == 0, result.output
+    assert "rag(query=s[1:x:2])" in result.output
+    assert result.output.count("Use s[1:x:2] for [bold]steps[/bold]") == 2
+    assert "+1 more line" in result.output
+    assert result.output.count("End :tada:") == 1
+
+
+def test_tool_labels_stay_literal_even_for_empty_results(monkeypatch) -> None:
+    label = "lookup[notes]"
+    events = [
+        {"type": "tool_call", "content": label},
+        {"type": "tool_result", "content": "", "metadata": {"tool": label}},
+        {"type": "done"},
+    ]
+    _install_fake_runtime(monkeypatch, events)
+
+    result = runner.invoke(app, ["chat"], input="hello\n/show last\n/quit\n")
+
+    assert result.exit_code == 0, result.output
+    assert result.output.count(label) == 3  # Call, result marker and expanded panel title.
+    assert result.output.count("(empty result)") == 2
+
+
 def test_dsml_clean_content_uses_answer_rendering(monkeypatch) -> None:
     events = [
         {"type": "stage_start", "stage": "responding", "source": "chat"},
