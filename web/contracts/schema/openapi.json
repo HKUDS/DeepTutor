@@ -11196,6 +11196,54 @@
         "title": "PracticeDailyCounts",
         "type": "object"
       },
+      "PracticeFeedback": {
+        "properties": {
+          "feedback": {
+            "title": "Feedback",
+            "type": "string"
+          },
+          "missing": {
+            "default": "",
+            "title": "Missing",
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "correct",
+              "partial",
+              "incorrect"
+            ],
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "result",
+          "feedback"
+        ],
+        "title": "PracticeFeedback",
+        "type": "object"
+      },
+      "PracticeFeedbackRequest": {
+        "properties": {
+          "answer": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Answer",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "PracticeFeedbackRequest",
+        "type": "object"
+      },
       "PracticeQuestion": {
         "properties": {
           "content_workspace_id": {
@@ -54891,6 +54939,91 @@
           }
         },
         "summary": "Check",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
+    "/api/question-notebook/practice/questions/{entry_id}/feedback": {
+      "post": {
+        "description": "Offer advice about one original quiz card without recording a review.",
+        "operationId": "practice_feedback_api_question_notebook_practice_questions__entry_id__feedback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "title": "Entry Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PracticeFeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeFeedback"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Practice Feedback",
         "tags": [
           "practice"
         ]

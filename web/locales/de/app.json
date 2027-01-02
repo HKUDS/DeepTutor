@@ -7583,5 +7583,8 @@
   "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Wenn deaktiviert, erstellen neue Bewertungen im Lernpfad keine Karten in der Fragensammlung. Lernfortschritt, Wiederholungsplanung und vorhandene Karten bleiben erhalten.",
   "Similar questions": "Ähnliche Fragen",
   "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "Vergleiche bis zu 128 Karten. Nur der Fragetext geht an deinen Embedding-Anbieter. Prüfe jedes Paar vor dem Archivieren.",
-  "Same type, options and answer · Text similarity {{score}}%": "Gleicher Typ, gleiche Optionen und Antwort · Textähnlichkeit {{score}}%"
+  "Same type, options and answer · Text similarity {{score}}%": "Gleicher Typ, gleiche Optionen und Antwort · Textähnlichkeit {{score}}%",
+  "Ask for feedback": "Feedback anfordern",
+  "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Sende die Frage, die Musterlösung und deine Antwort an deinen KI-Tutor. Erst deine Bewertung speichert die Wiederholung.",
+  "Feedback unavailable. You can still rate your recall.": "Feedback ist nicht verfügbar. Du kannst dich trotzdem selbst einschätzen."
 }

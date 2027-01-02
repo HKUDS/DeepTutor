@@ -525,6 +525,7 @@
     "/api/question-notebook/practice/questions",
     "/api/question-notebook/practice/questions/{entry_id}",
     "/api/question-notebook/practice/questions/{entry_id}/check",
+    "/api/question-notebook/practice/questions/{entry_id}/feedback",
     "/api/question-notebook/practice/questions/{entry_id}/review",
     "/api/question-notebook/practice/queue",
     "/api/question-notebook/practice/summary",

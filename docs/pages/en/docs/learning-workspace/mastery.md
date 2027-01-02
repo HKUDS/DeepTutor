@@ -48,6 +48,8 @@ After a turn settles, the configured **Task Model** can write a suggested next q
 
 When original quiz cards are due, choose **Review due questions from this path** in the review plan or a Review conversation. You can do this even if no knowledge points are due. Check your answer or compare it with the reference, then rate your recall. [Practice](/docs/learning-workspace/questions/) counts the review and reschedules the same card. Your mastery evidence stays unchanged. You can still ask the tutor for a new question.
 
+For a written response with a reference answer, select **Ask for feedback** to send the question, reference and your current answer to your configured AI tutor. You can still rate your recall if feedback is unavailable. Only your rating updates the review schedule.
+
 ## Review a folder
 
 Each folder shows completed topics, mastered knowledge points and items due for review. The totals at the top count each topic once, even when it belongs to several folders.

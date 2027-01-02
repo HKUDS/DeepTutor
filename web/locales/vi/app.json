@@ -7583,5 +7583,8 @@
   "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Khi tắt, các đánh giá mới trong lộ trình thành thạo không tạo thẻ trong ngân hàng câu hỏi. Tiến độ, lịch ôn tập và các thẻ hiện có được giữ lại.",
   "Similar questions": "Câu hỏi tương tự",
   "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "So sánh tối đa 128 thẻ. Chỉ nội dung câu hỏi được gửi đến nhà cung cấp mô hình nhúng. Hãy xem lại từng cặp trước khi lưu trữ.",
-  "Same type, options and answer · Text similarity {{score}}%": "Cùng dạng, lựa chọn và đáp án · Độ tương đồng của văn bản {{score}}%"
+  "Same type, options and answer · Text similarity {{score}}%": "Cùng dạng, lựa chọn và đáp án · Độ tương đồng của văn bản {{score}}%",
+  "Ask for feedback": "Yêu cầu nhận xét",
+  "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Gửi câu hỏi, đáp án tham khảo và câu trả lời của bạn cho gia sư AI. Lượt ôn tập chỉ được lưu khi bạn tự đánh giá.",
+  "Feedback unavailable. You can still rate your recall.": "Chưa có nhận xét. Bạn vẫn có thể tự đánh giá mức độ ghi nhớ."
 }

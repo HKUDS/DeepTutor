@@ -7583,5 +7583,8 @@
   "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.",
   "Similar questions": "Similar questions",
   "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.",
-  "Same type, options and answer · Text similarity {{score}}%": "Same type, options and answer · Text similarity {{score}}%"
+  "Same type, options and answer · Text similarity {{score}}%": "Same type, options and answer · Text similarity {{score}}%",
+  "Ask for feedback": "Ask for feedback",
+  "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.",
+  "Feedback unavailable. You can still rate your recall.": "Feedback unavailable. You can still rate your recall."
 }

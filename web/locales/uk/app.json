@@ -7619,5 +7619,8 @@
   "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Якщо вимкнено, нові оцінювання на шляху опанування не створюють карток у банку запитань. Прогрес, розклад повторень і наявні картки зберігаються.",
   "Similar questions": "Схожі запитання",
   "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "Порівняйте до 128 карток. Постачальнику векторних представлень надсилається лише текст запитань. Перевірте кожну пару перед архівуванням.",
-  "Same type, options and answer · Text similarity {{score}}%": "Однакові тип, варіанти й відповідь · Подібність тексту {{score}}%"
+  "Same type, options and answer · Text similarity {{score}}%": "Однакові тип, варіанти й відповідь · Подібність тексту {{score}}%",
+  "Ask for feedback": "Попросити відгук",
+  "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Надішліть запитання, зразок відповіді та свою відповідь ШІ-викладачу. Повторення збережеться лише після вашої оцінки.",
+  "Feedback unavailable. You can still rate your recall.": "Відгук недоступний. Ви все ще можете оцінити, що запам’ятали."
 }

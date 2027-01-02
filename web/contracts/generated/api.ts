@@ -7815,6 +7815,26 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/question-notebook/practice/questions/{entry_id}/feedback": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /**
+     * Practice Feedback
+     * @description Offer advice about one original quiz card without recording a review.
+     */
+    readonly post: operations["practice_feedback_api_question_notebook_practice_questions__entry_id__feedback_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/question-notebook/practice/questions/{entry_id}/review": {
     readonly parameters: {
       readonly query?: never;
@@ -18314,6 +18334,31 @@ export interface components {
       /** Reviews */
       readonly reviews: number;
     };
+    /** PracticeFeedback */
+    readonly PracticeFeedback: {
+      /** Feedback */
+      readonly feedback: string;
+      /**
+       * Missing
+       * @default
+       */
+      readonly missing: string;
+      /**
+       * Result
+       * @enum {string}
+       */
+      readonly result: "correct" | "partial" | "incorrect";
+    };
+    /** PracticeFeedbackRequest */
+    readonly PracticeFeedbackRequest: {
+      /**
+       * Answer
+       * @default
+       */
+      readonly answer: string;
+      /** Version */
+      readonly version: number;
+    };
     /** PracticeQuestion */
     readonly PracticeQuestion: {
       /**
@@ -21955,6 +22000,9 @@ export type SchemaPracticeAnalytics =
 export type SchemaPracticeCounts = components["schemas"]["PracticeCounts"];
 export type SchemaPracticeDailyCounts =
   components["schemas"]["PracticeDailyCounts"];
+export type SchemaPracticeFeedback = components["schemas"]["PracticeFeedback"];
+export type SchemaPracticeFeedbackRequest =
+  components["schemas"]["PracticeFeedbackRequest"];
 export type SchemaPracticeQuestion = components["schemas"]["PracticeQuestion"];
 export type SchemaPracticeSourceCounts =
   components["schemas"]["PracticeSourceCounts"];
@@ -39733,6 +39781,45 @@ export interface operations {
         };
         content: {
           readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly practice_feedback_api_question_notebook_practice_questions__entry_id__feedback_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly entry_id: number;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["PracticeFeedbackRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["PracticeFeedback"];
         };
       };
       /** @description Validation Error */

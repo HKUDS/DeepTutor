@@ -7601,5 +7601,8 @@
   "Automatically add Mastery Path questions to the Question Bank": "Añadir automáticamente las preguntas de la Ruta de dominio al Banco de preguntas",
   "Similar questions": "Preguntas similares",
   "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "Compara hasta 128 fichas. Solo se envía el enunciado a tu proveedor de embeddings. Revisa cada par antes de archivar.",
-  "Same type, options and answer · Text similarity {{score}}%": "Mismo tipo, opciones y respuesta · Similitud del texto {{score}}%"
+  "Same type, options and answer · Text similarity {{score}}%": "Mismo tipo, opciones y respuesta · Similitud del texto {{score}}%",
+  "Ask for feedback": "Pedir comentarios",
+  "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Envía la pregunta, la solución de referencia y tu respuesta al tutor de IA. El repaso solo se guarda cuando lo calificas.",
+  "Feedback unavailable. You can still rate your recall.": "No hay comentarios disponibles. Puedes evaluar lo que recuerdas."
 }

@@ -1753,3 +1753,100 @@ def test_similar_preview_bounds_scope_and_fails_closed(bank, monkeypatch):
     monkeypatch.setattr(practice.duplicates, "_MAX_SIMILAR", 1)
     assert "Narrow" in client.post(url, json={}).json()["detail"]
     assert client.get(DUPLICATES + "/archived").json() == []
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "partial",
+        "stale",
+        "changed",
+        "low",
+        "offline",
+        "empty",
+        "other",
+        "voided",
+        "hidden",
+        "evidence",
+        "objective",
+    ],
+)
+def test_mastery_feedback_is_explicit_scoped_and_read_only(bank, monkeypatch, mode):
+    from deeptutor.learning import semantic_assessment as semantic
+
+    store, repo, client = bank
+    entry = seed(
+        store,
+        question="Why is there a gradient?",
+        correct_answer="Protons move outward.",
+        options={},
+        question_type="short_answer",
+        mastery_path_id="path",
+        source="book" if mode == "other" else "mastery_path",
+        assessment_type="qualitative" if mode == "evidence" else "quiz",
+        result="voided" if mode == "voided" else "partial",
+    )
+    eid = entry["id"]
+    if mode == "hidden":
+        with repo.connect() as conn:
+            conn.execute("UPDATE notebook_entries SET duplicate_archived_at=1 WHERE id=?", (eid,))
+    if mode == "objective":
+        eid = seed(
+            store,
+            question_id="choice",
+            mastery_path_id="path",
+            source="mastery_path",
+            assessment_type="quiz",
+        )["id"]
+    before = repo.state(eid)
+    asked = []
+
+    async def judge(config, items):
+        asked.extend(items)
+        if mode == "offline":
+            raise semantic.AssessmentUnavailable("private provider detail")
+        if mode == "changed":
+            repo.review(eid, "other_review_00001", before["version"], "hard", "another answer")
+        return {
+            "review": semantic.Verdict(
+                result="partial",
+                confidence=0.1 if mode == "low" else 0.95,
+                feedback="Good start",
+                missing="Give the direction",
+                reference_answer="private",
+            )
+        }
+
+    monkeypatch.setattr(semantic, "judge_answers", judge)
+    url = f"/practice/questions/{eid}"
+    answer = "   " if mode == "empty" else "Protons move"
+    assert client.post(url + "/check", json={"answer": answer}).status_code in (200, 404)
+    assert not asked
+    response = client.post(
+        url + "/feedback",
+        json={"answer": answer, "version": before["version"] + int(mode == "stale")},
+    )
+    expected = {"partial": 200, "hidden": 404, "changed": 409, "stale": 409, "offline": 503}.get(
+        mode, 422
+    )
+    assert response.status_code == expected, response.text
+    if mode == "partial":
+        assert response.json() == {
+            "result": "partial",
+            "feedback": "Good start",
+            "missing": "Give the direction",
+        }
+    assert "private" not in response.text
+    if mode in ("partial", "low", "offline", "changed"):
+        assert asked == [
+            {
+                "question_id": "review",
+                "prompt": entry["question"],
+                "expected_answer": entry["correct_answer"],
+                "answer": answer,
+            }
+        ]
+    else:
+        assert not asked
+    if mode != "changed":
+        assert repo.state(eid) == before

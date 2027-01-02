@@ -7583,5 +7583,8 @@
   "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Kapalıyken, yeni ustalık yolu değerlendirmeleri soru bankası kartları oluşturmaz. Öğrenme ilerlemesi, tekrar planı ve mevcut kartlar korunur.",
   "Similar questions": "Benzer sorular",
   "Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.": "En fazla 128 kartı karşılaştırın. Vektör sağlayıcınıza yalnızca soru metni gönderilir. Arşivlemeden önce her çifti inceleyin.",
-  "Same type, options and answer · Text similarity {{score}}%": "Aynı tür, seçenekler ve yanıt · Metin benzerliği {{score}}%"
+  "Same type, options and answer · Text similarity {{score}}%": "Aynı tür, seçenekler ve yanıt · Metin benzerliği {{score}}%",
+  "Ask for feedback": "Geri bildirim iste",
+  "Send this question, reference and your answer to your AI tutor. Only your rating saves a review.": "Soruyu, örnek yanıtı ve yanıtını yapay zekâ öğretmenine gönder. Tekrar yalnızca kendi değerlendirmenle kaydedilir.",
+  "Feedback unavailable. You can still rate your recall.": "Geri bildirim alınamadı. Ne kadar hatırladığını yine de değerlendirebilirsin."
 }

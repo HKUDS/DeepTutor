@@ -871,6 +871,7 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `PUT` | `/api/question-notebook/practice/questions/{entry_id}` |
 | `GET` | `/api/question-notebook/practice/questions/{entry_id}` |
 | `POST` | `/api/question-notebook/practice/questions/{entry_id}/check` |
+| `POST` | `/api/question-notebook/practice/questions/{entry_id}/feedback` |
 | `POST` | `/api/question-notebook/practice/questions/{entry_id}/review` |
 | `POST` | `/api/question-notebook/practice/export` |
 | `GET` | `/api/question-notebook/practice/import/template` |
