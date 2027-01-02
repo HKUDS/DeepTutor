@@ -971,7 +971,7 @@ def test_create_folder_prefers_exact_unicode_parent(tmp_path: Path, monkeypatch)
         def get_knowledge_base_path(self, _name):
             return raw.parent
 
-    monkeypatch.setattr(knowledge_router, "_writable_kb", lambda name: (Manager(), name, None))
+    monkeypatch.setattr(knowledge_router, "_writable_kb", lambda name: (Manager(), name, tmp_path))
     monkeypatch.setattr(knowledge_router, "_load_kb_entry_or_404", lambda *_: {})
     monkeypatch.setattr(knowledge_router, "_assert_kb_writable_or_409", lambda *_: None)
     result = asyncio.run(
@@ -1120,7 +1120,7 @@ def _unicode_twin_client(tmp_path: Path, monkeypatch):
         def get_knowledge_base_path(self, _name):
             return kb_dir
 
-    monkeypatch.setattr(knowledge_router, "_writable_kb", lambda name: (Manager(), name, None))
+    monkeypatch.setattr(knowledge_router, "_writable_kb", lambda name: (Manager(), name, tmp_path))
     monkeypatch.setattr(knowledge_router, "_load_kb_entry_or_404", lambda *_: {})
     monkeypatch.setattr(knowledge_router, "_assert_kb_writable_or_409", lambda *_: None)
     app = FastAPI()
@@ -1596,7 +1596,7 @@ def test_delete_waits_for_upload_rollback(tmp_path: Path, monkeypatch) -> None:
         def get_knowledge_base_path(self, _):
             return raw.parent
 
-    monkeypatch.setattr(knowledge_router, "_writable_kb", lambda name: (Manager(), name, None))
+    monkeypatch.setattr(knowledge_router, "_writable_kb", lambda name: (Manager(), name, tmp_path))
     monkeypatch.setattr(knowledge_router, "_load_kb_entry_or_404", lambda *_: {})
     monkeypatch.setattr(knowledge_router, "_assert_kb_writable_or_409", lambda *_: None)
 

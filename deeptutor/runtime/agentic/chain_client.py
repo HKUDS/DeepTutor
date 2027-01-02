@@ -135,6 +135,8 @@ class ChainClient:
                 row.pop("reasoning_content", None)
         # A retry can switch from a native adapter to a raw SDK client.
         client = self._current_client
+        if not getattr(client, "_threads_session_id", False):
+            kwargs.pop("deeptutor_session_id", None)
         if (
             kwargs.get("reasoning_effort") == ""
             and getattr(client, "_has_reasoning_default", False) is not True
@@ -178,6 +180,7 @@ class ChainClient:
             model=model,
             max_tokens=int(max_tokens) if max_tokens is not None else 4096,
             binding=binding,
+            wire_api=getattr(config, "wire_api", None),
             reasoning_effort=getattr(config, "reasoning_effort", None),
             context_window=getattr(config, "context_window", None),
         )

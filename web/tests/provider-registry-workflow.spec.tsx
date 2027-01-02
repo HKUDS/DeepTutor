@@ -942,3 +942,40 @@ it("retains a provider's adaptive mode when enabling chat levels", () => {
   fireEvent.click(within(editor).getByRole("checkbox", { name: "Low" }));
   expect(mocks.settings.draft.services.llm.profiles[0].models[1].reasoning_effort).toBe("adaptive");
 });
+
+it("uses the linked model's Responses connection instead of the profile protocol", () => {
+  const profile = live.services.llm.profiles[0];
+  profile.api_format = "openai_chat";
+  live.connections = [{ ...xai(), provider: "custom", api_format: "openai_responses" }];
+  Object.assign(profile.models[1], {model: "qwen3-test", provider_ref: {connection_id: "x"}});
+  render(<Harness page="llm" />);
+  fireEvent.click(screen.getByRole("button", { name: /Two.*xAI/ }));
+  const editor = within(screen.getByRole("region", { name: "Model settings" }));
+  expect(editor.getByRole("checkbox", { name: "Medium" })).toBeEnabled();
+  expect(editor.getByRole("checkbox", { name: "None" })).toBeDisabled();
+});
+
+it("limits custom Messages models to distinct thinking budgets", () => {
+  const profile = live.services.llm.profiles[0];
+  profile.binding = "custom";
+  profile.api_format = "anthropic";
+  profile.models[1].model = "claude-sonnet-4-6";
+  render(<Harness page="llm" />);
+  fireEvent.click(screen.getByRole("button", { name: /Two.*My account/ }));
+  const editor = within(screen.getByRole("region", { name: "Model settings" }));
+  expect(editor.getByRole("checkbox", { name: "High" })).toBeEnabled();
+  expect(editor.getByRole("checkbox", { name: "Maximum" })).toBeDisabled();
+});
+
+it("preserves the inferred custom toggle when adding a Messages budget", () => {
+  const profile = live.services.llm.profiles[0];
+  profile.binding = "custom";
+  profile.api_format = "anthropic";
+  profile.models[1].model = "unknown-alias";
+  render(<Harness page="llm" />);
+  fireEvent.click(screen.getByRole("button", { name: /Two.*My account/ }));
+  const editor = within(screen.getByRole("region", { name: "Model settings" }));
+  fireEvent.click(editor.getByRole("checkbox", { name: "Low" }));
+  expect(mocks.settings.draft.services.llm.profiles[0].models[1].enabled_reasoning_efforts)
+    .toEqual(["none", "high", "low"]);
+});

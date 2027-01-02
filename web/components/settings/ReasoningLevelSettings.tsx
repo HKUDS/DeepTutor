@@ -13,22 +13,25 @@ import {
 export default function ReasoningLevelSettings({
   model,
   binding,
-  responses = false,
+  protocol,
   onDefaultChange,
   onLevelsChange,
 }: {
   binding?: string
-  responses?: boolean
+  protocol?: string
   onDefaultChange?: (value: string) => void
   model: CatalogModel
   onLevelsChange: (levels: string[]) => void
 }) {
   const { t } = useTranslation()
-  const nativeLevels = nativeEffortLevels(binding, model.model, responses)
+  const responses = protocol === 'openai_responses'
+  const customMessages = binding === 'custom' && protocol === 'anthropic'
+  const nativeLevels = nativeEffortLevels(customMessages ? 'custom_anthropic' : binding, model.model, responses)
   const providerDefaults = Array.isArray(model.codex_supported_reasoning_levels)
     ? reasoningEffortOptionsFromSupportedLevels(model.codex_supported_reasoning_levels)
     : reasoningEffortOptions(binding, model.model, model.reasoning_effort, model.capabilities?.reasoning)
   const enabled = configuredReasoningLevels(model, binding, responses)
+    .filter(level => !nativeLevels || nativeLevels.includes(level))
   const enabledDefaults = reasoningEffortOptionsFromSupportedLevels(enabled)
   const defaults = [...providerDefaults, ...enabledDefaults].filter(
     (item, index, all) => all.findIndex(option => option.value === item.value) === index

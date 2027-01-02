@@ -719,3 +719,16 @@ test("custom R1 switches do not restrict Responses or DeepSeek V4 Pro", () => {
   assert.deepEqual(configuredReasoningLevels(model, "custom", true), ["minimal", "high", "max"]);
   assert.deepEqual(configuredReasoningLevels({ ...model, model: "deepseek-v4-pro" }, "custom"), ["minimal", "high", "max"]);
 });
+
+test("settings respect SiliconFlow binary and Responses transport limits", () => {
+  const model = { model: "deepseek-ai/DeepSeek-R1", enabled_reasoning_efforts: ["medium", "high"] };
+  assert.deepEqual(configuredReasoningLevels(model, "siliconflow"), ["high"]);
+  assert.deepEqual(configuredReasoningLevels(model, "siliconflow", true), ["medium", "high"]);
+  assert.ok(!configuredReasoningLevels({model: "qwen3-test"}, "custom", true).includes("none"));
+});
+
+test("budget models and SiliconFlow aliases exclude unsupported efforts", () => {
+  const enabled_reasoning_efforts = ["low", "medium", "high", "xhigh", "max"];
+  assert.deepEqual(configuredReasoningLevels({model:"vendor/r1", enabled_reasoning_efforts}, "siliconflow"), ["high"]);
+  assert.deepEqual(configuredReasoningLevels({model:"claude-sonnet-4-6", enabled_reasoning_efforts}, "anthropic"), ["low","medium","high"]);
+});

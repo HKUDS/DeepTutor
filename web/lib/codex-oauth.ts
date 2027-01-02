@@ -8,6 +8,8 @@ export type CodexReasoningModel = {
   enabled_reasoning_efforts?: string[];
 };
 
+export type CodexReasoningSettings = Partial<Pick<CodexReasoningModel, "reasoning_effort" | "enabled_reasoning_efforts">>;
+
 export type CodexOAuthStatus = {
   connection: "disconnected" | "authorizing" | "connected" | "error";
   operation_id: string | null;
@@ -209,7 +211,7 @@ export function refreshCodexModels(): Promise<CodexOAuthStatus> {
 
 export function setCodexReasoningEffort(
   model: string,
-  reasoningEffort: string | string[] | null,
+  reasoningEffort: string | string[] | CodexReasoningSettings | null,
   fetchImpl: typeof apiFetch = apiFetch,
 ): Promise<CodexOAuthStatus> {
   return requestCodex<CodexOAuthStatus>(
@@ -218,7 +220,9 @@ export function setCodexReasoningEffort(
     fetchImpl,
     Array.isArray(reasoningEffort)
       ? { model, enabled_reasoning_efforts: reasoningEffort }
-      : { model, reasoning_effort: reasoningEffort },
+      : reasoningEffort && typeof reasoningEffort === "object"
+        ? { model, reasoning_effort: reasoningEffort.reasoning_effort, enabled_reasoning_efforts: reasoningEffort.enabled_reasoning_efforts }
+        : { model, reasoning_effort: reasoningEffort },
   );
 }
 

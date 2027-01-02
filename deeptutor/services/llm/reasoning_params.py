@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from deeptutor.core.reasoning_efforts import normalize_reasoning_effort
+from deeptutor.core.reasoning_efforts import VALID_REASONING_EFFORTS, normalize_reasoning_effort
 from deeptutor.services.llm.thinking_levels import nearest_level, vendor_levels
 
 #: Reasoning level to ask for on a second attempt, after a first one spent its
@@ -373,7 +373,6 @@ _BINARY_MINIMAL_OFF_PROVIDERS = frozenset(
         "minimax",
     }
 )
-_VALID_WIRE_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high", "xhigh", "max"})
 _R1_TOKEN_RE = re.compile(r"(?:^|[^a-z0-9])r1(?:$|[^a-z0-9])")
 
 
@@ -429,7 +428,7 @@ def _default_toggle_on(
 
 
 def conversation_levels(
-    provider: str, model: str, *, responses: bool = False
+    provider: str, model: str, *, responses: bool = False, api_format: str | None = None
 ) -> tuple[str, ...] | None:
     """Wire choices the adapter can distinguish. Unknown aliases remain configurable."""
     from deeptutor.services.provider_registry import find_by_name
@@ -440,7 +439,12 @@ def conversation_levels(
     if known:
         return tuple(known)
     if responses:
-        return tuple(level for level in _VALID_WIRE_EFFORTS if level != "none")
+        return tuple(level for level in VALID_REASONING_EFFORTS if level != "none")
+    if provider in {"anthropic", "custom_anthropic"} or (
+        provider == "custom" and api_format == "anthropic"
+    ):
+        # Older Messages models use three token budgets plus disabled thinking.
+        return ("none", "low", "medium", "high")
     if provider in {"minimax", "minimax_anthropic"} and model.lower() == "minimax-m3":
         return ("none", "high")
     if _is_qwen_instruct(model.lower()):
@@ -462,6 +466,12 @@ def binary_effort_levels(spec: Any, provider: str, model: str) -> tuple[str, str
     return None
 
 
+def control_levels(control: dict[str, Any]) -> list[str]:
+    if control["mode"] == "toggle":
+        return [control["off_value"], control["on_value"]]
+    return control.get("levels", [])
+
+
 def resolve_reasoning_control(
     provider: str | None,
     model: str | None,
@@ -471,6 +481,7 @@ def resolve_reasoning_control(
     declared_reasoning: bool | None = None,
     configured_effort: str | None = None,
     responses: bool = False,
+    api_format: str | None = None,
 ) -> dict[str, Any]:
     """Single source of truth for how the UI controls reasoning for a model.
 
@@ -487,9 +498,18 @@ def resolve_reasoning_control(
     model_name = (model or "").strip().lower()
 
     known_levels = vendor_levels(resolved_provider, model_name)
-    # Codex uses its managed catalog. Other adapters can silently round a
-    # stale selection to a different level, so only offer exact matches.
-    if known_levels and resolved_provider != "openai_codex":
+    limits = conversation_levels(
+        resolved_provider, model_name, responses=responses, api_format=api_format
+    )
+    # Responses cannot send a generic "none". Keep only representable choices
+    # even before the user saves an explicit selection.
+    if responses and limits is not None:
+        if supported_reasoning_efforts is None and enabled_reasoning_efforts is None:
+            inferred = resolve_reasoning_control(
+                provider, model, declared_reasoning=declared_reasoning
+            )
+            supported_reasoning_efforts = control_levels(inferred)
+    elif known_levels and resolved_provider != "openai_codex":
         supported_reasoning_efforts = [
             level
             for level in known_levels
@@ -500,20 +520,25 @@ def resolve_reasoning_control(
     # still cap the user's selection; inferred defaults apply only when unset.
     if enabled_reasoning_efforts is not None:
         enabled = {str(raw).strip().lower() for raw in enabled_reasoning_efforts}
-        limits = conversation_levels(resolved_provider, model_name, responses=responses)
-        if limits is not None:
-            enabled.intersection_update(limits)
         source = supported_reasoning_efforts
         if source is None:
             source = enabled_reasoning_efforts
         supported_reasoning_efforts = [raw for raw in source if str(raw).strip().lower() in enabled]
 
-    # 1. Live provider-advertised levels (e.g. OpenAI Codex OAuth) always win.
+    # The runtime accepts legacy Off as an alias for minimal before the first edit.
+    if limits == ("minimal", "high") and enabled_reasoning_efforts is None:
+        limits = (*limits, "none")
+
+    # Advertised and enabled levels must both fit the active transport.
     if supported_reasoning_efforts is not None:
         levels: list[str] = []
         for raw in supported_reasoning_efforts:
             val = str(raw).strip().lower()
-            if val in _VALID_WIRE_EFFORTS and val not in levels:
+            if (
+                val in VALID_REASONING_EFFORTS
+                and val not in levels
+                and (limits is None or val in limits)
+            ):
                 levels.append(val)
         if not levels:
             return {"mode": "none"}

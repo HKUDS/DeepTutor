@@ -1743,6 +1743,7 @@ class LearningService:
                 results.append(self._grade_receipt(stored))
                 continue
             new_results = True
+            interaction._newly_assessed_leaf_ids.add(question.question_id)
             if stored:
                 tx.emit(
                     "assessment.revised",
@@ -2328,6 +2329,7 @@ class LearningService:
         modules: list[LearningModule],
         metadata: TopicMetadata,
         sources: list[TopicSource],
+        folder_ids: list[str] | None = None,
         relation_refs: dict[str, RelationRefs] | None = None,
         source_aliases: dict[str, str] | None = None,
     ) -> LearningProgress:
@@ -2338,7 +2340,7 @@ class LearningService:
 
         def create(tx):
             tx.progress.name = str(name or "").strip()[:_MAX_PATH_NAME_LEN]
-            tx.put_topic(metadata, sources)
+            tx.put_topic(metadata, sources, folder_ids=folder_ids)
             applied_modules = [module.model_copy(deep=True) for module in modules]
             self._resolve_final_relations(
                 applied_modules,
@@ -3070,6 +3072,33 @@ class LearningService:
 
             repaired_correct: bool | None = previous_is_correct
             evidence_matches = _quiz_evidence_for_repair(tx.progress, attempts, resolved_id)
+            matched_evidence = [tx.progress.learning_evidence[index] for index in evidence_matches]
+            # A repair is performed in a new turn, but the card belongs to the
+            # original assessment. Keep the repair actor for the audit event
+            # and resolve the card's own persisted origin independently.
+            if (
+                interaction is not None
+                and interaction.session_id
+                and (interaction.status == InteractionStatus.GRADED or interaction.result)
+            ):
+                bank_session_id, bank_turn_id = interaction.session_id, interaction.turn_id
+            else:
+                origins = {
+                    (row.session_id, row.turn_id) for row in matched_evidence if row.session_id
+                }
+                bank_session_id, bank_turn_id = (
+                    next(iter(origins)) if len(origins) == 1 else ("", "")
+                )
+            bank_evidence = next(
+                (
+                    row
+                    for row in reversed(matched_evidence)
+                    if (row.session_id, row.turn_id) == (bank_session_id, bank_turn_id)
+                ),
+                None,
+            )
+            repair_revision = tx.base_revision + 1
+            repair_event_at = time.time()
             if action_name == "void":
                 for attempt in attempts:
                     attempt.voided = True
@@ -3089,6 +3118,8 @@ class LearningService:
                         **dict(interaction.result or {}),
                         "voided": True,
                         "reason": note,
+                        "repair_revision": repair_revision,
+                        "repair_event_at": repair_event_at,
                     }
                     tx.put_interaction(interaction)
                 tx.progress.learning_evidence = [
@@ -3196,6 +3227,8 @@ class LearningService:
                         "is_correct": repaired_correct,
                         "corrected": True,
                         "reason": note,
+                        "repair_revision": repair_revision,
+                        "repair_event_at": repair_event_at,
                         **repair_receipt,
                     }
                     if question and question.completes_question_id:
@@ -3238,15 +3271,6 @@ class LearningService:
                 session_id=session_id or (interaction.session_id if interaction else ""),
                 turn_id=turn_id or (interaction.turn_id if interaction else ""),
             )
-            bank_session = session_id or (interaction.session_id if interaction else "")
-            bank_turn = turn_id or (interaction.turn_id if interaction else "")
-            repair_revision = 0
-            if question_type == "choice" and interaction and interaction.session_id:
-                # The notebook projection is keyed by the quiz's conversation turn.
-                # Keep the repair turn on the audit event and upsert the original entry.
-                bank_session = interaction.session_id
-                bank_turn = interaction.turn_id
-                repair_revision = tx.base_revision + 1
             return {
                 "action": action_name,
                 "question_id": resolved_id,
@@ -3265,9 +3289,14 @@ class LearningService:
                 "options": question.choice_map if question is not None else {},
                 "explanation": question.explanation if question is not None else "",
                 "difficulty": question.difficulty if question is not None else "",
-                "session_id": bank_session,
-                "turn_id": bank_turn,
+                "visual_context": question.visual_context if question is not None else {},
+                "session_id": session_id or (interaction.session_id if interaction else ""),
+                "turn_id": turn_id or (interaction.turn_id if interaction else ""),
+                "question_bank_session_id": bank_session_id,
+                "question_bank_turn_id": bank_turn_id,
+                "question_bank_evidence": bank_evidence.model_dump() if bank_evidence else {},
                 "repair_revision": repair_revision,
+                "repair_event_at": repair_event_at,
             }
 
         progress, details = self._store.mutate(book_id, repair)

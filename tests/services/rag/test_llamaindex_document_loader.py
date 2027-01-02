@@ -607,7 +607,8 @@ def test_loader_embeds_images_with_qwen38_max_vision_capability(
     from deeptutor.services.llm.config import LLMConfig
     from deeptutor.services.rag.pipelines.llamaindex import document_loader as loader_module
 
-    image_path = tmp_path / "photo.png"
+    image_path = tmp_path / "raw/figures/photo.png"
+    image_path.parent.mkdir(parents=True)
     image_path.write_bytes(b"\x89PNG\r\n")
     captured: dict[str, object] = {}
 
@@ -640,12 +641,15 @@ def test_loader_embeds_images_with_qwen38_max_vision_capability(
     monkeypatch.setattr(loader_module, "get_embedding_client", lambda: _MultimodalClient())
     monkeypatch.setattr(loader_module, "get_image_description_client", lambda: vision_client)
 
-    documents = asyncio.run(loader_module.LlamaIndexDocumentLoader().load([str(image_path)]))
+    documents = asyncio.run(
+        loader_module.LlamaIndexDocumentLoader().load([str(image_path)], kb_dir=tmp_path)
+    )
 
     assert len(documents) == 1
     assert isinstance(documents[0], ImageNode)
     assert documents[0].embedding == [0.1, 0.2, 0.3]
     assert documents[0].metadata["content_type"] == "image"
+    assert documents[0].metadata["document_key"] == "figures/photo.png"
     assert documents[0].metadata["image_description"] == "A logo image with visible HKU text."
     assert "A logo image with visible HKU text." in documents[0].text
     assert captured["contents"][0]["image"].startswith("data:image/png;base64,")

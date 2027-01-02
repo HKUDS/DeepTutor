@@ -2004,6 +2004,11 @@ async def test_owner_can_set_enabled_levels_without_changing_background_default(
     )
     assert status["models"][0]["enabled_reasoning_efforts"] == ["medium", "high"]
     assert status["models"][0]["reasoning_effort"] == "high"
+    status = await service.set_reasoning_effort(
+        "gpt-5.6-sol", None, enabled_reasoning_efforts=["high"], update_default=True
+    )
+    assert status["models"][0]["reasoning_effort"] is None
+    assert status["models"][0]["enabled_reasoning_efforts"] == ["high"]
     before = catalog.load()
     with pytest.raises(CodexAuthError):
         await service.set_reasoning_effort("gpt-5.6-sol", None, enabled_reasoning_efforts=["ultra"])

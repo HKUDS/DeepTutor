@@ -18,6 +18,7 @@ export const EXTENSION_ENDPOINTS = {
   tools: "/api/settings/enabled-tools",
   workspace: "/api/settings/workspace",
   "video-learning": "/api/settings/video-learning",
+  mastery: "/api/settings/mastery",
   "learner-profile": "/api/auth/profile/learner-profile",
   "document-parsing": "/api/settings/document-parsing",
   mineru: "/api/settings/mineru",
@@ -99,7 +100,7 @@ export async function applyExtensionPayload(
   if (payload == null) throw new Error(`Missing settings payload: ${key}`);
   if (key === "codex-reasoning") {
     const { setCodexReasoningEffort } = await import("@/lib/codex-oauth");
-    for (const [model, effort] of Object.entries(payload as Record<string, string | string[] | null>)) {
+    for (const [model, effort] of Object.entries(payload as Record<string, Parameters<typeof setCodexReasoningEffort>[1]>)) {
       await setCodexReasoningEffort(model, effort);
     }
     return;

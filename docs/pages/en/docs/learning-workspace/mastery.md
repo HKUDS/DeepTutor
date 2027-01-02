@@ -8,6 +8,12 @@ For an illustrated step-by-step recipe, see [Mastering a unit](/manual/high-scho
 
 A Mastery Path turns one goal into a route and records whether you have shown the skill. Start with one topic. Modes, evidence types, and the review schedule are further down this page.
 
+## Keep a topic in several folders
+
+For a topic you study in two courses, select both folders when you create it. Use **Folders** on the card or the topic page to change the selection. Each folder opens the same path, with the same conversations, progress and review schedule.
+
+**All topics** shows the path once. The learning sidebar also lists it once under **All** and in each selected folder under **Mastery Path**. Removing one folder leaves the others intact. With no folders left, the path appears under **Uncategorized**.
+
 ## Follow one topic until it is recorded
 
 1. Open **Learning → Mastery Path** and create a **New mastery goal**.
@@ -42,6 +48,8 @@ After a turn settles, the configured **Task Model** can write a suggested next q
 
 When original quiz cards are due, choose **Review due questions from this path** in the review plan or a Review conversation. You can do this even if no knowledge points are due. Check your answer or compare it with the reference, then rate your recall. [Practice](/docs/learning-workspace/questions/) counts the review and reschedules the same card. Your mastery evidence stays unchanged. You can still ask the tutor for a new question.
 
+For a written response with a reference answer, select **Ask for feedback** to send the question, reference and your current answer to your configured AI tutor. You can still rate your recall if feedback is unavailable. Only your rating updates the review schedule.
+
 ## Review a folder
 
 Each folder shows completed topics, mastered knowledge points and items due for review. The totals at the top count each topic once, even when it belongs to several folders.
@@ -64,11 +72,19 @@ Each answer still uses its original assessment rules and updates the relevant kn
 
 A study session is an ordinary conversation bound to a Mastery Path. The sidebar keeps it under the topic. Reopening restores the map and the waypoint. In Chat, DeepTutor can offer a hand-off card to resume or start a session. The card opens that session when you click it.
 
+## Archive a topic or pause reviews
+
+Choose **Archive** from the topic card menu to hide it from the active list. Open **Archived topics** to study it or choose **Restore**. Its folder, conversations and progress stay with it. Archiving suspends scheduled reviews. Restoring a topic brings back its original schedule unless you had already paused reviews.
+
+Choose **Pause reviews** from the card menu or the topic’s **Review plan** to stop reminders. You can still study manually. **Resume reviews** keeps the original schedule, so overdue points appear immediately.
+
 ## How a result is recorded
 
 Each knowledge point is marked *memory*, *procedure*, *concept*, or *design*. The type decides what counts as evidence, and it helps the tutor pick an activity. Reading an answer is not enough to show a concept or a design skill.
 
 The path and its study conversations belong to the current workspace. Reopen the topic to restore the map and the sessions. Use the due-review entry to look again at older evidence. Read the progress ring with that difference in mind. A statement you made and a result from an assessment are separate records. Practice adds recall for a single question. The Learning notebook keeps the explanation you wrote.
+
+If you prefer reviewing only through Mastery Path, open **Settings → Mastery Path** and turn off automatic Question Bank synchronization. This account-wide setting is on by default. With the setting off, new Mastery assessments stay in the path, including their mastery and review records. You can still access existing Question Bank cards.
 
 ## See also
 

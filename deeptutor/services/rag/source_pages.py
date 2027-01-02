@@ -151,6 +151,14 @@ def _block_text(block: dict[str, Any]) -> str:
     return "\n".join(piece for piece in pieces if piece.strip())
 
 
+def raw_document_key(path: Path, raw_resolved: Path) -> str | None:
+    """Identify a source by its native spelling under the resolved KB raw directory."""
+    resolved = path.resolve()
+    if not resolved.is_relative_to(raw_resolved):
+        return None
+    return resolved.relative_to(raw_resolved).as_posix()
+
+
 def build_pdf_documents(path: Path, parsed: Any, kb_dir: Path) -> list[Any]:
     """Prefer located IR; native PDF pages provide physical locators otherwise.
 
@@ -161,11 +169,9 @@ def build_pdf_documents(path: Path, parsed: Any, kb_dir: Path) -> list[Any]:
     from llama_index.core import Document
     import pymupdf
 
-    resolved = path.resolve()
-    raw = (kb_dir / "raw").resolve()
-    if not resolved.is_relative_to(raw):
+    key = raw_document_key(path, (kb_dir / "raw").resolve())
+    if key is None:
         return []
-    key = resolved.relative_to(raw).as_posix()
     digest = source_digest(path)
     grouped: dict[int, list[str]] = {}
     furniture_pages: set[int] = set()

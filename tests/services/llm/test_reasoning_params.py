@@ -741,3 +741,31 @@ def test_codex_managed_levels_take_precedence_over_native_mapping():
         supported_reasoning_efforts=["none", "low"],
         enabled_reasoning_efforts=["none", "high"],
     ) == {"mode": "levels", "levels": ["none"]}
+
+
+def test_responses_never_offers_unrepresentable_off():
+    from deeptutor.services.llm.reasoning_params import resolve_reasoning_control
+
+    control = resolve_reasoning_control("custom", "qwen3-test", responses=True)
+    assert control["mode"] == "levels"
+    assert "high" in control["levels"]
+    assert "none" not in control["levels"]
+
+
+def test_budget_based_anthropic_levels_exclude_fallback_aliases():
+    from deeptutor.services.llm.reasoning_params import resolve_reasoning_control
+
+    control = resolve_reasoning_control(
+        "anthropic",
+        "claude-sonnet-4-6",
+        enabled_reasoning_efforts=["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+    )
+    assert control == {"mode": "levels", "levels": ["none", "low", "medium", "high"]}
+
+
+def test_advertised_binary_off_survives_before_selection():
+    from deeptutor.services.llm.reasoning_params import resolve_reasoning_control
+
+    assert resolve_reasoning_control(
+        "custom", "deepseek-r1", supported_reasoning_efforts=["none", "high"]
+    ) == {"mode": "levels", "levels": ["none", "high"]}

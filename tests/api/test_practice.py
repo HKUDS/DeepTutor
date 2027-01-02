@@ -1694,3 +1694,159 @@ def test_duplicate_preview_ignores_multi_choice_order_but_not_membership(bank):
         ids.append(row["id"])
     (group,) = client.post(DUPLICATES + "/preview", json={}).json()
     assert [card["id"] for card in group["cards"]] == ids[:2]
+
+
+def test_similar_preview_is_opt_in_and_revalidates_both_cards(bank, monkeypatch):
+    from deeptutor.services.embedding.client import EmbeddingClient
+
+    store, _, client = bank
+    one = seed(store, question="What is the sum of two and two?")
+    two = seed(store, question_id="two", question="Add two to two.")
+    seed(store, question_id="other", question="Different answer", correct_answer="A")
+    seed(store, question_id="different", question="A dissimilar question")
+    calls = []
+
+    async def embed(self, texts):
+        calls.append(texts)
+        return [[0.0, 1.0] if t.startswith("A dissimilar") else [1.0, 0.0] for t in texts]
+
+    monkeypatch.setattr(EmbeddingClient, "__init__", lambda self: None)
+    monkeypatch.setattr(EmbeddingClient, "embed", embed)
+    assert client.post(DUPLICATES + "/preview", json={}).json() == []
+    url = DUPLICATES + "/preview?similar=true"
+    assert client.post(url, json={"search": "Add two"}).json() == []
+    assert not calls
+    (group,) = client.post(url, json={}).json()
+    assert calls == [[one["question"], two["question"], "A dissimilar question"]]
+    assert group["similarity"] == 1.0
+    assert [c["question"] for c in group["cards"]] == [one["question"], two["question"]]
+    archive = DUPLICATES + "/archive"
+    payload = {"scope": {}, "token": group["token"], "entry_ids": [one["id"]], "keep_id": two["id"]}
+    assert client.get(DUPLICATES + "/archived").json() == []
+    assert client.post(archive, json={**payload, "keep_id": one["id"]}).status_code == 409
+    assert (
+        client.post(archive, json={**payload, "entry_ids": [one["id"], two["id"]]}).status_code
+        == 409
+    )
+    seed(store, question_id="two", question="Two plus two?")
+    assert client.post(archive, json=payload).status_code == 409
+    (new,) = client.post(url, json={}).json()
+    assert client.post(archive, json={**payload, "token": new["token"]}).status_code == 200
+    assert len(calls) == 2
+    assert [c["id"] for c in client.get(DUPLICATES + "/archived").json()] == [one["id"]]
+
+
+def test_similar_preview_bounds_scope_and_fails_closed(bank, monkeypatch):
+    from deeptutor.services.embedding.client import EmbeddingClient
+
+    store, _, client = bank
+    seed(store)
+    seed(store, question_id="another", question="Compute 2+2")
+    monkeypatch.setattr(EmbeddingClient, "__init__", lambda self: None)
+
+    async def invalid(self, texts):
+        return [[1.0], [float("nan")]]
+
+    monkeypatch.setattr(EmbeddingClient, "embed", invalid)
+    url = DUPLICATES + "/preview?similar=true"
+    assert client.post(url, json={}).status_code == 422
+    monkeypatch.setattr(practice.duplicates, "_MAX_SIMILAR", 1)
+    assert "Narrow" in client.post(url, json={}).json()["detail"]
+    assert client.get(DUPLICATES + "/archived").json() == []
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "partial",
+        "stale",
+        "changed",
+        "low",
+        "offline",
+        "empty",
+        "other",
+        "voided",
+        "hidden",
+        "evidence",
+        "objective",
+    ],
+)
+def test_mastery_feedback_is_explicit_scoped_and_read_only(bank, monkeypatch, mode):
+    from deeptutor.learning import semantic_assessment as semantic
+
+    store, repo, client = bank
+    entry = seed(
+        store,
+        question="Why is there a gradient?",
+        correct_answer="Protons move outward.",
+        options={},
+        question_type="short_answer",
+        mastery_path_id="path",
+        source="book" if mode == "other" else "mastery_path",
+        assessment_type="qualitative" if mode == "evidence" else "quiz",
+        result="voided" if mode == "voided" else "partial",
+    )
+    eid = entry["id"]
+    if mode == "hidden":
+        with repo.connect() as conn:
+            conn.execute("UPDATE notebook_entries SET duplicate_archived_at=1 WHERE id=?", (eid,))
+    if mode == "objective":
+        eid = seed(
+            store,
+            question_id="choice",
+            mastery_path_id="path",
+            source="mastery_path",
+            assessment_type="quiz",
+        )["id"]
+    before = repo.state(eid)
+    asked = []
+
+    async def judge(config, items):
+        asked.extend(items)
+        if mode == "offline":
+            raise semantic.AssessmentUnavailable("private provider detail")
+        if mode == "changed":
+            repo.review(eid, "other_review_00001", before["version"], "hard", "another answer")
+        return {
+            "review": semantic.Verdict(
+                result="partial",
+                confidence=0.1 if mode == "low" else 0.95,
+                feedback="Good start",
+                missing="Give the direction",
+                reference_answer="private",
+            )
+        }
+
+    monkeypatch.setattr(semantic, "judge_answers", judge)
+    url = f"/practice/questions/{eid}"
+    answer = "   " if mode == "empty" else "Protons move"
+    assert client.post(url + "/check", json={"answer": answer}).status_code in (200, 404)
+    assert not asked
+    response = client.post(
+        url + "/feedback",
+        json={"answer": answer, "version": before["version"] + int(mode == "stale")},
+    )
+    expected = {"partial": 200, "hidden": 404, "changed": 409, "stale": 409, "offline": 503}.get(
+        mode, 422
+    )
+    assert response.status_code == expected, response.text
+    if mode == "partial":
+        assert response.json() == {
+            "result": "partial",
+            "feedback": "Good start",
+            "missing": "Give the direction",
+        }
+    assert "private" not in response.text
+    if mode in ("partial", "low", "offline", "changed"):
+        assert asked == [
+            {
+                "question_id": "review",
+                "prompt": entry["question"],
+                "expected_answer": entry["correct_answer"],
+                "answer": answer,
+            }
+        ]
+    else:
+        assert not asked
+    if mode != "changed":
+        assert repo.state(eid) == before

@@ -47,6 +47,7 @@ class DuplicateScope(BaseModel, extra="forbid"):
 
 class ArchiveDuplicates(BaseModel):
     scope: DuplicateScope
+    keep_id: int | None = Field(default=None, strict=True, gt=0, le=2**63 - 1)
     token: str = Field(pattern=r"^[0-9a-f]{64}$")
     entry_ids: set[Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]] = Field(
         min_length=1, max_length=500
@@ -103,6 +104,16 @@ class PracticeAnalytics(BaseModel):
 
 class AnswerRequest(BaseModel):
     answer: str = Field(default="", max_length=20000)
+
+
+class PracticeFeedbackRequest(AnswerRequest):
+    version: int = Field(ge=0)
+
+
+class PracticeFeedback(BaseModel):
+    result: Literal["correct", "partial", "incorrect"]
+    feedback: str
+    missing: str = ""
 
 
 class ReviewRequest(AnswerRequest):
@@ -167,11 +178,15 @@ async def _entry(entry_id: int) -> dict:
 
 
 @router.post("/duplicates/preview")
-async def preview_duplicates(scope: DuplicateScope):
+async def preview_duplicates(scope: DuplicateScope, similar: bool = False):
     store = PracticeStore(get_sqlite_session_store().db_path)
-    return await asyncio.to_thread(
-        duplicates.preview, store, QuestionBankQuery(**scope.model_dump())
-    )
+    query = QuestionBankQuery(**scope.model_dump())
+    if similar:
+        try:
+            return await duplicates.similar_preview(store, query)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    return await asyncio.to_thread(duplicates.preview, store, query)
 
 
 @router.post("/duplicates/archive")
@@ -184,6 +199,7 @@ async def archive_duplicates(payload: ArchiveDuplicates):
             QuestionBankQuery(**payload.scope.model_dump()),
             payload.token,
             payload.entry_ids,
+            payload.keep_id,
         )
     except ReviewConflict as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -298,6 +314,49 @@ async def check(entry_id: int, payload: AnswerRequest, question_bank: bool = Fal
     entry = await _entry(entry_id)
     grade = check_bank_answer if question_bank else check_answer
     return {"correct": grade(entry, payload.answer)}
+
+
+@router.post("/questions/{entry_id}/feedback", response_model=PracticeFeedback)
+async def practice_feedback(entry_id: int, payload: PracticeFeedbackRequest):
+    """Offer advice about one original quiz card without recording a review."""
+    from deeptutor.learning.semantic_assessment import AssessmentUnavailable, judge_answers
+
+    async def current_card():
+        card = await practice_question(entry_id)
+        if card["state"]["version"] != payload.version:
+            raise HTTPException(409, "The question changed. Reload it before requesting feedback.")
+        return card["entry"]
+
+    entry = await current_card()
+    answer = payload.answer.strip()
+    if (
+        entry.get("source") != "mastery_path"
+        or not entry.get("mastery_path_id")
+        or entry.get("assessment_type") != "quiz"
+        or entry.get("result") == "voided"
+        or entry.get("options")
+        or not answer
+        or not (entry.get("correct_answer") or "").strip()
+        or check_answer(entry, answer) is not None
+    ):
+        raise HTTPException(422, "Feedback requires an answered, self-assessed Mastery quiz.")
+
+    # Never send stored learner history, session metadata or other cards.
+    item = {
+        "question_id": "review",
+        "prompt": entry["question"],
+        "expected_answer": entry["correct_answer"],
+        "answer": answer,
+    }
+    try:
+        decisions = await judge_answers(None, [item])
+    except AssessmentUnavailable as exc:
+        raise HTTPException(503, "Tutor feedback is unavailable.") from exc
+    await current_card()
+    verdict = decisions["review"].receipt()
+    if not verdict["final"]:
+        raise HTTPException(422, "The tutor could not assess this answer confidently.")
+    return PracticeFeedback.model_validate(verdict)
 
 
 @router.post("/questions/{entry_id}/review")

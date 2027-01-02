@@ -881,19 +881,23 @@ def build_completion_kwargs(
     max_tokens: int,
     binding: str | None = None,
     reasoning_effort: str | None = None,
+    wire_api: str | None = None,
     context_window: int | None = None,
 ) -> dict[str, Any]:
     """Compose temperature + per-model token-limit kwargs into one dict."""
     kwargs: dict[str, Any] = {"temperature": temperature}
     if model:
         kwargs.update(get_token_limit_kwargs(model, max_tokens, context_window=context_window))
-    kwargs.update(
-        build_provider_extra_kwargs(
-            binding=binding,
-            model=model,
-            reasoning_effort=reasoning_effort,
+    # A chat-only thinking switch would lose the effort of a repair step.
+    if wire_api == "responses":
+        if reasoning_effort is not None:
+            kwargs["reasoning_effort"] = reasoning_effort
+    else:
+        kwargs.update(
+            build_provider_extra_kwargs(
+                binding=binding, model=model, reasoning_effort=reasoning_effort
+            )
         )
-    )
     # Apply model-intrinsic overrides last, matching OpenAICompatProvider. A
     # None value drops the parameter instead of serialising JSON null.
     spec = find_by_name(binding)

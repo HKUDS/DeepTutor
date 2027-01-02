@@ -112,6 +112,16 @@ export const checkPracticeAnswer = (id: number, answer: string, workspaceId?: st
     json({ answer }),
     workspaceId
   )
+export interface PracticeFeedback {
+  result: 'correct' | 'partial' | 'incorrect'
+  feedback: string
+  missing: string
+}
+export const getPracticeFeedback = (
+  id: number, version: number, answer: string, workspaceId?: string, signal?: AbortSignal
+) => request<PracticeFeedback>(
+  `/questions/${id}/feedback`, { ...json({ version, answer }), signal }, workspaceId
+)
 export const savePracticeReview = (
   id: number,
   body: {
@@ -187,7 +197,9 @@ export type DuplicateGroup = Pick<
   'question' | 'question_type' | 'options' | 'correct_answer'
 > & {
   token: string
+  similarity?: number
   cards: (CardSource & {
+    question?: string
     bookmarked: boolean
     attempts: number
     graded: number
@@ -200,8 +212,15 @@ export type DuplicateGroup = Pick<
 export type ArchivedDuplicate = CardSource & { question: string; duplicate_archived_at: number }
 export const previewDuplicates = (scope: DuplicateScope) =>
   request<DuplicateGroup[]>('/duplicates/preview', json(scope))
-export const archiveDuplicates = (scope: DuplicateScope, token: string, entry_ids: number[]) =>
-  request<{ archived: number }>('/duplicates/archive', json({ scope, token, entry_ids }))
+export const previewSimilar = (scope: DuplicateScope) =>
+  request<DuplicateGroup[]>('/duplicates/preview?similar=true', json(scope))
+export const archiveDuplicates = (
+  scope: DuplicateScope,
+  token: string,
+  entry_ids: number[],
+  keep_id?: number
+) =>
+  request<{ archived: number }>('/duplicates/archive', json({ scope, token, entry_ids, keep_id }))
 export const archivedDuplicates = () => request<ArchivedDuplicate[]>('/duplicates/archived')
 export const restoreDuplicate = ({ id, duplicate_archived_at }: ArchivedDuplicate) =>
   request<{ restored: number }>(

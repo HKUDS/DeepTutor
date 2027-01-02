@@ -13,7 +13,7 @@
       "sha256": "ccf9d4db44b19a2899e38bf6452f47fc115910c75053c167c3db36ef767ae29e"
     },
     "auth.py": {
-      "sha256": "8324fd5fc6acbd17d1643f18b7048cee42ab593e2be90f8a88a5e163bbdeb703"
+      "sha256": "1617d5f65b29b19bb9b82a63f93afa486d9f41cd59b918c6c7c1d34f9de8fea4"
     },
     "book.py": {
       "sha256": "c36b9f352f37a23c4d6f04c8381479ac98e18eca87cd9f4a3d9e7f9b030019ea"
@@ -34,7 +34,7 @@
       "sha256": "221cd3ca4501066a826401bcd79a6b82c55cc3f413d36958bf9ccc1d4a673be6"
     },
     "dashboard.py": {
-      "sha256": "2a8af42596b98dbfcca6a8d2005ca1f36948c7b86520b317d401d81aaf5de64f"
+      "sha256": "b26f14f4e1b3fe9a72c77e94c575ed3cae9ade5f1dad0b606b74e6e3462f09bb"
     },
     "feedback.py": {
       "sha256": "cfaaefb0c6a96595e26bccdfb4f051b23e394275c25d7e94167ac9a8b50304c6"
@@ -49,7 +49,7 @@
       "sha256": "0b391d5fe945b6404f43c00f136314bd9c3473bc349dbe385e023ff0155cd034"
     },
     "knowledge.py": {
-      "sha256": "621d426e0848ddb7d9ae802242c7a56b71a4c601831faa9e33287a5650e84941"
+      "sha256": "2646080c39c5ff4a2e7051272a4df4e4134b03563c9f281819695476ea07cc3a"
     },
     "learning_journal.py": {
       "sha256": "a0f128465812e7e16852757167f8e804fa8c782bd0b5618d0dd91c027bea165f"
@@ -58,7 +58,7 @@
       "sha256": "0bfd755f683d67da9599096b6340068c01bc41a1ab60c252f8045a940e0e4b13"
     },
     "mastery_path.py": {
-      "sha256": "90dba3ff0e002cf3637a525ad8b67c6097486cb271ffc254026586a9b75ed99c"
+      "sha256": "69b0b2b65dd0ea60b4a1941821aa953312fb6d8f91fb3303c2041edfcabda81c"
     },
     "mcp_settings.py": {
       "sha256": "4787a534650f000b20f15ba7749506c4579901f3ceff1f9a0a680033406d569e"
@@ -91,7 +91,7 @@
       "sha256": "1b149c069737f01116f35a450be1d5aa79fe0e76bd98fa64b68c8967f3b5dad8"
     },
     "practice.py": {
-      "sha256": "52352438934eb965427ae4d35de4a6d9551695629a0b02402567694ed538ca0e"
+      "sha256": "4a66b04f2923ec5c948820b76f65fbcc496f32b1beadfcbef8ca61b962492840"
     },
     "question.py": {
       "sha256": "005ade831d653dff55fb5a73f8867041c4312b86f1a9ee3c8674a55d92146a82"
@@ -115,7 +115,7 @@
       "sha256": "8b24c1eda9d82af57a1f1cf1a680ec7defc4243ed2a711133e7510447b2b3e07"
     },
     "settings.py": {
-      "sha256": "762afacf53f1047676bc0ffdbb01b9d8295c5947bd5097bd7eea9dc97db78de1"
+      "sha256": "bf379f81c064d21ae767c83f9e8d24f256762871282c9bef80219986ce66136a"
     },
     "skills.py": {
       "sha256": "e77c9a0b48f83db2f0003ca45b4651ddb5a4a24f70f5d7aadefa828ea99559eb"
@@ -1540,6 +1540,14 @@
       {
         "path": "/topics/{path_id}/sources",
         "name": "edit_topic_sources",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/archive",
+        "name": "archive_topic",
         "kind": "http",
         "methods": [
           "PUT"
@@ -4038,6 +4046,14 @@
         ]
       },
       {
+        "path": "/questions/{entry_id}/feedback",
+        "name": "practice_feedback",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/questions/{entry_id}/review",
         "name": "review",
         "kind": "http",
@@ -4671,6 +4687,22 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/mastery",
+        "name": "get_mastery_settings",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/mastery",
+        "name": "update_mastery_settings",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {

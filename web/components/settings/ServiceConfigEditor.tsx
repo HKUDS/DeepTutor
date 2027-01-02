@@ -25,6 +25,7 @@ import {
   reasoningEffortOptions,
   reasoningEffortOptionsFromSupportedLevels,
 } from "@/lib/reasoning-effort";
+import { modelEndpoint } from "@/lib/provider-registry";
 import ReasoningLevelSettings from "./ReasoningLevelSettings";
 import { CodexOAuthCard } from "./CodexOAuthCard";
 import { CodeBuddyAuthCard } from "./CodeBuddyAuthCard";
@@ -157,6 +158,9 @@ export function ServiceConfigEditor({
     openedProfile?.models.find((item) => item.id === inUseModelId) ??
     openedProfile?.models[0] ??
     null;
+  const linkedModel = activeProfile && activeModel && service === "llm"
+    ? modelEndpoint(draft, service, activeProfile, activeModel)
+    : undefined;
   const linkedConnection = draft.connections?.find(
     (connection) => connection.id === openedProfile?.connection_id,
   );
@@ -969,8 +973,8 @@ export function ServiceConfigEditor({
                                     <div className="grid gap-4 pt-3 sm:grid-cols-2">
                                       {service === "llm" && (
                                         <ReasoningLevelSettings
-                                          responses={activeProfile?.api_format === "openai_responses" || activeProfile?.wire_api === "responses"}
-                                          binding={activeProfile?.binding}
+                                          protocol={linkedModel?.protocol}
+                                          binding={linkedModel?.binding}
                                           onDefaultChange={updateReasoningEffort}
                                           model={activeModel}
                                           onLevelsChange={updateReasoningLevels}

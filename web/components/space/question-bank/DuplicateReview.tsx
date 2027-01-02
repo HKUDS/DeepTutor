@@ -8,6 +8,7 @@ import {
   archiveDuplicates,
   archivedDuplicates,
   previewDuplicates,
+  previewSimilar,
   restoreDuplicate,
   PracticeRequestError,
   type DuplicateScope,
@@ -50,7 +51,16 @@ function Matches({
   const due = group.cards.filter(c => ids.includes(c.id) && c.due).length
   return (
     <section className="rounded-xl border border-border p-3 [overflow-wrap:anywhere]">
-      <p className="whitespace-pre-wrap text-sm font-semibold">{group.question}</p>
+      {group.similarity !== undefined && (
+        <p className="mb-2 text-xs font-medium text-muted-foreground">
+          {t('Same type, options and answer · Text similarity {{score}}%', {
+            score: Math.round(group.similarity * 100),
+          })}
+        </p>
+      )}
+      {!group.cards[0]?.question && (
+        <p className="whitespace-pre-wrap text-sm font-semibold">{group.question}</p>
+      )}
       {Object.entries(group.options).map(([key, text]) => (
         <p key={key} className="whitespace-pre-wrap text-sm">
           {key}. {text}
@@ -80,6 +90,11 @@ function Matches({
                 }}
               />
               <span className="min-w-0">
+                {card.question && (
+                  <span className="block whitespace-pre-wrap text-sm font-semibold">
+                    {card.question}
+                  </span>
+                )}
                 <Source card={card} />
                 {card.bookmarked && (
                   <Bookmark className="ml-1 inline" size={14} aria-label={t('Bookmarked')} />
@@ -153,6 +168,7 @@ export default function DuplicateReview({
 }) {
   const { t } = useTranslation()
   const [archiveView, setArchiveView] = useState(false)
+  const [similar, setSimilar] = useState(false)
   const [groups, setGroups] = useState<DuplicateGroup[]>([])
   const [archive, setArchive] = useState<ArchivedDuplicate[]>([])
   const [loading, setLoading] = useState(true)
@@ -182,7 +198,24 @@ export default function DuplicateReview({
     }
   }, [scope, archiveView, revision])
 
+  // Embedding is deliberately started by a click, never an effect or a refresh.
+  async function compareSimilar() {
+    setSaving(true)
+    setLoading(true)
+    try {
+      const candidates = await previewSimilar(scope)
+      setGroups(candidates)
+      setSimilar(true)
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setLoading(false)
+      setSaving(false)
+    }
+  }
+
   function reload(showArchive: boolean) {
+    setSimilar(false)
     setLoading(true)
     setError('')
     setArchiveView(showArchive)
@@ -221,9 +254,9 @@ export default function DuplicateReview({
       <div className="mb-3 flex flex-wrap gap-2">
         <button
           type="button"
-          aria-pressed={!archiveView}
+          aria-pressed={!archiveView && !similar}
           disabled={saving}
-          className={archiveView ? button : primary}
+          className={archiveView || similar ? button : primary}
           onClick={() => reload(false)}
         >
           {t('Exact matches')}
@@ -257,6 +290,11 @@ export default function DuplicateReview({
             >
               <div className="min-w-0 flex-1 basis-52">
                 <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{card.question}</p>
+                {card.question && (
+                  <span className="block whitespace-pre-wrap text-sm font-semibold">
+                    {card.question}
+                  </span>
+                )}
                 <Source card={card} />
               </div>
               <button
@@ -273,16 +311,48 @@ export default function DuplicateReview({
         </div>
       ) : (
         <div className="space-y-3">
-          <p className="text-sm text-muted-foreground">
-            {t('Same type, question, options and answer across all filtered pages.')}
-          </p>
+          {similar ? (
+            <p className="text-sm font-medium">{t('Similar questions')}</p>
+          ) : (
+            <>
+              <p className="text-sm text-muted-foreground">
+                {t('Same type, question, options and answer across all filtered pages.')}
+              </p>
+              <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 p-3">
+                <p className="min-w-40 flex-1 text-xs text-muted-foreground">
+                  {t(
+                    'Compare up to 128 cards. Only question text goes to your embedding provider. Review each pair before archiving.'
+                  )}
+                </p>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void compareSimilar()}
+                  className={button}
+                >
+                  {t('Similar questions')}
+                </button>
+              </div>
+            </>
+          )}
           {groups.length === 0 && <p role="status">{t('No duplicates found.')}</p>}
           {groups.map(group => (
             <Matches
               key={group.token}
               group={group}
               busy={saving}
-              onArchive={ids => void save(() => archiveDuplicates(scope, group.token, ids))}
+              onArchive={ids =>
+                void save(() =>
+                  similar
+                    ? archiveDuplicates(
+                        scope,
+                        group.token,
+                        ids,
+                        group.cards.find(c => !ids.includes(c.id))?.id
+                      )
+                    : archiveDuplicates(scope, group.token, ids)
+                )
+              }
             />
           ))}
         </div>

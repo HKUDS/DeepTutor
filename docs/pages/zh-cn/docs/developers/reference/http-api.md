@@ -626,6 +626,7 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `GET` | `/api/mastery-paths/topics/{path_id}/prerequisite-candidates` |
 | `POST` | `/api/mastery-paths/topics/{path_id}/prerequisite-check` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/sources` |
+| `PUT` | `/api/mastery-paths/topics/{path_id}/archive` |
 | `GET` | `/api/mastery-paths/topics/{path_id}/review-settings` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/review-settings` |
 | `GET` | `/api/mastery-paths/review-strategies` |
@@ -870,6 +871,7 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `PUT` | `/api/question-notebook/practice/questions/{entry_id}` |
 | `GET` | `/api/question-notebook/practice/questions/{entry_id}` |
 | `POST` | `/api/question-notebook/practice/questions/{entry_id}/check` |
+| `POST` | `/api/question-notebook/practice/questions/{entry_id}/feedback` |
 | `POST` | `/api/question-notebook/practice/questions/{entry_id}/review` |
 | `POST` | `/api/question-notebook/practice/export` |
 | `GET` | `/api/question-notebook/practice/import/template` |
@@ -1292,6 +1294,8 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `PUT` | `/api/settings/page-customization/chat` |
 | `PUT` | `/api/settings/page-customization/learning` |
 | `GET` | `/api/settings/display` |
+| `GET` | `/api/settings/mastery` |
+| `PUT` | `/api/settings/mastery` |
 | `GET` | `/api/settings/user-profile` |
 | `PUT` | `/api/settings/user-profile` |
 | `PUT` | `/api/settings/ui` |

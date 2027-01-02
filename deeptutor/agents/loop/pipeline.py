@@ -2467,6 +2467,7 @@ class AgenticLoopPipeline:
             temperature=self._chat_temperature,
             model=self.model,
             max_tokens=max_tokens,
+            wire_api=self._client_config.wire_api,
             binding=self.binding,
             reasoning_effort=self.reasoning_effort,
             context_window=getattr(self.llm_config, "context_window", None),

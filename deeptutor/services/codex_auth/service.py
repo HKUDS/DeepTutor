@@ -1012,6 +1012,7 @@ class CodexOAuthService:
         reasoning_effort: str | None,
         *,
         enabled_reasoning_efforts: list[str] | None = None,
+        update_default: bool = False,
     ) -> dict[str, Any]:
         async with self._catalog_sync_lock:
 
@@ -1063,9 +1064,8 @@ class CodexOAuthService:
                         model["enabled_reasoning_efforts"] = list(
                             dict.fromkeys(enabled_reasoning_efforts)
                         )
-                        return
-                    # The legacy API explicitly selects a fixed default again.
-                    model.pop("enabled_reasoning_efforts", None)
+                        if not update_default and reasoning_effort is None:
+                            return
                     if reasoning_effort is None:
                         model.pop("reasoning_effort", None)
                     else:

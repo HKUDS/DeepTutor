@@ -32,6 +32,7 @@ DEFAULT_UI_SETTINGS: dict[str, Any] = {
     # When true, TTS verbalizes LaTeX (fractions, powers, Greek). Dollar
     # delimiters are stripped either way so the voice never says "dollar".
     "voice_math_speak": True,
+    "mastery_question_bank_sync": True,
     # Persona a new chat starts with (#3623); "" is Default (no persona).
     # Account-scoped like the rest of this file, so each user keeps their
     # own teacher voice without re-picking it on every new chat.
@@ -252,6 +253,11 @@ def get_enabled_optional_tools() -> list[str]:
     if allowed is not None:
         enabled = [name for name in enabled if name in allowed]
     return enabled
+
+
+def get_mastery_question_bank_sync() -> bool:
+    """Whether the current account automatically adds new Mastery questions."""
+    return get_ui_settings().get("mastery_question_bank_sync") is not False
 
 
 def atomic_update(

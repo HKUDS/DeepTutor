@@ -61,7 +61,6 @@ from deeptutor.agents.research.data_structures import (
 )
 from deeptutor.agents.research.utils.citation_manager import CitationManager
 from deeptutor.core.context import Attachment, UnifiedContext
-from deeptutor.core.reasoning_efforts import normalize_reasoning_effort
 from deeptutor.core.trace import (
     build_trace_metadata,
     derive_trace_metadata,
@@ -98,7 +97,7 @@ from deeptutor.services.llm import (
     get_llm_config,
     prepare_multimodal_messages,
 )
-from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT, THINKING_OFF_EFFORTS
+from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT, retry_effort_for
 from deeptutor.services.llm.structured_retry import payload_with_reasoning_retry
 from deeptutor.services.prompt import get_prompt_manager
 from deeptutor.services.prompt.language import append_language_directive
@@ -2367,15 +2366,13 @@ class ResearchPipeline:
         self, max_tokens: int, reasoning_effort: str | None = None
     ) -> dict[str, Any]:
         # A structured retry may lower thinking, but must not turn it back on.
-        if (
-            reasoning_effort == RETRY_REASONING_EFFORT
-            and normalize_reasoning_effort(self.reasoning_effort) in THINKING_OFF_EFFORTS
-        ):
-            reasoning_effort = None
+        if reasoning_effort == RETRY_REASONING_EFFORT:
+            reasoning_effort = retry_effort_for(self.reasoning_effort)
         return build_completion_kwargs(
             temperature=self._temperature,
             model=self.model,
             max_tokens=max_tokens,
+            wire_api=self.client_config.wire_api,
             binding=self.binding,
             reasoning_effort=reasoning_effort or self.reasoning_effort,
         )

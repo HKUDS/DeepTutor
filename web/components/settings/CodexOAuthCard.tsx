@@ -1,7 +1,7 @@
 "use client";
 
 import { useStagedSettings } from "@/features/settings/store/useStagedSettings";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, RefreshCw, ShieldCheck, Unplug } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -25,18 +25,28 @@ import {
   startCodexLogin,
   type CodexLoginStart,
   type CodexOAuthStatus,
-  type CodexReasoningModel,
+  type CodexReasoningSettings,
 } from "@/lib/codex-oauth";
 
 import { useSettings } from "@/features/settings/store/SettingsStore";
+
+type Edits = Record<string, CodexReasoningSettings>;
+const unchanged: Edits = {};
 
 export function CodexOAuthCard() {
   const { t } = useTranslation();
   const { catalogEditable, reloadSettings, hasUnsavedChanges, setToast } =
     useSettings();
-  const [liveEfforts, setLiveEfforts] = useState<Record<string, string | string[] | null>>({});
-  const [efforts, setEfforts] = useStagedSettings("codex-reasoning", liveEfforts, setLiveEfforts);
   const [status, setStatus] = useState<CodexOAuthStatus | null>(null);
+  const saved = useCallback((changes: SetStateAction<Edits>) => {
+    if (typeof changes !== "function") {
+      setStatus(current => current && ({
+        ...current,
+        models: current.models.map(model => ({ ...model, ...changes[model.model] })),
+      }));
+    }
+  }, []);
+  const [efforts, setEfforts] = useStagedSettings("codex-reasoning", unchanged, saved);
   const [pending, setPending] = useState(false);
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [pollTick, setPollTick] = useState(0);
@@ -52,7 +62,6 @@ export function CodexOAuthCard() {
 
   const recordStatus = useCallback((nextStatus: CodexOAuthStatus) => {
     setStatus(nextStatus);
-    setLiveEfforts(Object.fromEntries(nextStatus.models.map((model) => [model.model, model.enabled_reasoning_efforts ?? model.reasoning_effort ?? null])));
     const terminalOperation =
       nextStatus.operation_state === "completed" ||
       nextStatus.operation_state === "cancelled" ||
@@ -290,11 +299,9 @@ export function CodexOAuthCard() {
     }
   };
 
-  const enabledLevels = (model: CodexReasoningModel): string[] => {
-    const staged = efforts[model.model];
-    return Array.isArray(staged) ? staged :
-      (model.enabled_reasoning_efforts ?? model.supported_reasoning_levels.filter(level => VALID_REASONING_EFFORTS.has(level)));
-  };
+  const editReasoning = (model: string, change: CodexReasoningSettings) =>
+    setEfforts(current => ({ ...current, [model]: { ...current[model], ...change } }));
+
   const submitCallbackUrl = async () => {
     const pasted = callbackUrl.trim();
     if (!pasted) return;
@@ -387,17 +394,19 @@ export function CodexOAuthCard() {
                 <div className="mt-3 space-y-3">
                   {status.models.map((model) => {
                     if (!model.supported_reasoning_levels.length) return null;
+                    const edited = { ...model, ...efforts[model.model] };
                     return (
                       <fieldset key={model.model} disabled={pending}>
                         <legend className="mb-2 text-xs font-medium">{model.name}</legend>
                         <ReasoningLevelSettings binding="openai_codex" model={{
                           id: model.model, name: model.name, model: model.model,
-                          enabled_reasoning_efforts: enabledLevels(model),
+                          reasoning_effort: edited.reasoning_effort ?? "",
+                          enabled_reasoning_efforts: edited.enabled_reasoning_efforts ??
+                            model.supported_reasoning_levels.filter(level => VALID_REASONING_EFFORTS.has(level)),
                           codex_supported_reasoning_levels: model.supported_reasoning_levels,
                         }}
-                          onLevelsChange={(levels) =>
-                            setEfforts((current) => ({ ...current, [model.model]: levels }))
-                          }
+                          onDefaultChange={value => editReasoning(model.model, { reasoning_effort: value || null })}
+                          onLevelsChange={levels => editReasoning(model.model, { enabled_reasoning_efforts: levels })}
                         />
                       </fieldset>
                     );

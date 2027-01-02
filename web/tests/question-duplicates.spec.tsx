@@ -7,6 +7,7 @@ import * as api from '@/lib/practice-api'
 vi.mock('@/lib/practice-api', async original => ({
   ...(await original<typeof api>()),
   previewDuplicates: vi.fn(),
+  previewSimilar: vi.fn(),
   archiveDuplicates: vi.fn(),
   archivedDuplicates: vi.fn(),
   restoreDuplicate: vi.fn(),
@@ -80,4 +81,36 @@ it('requires a fresh review after a concurrent change', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
   await waitFor(() => expect(screen.getByRole('button', { name: 'Archive (0)' })).toBeDisabled())
   expect(api.previewDuplicates).toHaveBeenCalledTimes(2)
+})
+
+it('only embeds on request and confirms the chosen card against its peer without resending', async () => {
+  vi.mocked(api.previewDuplicates).mockResolvedValue([])
+  vi.mocked(api.previewSimilar).mockResolvedValue([
+    {
+      ...group,
+      similarity: 0.935,
+      cards: group.cards.map((card, i) => ({
+        ...card,
+        question: i ? 'Evaluate sine of zero.' : group.question,
+      })),
+    },
+  ])
+  vi.mocked(api.archiveDuplicates).mockResolvedValue({ archived: 1 })
+  render(<DuplicateReview scope={scope} onChanged={onChanged} onClose={vi.fn()} />)
+  const compare = await screen.findByRole('button', { name: 'Similar questions' })
+  expect(api.previewSimilar).not.toHaveBeenCalled()
+  fireEvent.click(compare)
+  expect(await screen.findByText('Evaluate sine of zero.')).toBeVisible()
+  expect(screen.getByText(group.question)).toBeVisible()
+  expect(screen.getByText(/Text similarity 94%/)).toBeVisible()
+  const [keep, other] = screen.getAllByRole('checkbox')
+  expect(other).not.toBeChecked()
+  fireEvent.click(other)
+  expect(keep).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Archive (1)' }))
+  expect(api.archiveDuplicates).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm (1)' }))
+  await screen.findByRole('button', { name: 'Similar questions' })
+  expect(api.archiveDuplicates).toHaveBeenCalledWith(scope, 'snapshot', [2], 1)
+  expect(api.previewSimilar).toHaveBeenCalledTimes(1)
 })

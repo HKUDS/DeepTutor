@@ -951,7 +951,9 @@ def resolve_llm_runtime_config(
     if conversation_reasoning and reasoning_effort:
         from deeptutor.services.llm.reasoning_params import conversation_levels
 
-        limits = conversation_levels(spec.name, resolved_model, responses=wire_api == "responses")
+        limits = conversation_levels(
+            spec.name, resolved_model, responses=wire_api == "responses", api_format=api_format
+        )
         # Existing toggles use "none" and "minimal" interchangeably for Off.
         if limits == ("minimal", "high") and reasoning_effort == "none" and enabled_efforts is None:
             reasoning_effort = "minimal"

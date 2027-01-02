@@ -840,6 +840,21 @@ def test_learner_shell_reads_stay_exactly_bounded(monkeypatch, method, path, rou
     assert error.value.status_code == 403
 
 
+def test_mastery_question_bank_setting_is_private_to_each_account(display_settings_http):
+    client, headers, _ = display_settings_http
+    path = "/api/settings/mastery"
+    assert client.get(path).status_code == 401
+    assert client.put(path, json={"mastery_question_bank_sync": False}).status_code == 401
+    assert client.get(path, headers=headers["alice"]).json() == {"mastery_question_bank_sync": True}
+    changed = client.put(path, headers=headers["alice"], json={"mastery_question_bank_sync": False})
+    assert changed.status_code == 200, changed.text
+    assert changed.json() == {"mastery_question_bank_sync": False}
+    assert client.get(path, headers=headers["bob"]).json() == {"mastery_question_bank_sync": True}
+    assert client.get(path, headers=headers["alice"]).json() == {
+        "mastery_question_bank_sync": False
+    }
+
+
 @pytest.mark.parametrize(
     "method,path,route_path",
     [

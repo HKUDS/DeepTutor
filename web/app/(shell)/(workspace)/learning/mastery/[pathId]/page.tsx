@@ -302,15 +302,19 @@ export default function MasteryTopicPage() {
     activity.refresh();
   };
 
-  const handleRetentionChange = async (desiredRetention: number) => {
+  const handleReviewSettings = async (
+    settings: { desired_retention: number } | { paused: boolean },
+  ) => {
     setRetentionBusy(true);
     setRetentionError(null);
     try {
-      const saved = await updateMasteryReviewSettings(pathId, desiredRetention);
+      const saved = await updateMasteryReviewSettings(pathId, settings);
       setTopic(saved);
       activity.refresh();
     } catch {
-      setRetentionError(t("Could not save review target. Try again."));
+      setRetentionError(
+        "paused" in settings ? t("Could not save.") : t("Could not save review target. Try again."),
+      );
     } finally {
       setRetentionBusy(false);
     }
@@ -574,7 +578,7 @@ export default function MasteryTopicPage() {
                     }}
                     className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--accent)]"
                   >
-                    <FolderInput className="h-3.5 w-3.5" /> {t("Move to…")}
+                    <FolderInput className="h-3.5 w-3.5" /> {t("Folders")}
                   </button>
                   <button
                     type="button"
@@ -848,7 +852,9 @@ export default function MasteryTopicPage() {
                 }
                 retentionBusy={retentionBusy}
                 retentionError={retentionError}
-                onRetentionChange={(value) => void handleRetentionChange(value)}
+                onRetentionChange={(value) => void handleReviewSettings({ desired_retention: value })}
+                paused={topic.review_settings?.paused}
+                onPauseChange={topic.metadata.status === "archived" ? undefined : (paused) => void handleReviewSettings({ paused })}
                 strategies={strategies}
                 selectedStrategyId={
                   topic.review_settings?.strategy?.template_id ?? ""

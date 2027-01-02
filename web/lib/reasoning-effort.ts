@@ -125,7 +125,8 @@ export function nativeEffortLevels(
   if (responses) return [...VALID_REASONING_EFFORTS].filter(level => level !== "none");
   if (isMinimaxM3(provider, name)) return ["none", "high"];
   if (isQwenInstruct(name)) return [];
-  if (includesAny(name, QWEN_THINKING) || (provider === "custom" && name.includes("deepseek-r1"))) {
+  if (isAnthropic(provider)) return STD_LEVELS;
+  if (provider === "siliconflow" || includesAny(name, QWEN_THINKING) || (provider === "custom" && name.includes("deepseek-r1"))) {
     return ["minimal", "high"];
   }
   return undefined;
@@ -581,6 +582,14 @@ export function resolveReasoningControl(
 ): ReasoningControlMode {
   if (!option || option.declared_reasoning === false) {
     return NONE_CONTROL;
+  }
+
+  if (option.responses && !option.reasoning_control && !Array.isArray(option.enabled_reasoning_efforts)) {
+    const limits = nativeEffortLevels(option.provider, option.model, true);
+    if (limits) {
+      const inferred = resolveReasoningControl({ ...option, responses: false });
+      return toLevelsControl(controlValues(inferred).filter(level => limits.includes(level)));
+    }
   }
 
   // Explicit user-selected levels override inferred defaults, but never a

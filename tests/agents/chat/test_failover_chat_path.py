@@ -143,7 +143,7 @@ async def test_native_tool_retry_does_not_send_empty_effort_to_raw_backup() -> N
     retry = without_reasoning_effort({"tools": tools, "reasoning_effort": "high"}, client=client)
     assert retry and retry["reasoning_effort"] == ""
     assert client.advance() is backup
-    await client.chat.completions.create(**retry)
+    await client.chat.completions.create(**retry, deeptutor_session_id="primary-only")
     create.assert_awaited_once_with(tools=tools)
 
 

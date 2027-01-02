@@ -682,6 +682,8 @@ _LEARNER_KB_READ_ROUTES = frozenset(
 _PERSONAL_PAGE_ROUTES = frozenset(
     {
         ("GET", "/api/settings/display"),
+        ("GET", "/api/settings/mastery"),
+        ("PUT", "/api/settings/mastery"),
         ("GET", "/api/settings/page-customization"),
         ("PUT", "/api/settings/page-customization/chat"),
         ("PUT", "/api/settings/page-customization/learning"),
@@ -825,8 +827,8 @@ async def require_learning_surface(
     # Registration changes still require chat access and the route's own checks.
     if request.method == "GET" and route_path == "/api/settings/workspace/registrations":
         return
-    # Personal presentation does not grant a learning surface. Any authenticated
-    # learner may read typography and customize these pages, including reading-only accounts.
+    # Personal preferences does not grant a learning surface. Any authenticated
+    # learner may manage these settings, including reading-only accounts.
     if (request.method, route_path) in _PERSONAL_PAGE_ROUTES:
         return
     # The workspace shell reads belong to no learning surface, so they are

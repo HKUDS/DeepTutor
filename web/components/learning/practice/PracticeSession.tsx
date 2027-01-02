@@ -1,5 +1,6 @@
 'use client'
 
+import { ReviewFeedback } from './ReviewFeedback'
 import Markdown from '@/components/common/MarkdownRenderer'
 import { practiceMarkdown } from '@/lib/practice-content'
 import { PRACTICE_SOLVE_PARAM, stagePracticeSolve } from '@/lib/practice-solve-handoff'
@@ -410,6 +411,16 @@ function PracticeTurn({
                   )}
                 </div>
               </div>
+              {question && correct === null && !choices.length && answer.trim() && entry.correct_answer?.trim() &&
+                entry.source === 'mastery_path' && entry.mastery_path_id &&
+                entry.assessment_type === 'quiz' && entry.result !== 'voided' && !conflict && (
+                  <ReviewFeedback
+                    id={id}
+                    version={question.state.version}
+                    answer={answer}
+                    workspaceId={workspaceId}
+                  />
+                )}
               {correct !== null ? (
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <p className="text-xs text-muted-foreground">

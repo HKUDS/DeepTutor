@@ -609,7 +609,8 @@ async def test_question_support_must_quote_real_evidence(service, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_question_support_retries_a_mismatched_quote(service, monkeypatch):
+@pytest.mark.parametrize("failure", ["mismatch", "bare", "repeated"])
+async def test_question_support_retries_a_mismatched_quote(service, monkeypatch, failure):
     from deeptutor.learning import lesson_evidence
     from deeptutor.learning import semantic_assessment as semantic
 
@@ -622,11 +623,19 @@ async def test_question_support_retries_a_mismatched_quote(service, monkeypatch)
     async def request(config, instruction, *args, trailing=None, **kwargs):
         instructions.append(instruction)
         notes.append(trailing)
+        if failure == "repeated" or (failure == "bare" and len(instructions) == 1):
+            return supported_source_decision(citations=[source])
         quote = "alpha comes first" if len(instructions) == 1 else source
         return supported_source_decision(quote)
 
     monkeypatch.setattr(semantic, "_request", request)
     question = leaf()
+    if failure == "repeated":
+        with pytest.raises(semantic.SourceQuoteMismatch):
+            await semantic.bind_question(service.store, progress, question)
+        assert len(instructions) == 2
+        assert "assessment_contract" not in question.source_evidence
+        return
     await semantic.bind_question(service.store, progress, question)
     assert len(instructions) == 2
     assert instructions[0] == instructions[1]
@@ -1156,3 +1165,21 @@ async def test_final_qualitative_grade_without_reference_is_not_saved(monkeypatc
         await semantic.judge_answers(
             None, [{"question_id": "objective", "assessment_type": "qualitative"}]
         )
+
+
+@pytest.mark.asyncio
+async def test_citation_correction_is_measured_as_verification_not_grading(monkeypatch):
+    from deeptutor.learning import lesson_evidence
+    from deeptutor.learning import semantic_assessment as semantic
+    from deeptutor.services.llm.metrics import CallMeasurement
+
+    seen = []
+
+    async def capture(config, **kwargs):
+        seen.append((CallMeasurement().stage, kwargs.get("temperature")))
+        return {}
+
+    monkeypatch.setattr(lesson_evidence, "_complete_json", capture)
+    await semantic._request(object(), "check", {}, trailing="correct the citations")
+    await semantic._request(object(), "grade", [], stage="grading", trailing="answer")
+    assert seen == [("question_check", 0), ("grading", None)]

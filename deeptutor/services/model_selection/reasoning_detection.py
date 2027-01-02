@@ -18,6 +18,7 @@ from deeptutor.services.llm.config import LLMConfig
 from deeptutor.services.llm.openai_http_client import disable_ssl_verify_enabled
 from deeptutor.services.llm.reasoning_params import (
     build_openai_compatible_reasoning_kwargs,
+    control_levels,
     conversation_levels,
     resolve_reasoning_control,
 )
@@ -156,6 +157,7 @@ def compatible_reasoning_levels(config: LLMConfig, levels: list[str] | None) -> 
     limits = conversation_levels(
         config.binding,
         config.model,
+        api_format=config.api_format,
         responses=config.api_format == "openai_responses" or config.wire_api == "responses",
     )
     if limits == ("none", "high") and "adaptive" in levels:
@@ -191,12 +193,7 @@ def _recommended_levels(config: LLMConfig, model: Mapping[str, Any]) -> list[str
     capabilities = model.get("capabilities")
     declared = capabilities.get("reasoning") if isinstance(capabilities, Mapping) else None
     control = resolve_reasoning_control(spec.name, config.model, declared_reasoning=declared)
-    if control["mode"] == "levels":
-        levels = control["levels"]
-    elif control["mode"] == "toggle":
-        levels = [control["off_value"], control["on_value"]]
-    else:
-        return None
+    levels = control_levels(control)
     if config.api_format == "openai_responses" or config.wire_api == "responses":
         levels = compatible_reasoning_levels(config, levels) or []
     return levels or None

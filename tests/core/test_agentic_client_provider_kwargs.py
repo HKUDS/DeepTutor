@@ -1138,3 +1138,29 @@ async def test_responses_preserves_turn_effort_across_binary_chat_mapping(monkey
         assert seen == ["low", "medium", "high", ""]
     finally:
         await agentic_client.close_agentic_client_pool()
+
+
+@pytest.mark.parametrize(
+    "binding,model", [("custom", "qwen3-test"), ("openrouter", "z-ai/glm-5.4")]
+)
+def test_responses_repair_keeps_per_call_effort(binding, model):
+    from deeptutor.agents.question.pipeline import QuestionPipeline
+    from deeptutor.agents.research.pipeline import ResearchPipeline
+
+    step = SimpleNamespace(
+        binding=binding,
+        model=model,
+        reasoning_effort="high",
+        _temperature=0.5,
+        client_config=LLMClientConfig(
+            binding=binding,
+            model=model,
+            api_key="fixture",
+            base_url="https://example.test",
+            wire_api="responses",
+        ),
+    )
+    for pipeline in (QuestionPipeline, ResearchPipeline):
+        request = pipeline._completion_kwargs(step, 64, "low")
+        assert request.get("reasoning_effort") == "low"
+        assert "extra_body" not in request

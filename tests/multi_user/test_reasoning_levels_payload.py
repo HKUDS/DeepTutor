@@ -141,3 +141,28 @@ def test_enabled_levels_keep_admin_omission_contract(tmp_path, monkeypatch, enab
         else:
             assert row["enabled_reasoning_efforts"] == enabled
     assert "reasoning_effort" not in allowed["options"][0]
+
+
+def test_explicit_auto_overrides_stale_legacy_responses():
+    from deeptutor.services.model_selection.llm import uses_responses
+
+    assert uses_responses({"wire_api": "responses"})
+    assert not uses_responses({"api_format": "auto", "wire_api": "responses"})
+
+
+@pytest.mark.parametrize("binding", ["anthropic", "custom"])
+def test_messages_budget_limits_advertised_levels_before_selection(tmp_path, monkeypatch, binding):
+    model = {
+        "id": "sonnet",
+        "name": "Sonnet",
+        "model": "claude-sonnet-4-6",
+        "codex_supported_reasoning_levels": ["low", "high", "xhigh", "max"],
+    }
+    catalog = _catalog([model])
+    catalog["services"]["llm"]["profiles"][0].update(binding=binding, api_format="anthropic")
+    _, allowed = _run(tmp_path, monkeypatch, catalog, _grant(["sonnet"]))
+    for result in (list_llm_options(catalog), allowed):
+        assert result["options"][0]["reasoning_control"] == {
+            "mode": "levels",
+            "levels": ["low", "high"],
+        }
