@@ -12,6 +12,7 @@ ones. Exdates and override rows refer to instances by this key.
 
 from __future__ import annotations
 
+from calendar import monthrange
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
@@ -189,6 +190,43 @@ def shift_weekdays(rule_text: str, days: int) -> str:
         if all(0 < item + days <= 31 and item > 0 for item in values):
             parts["BYMONTHDAY"] = ",".join(str(item + days) for item in values)
     return format_rule(parts)
+
+
+def move_monthly_weekday(
+    rule_text: str, *, first: date, origin: date, target: date
+) -> tuple[str, date] | None:
+    """Move an "nth weekday of the month" series when ``origin`` is dropped on ``target``.
+
+    The day after the first Monday is not always the first Tuesday, so the
+    position comes from ``target`` and the series' ``first`` day follows the new
+    rule in its own month. Returns the rule and that day, or None when the rule
+    has another shape or the day is unchanged.
+    """
+    parts = parse_rule(rule_text)
+    match = re.fullmatch(r"([+-]?\d{1,2})(MO|TU|WE|TH|FR|SA|SU)", parts.get("BYDAY", ""))
+    if (
+        match is None
+        or origin == target
+        or parts["FREQ"] != "MONTHLY"
+        or not parts.keys() <= {"FREQ", "INTERVAL", "COUNT", "UNTIL", "WKST", "BYDAY"}
+    ):
+        return None
+    position = (target.day - 1) // 7 + 1
+    is_last = (target + timedelta(days=7)).month != target.month
+    # Only some months have a fifth weekday; the editor calls it the last one too.
+    if position == 5 or (is_last and int(match.group(1)) == -1):
+        position = -1
+    parts["BYDAY"] = f"{position}{_WEEKDAYS[target.weekday()]}"
+    months = (target.year - origin.year) * 12 + target.month - origin.month
+    year, month = divmod(first.year * 12 + first.month - 1 + months, 12)
+    weekday = target.weekday()
+    if position == -1:
+        last = date(year, month + 1, monthrange(year, month + 1)[1])
+        day = last - timedelta(days=(last.weekday() - weekday) % 7)
+    else:
+        opening = date(year, month + 1, 1)
+        day = opening + timedelta(days=(weekday - opening.weekday()) % 7 + 7 * (position - 1))
+    return format_rule(parts), day
 
 
 # ── Timing ───────────────────────────────────────────────────────────────────
