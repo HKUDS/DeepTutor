@@ -953,9 +953,19 @@ def _document_matcher(
             ref_info.metadata if isinstance(getattr(ref_info, "metadata", None), dict) else {}
         )
         effective = {**ref_meta, **meta}
-        key = effective.get("document_key") or effective.get("file_path")
+        document_key = effective.get("document_key")
+        key = document_key or effective.get("file_path")
         if key:
-            return isinstance(key, str) and _prune_key(key, raw_resolved) == target_rel
+            if not isinstance(key, str):
+                return False
+            # Loaders can store cwd-relative file paths. Document keys are already raw-relative.
+            if not document_key:
+                location = Path(key).absolute()
+                if ".." in location.parts:
+                    location = location.resolve()
+                if location.is_relative_to(raw_resolved):
+                    return location.relative_to(raw_resolved).as_posix() == target_rel
+            return _prune_key(key, raw_resolved) == target_rel
         return "/" not in target_rel and str(effective.get("file_name") or "") == target_rel
 
     return target_rel, matches

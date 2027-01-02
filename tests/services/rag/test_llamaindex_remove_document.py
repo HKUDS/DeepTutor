@@ -331,9 +331,13 @@ async def test_remove_document_validation_failure_and_unsupported_fallbacks(
 
 
 def _seed_api_kb(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, files: dict[str, tuple[str, str]]
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    files: dict[str, tuple[str, str]],
+    *,
+    base_dir: Path | None = None,
 ) -> tuple[FastAPI, Path]:
-    base_dir = tmp_path / "kbs"
+    base_dir = base_dir or tmp_path / "kbs"
     manager = KnowledgeBaseManager(base_dir=str(base_dir))
     monkeypatch.setattr(knowledge_router, "get_kb_manager", lambda: manager)
     monkeypatch.setattr("deeptutor.services.pocketbase_client.is_pocketbase_enabled", lambda: False)
@@ -709,40 +713,101 @@ async def test_remove_document_fallback_filename_preserves_leading_whitespace(
     ) == {surviving_id}
 
 
-def test_delete_kb_file_api_publish_failure_without_file_hashes_returns_was_indexed_true(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    app, kb_dir = _seed_api_kb(
-        monkeypatch,
-        tmp_path,
-        {"keep.md": ("n-keep", "alpha kept doc"), "delete_me.md": ("n-del", "beta deleted doc")},
-    )
-    # Simulate an indexed KB whose metadata.json has no file_hashes record.
-    (kb_dir / "metadata.json").write_text("{}", encoding="utf-8")
+@pytest.mark.parametrize("another_file,with_hashes", [(False, True), (True, True), (True, False)])
+def test_publish_failure_preserves_raw_and_allows_retry(
+    monkeypatch, tmp_path, another_file, with_hashes
+):
+    files = {"a.md": ("a", "alpha")}
+    if another_file:
+        files["b.md"] = ("b", "beta")
+    app, kb_dir = _seed_api_kb(monkeypatch, tmp_path, files)
+    url = "/api/knowledge-bases/kb/files/"
+    raw = kb_dir / "raw/a.md"
+    metadata = kb_dir / "metadata.json"
+    if not with_hashes:
+        metadata.write_text("{}", encoding="utf-8")
+    before = json.loads(metadata.read_bytes())
+    attempted = False
 
-    def _fail_publish(*_args: Any, **_kwargs: Any) -> None:
+    def reject_write(*args, **kwargs):
+        raise OSError("disk full")
+
+    def fail_publish(*args, **kwargs):
+        nonlocal attempted
+        attempted = True
+        # The same disk cannot accept a second JSON write during rollback.
+        patch.setattr("deeptutor.services.file_io._sync_to_disk", reject_write)
         raise OSError("simulated meta.json write failure")
 
-    monkeypatch.setattr(
-        "deeptutor.services.rag.pipelines.llamaindex.pipeline.write_version_meta",
-        _fail_publish,
-    )
+    with TestClient(app, raise_server_exceptions=False) as client:
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                "deeptutor.services.rag.pipelines.llamaindex.pipeline.write_version_meta",
+                fail_publish,
+            )
+            assert client.delete(url + "a.md").status_code == 500
+        assert attempted
+        assert raw.read_text() == "alpha" and not list(kb_dir.glob(".deleting-*"))
+        assert json.loads(metadata.read_bytes()) == before
+        assert not (kb_dir / "version-2").exists()
+        active = resolve_storage_dir_for_read(kb_dir, _SIG)
+        assert active == kb_dir / "version-1"
+        reloaded = vector_store.load_index(active, embed_model=_DeterministicEmbed())
+        hits = retrievers.build_retriever(
+            reloaded, active, top_k=1, config=RetrievalConfig(profile=VECTOR_PROFILE)
+        ).retrieve("alpha")
+        assert [h.node.node_id for h in hits] == ["a"]
 
-    with TestClient(app) as client:
-        first = client.delete("/api/knowledge-bases/kb/files/delete_me.md")
-        retry = client.delete("/api/knowledge-bases/kb/files/delete_me.md")
+        if another_file:
+            second = client.delete(url + "b.md")
+            assert second.status_code == 200 and second.json()["was_indexed"] is False
+            assert raw.exists() and not (kb_dir / "raw/b.md").exists()
+            storage_module.clear_index_cache()
+            active = resolve_storage_dir_for_read(kb_dir, _SIG)
+            assert active == kb_dir / "version-2"
+            kept = vector_store.load_index(active, embed_model=_DeterministicEmbed())
+            assert set(kept.docstore.docs) == {"a"} and kept.vector_store.client.ntotal == 1
 
-    assert first.status_code == 200
-    assert first.json() == {"status": "ok", "path": "delete_me.md", "was_indexed": True}
-    assert retry.status_code == 404
-    assert not (kb_dir / "version-2").exists()
+        retry = client.delete(url + "a.md")
+    assert retry.status_code == 200 and retry.json()["was_indexed"] is False
+    assert not raw.exists() and not list(kb_dir.glob(".deleting-*"))
+    assert json.loads(metadata.read_bytes()) == ({"file_hashes": {}} if with_hashes else {})
+    storage_module.clear_index_cache()
     active = resolve_storage_dir_for_read(kb_dir, _SIG)
-    assert active is not None and active.name == "version-1"
-    reloaded = vector_store.load_index(active, embed_model=_DeterministicEmbed())
-    hits = retrievers.build_retriever(
-        reloaded, active, top_k=1, config=RetrievalConfig(profile=VECTOR_PROFILE)
-    ).retrieve("beta deleted doc")
-    assert [h.node.node_id for h in hits] == ["n-del"]
+    assert active == kb_dir / ("version-3" if another_file else "version-2")
+    empty = vector_store.load_index(active, embed_model=_DeterministicEmbed())
+    assert empty.vector_store.client.ntotal == 0 and empty.docstore.docs == {}
+    assert not (active / retrievers.BM25_PERSIST_DIRNAME).exists()
+
+
+def test_pending_cleanup_failure_after_publish_still_removes_assets(monkeypatch, tmp_path):
+    from deeptutor.services.rag.visual_assets import VisualAssetStore
+    from tests.knowledge.test_visual_asset_cleanup import _publish_figure
+
+    app, kb_dir = _seed_api_kb(monkeypatch, tmp_path, {"only.md": ("only", "alpha")})
+    raw = kb_dir / "raw/only.md"
+    figure = _publish_figure(kb_dir, raw, tag="only")
+    source = raw.stat()
+    unlink = os.unlink
+    blocked = []
+
+    def refuse_source_cleanup(path, *, dir_fd=None):
+        try:
+            current = os.stat(path, dir_fd=dir_fd)
+        except FileNotFoundError:
+            return unlink(path, dir_fd=dir_fd)
+        if os.path.samestat(current, source):
+            blocked.append(path)
+            raise PermissionError("pending source locked")
+        return unlink(path, dir_fd=dir_fd)
+
+    with TestClient(app, raise_server_exceptions=False) as client, monkeypatch.context() as patch:
+        patch.setattr(os, "unlink", refuse_source_cleanup)
+        response = client.delete("/api/knowledge-bases/kb/files/only.md")
+    assert blocked and response.status_code == 200
+    assert response.json()["was_indexed"] is False and not raw.exists()
+    assert figure not in VisualAssetStore(kb_dir).records()
+    assert resolve_storage_dir_for_read(kb_dir, _SIG) == kb_dir / "version-2"
 
 
 @pytest.mark.asyncio
@@ -968,9 +1033,21 @@ def test_delete_and_indexing_run_exclude_each_other_through_publication(monkeypa
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX permits literal backslashes in filenames")
-@pytest.mark.parametrize("case", ["nested", "literal", "absolute-lookalike"])
+@pytest.mark.parametrize(
+    "case", ["nested", "literal", "absolute-lookalike", "cwd-relative", "parent-relative"]
+)
 def test_delete_preserves_distinct_posix_paths(monkeypatch, tmp_path, case):
-    if case == "absolute-lookalike":
+    base_dir = None
+    if case in {"cwd-relative", "parent-relative"}:
+        base_dir = Path("data/knowledge_bases")
+        if case == "parent-relative":
+            (tmp_path / "worker").mkdir()
+            monkeypatch.chdir(tmp_path / "worker")
+            base_dir = Path("..") / base_dir
+        else:
+            monkeypatch.chdir(tmp_path)
+        drop, keep = "a.md", "data/knowledge_bases/kb/raw/a.md"
+    elif case == "absolute-lookalike":
         root = (tmp_path / "kbs/kb/raw").resolve()
         drop, keep = (root / "a.md").as_posix().lstrip("/"), "a.md"
     else:
@@ -978,7 +1055,10 @@ def test_delete_preserves_distinct_posix_paths(monkeypatch, tmp_path, case):
         if case == "literal":
             drop, keep = keep, drop
     app, kb_dir = _seed_api_kb(
-        monkeypatch, tmp_path, {drop: ("drop", "beta deleted"), keep: ("keep", "alpha kept")}
+        monkeypatch,
+        tmp_path,
+        {drop: ("drop", "beta deleted"), keep: ("keep", "alpha kept")},
+        base_dir=base_dir,
     )
     pages = [{"document_key": key, "page_index": 0} for key in (drop, keep)]
     (kb_dir / "version-1/source_pages.json").write_text(json.dumps({"pages": pages}))

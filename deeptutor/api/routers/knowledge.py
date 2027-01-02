@@ -4405,26 +4405,13 @@ def _delete_kb_file_locked(
                     ) from exc
 
             try:
-                removal = remove_raw_document(kb_dir, target)
-                vectors_removed = False
-                if staged_prune is not None:
-                    try:
-                        staged_prune.commit()
-                        vectors_removed = True
-                    except Exception as exc:
-                        logger.warning(
-                            "Removed raw file '%s' from KB '%s' but failed to publish pruned index; "
-                            "preserving previous index version for re-index: %s",
-                            removal.rel_path,
-                            kb_name,
-                            exc,
-                        )
+                removal = remove_raw_document(
+                    kb_dir, target, publish=staged_prune.commit if staged_prune else None
+                )
                 return {
                     "status": "ok",
                     "path": removal.rel_path,
-                    "was_indexed": (
-                        (staged_prune is not None or removal.was_indexed) and not vectors_removed
-                    ),
+                    "was_indexed": staged_prune is None and removal.was_indexed,
                 }
             finally:
                 if staged_prune is not None:

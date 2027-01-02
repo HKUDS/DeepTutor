@@ -901,10 +901,8 @@ class LlamaIndexPipeline:
     ) -> StagedDocumentRemoval | None:
         """Build and validate an unpublished pruned FAISS candidate without publishing it.
 
-        Callers that also remove raw files on disk can delete the raw file while
-        the candidate is still unpublished, then call ``commit()`` to publish
-        ``meta.json`` (or ``abort()`` if raw deletion fails) so the raw directory
-        and published index never diverge.
+        Keep the raw document recoverable until commit succeeds. Abort the
+        candidate if removing the raw document fails.
         """
         from . import vector_store
 
