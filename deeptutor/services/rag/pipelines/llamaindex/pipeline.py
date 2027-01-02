@@ -529,8 +529,7 @@ class LlamaIndexPipeline:
         try:
             loop = asyncio.get_running_loop()
             top_k = kwargs.get("top_k") or default_top_k()
-            # Plain-text nodes carry no document_key; the scoped matcher also
-            # needs the raw root to recognise them by location (#2374).
+            # Older text nodes may only carry a file_path (#2374).
             scope_kwargs = (
                 {"document_keys": document_keys, "raw_root": kb_dir / "raw"}
                 if document_keys is not None
@@ -586,6 +585,7 @@ class LlamaIndexPipeline:
         for i, node in enumerate(nodes):
             context_parts.append(node.node.text)
             meta = node.node.metadata or {}
+            key = meta.get("document_key")
             page = meta.get("page_label")
             if page is None or (isinstance(page, str) and not page.strip()):
                 page = meta.get("page", "")
@@ -593,13 +593,13 @@ class LlamaIndexPipeline:
                 {
                     "title": meta.get("file_name", meta.get("title", f"Document {i + 1}")),
                     "content": node.node.text[:200],
-                    "source": meta.get("file_path", meta.get("file_name", "")),
+                    "source": key or meta.get("file_path", meta.get("file_name", "")),
                     "page": page,
                     "chunk_id": node.node.node_id or str(i),
                     "score": round(node.score, 4) if node.score is not None else "",
+                    **({"document_key": key} if key else {}),
                     **(
                         {
-                            "document_key": meta["document_key"],
                             "source_digest": meta.get("source_digest", ""),
                             "source_schema_version": meta.get("source_schema_version", 0),
                             "page_index": meta.get("page_index"),
@@ -609,7 +609,7 @@ class LlamaIndexPipeline:
                             "visual_status": meta.get("visual_status", "unknown"),
                             "evidence_text": node.node.text[:6000],
                         }
-                        if meta.get("document_key")
+                        if key and meta.get("source_schema_version")
                         else {}
                     ),
                     **(

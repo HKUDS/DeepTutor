@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -101,6 +102,7 @@ def _seed_kb(
     nodes: list[Any],
     raw_files: dict[str, str],
     *,
+    load_files: bool = False,
     index_config: VectorIndexConfig | None = None,
     use_simple: bool = False,
     source_pages: list[dict[str, Any]] | None = None,
@@ -111,6 +113,15 @@ def _seed_kb(
         path = kb_dir / "raw" / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
+
+    if load_files:
+        from deeptutor.services.rag.pipelines.llamaindex.ingestion import documents_to_nodes
+
+        ids = {node.metadata["file_path"]: node.node_id for node in nodes}
+        loader = _pipeline(base_dir).document_loader
+        nodes = documents_to_nodes(asyncio.run(loader.load(list(ids), kb_dir=kb_dir)))
+        for node in nodes:
+            node.id_ = ids[node.metadata["file_path"]]
 
     embed = _DeterministicEmbed()
     for node in nodes:
@@ -336,9 +347,11 @@ def _seed_api_kb(
     files: dict[str, tuple[str, str]],
     *,
     base_dir: Path | None = None,
+    node_paths: dict[str, str] | None = None,
+    load_files: bool = False,
 ) -> tuple[FastAPI, Path]:
     base_dir = base_dir or tmp_path / "kbs"
-    manager = KnowledgeBaseManager(base_dir=str(base_dir))
+    manager = KnowledgeBaseManager(base_dir=str(base_dir.resolve()))
     monkeypatch.setattr(knowledge_router, "get_kb_manager", lambda: manager)
     monkeypatch.setattr("deeptutor.services.pocketbase_client.is_pocketbase_enabled", lambda: False)
     for target in (
@@ -348,11 +361,16 @@ def _seed_api_kb(
         monkeypatch.setattr(target, lambda: _SIG)
 
     kb_dir = base_dir / "kb"
+    nodes = [_text_node(kb_dir, rel, nid, txt) for rel, (nid, txt) in files.items()]
+    for node in nodes:
+        if node_paths and node.node_id in node_paths:
+            node.metadata["file_path"] = node_paths[node.node_id]
     _seed_kb(
         base_dir,
         "kb",
-        [_text_node(kb_dir, rel, nid, txt) for rel, (nid, txt) in files.items()],
+        nodes,
         {rel: txt for rel, (_, txt) in files.items()},
+        load_files=load_files,
     )
     (kb_dir / "metadata.json").write_text(
         json.dumps({"file_hashes": {rel: f"h-{nid}" for rel, (nid, _) in files.items()}}),
@@ -810,9 +828,23 @@ def test_pending_cleanup_failure_after_publish_still_removes_assets(monkeypatch,
     assert resolve_storage_dir_for_read(kb_dir, _SIG) == kb_dir / "version-2"
 
 
+@pytest.fixture
+def offline_embeddings(monkeypatch):
+    async def offline(*_args, **_kwargs):
+        pass
+
+    monkeypatch.setattr(LlamaIndexPipeline, "_configure_settings_async", offline)
+    monkeypatch.setattr(LlamaIndexPipeline, "_verify_embedding_connectivity", offline)
+    for module in ("embedding_adapter", "ingestion"):
+        monkeypatch.setattr(
+            f"deeptutor.services.rag.pipelines.llamaindex.{module}.current_embedding",
+            _DeterministicEmbed,
+        )
+
+
 @pytest.mark.asyncio
 async def test_remove_document_preserves_source_indexing_params_across_delete_then_append(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    offline_embeddings, tmp_path: Path
 ) -> None:
     """Pruned versions inherit source indexing_params.json so later appends keep chunk/parser rules."""
     from deeptutor.services.rag.pipelines.llamaindex.indexing_params import (
@@ -826,20 +858,6 @@ async def test_remove_document_preserves_source_indexing_params_across_delete_th
     long_markdown = "\n\n".join(
         f"Section {i}: alpha calculus theorem proof with detailed derivation steps " * 6
         for i in range(12)
-    )
-
-    async def _noop_async(*_args: Any, **_kwargs: Any) -> None:
-        return None
-
-    monkeypatch.setattr(LlamaIndexPipeline, "_configure_settings_async", _noop_async)
-    monkeypatch.setattr(LlamaIndexPipeline, "_verify_embedding_connectivity", _noop_async)
-    monkeypatch.setattr(
-        "deeptutor.services.rag.pipelines.llamaindex.embedding_adapter.current_embedding",
-        lambda: _DeterministicEmbed(),
-    )
-    monkeypatch.setattr(
-        "deeptutor.services.rag.pipelines.llamaindex.ingestion.current_embedding",
-        lambda: _DeterministicEmbed(),
     )
 
     # Seed two identical KBs with custom published indexing_params.json:
@@ -920,7 +938,9 @@ async def test_remove_document_preserves_source_indexing_params_across_delete_th
 
 
 @pytest.mark.parametrize("stage", ["load", "insert"])
-def test_upload_and_delete_share_ownership_through_index_publication(monkeypatch, tmp_path, stage):
+def test_upload_and_delete_share_ownership_through_index_publication(
+    monkeypatch, tmp_path, stage, offline_embeddings
+):
     app, kb_dir = _seed_api_kb(
         monkeypatch,
         tmp_path,
@@ -930,17 +950,7 @@ def test_upload_and_delete_share_ownership_through_index_publication(monkeypatch
         },
     )
 
-    async def offline(*_args, **_kwargs):
-        pass
-
     monkeypatch.setattr(knowledge_router, "_assert_provider_ready", lambda *_: None)
-    monkeypatch.setattr(LlamaIndexPipeline, "_configure_settings_async", offline)
-    monkeypatch.setattr(LlamaIndexPipeline, "_verify_embedding_connectivity", offline)
-    for module in ("embedding_adapter", "ingestion"):
-        monkeypatch.setattr(
-            f"deeptutor.services.rag.pipelines.llamaindex.{module}.current_embedding",
-            _DeterministicEmbed,
-        )
     conflicts = []
     url = "/api/knowledge-bases/kb/files/drop.md"
 
@@ -1034,9 +1044,10 @@ def test_delete_and_indexing_run_exclude_each_other_through_publication(monkeypa
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX permits literal backslashes in filenames")
 @pytest.mark.parametrize(
-    "case", ["nested", "literal", "absolute-lookalike", "cwd-relative", "parent-relative"]
+    "case",
+    ["nested", "literal", "absolute-lookalike", "cwd-relative", "parent-relative", "symlink"],
 )
-def test_delete_preserves_distinct_posix_paths(monkeypatch, tmp_path, case):
+def test_delete_preserves_distinct_posix_paths(monkeypatch, tmp_path, case, offline_embeddings):
     base_dir = None
     if case in {"cwd-relative", "parent-relative"}:
         base_dir = Path("data/knowledge_bases")
@@ -1047,6 +1058,11 @@ def test_delete_preserves_distinct_posix_paths(monkeypatch, tmp_path, case):
         else:
             monkeypatch.chdir(tmp_path)
         drop, keep = "a.md", "data/knowledge_bases/kb/raw/a.md"
+    elif case == "symlink":
+        (tmp_path / "real").mkdir()
+        base_dir = tmp_path / "link"
+        base_dir.symlink_to(tmp_path / "real", target_is_directory=True)
+        drop, keep = "drop.md", "keep.md"
     elif case == "absolute-lookalike":
         root = (tmp_path / "kbs/kb/raw").resolve()
         drop, keep = (root / "a.md").as_posix().lstrip("/"), "a.md"
@@ -1059,6 +1075,7 @@ def test_delete_preserves_distinct_posix_paths(monkeypatch, tmp_path, case):
         tmp_path,
         {drop: ("drop", "beta deleted"), keep: ("keep", "alpha kept")},
         base_dir=base_dir,
+        load_files=case in {"cwd-relative", "parent-relative"},
     )
     pages = [{"document_key": key, "page_index": 0} for key in (drop, keep)]
     (kb_dir / "version-1/source_pages.json").write_text(json.dumps({"pages": pages}))
@@ -1079,3 +1096,81 @@ def test_delete_preserves_distinct_posix_paths(monkeypatch, tmp_path, case):
         assert retrievers.has_complete_bm25_sidecar(index, active)
         bm25 = retrievers.build_bm25_retriever(index, active, top_k=1)
         assert {row["node_id"] for row in bm25.corpus} == {"keep"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("symlink", [False, True])
+async def test_delete_after_reopening_from_another_directory(
+    monkeypatch, tmp_path, offline_embeddings, symlink
+):
+    monkeypatch.chdir(tmp_path)
+    base = Path("data/knowledge_bases")
+    if symlink:
+        base = tmp_path / base
+        base.parent.mkdir()
+        (tmp_path / "storage").mkdir()
+        base.symlink_to(tmp_path / "storage", target_is_directory=True)
+    # A legacy node with a relative file_path must not block deletion of a different source.
+    app, kb = _seed_api_kb(monkeypatch, tmp_path, {"other.md": ("other", "delta")}, base_dir=base)
+    kb = kb.resolve()
+    # The nested filename looks exactly like the loader's relative path to the root file.
+    drop = "drop.md" if symlink else "data/knowledge_bases/kb/raw/a.md"
+    keep = "a.md"
+    raw = base / "kb/raw"
+    (raw / drop).parent.mkdir(parents=True, exist_ok=True)
+    (raw / drop).write_text("beta delete")
+    (raw / keep).write_text("alpha keep")
+    assert await _pipeline(base).add_documents("kb", [str(raw / keep), str(raw / drop)])
+
+    monkeypatch.chdir(kb)
+    storage_module.clear_index_cache()
+    scoped = await _pipeline(kb.parent).search("beta", "kb", document_keys=[drop])
+    assert scoped["content"] == "beta delete"
+    from deeptutor.tools.builtin import _split_scoped_sources
+
+    sources = scoped["sources"]
+    assert _split_scoped_sources(sources, drop, str(kb / "raw" / drop)) == (sources, [])
+    assert sources[0]["document_key"] == sources[0]["source"] == drop
+    assert "page_index" not in sources[0]
+    with TestClient(app) as client:
+        result = client.delete(f"/api/knowledge-bases/kb/files/{drop}")
+    assert result.status_code == 200 and not result.json()["was_indexed"]
+    assert (kb / "raw" / keep).is_file() and not (kb / "raw" / drop).exists()
+    storage_module.clear_index_cache()
+    active = resolve_storage_dir_for_read(kb, _SIG)
+    index = vector_store.load_index(active)
+    nodes = {node.get_content(): node for node in index.docstore.docs.values()}
+    assert set(nodes) == {"alpha keep", "delta"}
+    assert nodes["alpha keep"].metadata["document_key"] == keep
+    if retrievers.bm25_available():
+        bm25 = retrievers.build_bm25_retriever(index, active, top_k=2)
+        assert {row["node_id"] for row in bm25.corpus} == {node.node_id for node in nodes.values()}
+
+
+@pytest.mark.parametrize(
+    "drop,keep,paths",
+    [
+        (
+            "library/kb/raw/a.md",
+            "a.md",
+            {"keep": "library/kb/raw/a.md", "drop": "library/kb/raw/library/kb/raw/a.md"},
+        ),
+        ("raw/a.md", "a.md", {"keep": "raw/a.md", "drop": "raw/raw/a.md"}),
+        # Absolute root path mixed with a relative path from raw/sub or raw.
+        ("a.md", "sub/a.md", {"keep": "a.md"}),
+        ("a.md", "raw/a.md", {"keep": "raw/a.md"}),
+    ],
+)
+def test_delete_refuses_ambiguous_legacy_paths_after_chdir(
+    monkeypatch, tmp_path, drop, keep, paths
+):
+    base = tmp_path / "library"
+    files = {keep: ("keep", "alpha keep"), drop: ("drop", "beta delete")}
+    app, kb = _seed_api_kb(monkeypatch, tmp_path, files, base_dir=base, node_paths=paths)
+    monkeypatch.chdir(kb if drop == "a.md" else base)
+    with TestClient(app) as client:
+        response = client.delete(f"/api/knowledge-bases/kb/files/{drop}")
+    assert response.status_code == 500 and "re-index" in response.json()["detail"].lower()
+    assert all((kb / "raw" / name).is_file() for name in files)
+    assert set(json.loads((kb / "metadata.json").read_text())["file_hashes"]) == set(files)
+    assert resolve_storage_dir_for_read(kb, _SIG) == kb / "version-1"

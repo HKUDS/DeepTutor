@@ -81,51 +81,42 @@ def load_run(kb_dir: Path) -> dict[str, Any] | None:
     return value
 
 
+def _lock_index(fd: int, stack: ExitStack) -> None:
+    if sys.platform == "win32":
+        import msvcrt
+
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        stack.callback(msvcrt.locking, fd, msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        stack.callback(fcntl.flock, fd, fcntl.LOCK_UN)
+
+
 @contextmanager
 def indexing_lease(kb_dir: Path) -> Iterator[None]:
     """Exclude other index writers without starting or overwriting a run journal."""
-    with (kb_dir / ".indexing.lock").open("a+b") as handle:
+    with (kb_dir / ".indexing.lock").open("a+b") as handle, ExitStack() as stack:
         try:
             if sys.platform == "win32":
-                import msvcrt
-
                 handle.seek(0)
                 if not handle.read(1):
                     handle.write(b"\0")
                     handle.flush()
                 handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _lock_index(handle.fileno(), stack)
         except OSError as exc:
             raise IndexingBusyError(
                 "An indexing worker still owns this knowledge base. Wait for it to settle before retrying."
             ) from exc
-        try:
-            yield
-        finally:
-            if sys.platform == "win32":
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        yield
 
 
 def _lease_is_held(kb_dir: Path) -> bool:
     try:
-        with (Path(kb_dir) / ".indexing.lock").open("r+b") as lease:
-            if sys.platform == "win32":
-                import msvcrt
-
-                msvcrt.locking(lease.fileno(), msvcrt.LK_NBLCK, 1)
-                msvcrt.locking(lease.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                fcntl.flock(lease.fileno(), fcntl.LOCK_UN)
+        with (Path(kb_dir) / ".indexing.lock").open("r+b") as handle, ExitStack() as stack:
+            _lock_index(handle.fileno(), stack)
         return False
     except FileNotFoundError:
         return False

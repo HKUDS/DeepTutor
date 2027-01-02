@@ -19,6 +19,8 @@ from llama_index.core.retrievers.fusion_retriever import FUSION_MODES
 from llama_index.core.schema import MetadataMode
 from llama_index.core.vector_stores.utils import node_to_metadata_dict
 
+from deeptutor.services.rag.source_pages import raw_document_key
+
 from .config import (
     HYBRID_PROFILE,
     VECTOR_PROFILE,
@@ -368,42 +370,45 @@ def retrieve_nodes(
     )
 
 
-def _scope_key(value: str) -> str:
-    """Normalise a path-ish document identity for exact, case-sensitive comparison."""
-    return value.replace("\\", "/").strip("/")
+def document_key_for_node(metadata: dict[str, Any], raw_resolved: Path | None) -> str | None:
+    """Use the stored key first. Only older nodes need their file_path interpreted."""
+    if key := metadata.get("document_key"):
+        return key if isinstance(key, str) else None
+    value = metadata.get("file_path")
+    if not isinstance(value, str) or not value:
+        return None
+    path = Path(value)
+    if raw_resolved is None:
+        return path.as_posix()
+    # The index does not record the loader's working directory. Resolving
+    # relative paths against the current one can identify a different source.
+    if not path.is_absolute():
+        raise ValueError("Ambiguous source path. Re-index this knowledge base before deletion.")
+    return raw_document_key(path, raw_resolved)
+
+
+def requested_document_key(value: str, raw_resolved: Path | None) -> str | None:
+    """Keep native relative names exact and constrain absolute paths to the given KB."""
+    path = Path(value)
+    if raw_resolved is not None and path.is_absolute():
+        return raw_document_key(path, raw_resolved)
+    if not path.parts or ".." in path.parts or (path.anchor and not path.is_absolute()):
+        return None
+    return path.as_posix()
 
 
 def _scope_matcher(document_keys: tuple[str, ...], raw_root: Path | None) -> Any:
-    """Membership test for one KB's document keys against its loaded nodes.
-
-    Source-schema nodes carry ``document_key`` (the path relative to the KB's
-    ``raw`` directory). Plain-text documents are ingested with only a
-    ``file_path`` (#2374) — the absolute location under that same ``raw``
-    directory — so those match by raw-relative position instead. A same-named
-    file in another folder is a different document and never matches, and
-    neither does one whose path differs only by case.
-    """
-    keys = {_scope_key(key) for key in document_keys if str(key).strip()}
     raw_resolved = raw_root.resolve() if raw_root is not None else None
+    keys = {key for value in document_keys if (key := requested_document_key(value, raw_resolved))}
 
     def node_in_scope(node: Any) -> bool:
         metadata = getattr(node, "metadata", None)
-        metadata = metadata if isinstance(metadata, dict) else {}
-        key = metadata.get("document_key")
-        if isinstance(key, str) and _scope_key(key) in keys:
-            return True
-        file_path = str(metadata.get("file_path") or "")
-        if not file_path:
-            return False
-        if _scope_key(file_path) in keys:
-            return True
-        if raw_resolved is None:
-            return False
         try:
-            relative = Path(file_path).resolve().relative_to(raw_resolved)
+            return (
+                isinstance(metadata, dict) and document_key_for_node(metadata, raw_resolved) in keys
+            )
         except (OSError, ValueError):
             return False
-        return _scope_key(relative.as_posix()) in keys
 
     return node_in_scope
 

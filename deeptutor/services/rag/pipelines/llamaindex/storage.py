@@ -925,26 +925,12 @@ def delete_kb_dir(kb_dir: Path) -> bool:
     return False
 
 
-def _prune_key(value: str, raw_resolved: Path) -> str:
-    """Return the native raw-relative path without folding distinct POSIX names."""
-    if not value:
-        return ""
-    path = Path(value)
-    if path.is_absolute():
-        try:
-            path = path.relative_to(raw_resolved)
-        except ValueError:
-            return ""
-    if path.anchor or ".." in path.parts or not path.parts:
-        return ""
-    return path.as_posix()
-
-
 def _document_matcher(
     file_name: str, raw_resolved: Path, ref_doc_info_map: dict[str, Any]
 ) -> tuple[str, Callable[[Any, str | None], bool]]:
-    """Match a single file exactly. Retrieval's scope aliases are unsafe for deletion."""
-    target_rel = _prune_key(file_name, raw_resolved)
+    """Use the retrieval identity, including metadata from the source relationship."""
+    target_rel = retrievers.requested_document_key(file_name, raw_resolved) or ""
+    target_name = Path(target_rel).name
 
     def matches(node: Any, ref_doc_id: str | None) -> bool:
         meta = node.metadata if isinstance(getattr(node, "metadata", None), dict) else {}
@@ -953,19 +939,12 @@ def _document_matcher(
             ref_info.metadata if isinstance(getattr(ref_info, "metadata", None), dict) else {}
         )
         effective = {**ref_meta, **meta}
-        document_key = effective.get("document_key")
-        key = document_key or effective.get("file_path")
-        if key:
-            if not isinstance(key, str):
+        key, path = effective.get("document_key"), effective.get("file_path")
+        if key or path:
+            # A legacy path with a different filename cannot be this document.
+            if not key and isinstance(path, str) and Path(path).name != target_name:
                 return False
-            # Loaders can store cwd-relative file paths. Document keys are already raw-relative.
-            if not document_key:
-                location = Path(key).absolute()
-                if ".." in location.parts:
-                    location = location.resolve()
-                if location.is_relative_to(raw_resolved):
-                    return location.relative_to(raw_resolved).as_posix() == target_rel
-            return _prune_key(key, raw_resolved) == target_rel
+            return retrievers.document_key_for_node(effective, raw_resolved) == target_rel
         return "/" not in target_rel and str(effective.get("file_name") or "") == target_rel
 
     return target_rel, matches
